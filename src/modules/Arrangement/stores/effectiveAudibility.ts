@@ -19,7 +19,7 @@ export type { SoloMode };
  * therefore driven by the same derivation — "export = what you hear".
  *
  * `audible` folds in both individual mute and solo-implied muting (mute ∪ solo),
- * honouring the solo mode (SIP / AFL / PFL), `soloSafe`, and solo-in-place
+ * honouring the solo mode (SIP / PFL), `soloSafe`, and solo-in-place
  * routing (soloing a bus keeps the tracks feeding it audible).
  */
 
@@ -54,7 +54,9 @@ export function hasActiveSolo({
     tracks: readonly Track[];
     stripTrackIds: ReadonlySet<string>;
 }): boolean {
-    return tracks.some((track) => track.kind !== 'master' && track.soloed && stripTrackIds.has(track.id));
+    return tracks.some(
+        (track) => track.kind !== 'master' && !track.disabled && track.soloed && stripTrackIds.has(track.id)
+    );
 }
 
 export function deriveEffectiveAudibility({

@@ -147,6 +147,8 @@ pub struct LevainBankLayout {
     legato_transitions: Vec<LevainLegatoTransition>,
     num_articulations: u32,
     num_mics: u32,
+    #[serde(default)]
+    velocity_fallback: bool,
 }
 
 /// `LoopMode` as the worklet encodes it (`levainProcessor.ts`, the `addZone`
@@ -819,7 +821,13 @@ impl LevainBankStore {
             );
         }
 
-        if !instance.build_zone_map(layout.num_articulations, layout.num_mics) {
+        let built = if layout.velocity_fallback {
+            instance
+                .build_zone_map_with_velocity_fallback(layout.num_articulations, layout.num_mics)
+        } else {
+            instance.build_zone_map(layout.num_articulations, layout.num_mics)
+        };
+        if !built {
             return Err(LevainBankError::InstrumentRefusedZoneMap {
                 bank_key: bank_key.to_string(),
                 articulations: layout.num_articulations,
@@ -1207,6 +1215,46 @@ mod tests {
             peak(&left),
             peak(&right)
         );
+    }
+
+    #[test]
+    fn velocity_fallback_reaches_native_sample_pcm() {
+        fn rendered(enable: bool, velocity: u8, silent: bool) -> Vec<f32> {
+            let mut store = LevainBankStore::default();
+            store.begin(BANK, "strings").unwrap();
+            let sample = sine(48_000);
+            let sample = if silent {
+                vec![0.0; sample.len()]
+            } else {
+                sample
+            };
+            store
+                .add_sample(BANK, SAMPLE, 48_000.0, 1, &pcm_bytes(&sample))
+                .unwrap();
+            let mut layout = one_zone_layout(SAMPLE);
+            layout["zones"][0]["loVel"] = json!(96);
+            if enable {
+                layout["velocityFallback"] = json!(true);
+            }
+            store
+                .commit(BANK, serde_json::from_value(layout).unwrap())
+                .unwrap();
+            let mut instance = store.build_instance(BANK, 48_000.0).unwrap();
+            instance.note_on_with_channel(NOTE, velocity, 0);
+            render(&mut instance, RUN_FRAMES * 4).0
+        }
+        fn sample_delta(enable: bool, velocity: u8) -> f32 {
+            let audible = rendered(enable, velocity, false);
+            let silent = rendered(enable, velocity, true);
+            audible
+                .iter()
+                .zip(silent)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0_f32, f32::max)
+        }
+        assert!(sample_delta(true, 32) > 0.001);
+        assert!(sample_delta(false, 32) < 0.000001);
+        assert!(sample_delta(false, 110) > 0.001);
     }
 
     #[test]

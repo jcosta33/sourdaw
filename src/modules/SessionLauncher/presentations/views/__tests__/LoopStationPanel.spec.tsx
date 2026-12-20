@@ -67,12 +67,16 @@ vi.mock('../../../stores/loopStationStore', () => ({
     loopStationStore: { __id: 'loop' },
 }));
 
+vi.mock('../../../useCases/loopStation/createSlotPlaybackProgressReader', () => ({
+    createSlotPlaybackProgressReader: () => null,
+}));
+
 vi.mock('#/modules/Transport/stores', () => ({
     transportStore: { __id: 'transport' },
     playheadPositionRef: { current: 0 },
     readBarStartBeat: vi.fn(),
     readBarAtBeat: vi.fn(() => ({ bar: 1, opensBar: true })),
-    captureTempoSourceOwnerValue: vi.fn(),
+    captureTempoSourceOwnerValues: vi.fn(),
     normalizeTempoSourceClockContext: vi.fn(),
     normalizeTempoSourceOwnerContext: vi.fn(),
     readTempoSourceClockValue: vi.fn(),

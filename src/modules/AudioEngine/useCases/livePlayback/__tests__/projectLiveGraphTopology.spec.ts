@@ -314,6 +314,50 @@ describe('projectLiveGraphTopology', () => {
         ]);
     });
 
+    it('creates a silent disabled sink strip when a live track routes its output to a disabled bus', () => {
+        const feeder = createTrack({
+            id: 'audio-1',
+            outputId: 'disabled-bus',
+            sends: [
+                { busId: 'disabled-bus', level: 0.5, preFader: true },
+                { busId: 'enabled-bus', level: 0.4, preFader: false },
+            ] as Track['sends'],
+        });
+        const enabledBus = createTrack({ id: 'enabled-bus', kind: 'bus', outputId: 'hw_out' });
+        const disabledBus = createTrack({
+            id: 'disabled-bus',
+            name: 'Disabled Bus',
+            kind: 'bus',
+            disabled: true,
+            gain: 0.9,
+            devices: [createDevice({ id: 'reverb' })],
+            sends: [{ busId: 'enabled-bus', level: 0.7, preFader: true }] as Track['sends'],
+        });
+
+        const commands = project({
+            stripTracks: [feeder, enabledBus],
+            projectTracks: [feeder, enabledBus, disabledBus],
+        });
+
+        expect(stripCreation(commands, 'disabled-bus')).toEqual({
+            kind: 'create-bus-strip',
+            busId: 'disabled-bus',
+            name: 'Disabled Bus',
+            devices: [],
+            state: { gain: 0, pan: 0, muted: true, soloGated: true, vcaMultiplier: 1 },
+            honorMuted: true,
+            contributesAudio: false,
+        });
+        expect(commands.filter((command) => command.kind === 'set-track-output')).toEqual([
+            { kind: 'set-track-output', trackId: 'audio-1', target: { kind: 'bus', busId: 'disabled-bus' } },
+            { kind: 'set-track-output', trackId: 'enabled-bus', target: { kind: 'master' } },
+            { kind: 'set-track-output', trackId: 'disabled-bus', target: { kind: 'master' } },
+        ]);
+        expect(commands.filter((command) => command.kind === 'add-send')).toEqual([
+            { kind: 'add-send', trackId: 'audio-1', busId: 'enabled-bus', tap: 'post-fader', level: 0.4 },
+        ]);
+    });
+
     it('carries each send with the tap it was configured on', () => {
         const commands = project({
             stripTracks: [

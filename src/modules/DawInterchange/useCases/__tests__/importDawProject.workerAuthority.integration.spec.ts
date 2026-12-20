@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { importDawProject } from '../importDawProject';
 
-const mocks = vi.hoisted(() => ({ apply: vi.fn(), notify: vi.fn(), warn: vi.fn() }));
+const mocks = vi.hoisted(() => ({ abandon: vi.fn(), apply: vi.fn(), notify: vi.fn(), warn: vi.fn() }));
 vi.mock('#/modules/Project/useCases', () => ({
-    runProjectLoadTransaction: () => ({ canActivate: () => true }),
+    runProjectLoadTransaction: () => ({ canActivate: () => true, abandon: mocks.abandon }),
     applyImportedProjectData: mocks.apply,
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notify }));
@@ -60,8 +60,10 @@ describe('import worker authority', () => {
         await vi.advanceTimersByTimeAsync(250);
         expect(await Promise.race([outcome, Promise.resolve('pending')])).toBe(false);
         expect(ControlledWorker.instances.at(-1)?.terminate).toHaveBeenCalledOnce();
+        expect(mocks.abandon).toHaveBeenCalledOnce();
         expect(mocks.apply).not.toHaveBeenCalled();
         expect(mocks.notify).not.toHaveBeenCalled();
+        expect(mocks.warn).not.toHaveBeenCalled();
         expect(vi.getTimerCount()).toBe(0);
     });
 });

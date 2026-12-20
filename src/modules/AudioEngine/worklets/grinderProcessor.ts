@@ -44,6 +44,7 @@ import {
     type PresetAddress,
 } from './grinderPresetControl';
 import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
+import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
 /**
  * Port message discriminants, restated from the app-side owner
@@ -182,6 +183,7 @@ class GrinderProcessor extends AudioWorkletProcessor {
     _wasmMemoryBuffer: ArrayBuffer | null = null;
     _ready = false;
     _faulted = false;
+    _processFault = createProcessFault();
     _meterCounter = 0;
     _sabView: Float32Array | null = null;
     /** Int32 view over the same slot bytes — carries the seqlock counter (RT-2). */
@@ -769,11 +771,9 @@ class GrinderProcessor extends AudioWorkletProcessor {
                     endTelemetryPublish(this._sabSeqView);
                 }
             }
-        } catch (error) {
-            // A WASM panic leaves WasmRefCell borrow counts corrupted — mark
-            // faulted so we stop calling into WASM and fall back to passthrough.
+        } catch {
             this._faulted = true;
-            this.port.postMessage({ type: 'error', message: String(error) });
+            reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
             this._passthrough(input, output);
         }
 

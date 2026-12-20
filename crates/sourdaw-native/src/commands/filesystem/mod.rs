@@ -97,7 +97,7 @@ pub async fn write_file_bytes(path: String, data: &[u8]) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-fn ensure_parent_directory(file_path: &Path) -> Result<(), FileRefusal> {
+pub(crate) fn ensure_parent_directory(file_path: &Path) -> Result<(), FileRefusal> {
     if let Some(parent) = file_path.parent() {
         std::fs::create_dir_all(parent).map_err(FileRefusal::DirectoryUncreatable)?;
     }

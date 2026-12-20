@@ -37,6 +37,9 @@ import { readLaneStack, writeLaneStack } from '../stackedLanes.ts';
 
 import { relativeImportClosure } from './fixtures/relativeImportClosure.ts';
 
+const EXPECTED_FIRST_INSTALL_LINE =
+    'install dependencies before pnpm scripts: node scripts/resourceGuard.ts --profile focused -- pnpm install --offline --frozen-lockfile';
+
 /**
  * `lane:open` is the one delivery script that must never touch GitHub: it runs before the issue
  * exists and before any credential is minted. Two separate claims back that, and each needs its
@@ -195,6 +198,26 @@ function creationFixture(
     port.log = () => undefined;
     return { root, git, gitAt, parentPath, head, port, writes };
 }
+
+describe('guard lane detection with inherited Git configuration', () => {
+    it('identifies the real author lane despite redirected Git', () => {
+        const f = creationFixture();
+        vi.stubEnv('GIT_DIR', join(f.root, 'wrong'));
+        vi.stubEnv('GIT_CONFIG_COUNT', '1');
+        vi.stubEnv('GIT_CONFIG_KEY_0', 'credential.helper');
+        vi.stubEnv('GIT_CONFIG_VALUE_0', '!false');
+        try {
+            expect(detectAuthorLane(f.parentPath)).toMatchObject({
+                primaryRoot: f.root,
+                branch: 'agent/parent',
+                headSha: f.head,
+                worktreePath: f.parentPath,
+            });
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+});
 
 describe('explicit lane checkout paths', () => {
     function externalWorkspace(): string {
@@ -465,7 +488,7 @@ describe('guidance at lane opening', () => {
         const lane = openLane('fix', undefined, 'quiet', 'glm-5.3', f.port);
 
         expect(f.git('rev-parse', 'fix/quiet')).toBe(f.head);
-        expect(logs).toEqual(['authoring model: glm-5.3', lane]);
+        expect(logs).toEqual(['authoring model: glm-5.3', EXPECTED_FIRST_INSTALL_LINE, lane]);
     });
 
     it('keeps equal CRLF checkouts quiet even though the committed blobs use LF', () => {
@@ -480,7 +503,7 @@ describe('guidance at lane opening', () => {
         const lane = openLane('fix', undefined, 'crlf', 'glm-5.3', f.port);
 
         expect(readFileSync(join(lane, 'AGENTS.md'), 'utf8')).toBe('Root guidance.\r\n');
-        expect(logs).toEqual(['authoring model: glm-5.3', lane]);
+        expect(logs).toEqual(['authoring model: glm-5.3', EXPECTED_FIRST_INSTALL_LINE, lane]);
     });
 
     it('warns when fetched main has new guidance even with a clean primary', () => {
@@ -502,6 +525,7 @@ describe('guidance at lane opening', () => {
                 `differs from the opened lane at ${JSON.stringify(path)}. Read AGENTS.md and applicable nested AGENTS.md and .agents/skills Markdown at ${head} in ${JSON.stringify(lane)}`
             ),
             'claim the issue before starting work: pnpm issue:claim 12',
+            EXPECTED_FIRST_INSTALL_LINE,
             lane,
         ]);
         expect(logs.join('\n')).not.toContain('Additional private fixture guidance.');
@@ -736,9 +760,19 @@ describe('lane open', () => {
         expect(logs).toEqual([
             'authoring model: glm-5.3',
             'claim the issue before starting work: pnpm issue:claim 12',
+            EXPECTED_FIRST_INSTALL_LINE,
             path,
         ]);
         expect(calls.some((call) => call.includes('gh'))).toBe(false);
+    });
+
+    it('prints the guarded direct-Node first-install command before the final path line while keeping path last', () => {
+        const { port, logs } = fakePort();
+        const path = openLane('fix', 12, 'work', 'glm-5.3', port);
+        expect(logs.at(-2)).toBe(
+            'install dependencies before pnpm scripts: node scripts/resourceGuard.ts --profile focused -- pnpm install --offline --frozen-lockfile'
+        );
+        expect(logs.at(-1)).toBe(path);
     });
 
     it('prints the claim command for an issue lane and stays silent for an issueless lane', () => {
@@ -770,7 +804,7 @@ describe('lane open', () => {
         expect(calls).toContain('add:/repo/.agents/worktrees/fix--cleanup:fix/cleanup');
         expect(calls).toContain('model:fix/cleanup:glm-5.3');
         expect(calls).toContain('lock:/repo/.agents/worktrees/fix--cleanup');
-        expect(logs).toEqual(['authoring model: glm-5.3', path]);
+        expect(logs).toEqual(['authoring model: glm-5.3', EXPECTED_FIRST_INSTALL_LINE, path]);
     });
 
     it('gives an issue lane and an issueless lane different directories', () => {
@@ -848,7 +882,11 @@ describe('lane open', () => {
             'model:fix/cleanup:glm-5.3-flash',
             'lock:/repo/.agents/worktrees/fix--cleanup',
         ]);
-        expect(logs).toEqual(['authoring model: glm-5.3-flash', '/repo/.agents/worktrees/fix--cleanup']);
+        expect(logs).toEqual([
+            'authoring model: glm-5.3-flash',
+            EXPECTED_FIRST_INSTALL_LINE,
+            '/repo/.agents/worktrees/fix--cleanup',
+        ]);
     });
 
     /**
@@ -874,6 +912,62 @@ describe('lane open', () => {
         expect(code).toBe(1);
     });
 
+    it('opens and locks a real lane with inherited Git redirection', () => {
+        const f = creationFixture();
+        const repositoryRoot = join(import.meta.dirname, '..', '..');
+        for (const path of relativeImportClosure(repositoryRoot, 'scripts/openLane.ts')) {
+            mkdirSync(join(f.root, path, '..'), { recursive: true });
+            writeFileSync(join(f.root, path), readFileSync(join(repositoryRoot, path)));
+        }
+        f.git('add', 'scripts');
+        f.git('commit', '-m', 'test: pin lane-open sources');
+        f.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+        f.git('remote', 'add', 'origin', f.root);
+        writeFileSync(join(f.root, 'advanced'), 'advanced\n');
+        f.git('add', 'advanced');
+        f.git('commit', '-m', 'test: advance main');
+        const env = {
+            ...githubAuthorizationGitEnv(),
+            GIT_DIR: join(f.root, 'wrong'),
+            GIT_CONFIG_COUNT: '1',
+            GIT_CONFIG_KEY_0: 'credential.helper',
+            GIT_CONFIG_VALUE_0: '!false',
+        };
+        const workspace = realpathSync(
+            mkdtempSync(join(process.platform === 'win32' ? tmpdir() : '/tmp', 'sourdaw-native-lane-'))
+        );
+        scratchRoots.push(workspace);
+        const lane = join(workspace, 'sourdaw');
+        execFileSync(
+            process.execPath,
+            [
+                join(f.root, 'scripts', 'openLane.ts'),
+                'isolation',
+                '--type',
+                'feat',
+                '--model',
+                'gpt-6.1-terra',
+                '--path',
+                lane,
+            ],
+            { cwd: f.root, env, encoding: 'utf8', stdio: 'pipe' }
+        );
+        expect(f.gitAt(lane, ['rev-parse', 'HEAD'])).toBe(f.git('rev-parse', 'main'));
+        const record = f
+            .git('worktree', 'list', '--porcelain')
+            .split('\n\n')
+            .find((entry) => entry.startsWith(`worktree ${lane}\n`));
+        expect(record).toContain('branch refs/heads/feat/isolation');
+        expect(f.git('config', 'branch.feat/isolation.sourdaw-author-model')).toBe('gpt-6.1-terra');
+        expect(detectAuthorLane(lane)).toMatchObject({
+            worktreePath: lane,
+            primaryRoot: f.root,
+            branch: 'feat/isolation',
+        });
+        expect(record).toContain('locked active:sourdaw-author');
+        expect(f.gitAt(lane, ['config', 'user.name'])).toBe('hplovecraft208[bot]');
+    });
+
     it.each(['missing', 'mutated'])('refuses a %s transitive import in the lane-open closure', (kind) => {
         const f = creationFixture();
         const repositoryRoot = join(import.meta.dirname, '..', '..');
@@ -895,7 +989,17 @@ describe('lane open', () => {
                     `import { shellCli } from ${JSON.stringify(join(import.meta.dirname, '..', 'openLane.ts'))}; shellCli.verifyTrustedBlob(process.argv[1]);`,
                     f.root,
                 ],
-                { encoding: 'utf8', stdio: 'pipe' }
+                {
+                    encoding: 'utf8',
+                    stdio: 'pipe',
+                    env: {
+                        ...githubAuthorizationGitEnv(),
+                        GIT_DIR: join(f.root, 'wrong'),
+                        GIT_CONFIG_COUNT: '1',
+                        GIT_CONFIG_KEY_0: 'credential.helper',
+                        GIT_CONFIG_VALUE_0: '!false',
+                    },
+                }
             );
         expect(verify).not.toThrow();
 
@@ -1460,7 +1564,7 @@ describe('lane open records the authoring model', () => {
         const path = openLane('fix', undefined, 'flash', 'glm-5.3-flash', port);
 
         expect(calls).toContain('model:fix/flash:glm-5.3-flash');
-        expect(logs).toEqual(['authoring model: glm-5.3-flash', path]);
+        expect(logs).toEqual(['authoring model: glm-5.3-flash', EXPECTED_FIRST_INSTALL_LINE, path]);
     });
 
     it('persists branch.<branch>.sourdaw-author-model in the primary root next to stack lineage', () => {

@@ -1667,6 +1667,15 @@ export class LevainInstance {
         return ret !== 0;
     }
     /**
+     * Start a bounded render quantum before writing its first nonempty span.
+     * @param {number} frames
+     * @returns {boolean}
+     */
+    begin_render_quantum(frames) {
+        const ret = wasm.levaininstance_begin_render_quantum(this.__wbg_ptr, frames);
+        return ret !== 0;
+    }
+    /**
      * Start uploading a sample into the staged bank, reserving storage for
      * all of its PCM. Returns the id the sample will have once sealed, or
      * `None` when the engine refuses (no staged bank, a sample already open,
@@ -1709,6 +1718,15 @@ export class LevainInstance {
      */
     build_zone_map(num_articulations, num_mics) {
         const ret = wasm.levaininstance_build_zone_map(this.__wbg_ptr, num_articulations, num_mics);
+        return ret !== 0;
+    }
+    /**
+     * @param {number} num_articulations
+     * @param {number} num_mics
+     * @returns {boolean}
+     */
+    build_zone_map_with_velocity_fallback(num_articulations, num_mics) {
+        const ret = wasm.levaininstance_build_zone_map_with_velocity_fallback(this.__wbg_ptr, num_articulations, num_mics);
         return ret !== 0;
     }
     /**
@@ -1888,6 +1906,16 @@ export class LevainInstance {
      */
     process(block_size) {
         const ret = wasm.levaininstance_process(this.__wbg_ptr, block_size);
+        return ret >>> 0;
+    }
+    /**
+     * Render the next span to the stereo buffer prefixes. A null return
+     * means there is no active quantum or the span exceeds its remainder.
+     * @param {number} frames
+     * @returns {number}
+     */
+    process_render_span(frames) {
+        const ret = wasm.levaininstance_process_render_span(this.__wbg_ptr, frames);
         return ret >>> 0;
     }
     /**
@@ -2092,6 +2120,15 @@ export class LevainZoneTableBuilder {
         return ret !== 0;
     }
     /**
+     * @param {number} num_articulations
+     * @param {number} num_mics
+     * @returns {boolean}
+     */
+    build_with_velocity_fallback(num_articulations, num_mics) {
+        const ret = wasm.levainzonetablebuilder_build_with_velocity_fallback(this.__wbg_ptr, num_articulations, num_mics);
+        return ret !== 0;
+    }
+    /**
      * The built LUT as interleaved (offset, count) words, the layout a LUT
      * chunk travels in. Empty before a successful `build`.
      * @returns {Uint32Array}
@@ -2101,6 +2138,9 @@ export class LevainZoneTableBuilder {
         var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
         return v1;
+    }
+    mark_last_zone_release() {
+        wasm.levainzonetablebuilder_mark_last_zone_release(this.__wbg_ptr);
     }
     constructor() {
         const ret = wasm.levainzonetablebuilder_new();

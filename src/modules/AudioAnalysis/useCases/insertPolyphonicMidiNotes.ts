@@ -2,8 +2,7 @@ import { type NoteEventTime } from '@spotify/basic-pitch';
 
 import { executeAppActionBatch } from '#/modules/Command/useCases';
 import { projectRevisionMatchesLiveIgnoringSaveWrites } from '#/modules/CrdtDocument/useCases';
-import { DEFAULT_TEMPO_BPM } from '#/modules/Transport/stores';
-import { getTransportState } from '#/modules/Transport/useCases';
+import { readBeatAtSamples, readSecondsAtBeat } from '#/modules/Transport/stores';
 import { type AppAction } from '#/utils/handlerContract';
 import { ADD_NOTES_MAX_NOTES_PER_COMMAND } from '#/utils/midiNoteBatchLimits';
 
@@ -31,8 +30,7 @@ export async function insertPolyphonicMidiNotes(
         if (sourceClip.signal?.aborted || !projectRevisionMatchesLiveIgnoringSaveWrites(sourceClip.projectRevision)) {
             return null;
         }
-        const tempo = getTransportState()?.tempo ?? DEFAULT_TEMPO_BPM;
-        const beatsPerSecond = tempo / 60;
+        const clipStartSeconds = readSecondsAtBeat({ beat: sourceClip.startBeat });
 
         const destination = resolveMidiTrackId(targetTrackId, `${sourceClip.name} (MIDI)`);
         const clipId = `clip-audio-midi-${crypto.randomUUID()}`;
@@ -50,12 +48,22 @@ export async function insertPolyphonicMidiNotes(
                 },
             },
         ];
-        const midiNotes = notes.map((note) => ({
-            pitch: note.pitchMidi,
-            startBeat: note.startTimeSeconds * beatsPerSecond,
-            duration: Math.max(0.0625, note.durationSeconds * beatsPerSecond),
-            velocity: Math.max(1, Math.min(127, Math.round(note.amplitude * 127))),
-        }));
+        const midiNotes = notes.map((note) => {
+            const startBeat =
+                readBeatAtSamples({ samples: clipStartSeconds + note.startTimeSeconds, sampleRate: 1 }) -
+                sourceClip.startBeat;
+            const endBeat =
+                readBeatAtSamples({
+                    samples: clipStartSeconds + note.startTimeSeconds + note.durationSeconds,
+                    sampleRate: 1,
+                }) - sourceClip.startBeat;
+            return {
+                pitch: note.pitchMidi,
+                startBeat,
+                duration: Math.max(0.0625, endBeat - startBeat),
+                velocity: Math.max(1, Math.min(127, Math.round(note.amplitude * 127))),
+            };
+        });
         for (let offset = 0; offset < midiNotes.length; offset += ADD_NOTES_MAX_NOTES_PER_COMMAND) {
             actions.push({
                 type: 'addNotes',

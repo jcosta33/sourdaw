@@ -70,7 +70,7 @@ export function printDiagnostics(diagnostics: Diagnostics): void {
     }
 }
 
-async function readEngineTitle(page: Page): Promise<string> {
+export async function readEngineTitle(page: Page): Promise<string> {
     return page.evaluate((selector: string) => {
         const footer = document.querySelector(selector);
         const engineDot = footer?.querySelector('[title^="Engine: "]');
@@ -108,7 +108,7 @@ export async function describeElementAtCentre(
         : `<${at.tag} role=${at.role ?? 'null'} aria-label=${at.ariaLabel ?? 'null'}> "${at.text30}"`;
 }
 
-function describePageErrors(pageErrors: readonly DiagnosticsEntry[]): string {
+export function describePageErrors(pageErrors: readonly DiagnosticsEntry[]): string {
     return pageErrors.length === 0
         ? '(none)'
         : pageErrors
@@ -116,30 +116,35 @@ function describePageErrors(pageErrors: readonly DiagnosticsEntry[]): string {
               .join('; ');
 }
 
+export type PluginLiveSample = { title: string; elapsedMs: number };
+
 /**
  * The next gate the driver checks — a running master meter — holds on an
  * empty project too, so it cannot tell "the plugin loaded" from "nothing is
  * on this track at all". `hasLivePluginOnTrack` reads the two engine-dot
- * counts that only move once a device is actually instantiated on a track,
+ * counts against the fresh-project and loaded-plugin census,
  * so a load click that silently failed is caught here instead of producing a
  * baseline over a silent app with no hint why.
  */
 export async function waitForLivePluginOnTrack(
-    page: Page,
-    pageErrors: readonly DiagnosticsEntry[],
-    timeoutMs: number
+    readTitle: () => Promise<string>,
+    startedAt: number,
+    timeoutMs: number,
+    recordSample: (sample: PluginLiveSample) => void,
+    isCancelled: () => boolean
 ): Promise<void> {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-        if (hasLivePluginOnTrack(await readEngineTitle(page))) {
+    const deadline = startedAt + timeoutMs;
+    while (!isCancelled() && Date.now() < deadline) {
+        const title = await readTitle();
+        const elapsedMs = Date.now() - startedAt;
+        if (isCancelled() || elapsedMs >= timeoutMs) {
+            break;
+        }
+        recordSample({ title, elapsedMs });
+        if (hasLivePluginOnTrack(title)) {
             return;
         }
         await sleep(250);
     }
-    const engineTitle = await readEngineTitle(page);
-    const rowCount = await page.locator('[role="row"]').count();
-    throw new Error(
-        `the plugin never went live on a track — engine dot "${engineTitle}", ` +
-            `${String(rowCount)} track-list rows, page errors: ${describePageErrors(pageErrors)}`
-    );
+    throw new Error('the plugin never went live on a track');
 }

@@ -12,6 +12,10 @@ async function loadFreshModules() {
     vi.resetModules();
     const [
         arrangement,
+        arrangementStores,
+        bacteria,
+        crust,
+        gluten,
         audioEngine,
         transport,
         midi,
@@ -31,6 +35,10 @@ async function loadFreshModules() {
         app,
     ] = await Promise.all([
         import('#/modules/Arrangement/useCases'),
+        import('#/modules/Arrangement/stores'),
+        import('#/modules/Bacteria/useCases'),
+        import('#/modules/Crust/useCases'),
+        import('#/modules/Gluten/useCases'),
         import('#/modules/AudioEngine/useCases'),
         import('#/modules/Transport/useCases'),
         import('#/modules/MIDI/useCases'),
@@ -51,6 +59,10 @@ async function loadFreshModules() {
     ]);
     return {
         arrangement,
+        arrangementStores,
+        bacteria,
+        crust,
+        gluten,
         audioEngine,
         transport,
         midi,
@@ -88,6 +100,18 @@ beforeEach(async () => {
 });
 
 describe('registerDeviceEnginePorts before registration', () => {
+    it('does not write the track store when the registrar is imported', async () => {
+        vi.resetModules();
+        const stores = await import('#/modules/Arrangement/stores');
+        stores.trackStore.set({ ...stores.defaultTrackState, tracks: [] });
+        const before = stores.trackStore.value;
+        const set = vi.spyOn(stores.trackStore, 'set');
+        await import('../registerDeviceEnginePorts');
+        expect(set).not.toHaveBeenCalled();
+        expect(stores.trackStore.value).toBe(before);
+        set.mockRestore();
+    });
+
     it('refuses every port read and names the function that registers it', () => {
         const { arrangement, audioEngine, transport } = modules;
 
@@ -138,6 +162,24 @@ describe('registerDeviceEnginePorts before registration', () => {
         }
     });
 
+    it('refuses each unfilled parameter port without changing project state', () => {
+        const { arrangementStores, bacteria, crust, gluten, grinder, levain } = modules;
+        const before = arrangementStores.trackStore.value;
+        const ports = [
+            bacteria.bacteriaParameterPersistencePort,
+            crust.crustParameterPersistencePort,
+            gluten.glutenParameterPersistencePort,
+            grinder.grinderParameterPersistencePort,
+            levain.levainParameterPersistencePort,
+        ];
+        for (const port of ports) {
+            expect(() => port.write('device', 'mix', 1)).toThrow(
+                /ParameterPersistencePort\.write: .*registerDeviceEnginePorts\(\)/
+            );
+        }
+        expect(arrangementStores.trackStore.value).toBe(before);
+    });
+
     it('refuses a Grinder factory preset publish rather than skipping the runtime write', () => {
         const { grinder } = modules;
 
@@ -174,6 +216,57 @@ describe('registerDeviceEnginePorts before registration', () => {
 describe('registerDeviceEnginePorts after registration', () => {
     beforeEach(() => {
         modules.app.registerDeviceEnginePorts();
+    });
+
+    it('wires all five scalar writers to the Arrangement boundary', () => {
+        const { arrangement, arrangementStores, bacteria, crust, gluten, grinder, levain } = modules;
+        const track = arrangement.normalizeTrack({
+            id: 'track',
+            name: 'Track',
+            kind: 'audio',
+            devices: [
+                { id: 'device', name: 'Bacteria', type: 'bacteria', bypassed: false, parameterValues: { mix: 0 } },
+            ],
+        });
+        arrangementStores.trackStore.set({ ...arrangementStores.defaultTrackState, tracks: [track] });
+        const set = vi.spyOn(arrangementStores.trackStore, 'set');
+        const ports = [
+            bacteria.bacteriaParameterPersistencePort,
+            crust.crustParameterPersistencePort,
+            gluten.glutenParameterPersistencePort,
+            grinder.grinderParameterPersistencePort,
+            levain.levainParameterPersistencePort,
+        ];
+        modules.app.registerDeviceEnginePorts();
+        for (const [index, port] of ports.entries()) {
+            const input = index % 2 === 0 ? 2 : -1;
+            const expected = index % 2 === 0 ? 1 : 0;
+            set.mockClear();
+            port.write('device', 'mix', input);
+            expect(set).toHaveBeenCalledTimes(1);
+            expect(arrangementStores.trackStore.value?.tracks[0]?.devices[0]?.parameterValues.mix).toBe(expected);
+            const before = arrangementStores.trackStore.value;
+            set.mockClear();
+            port.write('device', 'mix', Number.NaN);
+            port.write('missing', 'mix', 0.5);
+            expect(set).not.toHaveBeenCalled();
+            expect(arrangementStores.trackStore.value).toBe(before);
+        }
+        const duplicate = arrangement.normalizeTrack({
+            id: 'other',
+            name: 'Other',
+            kind: 'audio',
+            devices: [{ id: 'device', name: 'Duplicate', type: 'bacteria', bypassed: false, parameterValues: {} }],
+        });
+        arrangementStores.trackStore.set({ ...arrangementStores.defaultTrackState, tracks: [track, duplicate] });
+        const ineligible = arrangementStores.trackStore.value;
+        set.mockClear();
+        for (const port of ports) {
+            port.write('device', 'mix', 0.5);
+        }
+        expect(set).not.toHaveBeenCalled();
+        expect(arrangementStores.trackStore.value).toBe(ineligible);
+        set.mockRestore();
     });
 
     it('fills the audio engine token with one engine that registering again keeps', () => {
@@ -393,24 +486,63 @@ describe('registerDeviceEnginePorts after registration', () => {
     });
 
     it("authors a template's arpeggiator through Yeast's own rack writes and preserves its void port", async () => {
-        const { project, yeast, yeastStores } = modules;
+        const { arrangement, arrangementStores, project, yeastStores } = modules;
+        // Templates configure the rack once their tracks are committed, so the pinned device is in the project.
+        const track = arrangement.normalizeTrack({
+            id: 'template-arpeggiator-track',
+            name: 'Arp',
+            kind: 'midi',
+            devices: [
+                {
+                    id: 'template-arpeggiator-port',
+                    name: 'Yeast',
+                    type: 'yeast',
+                    bypassed: false,
+                    parameterValues: {},
+                },
+            ],
+        });
+        const otherTrack = arrangement.normalizeTrack({
+            id: 'other-yeast-track',
+            name: 'Other',
+            kind: 'midi',
+            devices: [
+                {
+                    id: 'other-yeast-device',
+                    name: 'Yeast',
+                    type: 'yeast',
+                    bypassed: false,
+                    parameterValues: {},
+                },
+            ],
+        });
+        arrangementStores.trackStore.set({ ...arrangementStores.defaultTrackState, tracks: [track, otherTrack] });
         const authoring = project.templateArpeggiatorAuthoring.read('spec');
 
         expect(authoring.focusRack).toBe(yeastStores.setActiveYeastDevice);
-        expect(authoring.addProcessor).toBe(yeast.addYeastProcessor);
         authoring.focusRack('template-arpeggiator-port');
-        authoring.addProcessor('arpeggiator', 'template-arp', 'Template arp');
-        const created = yeastStores.yeastStore.value?.processors.find((processor) => processor.id === 'template-arp');
+        // A different device is active while the template writes: the named rack must still receive them.
+        yeastStores.setActiveYeastDevice('other-yeast-device');
+        const otherRackBefore = structuredClone(yeastStores.readYeastRack('other-yeast-device').processors);
+        authoring.addProcessor('template-arpeggiator-port', 'arpeggiator', 'template-arp', 'Template arp');
+        const readNamedRack = () => yeastStores.readYeastRack('template-arpeggiator-port').processors;
+        const created = readNamedRack().find((processor) => processor.id === 'template-arp');
         if (!created) {
             throw new Error('Expected the template Arpeggiator to be added');
         }
         const initialParams = structuredClone(created.params);
-        const result = await authoring.setProcessorParam('template-arp', 'rate_denom', 16);
+        const result = await authoring.setProcessorParam('template-arpeggiator-port', 'template-arp', 'rate_denom', 16);
         expect(result).toBeUndefined();
-        expect(
-            yeastStores.yeastStore.value?.processors.find((processor) => processor.id === 'template-arp')?.params
-        ).toEqual({ ...initialParams, rate_denom: 16 });
-        expect(yeastStores.yeastStore.value?.processors).toContainEqual(
+        expect(readNamedRack().find((processor) => processor.id === 'template-arp')?.params).toEqual({
+            ...initialParams,
+            rate_denom: 16,
+        });
+        expect(yeastStores.readYeastRack('other-yeast-device').processors).toEqual(otherRackBefore);
+        expect(yeastStores.getPinnedYeastDevice()).toBe('other-yeast-device');
+        expect(yeastStores.yeastStore.value?.processors.some((processor) => processor.id === 'template-arp')).toBe(
+            false
+        );
+        expect(readNamedRack()).toContainEqual(
             expect.objectContaining({
                 id: 'template-arp',
                 name: 'Template arp',
@@ -419,8 +551,10 @@ describe('registerDeviceEnginePorts after registration', () => {
             })
         );
         const parameterWriter = authoring.setProcessorParam;
+        const processorAdder = authoring.addProcessor;
         modules.app.registerDeviceEnginePorts();
         expect(project.templateArpeggiatorAuthoring.read('spec').setProcessorParam).toBe(parameterWriter);
+        expect(project.templateArpeggiatorAuthoring.read('spec').addProcessor).toBe(processorAdder);
     });
 
     it("seeds template devices with Levain's section patches and Toaster's pad names", () => {
@@ -433,6 +567,12 @@ describe('registerDeviceEnginePorts after registration', () => {
                 levain.createLevainTemplateDeviceState(instrumentId)
             );
         }
+        expect(content.toasterDeviceState).toBe(toaster.createDefaultToasterDeviceState);
+        expect(content.toasterDeviceState()).toEqual(toaster.createDefaultToasterDeviceState());
+        expect(content.toasterDeviceState()).not.toBe(content.toasterDeviceState());
+        expect(content.toasterPadNames).toBe(toaster.getAuthoredDefaultPadNames);
+        expect(content.toasterPadNames()).toEqual(toaster.getAuthoredDefaultPadNames());
+        expect(content.toasterPadNames()).not.toBe(content.toasterPadNames());
         expect(content.defaultPadNames).toBe(toaster.getDefaultPadNames);
         const padNames = content.defaultPadNames();
         expect(padNames.length).toBeGreaterThan(0);
@@ -588,6 +728,15 @@ describe('registerDeviceEnginePorts after registration', () => {
         expect(() => project.templateDeviceContent.configure({ ...content, defaultPadNames: () => [] })).toThrow(
             /templateDeviceContent\.configure: .*differs/
         );
+        expect(() => project.templateDeviceContent.configure({ ...content, toasterPadNames: () => [] })).toThrow(
+            /templateDeviceContent\.configure: .*differs/
+        );
+        expect(() =>
+            project.templateDeviceContent.configure({
+                ...content,
+                toasterDeviceState: () => ({ version: 0, data: {} }),
+            })
+        ).toThrow(/templateDeviceContent\.configure: .*differs/);
         expect(() => project.storedDrumVoices.configure({ voicesOf: () => ({ status: 'unknown' }) })).toThrow(
             /storedDrumVoices\.configure: .*differs/
         );

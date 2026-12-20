@@ -11,7 +11,7 @@ describe('setSoloMode', () => {
     it('does not update when solo mode state is missing', () => {
         soloModeStore.set(null);
 
-        setSoloMode('afl');
+        setSoloMode('pfl');
 
         expect(soloModeStore.value).toBeNull();
     });
@@ -19,8 +19,8 @@ describe('setSoloMode', () => {
     it('writes the solo mode when solo mode state exists', () => {
         soloModeStore.set(defaultSoloModeState);
 
-        setSoloMode('afl');
+        setSoloMode('pfl');
 
-        expect(soloModeStore.value).toEqual({ soloMode: 'afl' });
+        expect(soloModeStore.value).toEqual({ soloMode: 'pfl' });
     });
 });

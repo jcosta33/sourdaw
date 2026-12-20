@@ -36,6 +36,12 @@ export type RecordingSession = {
     onTerminal: RecordingTerminalCallback | null;
     stopFlushTimer: ReturnType<typeof setTimeout> | null;
     producerStopFrameCount: number | null;
+    manualStop?: {
+        context: AudioContext;
+        hasBrowserClock: () => boolean;
+        requestedFrame?: number;
+        prefix?: { frameCount: number; sampleZeroContextFrame: number | null };
+    };
     /** OPFS entry the worker drains into. Minted on the main thread so
      * settlement can remove it whatever the outcome; null once removal has
      * been claimed. */

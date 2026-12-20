@@ -116,6 +116,7 @@ function readMutationProtections(prompt: string, context: ProjectContext) {
         positivePrompt: maskRanges(trackMasked, clipRanges),
         objectIds: [...new Set([...reading.protectedTrackIds, ...clips.clips.map((clip) => clip.id)])],
         unresolved,
+        unreadHeldClauses: reading.unreadHeldClauses,
     };
 }
 
@@ -508,6 +509,7 @@ export function prepareCreativeInterpretationCatalog(input: {
     const unresolvedExplicitReferences = [
         ...new Set([
             ...protections.unresolved,
+            ...protections.unreadHeldClauses,
             ...collectQuotedSpans(trimmedPrompt).filter((span) => !knownNames.has(normalizeAgentReferenceText(span))),
         ]),
     ];

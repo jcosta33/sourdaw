@@ -49,6 +49,7 @@ export function judgeModuleTierRows(input: { rows: ModuleTierRow[]; manifest: Ma
 export function computeWorkerSpawnRows(input: {
     files: { absolutePath: string; repoPath: string }[];
     sourceFileFor: (absolutePath: string) => SourceFile | undefined;
+    repositoryRoot?: string;
 }): { rows: WorkerRow[]; details: Map<string, string> };
 export function findWorkerSpawnState(repositoryRoot?: string): { rows: WorkerRow[]; details: Map<string, string> };
 export function findModuleTierState(
