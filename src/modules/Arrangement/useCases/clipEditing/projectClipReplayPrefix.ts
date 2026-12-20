@@ -6,6 +6,7 @@ import { DEFAULT_TEMPO_BPM } from '#/utils/tempoDefaults';
 
 import { type ClipAutomationLaneSnapshot } from '../../events/arrangementClipStateSnapshots';
 import { type TakeLane } from '../../models/TakeLane';
+import { getAlternativeClips } from '../../models/TrackAlternativeClips';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 import { type Track } from '../../stores/trackStore';
 import { getTrackStoreState } from '../getTrackStoreState';
@@ -39,6 +40,11 @@ export function projectClipReplayPrefix(
         clips: tracks.flatMap((track) => track.clips.map((clip) => ({ owningTrackId: track.id, clip }))),
         lanes: initial?.automationLanes ?? getAutomationLanes(),
         tracks,
+        inactiveAlternativeClipNames: tracks.flatMap((track) =>
+            track.alternatives
+                .filter((alternative) => alternative.id !== track.activeAlternativeId)
+                .flatMap((alternative) => getAlternativeClips(track, alternative).map((clip) => clip.name))
+        ),
         takeLanes: structuredClone(initial?.takeLanes ?? takeLaneStore.value?.lanes ?? []),
         clock,
         timeline: capturedTimeline(clock),

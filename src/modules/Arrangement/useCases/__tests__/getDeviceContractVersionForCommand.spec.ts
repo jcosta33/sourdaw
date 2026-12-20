@@ -44,8 +44,8 @@ const INTENTIONAL_DESCRIPTOR_VERSION_BUMPS: Readonly<Record<string, string>> = {
     // Gluten Lookahead is unavailable for latency-changing automation.
     gluten: 'descriptor-v1:03cf88ff',
     bacteria: 'descriptor-v1:9d783f8c',
-    // Crust declares the hidden output-bit-depth default used for exact command replay.
-    crust: 'descriptor-v1:8b5fc693',
+    // Crust True Peak and Lookahead are unavailable for latency-changing automation.
+    crust: 'descriptor-v1:391f1e97',
     // The compressor declares its Auto Makeup switch (ADR 0064).
     'builtin-compressor': 'descriptor-v1:e1a4ea97',
     // The limiter declares its Auto Makeup switch (ADR 0066).
@@ -54,6 +54,8 @@ const INTENTIONAL_DESCRIPTOR_VERSION_BUMPS: Readonly<Record<string, string>> = {
     'builtin-stereo-widener': 'descriptor-v1:79aea814',
     // Fermenter model 5 (SEM) uses Q damping (1/Q) rather than 2 - value.
     fermenter: 'descriptor-v1:c7a69f07',
+    // #8748 documents the electric piano's 0.45 per-voice headroom scale in ELECTRIC_PIANO_GUIDANCE.
+    'faust-rhodes': 'descriptor-v1:0a8866b4',
 };
 
 const BASELINE_DESCRIPTOR_VERSION_PINS: Readonly<Record<string, string>> = {

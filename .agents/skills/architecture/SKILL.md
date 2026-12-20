@@ -70,7 +70,7 @@ presentations/  →  useCases/  →  repositories/ | stores/ | services/
 - Business/IO never imports `presentations/` (`business-no-presentations`).
 - Only `useCases/` orchestrate `repositories/` (`usecases-only-write-boundary-to-repositories`).
 - Repositories never import any module's `useCases|handlers|presentations` (`repositories-no-business`), and avoid foreign stores/events; same-module store access stays a thin adapter.
-- Models, events, services, validators, and transformers stay pure (`*-are-pure` / `*-must-stay-pure`).
+- Models, events, services, validators, and transformers stay pure (`*-are-pure` / `*-must-stay-pure`). Keep vendor and library runtime handles out of them and public data payloads; a module may call the library it owns. Type-only references inside that module are allowed, as are React types in presentation.
 - Replay and projection computations use recorded identities, times and seeds; creation boundaries may
   mint values once and carry them in the resulting data. The static guard rejects direct property reads
   of ambient clock and random APIs, `Date()` with any arguments, and `new Date()` with no arguments

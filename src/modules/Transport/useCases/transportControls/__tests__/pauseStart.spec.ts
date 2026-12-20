@@ -100,7 +100,6 @@ describe('Pause/Start Playback', () => {
             expect(mocks.stopAllScheduled).toHaveBeenCalled();
             expect(mocks.updateTransportState).toHaveBeenCalledWith({
                 isPlaying: false,
-                isRecording: false,
                 playheadPosition: 0,
             });
         });
