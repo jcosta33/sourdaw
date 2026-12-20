@@ -1750,12 +1750,14 @@ impl LevainEngine {
 
     /// Look up the authored zone beside a note's own velocity layer for the
     /// CC1 dynamic-layer crossfade (audit F6). The primary zone's own `vel`
-    /// range is the layer boundary: the next layer is the zone authoring the
-    /// velocity just past that boundary, probed through the same
-    /// articulation/mic/note lookup that chose the primary. That reads the
-    /// bank's real layer layout — shipped banks author two, three or four
-    /// uneven velocity layers — instead of partitioning velocity into a
-    /// fixed count of equal slots.
+    /// range is the layer boundary: the next layer is the nearest zone
+    /// authoring a velocity past that boundary, found through the same
+    /// articulation/mic/note lookup that chose the primary. The search walks
+    /// outwards so a hole in the velocity ladder (a missing authored layer)
+    /// does not hide a layer that exists beyond it. That reads the bank's
+    /// real layer layout — shipped banks author two, three or four uneven
+    /// velocity layers — instead of partitioning velocity into a fixed count
+    /// of equal slots.
     ///
     /// Each mic position prefers its layer above the note's own, else the one
     /// below; a position whose primary is a borrowed velocity-gap alias has
@@ -1785,22 +1787,32 @@ impl LevainEngine {
             }
             let mut found = None;
             if primary_zone.vel.hi < 127 {
-                found = self.adjacent_zone_at(
-                    articulation,
-                    mic as MicId,
-                    note,
-                    primary_zone,
-                    primary_zone.vel.hi + 1,
-                );
+                for candidate_velocity in (primary_zone.vel.hi + 1)..=127 {
+                    found = self.adjacent_zone_at(
+                        articulation,
+                        mic as MicId,
+                        note,
+                        primary_zone,
+                        candidate_velocity,
+                    );
+                    if found.is_some() {
+                        break;
+                    }
+                }
             }
             if found.is_none() && primary_zone.vel.lo > 0 {
-                found = self.adjacent_zone_at(
-                    articulation,
-                    mic as MicId,
-                    note,
-                    primary_zone,
-                    primary_zone.vel.lo - 1,
-                );
+                for candidate_velocity in (0..primary_zone.vel.lo).rev() {
+                    found = self.adjacent_zone_at(
+                        articulation,
+                        mic as MicId,
+                        note,
+                        primary_zone,
+                        candidate_velocity,
+                    );
+                    if found.is_some() {
+                        break;
+                    }
+                }
             }
             *layer = found;
         }
@@ -1998,6 +2010,19 @@ mod tests {
     fn rms(samples: &[f32]) -> f32 {
         let sum: f32 = samples.iter().map(|value| value * value).sum();
         (sum / samples.len() as f32).sqrt()
+    }
+
+    /// Amplitude of one tone in a window holding whole cycles of it.
+    fn tone_amplitude(samples: &[f32], hz: f32) -> f32 {
+        let omega = std::f32::consts::TAU * hz / SAMPLE_RATE;
+        let (mut sine, mut cosine) = (0.0_f32, 0.0_f32);
+        for (index, sample) in samples.iter().enumerate() {
+            let phase = omega * index as f32;
+            sine += sample * phase.sin();
+            cosine += sample * phase.cos();
+        }
+        let magnitude = (sine * sine + cosine * cosine).sqrt();
+        2.0 * magnitude / samples.len() as f32
     }
 
     fn high_band_rms(samples: &[f32]) -> f32 {
@@ -2858,33 +2883,31 @@ mod tests {
         );
     }
 
-    /// A shipped string sustain shape: two velocity layers at 110 Hz (0-63)
-    /// and 440 Hz (64-127) on one note, so which layer is sounding reads from
-    /// the output's zero-crossing rate or its level.
-    fn two_velocity_layer_engine() -> LevainEngine {
+    /// A note whose velocity layers each carry their own tone, so which layer
+    /// is sounding reads from the output's frequency content or its level.
+    fn velocity_layered_engine(layers: &[(f32, VelRange)]) -> LevainEngine {
         let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
         engine.set_param("humanize", 0.0);
-        let low_data: Vec<f32> = (0..SAMPLE_FRAMES)
-            .map(|frame| (std::f32::consts::TAU * 110.0 * frame as f32 / SAMPLE_RATE).sin())
-            .collect();
-        let high_data: Vec<f32> = (0..SAMPLE_FRAMES)
-            .map(|frame| (std::f32::consts::TAU * 440.0 * frame as f32 / SAMPLE_RATE).sin())
-            .collect();
-        let low_sample = engine
-            .add_sample(low_data, SAMPLE_FRAMES, 1, SAMPLE_RATE)
-            .expect("low sample should fit the bank");
-        let high_sample = engine
-            .add_sample(high_data, SAMPLE_FRAMES, 1, SAMPLE_RATE)
-            .expect("high sample should fit the bank");
-        engine.add_zone(wide_zone(0, low_sample, VelRange { lo: 0, hi: 63 }, false));
-        engine.add_zone(wide_zone(
-            1,
-            high_sample,
-            VelRange { lo: 64, hi: 127 },
-            false,
-        ));
+        for (index, &(frequency, velocity)) in layers.iter().enumerate() {
+            let data: Vec<f32> = (0..SAMPLE_FRAMES)
+                .map(|frame| (std::f32::consts::TAU * frequency * frame as f32 / SAMPLE_RATE).sin())
+                .collect();
+            let sample_id = engine
+                .add_sample(data, SAMPLE_FRAMES, 1, SAMPLE_RATE)
+                .expect("test sample should fit the bank");
+            engine.add_zone(wide_zone(index as u32, sample_id, velocity, false));
+        }
         engine.build_zone_map(1, 1).expect("zone map should build");
         engine
+    }
+
+    /// A shipped string sustain shape: two velocity layers at 110 Hz (0-63)
+    /// and 440 Hz (64-127) on one note.
+    fn two_velocity_layer_engine() -> LevainEngine {
+        velocity_layered_engine(&[
+            (110.0, VelRange { lo: 0, hi: 63 }),
+            (440.0, VelRange { lo: 64, hi: 127 }),
+        ])
     }
 
     /// Drive CC1 to `value` and snap the smoothed position to its S-curved
@@ -2906,6 +2929,7 @@ mod tests {
     fn cc1_dynamic_layer_sweep_traverses_the_velocity_adjacent_zones() {
         fn single_zone_engine(freq_hz: f32) -> LevainEngine {
             let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+            engine.set_param("humanize", 0.0);
             let data: Vec<f32> = (0..SAMPLE_FRAMES)
                 .map(|frame| (std::f32::consts::TAU * freq_hz * frame as f32 / SAMPLE_RATE).sin())
                 .collect();
@@ -3035,6 +3059,136 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A held note at an interior CC1 must carry both attached layer streams.
+    /// A switch at the midpoint (all of one layer, none of the other) would
+    /// keep the endpoints and every RMS check above green.
+    #[test]
+    fn cc1_midpoint_blends_both_velocity_layers_at_the_engine_output() {
+        let mut engine = two_velocity_layer_engine();
+        settled_cc1(&mut engine, 64);
+        engine.note_on(60, 32);
+        let rendered = render(&mut engine, 50);
+        let window = &rendered[1600..];
+        let low = tone_amplitude(window, 110.0);
+        let high = tone_amplitude(window, 440.0);
+        assert!(
+            low > 0.02 && high > 0.02,
+            "CC1 64 must blend both attached layers, got 110 Hz {low} and 440 Hz {high}"
+        );
+        assert!(
+            low.min(high) > 0.25 * low.max(high),
+            "CC1 64 must blend both layers by an equal-power curve, not switch: \
+             110 Hz {low}, 440 Hz {high}"
+        );
+    }
+
+    /// Clarinet sustain authors 0-41 / 42-84 / 85-127 layers. A velocity-20
+    /// note's pair is the 0-41 layer it selected and the 42-84 neighbour; the
+    /// 85-127 layer is not attached. CC1 must blend the pair across its whole
+    /// range without muting the velocity-selected layer at the default CC1.
+    #[test]
+    fn cc1_blends_uneven_three_layer_boundaries_and_keeps_velocity_content() {
+        let layers = [
+            (110.0, VelRange { lo: 0, hi: 41 }),
+            (440.0, VelRange { lo: 42, hi: 84 }),
+            (880.0, VelRange { lo: 85, hi: 127 }),
+        ];
+
+        let mut soft = velocity_layered_engine(&layers);
+        settled_cc1(&mut soft, 64);
+        soft.note_on(60, 20);
+        let rendered = render(&mut soft, 50);
+        let window = &rendered[1600..];
+        let low = tone_amplitude(window, 110.0);
+        let mid = tone_amplitude(window, 440.0);
+        let top = tone_amplitude(window, 880.0);
+        assert!(
+            low > 0.02 && mid > 0.02,
+            "a velocity-20 clarinet note at CC1 64 must blend the 0-41 layer it \
+             selected with its 42-84 neighbour: 110 Hz {low}, 440 Hz {mid}"
+        );
+        assert!(
+            top < low.min(mid),
+            "the unattached 85-127 layer must not sound: 880 Hz {top}"
+        );
+
+        let mut middle_high = velocity_layered_engine(&layers);
+        settled_cc1(&mut middle_high, 127);
+        middle_high.note_on(60, 60);
+        let rendered = render(&mut middle_high, 50);
+        let window = &rendered[1600..];
+        let mid = tone_amplitude(window, 440.0);
+        let top = tone_amplitude(window, 880.0);
+        assert!(
+            top > 0.02 && top > 4.0 * mid,
+            "a velocity-60 note at CC1 127 must reach the 85-127 top layer \
+             across the uneven 84/85 boundary: 440 Hz {mid}, 880 Hz {top}"
+        );
+    }
+
+    /// Horn sustain authors 0-31 / 32-63 / 64-94 / 95-127 layers. A
+    /// velocity-100 note attaches its 95-127 primary and the 64-94 neighbour;
+    /// CC1 64 must blend both, not leave the note clamped to one layer.
+    #[test]
+    fn cc1_blends_uneven_four_layer_boundaries() {
+        let layers = [
+            (110.0, VelRange { lo: 0, hi: 31 }),
+            (440.0, VelRange { lo: 32, hi: 63 }),
+            (880.0, VelRange { lo: 64, hi: 94 }),
+            (1320.0, VelRange { lo: 95, hi: 127 }),
+        ];
+        let mut loud = velocity_layered_engine(&layers);
+        settled_cc1(&mut loud, 64);
+        loud.note_on(60, 100);
+        let rendered = render(&mut loud, 50);
+        let window = &rendered[1600..];
+        let third = tone_amplitude(window, 880.0);
+        let fourth = tone_amplitude(window, 1320.0);
+        assert!(
+            third > 0.02 && fourth > 0.02,
+            "a velocity-100 horn note at CC1 64 must blend its 95-127 layer with \
+             the 64-94 neighbour, not stay clamped on one: 880 Hz {third}, \
+             1320 Hz {fourth}"
+        );
+        assert!(
+            third.min(fourth) > 0.25 * third.max(fourth),
+            "CC1 64 must blend the 64-94 and 95-127 layers equally: \
+             880 Hz {third}, 1320 Hz {fourth}"
+        );
+    }
+
+    /// Shipped oboe staccato keys can author only 0-41 and 85-127 (the middle
+    /// layer is absent). The adjacency search must cross that hole: a soft
+    /// note reaches the higher layer at CC1 127 and a loud note the lower one
+    /// at CC1 0.
+    #[test]
+    fn cc1_layer_adjacency_crosses_an_unauthored_velocity_hole() {
+        let layers = [
+            (110.0, VelRange { lo: 0, hi: 41 }),
+            (440.0, VelRange { lo: 85, hi: 127 }),
+        ];
+
+        let mut soft = velocity_layered_engine(&layers);
+        settled_cc1(&mut soft, 127);
+        soft.note_on(60, 32);
+        let soft_crossings = zero_crossings(&render(&mut soft, 24));
+        assert!(
+            soft_crossings >= 40,
+            "a velocity-32 note must still reach the authored 85-127 layer across \
+             the missing 42-84 hole at CC1 127, got {soft_crossings} crossings"
+        );
+
+        let mut loud = velocity_layered_engine(&layers);
+        settled_cc1(&mut loud, 0);
+        loud.note_on(60, 100);
+        let loud_crossings = zero_crossings(&render(&mut loud, 24));
+        assert!(
+            loud_crossings <= 24,
+            "a velocity-100 note must reach the authored 0-41 layer across the \
+             hole at CC1 0, got {loud_crossings} crossings"
+        );
     }
 
     #[test]

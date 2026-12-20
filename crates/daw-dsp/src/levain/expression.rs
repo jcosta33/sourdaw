@@ -72,25 +72,21 @@ impl DynamicCrossfader {
 }
 
 /// Equal-power gain of a voice's two attached velocity layers at a smoothed
-/// CC1 position. `primary_center` and `secondary_center` are the normalized
-/// velocity-range centres of the two zones: the pair spans that window, with
-/// the lower layer at full weight below the lower centre, the higher layer at
-/// full weight above the higher centre, and `cos`/`sin` of the clamped
-/// position between them. Neither weight is ever zero for both streams, so
-/// CC1's ends cannot silence a held note.
+/// CC1 position (0.0 - 1.0). The two attached zones' velocity-range centres
+/// order the pair: the lower layer takes `cos` of the CC1 angle and the higher
+/// layer `sin`, across the whole CC1 range rather than a clamped slice of it.
+/// So CC1 0 leaves the lower layer at full weight, CC1 127 the higher, every
+/// intermediate value blends them by an equal-power curve, and neither weight
+/// is ever zero for both streams. The tiny negative `f32` cosine at π/2 is
+/// clamped to zero so a weight never becomes negative.
 pub(super) fn dynamic_layer_gains(
     cc1: f32,
     primary_center: f32,
     secondary_center: f32,
 ) -> (f32, f32) {
-    let span = (primary_center - secondary_center).abs();
-    if span <= f32::EPSILON {
-        return (1.0, 0.0);
-    }
-    let low_center = primary_center.min(secondary_center);
-    let position = ((cc1 - low_center) / span).clamp(0.0, 1.0);
-    let (sin, cos) = (position * std::f32::consts::FRAC_PI_2).sin_cos();
-    if primary_center < secondary_center {
+    let (sin, cos) = (cc1.clamp(0.0, 1.0) * std::f32::consts::FRAC_PI_2).sin_cos();
+    let (sin, cos) = (sin.max(0.0), cos.max(0.0));
+    if primary_center <= secondary_center {
         (cos, sin)
     } else {
         (sin, cos)
@@ -235,19 +231,20 @@ mod tests {
         crossfader.cc1_target()
     }
 
-    /// Every shipped bank's layers are unequal, so a voice's two-layer
-    /// window must follow the centres of the actual pair it blends (two
-    /// 0-63/64-127 string layers, three woodwind layers, four horn layers)
-    /// rather than a fixed slot count. Moving CC1 one step must change both
-    /// weights only a little, they must stay equal-power, and at least one
-    /// must always carry signal — including at CC1 0 and 127.
+    /// Every shipped bank's layers are unequal, so a voice's pair must be
+    /// ordered by the centres of the actual zones it blends (two 0-63/64-127
+    /// string layers, three woodwind layers, four horn layers) rather than a
+    /// fixed slot count. Moving CC1 one step must change both weights only a
+    /// little, they must stay equal-power and non-negative, the higher layer
+    /// weight must not fall, and at least one must always carry signal —
+    /// including at CC1 0 and 127.
     #[test]
     fn dynamic_layer_gains_are_equal_power_and_continuous_across_cc1_steps() {
         let layer_pairs = [
             (31.5 / 127.0, 95.5 / 127.0),
             (95.5 / 127.0, 31.5 / 127.0),
             (20.5 / 127.0, 63.0 / 127.0),
-            (63.0 / 127.0, 106.5 / 127.0),
+            (63.0 / 127.0, 106.0 / 127.0),
             (15.5 / 127.0, 47.5 / 127.0),
             (47.5 / 127.0, 79.0 / 127.0),
             (79.0 / 127.0, 111.0 / 127.0),

@@ -778,7 +778,8 @@ pub struct LevainVoice {
     layer_gain_primary: [f32; MAX_MIC_POSITIONS],
     layer_gain_secondary: [f32; MAX_MIC_POSITIONS],
     /// Normalized velocity-range centre of each position's primary zone and
-    /// attached dynamic layer: the voice's own CC1 dynamic window.
+    /// attached dynamic layer; the centres order the two streams on the CC1
+    /// axis.
     layer_primary_center: [f32; MAX_MIC_POSITIONS],
     layer_secondary_center: [f32; MAX_MIC_POSITIONS],
 
@@ -1268,8 +1269,9 @@ impl LevainVoice {
 
     /// Update this block's CC1-derived blend weights for the primary zone and
     /// the attached dynamic layer. `cc1` is the engine's smoothed 0..1 CC1
-    /// position; each attached position's two weights span its own pair's
-    /// velocity-range centres. A no-op on positions without an attached layer.
+    /// position and spans the whole range across each attached position's
+    /// pair, the higher velocity-range centre taking the higher CC1 side. A
+    /// no-op on positions without an attached layer.
     pub fn update_dynamic_layer_gains(&mut self, cc1: f32) {
         for mic in 0..MAX_MIC_POSITIONS {
             if !self.layer_attached[mic] {
