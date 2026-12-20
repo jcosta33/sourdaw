@@ -24,7 +24,12 @@ import { readSecondsAtBeat, readTempoAtBeat } from '#/modules/Transport/stores';
 
 import { loadBasicPitchModel } from '../repositories/loadBasicPitchModel';
 
-import { projectAudibleClipWindow, type AudibleClipWindow, type AudibleSourceSpan } from './projectAudibleClipWindow';
+import {
+    projectAudibleClipWindow,
+    type AudibleClipWindow,
+    type AudibleSourceSpan,
+    type ClipPlaybackFields,
+} from './projectAudibleClipWindow';
 
 /**
  * The Basic Pitch neural network was trained on exactly 22 050 Hz input; any
@@ -213,6 +218,25 @@ async function transcribeSpanNotes(
     });
 }
 
+function resolveAudibleWindow(
+    clip: ClipPlaybackFields,
+    buffer: AudioBuffer,
+    clipId: string,
+    secondsAtBeat: (beat: number) => number
+): AudibleClipWindow | null {
+    const audible = projectAudibleClipWindow(
+        clip,
+        readTempoAtBeat({ beat: clip.startBeat }),
+        buffer.duration,
+        secondsAtBeat
+    );
+    if (!audible || audible.spans.length === 0) {
+        logger.warn(`[Basic Pitch] No audible source window for clip: ${clipId}`);
+        return null;
+    }
+    return audible;
+}
+
 /**
  * Convert an audio clip to MIDI notes using polyphonic pitch detection.
  * This is significantly more accurate than the simple onset-detection
@@ -250,15 +274,10 @@ export async function polyphonicAudioToMidi(
         return null;
     }
 
+    const clipStartBeat = clip.startBeat;
     const secondsAtBeat = (beat: number) => readSecondsAtBeat({ beat });
-    const audible = projectAudibleClipWindow(
-        clip,
-        readTempoAtBeat({ beat: clip.startBeat }),
-        buffer.duration,
-        secondsAtBeat
-    );
-    if (!audible || audible.spans.length === 0) {
-        logger.warn(`[Basic Pitch] No audible source window for clip: ${clipId}`);
+    const audible = resolveAudibleWindow(clip, buffer, clipId, secondsAtBeat);
+    if (!audible) {
         return null;
     }
 
@@ -283,7 +302,7 @@ export async function polyphonicAudioToMidi(
         logger.info(`[Basic Pitch] Resampling input from ${buffer.sampleRate}Hz to ${BASIC_PITCH_SAMPLE_RATE}Hz`);
     }
 
-    const clipStartSeconds = secondsAtBeat(clip.startBeat);
+    const clipStartSeconds = secondsAtBeat(clipStartBeat);
     const notes: NoteEventTime[] = [];
 
     for (const span of audible.spans) {
@@ -312,7 +331,7 @@ export async function polyphonicAudioToMidi(
     return {
         notes,
         sourceClip: {
-            startBeat: clip.startBeat,
+            startBeat: clipStartBeat,
             endBeat: clip.endBeat,
             name: clip.name,
             projectRevision,
