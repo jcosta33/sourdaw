@@ -26,12 +26,14 @@ class ControlledWorker {
     static instances: ControlledWorker[] = [];
     static postMessageError: Error | undefined;
     static constructorError: Error | undefined;
+    messageHandlerBeforePostMessage: ((event: MessageEvent<DawProjectZipWorkerResponse>) => void) | null = null;
     received: DawProjectZipWorkerRequest | undefined;
     onmessage: ((event: MessageEvent<DawProjectZipWorkerResponse>) => void) | null = null;
     onerror: ((event: ErrorEvent) => void) | null = null;
     onmessageerror: ((event: MessageEvent) => void) | null = null;
     postMessage = vi.fn<(message: DawProjectZipWorkerRequest, transfer: Transferable[]) => void>(
         (message, transfer) => {
+            this.messageHandlerBeforePostMessage = this.onmessage;
             if (ControlledWorker.postMessageError) {
                 throw ControlledWorker.postMessageError;
             }
@@ -51,6 +53,55 @@ class ControlledWorker {
         this.onmessage?.({ data: response } as MessageEvent<DawProjectZipWorkerResponse>);
     }
 }
+
+function expectWorkerCleanedUp(worker: ControlledWorker, remove: ReturnType<typeof vi.spyOn>): void {
+    expect(worker.onmessage).toBeNull();
+    expect(worker.onerror).toBeNull();
+    expect(worker.onmessageerror).toBeNull();
+    expect(remove).toHaveBeenCalledOnce();
+    expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
+    expect(worker.terminate).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+}
+
+async function expectStaleEventsIgnored(
+    worker: ControlledWorker,
+    staleMessage: (event: MessageEvent<DawProjectZipWorkerResponse>) => void,
+    controller: AbortController,
+    remove: ReturnType<typeof vi.spyOn>
+): Promise<void> {
+    staleMessage({ data: { type: 'success', entries: {} } } as MessageEvent<DawProjectZipWorkerResponse>);
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(worker.terminate).toHaveBeenCalledOnce();
+    expect(remove).toHaveBeenCalledOnce();
+    expect(worker.onmessage).toBeNull();
+    expect(worker.onerror).toBeNull();
+    expect(worker.onmessageerror).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+}
+
+const malformedReplies: Array<{ label: string; reply: unknown }> = [
+    { label: 'null reply', reply: null },
+    { label: 'undefined reply', reply: undefined },
+    { label: 'string reply', reply: 'not a response' },
+    { label: 'number reply', reply: 42 },
+    { label: 'plain array reply', reply: [] },
+    { label: 'missing type', reply: {} },
+    { label: 'unknown type', reply: { type: 'unknown', entries: {} } },
+    { label: 'success missing entries', reply: { type: 'success' } },
+    { label: 'error missing message', reply: { type: 'error' } },
+    { label: 'error non-string message', reply: { type: 'error', message: 42 } },
+    { label: 'null entries', reply: { type: 'success', entries: null } },
+    { label: 'array entries', reply: { type: 'success', entries: [] } },
+    { label: 'string entries', reply: { type: 'success', entries: 'not entries' } },
+    { label: 'non-plain entries', reply: { type: 'success', entries: new Map() } },
+    { label: 'typed-array leaf', reply: { type: 'success', entries: { 'project.xml': new Uint8Array([1]) } } },
+];
+
+const malformedReplyCases = (['header', 'audio'] as const).flatMap((phase) =>
+    malformedReplies.map(({ label, reply }) => ({ phase, label, reply }))
+);
 
 beforeEach(() => {
     ControlledWorker.instances = [];
@@ -102,14 +153,20 @@ describe('extractDawProjectZipEntries', () => {
 
     it.each(['header', 'audio'] as const)('rejects malformed %s replies', async (phase) => {
         const promise = extractDawProjectZipEntries({ bytes: new Uint8Array([1]), phase, restrictLimits: {} });
-        const outcome = promise.then(
-            () => 'resolved',
-            (error: Error) => error.message
-        );
-        ControlledWorker.instances[0]?.respond({ type: 'success', entries: { invalid: 'not a buffer' } });
-        await Promise.resolve();
-        expect(await Promise.race([outcome, Promise.resolve('pending')])).toMatch(/response/i);
-        expect(ControlledWorker.instances[0]?.terminate).toHaveBeenCalledOnce();
+        const worker = ControlledWorker.instances[0];
+        assert(worker);
+        worker.respond({ type: 'success', entries: { invalid: 'not a buffer' } });
+        await expect(promise).rejects.toThrow('Invalid DAWproject ZIP extraction worker response');
+        expect(worker.terminate).toHaveBeenCalledOnce();
+    });
+
+    it.each(malformedReplyCases)('rejects malformed $phase reply: $label', async ({ phase, reply }) => {
+        const promise = extractDawProjectZipEntries({ bytes: new Uint8Array([1]), phase, restrictLimits: {} });
+        const worker = ControlledWorker.instances[0];
+        assert(worker);
+        worker.respond(reply);
+        await expect(promise).rejects.toThrow('Invalid DAWproject ZIP extraction worker response');
+        expect(worker.terminate).toHaveBeenCalledOnce();
     });
 
     it.each(['header', 'audio'] as const)('disposes the %s worker on terminal failures', async (phase) => {
@@ -191,25 +248,33 @@ describe('extractDawProjectZipEntries', () => {
     });
 
     it('transfers bytes and the phase/limits to the worker and terminates after success', async () => {
+        vi.useFakeTimers();
+        const controller = new AbortController();
+        const remove = vi.spyOn(controller.signal, 'removeEventListener');
         const input = new Uint8Array([1, 2, 3]);
         const promise = extractDawProjectZipEntries({
             bytes: input,
             phase: 'header',
             restrictLimits: { maxArchiveBytes: 64 },
+            signal: controller.signal,
         });
         const worker = ControlledWorker.instances[0];
+        assert(worker);
+        const staleMessage = worker.onmessage;
+        assert(staleMessage);
         const output = new Uint8Array([7, 8]);
 
-        worker?.respond({ type: 'success', entries: { 'project.xml': output.buffer } });
+        worker.respond({ type: 'success', entries: { 'project.xml': output.buffer } });
 
         await expect(promise).resolves.toEqual({ entries: { 'project.xml': output } });
-        const [request, transfer] = worker?.postMessage.mock.calls[0] ?? [];
+        const [request, transfer] = worker.postMessage.mock.calls[0] ?? [];
         expect(request?.phase).toBe('header');
         expect(request?.restrictLimits).toEqual({ maxArchiveBytes: 64 });
         expect(request?.bytes).toBeInstanceOf(ArrayBuffer);
         expect(input.byteLength).toBe(0);
         expect(transfer).toEqual([request?.bytes]);
-        expect(worker?.terminate).toHaveBeenCalledOnce();
+        expectWorkerCleanedUp(worker, remove);
+        await expectStaleEventsIgnored(worker, staleMessage, controller, remove);
     });
 
     it('terminates and rejects worker-reported archive errors', async () => {
@@ -228,12 +293,25 @@ describe('extractDawProjectZipEntries', () => {
     });
 
     it('terminates when transferring the request to the worker fails', async () => {
+        vi.useFakeTimers();
+        const controller = new AbortController();
+        const remove = vi.spyOn(controller.signal, 'removeEventListener');
         ControlledWorker.postMessageError = new Error('transfer failed');
 
-        const promise = extractDawProjectZipEntries({ bytes: new Uint8Array([1]), phase: 'audio', restrictLimits: {} });
+        const promise = extractDawProjectZipEntries({
+            bytes: new Uint8Array([1]),
+            phase: 'audio',
+            restrictLimits: {},
+            signal: controller.signal,
+        });
+        const worker = ControlledWorker.instances[0];
+        assert(worker);
+        const staleMessage = worker.messageHandlerBeforePostMessage;
+        assert(staleMessage);
 
         await expect(promise).rejects.toThrow('transfer failed');
-        expect(ControlledWorker.instances[0]?.terminate).toHaveBeenCalledOnce();
+        expectWorkerCleanedUp(worker, remove);
+        await expectStaleEventsIgnored(worker, staleMessage, controller, remove);
     });
 
     it('rejects an already-aborted request without creating a worker', async () => {
@@ -252,7 +330,9 @@ describe('extractDawProjectZipEntries', () => {
     });
 
     it('terminates an in-flight worker on abort and ignores a late response', async () => {
+        vi.useFakeTimers();
         const controller = new AbortController();
+        const remove = vi.spyOn(controller.signal, 'removeEventListener');
         const promise = extractDawProjectZipEntries({
             bytes: new Uint8Array([1]),
             phase: 'header',
@@ -260,12 +340,16 @@ describe('extractDawProjectZipEntries', () => {
             signal: controller.signal,
         });
         const worker = ControlledWorker.instances[0];
+        assert(worker);
+        const staleMessage = worker.onmessage;
+        assert(staleMessage);
 
         controller.abort();
-        worker?.respond({ type: 'success', entries: { 'project.xml': new Uint8Array([9]).buffer } });
+        worker.respond({ type: 'success', entries: { 'project.xml': new Uint8Array([9]).buffer } });
 
         await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
-        expect(worker?.terminate).toHaveBeenCalledOnce();
+        expectWorkerCleanedUp(worker, remove);
+        await expectStaleEventsIgnored(worker, staleMessage, controller, remove);
     });
 });
 
