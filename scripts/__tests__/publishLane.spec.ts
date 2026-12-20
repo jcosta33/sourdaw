@@ -710,6 +710,40 @@ function refusalMessage(run: () => unknown): string {
     throw new Error('expected a refusal, but resolution succeeded');
 }
 
+/**
+ * The single-record pflag StringSlice read: `gh` hands each flag value to Go's CSV reader before
+ * appending its fields. This mirrors that read so the test proves a quoted title is one field.
+ */
+function pflagStringSliceFields(value: string): string[] {
+    const fields: string[] = [];
+    let field = '';
+    let quoted = false;
+    for (let index = 0; index < value.length; index += 1) {
+        const character = value.charAt(index);
+        if (quoted) {
+            if (character === '"') {
+                if (value.charAt(index + 1) === '"') {
+                    field += '"';
+                    index += 1;
+                } else {
+                    quoted = false;
+                }
+            } else {
+                field += character;
+            }
+        } else if (character === '"' && field === '') {
+            quoted = true;
+        } else if (character === ',') {
+            fields.push(field);
+            field = '';
+        } else {
+            field += character;
+        }
+    }
+    fields.push(field);
+    return fields;
+}
+
 const REFUSED_PUBLISH_CASES: Array<[string, FakeInput, RegExp]> = [
     ['zero lanes', { trees: [] }, /expected exactly one locked author lane for issue #12/],
     [
@@ -4738,6 +4772,56 @@ describe('lane publish', () => {
             );
         });
 
+        it('resolves a closed project title and skips an existing closed-project membership', () => {
+            const title = 'Sourdaw Board (retired)';
+            const existing = fakePort({
+                knownProjects: [title],
+                currentMetadata: { labels: [modelLabelName('glm-5.3')], projectTitles: [title] },
+            });
+            expect(
+                publishLane(12, existing.port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
+                    projects: [title.toLowerCase()],
+                })
+            ).toBe(88);
+            expect(existing.calls).toContain('projectList');
+            expect(existing.calls).toContain('prProjects:88');
+            expect(existing.calls.some((call) => call.startsWith('metaEdit:') || call.startsWith('projectEdit:'))).toBe(
+                false
+            );
+
+            const missing = fakePort({
+                knownProjects: [title],
+                currentMetadata: { labels: [modelLabelName('glm-5.3')], projectTitles: [] },
+            });
+            expect(
+                publishLane(12, missing.port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
+                    projects: [title.toLowerCase()],
+                })
+            ).toBe(88);
+            expect(missing.calls.filter((call) => call.startsWith('projectEdit:'))).toEqual([
+                'projectEdit:88:Sourdaw Board (retired)',
+            ]);
+        });
+
+        it('CSV-quotes comma and quote project titles as one gh StringSlice field', () => {
+            const commaTitle = 'Foo, Bar';
+            const quoteTitle = 'The "Big" Board';
+            const commaArgs = addPullRequestProjectsArgs(41, [commaTitle]);
+            const quoteArgs = addPullRequestProjectsArgs(41, [quoteTitle]);
+            const commaAt = commaArgs.indexOf('--add-project');
+            const quoteAt = quoteArgs.indexOf('--add-project');
+            expect(commaAt).toBeGreaterThanOrEqual(0);
+            expect(quoteAt).toBeGreaterThanOrEqual(0);
+            const commaField = commaArgs[commaAt + 1] ?? '';
+            const quoteField = quoteArgs[quoteAt + 1] ?? '';
+            expect(commaField).toBe('"Foo, Bar"');
+            expect(quoteField).toBe('"The ""Big"" Board"');
+            expect(pflagStringSliceFields(commaField)).toEqual([commaTitle]);
+            expect(pflagStringSliceFields(quoteField)).toEqual([quoteTitle]);
+            expect(commaArgs).not.toContain(commaTitle);
+            expect(quoteArgs).not.toContain(quoteTitle);
+        });
+
         it('never inherits issue membership or derives a project from the subject type', () => {
             const bound = fakePort({
                 issueTracker: { projectItems: [{ title: 'Issue Board' }] },
@@ -4780,7 +4864,19 @@ describe('lane publish', () => {
             expect(() => canonicalProjectTitle('Nope', ['Roadmap'])).toThrow(
                 /--project "Nope" matches no project in gh project list/
             );
-            expect(projectListArgs('jcosta33')).toEqual(['project', 'list', '--owner', 'jcosta33', '--format', 'json']);
+            const projectList = projectListArgs('jcosta33');
+            expect(projectList).toEqual([
+                'project',
+                'list',
+                '--owner',
+                'jcosta33',
+                '--format',
+                'json',
+                '--limit',
+                '100',
+                '--closed',
+            ]);
+            expect(Number(projectList[projectList.indexOf('--limit') + 1])).toBeGreaterThan(30);
             expect(pullRequestProjectItemsArgs(41)).toEqual([
                 'pr',
                 'view',

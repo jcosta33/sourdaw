@@ -544,6 +544,18 @@ export function applyPullRequestMetadataArgs(number: number, plan: MetadataEditP
     ];
 }
 
+/**
+ * pflag parses one `--add-project` value as a CSV StringSlice record. Quote titles that could
+ * split into more than one field, and double embedded quotes so the resolved title round-trips as
+ * exactly one project; a raw comma would hand gh two projects.
+ */
+export function csvStringSliceField(title: string): string {
+    if (title === '' || /[",\r\n]/.test(title)) {
+        return `"${title.replaceAll('"', '""')}"`;
+    }
+    return title;
+}
+
 export function addPullRequestProjectsArgs(number: number, titles: string[]): string[] {
     return [
         'pr',
@@ -551,7 +563,7 @@ export function addPullRequestProjectsArgs(number: number, titles: string[]): st
         String(number),
         '--repo',
         REQUIRED_REPOSITORY,
-        ...titles.flatMap((title) => ['--add-project', title]),
+        ...titles.flatMap((title) => ['--add-project', csvStringSliceField(title)]),
     ];
 }
 
@@ -2521,8 +2533,10 @@ export function pullRequestMetadataArgs(number: number): string[] {
     return ['pr', 'view', String(number), '--repo', REQUIRED_REPOSITORY, '--json', 'labels,milestone'];
 }
 
+export const PROJECT_LIST_LIMIT = 100;
+
 export function projectListArgs(owner: string): string[] {
-    return ['project', 'list', '--owner', owner, '--format', 'json'];
+    return ['project', 'list', '--owner', owner, '--format', 'json', '--limit', String(PROJECT_LIST_LIMIT), '--closed'];
 }
 
 export function pullRequestProjectItemsArgs(number: number): string[] {
