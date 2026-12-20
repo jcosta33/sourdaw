@@ -125,6 +125,8 @@ function walkNativeDspCensus(): NativeDspCensus {
         coveredPairs: [],
         perDevice: new Map(),
     };
+    const unexpectedBindingKinds: string[] = [];
+    const unexpectedAudioParamTargets: string[] = [];
 
     for (const factory of NATIVE_DSP_DEVICE_FACTORIES) {
         const descriptors = plugins.filter((plugin) => factory.matches(plugin.id));
@@ -188,9 +190,14 @@ function walkNativeDspCensus(): NativeDspCensus {
                     : PARAMETER_LEVEL_OFFLINE_AUTOMATION_EXEMPTIONS[factory.type]?.[parameter.id];
 
                 if (binding) {
-                    expect(binding.kind).toBe(capability?.kind);
-                    if (binding.kind === 'audioParam') {
-                        expect(binding.targets[0]?.audioParam).toBe(audioParams.get(parameter.id));
+                    if (binding.kind !== capability?.kind) {
+                        unexpectedBindingKinds.push(pair);
+                    }
+                    if (
+                        binding.kind === 'audioParam' &&
+                        binding.targets[0]?.audioParam !== audioParams.get(parameter.id)
+                    ) {
+                        unexpectedAudioParamTargets.push(pair);
                     }
                     census.verdicts += 1;
                     census.coveredPairs.push(pair);
@@ -215,6 +222,8 @@ function walkNativeDspCensus(): NativeDspCensus {
         census.perDevice.set(factory.type, tally);
     }
 
+    expect(unexpectedBindingKinds).toEqual([]);
+    expect(unexpectedAudioParamTargets).toEqual([]);
     return census;
 }
 
@@ -264,9 +273,11 @@ describe('offline device-param automation capability coverage', () => {
                 // frame-addressed curve pair, and never a silent scheduler-side
                 // decision.
                 expect(binding !== null).toBe(mapResolvesTarget || curveWriteTargets !== null);
-                if (binding) {
-                    expect(binding.kind).toBe(curveWriteTargets === null ? 'audioParam' : 'curveWrite');
+                let expectedBindingKind: string | null = null;
+                if (binding !== null) {
+                    expectedBindingKind = curveWriteTargets === null ? 'audioParam' : 'curveWrite';
                 }
+                expect(binding?.kind ?? null).toBe(expectedBindingKind);
             }
 
             node.dispose?.();
@@ -440,10 +451,9 @@ describe('offline device-param automation capability coverage', () => {
         const census = walkNativeDspCensus();
         expect(census.perDevice.get('grinder')).toEqual({ covered: 11, exempt: 28, deviceLevel: false });
 
-        const covered = census.coveredPairs
-            .filter((pair) => pair.startsWith('grinder:'))
-            .map((pair) => pair.slice('grinder:'.length))
-            .sort();
+        const grinderCoveredPairs = census.coveredPairs.filter((pair) => pair.startsWith('grinder:'));
+        const covered = grinderCoveredPairs.map((pair) => pair.slice('grinder:'.length));
+        covered.sort();
         expect(covered).toEqual([
             'bass',
             'gain',

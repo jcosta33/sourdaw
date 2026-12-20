@@ -471,17 +471,18 @@ test('public Web Audio mixdown binds a Grinder gain lane to the exported PCM', a
             NativeDspDeviceStrategy.prototype.resolveOfflineAutomation = function (parameterId: string) {
                 const binding = originalResolve.call(this, parameterId);
                 if (binding) {
+                    let targets: Array<{ scale: number; offset: number; audioParam: boolean }> | null = null;
+                    if (binding.kind === 'audioParam') {
+                        targets = binding.targets.map((target) => ({
+                            scale: target.scale,
+                            offset: target.offset,
+                            audioParam: target.audioParam instanceof AudioParam,
+                        }));
+                    }
                     observedBindings.push({
                         parameterId,
                         kind: binding.kind,
-                        targets:
-                            binding.kind === 'audioParam'
-                                ? binding.targets.map((target) => ({
-                                      scale: target.scale,
-                                      offset: target.offset,
-                                      audioParam: target.audioParam instanceof AudioParam,
-                                  }))
-                                : null,
+                        targets,
                     });
                 }
                 return binding;
