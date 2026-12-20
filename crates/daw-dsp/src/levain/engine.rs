@@ -3025,7 +3025,7 @@ mod tests {
                          got {crossings} zero crossings (110 Hz is about 14)"
                     );
                 }
-                for (window, samples) in rendered.chunks_exact(480).enumerate() {
+                for (window, samples) in rendered.as_chunks::<480>().0.iter().enumerate() {
                     let level = rms(samples);
                     assert!(
                         level > 1e-3,
@@ -3050,7 +3050,7 @@ mod tests {
         for cc1 in [28, 52, 72, 94, 82, 38, 20, 127, 0, 72] {
             settled_cc1(&mut engine, cc1);
             let rendered = render(&mut engine, 24);
-            for (window, samples) in rendered.chunks_exact(480).enumerate() {
+            for (window, samples) in rendered.as_chunks::<480>().0.iter().enumerate() {
                 let level = rms(samples);
                 assert!(
                     level > 1e-3,
