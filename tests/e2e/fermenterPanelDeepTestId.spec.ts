@@ -53,12 +53,8 @@ async function expectFullyPainted(locator: import('@playwright/test').Locator): 
 }
 
 test.describe('Fermenter panel deep — knobs, macros', () => {
-    test.beforeEach(async ({ page }, testInfo) => {
-        await setupWorkspace(page, {
-            localStorage: testInfo.title.includes('workspace paints')
-                ? [{ name: PREFERENCES_STORAGE_KEY, value: JSON.stringify({ json: { theme: 'light' } }) }]
-                : [],
-        });
+    test.beforeEach(async ({ page }) => {
+        await setupWorkspace(page);
         await launch_new_project(page);
     });
 
@@ -203,6 +199,36 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         expect(narrow[1].bottom).toBeLessThanOrEqual(narrow[2].top);
     });
 
+    test('Fermenter panel close button hides the panel', async ({ page }) => {
+        await openFermenter(page);
+
+        const close = page.getByRole('button', { name: /Close Fermenter/i }).first();
+        await close.click();
+        // Closing unmounts the panel: the Close control is gone (a real
+        // visibility flip, not a static toBeVisible on an always-present node).
+        await expect(close).toHaveCount(0);
+    });
+
+    test('Fermenter Macro combobox holds a value', async ({ page }) => {
+        await openFermenter(page);
+
+        // The Macro rig combobox is always present in the mounted Fermenter
+        // panel; assert it holds a value rather than its mere existence.
+        const macro = page.getByRole('combobox', { name: 'Macro' });
+        await expect(macro).toBeVisible({ timeout: 5000 });
+        const value = await macro.inputValue();
+        expect(value.length).toBeGreaterThan(0);
+    });
+});
+
+test.describe('Fermenter panel workspace geometry', () => {
+    test.beforeEach(async ({ page }) => {
+        await setupWorkspace(page, {
+            localStorage: [{ name: PREFERENCES_STORAGE_KEY, value: JSON.stringify({ json: { theme: 'light' } }) }],
+        });
+        await launch_new_project(page);
+    });
+
     for (const viewport of [
         { width: 1280, height: 800 },
         { width: 1680, height: 1020 },
@@ -315,25 +341,4 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
             });
         }
     }
-
-    test('Fermenter panel close button hides the panel', async ({ page }) => {
-        await openFermenter(page);
-
-        const close = page.getByRole('button', { name: /Close Fermenter/i }).first();
-        await close.click();
-        // Closing unmounts the panel: the Close control is gone (a real
-        // visibility flip, not a static toBeVisible on an always-present node).
-        await expect(close).toHaveCount(0);
-    });
-
-    test('Fermenter Macro combobox holds a value', async ({ page }) => {
-        await openFermenter(page);
-
-        // The Macro rig combobox is always present in the mounted Fermenter
-        // panel; assert it holds a value rather than its mere existence.
-        const macro = page.getByRole('combobox', { name: 'Macro' });
-        await expect(macro).toBeVisible({ timeout: 5000 });
-        const value = await macro.inputValue();
-        expect(value.length).toBeGreaterThan(0);
-    });
 });
