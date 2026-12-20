@@ -383,6 +383,12 @@ export function claimTrackerIssue(
     }
 
     try {
+        assertClaimWon(issue, token, gh);
+    } catch (error) {
+        withdrawOwnClaimComment(commentId, gh, error);
+    }
+
+    try {
         setIssueStatus(gh, recheck, 'In progress');
         const confirmed = readIssueNativeState(issue, gh);
         if (
@@ -398,7 +404,31 @@ export function claimTrackerIssue(
                 `"In progress" was not confirmed (${errorMessage(error)}); recover with ${recoveryText(issue, token)}`
         );
     }
+    assertSoleActiveClaimAfterWrite(issue, token, commentId, gh);
     log(`issue #${issue}: claim comment ${commentId} won; native status set to In progress`);
+}
+
+function assertSoleActiveClaimAfterWrite(issue: number, token: string, commentId: number, gh: Gh): void {
+    let claims: ClaimToken[];
+    try {
+        claims = activeClaimTokens(readSettledTimeline(issue, gh));
+    } catch (error) {
+        fail(
+            `issue #${issue} native status is "In progress" after the write, but the active claim could not be ` +
+                `reconfirmed (${errorMessage(error)}); the claim epoch may have been reset and manual repair is required`
+        );
+    }
+    if (claims.length === 1 && claims[0]?.token === token) {
+        return;
+    }
+    const active =
+        claims.length === 0
+            ? 'no active claim comments remain'
+            : `active claims: ${claims.map(describeClaim).join(', ')}`;
+    fail(
+        `issue #${issue} native status is "In progress" after the write, but claim comment ${commentId} is no longer ` +
+            `the sole active claim (${active}); the claim epoch was reset during the claim and manual repair is required`
+    );
 }
 
 export type TrustedClaimRuntime = {

@@ -98,13 +98,26 @@ function completeRelease(
     log: (message: string) => void
 ): void {
     if (state.status.kind !== 'workflow' || state.status.name !== 'Todo') {
+        let readback: IssueNativeState | undefined;
         try {
             setIssueStatus(gh, state, 'Todo');
-            const readback = readIssueNativeState(issue, gh);
+            readback = readIssueNativeState(issue, gh);
             if (readback.state !== 'OPEN' || readback.status.kind !== 'workflow' || readback.status.name !== 'Todo') {
                 fail(`native status read back as ${describeReadBack(readback)}; expected "Todo"`);
             }
         } catch (error) {
+            const preStateBacklog = state.status.kind === 'workflow' && state.status.name === 'Backlog';
+            const readbackBacklog =
+                readback !== undefined && readback.status.kind === 'workflow' && readback.status.name === 'Backlog';
+            if (preStateBacklog || readbackBacklog) {
+                const statusText = preStateBacklog ? 'remains Backlog' : 'is Backlog';
+                fail(
+                    `issue #${issue} claim comment ${commentId} is released while native status ${statusText}; ` +
+                        `the Todo write was not confirmed (${errorMessage(error)}); a released-claim Backlog state ` +
+                        'is treated like a handback outcome and rerun refuses; repair the native status with ' +
+                        'operator or migration action'
+                );
+            }
             fail(
                 `issue #${issue} claim comment ${commentId} is released, but native status "Todo" was not confirmed ` +
                     `(${errorMessage(error)}); rerun pnpm issue:release ${issue} --claim ${token}`

@@ -427,6 +427,8 @@ describe('claim tracker issue', () => {
         ]);
         expect(calls[3]).toEqual(calls[2]);
         expect(isStatusRead(calls[4] ?? [])).toBe(true);
+        expect(calls[5]).toEqual(calls[2]);
+        expect(calls[6]).toEqual(calls[2]);
         expect(mutationCalls(calls)).toHaveLength(1);
         expect(mutationCalls(calls)[0]).toEqual([
             'api',
@@ -438,8 +440,10 @@ describe('claim tracker issue', () => {
             '-F',
             'statusId=live_status_in_progress',
         ]);
-        expect(isStatusRead(calls[6] ?? [])).toBe(true);
-        expect(calls[5]?.[3]).not.toContain('live_status_in_progress');
+        expect(isStatusRead(calls[8] ?? [])).toBe(true);
+        expect(calls[9]).toEqual(calls[2]);
+        expect(calls[10]).toEqual(calls[2]);
+        expect(calls[7]?.[3]).not.toContain('live_status_in_progress');
         expect(issue.status()).toEqual(statusNamed('In progress'));
         expect(claimComments(issue.timeline()).map((entry) => entry.id)).toEqual([5000]);
         expect(logs).toEqual([`issue #7: claim comment 5000 won; native status set to In progress`]);
@@ -551,6 +555,151 @@ describe('claim tracker issue', () => {
         );
         expect(mutationCalls(calls)).toEqual([]);
         expect(issue.timeline()).toEqual([]);
+    });
+
+    it('withdraws only its own comment and writes no status when a close/reopen resets the win before the recheck', () => {
+        const issue = fakeIssue();
+        const { gh, calls } = issue.claimer();
+        let nativeReads = 0;
+        const raceGh: Gh = (args) => {
+            const response = gh(args);
+            if (isStatusRead(args)) {
+                nativeReads += 1;
+                if (nativeReads === 2) {
+                    issue.timeline().push({ event: 'closed' }, { event: 'reopened' });
+                }
+            }
+            return response;
+        };
+
+        expect(() => claimTrackerIssue(ISSUE, raceGh, () => undefined, TOKEN_A)).toThrow(
+            'issue #7 claim comment was not observed on the timeline; ' +
+                'this claim withdrew its comment and set no native status'
+        );
+        expect(mutationCalls(calls)).toEqual([]);
+        expect(issue.status()).toEqual(statusNamed('Todo'));
+        expect(calls).toContainEqual(['api', '-X', 'DELETE', 'repos/jcosta33/sourdaw/issues/comments/5000']);
+        expect(claimComments(issue.timeline())).toEqual([]);
+    });
+
+    it('withdraws only its own v1 claim comment when a legacy status:active unlabel lands before the recheck', () => {
+        const issue = fakeIssue();
+        const { gh, calls } = issue.claimer();
+        let nativeReads = 0;
+        const raceGh: Gh = (args) => {
+            if (args[0] === 'api' && args[1] === '-X' && args[2] === 'POST') {
+                const bodyIndex = args.findIndex((arg) => arg.startsWith('body='));
+                const bodyArg = args[bodyIndex];
+                if (bodyArg === undefined) {
+                    throw new Error('claim comment POST carried no body');
+                }
+                const v1Args = [...args];
+                v1Args[bodyIndex] = bodyArg.replace('sourdaw-claim:v2:', 'sourdaw-claim:v1:');
+                return gh(v1Args);
+            }
+            const response = gh(args);
+            if (isStatusRead(args)) {
+                nativeReads += 1;
+                if (nativeReads === 2) {
+                    issue.timeline().push({ event: 'unlabeled', label: { name: 'status:active' } });
+                }
+            }
+            return response;
+        };
+
+        expect(() => claimTrackerIssue(ISSUE, raceGh, () => undefined, TOKEN_A)).toThrow(
+            'issue #7 claim comment was not observed on the timeline; ' +
+                'this claim withdrew its comment and set no native status'
+        );
+        expect(mutationCalls(calls)).toEqual([]);
+        expect(issue.status()).toEqual(statusNamed('Todo'));
+        expect(calls).toContainEqual(['api', '-X', 'DELETE', 'repos/jcosta33/sourdaw/issues/comments/5000']);
+        expect(claimComments(issue.timeline())).toEqual([]);
+    });
+
+    it('withdraws only its own comment when the exact winning comment is released before the recheck', () => {
+        const issue = fakeIssue();
+        const { gh, calls } = issue.claimer();
+        let nativeReads = 0;
+        const raceGh: Gh = (args) => {
+            const response = gh(args);
+            if (isStatusRead(args)) {
+                nativeReads += 1;
+                if (nativeReads === 2) {
+                    const own = issue.timeline().find((entry) => entry.event === 'commented' && entry.id === 5000);
+                    if (own === undefined) {
+                        throw new Error('winning claim comment not found for release race');
+                    }
+                    own.body = releasedClaimBody({ token: TOKEN_A, version: 'v2' });
+                }
+            }
+            return response;
+        };
+
+        expect(() => claimTrackerIssue(ISSUE, raceGh, () => undefined, TOKEN_A)).toThrow(
+            'issue #7 claim comment was not observed on the timeline; ' +
+                'this claim withdrew its comment and set no native status'
+        );
+        expect(mutationCalls(calls)).toEqual([]);
+        expect(issue.status()).toEqual(statusNamed('Todo'));
+        expect(calls).toContainEqual(['api', '-X', 'DELETE', 'repos/jcosta33/sourdaw/issues/comments/5000']);
+        expect(claimComments(issue.timeline())).toEqual([]);
+    });
+
+    it('fails without logging success when the claim epoch resets after the In progress readback', () => {
+        const issue = fakeIssue();
+        const { gh, calls } = issue.claimer();
+        let nativeReads = 0;
+        const raceGh: Gh = (args) => {
+            const response = gh(args);
+            if (isStatusRead(args)) {
+                nativeReads += 1;
+                if (nativeReads === 3) {
+                    issue.timeline().push({ event: 'closed' }, { event: 'reopened' });
+                }
+            }
+            return response;
+        };
+        const logs: string[] = [];
+
+        expect(() => claimTrackerIssue(ISSUE, raceGh, (message) => logs.push(message), TOKEN_A)).toThrow(
+            'issue #7 native status is "In progress" after the write, but claim comment 5000 is no longer ' +
+                'the sole active claim (no active claim comments remain); ' +
+                'the claim epoch was reset during the claim and manual repair is required'
+        );
+        expect(logs).toEqual([]);
+        expect(mutationCalls(calls)).toHaveLength(1);
+        expect(issue.status()).toEqual(statusNamed('In progress'));
+        expect(claimComments(issue.timeline()).map((entry) => entry.id)).toEqual([5000]);
+    });
+
+    it('fails without logging success when another claim becomes active after the In progress readback', () => {
+        const issue = fakeIssue();
+        const { gh, calls } = issue.claimer();
+        let nativeReads = 0;
+        const raceGh: Gh = (args) => {
+            const response = gh(args);
+            if (isStatusRead(args)) {
+                nativeReads += 1;
+                if (nativeReads === 3) {
+                    issue.timeline().push(claimEntry(6000, TOKEN_B, 'v2'));
+                }
+            }
+            return response;
+        };
+        const logs: string[] = [];
+
+        expect(() => claimTrackerIssue(ISSUE, raceGh, (message) => logs.push(message), TOKEN_A)).toThrow(
+            new RegExp(
+                'issue #7 native status is "In progress" after the write, but claim comment 5000 is no longer ' +
+                    'the sole active claim \\(active claims: .*#issuecomment-5000, .*#issuecomment-6000\\); ' +
+                    'the claim epoch was reset during the claim and manual repair is required'
+            )
+        );
+        expect(logs).toEqual([]);
+        expect(mutationCalls(calls)).toHaveLength(1);
+        expect(issue.status()).toEqual(statusNamed('In progress'));
+        expect(claimComments(issue.timeline()).map((entry) => entry.id)).toEqual([5000, 6000]);
     });
 
     it('keeps the winning comment and names issue:release when the status write fails', () => {
@@ -1069,7 +1218,7 @@ describe('claim cli wiring', () => {
             'bind',
             'authenticate',
             'lease acquired',
-            ...Array.from({ length: 7 }, () => 'gh'),
+            ...Array.from({ length: 11 }, () => 'gh'),
             'lease released',
             'dispose',
         ]);
