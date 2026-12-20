@@ -1021,15 +1021,7 @@ impl LevainVoice {
                 None => playback.active = false,
             }
         }
-        self.layer_active = false;
-        self.layer_attached = [false; MAX_MIC_POSITIONS];
-        self.layer_gain_primary = [1.0; MAX_MIC_POSITIONS];
-        self.layer_gain_secondary = [0.0; MAX_MIC_POSITIONS];
-        self.layer_primary_center = [0.0; MAX_MIC_POSITIONS];
-        self.layer_secondary_center = [0.0; MAX_MIC_POSITIONS];
-        for layer in self.layer_secondary.iter_mut() {
-            layer.active = false;
-        }
+        self.clear_dynamic_layer();
 
         self.amp_env_patch = lead.amp_env;
         self.amp_env
@@ -1198,6 +1190,10 @@ impl LevainVoice {
         pool: &SamplePool,
     ) {
         self.realism_attack_pending = false;
+        // The incoming note's dynamic layer, if any, is re-derived by the
+        // engine after this call. Drop the outgoing attachment so a missing
+        // incoming adjacent zone cannot leave the old-pitch layer sounding.
+        self.clear_dynamic_layer();
         let lead = &self.playback[self.lead_mic];
         let lead_rate = pool
             .get(lead.sample_id)
@@ -1302,6 +1298,66 @@ impl LevainVoice {
             pool,
             self.sample_rate,
         );
+        self.layer_primary_center[mic] = velocity_layer_center(primary.vel);
+        self.layer_secondary_center[mic] = velocity_layer_center(zone.vel);
+        self.layer_attached[mic] = true;
+        self.layer_active = true;
+    }
+
+    /// Drop the CC1 dynamic-layer attachment, its playback streams and its
+    /// blend weights/centres. A retargeted or cleared layer must not leave a
+    /// stale stream active at the previous note's pitch.
+    pub fn clear_dynamic_layer(&mut self) {
+        self.layer_active = false;
+        self.layer_attached = [false; MAX_MIC_POSITIONS];
+        self.layer_gain_primary = [1.0; MAX_MIC_POSITIONS];
+        self.layer_gain_secondary = [0.0; MAX_MIC_POSITIONS];
+        self.layer_primary_center = [0.0; MAX_MIC_POSITIONS];
+        self.layer_secondary_center = [0.0; MAX_MIC_POSITIONS];
+        for layer in self.layer_secondary.iter_mut() {
+            layer.active = false;
+        }
+    }
+
+    /// Re-attach an adjacent zone to a glided or transitioned note at the
+    /// elapsed recording position its incoming primary stream reached. The
+    /// primary's position is in its own recording's frames; convert that time
+    /// through the layer's decoded rate before seeking, exactly as the ready
+    /// primary was sought. A layer started at frame zero would add a raw
+    /// attack under a note that is already sounding.
+    pub fn set_dynamic_layer_following_primary(
+        &mut self,
+        mic: usize,
+        zone: &Zone,
+        primary: &Zone,
+        note: u8,
+        pool: &SamplePool,
+    ) {
+        let Some(playback) = self.playback.get(mic) else {
+            return;
+        };
+        let primary_rate = pool
+            .get(playback.sample_id)
+            .map_or(self.sample_rate, |sample| sample.sample_rate);
+        if primary_rate <= 0.0 {
+            return;
+        }
+        let elapsed_secs =
+            (playback.position - f64::from(playback.start)) / f64::from(primary_rate);
+        let Some(layer) = self.layer_secondary.get_mut(mic) else {
+            return;
+        };
+        layer.configure_with_pool(
+            &zone.sample,
+            note,
+            db_to_linear(zone.gain_db),
+            pool,
+            self.sample_rate,
+        );
+        let layer_rate = pool
+            .get(layer.sample_id)
+            .map_or(self.sample_rate, |sample| sample.sample_rate);
+        layer.seek_to(f64::from(layer.start) + elapsed_secs * f64::from(layer_rate));
         self.layer_primary_center[mic] = velocity_layer_center(primary.vel);
         self.layer_secondary_center[mic] = velocity_layer_center(zone.vel);
         self.layer_attached[mic] = true;

@@ -1043,6 +1043,7 @@ impl LevainEngine {
                     self.sample_rate,
                     &self.sample_pool,
                 );
+                self.reattach_dynamic_layer(voice_idx, art, note, &zones, velocity);
                 self.prepare_interior_voice(voice_idx);
             }
             LegatoResult::SyntheticGlide {
@@ -1063,14 +1064,23 @@ impl LevainEngine {
                     self.sample_rate,
                     &self.sample_pool,
                 );
-                self.voice_pool.voices[from_voice].note = note;
-                // A synthetic glide reuses the sounding voice, so it
-                // must inherit the new note's expression address.
-                self.voice_pool.voices[from_voice].channel = channel;
-                self.voice_pool.voices[from_voice].held = true;
+                {
+                    let voice = &mut self.voice_pool.voices[from_voice];
+                    voice.note = note;
+                    // A synthetic glide reuses the sounding voice, so it
+                    // must inherit the new note's expression address.
+                    voice.channel = channel;
+                    voice.velocity = velocity;
+                    voice.articulation = art;
+                    voice.held = true;
+                }
+                self.reattach_dynamic_layer(from_voice, art, note, &zones, velocity);
                 self.legato.rebind_last_held_voice(from_voice);
                 if self.render_quantum.prepared {
-                    self.voice_pool.voices[from_voice].apply_render_pitch();
+                    let cc1 = self.expression.crossfader.current_cc1();
+                    let voice = &mut self.voice_pool.voices[from_voice];
+                    voice.apply_render_pitch();
+                    voice.update_dynamic_layer_gains(cc1);
                 }
             }
         }
@@ -1903,6 +1913,34 @@ impl LevainEngine {
         primary: &NoteZones,
         velocity: u8,
     ) {
+        self.attach_dynamic_layer_at(voice_idx, articulation, note, primary, velocity, false);
+    }
+
+    /// Re-attach the incoming note's velocity-adjacent zones after a legato
+    /// path has reset or cleared the voice's dynamic layer. The incoming
+    /// primary is already at the elapsed recording position; each reattached
+    /// layer is sought to the same elapsed time through its own sample rate.
+    fn reattach_dynamic_layer(
+        &mut self,
+        voice_idx: usize,
+        articulation: ArticulationId,
+        note: u8,
+        primary: &NoteZones,
+        velocity: u8,
+    ) {
+        self.attach_dynamic_layer_at(voice_idx, articulation, note, primary, velocity, true);
+    }
+
+    fn attach_dynamic_layer_at(
+        &mut self,
+        voice_idx: usize,
+        articulation: ArticulationId,
+        note: u8,
+        primary: &NoteZones,
+        velocity: u8,
+        follow_primary_elapsed: bool,
+    ) {
+        self.voice_pool.voices[voice_idx].clear_dynamic_layer();
         let Some(adjacent) = self.find_adjacent_layer_zones(articulation, note, primary, velocity)
         else {
             return;
@@ -1910,7 +1948,17 @@ impl LevainEngine {
         let voice = &mut self.voice_pool.voices[voice_idx];
         for (mic, zone) in adjacent.iter().enumerate() {
             if let (Some(zone), Some(primary_zone)) = (zone, primary.zone(mic)) {
-                voice.set_dynamic_layer(mic, zone, primary_zone, note, &self.sample_pool);
+                if follow_primary_elapsed {
+                    voice.set_dynamic_layer_following_primary(
+                        mic,
+                        zone,
+                        primary_zone,
+                        note,
+                        &self.sample_pool,
+                    );
+                } else {
+                    voice.set_dynamic_layer(mic, zone, primary_zone, note, &self.sample_pool);
+                }
             }
         }
     }
