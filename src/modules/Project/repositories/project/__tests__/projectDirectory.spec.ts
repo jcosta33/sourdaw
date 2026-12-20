@@ -729,13 +729,10 @@ describe('project directory reopen PCM', () => {
         }
         bytes[bytes.length - 1] = bytes[bytes.length - 1]! ^ 1;
         const allocate = vi.fn(createPcm);
-        const reopened = await projectDirectory.readForReopen(
-            directory,
-            projectId,
-            () => true,
-            allocate,
-            () => new Set(['take'])
-        );
+        const reopened = await projectDirectory.readForReopen(directory, projectId, () => true, {
+            createBuffer: allocate,
+            selectDeferred: () => new Set(['take']),
+        });
         expect(reopened.manifest.generation).toBe(previous.generation);
         expect(reopened.pcm.decoded.size).toBe(0);
         expect(allocate.mock.calls.every(([, length]) => length === 1)).toBe(true);
@@ -755,19 +752,16 @@ describe('project directory reopen PCM', () => {
         }
         expect(await hash(joined)).toBe(previous.pcm[0]!.channels[0]!.sha256);
         const selectedSnapshots: string[] = [];
-        const decodedPrevious = await projectDirectory.readForReopen(
-            directory,
-            projectId,
-            () => true,
-            createPcm,
-            (snapshot) => {
+        const decodedPrevious = await projectDirectory.readForReopen(directory, projectId, () => true, {
+            createBuffer: createPcm,
+            selectDeferred: (snapshot) => {
                 selectedSnapshots.push(snapshot);
                 if (snapshot === JSON.stringify({ name: 'current' })) {
                     return new Set(['take']);
                 }
                 return new Set();
-            }
-        );
+            },
+        });
         expect(selectedSnapshots).toEqual([JSON.stringify({ name: 'current' }), JSON.stringify({ name: 'previous' })]);
         expect(decodedPrevious.manifest.generation).toBe(previous.generation);
         const restored = decodedPrevious.pcm.decoded.get('take');
@@ -818,13 +812,10 @@ describe('project directory reopen PCM', () => {
         let current = true;
         const allocate = vi.fn(createPcm);
         const outcome = projectDirectory
-            .readForReopen(
-                directory,
-                projectId,
-                () => current,
-                allocate,
-                () => new Set(['take'])
-            )
+            .readForReopen(directory, projectId, () => current, {
+                createBuffer: allocate,
+                selectDeferred: () => new Set(['take']),
+            })
             .then(
                 () => undefined,
                 (error: unknown) => error

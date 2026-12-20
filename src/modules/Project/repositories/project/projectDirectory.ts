@@ -55,6 +55,18 @@ type ReopenedPcm = {
 
 type CreateAudioBuffer = (channels: number, length: number, sampleRate: number) => AudioBuffer;
 
+type ReopenPcmOptions = {
+    createBuffer: CreateAudioBuffer;
+    selectDeferred: (snapshot: string) => ReadonlySet<string>;
+};
+
+function resolveReopenPcmOptions(input: CreateAudioBuffer | ReopenPcmOptions): ReopenPcmOptions {
+    if (typeof input === 'function') {
+        return { createBuffer: input, selectDeferred: () => new Set() };
+    }
+    return input;
+}
+
 type WriteProjectDirectoryInput = {
     directory: ProjectDirectoryHandle;
     projectId: string;
@@ -478,9 +490,9 @@ async function readProjectDirectoryForReopen(
     directory: ProjectDirectoryHandle,
     projectId: string,
     shouldContinue: () => boolean,
-    createBuffer: CreateAudioBuffer,
-    selectDeferred: (snapshot: string) => ReadonlySet<string> = () => new Set()
+    pcmOptions: CreateAudioBuffer | ReopenPcmOptions
 ): Promise<ProjectDirectoryGeneration<ReopenedPcm>> {
+    const { createBuffer, selectDeferred } = resolveReopenPcmOptions(pcmOptions);
     function checkCurrent(): void {
         if (!shouldContinue()) {
             throw new Error('Project directory read was superseded');

@@ -144,22 +144,25 @@ async function removeFallback(
         async ({ name, monoId, stereoId }) => {
             const raw: unknown = JSON.parse(localStorage.getItem('sourdaw-recent-projects') ?? 'null');
             const entries: unknown = typeof raw === 'object' && raw !== null && 'json' in raw ? raw.json : raw;
-            if (!Array.isArray(entries)) throw new Error('Recent index unavailable');
+            if (!Array.isArray(entries)) {
+                throw new TypeError('Recent index unavailable');
+            }
             const entry: unknown = entries.find(
                 (item: unknown) => typeof item === 'object' && item !== null && 'name' in item && item.name === name
             );
-            if (!entry || typeof entry !== 'object' || !('key' in entry) || typeof entry.key !== 'string')
+            if (!entry || typeof entry !== 'object' || !('key' in entry) || typeof entry.key !== 'string') {
                 throw new Error('Recent key unavailable');
+            }
             await new Promise<void>((resolve, reject) => {
                 const request = indexedDB.deleteDatabase('sourdaw-crdt-docs');
                 request.onsuccess = () => resolve();
-                request.onerror = () => reject(request.error);
+                request.onerror = () => reject(new Error('IndexedDB request failed', { cause: request.error }));
                 request.onblocked = () => reject(new Error('CRDT database remains open'));
             });
             async function remove(database: string, store: string, key: string) {
                 await new Promise<void>((resolve, reject) => {
                     const request = indexedDB.open(database);
-                    request.onerror = () => reject(request.error);
+                    request.onerror = () => reject(new Error('IndexedDB request failed', { cause: request.error }));
                     request.onsuccess = () => {
                         const db = request.result;
                         const tx = db.transaction(store, 'readwrite');
@@ -174,7 +177,7 @@ async function removeFallback(
                             }
                             resolve();
                         };
-                        tx.onerror = () => reject(tx.error);
+                        tx.onerror = () => reject(new Error('IndexedDB transaction failed', { cause: tx.error }));
                     };
                 });
             }
@@ -182,7 +185,7 @@ async function removeFallback(
             await remove('sourdaw-project-directory-bindings', 'directories', 'last');
             await new Promise<void>((resolve, reject) => {
                 const request = indexedDB.open('sourdaw-audio');
-                request.onerror = () => reject(request.error);
+                request.onerror = () => reject(new Error('IndexedDB request failed', { cause: request.error }));
                 request.onsuccess = () => {
                     const db = request.result;
                     const tx = db.transaction(['buffers', 'bufferMeta'], 'readwrite');
@@ -202,7 +205,7 @@ async function removeFallback(
                         }
                         resolve();
                     };
-                    tx.onerror = () => reject(tx.error);
+                    tx.onerror = () => reject(new Error('IndexedDB transaction failed', { cause: tx.error }));
                 };
             });
             return { ids: [monoId, stereoId], absentStores: ['buffers', 'bufferMeta'] };
@@ -213,7 +216,9 @@ async function removeFallback(
 
 test('reopens inactive folder PCM and plays it after switching arrangements', async ({ baseURL }, testInfo) => {
     test.setTimeout(180_000);
-    if (!baseURL) throw new Error('Missing application origin');
+    if (!baseURL) {
+        throw new Error('Missing application origin');
+    }
     const folder = testInfo.outputPath('external-project-root');
     await mkdir(folder, { recursive: true });
     const context = await chromium.launchPersistentContext(testInfo.outputPath('browser-profile'), {
@@ -242,12 +247,16 @@ test('reopens inactive folder PCM and plays it after switching arrangements', as
             const { executeAppAction } = await import('/src/modules/Command/useCases/index.ts');
             const { getAudioContext } = await import('/src/modules/AudioEngine/useCases/index.ts');
             const rate = getAudioContext().sampleRate;
-            if (rate !== 48_000) throw new Error(`Expected 48000 Hz test context, got ${rate}`);
+            if (rate !== 48_000) {
+                throw new Error(`Expected 48000 Hz test context, got ${rate}`);
+            }
             function wave(frames: number, channels: number, name: string): File {
                 const bytes = new ArrayBuffer(44 + frames * channels * 2);
                 const view = new DataView(bytes);
                 const ascii = (offset: number, text: string) => {
-                    for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i));
+                    for (let i = 0; i < text.length; i++) {
+                        view.setUint8(offset + i, text.charCodeAt(i));
+                    }
                 };
                 ascii(0, 'RIFF');
                 view.setUint32(4, bytes.byteLength - 8, true);
@@ -262,7 +271,7 @@ test('reopens inactive folder PCM and plays it after switching arrangements', as
                 view.setUint16(34, 16, true);
                 ascii(36, 'data');
                 view.setUint32(40, frames * channels * 2, true);
-                for (let frame = 0; frame < frames; frame++)
+                for (let frame = 0; frame < frames; frame++) {
                     for (let channel = 0; channel < channels; channel++) {
                         view.setInt16(
                             44 + (frame * channels + channel) * 2,
@@ -270,25 +279,31 @@ test('reopens inactive folder PCM and plays it after switching arrangements', as
                             true
                         );
                     }
+                }
                 return new File([bytes], name, { type: 'audio/wav' });
             }
             for (const file of [wave(131_091, 1, 'shared.wav'), wave(196_615, 2, 'inactive.wav')]) {
-                if ((await arrangement.importAudioFile(file, { shouldContinue: () => true })) !== 'completed')
+                if ((await arrangement.importAudioFile(file, { shouldContinue: () => true })) !== 'completed') {
                     throw new Error('Audio import failed');
+                }
             }
             const clips = trackStore.value?.tracks.flatMap((track) => track.clips) ?? [];
             const monoId = clips[0]?.audioBufferId;
             const stereoId = clips[1]?.audioBufferId;
             const originalId = arrangementStore.value?.activeArrangementId;
             const projectId = projectStore.value?.projectId;
-            if (!monoId || !stereoId || !originalId || !projectId) throw new Error('Fixture identities unavailable');
+            if (!monoId || !stereoId || !originalId || !projectId) {
+                throw new Error('Fixture identities unavailable');
+            }
             duplicateArrangement(originalId, 'Active without stereo');
             const { flushAutomergeStorageWrites } = await import('/src/infra/store/storage/createAutomergeStorage.ts');
             flushAutomergeStorageWrites();
             const copy = trackStore.value?.tracks
                 .flatMap((track) => track.clips)
                 .find((clip) => clip.audioBufferId === stereoId);
-            if (!copy) throw new Error('Duplicated stereo clip missing');
+            if (!copy) {
+                throw new Error('Duplicated stereo clip missing');
+            }
             await executeAppAction({ type: 'removeClip', payload: { clipId: copy.id, ripple: false } });
             return { monoId, stereoId, originalId, projectId };
         });
@@ -374,7 +389,9 @@ test('reopens inactive folder PCM and plays it after switching arrangements', as
         await page.evaluate(async (monoId) => {
             const { audioBufferCache } = await import('/src/modules/AudioEngine/stores/audioBufferCache.ts');
             const buffer = audioBufferCache.get(monoId);
-            if (!buffer) throw new Error('Active mono PCM unavailable');
+            if (!buffer) {
+                throw new Error('Active mono PCM unavailable');
+            }
             Reflect.set(window, '__inactivePcmTarget', buffer);
             Reflect.set(window, '__inactivePcmSharedMono', buffer);
         }, fixture.monoId);
@@ -387,7 +404,6 @@ test('reopens inactive folder PCM and plays it after switching arrangements', as
         const monoStart = await page.evaluate(
             () => (Reflect.get(window, '__inactivePcmEvidence') as Evidence).starts[0]
         );
-        if (!monoStart) throw new Error('Active mono playback did not start');
         const monoWindow = (frame: number) =>
             Array.from({ length: 8 }, (_, index) => monoDisk.readFloatLE((frame + index) * 4));
         expect(monoStart.frame).toBeGreaterThanOrEqual(0);
@@ -414,7 +430,9 @@ test('reopens inactive folder PCM and plays it after switching arrangements', as
                 .flatMap((track) => track.clips)
                 .find((item) => item.audioBufferId === stereoId);
             const buffer = audioBufferCache.get(stereoId);
-            if (!clip || !buffer) throw new Error('Switched stereo PCM unavailable');
+            if (!clip || !buffer) {
+                throw new Error('Switched stereo PCM unavailable');
+            }
             Reflect.set(window, '__inactivePcmTarget', buffer);
             return {
                 startBeat: clip.startBeat,
@@ -432,7 +450,9 @@ test('reopens inactive folder PCM and plays it after switching arrangements', as
         expect(placed.changes).toEqual([]);
         const ruler = page.getByLabel('Beat ruler', { exact: true });
         const bounds = await ruler.boundingBox();
-        if (!bounds) throw new Error('Beat ruler missing');
+        if (!bounds) {
+            throw new Error('Beat ruler missing');
+        }
         const x = (placed.startBeat + 2) * (placed.view?.pixelsPerBeat ?? 12) - (placed.view?.scrollX ?? 0);
         expect(x).toBeGreaterThan(3);
         expect(x).toBeLessThan(bounds.width - 3);

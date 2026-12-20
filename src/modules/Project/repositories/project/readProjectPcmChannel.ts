@@ -24,6 +24,7 @@ export async function readProjectPcmChannel(
     } = {}
 ): Promise<void> {
     const { copy, boundedWrite } = consumers;
+    let onFirstWindow = consumers.onFirstWindow;
     const { slice, windowBytes } = selectPcmReadWindow(
         file,
         entry,
@@ -49,9 +50,8 @@ export async function readProjectPcmChannel(
             if (bytes.byteLength !== end - start) {
                 throw pcmIntegrityError(entry);
             }
-            if (start === 0) {
-                consumers.onFirstWindow?.();
-            }
+            onFirstWindow?.();
+            onFirstWindow = undefined;
             digest.update(new Uint8Array(bytes));
             copy?.(new Float32Array(bytes), start / Float32Array.BYTES_PER_ELEMENT);
             if (boundedWrite) {

@@ -11,8 +11,8 @@ import {
 
 import { collectProjectAllBufferIds } from './helpers/collectProjectAllBufferIds';
 import { collectProjectAudioBufferIds } from './helpers/collectProjectAudioBufferIds';
-import { collectTrackStateAudioBufferIds } from './helpers/collectTrackStateAudioBufferIds';
 import { collectProjectOriginalHashes } from './helpers/collectProjectOriginalHashes';
+import { collectTrackStateAudioBufferIds } from './helpers/collectTrackStateAudioBufferIds';
 import { isHydratableProjectData, type HydratableProjectData } from './helpers/isHydratableProjectData';
 
 const { openProjectDirectory } = projectDirectoryBinding;
@@ -193,13 +193,10 @@ export async function prepareProjectDirectoryRead(
     shouldContinue: () => boolean
 ): Promise<PreparedProjectDirectoryRead> {
     const directory = await openProjectDirectory(binding.root, binding.projectId, false);
-    const content = await projectDirectory.readForReopen(
-        directory,
-        binding.projectId,
-        shouldContinue,
-        (channels, length, sampleRate) => getAudioContext().createBuffer(channels, length, sampleRate),
-        selectDeferredDirectoryPcm
-    );
+    const content = await projectDirectory.readForReopen(directory, binding.projectId, shouldContinue, {
+        createBuffer: (channels, length, sampleRate) => getAudioContext().createBuffer(channels, length, sampleRate),
+        selectDeferred: selectDeferredDirectoryPcm,
+    });
     if (!shouldContinue()) {
         throw new Error('Project directory read was superseded');
     }

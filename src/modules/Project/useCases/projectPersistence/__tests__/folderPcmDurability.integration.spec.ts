@@ -388,13 +388,10 @@ describe('regular PCM durability on folder reopen', () => {
         expect(prior?.publish()).toBe(1);
         await expect(prior?.persist()).resolves.toBe(true);
         const oldRows = await readStoredPcmState();
-        const reopened = await projectDirectory.readForReopen(
-            root,
-            PROJECT_ID,
-            () => true,
+        const reopened = await projectDirectory.readForReopen(root, PROJECT_ID, () => true, {
             createBuffer,
-            () => new Set([BUFFER_ID])
-        );
+            selectDeferred: () => new Set([BUFFER_ID]),
+        });
         expect(reopened.pcm.decoded.size).toBe(0);
         expect(createBuffer.mock.calls).toEqual([[2, 1, SAMPLE_RATE]]);
         const source = reopened.pcm.durabilitySources.get(BUFFER_ID);

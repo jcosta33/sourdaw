@@ -15259,9 +15259,6 @@
         }
     },
     "src/modules/Project/useCases/arrangement/switchArrangement.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
             "count": 1
         }
