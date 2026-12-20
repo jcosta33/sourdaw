@@ -99,40 +99,48 @@ const ProofDeskMetrics = ({ deviceId }: { deviceId: string }): ReactElement => {
     const inputLufs = useProofMeter(deviceId, (state) => state.inputLufs);
     const outputLufs = useProofMeter(deviceId, (state) => state.outputLufs);
     const truePeakDb = useProofMeter(deviceId, (state) => state.truePeakDb);
-    const lra = useProofMeter(deviceId, (state) => state.lra);
+    const integratedLufs = useProofMeter(deviceId, (state) => state.integratedLufs);
 
     return (
         <div className="grid min-w-0 grid-cols-2 gap-2 @md:grid-cols-4">
             <DawPluginMetricTile
-                className="proof-window"
+                className="min-w-0"
+                labelClassName="text-xs"
+                detailClassName="text-xs leading-tight"
                 label="In"
                 value={`${formatLufs(inputLufs)} LUFS`}
-                detail="Incoming loudness"
+                detail="400 ms · after input trim"
             />
             <DawPluginMetricTile
-                className="proof-window"
+                className="min-w-0"
+                labelClassName="text-xs"
+                detailClassName="text-xs leading-tight"
                 label="Out"
                 value={`${formatLufs(outputLufs)} LUFS`}
-                detail="Current output"
+                detail="400 ms output"
             />
             <DawPluginMetricTile
-                className="proof-window"
+                className="min-w-0"
+                labelClassName="text-xs"
+                detailClassName="text-xs leading-tight"
+                label="Integrated"
+                value={`${formatLufs(integratedLufs)} LUFS`}
+                detail="Since reset · held in A"
+            />
+            <DawPluginMetricTile
+                className="min-w-0"
+                labelClassName="text-xs"
+                detailClassName="text-xs leading-tight"
                 label="Peak"
                 value={`${formatDb(truePeakDb)} dBTP`}
-                detail="Output true peak"
-            />
-            <DawPluginMetricTile
-                className="proof-window"
-                label="LRA"
-                value={`${lra.toFixed(1)} LU`}
-                detail="Loudness range"
+                detail="Maximum true peak since reset"
             />
         </div>
     );
 };
 
 const ProofQuickReadMeters = ({ deviceId }: { deviceId: string }): ReactElement => {
-    const integratedLufs = useProofMeter(deviceId, (state) => state.integratedLufs);
+    const lra = useProofMeter(deviceId, (state) => state.lra);
     const correlation = useProofMeter(deviceId, (state) => state.correlation);
     const shortTerm = useProofMeter(deviceId, (state) => state.outputStLufs);
     const limiterGrDb = useProofMeter(deviceId, (state) => state.limiterGrDb);
@@ -144,15 +152,15 @@ const ProofQuickReadMeters = ({ deviceId }: { deviceId: string }): ReactElement 
             <DawReadoutRow
                 className={readoutClass}
                 labelClassName="text-xs"
-                label="Integrated"
-                value={`${formatLufs(integratedLufs)} LUFS`}
+                label="LRA · since reset"
+                value={`${lra.toFixed(1)} LU`}
                 valueClassName="text-xs text-foreground"
             />
             <DawReadoutRow
                 className={readoutClass}
                 labelClassName="text-xs"
                 valueClassName="text-xs text-foreground"
-                label="Short-term"
+                label="Short-term · 3 s"
                 value={`${formatLufs(shortTerm)} LUFS`}
             />
             <DawReadoutRow
@@ -481,24 +489,6 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     >
                         Apply target
                     </DawPluginChip>
-                    <ProofAbCompareChip deviceId={deviceId} />
-                    <DawPluginChip type="button" tone="mint" size="sm" onClick={() => resetIntegratedMeters(deviceId)}>
-                        Reset loudness
-                    </DawPluginChip>
-                    <RotaryKnob
-                        value={patch.limCeiling}
-                        aria-label="Master limiter ceiling"
-                        onChange={(value, isTransient) => handlePatchChange({ key: 'limCeiling', value, isTransient })}
-                        gestureOwner={gestureOwner}
-                        gestureAuthority={gestureAuthority}
-                        min={-12}
-                        max={0}
-                        step={0.1}
-                        defaultValue={-1}
-                        size="md"
-                        tone="cyan"
-                    />
-                    <span className="text-xs">Ceiling {patch.limCeiling.toFixed(1)} dBTP</span>
                 </div>
                 <div role="group" aria-label="Proof editor sections" className="flex flex-wrap gap-1">
                     {SECTIONS.map((name) => (
@@ -515,7 +505,44 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                         </DawPluginChip>
                     ))}
                 </div>
-                <ProofDeskMetrics deviceId={deviceId} />
+                <section aria-label="Listening comparison" className="proof-window min-w-0 space-y-2 p-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <ProofAbCompareChip deviceId={deviceId} />
+                        <span className="text-xs">A: dry after input trim with last gain match · B: wet</span>
+                        <DawPluginChip
+                            type="button"
+                            tone="mint"
+                            size="sm"
+                            aria-label="Reset meters (Integrated, Peak and LRA)"
+                            onClick={() => resetIntegratedMeters(deviceId)}
+                        >
+                            Reset meters
+                        </DawPluginChip>
+                        <div className="flex shrink-0 items-center gap-2">
+                            <RotaryKnob
+                                value={patch.limCeiling}
+                                aria-label="Master limiter ceiling"
+                                onChange={(value, isTransient) =>
+                                    handlePatchChange({ key: 'limCeiling', value, isTransient })
+                                }
+                                gestureOwner={gestureOwner}
+                                gestureAuthority={gestureAuthority}
+                                min={-12}
+                                max={0}
+                                step={0.1}
+                                defaultValue={-1}
+                                size="md"
+                                tone="cyan"
+                            />
+                            <span className="text-xs">Ceiling {patch.limCeiling.toFixed(1)} dBTP</span>
+                        </div>
+                    </div>
+                    <ProofDeskMetrics deviceId={deviceId} />
+                    <p className="text-xs">
+                        Reset clears Integrated, Peak and LRA. In A, Integrated, LRA and processing-stage readings are
+                        held.
+                    </p>
+                </section>
                 <div className="proof-window grid w-full max-w-[56rem] min-w-0 grid-cols-2 gap-2 p-3 @md:grid-cols-4">
                     <ProofQuickReadMeters deviceId={deviceId} />
                 </div>
@@ -1094,7 +1121,7 @@ const ProofMetering = ({ patch, deviceId }: { patch: ProofPatch; deviceId: strin
                     className="text-[8px] text-muted-foreground hover:text-foreground border border-border/30 px-2 py-1 rounded cursor-pointer"
                     onClick={() => resetIntegratedMeters(deviceId)}
                 >
-                    Reset Integrated LUFS + True Peak
+                    Reset Integrated, Peak &amp; LRA
                 </Button>
             </Stack>
             {/* Input vs Output comparison */}
