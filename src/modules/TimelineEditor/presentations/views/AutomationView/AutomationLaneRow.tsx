@@ -2,7 +2,7 @@ import { type ReactElement, type MouseEvent, type KeyboardEvent, useState, useRe
 
 import { useStore } from '#/infra/store/useStore';
 import { defaultTimelineEditingState, timelineEditingStore } from '#/modules/Arrangement/stores';
-import { interpolateAutomationValue } from '#/modules/Arrangement/useCases';
+import { getAutomationParameterUnit, interpolateAutomationValue } from '#/modules/Arrangement/useCases';
 import {
     addAutomationPoint,
     removeAutomationPoint,
@@ -122,6 +122,8 @@ export const AutomationLaneRow = ({
     const workspace = useStore<WorkspaceState>(workspaceStore, defaultWorkspaceState);
 
     const transport = useStore<AutomationLaneTransportState>(transportStore, defaultTransportState);
+    const parameterUnit =
+        getAutomationParameterUnit({ trackId: lane.trackId, parameterTargetId: lane.parameterId }) ?? undefined;
 
     const isDrawMode = workspace.activeTool === 'draw';
     const curveColor = lane.color ?? trackColor ?? '#a78bfa';
@@ -178,7 +180,7 @@ export const AutomationLaneRow = ({
             if (value === null) {
                 return;
             }
-            const text = formatParameterValue(value, lane.parameterId);
+            const text = formatParameterValue(value, lane.parameterId, parameterUnit);
             if (element.textContent !== text) {
                 element.textContent = text;
             }
@@ -210,7 +212,7 @@ export const AutomationLaneRow = ({
         };
         rafId = requestAnimationFrame(loop);
         return () => cancelAnimationFrame(rafId);
-    }, [transport.isPlaying, transport.playheadPosition, lane.points, lane.parameterId]);
+    }, [transport.isPlaying, transport.playheadPosition, lane.points, lane.parameterId, parameterUnit]);
 
     const visiblePoints = lane.points.filter(
         (param) => param.beat >= viewportStartBeat - 2 && param.beat <= viewportEndBeat + 2
@@ -476,6 +478,7 @@ export const AutomationLaneRow = ({
                 isYZoomed={isYZoomed}
                 viewMin={vMin}
                 viewMax={vMax}
+                parameterUnit={parameterUnit}
             />
             <AutomationLaneControls
                 isVisible={lane.visible}
@@ -722,7 +725,7 @@ export const AutomationLaneRow = ({
                                         textAnchor="middle"
                                         className="text-[8px] fill-white font-mono"
                                     >
-                                        {formatParameterValue(point.value, lane.parameterId)}
+                                        {formatParameterValue(point.value, lane.parameterId, parameterUnit)}
                                     </text>
                                 </g>
                             ) : null}

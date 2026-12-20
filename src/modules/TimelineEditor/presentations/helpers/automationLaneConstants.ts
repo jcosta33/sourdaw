@@ -46,8 +46,25 @@ export const curveLabel = (curve: AutomationCurveType): string => {
     }
 };
 
-/** Format a parameter value for display, handling gain/pan specially. */
-export const formatParameterValue = (value: number, parameterId: string): string => {
+function formatDeclaredUnitValue(value: number, unit: string): string {
+    switch (unit) {
+        case 'Hz':
+            return value < 1000 ? `${value.toFixed(0)} Hz` : `${(value / 1000).toFixed(1)} kHz`;
+        case 'dB':
+            return `${value.toFixed(1)} dB`;
+        case 'ms':
+            return value < 1000 ? `${value.toFixed(0)} ms` : `${(value / 1000).toFixed(2)} s`;
+        case 's':
+            return `${value.toFixed(2)} s`;
+        case '%':
+            return `${value.toFixed(0)}%`;
+        default:
+            return `${Number(value.toFixed(2))} ${unit}`;
+    }
+}
+
+/** Format a parameter value for display, using gain/pan laws or descriptor units. */
+export const formatParameterValue = (value: number, parameterId: string, unit?: string): string => {
     if (parameterId === 'gain') {
         return `${formatGainDb(value)} dB`;
     }
@@ -57,5 +74,16 @@ export const formatParameterValue = (value: number, parameterId: string): string
         }
         return value > 0 ? `${(value * 100).toFixed(0)}R` : `${(-value * 100).toFixed(0)}L`;
     }
-    return `${(value * 100).toFixed(0)}%`;
+    if (unit === undefined || unit === '') {
+        return `${(value * 100).toFixed(0)}%`;
+    }
+    return formatDeclaredUnitValue(value, unit);
+};
+
+/** Format a Y-axis view range in the parameter's unit, preserving the unitless percentage fallback. */
+export const formatParameterRange = (min: number, max: number, parameterId: string, unit?: string): string => {
+    if (unit === undefined || unit === '') {
+        return `${(min * 100).toFixed(0)}–${(max * 100).toFixed(0)}%`;
+    }
+    return `${formatParameterValue(min, parameterId, unit)}–${formatParameterValue(max, parameterId, unit)}`;
 };
