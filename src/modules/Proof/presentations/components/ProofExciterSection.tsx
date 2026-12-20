@@ -62,18 +62,20 @@ export const ProofExciterSection = ({ patch, gestureOwner, gestureAuthority, onP
                 }
             />
 
-            <div className={`flex flex-wrap gap-1 ${patch.excBypassed ? 'opacity-30' : ''}`}>
+            <div className="flex flex-wrap gap-2">
                 {BAND_LABELS.map((label, i) => {
                     const band = patch.excBands[i]!;
                     return (
                         <Stack
+                            role="group"
+                            aria-label={`Exciter ${label} band`}
                             align="center"
                             grow
                             gap={0.5}
-                            className="px-1 py-1 rounded bg-surface-base/50"
+                            className="min-w-36 px-2 py-2 rounded bg-surface-base/50"
                             key={label}
                         >
-                            <span className="text-[7px] text-muted-foreground">{label}</span>
+                            <span className="text-xs text-muted-foreground">{label}</span>
 
                             {/* Enable */}
                             <DawPluginToggle
@@ -91,7 +93,7 @@ export const ProofExciterSection = ({ patch, gestureOwner, gestureAuthority, onP
                             <DawCompactSelect
                                 size="micro"
                                 tone="inset"
-                                className="w-full text-[6px]"
+                                className="w-full text-xs"
                                 value={band.type}
                                 onChange={(event) => updateBand(i, 'type', Number.parseInt(event.target.value, 10))}
                             >
@@ -103,36 +105,47 @@ export const ProofExciterSection = ({ patch, gestureOwner, gestureAuthority, onP
                             </DawCompactSelect>
 
                             {/* Drive */}
-                            <RotaryKnob
-                                value={band.drive}
-                                aria-label={`Exciter ${label} drive`}
-                                onChange={(value, isTransient) => updateBand(i, 'drive', value, isTransient)}
-                                gestureOwner={gestureOwner}
-                                gestureAuthority={gestureAuthority}
-                                min={0}
-                                max={1}
-                                step={0.01}
-                                defaultValue={0.2}
-                                size="sm"
-                                tone="cyan"
-                            />
-                            <span className="text-[6px] text-muted-foreground">Drive</span>
-
-                            {/* Blend */}
-                            <RotaryKnob
-                                value={band.blend}
-                                aria-label={`Exciter ${label} blend`}
-                                onChange={(value, isTransient) => updateBand(i, 'blend', value, isTransient)}
-                                gestureOwner={gestureOwner}
-                                gestureAuthority={gestureAuthority}
-                                min={0}
-                                max={1}
-                                step={0.01}
-                                defaultValue={0.3}
-                                size="sm"
-                                tone="cyan"
-                            />
-                            <span className="text-[6px] text-muted-foreground">Blend</span>
+                            <div className="grid grid-cols-2 gap-2">
+                                <div className="flex flex-col items-center">
+                                    <RotaryKnob
+                                        value={band.drive}
+                                        aria-label={`Exciter ${label} drive`}
+                                        onChange={(value, isTransient) => updateBand(i, 'drive', value, isTransient)}
+                                        gestureOwner={gestureOwner}
+                                        gestureAuthority={gestureAuthority}
+                                        min={0}
+                                        max={1}
+                                        step={0.01}
+                                        defaultValue={0.2}
+                                        size="sm"
+                                        tone="cyan"
+                                    />
+                                    <span className="text-xs text-muted-foreground">Drive</span>
+                                    <span className="text-xs font-mono">
+                                        {band.drive.toFixed(3).replace(/0$/u, '')}
+                                    </span>
+                                </div>
+                                <div className="flex flex-col items-center">
+                                    {/* Blend */}
+                                    <RotaryKnob
+                                        value={band.blend}
+                                        aria-label={`Exciter ${label} blend`}
+                                        onChange={(value, isTransient) => updateBand(i, 'blend', value, isTransient)}
+                                        gestureOwner={gestureOwner}
+                                        gestureAuthority={gestureAuthority}
+                                        min={0}
+                                        max={1}
+                                        step={0.01}
+                                        defaultValue={0.3}
+                                        size="sm"
+                                        tone="cyan"
+                                    />
+                                    <span className="text-xs text-muted-foreground">Blend</span>
+                                    <span className="text-xs font-mono">
+                                        {band.blend.toFixed(3).replace(/0$/u, '')}
+                                    </span>
+                                </div>
+                            </div>
                         </Stack>
                     );
                 })}
