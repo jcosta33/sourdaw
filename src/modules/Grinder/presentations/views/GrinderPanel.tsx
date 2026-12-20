@@ -53,6 +53,7 @@ import { restoreGrinderNeuralLibrary } from '../../useCases/restoreGrinderNeural
 import { selectRectifierHeavyPreset } from '../../useCases/selectRectifierHeavyPreset';
 import { ImportedNeuralLibraryCard } from '../components/ImportedNeuralLibraryCard';
 
+import { getGrinderNeuralCostFeedback } from './neuralCostFeedback';
 import { SpeakerField } from './SpeakerField';
 import { useGrinderGainControl } from './useGrinderGainControl';
 
@@ -452,21 +453,32 @@ function StatusMeter({
     value,
     accent,
     labelClassName,
+    accessibleMeter = false,
 }: {
     label: string;
     value: number;
     accent: string;
     labelClassName?: string;
+    accessibleMeter?: boolean;
 }): ReactElement {
+    const percentage = Math.max(0, Math.min(100, value * 100));
     return (
         <Stack gap={1.5} className="grinder-window min-w-[68px] px-2.5 py-2">
             <div className={cn('text-caption uppercase tracking-[0.24em] text-text-primary', labelClassName)}>
                 {label}
             </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-white/6">
+            <div
+                className="h-1.5 overflow-hidden rounded-full bg-white/6"
+                role={accessibleMeter ? 'meter' : undefined}
+                aria-label={accessibleMeter ? label : undefined}
+                aria-valuemin={accessibleMeter ? 0 : undefined}
+                aria-valuemax={accessibleMeter ? 100 : undefined}
+                aria-valuenow={accessibleMeter ? percentage : undefined}
+                aria-valuetext={accessibleMeter ? `${Math.round(percentage)}%` : undefined}
+            >
                 <div
                     className="h-full rounded-full transition-all duration-[40ms]"
-                    style={{ width: `${Math.max(0, Math.min(100, value * 100))}%`, background: accent }}
+                    style={{ width: `${percentage}%`, background: accent }}
                 />
             </div>
         </Stack>
@@ -479,11 +491,9 @@ function GrinderTelemetryMeter({
     telemetryKey,
     accent,
     transform = (value1) => value1,
-    labelClassName,
 }: {
     deviceId: string;
     label: string;
-    labelClassName?: string;
     telemetryKey: keyof GrinderTelemetry;
     accent: string;
     transform?: (v: number) => number;
@@ -492,7 +502,7 @@ function GrinderTelemetryMeter({
     const telemetry = allTelemetry?.[deviceId] ?? getGrinderTelemetry(deviceId);
     const value = telemetry[telemetryKey];
 
-    return <StatusMeter label={label} value={transform(value)} accent={accent} labelClassName={labelClassName} />;
+    return <StatusMeter label={label} value={transform(value)} accent={accent} />;
 }
 
 function ToneResponseStage({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }): ReactElement {
@@ -776,10 +786,19 @@ function CabStage({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }
     );
 }
 
-function get_neural_cost_label(engineMode: GrinderEngineMode, value?: string): string {
-    const cost = value === undefined ? '' : ` ${value}`;
-    const inactive = engineMode === 'circuit' ? ' (inactive)' : '';
-    return `Estimated neural cost${cost}${inactive}`;
+function NeuralCostMeter({ deviceId, engineMode }: { deviceId: string; engineMode: GrinderEngineMode }): ReactElement {
+    const allTelemetry = useStore(grinderTelemetryStore, {});
+    const telemetry = allTelemetry?.[deviceId] ?? getGrinderTelemetry(deviceId);
+    const feedback = getGrinderNeuralCostFeedback(engineMode, telemetry.neuralCpuPercent);
+    return (
+        <StatusMeter
+            label={feedback.meterLabel}
+            value={(feedback.percent ?? 0) / 100}
+            accent="var(--color-accent-lavender)"
+            labelClassName="normal-case tracking-normal wrap-anywhere"
+            accessibleMeter={feedback.percent !== null}
+        />
+    );
 }
 
 function NeuralStage({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }): ReactElement {
@@ -814,14 +833,7 @@ function NeuralStage({ deviceId, patch }: { deviceId: string; patch: GrinderPatc
                         />
                     </div>
                     <Grid gap={2} className="grid-cols-[repeat(auto-fit,minmax(min(100%,4.5rem),1fr))] mt-4">
-                        <GrinderTelemetryMeter
-                            deviceId={deviceId}
-                            label={get_neural_cost_label(patch.engineMode)}
-                            labelClassName="normal-case tracking-normal wrap-anywhere"
-                            telemetryKey="neuralCpuPercent"
-                            accent="var(--color-accent-lavender)"
-                            transform={(value) => value / 100}
-                        />
+                        <NeuralCostMeter deviceId={deviceId} engineMode={patch.engineMode} />
                         <GrinderTelemetryMeter
                             deviceId={deviceId}
                             label="Warm"
@@ -881,10 +893,10 @@ function NeuralTelemetryReadout({
 }): ReactElement {
     const allTelemetry = useStore(grinderTelemetryStore, {});
     const telemetry = allTelemetry?.[deviceId] ?? getGrinderTelemetry(deviceId);
-    const cost = telemetry.neuralCpuPercent > 0 ? `${Math.round(telemetry.neuralCpuPercent)}%` : 'unavailable';
+    const feedback = getGrinderNeuralCostFeedback(engineMode, telemetry.neuralCpuPercent);
     return (
         <>
-            Warmup {Math.round(telemetry.neuralWarmupProgress * 100)}% · {get_neural_cost_label(engineMode, cost)}
+            Warmup {Math.round(telemetry.neuralWarmupProgress * 100)}% · {feedback.readout}
         </>
     );
 }
@@ -2032,14 +2044,7 @@ function StatusStrip({ deviceId, engineMode }: { deviceId: string; engineMode: G
                 telemetryKey="neuralWarmupProgress"
                 accent="var(--color-accent-lavender)"
             />
-            <GrinderTelemetryMeter
-                deviceId={deviceId}
-                label={get_neural_cost_label(engineMode)}
-                labelClassName="normal-case tracking-normal wrap-anywhere"
-                telemetryKey="neuralCpuPercent"
-                accent="var(--color-accent-lavender)"
-                transform={(value) => value / 100}
-            />
+            <NeuralCostMeter deviceId={deviceId} engineMode={engineMode} />
         </div>
     );
 }
