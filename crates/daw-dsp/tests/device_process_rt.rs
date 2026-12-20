@@ -939,6 +939,43 @@ fn crust_process_does_not_allocate_while_limiting() {
 }
 
 #[test]
+fn crust_scheduled_mix_process_does_not_allocate() {
+    use daw_dsp::crust::CrustInstance;
+    let mut instance = CrustInstance::new(SAMPLE_RATE);
+    instance.set_param("sat_enabled", 1.0);
+    instance.set_param("sat_drive", 12.0);
+    instance.set_param("sat_mix", 50.0);
+    // SAFETY: the instance owns fixed 4096-frame buffers and BLOCK is 128.
+    unsafe {
+        fill_input(
+            instance.get_input_left_ptr(),
+            instance.get_input_right_ptr(),
+            BLOCK,
+            0,
+        );
+        std::slice::from_raw_parts_mut(instance.get_sat_mix_automation_ptr(), BLOCK).fill(50.0);
+    }
+    instance.process_with_sat_mix_automation(BLOCK as u32, 0);
+    assert_no_alloc(|| {
+        for _ in 0..GUARDED_BLOCKS {
+            instance.process_with_sat_mix_automation(BLOCK as u32, 0);
+        }
+    });
+    // SAFETY: the returned output has 4096 frames and is not mutated while read.
+    let out = unsafe {
+        read_output(
+            instance.process_with_sat_mix_automation(BLOCK as u32, 0),
+            BLOCK,
+        )
+    };
+    assert_all_finite(&out, "crust scheduled mix");
+    assert!(
+        peak(&out) > 1e-4,
+        "scheduled processing must exercise audio"
+    );
+}
+
+#[test]
 fn fermenter_process_does_not_allocate_with_voices_sounding() {
     use daw_dsp::fermenter::FermenterInstance;
 

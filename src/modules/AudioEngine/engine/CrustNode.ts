@@ -10,14 +10,23 @@
  */
 
 import { raceAbortSignal } from '#/infra/audioWorklet/raceAbortSignal';
+import { requestWorkletReady } from '#/infra/audioWorklet/requestWorkletReady';
 import { createReadyHandshake, ensureWorkletRegistered, fetchWasmModule } from '#/infra/audioWorklet/workletInitShared';
 import { INIT_SAB_MESSAGE_TYPE, LATENCY_CHANGED_MESSAGE_TYPE } from '#/infra/audioWorklet/workletPortMessages';
 import { logger } from '#/infra/logger/appLogger';
 
 import { STEREO_CHANNEL_COUNT } from '../models/ChannelLaw';
+import {
+    CRUST_OFFLINE_AUTOMATION_READY,
+    isCrustOfflineParameter,
+    isValidCrustOfflineSchedule,
+    type AdmitCrustOfflineAutomation,
+    type CrustOfflineSegment,
+} from '../models/CrustOfflineAutomation';
 import { createCrustRuntimeParameterIds } from '../models/CrustRuntimeControl';
 import { SET_FALLBACK_PARAM_COMMAND, type RuntimeDeviceControlTarget } from '../models/RuntimeDeviceControl';
 import { compileRuntimeDeviceControl } from '../services/compileRuntimeDeviceControl';
+import { isOfflineAudioContext } from '../transformers/isOfflineAudioContext';
 import crustProcessorUrl from '../worklets/crustProcessor.ts?worker&url';
 
 import { requireSharedArrayBuffer } from './pluginHostingErrors';
@@ -69,6 +78,8 @@ function projectCrustMeter(view: Float32Array): CrustMeterData {
 
 export type CrustNodeResult = {
     workletNode: AudioWorkletNode;
+    acceptsScheduledParam: (name: string) => boolean;
+    scheduleParam: (name: string, segments: readonly CrustOfflineSegment[]) => void;
     setParam: (name: string, value: number, sampleFrame?: number) => void;
     setBypass: (bypassed: boolean) => void;
     onMeterData: (cb: (data: CrustMeterData) => void) => void;
@@ -90,7 +101,8 @@ export async function createCrustNode(
     wasmUrl?: string,
     signal?: AbortSignal,
     controlTarget?: RuntimeDeviceControlTarget,
-    onRuntimeFailure?: (message: string) => void
+    onRuntimeFailure?: (message: string) => void,
+    registerOfflinePlan?: (node: AudioWorkletNode, admit: (signal: AbortSignal) => Promise<void>) => () => void
 ): Promise<CrustNodeResult> {
     // Crust's whole readout — gain reduction, the LUFS set, the true-peak hold —
     // lives in a SAB telemetry slot. Without SAB the worklet still limits but
@@ -110,6 +122,16 @@ export async function createCrustNode(
 
     signal?.throwIfAborted();
 
+    const horizon = isOfflineAudioContext(ctx) && registerOfflinePlan ? ctx.length : null;
+    const offline = horizon !== null;
+    const workletGeneration = allocateWorkletControlGeneration();
+    type ProcessorOptions =
+        | { wasmModule: WebAssembly.Module }
+        | { wasmModule: WebAssembly.Module; offline: true; horizon: number; workletGeneration: number };
+    let processorOptions: ProcessorOptions = { wasmModule: wasmLease.module };
+    if (horizon !== null) {
+        processorOptions = { wasmModule: wasmLease.module, offline: true, horizon, workletGeneration };
+    }
     let node: AudioWorkletNode;
     try {
         node = new AudioWorkletNode(ctx, 'crust-processor', {
@@ -118,7 +140,7 @@ export async function createCrustNode(
             outputChannelCount: [STEREO_CHANNEL_COUNT],
             channelCount: STEREO_CHANNEL_COUNT,
             channelCountMode: 'explicit',
-            processorOptions: { wasmModule: wasmLease.module },
+            processorOptions,
         });
         wasmLease.commit();
     } catch (error) {
@@ -129,7 +151,6 @@ export async function createCrustNode(
     let slot: TelemetrySlot | null = telemetryAllocator.allocateSlot();
     let meterRafId: number | null = null;
     let latencyCallback: ((latency: number) => void) | null = null;
-    const workletGeneration = allocateWorkletControlGeneration();
     const target = controlTarget ?? {
         trackId: 'offline-crust-track',
         deviceId: 'offline-crust-device',
@@ -144,9 +165,31 @@ export async function createCrustNode(
     });
     let nextControlSequence = 1;
     let destroyed = false;
+    const offlineLifetime = new AbortController();
+    let scheduled: readonly CrustOfflineSegment[] | null = null;
+    let planClosed = false;
+    let unregister: (() => void) | undefined;
+    const admit = async (admissionSignal: AbortSignal): Promise<void> => {
+        if (destroyed || planClosed || scheduled === null || horizon === null) {
+            throw new Error('Crust offline automation plan is closed');
+        }
+        const request: AdmitCrustOfflineAutomation = {
+            type: 'admit-crust-offline-automation',
+            schemaVersion: 1,
+            workletGeneration,
+            parameter: 'satMix',
+            horizon,
+            segments: scheduled,
+        };
+        planClosed = true;
+        await requestWorkletReady(node, request, 'Crust offline automation admission', {
+            signal: AbortSignal.any([admissionSignal, offlineLifetime.signal]),
+            readyMessageType: CRUST_OFFLINE_AUTOMATION_READY,
+        });
+    };
     const postFallbackControl = (name: string, value: number, sampleFrame?: number): void => {
-        // Crust is explicitly exempt from device-level parameter automation:
-        // a supplied frame is rejected, never degraded to an immediate write.
+        // Live fallback controls remain frameless: a supplied frame is rejected,
+        // never degraded to an immediate write.
         // The protocol keeps timing fields so the processor can fail closed on
         // forged scheduled traffic too.
         if (
@@ -213,6 +256,30 @@ export async function createCrustNode(
 
     return {
         workletNode: node,
+        acceptsScheduledParam(name: string) {
+            return offline && isCrustOfflineParameter(name);
+        },
+        scheduleParam(name: string, segments: readonly CrustOfflineSegment[]) {
+            if (
+                !offline ||
+                !isCrustOfflineParameter(name) ||
+                destroyed ||
+                planClosed ||
+                scheduled !== null ||
+                horizon === null ||
+                !isValidCrustOfflineSchedule(segments, horizon) ||
+                !registerOfflinePlan
+            ) {
+                throw new Error('Invalid or unavailable Crust offline automation plan');
+            }
+            scheduled = structuredClone(segments);
+            try {
+                unregister = registerOfflinePlan(node, admit);
+            } catch (error) {
+                scheduled = null;
+                throw error;
+            }
+        },
         setParam(name: string, value: number, sampleFrame?: number) {
             postFallbackControl(name, value, sampleFrame);
         },
@@ -255,6 +322,8 @@ export async function createCrustNode(
                 return;
             }
             destroyed = true;
+            offlineLifetime.abort();
+            unregister?.();
             if (meterRafId !== null) {
                 cancelAnimationFrame(meterRafId);
                 meterRafId = null;
