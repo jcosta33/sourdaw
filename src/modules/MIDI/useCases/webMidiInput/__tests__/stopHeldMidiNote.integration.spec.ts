@@ -46,7 +46,12 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { defaultMidiStoreState, midiStore, selectMidiNotesForRecordingPass } from '#/modules/MIDI/stores';
-import { setMidiInputTrack, setRecordingMidiAdmissionPort } from '#/modules/MIDI/useCases';
+import {
+    getMidiNoteTransformHandlers,
+    getWebMidiInputHandlers,
+    setMidiInputTrack,
+    setRecordingMidiAdmissionPort,
+} from '#/modules/MIDI/useCases';
 import {
     playheadPositionRef,
     playheadClockRef,
@@ -718,4 +723,218 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
             }
         }
     );
+
+    function prepareExistingClipOverdub() {
+        registerHandlerMap(getMidiNoteTransformHandlers());
+        registerHandlerMap(getWebMidiInputHandlers());
+        const clip = {
+            id: 'existing-overdub-clip',
+            trackId: TRACK_ID,
+            name: 'Existing',
+            startBeat: 4,
+            endBeat: 8,
+            type: 'midi' as const,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+            color: '',
+            locked: false,
+            muted: false,
+        };
+        trackStore.set({
+            tracks: [
+                {
+                    ...recordingTrack('midi'),
+                    clips: [clip],
+                    devices: [{ id: 'yeast-1', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+                },
+            ],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        tempoMapStore.set({ changes: [] });
+        transportStore.set({
+            ...transportStore.value!,
+            tempo: 120,
+            isPlaying: true,
+            isRecording: true,
+            isLooping: false,
+            overdubEnabled: true,
+            playheadPosition: 6,
+        });
+        const gainNode = {} as GainNode;
+        vi.spyOn(audioEngine, 'ensureTrackStrip').mockReturnValue({
+            trackId: TRACK_ID,
+            gainNode,
+            preFaderTap: gainNode,
+            faderNode: gainNode,
+            postFaderGain: gainNode,
+            carrierGate: gainNode,
+            preFaderSendGate: gainNode,
+            panNode: {} as StereoPannerNode,
+            analyserNode: {} as AnalyserNode,
+            meterNode: null,
+            muted: false,
+            nativeCarried: false,
+            soloGated: false,
+            soloed: false,
+            deviceNodes: [],
+            midiFxNodes: [],
+            meterBuffer: new Float32Array(),
+        });
+        vi.spyOn(audioEngine, 'getTrackStrip').mockReturnValue(undefined);
+        Object.defineProperty(audioEngine.context, 'currentTime', {
+            configurable: true,
+            get: () => mocks.audioClock.currentTime,
+        });
+        const clock = { beat: 6 };
+        setGestureClockSource({
+            getAudioTimeSeconds: () => mocks.audioClock.currentTime,
+            readNativeCursorBeats: () => clock.beat,
+        });
+        mocks.audioClock.currentTime = 0;
+        return { clip, clock };
+    }
+
+    const midiEvent = (bytes: number[]) => ({ data: new Uint8Array(bytes), timeStamp: undefined });
+
+    it('seals a note held through Stop into its enabled existing-clip merge overdub', async () => {
+        const { clip, clock } = prepareExistingClipOverdub();
+        expect(startRecording(6)).toEqual([]);
+        expect(activeRecordingRef.current).toEqual([]);
+        midiStore.set({
+            ...midiStore.value!,
+            notesByClipId: {
+                ...midiStore.value!.notesByClipId,
+                [clip.id]: [{ id: 'peer-note', pitch: 72, startBeat: 0, duration: 1, velocity: 90 }],
+            },
+        });
+        flushAutomergeStorageWrites();
+
+        clock.beat = 6.5;
+        mocks.audioClock.currentTime = 0.5;
+        playheadPositionRef.current = 6.5;
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+        expect(activeNotes.get(createWebMidiNoteKey(1, 60))?.startBeat).toBe(6.5);
+
+        clock.beat = 7;
+        mocks.audioClock.currentTime = 0.75;
+        playheadPositionRef.current = 7;
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        const notes = midiStore.value?.notesByClipId[clip.id] ?? [];
+        const raw = getCrdtDoc<{ midi?: typeof midiStore.value }>('root')?.midi?.notesByClipId[clip.id] ?? [];
+        const sealed = notes.find((note) => note.id !== 'peer-note');
+        expect(notes).toHaveLength(2);
+        expect(raw).toEqual(notes);
+        expect(sealed).toMatchObject({ pitch: 60, velocity: 100 });
+        expect(sealed?.startBeat).toBeCloseTo(2.5, 9);
+        expect(sealed?.duration).toBeCloseTo(0.5, 9);
+        expect(notes[0]).toMatchObject({ id: 'peer-note', pitch: 72 });
+
+        // A key-up after Stop belongs to no take and adds nothing.
+        await handleWebMidiMessage(midiEvent([0x81, 60, 0]));
+        expect(midiStore.value?.notesByClipId[clip.id]).toEqual(notes);
+
+        await undo();
+        expect(midiStore.value?.notesByClipId[clip.id]).toEqual([notes[0]]);
+        await redo();
+        expect(midiStore.value?.notesByClipId[clip.id]).toEqual(notes);
+    });
+
+    it('keeps an existing-clip overdub note released before Stop (control)', async () => {
+        const { clip, clock } = prepareExistingClipOverdub();
+        expect(startRecording(6)).toEqual([]);
+
+        clock.beat = 6.5;
+        mocks.audioClock.currentTime = 0.5;
+        playheadPositionRef.current = 6.5;
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+        clock.beat = 6.8;
+        mocks.audioClock.currentTime = 0.65;
+        playheadPositionRef.current = 6.8;
+        await handleWebMidiMessage(midiEvent([0x81, 60, 0]));
+
+        clock.beat = 7;
+        mocks.audioClock.currentTime = 0.75;
+        playheadPositionRef.current = 7;
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        const notes = midiStore.value?.notesByClipId[clip.id] ?? [];
+        expect(notes).toHaveLength(1);
+        expect(notes[0]).toMatchObject({ pitch: 60, velocity: 100 });
+        expect(notes[0]?.startBeat).toBeCloseTo(2.5, 9);
+        expect(notes[0]?.duration).toBeCloseTo(0.3, 9);
+    });
+
+    it('opens an ordinary new recording clip when merge overdub is disabled over an existing clip', async () => {
+        const { clip } = prepareExistingClipOverdub();
+        transportStore.set({ ...transportStore.value!, overdubEnabled: false });
+
+        const started = startRecording(6);
+        expect(started).toHaveLength(1);
+        expect(started[0]?.id).not.toBe(clip.id);
+        expect(started[0]?.trackId).toBe(TRACK_ID);
+        expect(activeRecordingRef.current).toEqual([started[0]!.id]);
+        await stopPlayback();
+    });
+
+    it('lands a held overdub note with the pass controller rows as one undo step', async () => {
+        const { clip, clock } = prepareExistingClipOverdub();
+        expect(startRecording(6)).toEqual([]);
+
+        clock.beat = 6.5;
+        mocks.audioClock.currentTime = 0.5;
+        playheadPositionRef.current = 6.5;
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+        clock.beat = 6.6;
+        mocks.audioClock.currentTime = 0.55;
+        playheadPositionRef.current = 6.6;
+        await handleWebMidiMessage(midiEvent([0xb1, 1, 100]));
+
+        clock.beat = 7;
+        mocks.audioClock.currentTime = 0.75;
+        playheadPositionRef.current = 7;
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        const notes = midiStore.value?.notesByClipId[clip.id] ?? [];
+        const cc = midiStore.value?.ccByClipId[clip.id] ?? [];
+        expect(notes.map((note) => note.pitch)).toEqual([60]);
+        expect(cc.map((row) => ({ controller: row.controller, value: row.value }))).toEqual([
+            { controller: 1, value: 100 },
+        ]);
+        const passEntries = (undoHistoryStore.value?.past ?? []).filter(
+            (entry) => entry.kind === 'action' && entry.action.type === 'appendOverdubControllers'
+        );
+        expect(passEntries).toHaveLength(1);
+        await undo();
+        expect(midiStore.value?.notesByClipId[clip.id] ?? []).toEqual([]);
+        expect(midiStore.value?.ccByClipId[clip.id] ?? []).toEqual([]);
+        await redo();
+        expect(midiStore.value?.notesByClipId[clip.id] ?? []).toHaveLength(1);
+        expect(midiStore.value?.ccByClipId[clip.id] ?? []).toHaveLength(1);
+    });
+
+    it('refuses to seal a held overdub note into a replaced project root', async () => {
+        const { clip, clock } = prepareExistingClipOverdub();
+        expect(startRecording(6)).toEqual([]);
+        clock.beat = 6.5;
+        mocks.audioClock.currentTime = 0.5;
+        playheadPositionRef.current = 6.5;
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+
+        resetCrdtProjectAuthority('replace the held overdub root');
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Recording stopped — the project switched branches while recording, so it was not kept.',
+            'warning'
+        );
+        expect(midiStore.value?.notesByClipId[clip.id] ?? []).toEqual([]);
+        expect(undoHistoryStore.value?.past ?? []).toHaveLength(0);
+    });
 });
