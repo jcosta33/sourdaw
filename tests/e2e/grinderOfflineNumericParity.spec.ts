@@ -597,6 +597,23 @@ test('public Web Audio mixdown binds a Grinder gain lane to the exported PCM', a
                     return difference;
                 }
 
+                function maxDifferenceInRange(
+                    a: Float32Array[],
+                    b: Float32Array[],
+                    startFrame: number,
+                    endFrame: number
+                ): number {
+                    let difference = 0;
+                    for (let channel = 0; channel < a.length; channel++) {
+                        const left = a[channel]!;
+                        const right = b[channel]!;
+                        for (let frame = startFrame; frame < endFrame; frame++) {
+                            difference = Math.max(difference, Math.abs(left[frame]! - right[frame]!));
+                        }
+                    }
+                    return difference;
+                }
+
                 await setGain(staticTarget);
                 const staticTargetRender = await render();
 
@@ -640,6 +657,10 @@ test('public Web Audio mixdown binds a Grinder gain lane to the exported PCM', a
 
                 const dB = (value: number): number => (value === 0 ? Number.NEGATIVE_INFINITY : 20 * Math.log10(value));
                 const residualPeak = maxDifference(staticTargetRender, constantLaneRender);
+                // A whole-render fallback to the AudioParam default (5) would make
+                // the stored gain-3 render identical to the static-target export
+                // from its first frames; 10 ms is one setTargetAtTime constant.
+                const earlyFrameCount = Math.round(sampleRate * 0.01);
 
                 const windowBeats = [
                     { name: 'rise', startBeat: 1.25, endBeat: 2.75, direction: 'up' as const },
@@ -706,6 +727,14 @@ test('public Web Audio mixdown binds a Grinder gain lane to the exported PCM', a
                     disabledResidualPeak: maxDifference(storedRender, disabledRender),
                     disabledResidualPeakDbfs: dB(maxDifference(storedRender, disabledRender)),
                     movingDifferencePeak: maxDifference(storedRender, movingRender),
+                    staticVsStoredDifferencePeak: maxDifference(staticTargetRender, storedRender),
+                    earlyStoredVsStaticDifferencePeak: maxDifferenceInRange(
+                        staticTargetRender,
+                        storedRender,
+                        0,
+                        earlyFrameCount
+                    ),
+                    earlyFrameCount,
                     windows,
                 };
             } finally {
@@ -737,6 +766,10 @@ test('public Web Audio mixdown binds a Grinder gain lane to the exported PCM', a
     expect(measured.residualPeakDbfs).toBeLessThanOrEqual(-90);
     expect(measured.disabledResidualPeakDbfs).toBeLessThanOrEqual(-90);
     expect(measured.movingDifferencePeak).toBeGreaterThan(0);
+    expect(measured.staticVsStoredDifferencePeak).toBeGreaterThan(0);
+    expect(measured.storedPeak).toBeLessThan(measured.staticTargetPeak);
+    expect(measured.earlyStoredVsStaticDifferencePeak).toBeGreaterThan(0);
+    expect(measured.earlyStoredVsStaticDifferencePeak).toBeGreaterThan(measured.storedPeak * 0.05);
     for (const window of measured.windows) {
         expect(window.name).toBeTruthy();
         expect(window.differenceRms).toBeGreaterThan(window.storedRms * 0.05);

@@ -157,8 +157,11 @@ describe('Grinder gain offline automation (#8750)', () => {
         );
     });
 
-    it('holds the first lane point from the render window start instead of the gain default', () => {
-        const gain = makeRecordedParam(5);
+    it('holds the first lane point at the render window start instead of the default or stored value', () => {
+        // Live's evaluateAutomationLaneAtBeat holds the first lane point before
+        // its beat. The seed is that point, not the AudioParam default (5) or
+        // the persisted value the static path would otherwise hold (7.25).
+        const gain = makeRecordedParam(7.25);
         const strategy = makeGrinderStrategy(gain.param as unknown as AudioParam);
         scheduleGrinderGain(
             strategy,
@@ -174,6 +177,7 @@ describe('Grinder gain offline automation (#8750)', () => {
         expect(gain.param.setValueAtTime.mock.calls[0]).toEqual([3.4, 0]);
         expect(Math.abs(gain.valueAt(0) - 3.4)).toBeLessThanOrEqual(SLEW_TOLERANCE);
         expect(Math.abs(gain.valueAt(16) - 3.4)).toBeLessThanOrEqual(SLEW_TOLERANCE);
+        expect(gain.valueAt(0)).not.toBe(7.25);
         expect(gain.valueAt(0)).not.toBe(5);
     });
 
