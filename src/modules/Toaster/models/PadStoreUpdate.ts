@@ -39,9 +39,7 @@ type ToPadStoreUpdateInput = {
  * Writing the raw 1 into the store would leave the pad muted for this session
  * and unmuted on the next project load.
  *
- * This lives in `models/` because both pad-param entry points need it — the
- * rAF-coalesced `setToasterPadParam` and the synchronous `setPadParamImmediate`
- * — and a field table maintained twice is a field table that drifts.
+ * The authored pad parameter bridge uses this conversion before updating the kit.
  */
 export function toPadStoreUpdate(input: ToPadStoreUpdateInput): Partial<PadState> | undefined {
     const { key, value } = input;

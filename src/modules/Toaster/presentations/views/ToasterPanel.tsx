@@ -22,7 +22,7 @@ import { DEFAULT_TEMPO_BPM, transportStore } from '#/modules/Transport/stores';
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 import { cn } from '#/utils/Styles/cn';
 
-import { TOASTER_PAD_COUNT, getValidMorphState, type PadState } from '../../models/ToasterKit';
+import { getValidMorphState, type PadState } from '../../models/ToasterKit';
 import {
     getToasterViewState,
     pendingPadSelectionStore,
@@ -46,7 +46,6 @@ import { selectMorphSourcePattern } from '../../useCases/setMorphPosition/select
 import { setMorphPosition } from '../../useCases/setMorphPosition/setMorphPosition';
 import { setMorphTarget } from '../../useCases/setMorphPosition/setMorphTarget';
 import { toggleMorph } from '../../useCases/setMorphPosition/toggleMorph';
-import { setPadParamImmediate } from '../../useCases/setPadParamImmediate';
 import { type SixteenLevelsTarget } from '../../useCases/sixteenLevels';
 import { setSoundLock } from '../../useCases/soundLocks/setSoundLock';
 import { startNoteRepeat } from '../../useCases/startNoteRepeat';
@@ -467,6 +466,7 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
         setIs16Levels(next);
         if (!next) {
             exit16Levels(deviceId);
+            stopNoteRepeat(deviceId);
         }
     }
 
@@ -482,35 +482,7 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
         const bpm = transportStore.value?.tempo ?? DEFAULT_TEMPO_BPM;
         if (isRepeatActive) {
             if (is16Levels) {
-                if (effectiveTarget === 'velocity') {
-                    const velocity = Math.round(((index + 1) / TOASTER_PAD_COUNT) * 127);
-                    startNoteRepeat(deviceId, selectedPadIndex, velocity, bpm, repeatRate);
-                } else {
-                    const fraction = (index + 1) / TOASTER_PAD_COUNT;
-                    if (effectiveTarget === 'tune') {
-                        setPadParamImmediate({
-                            deviceId,
-                            padIndex: selectedPadIndex,
-                            key: 'tune',
-                            value: -24 + fraction * 48,
-                        });
-                    } else if (effectiveTarget === 'decay') {
-                        setPadParamImmediate({
-                            deviceId,
-                            padIndex: selectedPadIndex,
-                            key: 'decay',
-                            value: fraction,
-                        });
-                    } else if (effectiveTarget === 'filter') {
-                        setPadParamImmediate({
-                            deviceId,
-                            padIndex: selectedPadIndex,
-                            key: 'filterCutoff',
-                            value: MIN_AUDIBLE_FREQ_HZ * (MAX_AUDIBLE_FREQ_HZ / MIN_AUDIBLE_FREQ_HZ) ** fraction,
-                        });
-                    }
-                    startNoteRepeat(deviceId, selectedPadIndex, 127, bpm, repeatRate);
-                }
+                trigger16Level(index, deviceId, { bpm, rate: repeatRate });
             } else {
                 startNoteRepeat(deviceId, index, 100, bpm, repeatRate);
             }

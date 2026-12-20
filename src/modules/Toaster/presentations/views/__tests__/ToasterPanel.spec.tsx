@@ -13,7 +13,6 @@ const mocks = vi.hoisted(() => ({
     startNoteRepeat: vi.fn(),
     stopNoteRepeat: vi.fn(),
     triggerToasterPad: vi.fn(),
-    setPadParamImmediate: vi.fn(),
     setSoundLock: vi.fn(),
     setStepRetrigger: vi.fn(),
     setStepCondition: vi.fn(),
@@ -43,9 +42,6 @@ vi.mock('../../../useCases/enter16Levels', () => ({
 }));
 vi.mock('../../../useCases/exit16Levels', () => ({
     exit16Levels: mocks.exit16Levels,
-}));
-vi.mock('../../../useCases/setPadParamImmediate', () => ({
-    setPadParamImmediate: mocks.setPadParamImmediate,
 }));
 vi.mock('../../../useCases/soundLocks/setSoundLock', () => ({
     setSoundLock: mocks.setSoundLock,
@@ -340,60 +336,20 @@ describe('ToasterPanel', () => {
         fireEvent.click(screen.getByRole('button', { name: '16 Levels mode' }));
         fireEvent.click(screen.getByRole('button', { name: 'Note repeat mode' }));
 
-        // The legacy kick cannot tune: repeat uses Velocity and performs no parameter write.
-        const fallbackPad = screen.getByTestId('toaster-pad-2');
-        fireEvent.keyDown(fallbackPad, { key: 'Enter' });
-        fireEvent.keyUp(fallbackPad, { key: 'Enter' });
-        expect(mocks.startNoteRepeat).toHaveBeenCalledWith('toaster-test', 0, 24, 120, '1/16');
-        expect(mocks.setPadParamImmediate).not.toHaveBeenCalled();
-        mocks.startNoteRepeat.mockClear();
-        mocks.stopNoteRepeat.mockClear();
-
-        // Select the available Decay target and verify its repeat write.
-        fireEvent.change(screen.getByRole('combobox', { name: '16 Levels target' }), { target: { value: 'decay' } });
-        const pad2 = screen.getByTestId('toaster-pad-2');
-        fireEvent.mouseDown(pad2, { button: 0 });
-        fireEvent.mouseUp(pad2);
-        fireEvent.click(pad2, { detail: 1 });
-
-        expect(mocks.startNoteRepeat).toHaveBeenCalledTimes(1);
-        expect(mocks.startNoteRepeat).toHaveBeenCalledWith('toaster-test', 0, 127, 120, '1/16');
-        expect(mocks.stopNoteRepeat).toHaveBeenCalledTimes(1);
+        expect(mocks.enter16Levels).toHaveBeenLastCalledWith('toaster-test', 0, 'velocity');
+        const pad = screen.getByTestId('toaster-pad-2');
+        fireEvent.keyDown(pad, { key: 'Enter' });
+        fireEvent.keyUp(pad, { key: 'Enter' });
+        expect(mocks.trigger16Level).toHaveBeenCalledWith(2, 'toaster-test', { bpm: 120, rate: '1/16' });
         expect(mocks.stopNoteRepeat).toHaveBeenCalledWith('toaster-test');
-        expect(mocks.setPadParamImmediate).toHaveBeenCalledTimes(1);
-        expect(mocks.setPadParamImmediate).toHaveBeenCalledWith({
-            deviceId: 'toaster-test',
-            padIndex: 0,
-            key: 'decay',
-            value: 3 / 16,
-        });
-        expect(mocks.trigger16Level).not.toHaveBeenCalled();
-        expect(mocks.triggerToasterPad).not.toHaveBeenCalled();
-
-        // Switch to velocity target
-        const targetSelect = screen.getByRole('combobox', { name: '16 Levels target' });
-        fireEvent.change(targetSelect, { target: { value: 'velocity' } });
-
-        mocks.startNoteRepeat.mockClear();
-        mocks.stopNoteRepeat.mockClear();
-        mocks.setPadParamImmediate.mockClear();
+        fireEvent.change(screen.getByRole('combobox', { name: '16 Levels target' }), { target: { value: 'decay' } });
+        expect(mocks.enter16Levels).toHaveBeenLastCalledWith('toaster-test', 0, 'decay');
         mocks.trigger16Level.mockClear();
-        mocks.triggerToasterPad.mockClear();
-
-        // Pad 7: velocity round(8/16 * 127) = 64
-        const pad7 = screen.getByTestId('toaster-pad-7');
-        fireEvent.mouseDown(pad7, { button: 0 });
-        fireEvent.mouseUp(pad7);
-        fireEvent.click(pad7, { detail: 1 });
-
-        expect(mocks.startNoteRepeat).toHaveBeenCalledTimes(1);
-        expect(mocks.startNoteRepeat).toHaveBeenCalledWith('toaster-test', 0, 64, 120, '1/16');
-        expect(mocks.stopNoteRepeat).toHaveBeenCalledTimes(1);
-        expect(mocks.setPadParamImmediate).not.toHaveBeenCalled();
-        expect(mocks.trigger16Level).not.toHaveBeenCalled();
+        fireEvent.mouseDown(pad, { button: 0 });
+        fireEvent.mouseUp(pad);
+        expect(mocks.trigger16Level).toHaveBeenCalledWith(2, 'toaster-test', { bpm: 120, rate: '1/16' });
         expect(mocks.triggerToasterPad).not.toHaveBeenCalled();
     });
-
     it('passes onSetSoundLock to StepSequencer and invokes setSoundLock', () => {
         render(<ToasterPanel deviceId="toaster-test" />);
         fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
