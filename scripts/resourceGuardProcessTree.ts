@@ -293,8 +293,8 @@ function sampleProcessRows(
 ): ProcessTreeSample {
     const tracked = tree.identities;
     // Exited descendants otherwise remain tracked forever, so every reuse of
-    // their PIDs looks like a fresh replacement. A row reference keeps its
-    // parent edge authoritative; only a conclusive ESRCH probe retires it.
+    // their PIDs looks like a fresh replacement. A pid referenced by this
+    // observation is kept; only a conclusive ESRCH probe retires it.
     retireAbsentTrackedProcesses(rootPid, tree, rows, host);
     const replacements = observeProcessReplacements(tree, rows, host);
     const replaced = new Set(Array.from(tracked.keys()).filter((pid) => processIdentityInvalidated(tree, pid)));
@@ -329,15 +329,6 @@ function sampleProcessRows(
     }
     for (const pid of tree.pending.keys()) {
         uncertain.add(pid);
-    }
-    // A failed ESRCH probe proves the uncertain identity is gone rather than
-    // unknown; it no longer blocks sampling or retains replacement pending state.
-    for (const pid of uncertain) {
-        if (probeProcess(pid, host).state !== 'absent') {
-            continue;
-        }
-        uncertain.delete(pid);
-        tree.pending.delete(pid);
     }
     const blocked = new Set(Array.from(replaced).filter((pid) => !admitted.has(pid)));
     const seeds = [rootPid, ...tracked.keys()].filter((pid) => !replaced.has(pid));

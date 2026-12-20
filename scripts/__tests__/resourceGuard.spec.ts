@@ -1270,33 +1270,59 @@ describe('process identity ownership', () => {
         expect([...tracked.keys()].sort((left, right) => left - right)).toEqual([100, 200, 300, 500]);
     });
 
-    it('treats an ownership anchor that exits between identity reads as absent', () => {
-        const rows = [row(100, 1, 100, 1), row(200, 100, 200, 2), row(300, 100, 300, 4)];
-        const { host } = fixture(rows, [], new Map([[200, 'ESRCH']]));
-        let anchorReads = 0;
+    it('keeps absent invalidated parent uncertainty while a linked child is possible', () => {
+        const rows = [row(100, 1, 100, 1), row(200, 100, 200, 2), row(300, 200, 300, 4)];
+        const probeErrors = new Map<number, string>();
+        const { host } = fixture(rows, [], probeErrors);
+        let phase: 1 | 2 = 1;
+        let censusCalls = 0;
+        host.processTable = () => {
+            censusCalls += 1;
+            if (phase === 1 && censusCalls === 2) {
+                return undefined;
+            }
+            return rows;
+        };
         host.processStartedAt = (pid) => {
             if (pid === 100) {
                 return originalStart;
             }
             if (pid === 200) {
-                anchorReads += 1;
-                return anchorReads <= 2 ? originalStart : undefined;
-            }
-            if (pid === 300) {
-                return replacementStart;
+                return phase === 1 ? replacementStart : undefined;
             }
             return undefined;
         };
         const tracked = new Map([
             [100, originalStart],
             [200, originalStart],
-            [300, originalStart],
         ]);
         const tree = createProcessTreeState(tracked);
 
-        expect(sampleProcessTree(100, tree, 'session', host)).toBe(7);
-        expect(anchorReads).toBeGreaterThanOrEqual(3);
-        expect(tracked.get(300)).toBe(replacementStart);
+        expect(sampleProcessTree(100, tree, 'session', host)).toBeUndefined();
+        expect(tree.invalidated.get(200)?.has(originalStart)).toBe(true);
+        expect(tree.pending.has(200)).toBe(true);
+
+        phase = 2;
+        probeErrors.set(200, 'ESRCH');
+        expect(sampleProcessTree(100, tree, 'session', host)).toBeUndefined();
+        expect(tree.pending.has(200)).toBe(true);
+        expect(tracked.has(300)).toBe(false);
+    });
+
+    it('keeps the tree live while an absent invalidated parent has a possible child', () => {
+        const rows = [row(200, 100, 200, 2), row(300, 200, 300, 4)];
+        const { host } = fixture(rows, [], new Map([[200, 'ESRCH']]));
+        host.processStartedAt = () => undefined;
+        const tracked = new Map([
+            [100, originalStart],
+            [200, originalStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+        tree.invalidated.set(200, new Set([originalStart]));
+        tree.pending.set(200, { startedAt: originalStart, replacementStartedAt: replacementStart });
+
+        expect(processTreeAlive(100, tree, 'session', host)).toBe(true);
+        expect(tree.pending.has(200)).toBe(true);
     });
 
     it('retains uncertainty for a present ownership anchor with an unreadable identity', () => {
