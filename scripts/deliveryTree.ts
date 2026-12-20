@@ -11,7 +11,7 @@ import {
     unlinkSync,
     writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { assertPublicationSafeEvidence } from './evidenceSafety.ts';
 
@@ -85,6 +85,12 @@ function optionalStrings(value: Record<string, unknown>, names: string[]): boole
         (name) => !Object.hasOwn(value, name) || (typeof value[name] === 'string' && value[name] !== '')
     );
 }
+export function distinctRoleIdentities(identities: readonly unknown[]): boolean {
+    const present = identities.filter(
+        (identity): identity is string => typeof identity === 'string' && identity !== ''
+    );
+    return new Set(present).size === present.length;
+}
 function range(value: unknown): value is ExactRange {
     return record(value) && strings(value, ['baseSha', 'headSha', 'digest']);
 }
@@ -123,20 +129,26 @@ function dispatch(value: unknown): value is Dispatch {
     );
 }
 function isTree(value: unknown): value is Tree {
+    if (!record(value)) {
+        return false;
+    }
+    const { version, revision, manager, slices, handoffs, dispatches } = value;
     return (
-        record(value) &&
-        value.version === 1 &&
-        typeof value.revision === 'number' &&
-        Number.isSafeInteger(value.revision) &&
-        value.revision >= 0 &&
+        version === 1 &&
+        typeof revision === 'number' &&
+        Number.isSafeInteger(revision) &&
+        revision >= 0 &&
         strings(value, ['projectId']) &&
-        (typeof value.manager === 'string' || value.manager === null) &&
-        record(value.slices) &&
-        Object.entries(value.slices).every(([key, item]) => slice(item) && item.id === key) &&
-        Array.isArray(value.handoffs) &&
-        value.handoffs.every(handoff) &&
-        record(value.dispatches) &&
-        Object.entries(value.dispatches).every(([key, item]) => dispatch(item) && item.id === key)
+        (typeof manager === 'string' || manager === null) &&
+        record(slices) &&
+        Object.entries(slices).every(
+            ([key, item]) =>
+                slice(item) && item.id === key && distinctRoleIdentities([manager, item.lead, item.worker, item.coder])
+        ) &&
+        Array.isArray(handoffs) &&
+        handoffs.every(handoff) &&
+        record(dispatches) &&
+        Object.entries(dispatches).every(([key, item]) => dispatch(item) && item.id === key)
     );
 }
 
@@ -162,6 +174,46 @@ function validate(value: unknown): void {
 function file(store: string, revision: number): string {
     return join(store, `${String(revision).padStart(12, '0')}.json`);
 }
+export function pathWithinWorktree(
+    store: string,
+    worktree: string,
+    identityOf: (path: string) => string | undefined
+): boolean {
+    const root = identityOf(worktree);
+    if (root === undefined) {
+        return false;
+    }
+    let current = store;
+    for (;;) {
+        if (identityOf(current) === root) {
+            return true;
+        }
+        const parent = dirname(current);
+        if (parent === current) {
+            return false;
+        }
+        current = parent;
+    }
+}
+export function storeOnRepositoryVolume(
+    store: string,
+    primary: string,
+    deviceOf: (path: string) => number | undefined
+): boolean {
+    let ancestor = store;
+    for (;;) {
+        const device = deviceOf(ancestor);
+        if (device !== undefined) {
+            const primaryDevice = deviceOf(primary);
+            return primaryDevice !== undefined && device === primaryDevice;
+        }
+        const parent = dirname(ancestor);
+        if (parent === ancestor) {
+            return false;
+        }
+        ancestor = parent;
+    }
+}
 export function load(store: string): Tree | undefined {
     if (!existsSync(store)) {
         return undefined;
@@ -176,13 +228,13 @@ export function load(store: string): Tree | undefined {
     if (!isTree(tree) || tree.revision !== Number(files.at(-1)!.slice(0, 12))) {
         throw new Error('invalid tree version or revision');
     }
+    validate(tree);
     return tree;
 }
 export function update(
     store: string,
     fn: (old: Tree | undefined) => { tree: Tree; result: Result; changed?: boolean }
 ): Result {
-    mkdirSync(store, { recursive: true, mode: 0o700 });
     for (;;) {
         const old = load(store);
         const { tree, result, changed = true } = fn(old ? structuredClone(old) : undefined);
@@ -191,6 +243,7 @@ export function update(
         }
         tree.revision = (old?.revision ?? -1) + 1;
         validate(tree);
+        mkdirSync(store, { recursive: true, mode: 0o700 });
         const temp = join(store, `.pending-${randomUUID()}`);
         const fd = openSync(temp, 'wx', 0o600);
         try {
