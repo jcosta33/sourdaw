@@ -569,7 +569,9 @@ describe('an export prints its latency compensation from the head', () => {
         const { offlineDeviceParameterLawState } =
             await import('../../repositories/offlineScheduler/offlineDeviceParameterLawState');
         const previousAutomation = automationStore.value;
-        const previousLaw = { ...offlineDeviceParameterLawState };
+        const previousIsAutomatable = offlineDeviceParameterLawState.isAutomatable;
+        const previousClamp = offlineDeviceParameterLawState.clampValue;
+        const previousQuantise = offlineDeviceParameterLawState.quantiseValue;
         const savedLane = {
             id: 'proof-lookahead',
             trackId: 'proof-track',
@@ -624,7 +626,9 @@ describe('an export prints its latency compensation from the head', () => {
             expect(proofStrip?.[1].devices[0]?.parameterValues).toEqual({ lim_lookahead: 1, output_gain: 0 });
         } finally {
             automationStore.set(previousAutomation);
-            Object.assign(offlineDeviceParameterLawState, previousLaw);
+            offlineDeviceParameterLawState.isAutomatable = previousIsAutomatable;
+            offlineDeviceParameterLawState.clampValue = previousClamp;
+            offlineDeviceParameterLawState.quantiseValue = previousQuantise;
         }
     });
 
