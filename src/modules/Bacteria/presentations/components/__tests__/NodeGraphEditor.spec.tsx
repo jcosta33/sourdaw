@@ -75,6 +75,18 @@ function serialEdges(count: number): string[] {
         .sort();
 }
 
+function parallelEdges(count: number): string[] {
+    if (count === 1) {
+        return serialEdges(1);
+    }
+    return [
+        'Input → Crossover',
+        ...Array.from({ length: count }, (_, i) => `Crossover → Band ${i + 1}`),
+        ...Array.from({ length: count }, (_, i) => `Band ${i + 1} → Sum`),
+        'Sum → Output',
+    ].sort();
+}
+
 describe('NodeGraphEditor', () => {
     it('retains the requested SVG size and routing label', () => {
         const { container } = render(<NodeGraphEditor {...props(1, 'mid-side')} />);
@@ -94,16 +106,7 @@ describe('NodeGraphEditor', () => {
 
     it.each([1, 2, 6])('shows the parallel topology for %i bands', (count) => {
         const { container } = render(<NodeGraphEditor {...props(count, 'parallel')} />);
-        const expected =
-            count === 1
-                ? serialEdges(1)
-                : [
-                      'Input → Crossover',
-                      ...Array.from({ length: count }, (_, i) => `Crossover → Band ${i + 1}`),
-                      ...Array.from({ length: count }, (_, i) => `Band ${i + 1} → Sum`),
-                      'Sum → Output',
-                  ].sort();
-        expect(edges(container)).toEqual(expected);
+        expect(edges(container)).toEqual(parallelEdges(count));
     });
 
     it.each([1, 2, 6])('shows the mid/side topology and unused lanes for %i bands', (count) => {
@@ -120,9 +123,7 @@ describe('NodeGraphEditor', () => {
             ].sort()
         );
         expect(group(container, 'Band 1')).toHaveTextContent('Mid');
-        if (count > 1) {
-            expect(group(container, 'Band 2')).toHaveTextContent('Side');
-        }
+        expect(group(container, side)).toHaveTextContent('Side');
         for (let i = 3; i <= count; i++) {
             expect(group(container, `Band ${i}`)).toHaveTextContent('Unused');
         }
@@ -162,30 +163,19 @@ describe('NodeGraphEditor', () => {
         }
     );
 
-    it.each(['serial', 'parallel'] as const)(
-        'counts a disabled solo band when excluding active-prefix bands in %s',
-        (mode) => {
+    it.each([
+        { mode: 'serial' as const, status: 'Bypass', expectedEdges: serialEdges(2), dashedCount: 0 },
+        { mode: 'parallel' as const, status: 'Silent', expectedEdges: parallelEdges(2), dashedCount: 4 },
+    ])(
+        'counts a disabled solo band when excluding active-prefix bands in $mode',
+        ({ mode, status, expectedEdges, dashedCount }) => {
             const { container } = render(
                 <NodeGraphEditor {...props(2, mode, [band({ enabled: false, solo: true }), band()])} />
             );
-            const status = mode === 'serial' ? 'Bypass' : 'Silent';
             expect(group(container, 'Band 1')).toHaveTextContent(status);
             expect(group(container, 'Band 2')).toHaveTextContent(status);
-            if (mode === 'serial') {
-                expect(edges(container)).toEqual(serialEdges(2));
-            } else {
-                expect(edges(container)).toEqual(
-                    [
-                        'Input → Crossover',
-                        'Crossover → Band 1',
-                        'Crossover → Band 2',
-                        'Band 1 → Sum',
-                        'Band 2 → Sum',
-                        'Sum → Output',
-                    ].sort()
-                );
-                expect(container.querySelectorAll('path[stroke-dasharray="4 3"]')).toHaveLength(4);
-            }
+            expect(edges(container)).toEqual(expectedEdges);
+            expect(container.querySelectorAll('path[stroke-dasharray="4 3"]')).toHaveLength(dashedCount);
         }
     );
 
