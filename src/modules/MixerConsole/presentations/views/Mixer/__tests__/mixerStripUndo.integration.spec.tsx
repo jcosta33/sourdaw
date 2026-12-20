@@ -172,6 +172,7 @@ vi.mock('#/modules/MIDI/useCases', async () => {
         createGrooveTemplate: vi.fn(),
         downloadMidiFile: vi.fn(),
         commitRecordedControllers: vi.fn(),
+        endRecordedControllerTake: vi.fn(() => Promise.resolve()),
         discardRecordedControllers: vi.fn(),
         planRecordedControllers: vi.fn(),
         isOverdubLanding: () => false,
