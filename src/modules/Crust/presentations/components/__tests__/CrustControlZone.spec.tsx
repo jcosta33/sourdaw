@@ -54,6 +54,8 @@ describe('CrustControlZone', () => {
         const setParam = vi.fn<(key: keyof CrustPatch, value: unknown) => void>();
         render(<CrustLimiterModeControls patch={DEFAULT_CRUST_PATCH} setParam={setParam} />);
 
+        expect(screen.getByText('Clean ceiling, no color')).toBeInTheDocument();
+
         fireEvent.click(screen.getByText('Punchy'));
         expect(setParam).toHaveBeenCalledTimes(1);
         expect(setParam).toHaveBeenCalledWith('algorithm', 'punchy');
