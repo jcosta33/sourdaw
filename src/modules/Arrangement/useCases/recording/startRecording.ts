@@ -35,6 +35,34 @@ function provisionalRecordingBeat(
     return kind === 'audio' && audioClock ? Math.max(0, trackRecordBeat) : trackRecordBeat;
 }
 
+type OverdubTargetCapture = { clipIds: Set<string>; targets: RecordingOverdubTarget[] };
+
+function stageOverdubTargets(
+    track: Track,
+    recordBeat: number,
+    transportState: NonNullable<typeof transportStore.value>,
+    capture: OverdubTargetCapture
+): boolean {
+    if (recordingOverdubMidiTargets(track, recordBeat, transportState).length === 0) {
+        return false;
+    }
+    // Placement may later select any MIDI clip of the track: the
+    // start-beat intersect, a loop rescue, or the nearest clip. Capture
+    // every one so the admission can honour the clip placement picked.
+    for (const clip of track.clips.filter((candidate) => candidate.type === 'midi')) {
+        if (capture.clipIds.has(clip.id)) {
+            continue;
+        }
+        const owner = readRecordingClipOwner(clip.id);
+        if (owner?.trackId !== track.id || owner.kind !== 'midi' || owner.clip.type !== 'midi') {
+            continue;
+        }
+        capture.clipIds.add(clip.id);
+        capture.targets.push({ clipId: clip.id, trackId: track.id, incarnation: owner.incarnation });
+    }
+    return true;
+}
+
 /**
  * Open recording clips on every armed, recording-eligible track.
  *
@@ -53,6 +81,23 @@ function provisionalRecordingBeat(
  * `audioClock` retains an audible audio entry as one beat/context pair while
  * MIDI continues to use `atBeat` on its scheduling clock.
  */
+function createRecordingClip(track: Track, clipId: string, startBeat: number): Clip {
+    return {
+        id: clipId,
+        trackId: track.id,
+        name: `Recording ${recordClipId}`,
+        startBeat,
+        endBeat: startBeat,
+        type: track.kind === 'midi' ? 'midi' : 'audio',
+        fadeInBeats: 0,
+        fadeOutBeats: 0,
+        gain: 1.0,
+        color: '',
+        locked: false,
+        muted: false,
+    };
+}
+
 function stageRecording(
     atBeat?: number,
     firstPassClock?: () => number | null,
@@ -69,8 +114,7 @@ function stageRecording(
         (time) => time.armed && getTrackEligibility(time.kind).acceptsRecording && !isFrozenTrackRefusingRecording(time)
     );
     const newClips: Clip[] = [];
-    const overdubTargets: RecordingOverdubTarget[] = [];
-    const overdubClipIds = new Set<string>();
+    const overdubCapture: OverdubTargetCapture = { clipIds: new Set(), targets: [] };
 
     for (const track of armedTracks) {
         // Native audio capture can join a different audible phase from the
@@ -79,40 +123,12 @@ function stageRecording(
         // The signed audio entry still dates the PCM. Keep the provisional
         // clip and take on the project timeline so they survive projection.
         const startBeat = provisionalRecordingBeat(track.kind, trackRecordBeat, audioClock);
-        const overdubClips = recordingOverdubMidiTargets(track, recordBeat, transportState);
-        if (overdubClips.length > 0) {
-            // Placement may later select any MIDI clip of the track: the
-            // start-beat intersect, a loop rescue, or the nearest clip. Capture
-            // every one so the admission can honour the clip placement picked.
-            for (const clip of track.clips.filter((candidate) => candidate.type === 'midi')) {
-                if (overdubClipIds.has(clip.id)) {
-                    continue;
-                }
-                const owner = readRecordingClipOwner(clip.id);
-                if (owner?.trackId !== track.id || owner.kind !== 'midi' || owner.clip.type !== 'midi') {
-                    continue;
-                }
-                overdubClipIds.add(clip.id);
-                overdubTargets.push({ clipId: clip.id, trackId: track.id, incarnation: owner.incarnation });
-            }
+        if (stageOverdubTargets(track, recordBeat, transportState, overdubCapture)) {
             continue;
         }
 
         const clipId = `rec-clip-${crypto.randomUUID()}`;
-        const clip: Clip = {
-            id: clipId,
-            trackId: track.id,
-            name: `Recording ${recordClipId}`,
-            startBeat,
-            endBeat: startBeat,
-            type: track.kind === 'midi' ? 'midi' : 'audio',
-            fadeInBeats: 0,
-            fadeOutBeats: 0,
-            gain: 1.0,
-            color: '',
-            locked: false,
-            muted: false,
-        };
+        const clip = createRecordingClip(track, clipId, startBeat);
         newClips.push(clip);
         if (clip.type === 'audio') {
             let passClock = firstPassClock;
@@ -140,7 +156,7 @@ function stageRecording(
         stageRecordingTake(takeInput);
     }
 
-    if (newClips.length > 0 || overdubTargets.length > 0) {
+    if (newClips.length > 0 || overdubCapture.targets.length > 0) {
         if (newClips.length > 0) {
             setTrackState({
                 ...trackState,
@@ -161,7 +177,7 @@ function stageRecording(
         activeRecordingRef.startedLooping = transportState.isLooping;
         activeRecordingRef.passOrigins = new Map();
         activeRecordingRef.midiAdmissions = [];
-        activeRecordingRef.overdubTargets = overdubTargets;
+        activeRecordingRef.overdubTargets = overdubCapture.targets;
         // The take belongs to the root it is opened on (#5517): the Stop
         // finaliser compares against this witness before closing or committing.
         activeRecordingRef.capturedRootIdentity = captureProjectRootIdentity();

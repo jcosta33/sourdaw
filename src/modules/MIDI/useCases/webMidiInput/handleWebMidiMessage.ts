@@ -23,9 +23,9 @@ import { handleWebMidiNoteOn } from './handleWebMidiNoteOn';
 import { handleWebMidiPitchBend } from './handleWebMidiPitchBend';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { recordingMidiAdmissionPort } from './recordingMidiAdmissionPort';
-import { resolveRecordingPlacement } from './resolveRecordingPlacement';
 import { resolveBendRangeSemitones } from './resolveBendRangeSemitones';
 import { resolveInputEventTime, type CapturedInputEventTime } from './resolveInputEventTime';
+import { resolveRecordingPlacement } from './resolveRecordingPlacement';
 
 const {
     admitRecordingMidiNoteOff,
@@ -198,6 +198,21 @@ function admitMemberExpression(
     admitRecordingMidiExpression(expression);
 }
 
+function findRecordingAdmissionToReplace(channel: number, note: number) {
+    const open = findOpenRecordingMidiAdmission(channel, note);
+    if (open) {
+        return open;
+    }
+    if (getMpeEnabled() && channel >= 1) {
+        return findOpenRecordingMidiMemberAdmission(channel);
+    }
+    return undefined;
+}
+
+function resolveAdmittedNoteOverdubPlacement(trackId: string, admittedBeat: number) {
+    return resolveRecordingPlacement(midiMessageHandlerDependencies, { trackId, admittedBeat }) ?? undefined;
+}
+
 function handleAdmittedNoteOn(
     message: Extract<NonNullable<ReturnType<typeof parseWebMidiMessage>>, { type: 'noteOn' }>,
     timeStamp: CapturedInputEventTime
@@ -220,9 +235,7 @@ function handleAdmittedNoteOn(
     }
     let admission: ReturnType<typeof admitRecordingMidiNoteOn> = null;
     if (message.velocity > 0) {
-        const replaced =
-            findOpenRecordingMidiAdmission(channel, message.note) ??
-            (getMpeEnabled() && channel >= 1 ? findOpenRecordingMidiMemberAdmission(channel) : undefined);
+        const replaced = findRecordingAdmissionToReplace(channel, message.note);
         if (replaced) {
             admitRecordingMidiNoteOff({
                 channel: replaced.channel,
@@ -243,11 +256,7 @@ function handleAdmittedNoteOn(
                 // The raw admitted beat, as the controller path reads it:
                 // placement latency-compensates internally, so both select
                 // the same clip and share one coordinate for the same instant.
-                overdubPlacement:
-                    resolveRecordingPlacement(midiMessageHandlerDependencies, {
-                        trackId,
-                        admittedBeat: position.beat,
-                    }) ?? undefined,
+                overdubPlacement: resolveAdmittedNoteOverdubPlacement(trackId, position.beat),
             });
         }
     }
