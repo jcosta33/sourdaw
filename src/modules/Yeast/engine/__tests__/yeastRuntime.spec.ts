@@ -403,6 +403,134 @@ describe('yeastRuntime', () => {
         expect(runtime.getYeastRuntimeStatus()).toBe('ready');
     });
 
+    it.each([
+        { outcome: 'resolve', destroyCount: 0, status: 'ready', releases: [], panicCount: 0 },
+        {
+            outcome: 'reject',
+            destroyCount: 1,
+            status: 'uninitialized',
+            releases: [[[{ trackId: 'track-a', noteOffs: [{ channel: 2, note: 64 }] }]]],
+            panicCount: 1,
+        },
+    ] as const)(
+        'does not publish a late warm Worker $outcome after cancellation',
+        async ({ outcome, destroyCount, status, releases, panicCount }) => {
+            const runtime = await loadRuntime();
+            const context = {} as BaseAudioContext;
+            const node = makeNode(context);
+            createNode.mockResolvedValueOnce(node);
+            await runtime.ensureYeastRuntime({ context, projection: projectionA });
+            expect(runtime.getYeastRuntimeStatus()).toBe('ready');
+            const releaseSink = vi.fn();
+            const panicSink = vi.fn();
+            runtime.setYeastRuntimeNotesOffHandler(releaseSink);
+            runtime.setYeastRuntimeOutputPanicHandler(panicSink);
+            node.processBlock.mockResolvedValueOnce([
+                { timeSamples: 0, kind: { type: 'noteOn', channel: 2, note: 64, velocity: 96 } },
+            ]);
+            await runtime.processYeastRuntimeTransaction(makeRuntimeBlockInput(context));
+            const pending = deferred<MidiEvent[]>();
+            const started = deferred<void>();
+            node.processBlock.mockImplementationOnce(() => {
+                started.resolve();
+                return pending.promise;
+            });
+            let current = true;
+            const ticket = { isCurrent: () => current, claimColdStart: () => true, allowExtendedStartup: true };
+            const processing = runtime.processYeastRuntimeTransaction({
+                ...makeRuntimeBlockInput(context),
+                browserPlayStartup: ticket,
+            });
+            await started.promise;
+            current = false;
+            if (outcome === 'resolve') {
+                pending.resolve([{ timeSamples: 1, kind: { type: 'noteOn', channel: 0, note: 72, velocity: 100 } }]);
+            } else {
+                pending.reject(new Error('late failure'));
+            }
+            await expect(processing).resolves.toBeNull();
+            expect(node.destroy).toHaveBeenCalledTimes(destroyCount);
+            expect(runtime.getYeastRuntimeStatus()).toBe(status);
+            expect(releaseSink.mock.calls).toEqual(releases);
+            expect(panicSink).toHaveBeenCalledTimes(panicCount);
+            const recovered = makeNode(context);
+            if (outcome === 'reject') {
+                createNode.mockResolvedValueOnce(recovered);
+            }
+            await expect(runtime.processYeastRuntimeTransaction(makeRuntimeBlockInput(context))).resolves.toEqual([]);
+            expect(createNode).toHaveBeenCalledTimes(destroyCount + 1);
+            expect(node.processBlock).toHaveBeenCalledTimes(2 + (1 - destroyCount));
+            expect(recovered.processBlock).toHaveBeenCalledTimes(destroyCount);
+            expect(runtime.getYeastRuntimeStatus()).toBe('ready');
+        }
+    );
+
+    it.each([
+        {
+            outcome: 'ready',
+            expected: [{ timeSamples: 3, kind: { type: 'noteOn', channel: 1, note: 69, velocity: 96 } }],
+        },
+        { outcome: 'failed', expected: null },
+    ] as const)(
+        'joins an ordinary startup that becomes $outcome without another Worker',
+        async ({ outcome, expected }) => {
+            const runtime = await loadRuntime();
+            const context = {} as BaseAudioContext;
+            const startup = deferred<YeastWorkerResult>();
+            const node = makeNode(context);
+            node.processBlock.mockResolvedValueOnce([
+                { timeSamples: 3, kind: { type: 'noteOn', channel: 1, note: 69, velocity: 96 } },
+            ]);
+            createNode.mockReturnValueOnce(startup.promise);
+            const ordinary = runtime.ensureYeastRuntime({ context, projection: projectionA });
+            const claimColdStart = vi.fn(() => true);
+            const ticket = { isCurrent: () => true, claimColdStart, allowExtendedStartup: true };
+            const prepared = runtime.processYeastRuntimeTransaction({
+                ...makeRuntimeBlockInput(context),
+                browserPlayStartup: ticket,
+            });
+            if (outcome === 'ready') {
+                startup.resolve(node);
+            } else {
+                startup.reject(new Error('startup failed'));
+            }
+            await ordinary;
+            await expect(prepared).resolves.toEqual(expected);
+            expect(createNode).toHaveBeenCalledTimes(1);
+            expect(claimColdStart).toHaveBeenCalledTimes(1);
+        }
+    );
+
+    it('retires a prepared worker whose projection completes after same-context cancellation', async () => {
+        const runtime = await loadRuntime();
+        const context = {} as BaseAudioContext;
+        const node = makeNode(context);
+        const projection = deferred<void>();
+        const started = deferred<void>();
+        node.setProjection.mockImplementationOnce(() => {
+            started.resolve();
+            return projection.promise;
+        });
+        createNode.mockResolvedValueOnce(node);
+        let current = true;
+        const ticket = { isCurrent: () => current, claimColdStart: () => true, allowExtendedStartup: true };
+        const processing = runtime.processYeastRuntimeTransaction({
+            ...makeRuntimeBlockInput(context),
+            browserPlayStartup: ticket,
+        });
+        await started.promise;
+        current = false;
+        projection.resolve();
+        await expect(processing).resolves.toBeNull();
+        expect(node.destroy).toHaveBeenCalledTimes(1);
+        expect(node.processBlock).not.toHaveBeenCalled();
+        expect(runtime.getYeastRuntimeStatus()).toBe('uninitialized');
+        const replacement = makeNode(context);
+        createNode.mockResolvedValueOnce(replacement);
+        await expect(runtime.processYeastRuntimeTransaction(makeRuntimeBlockInput(context))).resolves.toEqual([]);
+        expect(runtime.getYeastRuntimeStatus()).toBe('ready');
+    });
+
     it('retires a prepared node when its witness expires between projection completion and ready promotion', async () => {
         const runtime = await loadRuntime();
         const context = {} as BaseAudioContext;
@@ -441,6 +569,37 @@ describe('yeastRuntime', () => {
         expect(staleStatuses.length).toBeGreaterThan(0);
         expect(staleStatuses).not.toContain('ready');
         expect(runtime.getYeastRuntimeStatus()).toBe('uninitialized');
+    });
+
+    it('retires a prepared node when its witness expires during a held panic', async () => {
+        const runtime = await loadRuntime();
+        const context = {} as BaseAudioContext;
+        const node = makeNode(context);
+        const projection = deferred<void>();
+        const panic = deferred<void>();
+        node.setProjection.mockReturnValueOnce(projection.promise);
+        node.allNotesOff.mockReturnValueOnce(panic.promise);
+        createNode.mockResolvedValueOnce(node);
+        let current = true;
+        const ticket = { isCurrent: () => current, claimColdStart: () => true, allowExtendedStartup: true };
+        const processing = runtime.processYeastRuntimeTransaction({
+            ...makeRuntimeBlockInput(context),
+            browserPlayStartup: ticket,
+        });
+        await vi.waitFor(() => expect(node.setProjection).toHaveBeenCalled());
+        await runtime.sendYeastRuntimeAllNotesOff(128);
+        projection.resolve();
+        await vi.waitFor(() => expect(node.allNotesOff).toHaveBeenCalled());
+        current = false;
+        panic.resolve();
+        await expect(processing).resolves.toBeNull();
+        expect(node.destroy).toHaveBeenCalledTimes(1);
+        expect(node.processBlock).not.toHaveBeenCalled();
+        expect(runtime.getYeastRuntimeStatus()).toBe('uninitialized');
+        const replacement = makeNode(context);
+        createNode.mockResolvedValueOnce(replacement);
+        await expect(runtime.processYeastRuntimeTransaction(makeRuntimeBlockInput(context))).resolves.toEqual([]);
+        expect(runtime.getYeastRuntimeStatus()).toBe('ready');
     });
 
     it('does not publish a replaced prepared node ready after its pending panic settles', async () => {
@@ -845,6 +1004,29 @@ describe('yeastRuntime', () => {
 
         expect(beforeReplacement).toEqual(expect.any(Number));
         expect(afterReplacement).toBeGreaterThan(beforeReplacement ?? 0);
+    });
+
+    it('defers only sounding output releases and panic until the host installs sinks', async () => {
+        const runtime = await loadRuntime();
+        const context = {} as BaseAudioContext;
+        const node = makeNode(context);
+        node.processBlock.mockResolvedValueOnce([
+            { timeSamples: 0, kind: { type: 'cc', channel: 0, cc: 1, value: 32 } },
+            { timeSamples: 1, kind: { type: 'noteOff', channel: 0, note: 70 } },
+            { timeSamples: 2, kind: { type: 'noteOn', channel: 2, note: 64, velocity: 96 } },
+        ]);
+        createNode.mockResolvedValueOnce(node);
+        await runtime.processYeastRuntimeTransaction(makeRuntimeBlockInput(context));
+        node.emitTerminalError(new Error('Worker crashed'));
+        const releases = vi.fn();
+        const panic = vi.fn();
+        runtime.setYeastRuntimeNotesOffHandler(releases);
+        runtime.setYeastRuntimeNotesOffHandler(releases);
+        runtime.setYeastRuntimeOutputPanicHandler(panic);
+        runtime.setYeastRuntimeOutputPanicHandler(panic);
+        expect(releases).toHaveBeenCalledOnce();
+        expect(releases).toHaveBeenCalledWith([{ trackId: 'track-a', noteOffs: [{ channel: 2, note: 64 }] }]);
+        expect(panic).toHaveBeenCalledOnce();
     });
 
     it('settles accepted output notes exactly once when the Worker becomes terminal', async () => {

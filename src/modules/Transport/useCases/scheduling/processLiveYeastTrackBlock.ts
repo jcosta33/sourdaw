@@ -290,6 +290,17 @@ function pushLiveSegmentEvents(
     }
 }
 
+function processLiveBlock(
+    processor: ReturnType<typeof liveMidiProcessor.read>,
+    input: Parameters<typeof processor.processBlock>[0],
+    browserPlayStartup: ProcessLiveYeastTrackBlockInput['browserPlayStartup']
+) {
+    if (browserPlayStartup) {
+        input.browserPlayStartup = browserPlayStartup;
+    }
+    return processor.processBlock(input);
+}
+
 export async function processLiveYeastTrackBlock({
     context,
     rackId,
@@ -503,10 +514,7 @@ export async function processLiveYeastTrackBlock({
             },
             preserveInputTrackIds: true,
         };
-        if (browserPlayStartup) {
-            blockInput.browserPlayStartup = browserPlayStartup;
-        }
-        const blockOutput = await processor.processBlock(blockInput);
+        const blockOutput = await processLiveBlock(processor, blockInput, browserPlayStartup);
         if (!isCurrent()) {
             return null;
         }

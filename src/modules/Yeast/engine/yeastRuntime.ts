@@ -658,7 +658,7 @@ async function prepareRawWorker(
     projection: readonly YeastProcessorProjectionItem[]
 ): Promise<YeastWorkerResult | null> {
     const controller = new AbortController();
-    const stage: PreparedWorker = {
+    const stage: NonNullable<YeastRuntimeSession['preparedWorker']> = {
         context,
         generation,
         owner: ticket,

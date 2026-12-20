@@ -833,12 +833,14 @@ describe('initial browser playback window', () => {
         expect(claimsAtRoll.slice(1).every((claim) => !claim.claimed)).toBe(true);
         expect(claimsAtRoll.every((claim) => claim.allowed)).toBe(true);
         expect(claimsAtRoll).toEqual(claims);
-        expect(claimsAtRoll.map((claim) => `${claim.rackId}:${claim.ppq < 1 ? 'incoming' : 'outgoing'}`)).toEqual(
+        expect(
+            claimsAtRoll.map((claim) => ({ rackId: claim.rackId, window: claim.ppq < 1 ? 'incoming' : 'outgoing' }))
+        ).toEqual(
             expect.arrayContaining([
-                'yeast-rack:outgoing',
-                'yeast-rack:incoming',
-                'yeast-rack-second:outgoing',
-                'yeast-rack-second:incoming',
+                { rackId: 'yeast-rack', window: 'outgoing' },
+                { rackId: 'yeast-rack', window: 'incoming' },
+                { rackId: 'yeast-rack-second', window: 'outgoing' },
+                { rackId: 'yeast-rack-second', window: 'incoming' },
             ])
         );
         expect(notes.map(({ pitch, time }) => ({ pitch, frame: Math.round(time * 48_000) }))).toEqual(

@@ -1700,6 +1700,15 @@ describe('createYeastWorker — ready and terminal lifecycle', () => {
         }
     );
 
+    it('does not construct a Worker for an already-aborted startup', async () => {
+        const controller = new AbortController();
+        controller.abort();
+        await expect(createYeastWorkerClient(makeContext(), { signal: controller.signal })).rejects.toThrow(
+            'YeastWorker startup cancelled'
+        );
+        expect(installedWorkers).toHaveLength(0);
+    });
+
     it('terminates a pending startup synchronously when its owner aborts', async () => {
         acknowledgeReady = false;
         const controller = new AbortController();
