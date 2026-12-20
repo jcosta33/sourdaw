@@ -633,17 +633,46 @@ describe('runCli', () => {
     ];
 
     type StatusFailure = 'read' | 'set' | undefined;
+    type GhResult = { status: number; stdout: string; stderr: string };
+    const LIVE_LABELS = [
+        'bug',
+        'enhancement',
+        'epic',
+        'tracking',
+        'needs-evidence',
+        'priority:P0',
+        'priority:P1',
+        'priority:P2',
+        'priority:P3',
+    ];
 
     /**
-     * Answers the create and the native-status GraphQL read/mutation from a fixture. Every other
-     * argv is a test failure, so an unexpected project read or second create cannot pass silently.
+     * Answers the live label list, the create, and the native-status GraphQL read/mutation from a
+     * fixture. Every other argv is a test failure, so an unexpected project read or second create
+     * cannot pass silently.
      */
-    function fakeFilingGh(failure?: StatusFailure) {
+    function fakeFilingGh(
+        failure?: StatusFailure,
+        options: { missingLabels?: readonly string[]; createResult?: GhResult } = {}
+    ) {
         const calls: string[][] = [];
         let createdLabels: string[] = [];
         const run = (args: string[]) => {
             calls.push(args);
+            if (args[0] === 'label' && args[1] === 'list') {
+                const missing = new Set(options.missingLabels ?? []);
+                return {
+                    status: 0,
+                    stdout: JSON.stringify(
+                        LIVE_LABELS.filter((label) => !missing.has(label)).map((name) => ({ name }))
+                    ),
+                    stderr: '',
+                };
+            }
             if (args[0] === 'issue' && args[1] === 'create') {
+                if (options.createResult !== undefined) {
+                    return options.createResult;
+                }
                 createdLabels = args.flatMap((arg, index) => (arg === '--label' ? [args[index + 1] ?? ''] : []));
                 return created;
             }
@@ -752,15 +781,16 @@ describe('runCli', () => {
             );
             expect(code, `${stem} exit`).toBe(0);
             expect(gh.calls.map((call) => [call[0], call[1]])).toEqual([
+                ['label', 'list'],
                 ['issue', 'create'],
                 ['api', 'graphql'],
                 ['api', 'graphql'],
             ]);
-            const createArgs = gh.calls[0] ?? [];
+            const createArgs = gh.calls[1] ?? [];
             expect(createArgs).not.toContain('--project');
             expect(createArgs.some((arg) => arg.startsWith('status:') || arg.startsWith('project:'))).toBe(false);
             const statusId = status === 'Todo' ? 'S_todo' : 'S_backlog';
-            expect(gh.calls[2]?.find((arg) => arg.startsWith('statusId='))).toBe(`statusId=${statusId}`);
+            expect(gh.calls[3]?.find((arg) => arg.startsWith('statusId='))).toBe(`statusId=${statusId}`);
             const output = JSON.parse(String(vi.mocked(process.stdout.write).mock.calls.at(-1)?.[0]));
             expect(output.nativeStatus).toBe(status);
             expect(output.url).toBe('https://github.com/jcosta33/sourdaw/issues/2270');
@@ -777,8 +807,8 @@ describe('runCli', () => {
         const code = runCli([...filing, '--milestone', 'Editor Groundwork', '--create'], gh.run);
 
         expect(code).toBe(0);
-        expect(gh.calls[0]?.slice(-2)).toEqual(['--milestone', 'Editor Groundwork']);
-        expect(gh.calls).toHaveLength(3);
+        expect(gh.calls[1]?.slice(-2)).toEqual(['--milestone', 'Editor Groundwork']);
+        expect(gh.calls).toHaveLength(4);
         expect(String(stdout.mock.calls.at(-1)?.[0])).toContain('"number": 2270');
     });
 
@@ -792,19 +822,22 @@ describe('runCli', () => {
 
         expect(runCli([...filing, '--create'], gh.run)).toBe(0);
 
-        expect(gh.calls[0]?.slice(0, 4)).toEqual(['issue', 'create', '--repo', 'jcosta33/sourdaw']);
+        expect(gh.calls[1]?.slice(0, 4)).toEqual(['issue', 'create', '--repo', 'jcosta33/sourdaw']);
     });
 
     it('refuses a created url outside the required repository before any status write', () => {
         const consoleError = vi.spyOn(console, 'error').mockReturnValue(undefined);
-        const gh = fakeGh({ status: 0, stdout: 'https://github.com/cli/cli/issues/2270\n', stderr: '' });
+        const gh = fakeFilingGh(undefined, {
+            createResult: { status: 0, stdout: 'https://github.com/cli/cli/issues/2270\n', stderr: '' },
+        });
 
         expect(runCli([...filing, '--create'], gh.run)).toBe(1);
 
         expect(String(consoleError.mock.calls[0]?.[0])).toBe(
             'gh issue create returned an unreadable url: https://github.com/cli/cli/issues/2270'
         );
-        expect(gh.calls).toHaveLength(1);
+        expect(gh.calls).toHaveLength(2);
+        expect(gh.calls.filter((call) => call[0] === 'issue' && call[1] === 'create')).toHaveLength(1);
     });
 
     it('reaches gh only with --create', () => {
@@ -815,6 +848,38 @@ describe('runCli', () => {
 
         expect(gh.calls).toEqual([]);
         expect(String(stdout.mock.calls[0]?.[0])).toContain('"title": "spec(arrangement): mixer: mute groups"');
+    });
+
+    it('validates every rendered label against the live repository before creating', () => {
+        vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+        const gh = fakeFilingGh();
+
+        expect(runCli([...filing, '--create'], gh.run)).toBe(0);
+
+        expect(gh.calls[0]).toEqual([
+            'label',
+            'list',
+            '--repo',
+            'jcosta33/sourdaw',
+            '--limit',
+            '200',
+            '--json',
+            'name',
+        ]);
+        expect(gh.calls[1]?.slice(0, 3)).toEqual(['issue', 'create', '--repo']);
+        expect(gh.calls.filter((call) => call[0] === 'issue' && call[1] === 'create')).toHaveLength(1);
+    });
+
+    it('refuses create and names all missing rendered labels before any issue-create call', () => {
+        const consoleError = vi.spyOn(console, 'error').mockReturnValue(undefined);
+        const gh = fakeFilingGh(undefined, { missingLabels: ['tracking', 'priority:P1'] });
+
+        expect(runCli([...filing, '--create'], gh.run)).toBe(1);
+
+        const reported = String(consoleError.mock.calls[0]?.[0]);
+        expect(reported).toContain('missing required label(s) in jcosta33/sourdaw: priority:P1, tracking');
+        expect(gh.calls).toHaveLength(1);
+        expect(gh.calls.filter((call) => call[0] === 'issue' && call[1] === 'create')).toHaveLength(0);
     });
 
     it('refuses --project before creating anything', () => {
@@ -860,12 +925,15 @@ describe('runCli', () => {
 
     it('reports a plain create failure without claiming the issue exists', () => {
         const consoleError = vi.spyOn(console, 'error').mockReturnValue(undefined);
-        const gh = fakeGh({ status: 1, stdout: '', stderr: 'GraphQL: Could not resolve to a Repository\n' });
+        const gh = fakeFilingGh(undefined, {
+            createResult: { status: 1, stdout: '', stderr: 'GraphQL: Could not resolve to a Repository\n' },
+        });
 
         expect(runCli([...filing, '--milestone', 'Editor Groundwork', '--create'], gh.run)).toBe(1);
 
         expect(String(consoleError.mock.calls[0]?.[0])).toBe('GraphQL: Could not resolve to a Repository');
-        expect(gh.calls).toHaveLength(1);
+        expect(gh.calls).toHaveLength(2);
+        expect(gh.calls.filter((call) => call[0] === 'issue' && call[1] === 'create')).toHaveLength(1);
     });
 });
 

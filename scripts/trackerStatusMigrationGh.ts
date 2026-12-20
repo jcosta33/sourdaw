@@ -14,6 +14,7 @@ import {
     readyConflictCandidates,
     sameLabelSet,
     sameTrackerMigrationWrites,
+    trackerMigrationRequiredPlainLabels,
     type TrackerMigrationClass,
     type TrackerMigrationPlan,
     type TrackerMigrationRow,
@@ -531,7 +532,7 @@ export type TrackerMigrationRetireBlocked = {
     blockers: string[];
 };
 
-function readRepositoryLabelNames(gh: Gh): Set<string> {
+export function readRepositoryLabelNames(gh: Gh): Set<string> {
     const rows = parseJson<unknown>(gh(labelListArgs()), 'repository label list');
     if (!Array.isArray(rows)) {
         return fail('repository label list returned malformed data');
@@ -553,6 +554,19 @@ function readRepositoryLabelNames(gh: Gh): Set<string> {
         names.add(name);
     }
     return names;
+}
+
+/** Refuses before any apply write unless every plain label the plan would add exists live. */
+export function assertRequiredPlainLabels(plan: TrackerMigrationPlan, gh: Gh): void {
+    const requiredLabels = trackerMigrationRequiredPlainLabels(plan);
+    if (requiredLabels.length === 0) {
+        return;
+    }
+    const knownLabels = readRepositoryLabelNames(gh);
+    const missingLabels = requiredLabels.filter((label) => !knownLabels.has(label));
+    if (missingLabels.length > 0) {
+        fail(`missing required plain label(s): ${missingLabels.join(', ')}`);
+    }
 }
 
 /** Deletes exactly the four retired labels and verifies they are gone. A missing label is done. */

@@ -289,7 +289,7 @@ function mixedWorld(): FakeWorld {
             issue(10, [], { kind: 'workflow', name: 'In review' }),
             issue(11, ['status:tracking', 'tracking'], { kind: 'workflow', name: 'Backlog' }),
         ],
-        ['bug', 'tracking', ...RETIRED_STATUS_LABELS],
+        ['bug', 'tracking', 'needs-evidence', ...RETIRED_STATUS_LABELS],
         42
     );
 }
@@ -409,6 +409,57 @@ describe('issue:migrate-status CLI', () => {
         expect(world.writes.some((args) => args[0] === 'label' && args[1] === 'delete')).toBe(false);
         expect(world.writes.some((args) => args.includes('--remove-label'))).toBe(false);
         expect(world.writes.some((args) => args.some((arg) => arg.includes('project')))).toBe(false);
+    });
+
+    it('refuses apply before any write when required plain labels are missing, naming all of them', async () => {
+        const world = new FakeWorld(
+            [
+                issue(1, ['status:tracking'], null),
+                issue(2, ['status:needs-evidence'], { kind: 'workflow', name: 'Backlog' }),
+            ],
+            ['bug', ...RETIRED_STATUS_LABELS]
+        );
+        const wire = makeDeps(world);
+
+        await expect(runMigrateTrackerStatusCli(['--apply', '--json'], wire.deps)).rejects.toThrow(
+            /missing required plain label\(s\): needs-evidence, tracking/
+        );
+
+        expect(world.writes).toEqual([]);
+        expect(world.repoLabels).toEqual(['bug', ...RETIRED_STATUS_LABELS]);
+        expect(world.calls.some((args) => args[0] === 'label' && args[1] === 'list')).toBe(true);
+    });
+
+    it('refuses missing plain labels before conflict, legacy, and retirement writes can proceed', async () => {
+        const world = new FakeWorld(
+            [
+                issue(1, ['status:tracking'], null),
+                issue(2, ['status:ready'], { kind: 'workflow', name: 'Backlog' }),
+                issue(3, ['status:active'], null),
+            ],
+            ['bug', ...RETIRED_STATUS_LABELS]
+        );
+        const temporary = tempAllowlist('[3]');
+        try {
+            const wire = makeDeps(world);
+            await expect(
+                runMigrateTrackerStatusCli(
+                    [
+                        '--apply',
+                        '--resolve-ready-conflicts',
+                        '--legacy-allowlist',
+                        temporary.path,
+                        '--retire-labels',
+                        '--json',
+                    ],
+                    wire.deps
+                )
+            ).rejects.toThrow(/missing required plain label\(s\): tracking/);
+            expect(world.writes).toEqual([]);
+            expect(world.repoLabels).toEqual(['bug', ...RETIRED_STATUS_LABELS]);
+        } finally {
+            temporary.cleanup();
+        }
     });
 
     it('is idempotent: a second apply performs zero writes', async () => {

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { REQUIRED_REPOSITORY } from './githubAppIdentity.ts';
 import { readIssueNativeState, setIssueStatus, type Gh } from './issueStatus.ts';
 import { withGhChildLocation } from './tokenBearingChildPlacement.ts';
+import { readRepositoryLabelNames } from './trackerStatusMigrationGh.ts';
 
 export type IssueFormField = {
     type: string;
@@ -448,6 +449,16 @@ export const spawnGh: GhRunner = (args) => {
     return { status: result.status ?? 1, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
 };
 
+function assertSubmissionLabelsExist(submission: IssueSubmission, runGh: GhRunner): void {
+    const knownLabels = readRepositoryLabelNames(runnerGh(runGh));
+    const missingLabels = Array.from(new Set(submission.labels))
+        .filter((label) => !knownLabels.has(label))
+        .sort();
+    if (missingLabels.length > 0) {
+        fail(`missing required label(s) in ${REQUIRED_REPOSITORY}: ${missingLabels.join(', ')}`);
+    }
+}
+
 function createIssue(
     submission: IssueSubmission,
     metadata: IssueMetadata,
@@ -534,6 +545,7 @@ export function runCli(argv: string[], runGh: GhRunner = spawnGh): number {
             process.stdout.write(`${JSON.stringify(submission, null, 2)}\n`);
             return 0;
         }
+        assertSubmissionLabelsExist(submission, runGh);
         const created = createIssue(submission, { milestone: parsed.milestone }, runGh);
         const nativeStatus = setCreatedIssueNativeStatus(created.number, created.url, templatePath, runGh);
         process.stdout.write(

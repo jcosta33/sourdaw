@@ -266,6 +266,19 @@ export function sameLabelSet(left: readonly string[], right: readonly string[]):
     return a.length === b.length && a.every((label, index) => label === b[index]);
 }
 
+/** The plain repository labels required by the plan's add-label writes. */
+export function trackerMigrationRequiredPlainLabels(plan: TrackerMigrationPlan): string[] {
+    const labels = new Set<string>();
+    for (const row of plan.rows) {
+        for (const write of row.writes) {
+            if (write.kind === 'add-label') {
+                labels.add(write.label);
+            }
+        }
+    }
+    return [...labels].sort();
+}
+
 /**
  * The lead's separately approved second batch: a conflict-native row whose native status is
  * Backlog, whose only status label is status:ready, and whose label-derived target is Todo.

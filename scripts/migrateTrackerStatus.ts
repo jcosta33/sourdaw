@@ -26,6 +26,7 @@ import {
     applyPreparedLegacyAllowlist,
     applyReadyConflictResolutions,
     applyTrackerStatusMigration,
+    assertRequiredPlainLabels,
     prepareLegacyAllowlist,
     readTrackerStatusMigrationPlan,
     retireTrackerStatusLabels,
@@ -441,6 +442,8 @@ function applyRun(
     human('issue:migrate-status: apply');
     human('before:');
     logPlanSummary(human, before, '  ');
+
+    assertRequiredPlainLabels(before, gh);
 
     let legacyAllowlist: BuiltLegacyAllowlist | undefined;
     if (options.legacyAllowlist !== undefined) {
