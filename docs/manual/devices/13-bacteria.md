@@ -321,6 +321,9 @@ Headings **Shaper bench**, **Bezier drift**, **Sequencer** (badge **N steps**), 
 > sound. **Sequencer**'s badge follows **Steps**; the grid itself does not.
 > [#2390](https://github.com/jcosta33/sourdaw/issues/2390)
 
+A fresh instance has zero-valued **Step Seq** steps. Adding an assignment alone will not create
+a modulation pattern. The current **Sequencer** grid cannot write step values.
+
 ### Motion core
 
 Heading **Motion core**.
