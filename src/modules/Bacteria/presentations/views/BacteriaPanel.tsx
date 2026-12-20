@@ -416,8 +416,8 @@ const PresetRail = ({
 };
 
 const PlayHero = ({ deviceId, state }: { deviceId: string; state: BacteriaState }): ReactElement => (
-    <Grid gap={2.5} className="p-2.5 @[36rem]/morph:grid-cols-2">
-        <Stack gap={3} className="bacteria-window min-w-0 p-3 @[36rem]/morph:col-start-1 @[36rem]/morph:row-start-1">
+    <Grid gap={2} className="p-2 @[36rem]/morph:grid-cols-2">
+        <Stack gap={2} className="bacteria-window min-w-0 p-2 @[36rem]/morph:col-start-1 @[36rem]/morph:row-start-1">
             <SectionHeader
                 eyebrow="Petri pad"
                 title="Morph field"
@@ -456,11 +456,11 @@ const PlayHero = ({ deviceId, state }: { deviceId: string; state: BacteriaState 
                                 {snapshot.name}
                             </span>
                             <BChip
-                                className={
+                                className={`focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus ${
                                     populated
                                         ? 'border-[var(--color-accent-mint)]/60 bg-[var(--color-accent-mint)]/12 text-[var(--color-accent-mint)]'
-                                        : undefined
-                                }
+                                        : ''
+                                }`}
                                 caps={false}
                                 aria-label={`Capture snapshot ${snapshot.id}`}
                                 aria-description={

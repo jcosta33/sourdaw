@@ -53,8 +53,27 @@ test.describe('All device panels — open, verify, close', () => {
         const captures = ['A', 'B', 'C', 'D'].map((id) =>
             snapshots.getByRole('button', { name: `Capture snapshot ${id}` })
         );
+        const morph = controls.getByRole('button', { name: 'Morph', exact: true });
+        await morph.focus();
+        const firstCapture = captures[0];
+        if (!firstCapture) {
+            throw new Error('Capture A is missing');
+        }
+        for (let step = 0; step < 50; step++) {
+            if (await firstCapture.evaluate((button) => document.activeElement === button)) {
+                break;
+            }
+            await page.keyboard.press('Tab');
+            expect(await controls.evaluate((element) => element.scrollTop)).toBe(0);
+        }
         const boxes = [];
-        for (const capture of captures) {
+        for (const [index, capture] of captures.entries()) {
+            if (index > 0) {
+                await page.keyboard.press('Tab');
+            }
+            await expect(capture).toBeFocused();
+            expect(await controls.evaluate((element) => element.scrollTop)).toBe(0);
+            expect(await capture.evaluate((button) => button.matches(':focus-visible'))).toBe(true);
             await expect(capture).toHaveCount(1);
             const box = await capture.boundingBox();
             if (!box) {
@@ -70,6 +89,58 @@ test.describe('All device panels — open, verify, close', () => {
                 return Math.min(rect.left - card.left, card.right - rect.right);
             });
             expect(inset).toBeGreaterThanOrEqual(1.5);
+            const fits = await capture.evaluate((button) => {
+                const card = button.parentElement;
+                if (!card) {
+                    throw new Error('Capture button has no card');
+                }
+                const contains = (
+                    rect: { left: number; right: number; top: number; bottom: number },
+                    first: HTMLElement | null
+                ) => {
+                    if (rect.left < 0 || rect.top < 0 || rect.right > innerWidth || rect.bottom > innerHeight) {
+                        return false;
+                    }
+                    for (let ancestor = first; ancestor; ancestor = ancestor.parentElement) {
+                        const style = getComputedStyle(ancestor);
+                        const bounds = ancestor.getBoundingClientRect();
+                        const left = bounds.left + ancestor.clientLeft;
+                        const top = bounds.top + ancestor.clientTop;
+                        if (
+                            style.overflowX !== 'visible' &&
+                            (rect.left < left || rect.right > left + ancestor.clientWidth)
+                        ) {
+                            return false;
+                        }
+                        if (
+                            style.overflowY !== 'visible' &&
+                            (rect.top < top || rect.bottom > top + ancestor.clientHeight)
+                        ) {
+                            return false;
+                        }
+                    }
+                    return true;
+                };
+                const style = getComputedStyle(button);
+                const width = parseFloat(style.outlineWidth);
+                const extent = width + parseFloat(style.outlineOffset);
+                const rect = button.getBoundingClientRect();
+                return (
+                    style.outlineStyle !== 'none' &&
+                    width > 0 &&
+                    contains(card.getBoundingClientRect(), card.parentElement) &&
+                    contains(
+                        {
+                            left: rect.left - extent,
+                            right: rect.right + extent,
+                            top: rect.top - extent,
+                            bottom: rect.bottom + extent,
+                        },
+                        card
+                    )
+                );
+            });
+            expect(fits).toBe(true);
             const face = await controls.boundingBox();
             if (!face) {
                 throw new Error('Bacteria controls have no bounding box');
