@@ -99,6 +99,40 @@ function plan(): TempoAudioSourcePromotionSnapshot {
 }
 
 describe('tempo source owner normalization work', () => {
+    it('authenticates every raw clip before reading unrelated projected fields', () => {
+        const clips = [
+            {
+                id: 'first',
+                startBeat: 1,
+                get name(): string {
+                    throw new Error('unrelated field read');
+                },
+            },
+            { id: 'second', startBeat: 4 },
+        ];
+        const value = (startBeat: number) => ({ present: true as const, value: { startBeat } });
+        const rows = clips.map(({ id }, index) => ({
+            owner: {
+                kind: 'clip' as const,
+                trackId: 'track',
+                collection: 'active' as const,
+                alternativeId: 'main',
+                clipId: id,
+            },
+            fields: ['startBeat'],
+            before: value(index + 1),
+            read: value(index + 10),
+            after: value(index + 20),
+        }));
+        expect(
+            normalizeTempoSourceOwnerContext(
+                { tracks: { tracks: [{ id: 'track', activeAlternativeId: 'main', clips }] } },
+                { rows },
+                'clip'
+            )
+        ).toBeNull();
+    });
+
     it('refuses a mismatched witness before reading unrelated fields', () => {
         const clip = {
             id: 'clip',

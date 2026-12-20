@@ -191,11 +191,22 @@ export function normalizeTempoSourceOwnerContext<Context extends RawSources>(
         return fields.get(field);
     };
     const projected = original.fork(readField);
+    if (requireBeforeFor) {
+        for (const row of witness.rows) {
+            if (row.owner.kind === requireBeforeFor) {
+                const actual = captureOwnerRow(original.read(row.owner), row.fields, readField);
+                if (!valuesEqual(actual, row.before)) {
+                    return null;
+                }
+            }
+        }
+    }
     for (const row of witness.rows) {
-        const actual = captureOwnerRow(original.read(row.owner), row.fields, readField);
-        const accepted = requireBeforeFor === row.owner.kind ? [row.before] : [row.before, row.read, row.after];
-        if (!accepted.some((value) => valuesEqual(actual, value))) {
-            return null;
+        if (requireBeforeFor !== row.owner.kind) {
+            const actual = captureOwnerRow(original.read(row.owner), row.fields, readField);
+            if (![row.before, row.read, row.after].some((value) => valuesEqual(actual, value))) {
+                return null;
+            }
         }
         if (!projected.replace(row.owner, row.fields, row.read)) {
             return null;
