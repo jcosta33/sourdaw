@@ -53,14 +53,10 @@ impl Highpass {
 fn process_block(engine: &mut ProofChamberInstance, input: &[f32; BLOCK]) -> [[f32; 2]; BLOCK] {
     let left = engine.process(input, input, BLOCK as u32);
     let right = engine.get_right_ptr();
-    // SAFETY: process and get_right_ptr return BLOCK initialized samples owned by
-    // the engine; no further processing occurs while these slices are borrowed.
-    let (left, right) = unsafe {
-        (
-            std::slice::from_raw_parts(left, BLOCK),
-            std::slice::from_raw_parts(right, BLOCK),
-        )
-    };
+    // SAFETY: process returns BLOCK initialized samples, valid until the next process call.
+    let left = unsafe { std::slice::from_raw_parts(left, BLOCK) };
+    // SAFETY: get_right_ptr returns BLOCK initialized samples, valid until the next process call.
+    let right = unsafe { std::slice::from_raw_parts(right, BLOCK) };
     std::array::from_fn(|i| [left[i], right[i]])
 }
 
