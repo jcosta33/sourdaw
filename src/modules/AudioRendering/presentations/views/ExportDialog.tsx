@@ -1058,11 +1058,12 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     Cancel
                 </Button>
                 <Button
+                    variant="primary"
                     size="sm"
                     onClick={handleExport}
                     data-testid="export-start"
                     disabled={(mode !== 'render-to-clip' && formats.size === 0) || isExportActive()}
-                    className="border-t border-orange-400/30 bg-orange-600 font-medium text-white shadow-[0_0_15px_rgba(234,88,12,0.3)] transition-all hover:bg-orange-500 hover:shadow-[0_0_20px_rgba(249,115,22,0.5)]"
+                    className="shadow-[0_0_15px_rgba(234,88,12,0.3)] transition-all hover:shadow-[0_0_20px_rgba(249,115,22,0.5)]"
                 >
                     <Flame className="mr-1.5 size-3.5 opacity-80" />
                     {mode === 'render-to-clip' ? 'Render to clip' : `Export ${mode}`}
@@ -1366,9 +1367,9 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                                 type="button"
                                                 key={freq.value}
                                                 data-testid={`export-format-${freq.value}`}
-                                                className={`rounded-lg border px-3 py-2.5 text-left transition-all ${
+                                                className={`flex-col items-stretch justify-start gap-0 whitespace-normal rounded-lg border px-3 py-2.5 text-left transition-all ${
                                                     active
-                                                        ? 'border-orange-500/40 bg-orange-950/40 shadow-[inset_0_1px_0_rgba(251,146,60,0.1)]'
+                                                        ? 'border-primary/50 bg-primary/10 shadow-[inset_0_1px_0_var(--color-light-edge)]'
                                                         : 'border-border-hairline bg-surface-panel hover:border-border hover:bg-surface-raised'
                                                 }`}
                                                 onClick={() => toggleFormat(freq.value)}
@@ -1377,13 +1378,11 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                                 disabled={exporting}
                                             >
                                                 <div
-                                                    className={`text-sm font-semibold ${active ? 'text-orange-200' : 'text-muted-foreground'}`}
+                                                    className={`min-w-0 text-sm font-semibold ${active ? 'text-primary' : 'text-text-secondary'}`}
                                                 >
                                                     {freq.label}
                                                 </div>
-                                                <div
-                                                    className={`mt-0.5 text-[10px] ${active ? 'text-orange-400/80' : 'text-muted-foreground/60'}`}
-                                                >
+                                                <div className="mt-0.5 min-w-0 text-[10px] text-text-secondary">
                                                     {freq.desc}
                                                 </div>
                                             </Button>
