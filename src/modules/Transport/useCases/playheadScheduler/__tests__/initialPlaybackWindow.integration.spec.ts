@@ -1192,8 +1192,20 @@ describe('initial browser playback window', () => {
             await playback;
             expect(onRoll).toHaveBeenCalledExactlyOnceWith(10.1, 1.5);
             expect(transportStoreState.value?.isRecording).toBe(true);
-            expect(notes.map(({ pitch }) => pitch)).toEqual([60, 62, 67]);
+            expect(notes.map(({ pitch, time }) => ({ pitch, frame: Math.round(time * 48_000) }))).toEqual([
+                { pitch: 60, frame: 484_800 },
+                { pitch: 62, frame: 488_400 },
+                { pitch: 67, frame: 484_800 },
+            ]);
             expect(sources).toHaveLength(1);
+            expect(sources[0]?.start).toHaveBeenCalledExactlyOnceWith(10.1, 0.1, 0.25);
+            expect(playheadClockRef).toEqual({
+                beat: 1.5,
+                audioTimeSeconds: 10.1,
+                generation: schedulerSession.generation,
+                pendingLoopSeam: null,
+                hold: null,
+            });
         } finally {
             recorder.resolve(true);
             worker.resolve();
