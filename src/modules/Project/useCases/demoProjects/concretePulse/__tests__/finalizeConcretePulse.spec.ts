@@ -37,14 +37,17 @@ function track(id: string): Track {
 }
 
 function toasterDevice(deviceState?: Device['deviceState']): Device {
-    return {
+    const device: Device = {
         id: 'toaster-device',
         name: 'Toaster',
         type: 'toaster',
         bypassed: false,
         parameterValues: {},
-        ...(deviceState === undefined ? {} : { deviceState }),
     };
+    if (deviceState !== undefined) {
+        device.deviceState = deviceState;
+    }
+    return device;
 }
 
 function concretePulseTracks(toasterDevices: readonly Device[]): ConcretePulseTracks {
@@ -82,7 +85,7 @@ function concretePulseTracks(toasterDevices: readonly Device[]): ConcretePulseTr
         textureFolder: trackWithId('texture-folder'),
         atmosphere: trackWithId('atmosphere'),
         metal: trackWithId('metal'),
-    } as unknown as ConcretePulseTracks;
+    };
 }
 
 const committedTracks = [track('committed-track')];
