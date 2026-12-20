@@ -70,7 +70,7 @@ the LED still reads **On target**, so that status is not a measurement.
 | Control                               | Range        | Default   | What it does                                                                                           |
 | ------------------------------------- | ------------ | --------- | ------------------------------------------------------------------------------------------------------ |
 | **Gain**                              | 0 to +18 dB  | 0 dB      | Input push, on the left strip. Drag up to add gain. Hold Ctrl or Cmd for a finer drag.                 |
-| **Ceiling**                           | −6 to 0 dBTP | −0.3 dBTP | The single editable ceiling field, beside True peak. Press Enter or move focus away to apply; Escape cancels. |
+| **Ceiling**                           | −6 to 0 dBTP | −0.3 dBTP | The single editable ceiling field, beside True peak. Press Enter or move focus away to apply. Escape cancels. |
 | **True peak**                         | On / Off     | On        | Uses inter-sample peak detection.                                                                      |
 | **OS off · 2× · 4× · 8× · 16× · 32×** | those six    | **4×**    | Oversamples the saturator only. **OS off** is 1×. No effect while saturation is off.                   |
 
@@ -139,8 +139,8 @@ frequencies.
 | Control | Range | Default | What it does |
 |---|---|---|---|
 | **Delta** | On / Off | Off | Difference between the delayed dry input and the complete Crust output — gain, saturation, limiting, dither, and the rest, not only the limiter's reduction. Available in **Routing**. |
-| **A=B** | On / Off | Off | Available in **Routing**; see Gain and ceiling. |
-| **Reset** | — | — | Beside Ceiling and True peak; clears the panel meter readouts. Live meters fill in again as soon as audio is passing. |
+| **A=B** | On / Off | Off | Available in **Routing**. See Gain and ceiling. |
+| **Reset** | — | — | Beside Ceiling and True peak. Clears the panel meter readouts. Live meters fill in again as soon as audio is passing. |
 | **TP max** reset | — | — | The small button on the **TP max** heading. Clears the held true-peak reading in the limiter. Use this, not **Reset**, when **Clip** has latched. |
 
 ## Meters and readouts
@@ -171,7 +171,8 @@ saturation.
 
 ## Automation and control
 
-These panel controls have automation lanes. The lane uses the longer name where the two differ:
+These panel controls have automation lanes for live playback. The lane uses the longer name where
+the two differ:
 
 | On the panel       | In automation lanes |
 | ------------------ | ------------------- |
@@ -190,6 +191,9 @@ These panel controls have automation lanes. The lane uses the longer name where 
 | **Delta**          | Delta               |
 | **HPF**            | SC HPF              |
 
+Web Audio offline export does not apply Crust parameter automation from these lanes. Check the
+rendered result.
+
 **Lookahead** and **True peak** are available manually but do not have automation lanes because they
 can change processing latency. **Target**, **Style**, **Algorithm**, saturation type, **A=B**,
 **Wide / 3band / 5band**,
@@ -199,7 +203,7 @@ Numeric control gestures create one undo entry when the settled value changes, i
 Ceiling, timing, links, Drive, Mix, HPF, oversampling and bit depth. Immediate choices and switches,
 including Auto, True peak, Style, Algorithm, routing and dither choices, are not individually
 undoable. A factory preset load is a grouped undo/redo step. A Target choice other than Custom sets
-Ceiling; it creates a history entry only when the value changes. Custom leaves it unchanged. Numeric
+Ceiling. It creates a history entry only when the value changes. Custom leaves it unchanged. Numeric
 settings, including manually selected Lookahead, persist in the project. The Target choice label and
 factory preset name are session metadata, not saved project parameters.
 
