@@ -1070,7 +1070,6 @@ impl LevainEngine {
                     // A synthetic glide reuses the sounding voice, so it
                     // must inherit the new note's expression address.
                     voice.channel = channel;
-                    voice.velocity = velocity;
                     voice.articulation = art;
                     voice.held = true;
                 }
@@ -3743,7 +3742,6 @@ mod tests {
             .find(|voice| voice.active && voice.held)
             .expect("the gliding voice is held");
         assert_eq!(voice.note, 72);
-        assert_eq!(voice.velocity, 58);
         assert_eq!(
             voice.zone_id, 0,
             "the incoming velocity still selects the lower primary layer"
@@ -3803,6 +3801,79 @@ mod tests {
         );
     }
 
+    /// #8745 — the reattached layer is sought by elapsed time through its own
+    /// decoded rate, not by copying the primary's frame position: this upper
+    /// layer is decoded at 24 kHz against the 48 kHz lower primary.
+    #[test]
+    fn synthetic_glide_seeks_the_reattached_layer_through_its_decoded_rate() {
+        let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+        engine.set_param("humanize", 0.0);
+        let low_data: Vec<f32> = (0..SAMPLE_FRAMES)
+            .map(|frame| (std::f32::consts::TAU * 110.0 * frame as f32 / SAMPLE_RATE).sin())
+            .collect();
+        let low_id = engine
+            .add_sample(low_data, SAMPLE_FRAMES, 1, SAMPLE_RATE)
+            .expect("test sample should fit the bank");
+        let high_rate = 24_000.0_f32;
+        let high_data: Vec<f32> = (0..SAMPLE_FRAMES)
+            .map(|frame| (std::f32::consts::TAU * 660.0 * frame as f32 / high_rate).sin())
+            .collect();
+        let high_id = engine
+            .add_sample(high_data, SAMPLE_FRAMES, 1, high_rate)
+            .expect("test sample should fit the bank");
+        engine.add_zone(wide_zone(0, low_id, VelRange { lo: 0, hi: 63 }, false));
+        engine.add_zone(wide_zone(1, high_id, VelRange { lo: 64, hi: 127 }, false));
+        engine.build_zone_map(1, 1).expect("zone map should build");
+
+        settled_cc1(&mut engine, 64);
+        engine.note_on(60, 58);
+        render(&mut engine, 4);
+        engine.note_on(72, 58);
+
+        let voice = engine
+            .voice_pool
+            .voices
+            .iter()
+            .find(|voice| voice.active && voice.held)
+            .expect("the gliding voice is held");
+        assert_eq!(voice.layer_secondary[0].sample_id, high_id);
+        assert!(voice.layer_secondary[0].active);
+        let elapsed_secs = (voice.playback[0].position - f64::from(voice.playback[0].start))
+            / f64::from(SAMPLE_RATE);
+        let expected_layer_position =
+            f64::from(voice.layer_secondary[0].start) + elapsed_secs * f64::from(high_rate);
+        assert!(
+            (voice.layer_secondary[0].position - expected_layer_position).abs() < 1.0,
+            "the layer must convert elapsed time through its 24 kHz rate: expected \
+             {expected_layer_position}, got {}",
+            voice.layer_secondary[0].position
+        );
+        assert!(
+            (voice.layer_secondary[0].position - 256.0).abs() < 1.0,
+            "the 512-frame 48 kHz elapsed time is 256 frames at 24 kHz, got {}",
+            voice.layer_secondary[0].position
+        );
+        assert!(
+            (voice.layer_secondary[0].base_speed - 1.0).abs() < 1e-9,
+            "the 24 kHz layer at note 72 has base speed 1: {}",
+            voice.layer_secondary[0].base_speed
+        );
+
+        render(&mut engine, 20);
+        let rendered = render(&mut engine, 40);
+        let window = &rendered[..4800];
+        let incoming_layer = tone_amplitude(window, 660.0);
+        let stale = tone_amplitude(window, 330.0);
+        assert!(
+            incoming_layer > 0.02,
+            "the reattached 24 kHz layer must sound at its incoming 660 Hz: {incoming_layer}"
+        );
+        assert!(
+            incoming_layer > 4.0 * stale,
+            "the old-note 330 Hz layer must not survive: 660 Hz {incoming_layer}, 330 Hz {stale}"
+        );
+    }
+
     /// #8745 — an incoming note at a different velocity changes which authored
     /// layer is primary and which is the CC1-adjacent secondary. The glide
     /// must re-derive that pair, including the centres that order the two
@@ -3822,7 +3893,6 @@ mod tests {
             .find(|voice| voice.active && voice.held)
             .expect("the gliding voice is held");
         assert_eq!(voice.note, 72);
-        assert_eq!(voice.velocity, 100);
         assert_eq!(
             voice.zone_id, 1,
             "velocity 100 selects the authored upper layer as the primary"
@@ -4021,6 +4091,10 @@ mod tests {
             .iter()
             .find(|voice| voice.active && voice.held && voice.note == 72)
             .expect("the true-transition note was triggered");
+        assert_eq!(
+            voice.crossfade_playback[0].sample_id, transition_sample,
+            "the looked-up transition sample must be the active hand-over stream"
+        );
         assert!(
             voice.layer_active,
             "a true-legato note must re-attach its incoming adjacent layer after trigger"
