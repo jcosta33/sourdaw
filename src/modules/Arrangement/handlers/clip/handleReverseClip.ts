@@ -8,7 +8,10 @@ import { type Clip } from '../../models/Track';
 import { captureClipAudioSource } from '../../useCases/clipEditing/clipAudioSourceFields';
 import { findReversedBufferIdRefusal } from '../../useCases/clipEditing/findReversedBufferIdRefusal';
 import { reverseClip } from '../../useCases/clipEditing/reverseClip';
-import { reversedClipAudioOffsetBeats } from '../../useCases/clipEditing/reversedClipAudioOffsetBeats';
+import {
+    reversedClipAudioOffsetBeats,
+    reversedClipConsumedLengthBeats,
+} from '../../useCases/clipEditing/reversedClipAudioOffsetBeats';
 import { reversedClipAudioSource } from '../../useCases/clipEditing/reversedClipAudioSource';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { liveTempoTimeline } from '../../useCases/liveTempoTimeline';
@@ -39,7 +42,7 @@ function resolveReversedSource(clip: Clip) {
     return {
         audioOffsetBeats: reversedClipAudioOffsetBeats({
             audioOffsetBeats: clip.audioOffsetBeats ?? 0,
-            clipLengthBeats: clip.endBeat - clip.startBeat,
+            clipLengthBeats: reversedClipConsumedLengthBeats(clip),
             bufferLength: buffer.length,
             sampleRate: buffer.sampleRate,
             tempo: clipTempo,

@@ -137,7 +137,7 @@ function seedProject(): void {
                         trackId: 'audio-1',
                         audioBufferId: 'loaded',
                         loopEnabled: true,
-                        loopLength: 2,
+                        loopLength: 3,
                         audioOffsetSeconds: 0.5,
                     }),
                     ClipDummy.create({
@@ -190,8 +190,8 @@ describe('reverseClip command routes', () => {
                 request: (_name: string, _options: LockOptions, task: () => unknown) => Promise.resolve(task()),
             },
         });
-        vi.stubGlobal('AudioBuffer', function () {
-            return createFakeBuffer();
+        vi.stubGlobal('AudioBuffer', function (options?: { length?: number }) {
+            return createFakeBuffer(options?.length);
         });
         configureAutomergeStoragePort(null);
         arrangementStore.set({

@@ -1,12 +1,36 @@
+import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
+
 import { consumedStretchFactor } from './consumedStretchFactor';
+
+/**
+ * The beats one reversed window consumes. A looped clip mirrors one loop body
+ * per pass, so its consumed length is the projected loop length, not the whole
+ * clip span.
+ */
+export function reversedClipConsumedLengthBeats(clip: {
+    startBeat: number;
+    endBeat: number;
+    loopEnabled?: boolean;
+    loopLength?: number;
+}): number {
+    const clipLengthBeats = clip.endBeat - clip.startBeat;
+    if (!clip.loopEnabled) {
+        return clipLengthBeats;
+    }
+    return projectClipLoopExpansion({
+        clipDurationBeats: clipLengthBeats,
+        configuredLoopLengthBeats: clip.loopLength,
+        loopEnabled: true,
+    }).loopLengthBeats;
+}
 
 /**
  * After the whole source is mirrored, `[offset, offset + consumed)` lives at
  * `[D - offset - consumed, D - offset)`. Offset is unstretched source beats;
- * `consumed` is clip length, or `clipLengthBeats * stretchRatio` when stretch
- * is on — the window the scheduler actually reads. Point `audioOffsetBeats`
- * there so a trimmed, split, slipped, or stretched clip still plays its own
- * window backwards.
+ * `consumed` is the window the scheduler actually reads — the clip length, one
+ * loop body for a looped clip, times `stretchRatio` when stretch is on. Point
+ * `audioOffsetBeats` there so a trimmed, split, slipped, or stretched clip
+ * still plays its own window backwards.
  */
 export function reversedClipAudioOffsetBeats(input: {
     audioOffsetBeats: number;

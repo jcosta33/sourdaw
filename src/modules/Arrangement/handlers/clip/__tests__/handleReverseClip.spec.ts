@@ -825,6 +825,44 @@ describe('handleReverseClip', () => {
             expect(live).toMatchObject({ ...mirrored, audioBufferId: 'reversed-command-1', loopOriginBeat: 4 });
         });
 
+        it('mirrors one loop body in the legacy beat alias and redo source for a repeated loop', () => {
+            // 60 BPM, a 4 s buffer, clip [0, 4) looped every 2 beats: each pass
+            // reads 2 s of source from 0.5 s, so the mirrored loop-body entry is
+            // 4 − 0.5 − 2 = 1.5 s (beat 1.5), not the whole-clip mirror.
+            const repeated: LiveClip = {
+                ...originalClip,
+                startBeat: 0,
+                endBeat: 4,
+                audioOffsetBeats: 0.5,
+                audioOffsetSeconds: 0.5,
+                audioUnwrappedOffsetSeconds: 0.5,
+                loopEnabled: true,
+                loopLength: 2,
+                loopOriginBeat: 0,
+            };
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', clips: [repeated] }] });
+            const description = handleReverseClip.describe({
+                type: 'reverseClip',
+                payload: { clipId: 'c1', reversedBufferId: 'reversed-command-1' },
+            });
+            const inverse = description.inverseAction;
+            const redo = description.redoAction;
+            if (inverse?.type !== 'restoreReversedClip' || redo?.type !== 'restoreReversedClip') {
+                throw new Error('expected restoreReversedClip inverse and redo');
+            }
+
+            expect(inverse.payload.audioOffsetBeatsCapture).toEqual({ present: true, value: 0.5 });
+            expect(inverse.payload.audioSource).toEqual({
+                audioOffsetSeconds: 0.5,
+                audioUnwrappedOffsetSeconds: 0.5,
+            });
+            expect(redo.payload.audioOffsetBeatsCapture).toEqual({ present: true, value: 1.5 });
+            expect(redo.payload.audioSource).toEqual({
+                audioOffsetSeconds: 1.5,
+                audioUnwrappedOffsetSeconds: 1.5,
+            });
+        });
+
         it('refuses a capture that is not an exact source clock before writing', () => {
             const { inverse } = describeReverse();
             mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', clips: [reversedClip] }] });
@@ -942,7 +980,7 @@ describe('handleReverseClip', () => {
             ['a clip on a frozen track', {}, { frozen: true }, 'Track "Audio 1" is frozen'],
             [
                 'a looping clip the source clock cannot mirror',
-                { loopEnabled: true, endBeat: 4, loopLength: 2, audioOffsetSeconds: 0.5 },
+                { loopEnabled: true, endBeat: 4, loopLength: 3, audioOffsetSeconds: 0.5 },
                 {},
                 'Clip "c1" cannot be mirrored while it loops; bounce it to audio first',
             ],

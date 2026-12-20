@@ -1194,11 +1194,14 @@ describe('reverseClip', () => {
             clip: CanonicalClip,
             sourceSamples: number,
             sampleRate = 8,
-            reversedBufferId = 'reversed-1'
+            reversedBufferId = 'reversed-1',
+            sourceData?: Float32Array
         ) {
-            const originalData = new Float32Array(sourceSamples);
-            for (let index = 0; index < sourceSamples; index++) {
-                originalData[index] = index / sourceSamples;
+            const originalData = sourceData ?? new Float32Array(sourceSamples);
+            if (!sourceData) {
+                for (let index = 0; index < sourceSamples; index++) {
+                    originalData[index] = index / sourceSamples;
+                }
             }
             const reversedData = new Float32Array(sourceSamples);
             let publishedClip: CanonicalClip | undefined;
@@ -1363,7 +1366,7 @@ describe('reverseClip', () => {
             const first = reverseWithBuffer(clip, 480000, 48000);
             expect(first.didWrite).toBe(true);
 
-            const second = reverseWithBuffer(first.publishedClip!, 480000, 48000, 'reversed-2');
+            const second = reverseWithBuffer(first.publishedClip!, 480000, 48000, 'reversed-2', first.reversedData);
             expect(second.didWrite).toBe(true);
             expect(second.publishedClip).toMatchObject({
                 loopEnabled: true,
@@ -1578,6 +1581,28 @@ describe('reverseClip', () => {
             const { publishedClip } = reverseWithBuffer(clip, 32);
 
             expect(publishedClip?.audioOffsetBeats).toBe(2);
+            expect(Object.hasOwn(publishedClip!, 'audioOffsetSeconds')).toBe(false);
+        });
+
+        it('remaps a beat-only repeated loop about one loop body', () => {
+            // 120 BPM, a 10 s source (80 samples at 8 Hz), clip [0, 4) looped
+            // every beat: the reversed window is the 1-beat loop body, not the
+            // 4-beat clip span, so the legacy offset lands at 20 − 0 − 1 = 19.
+            mocks.transportTempo = 120;
+            const clip: CanonicalClip = {
+                ...baseClip,
+                startBeat: 0,
+                endBeat: 4,
+                audioOffsetBeats: 0,
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+            };
+
+            const { didWrite, publishedClip } = reverseWithBuffer(clip, 80, 8);
+
+            expect(didWrite).toBe(true);
+            expect(publishedClip?.audioOffsetBeats).toBe(19);
             expect(Object.hasOwn(publishedClip!, 'audioOffsetSeconds')).toBe(false);
         });
     });
