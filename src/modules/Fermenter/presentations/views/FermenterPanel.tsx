@@ -244,6 +244,8 @@ function SectionContent({
             <div className="grid min-w-0 grid-cols-1 gap-3 @min-[32rem]/inspector:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
                 <OscillatorSection
                     rotaryKnob={MidiLearnRotaryKnob}
+                    activeLayer={patch.activeLayer}
+                    numLayers={patch.numLayers}
                     engine={patch.oscEngine}
                     waveform={patch.oscWaveform}
                     level={patch.oscLevel}
