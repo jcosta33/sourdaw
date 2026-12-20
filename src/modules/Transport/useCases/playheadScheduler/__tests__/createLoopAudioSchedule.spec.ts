@@ -50,7 +50,7 @@ vi.mock('#/modules/MIDI/stores', () => ({
 }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     getCachedAudioBuffer: () => buffer,
-    getCompensationDelay: (trackId: string, _omit?: unknown, _hosted?: unknown, _input?: unknown, pass?: object) => {
+    getCompensationDelay: (trackId: string, _omit?: unknown, _hosted?: unknown, pass?: object) => {
         compensationCalls.push({ trackId, pass });
         return fixture.compensationSeconds;
     },

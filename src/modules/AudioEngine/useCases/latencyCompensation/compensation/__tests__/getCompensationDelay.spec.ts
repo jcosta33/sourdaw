@@ -70,12 +70,9 @@ describe('getCompensationDelay with withheld device types (freeze print fidelity
         setUpProcessedTrackProject();
         const spy = vi.spyOn(maximum, 'getMaxTrackLatency');
         try {
-            const pass = {};
-            expect(getCompensationDelay('guitar', undefined, undefined, undefined, pass)).toBe(0);
-            expect(getCompensationDelay('drums', undefined, undefined, undefined, pass)).toBeCloseTo(
-                DEVICE_MS / 1000,
-                10
-            );
+            const pass = { livePass: true } as const;
+            expect(getCompensationDelay('guitar', undefined, undefined, pass)).toBe(0);
+            expect(getCompensationDelay('drums', undefined, undefined, pass)).toBeCloseTo(DEVICE_MS / 1000, 10);
             expect(spy).toHaveBeenCalledTimes(1);
         } finally {
             spy.mockRestore();
@@ -86,16 +83,13 @@ describe('getCompensationDelay with withheld device types (freeze print fidelity
         mockTrackStore.value = { tracks: [makeTrack({ id: 'guitar' }), makeTrack({ id: 'drums' })] };
         const spy = vi.spyOn(maximum, 'getMaxTrackLatency');
         try {
-            const first = {};
-            expect(getCompensationDelay('guitar', undefined, undefined, undefined, first)).toBe(0);
-            expect(getCompensationDelay('drums', undefined, undefined, undefined, first)).toBe(0);
+            const first = { livePass: true } as const;
+            expect(getCompensationDelay('guitar', undefined, undefined, first)).toBe(0);
+            expect(getCompensationDelay('drums', undefined, undefined, first)).toBe(0);
             expect(spy).toHaveBeenCalledTimes(1);
             setUpProcessedTrackProject();
-            const second = {};
-            expect(getCompensationDelay('drums', undefined, undefined, undefined, second)).toBeCloseTo(
-                DEVICE_MS / 1000,
-                10
-            );
+            const second = { livePass: true } as const;
+            expect(getCompensationDelay('drums', undefined, undefined, second)).toBeCloseTo(DEVICE_MS / 1000, 10);
             expect(spy).toHaveBeenCalledTimes(2);
         } finally {
             spy.mockRestore();
@@ -104,18 +98,12 @@ describe('getCompensationDelay with withheld device types (freeze print fidelity
 
     it('does not reuse a live pass for omitted or hosted reads', () => {
         setUpProcessedTrackProject();
-        const pass = {};
+        const pass = { livePass: true } as const;
         const spy = vi.spyOn(maximum, 'getMaxTrackLatency');
         try {
-            getCompensationDelay('drums', undefined, undefined, undefined, pass);
-            expect(getCompensationDelay('guitar', [WITHHELD_TYPE], undefined, undefined, pass)).toBeCloseTo(
-                DEVICE_MS / 1000,
-                10
-            );
-            expect(getCompensationDelay('drums', undefined, new Set(), undefined, pass)).toBeCloseTo(
-                DEVICE_MS / 1000,
-                10
-            );
+            getCompensationDelay('drums', undefined, undefined, pass);
+            expect(getCompensationDelay('guitar', [WITHHELD_TYPE], undefined, pass)).toBeCloseTo(DEVICE_MS / 1000, 10);
+            expect(getCompensationDelay('drums', undefined, new Set(), pass)).toBeCloseTo(DEVICE_MS / 1000, 10);
             expect(spy).toHaveBeenCalledTimes(3);
         } finally {
             spy.mockRestore();
@@ -140,20 +128,18 @@ describe('getCompensationDelay with withheld device types (freeze print fidelity
             reportLatency('target-device', 20);
             const ids = ['routed', 'sent', 'key', 'target', 'bus', 'dry'];
             const expected = ids.map((id) => getCompensationDelay(id));
-            const first = {};
-            expect(ids.map((id) => getCompensationDelay(id, undefined, undefined, undefined, first))).toEqual(expected);
+            const first = { livePass: true } as const;
+            expect(ids.map((id) => getCompensationDelay(id, undefined, undefined, first))).toEqual(expected);
             expect(expected).toEqual([0.01, 0.01, 0, 0, 0.01, 0.02]);
             reportLatency('bus-device', 30);
             const refreshed = ids.map((id) => getCompensationDelay(id));
-            const second = {};
-            expect(ids.map((id) => getCompensationDelay(id, undefined, undefined, undefined, second))).toEqual(
-                refreshed
-            );
+            const second = { livePass: true } as const;
+            expect(ids.map((id) => getCompensationDelay(id, undefined, undefined, second))).toEqual(refreshed);
             expect(refreshed).toEqual([0, 0, 0.01, 0.01, 0, 0.03]);
             mockSidechainStore.value = { routes: [{ sourceTrackId: 'bus', targetTrackId: 'target' }] };
             const rerouted = ids.map((id) => getCompensationDelay(id));
-            const third = {};
-            expect(ids.map((id) => getCompensationDelay(id, undefined, undefined, undefined, third))).toEqual(rerouted);
+            const third = { livePass: true } as const;
+            expect(ids.map((id) => getCompensationDelay(id, undefined, undefined, third))).toEqual(rerouted);
             expect(rerouted).toEqual([0, 0, 0.05, 0.03, 0, 0.05]);
         } finally {
             mockSidechainStore.value = null;
@@ -252,9 +238,11 @@ describe('getCompensationDelay with engine-hosted strips', () => {
         mockTrackStore.value = { tracks: [makeTrack({ id: 'unrelated' })] };
         reportLatency('native', 900);
         reportLatency('effect', 800);
-        const pass = {};
-        getCompensationDelay('unrelated', undefined, undefined, undefined, pass);
-        expect(getCompensationDelay('drums', undefined, undefined, input, pass)).toBe(0.05);
+        const pass = { livePass: true } as const;
+        getCompensationDelay('unrelated', undefined, undefined, pass);
+        const capturedWithExtras = { ...pass, ...input };
+        expect(getCompensationDelay('drums', undefined, undefined, capturedWithExtras)).toBe(0.05);
+        expect(getCompensationDelay('drums', undefined, undefined, input)).toBe(0.05);
         expect(getCompensationDelay('drums', undefined, new Set(['guitar']), input)).toBe(0.01);
         expect(getCompensationDelay('guitar', undefined, new Set(['guitar']), input)).toBe(0);
     });

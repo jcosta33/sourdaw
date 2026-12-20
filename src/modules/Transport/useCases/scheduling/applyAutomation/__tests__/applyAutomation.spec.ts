@@ -429,7 +429,7 @@ describe('applyAutomation', () => {
             applyAutomation(0);
 
             expect(getCompensationDelay).toHaveBeenCalledTimes(1);
-            expect(getCompensationDelay).toHaveBeenCalledWith('track-1', undefined, undefined, undefined, {});
+            expect(getCompensationDelay).toHaveBeenCalledWith('track-1', undefined, undefined, { livePass: true });
         });
 
         it('shares a maximum only within each tick while scheduling current delays', () => {
@@ -445,8 +445,8 @@ describe('applyAutomation', () => {
             applyAutomation(0);
             const firstCalls = vi.mocked(getCompensationDelay).mock.calls;
             expect(firstCalls).toHaveLength(2);
-            expect(firstCalls[0]![4]).toBe(firstCalls[1]![4]);
-            const firstPass = firstCalls[0]![4];
+            expect(firstCalls[0]![3]).toBe(firstCalls[1]![3]);
+            const firstPass = firstCalls[0]![3];
             expect(scheduleTrackGain).toHaveBeenCalledWith('track-1', 0.75, 5.25);
             expect(scheduleTrackPan).toHaveBeenCalledWith('track-2', 37.5, 5.25);
 
@@ -455,8 +455,8 @@ describe('applyAutomation', () => {
             applyAutomation(0);
             const secondCalls = vi.mocked(getCompensationDelay).mock.calls;
             expect(secondCalls).toHaveLength(2);
-            expect(secondCalls[0]![4]).toBe(secondCalls[1]![4]);
-            expect(secondCalls[0]![4]).not.toBe(firstPass);
+            expect(secondCalls[0]![3]).toBe(secondCalls[1]![3]);
+            expect(secondCalls[0]![3]).not.toBe(firstPass);
             expect(scheduleTrackGain).toHaveBeenLastCalledWith('track-1', 0.75, 5.5);
             expect(scheduleTrackPan).toHaveBeenLastCalledWith('track-2', 37.5, 5.5);
         });
