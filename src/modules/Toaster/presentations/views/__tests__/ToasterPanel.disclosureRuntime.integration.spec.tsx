@@ -263,6 +263,7 @@ describe('Toaster sections keep the real performance connected', () => {
         cleanup();
         stopSequencer(DEVICE_ID);
         stopSequencer(OTHER_ID);
+        vi.useRealTimers();
         raf.mockRestore();
         toasterStore.set({});
         resetToasterDeviceLifecycleState();
@@ -274,7 +275,6 @@ describe('Toaster sections keep the real performance connected', () => {
         projectStore.set(defaultProjectStoreState);
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
-        vi.useRealTimers();
     });
     it('reaches an independent B from the factory kit and persists its edit and morph controls', async ({
         onTestFailed,
@@ -469,7 +469,7 @@ describe('Toaster sections keep the real performance connected', () => {
                     });
                 }
                 fireEvent.click(screen.getByRole('button', { name: 'Note repeat mode' }));
-                vi.useFakeTimers();
+                vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
                 let audioTime = 0;
                 engine.getAudioTime.mockImplementation(() => audioTime);
                 for (const index of [0, 7, 15]) {
@@ -573,7 +573,7 @@ describe('Toaster sections keep the real performance connected', () => {
                 target: { value: 'decay' },
             });
             fireEvent.click(screen.getByRole('button', { name: 'Note repeat mode' }));
-            vi.useFakeTimers();
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
             const pad = screen.getByTestId('toaster-pad-2');
             fireEvent.mouseDown(pad, { button: 0 });
             await act(async () => {
@@ -669,14 +669,19 @@ describe('Toaster sections keep the real performance connected', () => {
             expect(fromToasterKitState(trackStore.value?.tracks[0]?.devices[0]?.deviceState)).toEqual(replacement);
             expect(effectiveEngine(replacement)).toBe(effectiveEngine(before));
             expect(effectiveEngine(before)).toBeDefined();
+            expect(activeNoteRepeatSessions.get(DEVICE_ID)).toMatchObject({
+                padIndex: 0,
+                velocity: 127,
+            });
+            expect.soft(activeNoteRepeatSessions.get(DEVICE_ID)?.lock).toBeUndefined();
             current.scheduleHit.mockClear();
             current.noteOn.mockClear();
             engine.getAudioTime.mockReturnValue(0.125);
             act(() => {
                 vi.advanceTimersByTime(125);
             });
-            expect(current.noteOn).toHaveBeenCalledExactlyOnceWith(0, 127);
-            expect(current.scheduleHit).not.toHaveBeenCalled();
+            expect.soft(current.noteOn).toHaveBeenCalledExactlyOnceWith(0, 127);
+            expect.soft(current.scheduleHit).not.toHaveBeenCalled();
             expect(other.scheduleHit).toHaveBeenCalledWith(
                 expect.objectContaining({ pad: 0, velocity: 127, padParams: [{ name: 'decay', value: 0.5 }] })
             );
@@ -774,14 +779,19 @@ describe('Toaster sections keep the real performance connected', () => {
                 expect(
                     fromToasterKitState(trackStore.value?.tracks[0]?.devices[0]?.deviceState).pads[0]?.engineParams
                 ).toEqual(changedPad.engineParams);
+                expect(activeNoteRepeatSessions.get(DEVICE_ID)).toMatchObject({
+                    padIndex: 0,
+                    velocity: 127,
+                });
+                expect.soft(activeNoteRepeatSessions.get(DEVICE_ID)?.lock).toBeUndefined();
                 current.noteOn.mockClear();
                 current.scheduleHit.mockClear();
                 engine.getAudioTime.mockReturnValue(0.25);
                 act(() => {
                     vi.advanceTimersByTime(125);
                 });
-                expect(current.noteOn).toHaveBeenCalledExactlyOnceWith(0, 127);
-                expect(current.scheduleHit).not.toHaveBeenCalled();
+                expect.soft(current.noteOn).toHaveBeenCalledExactlyOnceWith(0, 127);
+                expect.soft(current.scheduleHit).not.toHaveBeenCalled();
                 fireEvent.mouseUp(pad);
             } finally {
                 disposeProject();
