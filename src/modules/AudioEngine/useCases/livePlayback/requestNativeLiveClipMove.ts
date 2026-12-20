@@ -47,7 +47,7 @@ const MAX_REMOVED_CLIPS = 128;
 const MAX_CLIP_MUTATIONS = 256;
 
 function warn(backend: object, request: Request): void {
-    if (nativeLiveGraphSession.backend !== backend || !request.ownsProject()) {
+    if (nativeLiveGraphSession.backend !== backend || !request.ownsProject() || !activeSession()) {
         return;
     }
     const clips = unresolvedNotices.get(backend) ?? new Set<string>();
@@ -277,7 +277,22 @@ async function applyMove(owner: AudioGraphBackend, request: Request): Promise<vo
     const result = await applyNativeClipBatch({
         backend: owner,
         source: plan.source,
-        batch: { schemaVersion: 1, commands: plan.commands },
+        batch: {
+            schemaVersion: 1,
+            commands: plan.commands,
+            nativeLiveClipMoveAdmission: () => {
+                if (
+                    !activeSession() ||
+                    readRecordingEngaged() ||
+                    !hasFlatClock(plan.source) ||
+                    nativeLiveGraphSession.backend !== owner ||
+                    nativeLiveGraphSession.clipProgrammeSource !== plan.source ||
+                    !request.ownsProject()
+                ) {
+                    throw new Error('Native clip move is no longer eligible');
+                }
+            },
+        },
     });
     if (result.application !== 'applied') {
         warn(owner, request);

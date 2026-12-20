@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { gainEnvelopeStore, trackStore, type Track } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
@@ -19,7 +21,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { transportStore } from '#/modules/Transport/stores';
+import { recordingStartStore, transportStore } from '#/modules/Transport/stores';
 
 const mocks = vi.hoisted(() => ({
     setEngineTransportMaps: vi.fn(),
@@ -42,7 +44,7 @@ vi.mock('../rearmNativeLiveMidiWriterInPlace', () => ({
     rearmNativeLiveMidiWriterInPlace: vi.fn(() => Promise.resolve()),
 }));
 vi.mock('../../../stores/audioBufferCache', () => ({
-    audioBufferCache: { get: mocks.readBuffer },
+    audioBufferCache: { get: mocks.readBuffer, readRuntimeMaterialPublication: () => 1 },
 }));
 
 import {
@@ -51,10 +53,15 @@ import {
     type AudioGraphCommandBatch,
 } from '../../../models/AudioGraphBackend';
 import { type EngineLoopRegion, type EngineTransportMaps } from '../../../models/EngineTransportPosition';
+import { withNativeTimelineMaterialTransport } from '../../../repositories/nativeGraph/__tests__/withNativeTimelineMaterialTransport';
+import { type NativeGraphTransport } from '../../../repositories/nativeGraph/nativeGraphTransport';
+import { nativeTimelineMaterialLeases } from '../../../repositories/nativeGraph/nativeTimelineMaterialLeases';
 import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { armNativeLiveAutomationWriter } from '../armNativeLiveAutomationWriter';
 import { disarmNativeLiveAutomationWriter } from '../disarmNativeLiveAutomationWriter';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
+import { prepareNativeSessionStart } from '../prepareNativeSessionStart';
 import { updateNativeLiveGraphSessionTransportMaps } from '../updateNativeLiveGraphSessionTransportMaps';
 
 const SAMPLE_RATE = 48_000;
@@ -447,6 +454,115 @@ describe('committed audio clip moves during native play', () => {
             cleanup();
         }
     });
+
+    it.each(['normal', 'recording', 'stop', 'start', 'source', 'tempo', 'project'] as const)(
+        'handles %s during real native material preparation',
+        async (condition) => {
+            const cleanup = setupLiveClipMove();
+            let releasePreparation: () => void = () => undefined;
+            let markPrepared: () => void = () => undefined;
+            const held = new Promise<void>((resolve) => {
+                releasePreparation = resolve;
+            });
+            const prepared = new Promise<void>((resolve) => {
+                markPrepared = resolve;
+            });
+            const applyGraphCommands = vi.fn<NativeGraphTransport['applyGraphCommands']>(async () => APPLIED);
+            const unexpected = () => Promise.reject(new Error('Unexpected native operation'));
+            const base = withNativeTimelineMaterialTransport({
+                applyGraphCommands,
+                registerTimelineSample: async () => undefined,
+                beginLevainBank: unexpected,
+                registerLevainSample: unexpected,
+                commitLevainBank: unexpected,
+                releaseLevainBank: unexpected,
+                renderGraphOffline: unexpected,
+                mapGraphBatch: unexpected,
+            });
+            const lifecycle = vi.fn(async (request: Parameters<NativeGraphTransport['timelineSampleLifecycle']>[0]) => {
+                const result = await base.timelineSampleLifecycle(request);
+                if (request.action === 'prepare') {
+                    markPrepared();
+                    await held;
+                }
+                return result;
+            });
+            const pcm = new Float32Array(480_000);
+            mocks.readBuffer.mockReturnValue({
+                duration: 10,
+                length: pcm.length,
+                sampleRate: SAMPLE_RATE,
+                numberOfChannels: 2,
+                getChannelData: () => pcm,
+                copyFromChannel: (destination: Float32Array, _channel: number, start = 0) =>
+                    destination.set(pcm.subarray(start, start + destination.length)),
+            });
+            registerDeviceEnginePorts();
+            configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+            const recordingBefore = recordingStartStore.value;
+            const startsBefore = nativeLiveGraphSession.startsPending;
+            const owner = nativeTimelineMaterialLeases.captureOwner();
+            const session = prepareNativeSessionStart({
+                session: { positionSeconds: 0, sampleRate: SAMPLE_RATE },
+                transport: { ...base, timelineSampleLifecycle: lifecycle },
+                defaultMonitor: 'audible',
+                materialOwner: owner,
+            });
+            if (session.outcome !== 'prepared') {
+                throw new Error('Expected a prepared session');
+            }
+            nativeLiveGraphSession.backend = session.backend;
+            const applySpy = vi.spyOn(session.backend, 'apply');
+            try {
+                const installed = nativeLiveGraphSession.clipProgrammeSource;
+                expect(
+                    await executeAppActionBatch(
+                        [{ type: 'moveClip', payload: { clipId: 'moving', trackId: 'target', startBeat: 4 } }],
+                        { source: 'manual', requireCompensation: true }
+                    )
+                ).toMatchObject({ status: 'committed' });
+                await prepared;
+                if (condition === 'recording') {
+                    recordingStartStore.set(true);
+                } else if (condition === 'stop') {
+                    nativeLiveGraphSession.rolling = false;
+                } else if (condition === 'start') {
+                    nativeLiveGraphSession.startsPending += 1;
+                } else if (condition === 'project') {
+                    resetCrdtProjectAuthority('replace project during native preparation');
+                } else if (condition === 'tempo' && transportStore.value) {
+                    transportStore.set({ ...transportStore.value, tempo: 130 });
+                } else if (condition === 'source' && installed) {
+                    nativeLiveGraphSession.clipProgrammeSource = { ...installed, flatTempoBpm: null };
+                }
+                const retained = nativeLiveGraphSession.clipProgrammeSource;
+                releasePreparation();
+                await nativeLiveGraphSession.pending;
+                const ordinary = condition === 'normal';
+                expect(applyGraphCommands).toHaveBeenCalledTimes(ordinary ? 1 : 0);
+                expect(await applySpy.mock.results[0]?.value).toMatchObject({
+                    application: ordinary ? 'applied' : 'not-applied',
+                });
+                expect(lifecycle.mock.calls.filter(([request]) => request.action === 'release')).toHaveLength(
+                    ordinary ? 0 : 1
+                );
+                expect(nativeLiveGraphSession.clipProgrammeSource === retained).toBe(!ordinary);
+                expect(mocks.notifyUser).toHaveBeenCalledTimes(
+                    condition === 'recording' || condition === 'source' || condition === 'tempo' ? 1 : 0
+                );
+                expect(
+                    Object.hasOwn(applyGraphCommands.mock.calls[0]?.[0].batch ?? {}, 'nativeLiveClipMoveAdmission')
+                ).toBe(false);
+            } finally {
+                releasePreparation();
+                recordingStartStore.set(recordingBefore);
+                nativeLiveGraphSession.startsPending = startsBefore;
+                session.backend.dispose();
+                await nativeTimelineMaterialLeases.retire(owner);
+                cleanup();
+            }
+        }
+    );
 
     it('defers a move and its undo while recording without changing the installed programme', async () => {
         const cleanup = setupLiveClipMove();

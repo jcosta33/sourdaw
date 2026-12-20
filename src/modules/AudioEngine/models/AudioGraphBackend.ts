@@ -1093,6 +1093,8 @@ export type AudioGraphCorrelation = RuntimeGraphCorrelation;
  */
 export type AudioGraphCommandBatch = Readonly<{
     schemaVersion: 1;
+    /** In-memory final admission proof for a rolling clip move; never serialized. */
+    nativeLiveClipMoveAdmission?: () => void;
     /** Native runtime residency authority, never serialized project truth. */
     timelineLease?: string;
     correlation?: AudioGraphCorrelation;
