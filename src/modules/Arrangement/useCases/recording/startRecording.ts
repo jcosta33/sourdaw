@@ -46,6 +46,9 @@ function stageOverdubTargets(
     if (recordingOverdubMidiTargets(track, recordBeat, transportState).length === 0) {
         return false;
     }
+    // An overdub target captures the clip's CRDT object identity, so a pending
+    // projected timeline write must land in the document before it is read.
+    flushAutomergeStorageWrites();
     // Placement may later select any MIDI clip of the track: the
     // start-beat intersect, a loop rescue, or the nearest clip. Capture
     // every one so the admission can honour the clip placement picked.
@@ -206,9 +209,6 @@ export function startRecording(
     audioClock?: AudioRecordingClock | null,
     bound?: Parameters<typeof recordingMidiBound.begin>[0]
 ): Clip[] {
-    // An overdub target captures the clip's CRDT object identity, so a pending
-    // projected timeline write must land in the document before it is read.
-    flushAutomergeStorageWrites();
     recordingMidiBound.begin(bound);
     const transaction = runWithAutomergeStorageTransaction(undefined, () =>
         stageRecording(atBeat, firstPassClock, audioClock)
