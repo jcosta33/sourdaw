@@ -331,12 +331,12 @@ describe('createAutomergeStorage hydrate after a local edit', () => {
         it('hands a rebasePending slot the write base trust and the captured slot presence', () => {
             const { doc, port } = createTestPort({ slot: slot() });
             configureAutomergeStoragePort(port);
-            const calls: Array<{ flushBaseUnknown: boolean; baseDocumentPresence: unknown }> = [];
+            const calls: Array<{ flushBaseUnknown: boolean; baseDocumentPresence: unknown; baseValue: unknown }> = [];
             const storage = createAutomergeStorage<Slot>('root', 'slot', {
                 ...slotOptions,
                 hydrateMissing: slot,
-                rebasePending: ({ flushBaseUnknown, baseDocumentPresence, hydratedValue }) => {
-                    calls.push({ flushBaseUnknown, baseDocumentPresence });
+                rebasePending: ({ flushBaseUnknown, baseDocumentPresence, hydratedValue, baseValue }) => {
+                    calls.push({ flushBaseUnknown, baseDocumentPresence, baseValue });
                     return hydratedValue;
                 },
             });
@@ -349,17 +349,18 @@ describe('createAutomergeStorage hydrate after a local edit', () => {
                 {
                     flushBaseUnknown: false,
                     baseDocumentPresence: { slot: slot() },
+                    baseValue: slot(),
                 },
             ]);
         });
 
         it('tells a rebasePending slot that its base no longer describes the document', () => {
-            const calls: boolean[] = [];
+            const calls: Array<{ flushBaseUnknown: boolean; baseValue: unknown }> = [];
             const storage = createAutomergeStorage<Slot>('root', 'slot', {
                 ...slotOptions,
                 hydrateMissing: slot,
-                rebasePending: ({ flushBaseUnknown, hydratedValue }) => {
-                    calls.push(flushBaseUnknown);
+                rebasePending: ({ flushBaseUnknown, hydratedValue, baseValue }) => {
+                    calls.push({ flushBaseUnknown, baseValue });
                     return hydratedValue;
                 },
             });
@@ -370,7 +371,7 @@ describe('createAutomergeStorage hydrate after a local edit', () => {
             storage.set({ ...readSlot(storage), metronome: true });
             storage.hydrate?.();
 
-            expect(calls).toEqual([true]);
+            expect(calls).toEqual([{ flushBaseUnknown: true, baseValue: slot({ tempo: 97 }) }]);
             expect(readSlot(storage)).toMatchObject({ tempo: 150, metronome: false });
         });
     });

@@ -5124,7 +5124,7 @@
             "count": 1
         },
         "vitest/no-conditional-expect": {
-            "count": 47
+            "count": 38
         }
     },
     "src/modules/Arrangement/handlers/clip/__tests__/handleTrimClipStartTakes.integration.spec.ts": {
@@ -13268,7 +13268,7 @@
     },
     "src/modules/Fermenter/presentations/views/__tests__/fermenterPatchAuditionUndo.integration.spec.tsx": {
         "vitest/no-conditional-expect": {
-            "count": 9
+            "count": 8
         }
     },
     "src/modules/Fermenter/repositories/fermenterPresets.ts": {

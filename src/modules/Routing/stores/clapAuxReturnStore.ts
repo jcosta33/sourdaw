@@ -256,8 +256,8 @@ function rebasePendingClapAuxReturns(input: {
         projectPendingFlush({
             key: 'clapAuxReturn',
             baseValue: input.baseValue,
-            pendingValue: input.pendingValue,
-            authorityValue: input.hydratedValue,
+            pendingValue: input.hydratedValue,
+            authorityValue: input.pendingValue,
             replayable: true,
             toDurable: (value) => value,
             identityByField: undefined,

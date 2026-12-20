@@ -635,6 +635,7 @@ describe('createAutomergeStorage metadata predecessor settlement', () => {
         expect(rebasePending).toHaveBeenCalledExactlyOnceWith(
             expect.objectContaining({
                 flushBaseUnknown: false,
+                baseValue: { items: ['a', 'pending'], selected: null },
                 pendingValue: { items: ['a', 'scoped'], selected: null },
             })
         );

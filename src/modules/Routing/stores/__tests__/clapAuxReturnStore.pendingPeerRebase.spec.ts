@@ -101,4 +101,40 @@ describe('clapAuxReturnStore pending rebase over a peer change', () => {
         expect(document.readRoutes().return?.portId).toBe(13);
         expect(document.readRoutes()['return-b']?.portId).toBe(82);
     });
+
+    it('keeps the document route when a peer changed the same bus route field', () => {
+        const document = createDocumentPort({ clapAuxReturn: { routesByBusId: { return: route } } });
+        configureAutomergeStoragePort(document.port);
+        resetAutomergeStorageProjections('root');
+        clapAuxReturnStore.hydrate();
+
+        const state = clapAuxReturnStore.value;
+        if (!state) {
+            throw new Error('Expected the CLAP auxiliary return store to hold a value');
+        }
+        const localFirst = state.routesByBusId.return;
+        if (!localFirst) {
+            throw new Error('Expected the first route');
+        }
+        clapAuxReturnStore.set({
+            ...state,
+            routesByBusId: { ...state.routesByBusId, return: { ...localFirst, portId: 9 } },
+        });
+
+        document.applyPeerChange((draft) => {
+            const slot = draft.clapAuxReturn as { routesByBusId: Record<string, ClapAuxReturn> };
+            const peerFirst = slot.routesByBusId.return;
+            if (!peerFirst) {
+                throw new Error('Expected the first route');
+            }
+            slot.routesByBusId.return = { ...peerFirst, portId: 7 };
+        });
+        clapAuxReturnStore.hydrate({ keepLocalRuntimeState: true });
+
+        expect(clapAuxReturnStore.value?.routesByBusId.return?.portId).toBe(7);
+
+        flushAutomergeStorageWrites();
+        expect(document.readRoutes().return?.portId).toBe(7);
+        expect(clapAuxReturnStore.value?.routesByBusId.return?.portId).toBe(7);
+    });
 });
