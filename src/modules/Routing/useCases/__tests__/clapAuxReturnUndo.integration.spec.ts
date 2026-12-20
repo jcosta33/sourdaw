@@ -78,6 +78,25 @@ function hydratePeer(doc: Doc<Record<string, unknown>>): void {
     clapAuxReturnStore.hydrate();
 }
 
+/** A peer change arrives after the handler(s) wrote their pending edits but before commit validates. */
+function hydratePeerDuringCommit(
+    buildPeer: (current: Doc<Record<string, unknown>>) => Doc<Record<string, unknown>>
+): void {
+    const runWithTransaction = automergeStorage.runWithAutomergeStorageTransaction;
+    const transactionSpy = vi
+        .spyOn(automergeStorage, 'runWithAutomergeStorageTransaction')
+        .mockImplementation((...args) => {
+            const transaction = runWithTransaction(...args);
+            const current = getCrdtDoc('root');
+            if (!current) {
+                throw new Error('Expected the root document');
+            }
+            hydratePeer(buildPeer(current));
+            transactionSpy.mockRestore();
+            return transaction;
+        });
+}
+
 async function selectInPeer(shared: Doc<Record<string, unknown>>, actor: string, selection: ClapAuxReturn) {
     hydratePeer(clone(shared, { actor }));
     await executeAppAction({ type: 'setClapAuxReturn', payload: { route: selection, expectedRoute: null } });
@@ -710,5 +729,87 @@ describe('CLAP auxiliary return history', () => {
         expect(getClapAuxReturn('return')).toEqual(peerRoute);
         expect(undoHistoryStore.value).toEqual({ past: [], future: [] });
         expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ routesByBusId: { return: peerRoute } });
+    });
+
+    it('refuses the batch edit when a trailing same-bus action is an idempotent no-op', async () => {
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute: null } });
+        const historyBefore = structuredClone(undoHistoryStore.value);
+        const next = { ...route, portId: 9 };
+        const peerRoute = { ...route, portId: 7 };
+        let injected = false;
+        const hydratePeerBeforeCommit = (): void => {
+            if (injected) {
+                return;
+            }
+            injected = true;
+            const current = getCrdtDoc('root');
+            if (!current) {
+                throw new Error('Expected the root document');
+            }
+            hydratePeer(
+                change(clone(current), (draft) => {
+                    draft.clapAuxReturn = { routesByBusId: { return: peerRoute } };
+                })
+            );
+        };
+
+        const result = await executeAppActionBatch(
+            [
+                { type: 'setClapAuxReturn', payload: { route: next, expectedRoute: route } },
+                { type: 'setClapAuxReturn', payload: { route: next, expectedRoute: next } },
+            ],
+            { groupId: 'trailing-idempotent-return', onProjectCommitPrepared: hydratePeerBeforeCommit }
+        );
+
+        expect(result.status).toBe('conflicted');
+        expect(getClapAuxReturn('return')).toEqual(peerRoute);
+        expect(undoHistoryStore.value).toEqual(historyBefore);
+    });
+
+    it('refuses a legacy cross-Bus replacement when a peer edited the old Bus before commit', async () => {
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute: null } });
+        const peerRoute = { ...route, portId: 5 };
+        hydratePeerDuringCommit((current) =>
+            change(clone(current), (draft) => {
+                draft.clapAuxReturn = { routesByBusId: { return: peerRoute } };
+            })
+        );
+
+        await expect(
+            executeAppAction({ type: 'setClapAuxReturn', payload: { route: second, expectedRoute: route } })
+        ).rejects.toThrow();
+        expect(getClapAuxReturn('return')).toEqual(peerRoute);
+        expect(getClapAuxReturn('return-b')).toBeNull();
+    });
+
+    it('refuses a legacy cross-Bus replacement when a peer edited the new Bus before commit', async () => {
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute: null } });
+        const peerRoute = { ...second, portId: 8 };
+        hydratePeerDuringCommit((current) =>
+            change(clone(current), (draft) => {
+                draft.clapAuxReturn = { routesByBusId: { return: route, 'return-b': peerRoute } };
+            })
+        );
+
+        await expect(
+            executeAppAction({ type: 'setClapAuxReturn', payload: { route: second, expectedRoute: route } })
+        ).rejects.toThrow();
+        expect(getClapAuxReturn('return')).toEqual(route);
+        expect(getClapAuxReturn('return-b')).toEqual(peerRoute);
+    });
+
+    it('commits two legacy cross-Bus replacements in one batch and checks both buses at the final state', async () => {
+        await executeAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute: null } });
+
+        const result = await executeAppActionBatch(
+            [
+                { type: 'setClapAuxReturn', payload: { route: second, expectedRoute: route } },
+                { type: 'setClapAuxReturn', payload: { route, expectedRoute: second } },
+            ],
+            { groupId: 'legacy-cross-bus-round-trip' }
+        );
+
+        expect(result.status).toBe('committed');
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual(firstOnly);
     });
 });
