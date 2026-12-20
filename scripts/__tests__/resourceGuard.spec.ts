@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
     existsSync,
     type linkSync,
@@ -43,6 +43,7 @@ import {
     parsePsProcessCensus,
     pnpmScriptName,
     psSamplingArgs,
+    psStartTimeEnvironment,
     readGuardFailureReceipt,
     reservationRssBytes,
     reservationIsLive,
@@ -866,6 +867,23 @@ describe('process table sampling', () => {
         expect(darwin).toEqual([linux[0], `-${linux[1]}`, ...linux.slice(2)]);
     });
 
+    it('pins both ps start readers to the C locale and UTC over a localized environment', () => {
+        expect(
+            psStartTimeEnvironment({
+                PATH: '/usr/bin:/bin',
+                LANG: 'de_DE.UTF-8',
+                LC_ALL: 'de_DE.UTF-8',
+                LC_TIME: 'de_DE.UTF-8',
+                TZ: 'Europe/Zurich',
+            })
+        ).toEqual({
+            PATH: '/usr/bin:/bin',
+            LC_ALL: 'C',
+            LANG: 'C',
+            TZ: 'UTC',
+        });
+    });
+
     it('parses each row start time from the same ps census line', () => {
         const output = [
             '    1     0     1  22080 Thu Dec 17 23:34:00 2026     /sbin/launchd',
@@ -893,6 +911,31 @@ describe('process table sampling', () => {
             },
         ]);
     });
+
+    it.skipIf(process.platform === 'win32')(
+        'reads the same fixed-width start from the census and per-PID ps with the pinned environment',
+        () => {
+            const env = psStartTimeEnvironment({
+                ...process.env,
+                LANG: 'de_DE.UTF-8',
+                LC_ALL: 'de_DE.UTF-8',
+                TZ: 'Europe/Zurich',
+            });
+            const census = spawnSync('ps', psSamplingArgs(process.platform, undefined), {
+                encoding: 'utf8',
+                env,
+            });
+            const ownRow = parsePsProcessCensus(census.stdout).find((candidate) => candidate.pid === process.pid);
+            const perPid = spawnSync('ps', ['-o', 'lstart=', '-p', String(process.pid)], {
+                encoding: 'utf8',
+                env,
+            });
+
+            expect(census.status).toBe(0);
+            expect(ownRow?.startedAt).toMatch(/^[A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2} \d{4}$/);
+            expect(ownRow?.startedAt).toBe(perPid.stdout.trim());
+        }
+    );
 });
 
 describe('process identity ownership', () => {

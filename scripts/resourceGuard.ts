@@ -462,6 +462,12 @@ function resourceReservationRoot(root: string): string {
     return join(root, reservationName);
 }
 
+// Both ps start-time readers use this environment: the C locale fixes the
+// 24-character lstart format, and UTC keeps its text stable across DST changes.
+export function psStartTimeEnvironment(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+    return { PATH: source.PATH, LC_ALL: 'C', LANG: 'C', TZ: 'UTC' };
+}
+
 function processStartedAt(pid: number): string | undefined {
     if (platform() === 'win32') {
         const result = spawnSync(
@@ -476,7 +482,10 @@ function processStartedAt(pid: number): string | undefined {
         );
         return result.status === 0 ? result.stdout.trim() || undefined : undefined;
     }
-    const result = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8' });
+    const result = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+        encoding: 'utf8',
+        env: psStartTimeEnvironment(),
+    });
     if (result.status !== 0) {
         return undefined;
     }
@@ -1080,8 +1089,9 @@ export function parseMemAvailableBytes(meminfo: string): number | undefined {
     return match?.[1] === undefined ? undefined : Number(match[1]) * 1024;
 }
 
-// lstart is a fixed 24-character timestamp; keeping it in the same census row
-// makes the process identity and its parent edge one coherent observation.
+// The pinned C-locale ps environment makes lstart a fixed 24-character
+// timestamp; keeping it in the same census row as the parent edge makes the
+// process identity and its authority one coherent observation.
 const psColumns = 'pid=,ppid=,pgid=,rss=,lstart=,command=';
 
 export function psSamplingArgs(hostPlatform: NodeJS.Platform, sessionToken: string | undefined): string[] {
@@ -1161,7 +1171,12 @@ function processCensus(sessionToken?: string): { rows: ProcessRow[]; rawOutput?:
         }
     }
     const samplingArgs = psSamplingArgs(platform(), sessionToken);
-    const result = spawnSync('ps', samplingArgs, { encoding: 'utf8', timeout: 5_000, maxBuffer: 16 * 1024 * 1024 });
+    const result = spawnSync('ps', samplingArgs, {
+        encoding: 'utf8',
+        timeout: 5_000,
+        maxBuffer: 16 * 1024 * 1024,
+        env: psStartTimeEnvironment(),
+    });
     if (result.status !== 0) {
         return undefined;
     }
