@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+    defaultTransportState,
+    readBeatAtSamples,
+    readSecondsAtBeat,
+    tempoMapStore,
+    transportStore,
+} from '#/modules/Transport/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { insertPolyphonicMidiNotes } from '../insertPolyphonicMidiNotes';
@@ -7,59 +14,24 @@ import { insertPolyphonicMidiNotes } from '../insertPolyphonicMidiNotes';
 const mocks = vi.hoisted(() => ({
     getAllTracks: vi.fn(),
     executeAppActionBatch: vi.fn(async (_actions: AppAction[], _options?: unknown) => ({ status: 'committed' })),
-    tempoBaseBpm: 120,
-    tempoChanges: [] as Array<{ beat: number; tempo: number }>,
 }));
 vi.mock('#/modules/Arrangement/useCases', () => ({ getAllTracks: mocks.getAllTracks }));
 vi.mock('#/modules/Command/useCases', () => ({ executeAppActionBatch: mocks.executeAppActionBatch }));
-vi.mock('#/modules/Transport/stores', async (importOriginal) => {
-    const secondsAtBeat = (beat: number): number => {
-        let seconds = 0;
-        let cursorBeat = 0;
-        let tempo = mocks.tempoBaseBpm;
-        for (const change of mocks.tempoChanges) {
-            if (change.beat >= beat) {
-                break;
-            }
-            seconds += ((change.beat - cursorBeat) * 60) / tempo;
-            cursorBeat = change.beat;
-            tempo = change.tempo;
-        }
-        return seconds + ((beat - cursorBeat) * 60) / tempo;
-    };
-    const beatAtSeconds = (seconds: number): number => {
-        let cursorBeat = 0;
-        let cursorSeconds = 0;
-        let tempo = mocks.tempoBaseBpm;
-        for (const change of mocks.tempoChanges) {
-            const changeSeconds = cursorSeconds + ((change.beat - cursorBeat) * 60) / tempo;
-            if (seconds < changeSeconds) {
-                break;
-            }
-            cursorBeat = change.beat;
-            cursorSeconds = changeSeconds;
-            tempo = change.tempo;
-        }
-        return cursorBeat + ((seconds - cursorSeconds) * tempo) / 60;
-    };
-    return {
-        ...(await importOriginal<Record<string, unknown>>()),
-        readSecondsAtBeat: ({ beat }: { beat: number }) => secondsAtBeat(beat),
-        readBeatAtSamples: ({ samples, sampleRate }: { samples: number; sampleRate: number }) =>
-            beatAtSeconds(samples / sampleRate),
-    };
-});
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
     projectRevisionMatchesLiveIgnoringSaveWrites: (revision: string) => revision === 'source-revision',
 }));
 const sourceClip = { startBeat: 4, endBeat: 8, name: 'Vocal', projectRevision: 'source-revision' };
 
+function change(beat: number, tempo: number, curve: 'instant' | 'linear' = 'instant') {
+    return { id: `tempo-${beat}-${tempo}-${curve}`, beat, tempo, curve };
+}
+
 describe('insertPolyphonicMidiNotes', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.getAllTracks.mockReturnValue([]);
-        mocks.tempoBaseBpm = 120;
-        mocks.tempoChanges = [];
+        transportStore.set({ ...defaultTransportState, tempo: 120 });
+        tempoMapStore.set({ changes: [] });
     });
 
     it('keeps empty-note blank-clip creation in one compensated batch', async () => {
@@ -156,7 +128,7 @@ describe('insertPolyphonicMidiNotes', () => {
     }
 
     it('places a note through the tempo at the clip start', async () => {
-        mocks.tempoChanges = [{ beat: 8, tempo: 60 }];
+        tempoMapStore.set({ changes: [change(0, 120), change(8, 60)] });
 
         const result = await insertPolyphonicMidiNotes(
             [{ pitchMidi: 60, startTimeSeconds: 1, durationSeconds: 0.5, amplitude: 0.5 }],
@@ -169,10 +141,7 @@ describe('insertPolyphonicMidiNotes', () => {
     });
 
     it('maps a duration that crosses later tempo changes', async () => {
-        mocks.tempoChanges = [
-            { beat: 8, tempo: 60 },
-            { beat: 12, tempo: 240 },
-        ];
+        tempoMapStore.set({ changes: [change(0, 120), change(8, 60), change(12, 240)] });
 
         await insertPolyphonicMidiNotes(
             [{ pitchMidi: 64, startTimeSeconds: 1, durationSeconds: 3.5, amplitude: 0.8 }],
@@ -180,11 +149,11 @@ describe('insertPolyphonicMidiNotes', () => {
             'audio'
         );
 
-        expect(placedNotes()).toEqual([{ pitch: 64, startBeat: 1, duration: 5, velocity: 102 }]);
+        expect(placedNotes()).toEqual([{ pitch: 64, startBeat: 1, duration: expect.closeTo(5, 12), velocity: 102 }]);
     });
 
     it('maps a note that starts before a later tempo change', async () => {
-        mocks.tempoChanges = [{ beat: 8, tempo: 60 }];
+        tempoMapStore.set({ changes: [change(0, 120), change(8, 60)] });
 
         await insertPolyphonicMidiNotes(
             [{ pitchMidi: 60, startTimeSeconds: 0, durationSeconds: 3, amplitude: 0.8 }],
@@ -193,5 +162,38 @@ describe('insertPolyphonicMidiNotes', () => {
         );
 
         expect(placedNotes()).toEqual([{ pitch: 60, startBeat: 0, duration: 5, velocity: 102 }]);
+    });
+
+    it('lets the first tempo-map change govern from beat 0', async () => {
+        tempoMapStore.set({ changes: [change(8, 60)] });
+
+        await insertPolyphonicMidiNotes(
+            [{ pitchMidi: 60, startTimeSeconds: 0, durationSeconds: 3, amplitude: 0.8 }],
+            { startBeat: 4, endBeat: 12, name: 'Vocal', projectRevision: 'source-revision' },
+            'audio'
+        );
+
+        expect(placedNotes()).toEqual([{ pitch: 60, startBeat: 0, duration: 3, velocity: 102 }]);
+    });
+
+    it('maps a note across a linear tempo ramp', async () => {
+        tempoMapStore.set({ changes: [change(0, 120, 'linear'), change(16, 60)] });
+
+        await insertPolyphonicMidiNotes(
+            [{ pitchMidi: 60, startTimeSeconds: 1, durationSeconds: 3.5, amplitude: 0.8 }],
+            { startBeat: 8, endBeat: 16, name: 'Vocal', projectRevision: 'source-revision' },
+            'audio'
+        );
+
+        const [placed] = placedNotes();
+        const clipStartSeconds = readSecondsAtBeat({ beat: 8 });
+        const expectedStartBeat = readBeatAtSamples({ samples: clipStartSeconds + 1, sampleRate: 1 }) - 8;
+        const expectedEndBeat = readBeatAtSamples({ samples: clipStartSeconds + 4.5, sampleRate: 1 }) - 8;
+        expect(placed?.startBeat).toBeCloseTo(expectedStartBeat, 10);
+        expect(placed?.duration).toBeCloseTo(expectedEndBeat - expectedStartBeat, 10);
+        expect(placed?.startBeat).toBeGreaterThan(1.3);
+        expect(placed?.startBeat).toBeLessThan(1.6);
+        expect(placed?.startBeat).not.toBeCloseTo(1, 2);
+        expect(placed?.startBeat).not.toBeCloseTo(2, 2);
     });
 });

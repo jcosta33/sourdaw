@@ -91,6 +91,69 @@ function evaluatedSamples(input: unknown): Float32Array {
     return (input as AudioBuffer).getChannelData(0);
 }
 
+function stubResamplingContext(): {
+    contexts: Array<[number, number, number]>;
+    starts: Array<{ when: number; offset: number; duration: number | undefined }>;
+} {
+    const contexts: Array<[number, number, number]> = [];
+    const starts: Array<{ when: number; offset: number; duration: number | undefined }> = [];
+    let rendered: AudioBuffer | null = null;
+    class ResamplingContext {
+        destination = {};
+        private readonly frames: number;
+        private readonly rate: number;
+        constructor(channels: number, frames: number, rate: number) {
+            contexts.push([channels, frames, rate]);
+            this.frames = frames;
+            this.rate = rate;
+        }
+        createBufferSource() {
+            const source = {
+                buffer: null as AudioBuffer | null,
+                connect: vi.fn(),
+                disconnect: vi.fn(),
+                start: vi.fn((when = 0, offset = 0, duration?: number) => {
+                    starts.push({ when, offset, duration });
+                    const buffer = source.buffer;
+                    if (!buffer) {
+                        throw new Error('No buffer was attached to the source');
+                    }
+                    const channel = buffer.getChannelData(0);
+                    const out = new Float32Array(this.frames);
+                    const step = buffer.sampleRate / this.rate;
+                    const startSample = offset * buffer.sampleRate;
+                    const count =
+                        duration === undefined ? this.frames : Math.min(this.frames, Math.round(duration * this.rate));
+                    for (let index = 0; index < count; index++) {
+                        const position = startSample + index * step;
+                        const base = Math.floor(position);
+                        const fraction = position - base;
+                        const low = channel[base] ?? 0;
+                        const high = channel[base + 1] ?? low;
+                        out[index] = low + (high - low) * fraction;
+                    }
+                    rendered = {
+                        sampleRate: this.rate,
+                        length: this.frames,
+                        numberOfChannels: 1,
+                        duration: this.frames / this.rate,
+                        getChannelData: () => out,
+                    } as unknown as AudioBuffer;
+                }),
+            };
+            return source;
+        }
+        startRendering(): Promise<AudioBuffer> {
+            if (!rendered) {
+                throw new Error('start() was not called');
+            }
+            return Promise.resolve(rendered);
+        }
+    }
+    vi.stubGlobal('OfflineAudioContext', ResamplingContext);
+    return { contexts, starts };
+}
+
 describe('polyphonicAudioToMidi', () => {
     beforeEach(() => {
         getAllTracksMock.mockReset();
@@ -401,7 +464,19 @@ describe('polyphonicAudioToMidi', () => {
     });
 
     it('evaluates each audible loop pass and places its notes on the pass timeline', async () => {
-        const source = makeBuffer(2, (index) => (index < SAMPLE_RATE ? 0.25 : 0.75));
+        const source = makeBuffer(4, (index) => {
+            const seconds = index / SAMPLE_RATE;
+            if (seconds < 1) {
+                return 0.25;
+            }
+            if (seconds < 2) {
+                return 0.75;
+            }
+            if (seconds < 3) {
+                return 0.125;
+            }
+            return 0.875;
+        });
         getAllTracksMock.mockReturnValue([
             {
                 clips: [
@@ -427,9 +502,233 @@ describe('polyphonicAudioToMidi', () => {
 
         expect(modelCalls.inputs).toHaveLength(2);
         for (const input of modelCalls.inputs) {
-            expect(evaluatedSamples(input)).toHaveLength(2 * SAMPLE_RATE);
+            const samples = evaluatedSamples(input);
+            expect(samples).toHaveLength(2 * SAMPLE_RATE);
+            expect(samples[0]).toBe(0.25);
+            expect(samples[Math.floor(1.5 * SAMPLE_RATE)]).toBe(0.75);
+            expect(samples.includes(0.125)).toBe(false);
+            expect(samples.includes(0.875)).toBe(false);
         }
         expect(result?.notes.map((note) => note.startTimeSeconds)).toEqual([0.5, 2.5]);
+    });
+
+    it('resamples only the offset stretched window at 48 kHz', async () => {
+        const sampleRate = 48_000;
+        const data = new Float32Array(sampleRate * 10);
+        for (let index = 0; index < data.length; index++) {
+            const seconds = index / sampleRate;
+            if (seconds >= 1 && seconds < 2) {
+                data[index] = 0.25;
+            } else if (seconds >= 6 && seconds < 8) {
+                data[index] = 0.75;
+            }
+        }
+        const source = {
+            sampleRate,
+            length: data.length,
+            numberOfChannels: 1,
+            duration: data.length / sampleRate,
+            getChannelData: () => data,
+        } as unknown as AudioBuffer;
+        getAllTracksMock.mockReturnValue([
+            {
+                clips: [
+                    {
+                        id: 'clip-1',
+                        audioBufferId: 'buf-1',
+                        name: 'Take',
+                        startBeat: 0,
+                        endBeat: 4,
+                        audioOffsetSeconds: 5,
+                        stretchMode: 'repitch',
+                        stretchRatio: 2,
+                    },
+                ],
+            },
+        ]);
+        getCachedAudioBufferMock.mockReturnValue(source);
+        const { contexts, starts } = stubResamplingContext();
+
+        await polyphonicAudioToMidi({ clipId: 'clip-1' });
+
+        expect(contexts).toEqual([[1, 4 * SAMPLE_RATE, SAMPLE_RATE]]);
+        expect(starts).toEqual([{ when: 0, offset: 5, duration: 4 }]);
+        expect(modelCalls.inputs).toHaveLength(1);
+        const samples = evaluatedSamples(modelCalls.inputs[0]);
+        expect(samples).toHaveLength(4 * SAMPLE_RATE);
+        expect(samples[0]).toBe(0);
+        expect(samples[Math.round(1.5 * SAMPLE_RATE)]).toBeCloseTo(0.75, 4);
+        expect(samples[Math.round(2.5 * SAMPLE_RATE)]).toBeCloseTo(0.75, 4);
+        expect(samples[Math.round(3.5 * SAMPLE_RATE)]).toBe(0);
+        expect(samples.includes(0.25)).toBe(false);
+    });
+
+    it('evaluates and maps a half-speed stretch window', async () => {
+        const source = makeBuffer(4, (index) => {
+            const seconds = index / SAMPLE_RATE;
+            if (seconds >= 0.5 && seconds < 1) {
+                return 0.25;
+            }
+            if (seconds >= 1 && seconds < 2) {
+                return 0.75;
+            }
+            return 0;
+        });
+        getAllTracksMock.mockReturnValue([
+            {
+                clips: [
+                    {
+                        id: 'clip-1',
+                        audioBufferId: 'buf-1',
+                        name: 'Take',
+                        startBeat: 0,
+                        endBeat: 4,
+                        audioOffsetSeconds: 1,
+                        stretchMode: 'repitch',
+                        stretchRatio: 0.5,
+                    },
+                ],
+            },
+        ]);
+        getCachedAudioBufferMock.mockReturnValue(source);
+        vi.mocked(noteFramesToTime).mockReturnValueOnce([
+            { pitchMidi: 60, startTimeSeconds: 0.5, durationSeconds: 0.2, amplitude: 0.8 },
+        ]);
+
+        const result = await polyphonicAudioToMidi({ clipId: 'clip-1' });
+
+        expect(modelCalls.inputs).toHaveLength(1);
+        const samples = evaluatedSamples(modelCalls.inputs[0]);
+        expect(samples).toHaveLength(SAMPLE_RATE);
+        expect(samples[0]).toBe(0.75);
+        expect(samples.includes(0.25)).toBe(false);
+        expect(result?.notes).toEqual([
+            {
+                pitchMidi: 60,
+                startTimeSeconds: 1,
+                durationSeconds: expect.closeTo(0.4, 12),
+                amplitude: 0.8,
+            },
+        ]);
+    });
+
+    it('evaluates a trimmed, offset loop pass window at its source entry', async () => {
+        const source = makeBuffer(5, (index) => index / SAMPLE_RATE);
+        getAllTracksMock.mockReturnValue([
+            {
+                clips: [
+                    {
+                        id: 'clip-1',
+                        audioBufferId: 'buf-1',
+                        name: 'Take',
+                        startBeat: 4,
+                        endBeat: 12,
+                        loopEnabled: true,
+                        loopLength: 4,
+                        audioOffsetSeconds: 1,
+                    },
+                ],
+            },
+        ]);
+        getCachedAudioBufferMock.mockReturnValue(source);
+        vi.mocked(noteFramesToTime)
+            .mockReturnValueOnce([{ pitchMidi: 60, startTimeSeconds: 0.5, durationSeconds: 0.2, amplitude: 0.8 }])
+            .mockReturnValueOnce([{ pitchMidi: 64, startTimeSeconds: 0.5, durationSeconds: 0.2, amplitude: 0.8 }]);
+
+        const result = await polyphonicAudioToMidi({ clipId: 'clip-1' });
+
+        expect(modelCalls.inputs).toHaveLength(2);
+        for (const input of modelCalls.inputs) {
+            const samples = evaluatedSamples(input);
+            expect(samples).toHaveLength(2 * SAMPLE_RATE);
+            expect(samples[0]).toBeCloseTo(1, 5);
+            expect(samples[samples.length - 1]).toBeCloseTo(3, 2);
+        }
+        expect(result?.notes.map((note) => [note.pitchMidi, note.startTimeSeconds])).toEqual([
+            [60, 0.5],
+            [64, 2.5],
+        ]);
+    });
+
+    it('clamps each resampled loop window to the remaining source buffer', async () => {
+        const sampleRate = 48_000;
+        const data = new Float32Array(sampleRate * 3);
+        for (let index = 0; index < data.length; index++) {
+            data[index] = index / sampleRate;
+        }
+        const source = {
+            sampleRate,
+            length: data.length,
+            numberOfChannels: 1,
+            duration: data.length / sampleRate,
+            getChannelData: () => data,
+        } as unknown as AudioBuffer;
+        getAllTracksMock.mockReturnValue([
+            {
+                clips: [
+                    {
+                        id: 'clip-1',
+                        audioBufferId: 'buf-1',
+                        name: 'Take',
+                        startBeat: 0,
+                        endBeat: 8,
+                        loopEnabled: true,
+                        loopLength: 4,
+                        audioOffsetSeconds: 2,
+                    },
+                ],
+            },
+        ]);
+        getCachedAudioBufferMock.mockReturnValue(source);
+        const { contexts, starts } = stubResamplingContext();
+        vi.mocked(noteFramesToTime)
+            .mockReturnValueOnce([{ pitchMidi: 60, startTimeSeconds: 0.25, durationSeconds: 0.1, amplitude: 0.8 }])
+            .mockReturnValueOnce([{ pitchMidi: 64, startTimeSeconds: 0.25, durationSeconds: 0.1, amplitude: 0.8 }]);
+
+        const result = await polyphonicAudioToMidi({ clipId: 'clip-1' });
+
+        expect(contexts).toEqual([
+            [1, SAMPLE_RATE, SAMPLE_RATE],
+            [1, SAMPLE_RATE, SAMPLE_RATE],
+        ]);
+        expect(starts).toEqual([
+            { when: 0, offset: 2, duration: 1 },
+            { when: 0, offset: 2, duration: 1 },
+        ]);
+        expect(modelCalls.inputs).toHaveLength(2);
+        for (const input of modelCalls.inputs) {
+            const samples = evaluatedSamples(input);
+            expect(samples).toHaveLength(SAMPLE_RATE);
+            expect(samples[0]).toBeCloseTo(2, 5);
+            expect(samples[samples.length - 1]).toBeCloseTo(3, 2);
+        }
+        expect(result?.notes.map((note) => note.startTimeSeconds)).toEqual([0.25, 2.25]);
+    });
+
+    it('returns null without evaluating the model when no source is audible', async () => {
+        const source = makeBuffer(1, () => 0.4);
+        getAllTracksMock.mockReturnValue([
+            {
+                clips: [
+                    {
+                        id: 'clip-1',
+                        audioBufferId: 'buf-1',
+                        name: 'Take',
+                        startBeat: 0,
+                        endBeat: 4,
+                        audioOffsetSeconds: 3,
+                    },
+                ],
+            },
+        ]);
+        getCachedAudioBufferMock.mockReturnValue(source);
+
+        const result = await polyphonicAudioToMidi({ clipId: 'clip-1' });
+
+        expect(result).toBeNull();
+        expect(modelCalls.inputs).toHaveLength(0);
+        expect(evaluate).not.toHaveBeenCalled();
+        expect(loggerWarnMock).toHaveBeenCalledWith(expect.stringContaining('No audible source window'));
     });
 
     it('places notes after signed source pre-roll', async () => {
