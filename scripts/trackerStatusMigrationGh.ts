@@ -6,8 +6,11 @@ import {
     RETIRED_STATUS_LABELS,
     buildTrackerStatusMigrationPlan,
     classifyTrackerStatusIssue,
+    conflictAppliedPostcondition,
     isClearedLegacyLabelOnlyRow,
     isReadyConflictCandidate,
+    legacyClearedPostcondition,
+    ordinaryAppliedPostcondition,
     readyConflictCandidates,
     sameLabelSet,
     sameTrackerMigrationWrites,
@@ -17,8 +20,22 @@ import {
     type TrackerMigrationWrite,
 } from './trackerStatusMigration.ts';
 
+export const OPEN_ISSUE_LIST_LIMIT = 1000;
+export const REPOSITORY_LABEL_LIST_LIMIT = 200;
+
 export function openIssueListArgs(): string[] {
-    return ['issue', 'list', '--repo', REQUIRED_REPOSITORY, '--state', 'open', '--limit', '1000', '--json', 'number'];
+    return [
+        'issue',
+        'list',
+        '--repo',
+        REQUIRED_REPOSITORY,
+        '--state',
+        'open',
+        '--limit',
+        String(OPEN_ISSUE_LIST_LIMIT),
+        '--json',
+        'number',
+    ];
 }
 
 export function closedIssueCountArgs(): string[] {
@@ -27,7 +44,16 @@ export function closedIssueCountArgs(): string[] {
 }
 
 export function labelListArgs(): string[] {
-    return ['label', 'list', '--repo', REQUIRED_REPOSITORY, '--limit', '200', '--json', 'name'];
+    return [
+        'label',
+        'list',
+        '--repo',
+        REQUIRED_REPOSITORY,
+        '--limit',
+        String(REPOSITORY_LABEL_LIST_LIMIT),
+        '--json',
+        'name',
+    ];
 }
 
 export function labelDeleteArgs(label: string): string[] {
@@ -52,6 +78,11 @@ function readOpenIssueNumbers(gh: Gh): number[] {
     const value = parseJson<unknown>(gh(openIssueListArgs()), 'open issue list');
     if (!Array.isArray(value)) {
         return fail('open issue list returned malformed data');
+    }
+    if (value.length >= OPEN_ISSUE_LIST_LIMIT) {
+        return fail(
+            `open issue list reached its ${OPEN_ISSUE_LIST_LIMIT}-issue limit; refusing a possibly truncated plan`
+        );
     }
     const numbers = value.map((entry) => {
         if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
@@ -233,16 +264,11 @@ export function applyTrackerStatusMigration(
     }
     const after = readTrackerStatusMigrationPlan(gh);
     const afterByNumber = new Map(after.rows.map((row) => [row.number, row]));
+    const beforeByNumber = new Map(plan.rows.map((row) => [row.number, row]));
     for (const entry of applied) {
-        const afterRow = afterByNumber.get(entry.number);
-        if (afterRow === undefined || afterRow.class !== 'no-change') {
-            failed.push({
-                number: entry.number,
-                error: `post-apply verification observed ${
-                    afterRow === undefined ? 'no row' : afterRow.class
-                }; expected no-change`,
-                writes: entry.writes,
-            });
+        const failure = ordinaryAppliedPostcondition(beforeByNumber.get(entry.number), afterByNumber.get(entry.number));
+        if (failure !== null) {
+            failed.push({ number: entry.number, error: failure, writes: entry.writes });
         }
     }
     return { applied, changed, failed, after };
@@ -324,15 +350,9 @@ export function applyReadyConflictResolutions(
     const after = readTrackerStatusMigrationPlan(gh);
     const afterByNumber = new Map(after.rows.map((row) => [row.number, row]));
     for (const entry of applied) {
-        const afterRow = afterByNumber.get(entry.number);
-        if (afterRow === undefined || afterRow.class !== 'no-change') {
-            failed.push({
-                number: entry.number,
-                error: `post-apply verification observed ${
-                    afterRow === undefined ? 'no row' : afterRow.class
-                }; expected no-change`,
-                writes: entry.writes,
-            });
+        const failure = conflictAppliedPostcondition(afterByNumber.get(entry.number));
+        if (failure !== null) {
+            failed.push({ number: entry.number, error: failure, writes: entry.writes });
         }
     }
     return { applied, changed, failed, after };
@@ -427,38 +447,66 @@ export function applyPreparedLegacyAllowlist(
     const applied: TrackerMigrationAppliedRow[] = [];
     const changed: TrackerMigrationChangedRow[] = [];
     const failed: TrackerMigrationFailedRow[] = [];
-    for (const { row, state } of prepared.targets) {
+    for (const { row: preparedRow } of prepared.targets) {
         const writes: TrackerMigrationWrite[] = [{ kind: 'set-status', status: 'Backlog' }];
+        let state: IssueNativeState;
+        let current: TrackerMigrationRow;
+        try {
+            state = readIssueNativeState(preparedRow.number, gh);
+            if (state.state !== 'OPEN') {
+                changed.push({
+                    number: preparedRow.number,
+                    plannedClass: preparedRow.class,
+                    currentClass: preparedRow.class,
+                    detail: `issue is ${state.state}`,
+                });
+                continue;
+            }
+            const activeClaims = activeClaimTokens(readSettledTimeline(preparedRow.number, gh)).length;
+            current = classifyTrackerStatusIssue({
+                number: preparedRow.number,
+                labels: state.labels,
+                status: state.status,
+                activeClaimTokens: activeClaims,
+            });
+        } catch (error) {
+            failed.push({ number: preparedRow.number, error: errorMessage(error), writes });
+            continue;
+        }
+        if (current.class !== 'legacy-label-only-active' || !sameLabelSet(current.labels, preparedRow.labels)) {
+            changed.push({
+                number: preparedRow.number,
+                plannedClass: preparedRow.class,
+                currentClass: current.class,
+                detail: current.detail ?? 'issue state changed after prepare',
+            });
+            continue;
+        }
         try {
             setIssueStatus(gh, state, 'Backlog');
-            const afterState = readIssueNativeState(row.number, gh);
+            const afterState = readIssueNativeState(preparedRow.number, gh);
             if (afterState.state !== 'OPEN') {
-                fail(`issue #${row.number} is ${afterState.state} after clearing; expected OPEN`);
+                fail(`issue #${preparedRow.number} is ${afterState.state} after clearing; expected OPEN`);
             }
             if (afterState.status.kind !== 'workflow' || afterState.status.name !== 'Backlog') {
-                fail(`issue #${row.number} native status did not read back as Backlog`);
+                fail(`issue #${preparedRow.number} native status did not read back as Backlog`);
             }
             if (!sameLabelSet(afterState.labels, state.labels)) {
-                fail(`issue #${row.number} labels changed while clearing the legacy label-only row`);
+                fail(`issue #${preparedRow.number} labels changed while clearing the legacy label-only row`);
             }
-            applied.push({ number: row.number, class: 'legacy-label-only-active', writes });
-            log(`issue #${row.number}: applied legacy label-only clear -> Backlog`);
+            applied.push({ number: preparedRow.number, class: 'legacy-label-only-active', writes });
+            log(`issue #${preparedRow.number}: applied legacy label-only clear -> Backlog`);
         } catch (error) {
-            failed.push({ number: row.number, error: errorMessage(error), writes });
+            failed.push({ number: preparedRow.number, error: errorMessage(error), writes });
         }
     }
     const after = readTrackerStatusMigrationPlan(gh);
     const afterByNumber = new Map(after.rows.map((row) => [row.number, row]));
+    const plannedByNumber = new Map(prepared.targets.map((target) => [target.row.number, target.row]));
     for (const entry of applied) {
-        const afterRow = afterByNumber.get(entry.number);
-        if (afterRow === undefined || !isClearedLegacyLabelOnlyRow(afterRow)) {
-            failed.push({
-                number: entry.number,
-                error: `post-apply verification observed ${
-                    afterRow === undefined ? 'no row' : afterRow.class
-                }; expected a cleared legacy label-only row`,
-                writes: entry.writes,
-            });
+        const failure = legacyClearedPostcondition(plannedByNumber.get(entry.number), afterByNumber.get(entry.number));
+        if (failure !== null) {
+            failed.push({ number: entry.number, error: failure, writes: entry.writes });
         }
     }
     return {
@@ -487,6 +535,11 @@ function readRepositoryLabelNames(gh: Gh): Set<string> {
     const rows = parseJson<unknown>(gh(labelListArgs()), 'repository label list');
     if (!Array.isArray(rows)) {
         return fail('repository label list returned malformed data');
+    }
+    if (rows.length >= REPOSITORY_LABEL_LIST_LIMIT) {
+        return fail(
+            `repository label list reached its ${REPOSITORY_LABEL_LIST_LIMIT}-label limit; refusing a possibly truncated label set`
+        );
     }
     const names = new Set<string>();
     for (const row of rows) {

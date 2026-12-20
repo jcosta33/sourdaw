@@ -229,6 +229,15 @@ export function buildTrackerStatusMigrationPlan(
     };
 }
 
+export function trackerMigrationPlanSummaryLines(plan: TrackerMigrationPlan): string[] {
+    return [
+        `open issues: ${plan.openIssues}; closed issues excluded: ${plan.closedIssues}`,
+        ...TRACKER_MIGRATION_CLASSES.map((migrationClass) => `${migrationClass}: ${plan.counts[migrationClass]}`),
+        `pending writes: ${plan.pendingWrites} issue(s), ${plan.writeCount} write(s)`,
+        `ambiguous active claims: ${plan.ambiguousActiveClaims}`,
+    ];
+}
+
 /** A clean plan has every open issue already no-change with a recognized native workflow status. */
 export function trackerStatusRetirementBlockers(plan: TrackerMigrationPlan): string[] {
     const blockers: string[] = [];
@@ -291,4 +300,81 @@ export function isClearedLegacyLabelOnlyRow(row: TrackerMigrationRow): boolean {
     }
     const statusLabels = row.labels.filter((label) => label.startsWith('status:'));
     return statusLabels.length === 0 || (statusLabels.length === 1 && statusLabels[0] === 'status:active');
+}
+
+function expectedPlainLabelsForAppliedRow(row: TrackerMigrationRow): string[] {
+    if (row.labels.includes('status:tracking')) {
+        return ['tracking'];
+    }
+    if (row.labels.includes('status:needs-evidence')) {
+        return ['needs-evidence'];
+    }
+    return [];
+}
+
+/** Verifies an applied ordinary row against its target, expected plain labels and no-change class. */
+export function ordinaryAppliedPostcondition(
+    planned: TrackerMigrationRow | undefined,
+    after: TrackerMigrationRow | undefined
+): string | null {
+    if (after === undefined) {
+        return 'post-apply verification observed no row; expected no-change';
+    }
+    if (after.class !== 'no-change') {
+        return `post-apply verification observed ${after.class}; expected no-change`;
+    }
+    if (planned === undefined) {
+        return 'post-apply verification has no planned row to compare';
+    }
+    if (planned.target === null) {
+        return `issue #${planned.number} has no planned native-status target`;
+    }
+    if (after.nativeStatusKind !== 'workflow' || after.nativeStatus !== planned.target) {
+        return `post-apply verification observed native status ${after.nativeStatus}; expected ${planned.target}`;
+    }
+    const missing = expectedPlainLabelsForAppliedRow(planned).filter((label) => !after.labels.includes(label));
+    if (missing.length > 0) {
+        return `post-apply verification is missing plain label(s) ${missing.join(', ')}; expected ${planned.labels.join(', ')}`;
+    }
+    return null;
+}
+
+/** Verifies a conflict-resolved row is no-change and still carries its Todo target. */
+export function conflictAppliedPostcondition(after: TrackerMigrationRow | undefined): string | null {
+    if (after === undefined) {
+        return 'post-apply verification observed no row; expected no-change';
+    }
+    if (after.class !== 'no-change') {
+        return `post-apply verification observed ${after.class}; expected no-change`;
+    }
+    if (after.nativeStatusKind !== 'workflow' || after.nativeStatus !== 'Todo') {
+        return `post-apply verification observed native status ${after.nativeStatus}; expected Todo`;
+    }
+    return null;
+}
+
+/** Verifies a legacy-cleared row is Backlog with the same pre-clear label set and stale-label shape. */
+export function legacyClearedPostcondition(
+    planned: TrackerMigrationRow | undefined,
+    after: TrackerMigrationRow | undefined
+): string | null {
+    if (after === undefined) {
+        return 'post-apply verification observed no row; expected a cleared legacy label-only row';
+    }
+    if (after.class !== 'no-change') {
+        return `post-apply verification observed ${after.class}; expected no-change`;
+    }
+    if (after.nativeStatusKind !== 'workflow' || after.nativeStatus !== 'Backlog') {
+        return `post-apply verification observed native status ${after.nativeStatus}; expected Backlog`;
+    }
+    if (!isClearedLegacyLabelOnlyRow(after)) {
+        return 'post-apply verification observed an unexpected status label shape; expected a cleared legacy label-only row';
+    }
+    if (planned === undefined) {
+        return 'post-apply verification has no planned legacy row to compare';
+    }
+    if (!sameLabelSet(after.labels, planned.labels)) {
+        return 'post-apply verification observed changed labels; expected the pre-clear label set';
+    }
+    return null;
 }

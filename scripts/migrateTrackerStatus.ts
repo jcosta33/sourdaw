@@ -13,9 +13,11 @@ import {
 import { fail } from './prContract.ts';
 import { withRepositoryTrackerMutationLease } from './reconcileTrackerIssue.ts';
 import {
-    TRACKER_MIGRATION_CLASSES,
-    isClearedLegacyLabelOnlyRow,
+    conflictAppliedPostcondition,
+    legacyClearedPostcondition,
+    ordinaryAppliedPostcondition,
     readyConflictCandidates,
+    trackerMigrationPlanSummaryLines,
     trackerStatusRetirementBlockers,
     type TrackerMigrationPlan,
     type TrackerMigrationRow,
@@ -147,15 +149,6 @@ export function readLegacyAllowlist(path: string): number[] {
     return parseLegacyAllowlist(source);
 }
 
-function planSummaryLines(plan: TrackerMigrationPlan): string[] {
-    return [
-        `open issues: ${plan.openIssues}; closed issues excluded: ${plan.closedIssues}`,
-        ...TRACKER_MIGRATION_CLASSES.map((migrationClass) => `${migrationClass}: ${plan.counts[migrationClass]}`),
-        `pending writes: ${plan.pendingWrites} issue(s), ${plan.writeCount} write(s)`,
-        `ambiguous active claims: ${plan.ambiguousActiveClaims}`,
-    ];
-}
-
 export type MigrateStatusRunOptions = {
     apply: boolean;
     retireLabels: boolean;
@@ -194,7 +187,7 @@ function emitJson(writeStdout: (text: string) => void, report: unknown): void {
 }
 
 function logPlanSummary(human: (message: string) => void, plan: TrackerMigrationPlan, prefix = ''): void {
-    for (const line of planSummaryLines(plan)) {
+    for (const line of trackerMigrationPlanSummaryLines(plan)) {
         human(`${prefix}${line}`);
     }
 }
@@ -269,47 +262,81 @@ function retireOnly(
     return 0;
 }
 
+type BuiltLegacyAllowlist = {
+    report: LegacyAllowlistReport;
+    plannedRows: ReadonlyMap<number, TrackerMigrationRow>;
+};
+
 function buildLegacyAllowlistReport(
     before: TrackerMigrationPlan,
     allowlist: readonly number[],
     gh: Gh,
     human: (message: string) => void
-): LegacyAllowlistReport {
+): BuiltLegacyAllowlist {
     const prepared = prepareLegacyAllowlist(before, allowlist, gh);
-    if (prepared.targets.length === 0) {
-        return {
-            allowlist: [...allowlist],
-            applied: [],
-            changed: [],
-            failed: [],
-            alreadyCleared: prepared.alreadyCleared,
-        };
-    }
-    const legacy = applyPreparedLegacyAllowlist(prepared, gh, human);
-    return {
+    const plannedRows = new Map(prepared.targets.map((target) => [target.row.number, target.row]));
+    const report: LegacyAllowlistReport = {
         allowlist: [...allowlist],
-        applied: legacy.applied,
-        changed: legacy.changed,
-        failed: legacy.failed,
-        alreadyCleared: legacy.alreadyCleared,
+        applied: [],
+        changed: [],
+        failed: [],
+        alreadyCleared: prepared.alreadyCleared,
     };
+    if (prepared.targets.length > 0) {
+        const legacy = applyPreparedLegacyAllowlist(prepared, gh, human);
+        report.applied = legacy.applied;
+        report.changed = legacy.changed;
+        report.failed = legacy.failed;
+    }
+    return { report, plannedRows };
 }
 
-function verifyLegacyAllowlistReport(report: LegacyAllowlistReport | undefined, after: TrackerMigrationPlan): void {
-    if (report === undefined || report.applied.length === 0) {
+type FinalVerification = {
+    before: TrackerMigrationPlan;
+    after: TrackerMigrationPlan;
+    result: TrackerMigrationApplyResult;
+    conflictResult: TrackerMigrationConflictApplyResult | undefined;
+    legacyReport: LegacyAllowlistReport | undefined;
+    legacyPlannedRows: ReadonlyMap<number, TrackerMigrationRow> | undefined;
+};
+
+function pushPostconditionFailure(
+    failed: TrackerMigrationFailedRow[],
+    entry: TrackerMigrationAppliedRow,
+    failure: string | null
+): void {
+    if (failure === null || failed.some((existing) => existing.number === entry.number)) {
         return;
     }
-    const afterByNumber = new Map(after.rows.map((row) => [row.number, row]));
-    for (const entry of report.applied) {
-        const afterRow = afterByNumber.get(entry.number);
-        if (afterRow === undefined || !isClearedLegacyLabelOnlyRow(afterRow)) {
-            report.failed.push({
-                number: entry.number,
-                error: `post-apply verification observed ${
-                    afterRow === undefined ? 'no row' : afterRow.class
-                }; expected a cleared legacy label-only row`,
-                writes: entry.writes,
-            });
+    failed.push({ number: entry.number, error: failure, writes: entry.writes });
+}
+
+function verifyFinalAppliedRows(input: FinalVerification): void {
+    const beforeByNumber = new Map(input.before.rows.map((row) => [row.number, row]));
+    const afterByNumber = new Map(input.after.rows.map((row) => [row.number, row]));
+    for (const entry of input.result.applied) {
+        pushPostconditionFailure(
+            input.result.failed,
+            entry,
+            ordinaryAppliedPostcondition(beforeByNumber.get(entry.number), afterByNumber.get(entry.number))
+        );
+    }
+    if (input.conflictResult !== undefined) {
+        for (const entry of input.conflictResult.applied) {
+            pushPostconditionFailure(
+                input.conflictResult.failed,
+                entry,
+                conflictAppliedPostcondition(afterByNumber.get(entry.number))
+            );
+        }
+    }
+    if (input.legacyReport !== undefined) {
+        for (const entry of input.legacyReport.applied) {
+            pushPostconditionFailure(
+                input.legacyReport.failed,
+                entry,
+                legacyClearedPostcondition(input.legacyPlannedRows?.get(entry.number), afterByNumber.get(entry.number))
+            );
         }
     }
 }
@@ -317,6 +344,7 @@ function verifyLegacyAllowlistReport(report: LegacyAllowlistReport | undefined, 
 function retireAfterApply(
     enabled: boolean,
     after: TrackerMigrationPlan,
+    batchFailed: boolean,
     gh: Gh,
     human: (message: string) => void
 ): RetireOutcome {
@@ -324,6 +352,9 @@ function retireAfterApply(
         return { exitCode: 0 };
     }
     const blockers = trackerStatusRetirementBlockers(after);
+    if (batchFailed) {
+        blockers.push('apply batch has failed or changed rows');
+    }
     if (blockers.length > 0) {
         human(`refusing to retire status labels: ${blockers.join('; ')}`);
         return { retire: { blocked: true, blockers }, exitCode: 1 };
@@ -331,11 +362,10 @@ function retireAfterApply(
     return { retire: retireTrackerStatusLabels(gh, human), exitCode: 0 };
 }
 
-function applyOutcomeFailed(
+function applyBatchFailed(
     result: TrackerMigrationApplyResult,
     legacy: LegacyAllowlistReport | undefined,
-    conflict: TrackerMigrationConflictApplyResult | undefined,
-    retire: RetireOutcome
+    conflict: TrackerMigrationConflictApplyResult | undefined
 ): boolean {
     if (result.failed.length > 0 || result.changed.length > 0) {
         return true;
@@ -346,7 +376,7 @@ function applyOutcomeFailed(
     if (conflict !== undefined && (conflict.failed.length > 0 || conflict.changed.length > 0)) {
         return true;
     }
-    return retire.exitCode !== 0;
+    return false;
 }
 
 function logApplyOutcome(human: (message: string) => void, outcome: ApplyRunOutcome): void {
@@ -412,10 +442,11 @@ function applyRun(
     human('before:');
     logPlanSummary(human, before, '  ');
 
-    let legacyAllowlistReport: LegacyAllowlistReport | undefined;
+    let legacyAllowlist: BuiltLegacyAllowlist | undefined;
     if (options.legacyAllowlist !== undefined) {
-        legacyAllowlistReport = buildLegacyAllowlistReport(before, options.legacyAllowlist, gh, human);
+        legacyAllowlist = buildLegacyAllowlistReport(before, options.legacyAllowlist, gh, human);
     }
+    const legacyAllowlistReport = legacyAllowlist?.report;
     const result = applyTrackerStatusMigration(before, gh, human);
     let after = result.after;
     let conflictResult: TrackerMigrationConflictApplyResult | undefined;
@@ -423,8 +454,16 @@ function applyRun(
         conflictResult = applyReadyConflictResolutions(after, gh, human);
         after = conflictResult.after;
     }
-    verifyLegacyAllowlistReport(legacyAllowlistReport, after);
-    const retireOutcome = retireAfterApply(options.retireLabels, after, gh, human);
+    verifyFinalAppliedRows({
+        before,
+        after,
+        result,
+        conflictResult,
+        legacyReport: legacyAllowlistReport,
+        legacyPlannedRows: legacyAllowlist?.plannedRows,
+    });
+    const batchFailed = applyBatchFailed(result, legacyAllowlistReport, conflictResult);
+    const retireOutcome = retireAfterApply(options.retireLabels, after, batchFailed, gh, human);
     const outcome: ApplyRunOutcome = {
         options,
         before,
@@ -440,7 +479,7 @@ function applyRun(
     if (options.json) {
         emitJson(writeStdout, buildApplyReport(outcome));
     }
-    return applyOutcomeFailed(result, legacyAllowlistReport, conflictResult, retireOutcome) ? 1 : 0;
+    return batchFailed || retireOutcome.exitCode !== 0 ? 1 : 0;
 }
 
 export function runTrackerStatusMigration(

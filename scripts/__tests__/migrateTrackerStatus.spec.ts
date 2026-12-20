@@ -13,6 +13,13 @@ import {
     type MigrateStatusCliDeps,
 } from '../migrateTrackerStatus.ts';
 import { RETIRED_STATUS_LABELS } from '../trackerStatusMigration.ts';
+import {
+    applyPreparedLegacyAllowlist,
+    OPEN_ISSUE_LIST_LIMIT,
+    prepareLegacyAllowlist,
+    readTrackerStatusMigrationPlan,
+    REPOSITORY_LABEL_LIST_LIMIT,
+} from '../trackerStatusMigrationGh.ts';
 
 import type { WorkflowStatusName } from '../issueStatus.ts';
 
@@ -445,6 +452,38 @@ describe('issue:migrate-status CLI', () => {
         expect(report.after.rows[0]).toMatchObject({ number: 1, class: 'conflict-labels' });
     });
 
+    it('fails when an applied row drifts to another recognized native status before the final replan', async () => {
+        const world = new FakeWorld([issue(1, ['status:ready'], null)], ['bug', ...RETIRED_STATUS_LABELS]);
+        let statusReads = 0;
+        const gh: Gh = (args) => {
+            if (isStatusReadFor(args, 1)) {
+                statusReads += 1;
+                if (statusReads === 4) {
+                    const entry = world.issues[0];
+                    if (entry === undefined) {
+                        throw new Error('missing issue #1');
+                    }
+                    entry.native = { kind: 'workflow', name: 'In progress' };
+                    entry.labels = [];
+                }
+            }
+            return world.gh(args);
+        };
+        const wire = makeDeps(world, gh);
+        await expect(runMigrateTrackerStatusCli(['--apply', '--json'], wire.deps)).resolves.toBe(1);
+        const report = reportOf(wire.output());
+        expect(report.apply.applied.map((row: { number: number }) => row.number)).toEqual([1]);
+        expect(report.apply.failed).toHaveLength(1);
+        expect(report.apply.failed[0]).toMatchObject({ number: 1 });
+        expect(report.apply.failed[0].error).toContain('expected Todo');
+        expect(report.after.pendingWrites).toBe(0);
+        expect(report.after.rows[0]).toMatchObject({
+            number: 1,
+            class: 'no-change',
+            nativeStatus: 'In progress',
+        });
+    });
+
     it('refuses to retire labels while held classes remain, without deleting anything', async () => {
         const world = new FakeWorld(
             [issue(1, [], { kind: 'workflow', name: 'Todo' }), issue(2, ['status:active'], null)],
@@ -467,6 +506,33 @@ describe('issue:migrate-status CLI', () => {
         const report = reportOf(wire.output());
         expect(report.retire.blocked).toBe(true);
         expect(report.retire.blockers.join('\n')).toContain('pending writes');
+    });
+
+    it('refuses retirement when an apply batch has changed rows even if the replan is clear', async () => {
+        const world = new FakeWorld([issue(1, ['status:ready'], null)], ['bug', ...RETIRED_STATUS_LABELS]);
+        let statusReads = 0;
+        const gh: Gh = (args) => {
+            if (isStatusReadFor(args, 1)) {
+                statusReads += 1;
+                if (statusReads === 2) {
+                    const entry = world.issues[0];
+                    if (entry === undefined) {
+                        throw new Error('missing issue #1');
+                    }
+                    entry.native = { kind: 'workflow', name: 'Backlog' };
+                    entry.labels = [];
+                }
+            }
+            return world.gh(args);
+        };
+        const wire = makeDeps(world, gh);
+        await expect(runMigrateTrackerStatusCli(['--apply', '--retire-labels', '--json'], wire.deps)).resolves.toBe(1);
+        const report = reportOf(wire.output());
+        expect(report.apply.changed).toHaveLength(1);
+        expect(report.retire).toMatchObject({ blocked: true });
+        expect(report.retire.blockers.join('\n')).toContain('apply batch has failed or changed rows');
+        expect(world.writes.some((args) => args[0] === 'label' && args[1] === 'delete')).toBe(false);
+        expect(world.repoLabels).toEqual(['bug', ...RETIRED_STATUS_LABELS]);
     });
 
     it('deletes exactly the four retired labels on a clean plan, verifies, and treats a repeated run as done', async () => {
@@ -746,6 +812,86 @@ describe('issue:migrate-status CLI', () => {
         } finally {
             temporary.cleanup();
         }
+    });
+
+    it('refuses an open issue list at the limit before classifying any issue', async () => {
+        const world = new FakeWorld([], []);
+        const listed = Array.from({ length: OPEN_ISSUE_LIST_LIMIT }, (_, index) => ({ number: index + 1 }));
+        const gh: Gh = (args) => {
+            if (args[0] === 'issue' && args[1] === 'list') {
+                return JSON.stringify(listed);
+            }
+            throw new Error(`unexpected gh call after a full list: ${args.join(' ')}`);
+        };
+        const wire = makeDeps(world, gh);
+        await expect(runMigrateTrackerStatusCli(['--json'], wire.deps)).rejects.toThrow(
+            /open issue list reached its 1000-issue limit/
+        );
+        expect(world.writes).toEqual([]);
+    });
+
+    it('refuses a repository label list at the limit before deleting labels', async () => {
+        const labels = Array.from({ length: REPOSITORY_LABEL_LIST_LIMIT }, (_, index) => `label-${index}`);
+        const world = new FakeWorld([], labels);
+        const wire = makeDeps(world);
+        await expect(runMigrateTrackerStatusCli(['--retire-labels', '--json'], wire.deps)).rejects.toThrow(
+            /repository label list reached its 200-label limit/
+        );
+        expect(world.writes).toEqual([]);
+        expect(world.repoLabels).toHaveLength(REPOSITORY_LABEL_LIST_LIMIT);
+    });
+
+    it('re-reads each prepared legacy target before writing and skips drift without a status write', () => {
+        const setup = (mutate: (world: FakeWorld) => void) => {
+            const world = new FakeWorld([issue(1, ['status:active'], null)], []);
+            const plan = readTrackerStatusMigrationPlan(world.gh);
+            const prepared = prepareLegacyAllowlist(plan, [1], world.gh);
+            mutate(world);
+            return { world, result: applyPreparedLegacyAllowlist(prepared, world.gh, () => undefined) };
+        };
+        const nativeDrift = setup((world) => {
+            const entry = world.issues[0];
+            if (entry === undefined) {
+                throw new Error('missing issue #1');
+            }
+            entry.native = { kind: 'workflow', name: 'In progress' };
+        });
+        expect(nativeDrift.result.applied).toEqual([]);
+        expect(nativeDrift.result.changed).toHaveLength(1);
+        expect(nativeDrift.result.changed[0]).toMatchObject({
+            number: 1,
+            plannedClass: 'legacy-label-only-active',
+            currentClass: 'no-change',
+        });
+        expect(nativeDrift.world.writes).toEqual([]);
+
+        const activeClaim = setup((world) => {
+            const entry = world.issues[0];
+            if (entry === undefined) {
+                throw new Error('missing issue #1');
+            }
+            entry.timeline = activeClaimTimeline();
+        });
+        expect(activeClaim.result.applied).toEqual([]);
+        expect(activeClaim.result.changed).toHaveLength(1);
+        expect(activeClaim.result.changed[0]).toMatchObject({
+            number: 1,
+            plannedClass: 'legacy-label-only-active',
+            currentClass: 'active-claim',
+        });
+        expect(activeClaim.world.writes).toEqual([]);
+
+        const labelDrift = setup((world) => {
+            world.issues[0]?.labels.push('bug');
+        });
+        expect(labelDrift.result.applied).toEqual([]);
+        expect(labelDrift.result.changed).toHaveLength(1);
+        expect(labelDrift.result.changed[0]).toMatchObject({
+            number: 1,
+            plannedClass: 'legacy-label-only-active',
+            currentClass: 'legacy-label-only-active',
+        });
+        expect(labelDrift.world.writes).toEqual([]);
     });
 
     it('answers help without launcher environment or credentials and parses flags strictly', async () => {
