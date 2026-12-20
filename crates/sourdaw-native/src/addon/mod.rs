@@ -1227,8 +1227,11 @@ impl SourdawNative {
             Error::from_reason(format!("transport maps are malformed: {error}"))
         })?;
         json(reason(
-            commands::engine_transport::set_transport_maps(payload, &self.singletons.app_state)
-                .await,
+            commands::engine_transport::set_transport_maps_request(
+                payload,
+                &self.singletons.app_state,
+            )
+            .await,
         )?)
     }
 

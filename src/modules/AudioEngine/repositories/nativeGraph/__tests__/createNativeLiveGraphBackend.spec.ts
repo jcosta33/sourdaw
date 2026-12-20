@@ -12,7 +12,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type AudioGraphCommandBatch } from '../../../models/AudioGraphBackend';
-import { createNativeLiveGraphBackend } from '../createNativeLiveGraphBackend';
+import { applyPreparedNativeLoop, createNativeLiveGraphBackend } from '../createNativeLiveGraphBackend';
 import { type NativeGraphTransport } from '../nativeGraphTransport';
 import {
     claimedNativeSampleBankKeysByBackend,
@@ -59,6 +59,77 @@ function stubTransport(applyGraphCommands: NativeGraphTransport['applyGraphComma
 }
 
 describe('createNativeLiveGraphBackend', () => {
+    it('retains the material transaction for a prepared loop and validates the paired fence', async () => {
+        const applyPreparedLoop = vi.fn().mockResolvedValue({
+            eligibility: 'eligible',
+            graph: {
+                acceptance: 'accepted',
+                application: 'applied',
+                runtimeRevision: 2,
+                admittedBatch: 7,
+                engineIncarnation: 'dc0f62d1-dc26-4c5c-81db-36130c1466e4:1',
+                reports: [],
+            },
+            maps: {
+                sampleRate: 48000,
+                tempoSegments: 1,
+                timeSignatureSegments: 1,
+                loopEnabled: true,
+                authoredLoopFramesMatch: true,
+                admittedBatch: 7,
+            },
+        });
+        const transport = stubTransport(vi.fn());
+        const timelineSampleLifecycle = vi.fn(transport.timelineSampleLifecycle);
+        const backend = createNativeLiveGraphBackend({
+            transport: { ...transport, timelineSampleLifecycle, applyPreparedLoop },
+        });
+        const input = {
+            maps: {
+                tempo: [{ startSeconds: 0, beatsPerMinute: 140 }],
+                timeSignature: [{ startSeconds: 0, numerator: 4, denominator: 4 }],
+                loopRegion: {
+                    enabled: true,
+                    startSeconds: 0,
+                    endSeconds: (8 * 60) / 140,
+                    authoredBounds: { startBeat: 0, endBeat: 8 },
+                },
+            },
+            previousLoopRegion: {
+                enabled: true,
+                startSeconds: 0,
+                endSeconds: 4,
+                authoredBounds: { startBeat: 0, endBeat: 8 },
+            },
+            engineIncarnation: 'dc0f62d1-dc26-4c5c-81db-36130c1466e4:1',
+            sampleRate: 48000,
+            batch: { schemaVersion: 1 as const, commands: [{ kind: 'clear-clips' as const, trackId: 'audio-1' }] },
+            beforeDispatch: () => 'eligible' as const,
+        };
+        await expect(applyPreparedNativeLoop(backend, input)).resolves.toMatchObject({
+            outcome: 'applied',
+            maps: { admittedBatch: 7 },
+        });
+        expect(applyPreparedLoop).toHaveBeenCalledWith(
+            expect.objectContaining({ batch: expect.objectContaining({ timelineLease: expect.any(String) }) })
+        );
+        const acceptedLease = applyPreparedLoop.mock.calls[0]?.[0].batch.timelineLease;
+        expect(timelineSampleLifecycle.mock.calls.filter(([request]) => request.action === 'release')).toEqual([]);
+        applyPreparedLoop.mockResolvedValueOnce({ eligibility: 'notApplicable', graph: null, maps: null });
+        await expect(applyPreparedNativeLoop(backend, input)).resolves.toEqual({ outcome: 'notApplicable' });
+        const declinedLease = applyPreparedLoop.mock.calls[1]?.[0].batch.timelineLease;
+        expect(declinedLease).not.toBe(acceptedLease);
+        expect(timelineSampleLifecycle.mock.calls.filter(([request]) => request.action === 'release')).toEqual([
+            [{ action: 'release', lease: declinedLease }],
+        ]);
+        applyPreparedLoop.mockResolvedValueOnce({ eligibility: 'notApplicable', graph: {}, maps: null });
+        await expect(applyPreparedNativeLoop(backend, input)).resolves.toMatchObject({
+            outcome: 'failed',
+            graph: { admissionUnknown: true },
+        });
+        backend.dispose();
+    });
+
     it('releases a refused final roll lease and never reuses its admission callback', async () => {
         const applyGraphCommands = vi.fn().mockResolvedValue({
             acceptance: 'accepted',

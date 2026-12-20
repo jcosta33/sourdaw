@@ -118,8 +118,8 @@
 //! Two paths write transport state into one live engine. The split is by
 //! field, not by path: the graph's `set-transport` owns `is_playing` and the
 //! song position (`GraphCommand::SetTransportPlayback`), while tempo and time
-//! signature are owned by `GraphCommand::SetTransport`, whose live producer
-//! arrives with the live cutover. A graph
+//! signature and loop are owned by the dedicated transport maps route. Its
+//! prepared path can also atomically replace a validated clip programme. A graph
 //! transport write leaves plugin-visible tempo and time signature untouched;
 //! the engine re-derives the beat position from the tempo it already holds.
 //!
@@ -2135,6 +2135,7 @@ pub struct GraphRegistry {
     /// discharges it.
     batches_sent: u64,
     automation_pending: HashMap<AutomationTarget, Vec<PendingStamp>>,
+    has_admitted_ramp: bool,
     device_param_pending: HashMap<usize, Vec<DeviceParamStamp>>,
     grinder_models: HashMap<String, NativeGrinderEntry>,
 }
@@ -2157,6 +2158,7 @@ impl Default for GraphRegistry {
             engine_lifetime: uuid::Uuid::new_v4(),
             batches_sent: 0,
             automation_pending: HashMap::new(),
+            has_admitted_ramp: false,
             device_param_pending: HashMap::new(),
             grinder_models: HashMap::new(),
         }
@@ -2478,6 +2480,7 @@ impl GraphRegistry {
         self.track_count = 0;
         self.bus_count = 0;
         self.automation_pending.clear();
+        self.has_admitted_ramp = false;
         self.device_param_pending.clear();
         ops
     }
@@ -2784,6 +2787,7 @@ struct DeviceParamStamp {
 struct QueueBudgets {
     /// Per target, the stamps of every write the ledger believes is queued.
     automation: HashMap<AutomationTarget, Vec<PendingStamp>>,
+    has_admitted_ramp: bool,
     /// Per native effect id, the stamps of every pending device change.
     device_params: HashMap<usize, Vec<DeviceParamStamp>>,
     /// The fence number the batch being charged will carry when the engine
@@ -2803,6 +2807,7 @@ impl QueueBudgets {
     fn seeded_from(registry: &GraphRegistry) -> Self {
         Self {
             automation: registry.automation_pending.clone(),
+            has_admitted_ramp: registry.has_admitted_ramp,
             device_params: registry.device_param_pending.clone(),
             charging_batch: registry.batches_sent + 1,
             immediate_device_parameters: 0,
@@ -2854,6 +2859,11 @@ impl QueueBudgets {
         }
         if queued.len() == AUTOMATION_QUEUE_CAPACITY {
             return Err(QueueCapacityRefusal::Automation);
+        }
+        if lands_at > start
+            && matches!(write, AutomationWrite::Append(event) | AutomationWrite::Replace(event) if !matches!(event.shape, RampShape::Step))
+        {
+            self.has_admitted_ramp = true;
         }
         queued.push(PendingStamp {
             at_frame: start,
@@ -5083,6 +5093,7 @@ fn map_batch(
     registry.validate_detector_arrival()?;
 
     registry.automation_pending = budgets.automation;
+    registry.has_admitted_ramp = budgets.has_admitted_ramp;
     registry.device_param_pending = budgets.device_params;
     // The fence horizon advances with the ledger it numbers. `registry` is
     // the caller's working clone: a batch that maps but is never sent (a
@@ -7069,6 +7080,217 @@ fn elide_unchanged_clip_replacement(
     mapped.ops.clear();
 }
 
+fn prepared_loop_position_matches(
+    position: daw_engine::scheduler::TransportPositionSnapshot,
+    expected_fence: u64,
+    previous: daw_engine::transport_map::LoopRegion,
+    authored: Option<daw_engine::transport_map::AuthoredLoopBounds>,
+) -> bool {
+    position.batches_applied == expected_fence
+        && position.loop_region == previous
+        && position.authored_loop == authored
+}
+
+/// Publish a validated clip-only programme and its tempo map under one fence.
+pub(super) fn apply_prepared_loop_clip_programme(
+    maps_payload: crate::commands::engine_transport::TransportMapsPayload,
+    prepared: crate::commands::engine_transport::PreparedLoopClipProgrammePayload,
+    state: &AppState,
+) -> Result<Value, String> {
+    use crate::commands::engine_transport::{loop_region, transport_maps_commands};
+    use daw_engine::scheduler::LoopInstallMode;
+    use daw_engine::transport_map::AuthoredLoopBounds;
+
+    let rejected = |reason: String| {
+        Ok(serde_json::json!({
+            "eligibility": "eligible", "graph": GraphApplyResultPayload::rejected(reason), "maps": null
+        }))
+    };
+    let not_applicable = |reason: &'static str| {
+        Ok(
+            serde_json::json!({ "eligibility": "notApplicable", "reason": reason, "graph": null, "maps": null }),
+        )
+    };
+    let batch = prepared.batch;
+    let Some(strips) = canonical_clip_replacement(&batch) else {
+        return rejected("prepared programme must be a canonical clip-only replacement".into());
+    };
+    let Ok(_detector) = state.detector_setup.try_read() else {
+        return rejected("native detector setup is busy".into());
+    };
+    let mut registry = state
+        .graph
+        .lock()
+        .map_err(|error| format!("graph registry lock: {error}"))?;
+    if let Err(reason) = validate_correlation(batch.correlation.as_ref(), registry.runtime_revision)
+    {
+        return rejected(reason.to_string());
+    }
+    if registry.engine_incarnation().as_deref() != Some(prepared.engine_incarnation.as_str()) {
+        return rejected("native engine incarnation changed".into());
+    }
+    for (id, strip) in &registry.strips {
+        if strip.kind != StripKind::Track {
+            continue;
+        }
+        if strip.contributes_audio && !strip.clips.is_empty() && !strips.contains(id.as_str()) {
+            return rejected("prepared programme omits a contributing clip strip".into());
+        }
+        if !strip.contributes_audio && !strip.clips.is_empty() && strips.contains(id.as_str()) {
+            return rejected("prepared programme names a noncontributing clip strip".into());
+        }
+    }
+    let mut engine_guard = state
+        .engine
+        .lock()
+        .map_err(|error| format!("engine lock: {error}"))?;
+    let Some(engine) = engine_guard.as_mut() else {
+        return rejected("no native engine is running".into());
+    };
+    if !engine.is_rendering() {
+        return rejected("native engine is not rendering".into());
+    }
+    let rate = engine.sample_rate();
+    let previous = match loop_region(Some(prepared.previous_loop_region), rate) {
+        Ok(region) => region,
+        Err(reason) => return rejected(reason.to_string()),
+    };
+    let previous_authored = prepared
+        .previous_loop_region
+        .authored_bounds
+        .and_then(|bounds| AuthoredLoopBounds::new(bounds.start_beat, bounds.end_beat));
+    let (mut map_ops, mut maps_applied) = match transport_maps_commands(&maps_payload, rate) {
+        Ok(value) => value,
+        Err(reason) => return rejected(reason.to_string()),
+    };
+    let Some(GraphCommand::InstallTransportMaps {
+        maps,
+        region,
+        authored_loop,
+        mode,
+    }) = map_ops.first_mut()
+    else {
+        return rejected("prepared maps did not produce a combined install".into());
+    };
+    let progress = engine.graph_progress_snapshot();
+    registry.release_landed(progress);
+    let position = engine.transport_position_snapshot();
+    if !prepared_loop_position_matches(position, registry.batches_sent, previous, previous_authored)
+    {
+        return rejected("native loop or fence changed before preparation".into());
+    }
+    let mut samples = state
+        .timeline_samples
+        .lock()
+        .map_err(|error| format!("timeline samples lock: {error}"))?;
+    let Some(lease) = batch.timeline_lease.as_ref() else {
+        return rejected("prepared programme requires a material lease".into());
+    };
+    let owner = match samples.timeline_lease_owner(lease) {
+        Ok(owner) => owner,
+        Err(reason) => return rejected(reason.to_string()),
+    };
+    if registry.timeline_owner.as_deref() != Some(owner) {
+        return rejected("installed timeline material is owned elsewhere".into());
+    }
+    let Some(bounds) = *authored_loop else {
+        return not_applicable("loop projection is not eligible");
+    };
+    if previous.active_end().is_none()
+        || region.active_end().is_none()
+        || region.end_frame >= previous.end_frame
+        || previous_authored.is_none()
+        || !maps.supports_loop_projection(*region, bounds)
+    {
+        return not_applicable("loop projection is not eligible");
+    }
+    if Some(bounds) != previous_authored {
+        return not_applicable("authored loop changed");
+    }
+    if !position.playing
+        || !registry.input_monitor_tracks.is_empty()
+        || registry.devices.values().any(DeviceEntry::note_sink)
+        || engine.retrospective_capture_target().is_some()
+    {
+        return not_applicable("transport, input monitor, capture or note sink");
+    }
+    if registry.has_admitted_ramp
+        || !registry.automation_pending.is_empty()
+        || !registry.device_param_pending.is_empty()
+    {
+        return not_applicable("queued or active automation");
+    }
+    *mode = LoopInstallMode::PreparedContinuity;
+    let mut levain = state
+        .levain_banks
+        .lock()
+        .map_err(|error| format!("levain banks lock: {error}"))?;
+    let mut working = registry.clone();
+    let mut hosted = HostedInstances::default();
+    let mut crumbs = AttachedCrumbs::default();
+    let mut mapped = match map_batch(
+        &batch,
+        &mut working,
+        &samples,
+        rate,
+        &mut hosted,
+        &mut crumbs,
+        &mut levain,
+    ) {
+        Ok(mapped) => mapped,
+        Err(reason) => return rejected(reason.to_string()),
+    };
+    if working.strips.iter().any(|(id, strip)| {
+        strips.contains(id.as_str()) && !strip.contributes_audio && !strip.clips.is_empty()
+    }) {
+        return rejected("prepared programme populates a noncontributing clip strip".into());
+    }
+    elide_unchanged_clip_replacement(&batch, &registry, &mut working, &mut mapped);
+    map_ops.append(&mut mapped.ops);
+    match engine.send_graph_batch(map_ops) {
+        Ok(()) => {}
+        Err(GraphBatchError::Refused(reason)) => return rejected(reason.to_string()),
+        Err(GraphBatchError::Partial {
+            pushed,
+            total,
+            error,
+        }) => {
+            let result = GraphApplyResultPayload::needs_reconcile(
+                format!("prepared batch partially queued ({pushed}/{total}): {error}"),
+                batch.correlation.clone(),
+                registry.runtime_revision,
+                mapped.reports,
+            );
+            return Ok(
+                serde_json::json!({ "eligibility": "eligible", "graph": result, "maps": null }),
+            );
+        }
+    }
+    samples.residency.record_graph_replacement(
+        registry.timeline_owner.as_deref(),
+        working.timeline_owner.as_deref(),
+        registry.engine_epoch,
+        working.batches_sent,
+    );
+    let admitted = working.batches_sent;
+    maps_applied.admitted_batch = admitted;
+    working.runtime_revision = registry.runtime_revision + 1;
+    let revision = working.runtime_revision;
+    let incarnation = working.engine_incarnation();
+    let engine_id = engine.instance_id();
+    *registry = working;
+    let mut result = GraphApplyResultPayload::applied(
+        batch.correlation,
+        revision,
+        admitted,
+        mapped.reports,
+        Vec::new(),
+    )
+    .reporting_engine_incarnation(incarnation);
+    result.engine_id = Some(engine_id.to_string());
+    Ok(serde_json::json!({ "eligibility": "eligible", "graph": result, "maps": maps_applied }))
+}
+
 // ── Command bodies ──────────────────────────────────────────────────────────
 
 /// Frames per channel in a raw PCM payload, refusing shapes no schedule could
@@ -8762,6 +8984,242 @@ mod tests {
     use serde_json::json;
 
     const UNREGISTERED_DEVICE_TYPE: &str = "test-unregistered-device";
+    #[test]
+    fn prepared_loop_bridge_applies_one_fence_and_preserves_no_push_refusals() {
+        use crate::commands::crumbs::CrumbsState;
+        use crate::commands::engine_transport::{set_transport_maps_request, TransportMapsRequest};
+        use crate::commands::timeline_sample_lifecycle::{
+            register_timeline_material, timeline_sample_lifecycle,
+        };
+        let (engine, mut driver) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
+        let state = AppState::default();
+        *state.engine.lock().unwrap() = Some(engine);
+        let opened =
+            block_on_test(timeline_sample_lifecycle(json!({"action":"open"}), &state)).unwrap();
+        let prepared = block_on_test(timeline_sample_lifecycle(
+            json!({"action":"prepare", "owner": opened["owner"],
+            "materials": [
+                {"sourceId":"old", "version":"v1", "frames":256, "channels":1, "sampleRate":48000},
+                {"sourceId":"new", "version":"v1", "frames":256, "channels":1, "sampleRate":48000}
+            ]}),
+            &state,
+        ))
+        .unwrap();
+        let lease = prepared["lease"].as_str().unwrap();
+        for (source, value) in [("old", 0.25f32), ("new", 0.75f32)] {
+            let pcm = vec![value; 256]
+                .iter()
+                .flat_map(|sample| sample.to_le_bytes())
+                .collect();
+            block_on_test(register_timeline_material(
+                lease.into(),
+                source.into(),
+                "v1".into(),
+                48_000.0,
+                1,
+                pcm,
+                &state,
+            ))
+            .unwrap();
+        }
+        let clip = |source: &str, frame: u64| {
+            json!({"kind":"schedule-clip", "playback": {
+                "trackId":"t1", "source":{"sourceId":source,"materialVersion":"v1"},
+                "startTime":frame as f64 / 48_000.0, "sourceOffsetSeconds":0,
+                "durationSeconds":256.0 / 48_000.0, "playbackRate":1, "gain":1,
+                "fade":{"microFadeSeconds":0}
+            }})
+        };
+        let initial = block_on_test(apply_graph_commands(
+            json!({"schemaVersion":1,"timelineLease":lease,"commands":[
+                track_strip("t1"),
+                {"kind":"create-track-strip", "trackId":"t2", "name":"empty",
+                    "state":strip_state(1.0), "devices":[], "honorMuted":true, "contributesAudio":false},
+                clip("old", 179_744),
+                {"kind":"set-transport","playing":true,"positionSeconds":179_744.0/48_000.0}
+            ]}),
+            &state,
+            &CrumbsState::default(),
+        ))
+        .unwrap();
+        assert_eq!(initial["application"], "applied", "{initial}");
+        assert!(driver
+            .render_pcm(128)
+            .unwrap()
+            .iter()
+            .all(|sample| (*sample - 0.25).abs() < 0.0001));
+        let old_loop = json!({"enabled":true,"startSeconds":0,"endSeconds":4,"authoredBounds":{"startBeat":0,"endBeat":8}});
+        let old_maps = json!({"tempo":[{"startSeconds":0,"beatsPerMinute":120}],
+            "timeSignature":[{"startSeconds":0,"numerator":4,"denominator":4}],"loopRegion":old_loop});
+        let request: TransportMapsRequest = serde_json::from_value(old_maps).unwrap();
+        let installed = block_on_test(set_transport_maps_request(request, &state)).unwrap();
+        assert_eq!(installed["authoredLoopFramesMatch"], true);
+        assert!(driver
+            .render_pcm(128)
+            .unwrap()
+            .iter()
+            .all(|sample| (*sample - 0.25).abs() < 0.0001));
+        let incarnation = state.graph.lock().unwrap().engine_incarnation().unwrap();
+        let request = |lease_id: &str, enabled: bool| {
+            json!({
+                "tempo":[{"startSeconds":0,"beatsPerMinute":140}],
+                "timeSignature":[{"startSeconds":0,"numerator":4,"denominator":4}],
+                "loopRegion":{"enabled":enabled,"startSeconds":0,"endSeconds":8.0*60.0/140.0,"authoredBounds":{"startBeat":0,"endBeat":8}},
+                "preparedLoopClipProgramme": {"engineIncarnation":incarnation,"previousLoopRegion":old_loop,
+                    "batch":{"schemaVersion":1,"timelineLease":lease_id,"commands":[{"kind":"clear-clips","trackId":"t1"},clip("new",154_286)]}}
+            })
+        };
+        let before = state.graph.lock().unwrap().batches_sent;
+        let stale = block_on_test(set_transport_maps_request(
+            serde_json::from_value(request("closed", true)).unwrap(),
+            &state,
+        ))
+        .unwrap();
+        assert_eq!(stale["graph"]["acceptance"], "rejected", "{stale}");
+        let inactive = block_on_test(set_transport_maps_request(
+            serde_json::from_value(request(lease, false)).unwrap(),
+            &state,
+        ))
+        .unwrap();
+        assert_eq!(inactive["eligibility"], "notApplicable", "{inactive}");
+        let mut populated = request(lease, true);
+        let commands = populated["preparedLoopClipProgramme"]["batch"]["commands"]
+            .as_array_mut()
+            .unwrap();
+        commands.push(json!({"kind":"clear-clips","trackId":"t2"}));
+        let mut extra_clip = clip("new", 154_286);
+        extra_clip["playback"]["trackId"] = json!("t2");
+        commands.push(extra_clip);
+        let noncontributing = block_on_test(set_transport_maps_request(
+            serde_json::from_value(populated).unwrap(),
+            &state,
+        ))
+        .unwrap();
+        assert_eq!(
+            noncontributing["graph"]["acceptance"], "rejected",
+            "{noncontributing}"
+        );
+        assert!(
+            noncontributing["graph"]["reason"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("noncontributing"),
+            "{noncontributing}"
+        );
+        assert_eq!(state.graph.lock().unwrap().batches_sent, before);
+        let applied = block_on_test(set_transport_maps_request(
+            serde_json::from_value(request(lease, true)).unwrap(),
+            &state,
+        ))
+        .unwrap();
+        assert_eq!(applied["graph"]["application"], "applied", "{applied}");
+        assert_eq!(applied["graph"]["admittedBatch"], before + 1);
+        assert_eq!(applied["maps"]["admittedBatch"], before + 1);
+        assert!(driver
+            .render_pcm(128)
+            .unwrap()
+            .iter()
+            .all(|sample| (*sample - 0.75).abs() < 0.0001));
+        let position = state
+            .engine
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .transport_position_snapshot();
+        assert_eq!(position.playhead_frame, 154_414);
+        assert_eq!(position.batches_applied, before + 1);
+    }
+
+    #[test]
+    fn prepared_loop_preflight_requires_exact_identity_and_fence() {
+        use daw_engine::scheduler::TransportPositionSnapshot;
+        use daw_engine::transport_map::{AuthoredLoopBounds, LoopRegion};
+        let bounds = AuthoredLoopBounds::new(0.0, 8.0).unwrap();
+        let region = LoopRegion {
+            enabled: true,
+            start_frame: 0,
+            end_frame: 192_000,
+        };
+        let snapshot = TransportPositionSnapshot {
+            playing: true,
+            batches_applied: 7,
+            loop_region: region,
+            authored_loop: Some(bounds),
+            ..TransportPositionSnapshot::default()
+        };
+        assert!(prepared_loop_position_matches(
+            snapshot,
+            7,
+            region,
+            Some(bounds)
+        ));
+        assert!(!prepared_loop_position_matches(
+            snapshot,
+            8,
+            region,
+            Some(bounds)
+        ));
+        assert!(prepared_loop_position_matches(
+            TransportPositionSnapshot {
+                playing: false,
+                ..snapshot
+            },
+            7,
+            region,
+            Some(bounds)
+        ));
+        assert!(!prepared_loop_position_matches(
+            TransportPositionSnapshot {
+                authored_loop: None,
+                ..snapshot
+            },
+            7,
+            region,
+            Some(bounds)
+        ));
+        assert!(!prepared_loop_position_matches(
+            snapshot,
+            7,
+            LoopRegion {
+                end_frame: 192_001,
+                ..region
+            },
+            Some(bounds)
+        ));
+    }
+
+    #[test]
+    fn admitted_ramp_witness_survives_queue_release_until_topology_reset() {
+        let mut registry = GraphRegistry::default();
+        let mut budgets = QueueBudgets::seeded_from(&registry);
+        budgets
+            .charge_automation(AutomationTarget::TrackGain(1), &immediate_write(0.5))
+            .unwrap();
+        assert!(!budgets.has_admitted_ramp);
+        budgets
+            .charge_automation(
+                AutomationTarget::TrackGain(1),
+                &AutomationWrite::Append(AutomationEvent {
+                    at_frame: 10,
+                    duration_frames: 100,
+                    value: 0.25,
+                    shape: RampShape::Linear,
+                }),
+            )
+            .unwrap();
+        registry.automation_pending = budgets.automation;
+        registry.has_admitted_ramp = budgets.has_admitted_ramp;
+        registry.release_landed(GraphProgressSnapshot {
+            batches_applied: 1,
+            playhead_frame: 11,
+            ..GraphProgressSnapshot::default()
+        });
+        assert!(registry.automation_pending.is_empty());
+        assert!(registry.has_admitted_ramp);
+        registry.take_topology_down();
+        assert!(!registry.has_admitted_ramp);
+    }
 
     #[test]
     fn audition_incarnation_keeps_its_namespace_until_engine_retirement() {

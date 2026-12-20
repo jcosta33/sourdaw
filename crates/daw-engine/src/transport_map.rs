@@ -196,6 +196,26 @@ impl TempoMap {
         let span_frames = (frame - self.start_frames[index]) as f64;
         self.start_beats[index] + span_frames / sample_rate * self.beats_per_minute[index] / 60.0
     }
+
+    /// Invert a finite beat against this rate-bound map without allocating.
+    pub(crate) fn frame_at_beat(&self, beat: f64, sample_rate: f64) -> Option<u64> {
+        if !beat.is_finite() || beat < 0.0 || !sample_rate.is_finite() || sample_rate <= 0.0 {
+            return None;
+        }
+        let index = self
+            .start_beats
+            .partition_point(|start| *start <= beat)
+            .saturating_sub(1);
+        let frame = (self.start_frames[index] as f64
+            + ((beat - self.start_beats[index]) / self.beats_per_minute[index])
+                * 60.0
+                * sample_rate)
+            .round();
+        if !frame.is_finite() || frame < 0.0 || frame >= u64::MAX as f64 {
+            return None;
+        }
+        Some(frame as u64)
+    }
 }
 
 /// The arrangement's meter, as a function of the timeline frame.
@@ -287,6 +307,36 @@ pub struct TransportMaps {
 /// musical is refused by it.
 pub const MIN_LOOP_FRAMES: u64 = 512;
 
+/// Authored beat coordinates identifying a loop independently of its frame projection.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AuthoredLoopBounds {
+    start_beat: f64,
+    end_beat: f64,
+}
+
+impl AuthoredLoopBounds {
+    pub fn new(start_beat: f64, end_beat: f64) -> Option<Self> {
+        if !start_beat.is_finite()
+            || !end_beat.is_finite()
+            || start_beat < 0.0
+            || end_beat <= start_beat
+        {
+            return None;
+        }
+        Some(Self {
+            start_beat,
+            end_beat,
+        })
+    }
+
+    pub fn start_beat(self) -> f64 {
+        self.start_beat
+    }
+    pub fn end_beat(self) -> f64 {
+        self.end_beat
+    }
+}
+
 /// The transport's loop region.
 ///
 /// `enabled` is held separately from the bounds so toggling the loop off and
@@ -297,6 +347,32 @@ pub struct LoopRegion {
     pub enabled: bool,
     pub start_frame: u64,
     pub end_frame: u64,
+}
+
+impl TransportMaps {
+    /// Whether a live loop's projected beat span can be safely inverted.
+    pub fn supports_loop_projection(
+        &self,
+        region: LoopRegion,
+        authored: AuthoredLoopBounds,
+    ) -> bool {
+        let Some(end) = region.active_end() else {
+            return false;
+        };
+        let start_beat = self.tempo.beats_at(region.start_frame, self.sample_rate);
+        let end_beat = self.tempo.beats_at(end, self.sample_rate);
+        start_beat.is_finite()
+            && end_beat.is_finite()
+            && end_beat > start_beat
+            && self
+                .tempo
+                .frame_at_beat(authored.start_beat(), self.sample_rate)
+                == Some(region.start_frame)
+            && self
+                .tempo
+                .frame_at_beat(authored.end_beat(), self.sample_rate)
+                == Some(end)
+    }
 }
 
 impl LoopRegion {
@@ -322,6 +398,37 @@ mod tests {
     use super::*;
 
     const RATE: f64 = 48_000.0;
+
+    #[test]
+    fn inverse_tempo_map_respects_segment_boundaries_and_rejects_nonfinite_beats() {
+        let map = TempoMap::new(
+            &[
+                TempoSegment {
+                    start_frame: 0,
+                    beats_per_minute: 120.0,
+                },
+                TempoSegment {
+                    start_frame: 48_000,
+                    beats_per_minute: 240.0,
+                },
+            ],
+            RATE,
+        )
+        .unwrap();
+        for frame in [0, 24_000, 47_999, 48_000, 60_000, 96_000] {
+            assert_eq!(
+                map.frame_at_beat(map.beats_at(frame, RATE), RATE),
+                Some(frame)
+            );
+        }
+        assert_eq!(map.frame_at_beat(f64::NAN, RATE), None);
+        assert_eq!(map.frame_at_beat(f64::INFINITY, RATE), None);
+        assert_eq!(map.frame_at_beat(-1.0, RATE), None);
+        assert_eq!(map.frame_at_beat(1.0, 0.0), None);
+        assert_eq!(AuthoredLoopBounds::new(0.0, 8.0).unwrap().end_beat(), 8.0);
+        assert!(AuthoredLoopBounds::new(0.0, 0.0).is_none());
+        assert!(AuthoredLoopBounds::new(f64::NAN, 8.0).is_none());
+    }
 
     #[test]
     fn a_flat_map_reports_its_tempo_everywhere_and_counts_beats_linearly() {

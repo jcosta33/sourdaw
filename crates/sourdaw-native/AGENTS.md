@@ -3,6 +3,11 @@
 The native audio, DSP and plugin-hosting bodies, plus the Node addon that exposes them
 (`crate-type = ["cdylib", "rlib"]`). Desktop shells link this crate; they never re-implement it.
 
+The prepared transport-map route admits only a validated audio-only clip replacement in the same
+fence as the map. Prove exact prior loop, material owner and callback fence before pushing; a
+structural exclusion is no-push, while uncertain admission requires reconciliation. Regression
+tests distinguish deliberate locates and moved loops from same-beat shortening.
+
 ## Shell independence
 
 - Nothing here may name a shell: no Tauri or Electron types, no IPC transport type. A body that

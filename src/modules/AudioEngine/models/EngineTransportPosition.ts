@@ -179,6 +179,7 @@ export type EngineLoopRegion = {
     enabled: boolean;
     startSeconds: number;
     endSeconds: number;
+    authoredBounds?: Readonly<{ startBeat: number; endBeat: number }>;
 };
 
 /** Everything the engine's transport follows, as one replacing write. */
@@ -207,4 +208,5 @@ export type EngineTransportMapsApplied = {
      * `enabled`.
      */
     loopEnabled: boolean;
+    authoredLoopFramesMatch?: boolean;
 };

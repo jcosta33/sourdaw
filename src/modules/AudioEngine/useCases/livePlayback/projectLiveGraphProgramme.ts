@@ -148,6 +148,8 @@ export type LiveGraphProgramme = Readonly<{
      * silence the plugin.
      */
     webVoicedStripIds: ReadonlySet<string>;
+    /** Present only when the live reader witnessed source/comp state at projection. */
+    tempoReprojectionSafe?: boolean;
     /** Everything this projection could not carry, and why. */
     exclusions: readonly LiveGraphProgrammeExclusion[];
     /**

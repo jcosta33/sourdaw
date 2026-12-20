@@ -538,7 +538,12 @@ describe('startPlayback', () => {
         expect(startNativeLiveGraphSession).toHaveBeenCalledWith(
             expect.objectContaining({
                 transportMaps: expect.objectContaining({
-                    loopRegion: { enabled: true, startSeconds: 2, endSeconds: 4 },
+                    loopRegion: {
+                        enabled: true,
+                        startSeconds: 2,
+                        endSeconds: 4,
+                        authoredBounds: { startBeat: 4, endBeat: 8 },
+                    },
                 }),
             })
         );

@@ -6,7 +6,7 @@ export type SetEngineTransportMapsResult =
     | Readonly<{ outcome: 'applied'; applied: EngineTransportMapsApplied }>
     | Readonly<{ outcome: 'declined'; reason: string }>;
 
-function toApplied(response: unknown): EngineTransportMapsApplied | null {
+export function readEngineTransportMapsApplied(response: unknown): EngineTransportMapsApplied | null {
     if (typeof response !== 'object' || response === null) {
         return null;
     }
@@ -31,6 +31,9 @@ function toApplied(response: unknown): EngineTransportMapsApplied | null {
         timeSignatureSegments,
         loopEnabled: payload.loopEnabled === true,
         admittedBatch,
+        ...(typeof payload.authoredLoopFramesMatch === 'boolean'
+            ? { authoredLoopFramesMatch: payload.authoredLoopFramesMatch }
+            : {}),
     };
 }
 
@@ -54,7 +57,7 @@ export async function setEngineTransportMaps(maps: EngineTransportMaps): Promise
     }
 
     try {
-        const applied = toApplied(await desktopInvoke('engine_transport_set_maps', { maps }));
+        const applied = readEngineTransportMapsApplied(await desktopInvoke('engine_transport_set_maps', { maps }));
         if (!applied) {
             return { outcome: 'declined', reason: 'the engine did not report what it applied' };
         }

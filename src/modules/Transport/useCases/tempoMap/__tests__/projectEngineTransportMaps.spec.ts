@@ -155,6 +155,20 @@ describe('projectEngineTransportMaps', () => {
         expect(projectedLast?.startSeconds).toBeCloseTo(secondsBetweenBeats(changes, 0, authoredLast.beat, 120), 6);
     });
 
+    it('only carries an authored loop identity when the tempo projection preserves its interior', () => {
+        vi.mocked(getTransportState).mockReturnValue({
+            ...defaultTransportState,
+            tempo: 120,
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 8,
+        });
+        tempoMapStore.set({ changes: [tempoChange(0, 120), tempoChange(1, 300)] });
+        expect(projectEngineTransportMaps().loopRegion?.authoredBounds).toEqual({ startBeat: 0, endBeat: 8 });
+        tempoMapStore.set({ changes: [tempoChange(0, 120, 'linear'), tempoChange(4, 240)] });
+        expect(projectEngineTransportMaps().loopRegion?.authoredBounds).toBeUndefined();
+    });
+
     it('reports the loop in seconds, and disabled when the transport is not looping', () => {
         vi.mocked(getTransportState).mockReturnValue({
             ...defaultTransportState,

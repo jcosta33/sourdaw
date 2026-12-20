@@ -188,6 +188,7 @@ export async function rollNativeSessionTransport(input: {
         logger.warn(`[AudioEngine] native transport left parked: maps declined: ${maps.reason}`);
         nativeLiveGraphSession.loopRegion = null;
         nativeLiveGraphSession.loopEnabled = false;
+        nativeLiveGraphSession.loopProjection = 'unqualified';
         return maps.reason;
     }
     // The requested region beside the engine's own answer about it: a region
@@ -195,6 +196,7 @@ export async function rollNativeSessionTransport(input: {
     // engine can say which this one is.
     nativeLiveGraphSession.loopRegion = input.transportMaps.loopRegion;
     nativeLiveGraphSession.loopEnabled = maps.applied.loopEnabled;
+    nativeLiveGraphSession.loopProjection = maps.applied.authoredLoopFramesMatch === true ? 'exact' : 'unqualified';
     capture.mapsApplied(maps.applied.loopEnabled, maps.applied.admittedBatch);
     // Before the roll, and awaited — the opposite order to the automation
     // writer's, for a reason that belongs to the note store rather than to
@@ -240,6 +242,7 @@ export async function rollNativeSessionTransport(input: {
         return finalRollTransport(rollPositionSeconds, input.positionSeconds, input.opensInputMonitor);
     });
     nativeLiveGraphSession.rolling = rolled.rolling;
+    nativeLiveGraphSession.loopFence = rolled.provenAfterBatch ?? maps.applied.admittedBatch;
     capture.rollSettled(rolled.rolling, rolled.provenAfterBatch);
     if (!rolled.rolling) {
         // The notes went out ahead of a roll that never happened. A parked

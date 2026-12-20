@@ -27,20 +27,8 @@ import {
 } from './projectLiveGraphTopology';
 import { readAttachedEngineInstanceIds } from './readAttachedEngineInstanceIds';
 import { readLiveStripTracks } from './readLiveStripTracks';
+import { receivesLiveInput } from './receivesLiveInput';
 import { readSessionProgramme } from './readSessionProgramme';
-
-/**
- * Whether a live input is reaching this track's Web Audio strip.
- *
- * `'on'` always receives it. `'auto'` while armed is included even though the
- * Auto owner (`syncAutoInputMonitoring`) closes the edge during playback of
- * recorded material: the cost of naming a track monitored that is not is one
- * strip left on Web Audio, while the cost of the opposite is gating a
- * musician's own signal out of their headphones mid-take.
- */
-function receivesLiveInput(track: Track): boolean {
-    return track.inputMonitoring === 'on' || (track.inputMonitoring === 'auto' && track.armed);
-}
 
 function readNativeMonitorTracks(tracks: readonly Track[]): ReadonlySet<string> {
     if (getSelectedInputId() !== null) {

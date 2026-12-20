@@ -24,6 +24,7 @@ import {
 import { nativeLiveAutomationWriter } from '../nativeLiveAutomationWriterState';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { pumpNativeLiveAutomationWriter } from '../pumpNativeLiveAutomationWriter';
+import { pumpNativeLiveMidiWriter } from '../pumpNativeLiveMidiWriter';
 import { readNativeEnginePlayheadSeconds } from '../readNativeEnginePlayheadSeconds';
 import { rearmNativeLiveAutomationWriterInPlace } from '../rearmNativeLiveAutomationWriterInPlace';
 import { requestNativeLiveAutomationWriterRearm } from '../requestNativeLiveAutomationWriterRearm';
@@ -38,6 +39,9 @@ vi.mock('#/utils/DOM/AnimationScheduler', () => ({
 }));
 vi.mock('../pumpNativeLiveAutomationWriter', () => ({
     pumpNativeLiveAutomationWriter: vi.fn(),
+}));
+vi.mock('../pumpNativeLiveMidiWriter', () => ({
+    pumpNativeLiveMidiWriter: vi.fn(),
 }));
 vi.mock('../rearmNativeLiveAutomationWriterInPlace', () => ({
     rearmNativeLiveAutomationWriterInPlace: vi.fn(),
@@ -136,6 +140,8 @@ describe('the native engine playhead feed', () => {
         vi.mocked(animationScheduler.unregister).mockClear();
         vi.mocked(getEngineTransportPosition).mockReset();
         vi.mocked(pumpNativeLiveAutomationWriter).mockClear();
+        vi.mocked(pumpNativeLiveMidiWriter).mockClear();
+        nativeLiveGraphSession.preparedLoopHold = false;
         vi.mocked(rearmNativeLiveAutomationWriterInPlace).mockReset();
         nativeLiveAutomationWriter.pendingRearm = null;
         nativeLiveAutomationWriter.pass = null;
@@ -147,6 +153,7 @@ describe('the native engine playhead feed', () => {
     });
 
     afterEach(() => {
+        nativeLiveGraphSession.preparedLoopHold = false;
         disarmNativeLiveAutomationWriter();
         restoreClapAuxReturnFromProject(null);
         nativeClapAuxReturnStatusStore.set({});
@@ -174,6 +181,25 @@ describe('the native engine playhead feed', () => {
             NATIVE_ENGINE_PLAYHEAD_FEED_ID,
             pollNativeEnginePlayheadOnce
         );
+    });
+
+    it('keeps telemetry while a prepared loop holds both native writer pumps', async () => {
+        sessionCarries({ audible: true, carried: ['track-1'], chains: { 'track-1': ['d-tuner'] } });
+        nativeLiveGraphSession.preparedLoopHold = true;
+        vi.mocked(getEngineTransportPosition).mockResolvedValue({
+            ...rollingAt(3.25),
+            tunerTelemetry: { 'd-tuner': TUNER_READING },
+        });
+        startNativeEnginePlayheadFeed();
+        pollNativeEnginePlayheadOnce();
+        await vi.waitFor(() => expect(updateNativeTunerTelemetry).toHaveBeenCalled());
+        expect(nativeEnginePlayheadFeed.reading?.positionSeconds).toBe(3.25);
+        expect(pumpNativeLiveAutomationWriter).not.toHaveBeenCalled();
+        expect(pumpNativeLiveMidiWriter).not.toHaveBeenCalled();
+        nativeLiveGraphSession.preparedLoopHold = false;
+        pollNativeEnginePlayheadOnce();
+        await vi.waitFor(() => expect(pumpNativeLiveMidiWriter).toHaveBeenCalled());
+        expect(pumpNativeLiveAutomationWriter).toHaveBeenCalled();
     });
 
     it('reports an invalidated CLAP return while continuing the current position feed', async () => {

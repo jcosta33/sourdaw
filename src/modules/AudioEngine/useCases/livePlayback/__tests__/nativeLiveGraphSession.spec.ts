@@ -21,6 +21,8 @@ import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
+import { automationStore } from '#/modules/Automation/stores';
+import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
 import { readAttachedCrumbsInstanceIds } from '#/modules/Crumbs/stores';
 import { markCrumbsEngineAttached, retractEveryCrumbsEngineAttachment } from '#/modules/Crumbs/useCases';
 import { defaultExternalPluginParameterState, externalPluginParameterStore } from '#/modules/PluginHost/stores';
@@ -52,6 +54,7 @@ import {
 } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { noteLiveMidiControl } from '../../../services/liveMidiControlLatch';
 import { audioDeviceStore } from '../../../stores/audioDeviceStore';
+import { audioBufferCache } from '../../../stores/audioBufferCache';
 import { setInputMonitoringProjectAccess } from '../../../stores/inputMonitoringProjectAccess';
 import { nativeClapAuxReturnStatusStore } from '../../../stores/nativeClapAuxReturnStatusStore';
 import { setInputDevice } from '../../audioDeviceSelection/setInputDevice';
@@ -98,6 +101,7 @@ const mocks = vi.hoisted(() => ({
     onProgrammeRead: vi.fn<() => void>(),
     onTopologyProjection: vi.fn<(input: LiveGraphTopologyInput) => void>(),
     applyGraphCommands: vi.fn<(input: { batch: unknown }) => Promise<unknown>>(),
+    applyPreparedLoop: vi.fn<(input: { batch: unknown }) => Promise<unknown>>(),
     /**
      * The engine's own answer about the pair it installed, `loopEnabled`
      * included — not an echo of the request, but derived from it here because
@@ -208,7 +212,8 @@ vi.mock('../../../repositories/audioRecorder/readSettledDefaultMonitorTrackIds',
 vi.mock('../../../repositories/engineTransport/getEngineTransportPosition', () => ({
     getEngineTransportPosition: vi.fn(),
 }));
-vi.mock('../../../repositories/engineTransport/setEngineTransportMaps', () => ({
+vi.mock('../../../repositories/engineTransport/setEngineTransportMaps', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../repositories/engineTransport/setEngineTransportMaps')>()),
     setEngineTransportMaps: (maps: unknown) => mocks.setEngineTransportMaps(maps),
 }));
 // The rate is spelled out rather than read from `SAMPLE_RATE`: this factory
@@ -468,6 +473,7 @@ const transport: NativeGraphTransport = withNativeTimelineMaterialTransport({
         mocks.wireCalls.push('apply');
         return mocks.applyGraphCommands(input);
     },
+    applyPreparedLoop: (input) => mocks.applyPreparedLoop(input),
     registerTimelineSample: (input) => {
         mocks.wireCalls.push(`register:${input.sampleId}`);
         return Promise.resolve();
@@ -722,6 +728,7 @@ beforeEach(async () => {
     mocks.onProgrammeRead.mockReset();
     mocks.onTopologyProjection.mockReset();
     mocks.applyGraphCommands.mockReset();
+    mocks.applyPreparedLoop.mockReset();
     mocks.applyGraphCommands.mockResolvedValue(APPLIED);
     mocks.setEngineTransportMaps.mockClear();
     mocks.contextSeconds = 0;
@@ -770,6 +777,9 @@ beforeEach(async () => {
     nativeLiveGraphSession.rolling = false;
     nativeLiveGraphSession.loopRegion = null;
     nativeLiveGraphSession.loopEnabled = false;
+    nativeLiveGraphSession.loopProjection = 'unqualified';
+    nativeLiveGraphSession.loopFence = null;
+    nativeLiveGraphSession.preparedLoopHold = false;
     // The notices dedupe against these, so a case inheriting the previous one's
     // text would assert silence the product does not actually produce.
     nativeLiveGraphSession.lastDeclineNotice = null;
@@ -3747,6 +3757,285 @@ describe('startNativeLiveGraphSession', () => {
 });
 
 describe('updateNativeLiveGraphSessionTransportMaps', () => {
+    it.each(['shrink', 'undo', 'unknown', 'no-echo'] as const)(
+        'submits the 48-track 64-clip native programme, then %s',
+        async (followup) => {
+            const identity = 'dc0f62d1-dc26-4c5c-81db-36130c1466e4:1';
+            const bufferRead = vi.spyOn(audioBufferCache, 'get').mockReturnValue(MATERIAL);
+            const previousTransport = transportStore.value;
+            const previousAutomation = automationStore.value;
+            const previousRecordingStart = recordingStartStore.value;
+            try {
+                automationStore.set({ lanes: [] });
+                transportStore.set({
+                    ...defaultTransportState,
+                    tempo: 120,
+                    isPlaying: true,
+                    isLooping: true,
+                    loopStart: 0,
+                    loopEnd: 8,
+                });
+                const tracks = Array.from({ length: 48 }, (_, index) => {
+                    const id = `stock-${index}`;
+                    const clips: Track['clips'] = Array.from({ length: 64 }, (_, clipIndex) => ({
+                        id: `${id}-${clipIndex}`,
+                        trackId: id,
+                        name: 'clip',
+                        type: 'audio',
+                        audioBufferId: 'sample-1',
+                        startBeat: clipIndex * 4,
+                        endBeat: clipIndex * 4 + 2,
+                        fadeInBeats: 0,
+                        fadeOutBeats: 0,
+                        gain: 1,
+                        color: '#fff',
+                        locked: false,
+                        muted: false,
+                    }));
+                    return createTrack({ id, clips, alternatives: [{ id: 'alt-1', name: 'Alternative 1', clips }] });
+                });
+                const empty = createTrack({ id: 'empty' });
+                const master = createTrack({ id: 'master', kind: 'bus' });
+                trackStore.set({ tracks: [...tracks, empty, master], selectedTrackId: null, ghostClips: [] });
+                offlinePpqEndpointProjectorState.project = ({ startPpq, endPpq, sampleRate, defaultTempo }) => {
+                    const startSamples = Math.round(((startPpq * 60) / defaultTempo) * sampleRate);
+                    const endSamples = Math.round(((endPpq * 60) / defaultTempo) * sampleRate);
+                    return {
+                        startSamples,
+                        endSamples,
+                        durationSamples: endSamples - startSamples,
+                        startSeconds: startSamples / sampleRate,
+                        endSeconds: endSamples / sampleRate,
+                        durationSeconds: (endSamples - startSamples) / sampleRate,
+                    };
+                };
+                offlinePpqEndpointProjectorState.resolveTempoAtBeat = () => transportStore.value?.tempo ?? 120;
+                const oldLoop = {
+                    enabled: true,
+                    startSeconds: 0,
+                    endSeconds: 4,
+                    authoredBounds: { startBeat: 0, endBeat: 8 },
+                };
+                mocks.setEngineTransportMaps.mockResolvedValueOnce({
+                    outcome: 'applied',
+                    applied: {
+                        sampleRate: SAMPLE_RATE,
+                        tempoSegments: 1,
+                        timeSignatureSegments: 1,
+                        loopEnabled: true,
+                        authoredLoopFramesMatch: true,
+                        admittedBatch: 1,
+                    },
+                });
+                const started = await startHeldSession({
+                    positionSeconds: 0,
+                    transportMaps: { ...FLAT_MAPS, loopRegion: oldLoop },
+                    sampleRate: SAMPLE_RATE,
+                    monitor: 'audible',
+                });
+                expect(started).toMatchObject({ outcome: 'started' });
+                expect(nativeLiveGraphSession.clipProgrammeSource?.scheduledStripIds.size).toBe(48);
+                expect(nativeLiveGraphSession.carriedStripIds.size).toBeGreaterThanOrEqual(48);
+                expect(nativeLiveGraphSession.loopProjection).toBe('exact');
+                const promoted = tracks.map((track) => {
+                    const clips = track.clips.map((clip) => ({
+                        ...clip,
+                        audioOffsetSeconds: 0,
+                        audioUnwrappedOffsetSeconds: 0,
+                    }));
+                    return { ...track, clips, alternatives: [{ id: 'alt-1', name: 'Alternative 1', clips }] };
+                });
+                trackStore.set({ tracks: [...promoted, empty, master], selectedTrackId: null, ghostClips: [] });
+                const reading = { ...rollingReading(3.75), engineIncarnation: identity, batchesApplied: 2 };
+                nativeEnginePlayheadFeed.reading = reading;
+                vi.mocked(getEngineTransportPosition).mockResolvedValue(reading);
+                transportStore.set({ ...transportStore.value!, tempo: 140 });
+                const next = {
+                    ...FLAT_MAPS,
+                    tempo: [{ startSeconds: 0, beatsPerMinute: 140 }],
+                    loopRegion: { ...oldLoop, endSeconds: (8 * 60) / 140 },
+                };
+                let superseded = false;
+                mocks.applyPreparedLoop.mockImplementationOnce(async () => {
+                    const edited = promoted.map((track, index) =>
+                        index === 0 ? { ...track, name: 'Renamed during dispatch', gain: 0.75 } : track
+                    );
+                    trackStore.set({ tracks: [...edited, empty, master], selectedTrackId: null, ghostClips: [] });
+                    if (followup === 'unknown') throw new Error('prepared IPC response lost');
+                    if (followup === 'shrink' || followup === 'undo') {
+                        transportStore.set({ ...transportStore.value!, tempo: followup === 'shrink' ? 160 : 120 });
+                        superseded = true;
+                    }
+                    vi.mocked(getEngineTransportPosition).mockResolvedValue({
+                        ...rollingReading(154_286 / SAMPLE_RATE),
+                        engineIncarnation: identity,
+                        batchesApplied: followup === 'no-echo' ? 2 : 3,
+                    });
+                    return {
+                        eligibility: 'eligible',
+                        graph: {
+                            acceptance: 'accepted',
+                            application: 'applied',
+                            runtimeRevision: 2,
+                            admittedBatch: 3,
+                            engineIncarnation: identity,
+                            reports: [],
+                        },
+                        maps: {
+                            sampleRate: SAMPLE_RATE,
+                            tempoSegments: 1,
+                            timeSignatureSegments: 1,
+                            loopEnabled: true,
+                            authoredLoopFramesMatch: true,
+                            admittedBatch: 3,
+                        },
+                    };
+                });
+                const ordinaryBefore = mocks.setEngineTransportMaps.mock.calls.length;
+                const graphBefore = mocks.applyGraphCommands.mock.calls.length;
+                const stale = await updateNativeLiveGraphSessionTransportMaps({
+                    transportMaps: next,
+                    preparedAdmission: () => 'eligible',
+                    recordingOwner: { identity: 'retired-root', isCurrent: () => false },
+                });
+                expect(stale.outcome).toBe('declined');
+                expect(mocks.applyPreparedLoop).not.toHaveBeenCalled();
+                expect(mocks.setEngineTransportMaps).toHaveBeenCalledTimes(ordinaryBefore);
+                const result = await updateNativeLiveGraphSessionTransportMaps({
+                    transportMaps: next,
+                    preparedAdmission: () => {
+                        if (superseded) throw new Error('Transport maps changed during prepared loop admission');
+                        return 'eligible';
+                    },
+                    recordingOwner: { identity: 'test-root', isCurrent: () => true },
+                });
+                if (followup === 'unknown' || followup === 'no-echo') {
+                    expect(result.outcome).toBe(followup === 'unknown' ? 'declined' : 'updated');
+                    expect(nativeLiveGraphSession.loopProjection).toBe(
+                        followup === 'unknown' ? 'unknown' : 'acceptedPending'
+                    );
+                    expect(nativeLiveGraphSession.clipProgrammeSource === null).toBe(followup === 'unknown');
+                    expect(nativeLiveGraphSession.preparedLoopHold).toBe(true);
+                    expect(nativeLiveAutomationWriter.pass).toBeNull();
+                    expect(nativeLiveMidiWriter.pass).toBeNull();
+                    const blocked = await updateNativeLiveGraphSessionTransportMaps({
+                        transportMaps: next,
+                        preparedAdmission: () => 'eligible',
+                        recordingOwner: { identity: 'test-root', isCurrent: () => true },
+                    });
+                    expect(blocked.outcome).toBe('declined');
+                    expect(mocks.applyPreparedLoop).toHaveBeenCalledTimes(1);
+                    expect(mocks.setEngineTransportMaps).toHaveBeenCalledTimes(ordinaryBefore);
+                    return;
+                }
+                expect(result).toEqual({ outcome: 'updated', admittedBatch: 3 });
+                expect(nativeLiveGraphSession.clipProgrammeSource?.stripTracks[0]?.name).toBe(tracks[0]?.name);
+                expect(nativeLiveGraphSession.clipProgrammeSource?.stripTracks[0]?.gain).toBe(tracks[0]?.gain);
+                expect(nativeLiveGraphSession.loopProjection).toBe('exact');
+                expect(nativeLiveGraphSession.preparedLoopHold).toBe(true);
+                expect(mocks.applyPreparedLoop).toHaveBeenCalledTimes(1);
+                const wire = mocks.applyPreparedLoop.mock.calls[0]?.[0].batch as { commands: { kind: string }[] };
+                expect(wire.commands.filter((command) => command.kind === 'clear-clips')).toHaveLength(48);
+                expect(wire.commands.filter((command) => command.kind === 'schedule-clip')).toHaveLength(3072);
+                expect(mocks.setEngineTransportMaps).toHaveBeenCalledTimes(ordinaryBefore);
+                expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(graphBefore);
+                const later =
+                    followup === 'shrink'
+                        ? {
+                              ...next,
+                              tempo: [{ startSeconds: 0, beatsPerMinute: 160 }],
+                              loopRegion: { ...oldLoop, endSeconds: 3 },
+                          }
+                        : { ...next, tempo: [{ startSeconds: 0, beatsPerMinute: 120 }], loopRegion: oldLoop };
+                if (followup === 'shrink') {
+                    mocks.applyPreparedLoop.mockImplementationOnce(async () => {
+                        vi.mocked(getEngineTransportPosition).mockResolvedValue({
+                            ...rollingReading(135_000 / SAMPLE_RATE),
+                            engineIncarnation: identity,
+                            batchesApplied: 4,
+                        });
+                        return {
+                            eligibility: 'eligible',
+                            graph: {
+                                acceptance: 'accepted',
+                                application: 'applied',
+                                runtimeRevision: 3,
+                                admittedBatch: 4,
+                                engineIncarnation: identity,
+                                reports: [],
+                            },
+                            maps: {
+                                sampleRate: SAMPLE_RATE,
+                                tempoSegments: 1,
+                                timeSignatureSegments: 1,
+                                loopEnabled: true,
+                                authoredLoopFramesMatch: true,
+                                admittedBatch: 4,
+                            },
+                        };
+                    });
+                } else {
+                    mocks.setEngineTransportMaps.mockResolvedValueOnce({
+                        outcome: 'applied',
+                        applied: {
+                            sampleRate: SAMPLE_RATE,
+                            tempoSegments: 1,
+                            timeSignatureSegments: 1,
+                            loopEnabled: true,
+                            authoredLoopFramesMatch: true,
+                            admittedBatch: 4,
+                        },
+                    });
+                    mocks.applyGraphCommands.mockImplementationOnce(async () => {
+                        vi.mocked(getEngineTransportPosition).mockResolvedValue({
+                            ...rollingReading(154_414 / SAMPLE_RATE),
+                            engineIncarnation: identity,
+                            batchesApplied: 5,
+                        });
+                        return { ...APPLIED, engineIncarnation: identity, admittedBatch: 5 };
+                    });
+                }
+                const second = await updateNativeLiveGraphSessionTransportMaps({
+                    transportMaps: later,
+                    preparedAdmission: () => 'eligible',
+                    recordingOwner: { identity: 'test-root', isCurrent: () => true },
+                });
+                expect(second.outcome).toBe('updated');
+                expect(nativeLiveGraphSession.preparedLoopHold).toBe(false);
+                expect(nativeLiveAutomationWriter.pass?.entrySeconds).toBe(
+                    (followup === 'shrink' ? 135_000 : 154_414) / SAMPLE_RATE
+                );
+                expect(mocks.applyPreparedLoop).toHaveBeenCalledTimes(followup === 'shrink' ? 2 : 1);
+                expect(mocks.setEngineTransportMaps).toHaveBeenCalledTimes(
+                    ordinaryBefore + (followup === 'undo' ? 1 : 0)
+                );
+                recordingStartStore.set(true);
+                transportStore.set({ ...transportStore.value!, tempo: 180 });
+                const recordingMap = {
+                    ...next,
+                    tempo: [{ startSeconds: 0, beatsPerMinute: 180 }],
+                    loopRegion: { ...oldLoop, endSeconds: 8 / 3 },
+                };
+                await updateNativeLiveGraphSessionTransportMaps({
+                    transportMaps: recordingMap,
+                    preparedAdmission: () => 'eligible',
+                    recordingOwner: { identity: 'test-root', isCurrent: () => true },
+                });
+                expect(mocks.applyPreparedLoop).toHaveBeenCalledTimes(followup === 'shrink' ? 2 : 1);
+                expect(mocks.setEngineTransportMaps).toHaveBeenCalledTimes(
+                    ordinaryBefore + (followup === 'undo' ? 2 : 1)
+                );
+            } finally {
+                disarmNativeLiveAutomationWriter();
+                disarmNativeLiveMidiWriter();
+                transportStore.set(previousTransport);
+                automationStore.set(previousAutomation);
+                recordingStartStore.set(previousRecordingStart);
+                bufferRead.mockRestore();
+            }
+        }
+    );
+
     it('retains capture geometry at real start, tempo-only maps and locate fences without an automation pass', async () => {
         const owner = { identity: 'native-session-fixture-root', isCurrent: () => true };
         const geometry = {

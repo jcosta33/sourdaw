@@ -12,6 +12,12 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `events/index.ts`, `pres
 
 ## Key Subsystems
 
+An eligible native audio-only same-loop tempo shortening replaces the installed clip programme
+with the maps in one fence. Keep native writers held until the callback confirms that fence; an
+unconfirmed admission or a mixed/active transition while held needs a fresh play. Comped, frozen,
+ambiguous legacy source, note-sink, recording and automation cases retain their existing paths. Regression coverage must
+exercise sounding PCM and retained source authority, not only the projected cursor.
+
 - **`engine/`**: Runtime graph nodes (`TrackNode`, `BusNode`, `AdjustmentBusNode`, `AdjustmentLayerRuntime`, built-in WASM device nodes: `BacteriaNode`, `CrumbsNode`, `CrustNode`, `FermenterNode`, `GlutenNode`, `GrandBouleNode`, `GrinderNode`, `KneadNode`, `LevainNode`, `ProofChamberNode`, `ProofNode`, `ScoringNode`, `ToasterNode`), `audioDeviceRuntimeSink.ts`, `wasmDeviceRegistry.ts`, `telemetryAllocator.ts`, `dropoutCounter.ts`. (Device id "Dutch Oven" is the ProofChamber reverb — there is no separate Dutch Oven module).
 - **`wasm/`**: Generated JS glue for compiled Rust WASM crates (`crates/{daw-dsp,proof-chamber,scoring,daw-wasm-decoder}`).
 - **`worklets/`**: AudioWorklet processors and node wrappers.

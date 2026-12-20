@@ -10,7 +10,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { gainEnvelopeStore, type Track } from '#/modules/Arrangement/stores';
+import { gainEnvelopeStore, takeLaneStore, type Track } from '#/modules/Arrangement/stores';
 import { transportStore } from '#/modules/Transport/stores';
 
 const mocks = vi.hoisted(() => ({
@@ -55,6 +55,7 @@ import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineS
 import { clipProgrammeSource } from '../clipProgrammeSource';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { readLiveGraphProgramme } from '../readLiveGraphProgramme';
+import { prepareNativeTempoLoopProgramme } from '../replaceNativeLiveClipProgramme';
 import { rearmNativeLiveMidiWriterInPlace } from '../rearmNativeLiveMidiWriterInPlace';
 import { updateNativeLiveGraphSessionTransportMaps } from '../updateNativeLiveGraphSessionTransportMaps';
 
@@ -217,6 +218,86 @@ function clipBatchShape(batch: AudioGraphCommandBatch | undefined): unknown[] | 
 }
 
 describe('re-placing the clip programme when the loop region moves', () => {
+    it('keeps unproven or legacy source clocks on the ordinary loop route', () => {
+        installSession(['compensated']);
+        const source = nativeLiveGraphSession.clipProgrammeSource!;
+        expect(prepareNativeTempoLoopProgramme(source, LOOP)).toBeNull();
+        const track = source.stripTracks[0]!;
+        const clip = track.clips[0]!;
+        const legacy = {
+            ...source,
+            tempoReprojectionSafe: true,
+            stripTracks: [{ ...track, clips: [{ ...clip, audioOffsetBeats: 1 }] }],
+        };
+        expect(prepareNativeTempoLoopProgramme(legacy, LOOP)).toBeNull();
+        const incompleteLoop = {
+            ...source,
+            tempoReprojectionSafe: true,
+            stripTracks: [
+                {
+                    ...track,
+                    clips: [{ ...clip, loopEnabled: true, audioLoopStartSeconds: 0, audioLoopPassEntrySeconds: 0 }],
+                },
+            ],
+        };
+        expect(prepareNativeTempoLoopProgramme(incompleteLoop, LOOP)).toBeNull();
+    });
+
+    it('records that an applied frozen programme cannot prove a plain source history', () => {
+        const track = createTrack('frozen', [audioClip('frozen', 0, 2)]);
+        const programme = readLiveGraphProgramme({
+            stripTracks: [
+                { ...track, frozen: true, freezeState: { status: 'frozen', freezeId: 'f1', frozenBufferId: 'bake' } },
+            ],
+            attachedInstanceIds: new Set(),
+            sampleRate: SAMPLE_RATE,
+        });
+        expect(programme.bakedStripIds.has('frozen')).toBe(true);
+        expect(programme.tempoReprojectionSafe).toBe(false);
+    });
+
+    it('retains the unsafe history when an installed comp is later removed', () => {
+        const before = takeLaneStore.value;
+        try {
+            takeLaneStore.set({
+                lanes: [
+                    {
+                        id: 'lane',
+                        trackId: 'compensated',
+                        takes: [
+                            {
+                                id: 'take',
+                                clipId: 'compensated-clip',
+                                name: 'Take',
+                                startBeat: 0,
+                                endBeat: 2,
+                                selected: true,
+                            },
+                        ],
+                        activeCompRegions: [{ startBeat: 0, endBeat: 2, takeId: 'take' }],
+                    },
+                ],
+            });
+            const track = createTrack('compensated', [audioClip('compensated', 0, 2)]);
+            const programme = readLiveGraphProgramme({
+                stripTracks: [track],
+                attachedInstanceIds: new Set(),
+                sampleRate: SAMPLE_RATE,
+            });
+            expect(programme.playbacksByStripId.has(track.id)).toBe(true);
+            expect(programme.tempoReprojectionSafe).toBe(false);
+            installSession(['compensated']);
+            const installed = {
+                ...nativeLiveGraphSession.clipProgrammeSource!,
+                tempoReprojectionSafe: programme.tempoReprojectionSafe,
+            };
+            takeLaneStore.set({ lanes: [] });
+            expect(prepareNativeTempoLoopProgramme(installed, LOOP)).toBeNull();
+        } finally {
+            takeLaneStore.set(before);
+        }
+    });
+
     it('keeps installed clips but invalidates the clock after an uncertain changed-loop map', async () => {
         installSession(['compensated']);
         const installed = nativeLiveGraphSession.clipProgrammeSource;

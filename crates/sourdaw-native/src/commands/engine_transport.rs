@@ -13,11 +13,13 @@
 //!
 //! ## Frames are derived here, never sent
 //!
-//! Every position on the wire is seconds, exactly as `set-transport`'s
+//! Physical positions on the wire are seconds, exactly as `set-transport`'s
 //! `positionSeconds` is. The renderer does not know the device sample rate the
 //! engine actually opened, so a frame count it computed would be right only by
 //! coincidence. The conversion uses the live engine's own rate
 //! ([`seconds_to_frames`]), which is the one number that cannot be wrong.
+//! Optional authored loop bounds identify the musical region in beats; they
+//! do not replace its physical seconds or the engine's frame projection.
 //!
 //! ## Reading the playhead back
 //!
@@ -42,11 +44,13 @@
 use crate::commands::graph::{finite, seconds_to_frames};
 use crate::commands::graph_refusals::ValueRefusal;
 use crate::state::AppState;
-use daw_engine::scheduler::{GraphCommand, ScoringReading, StripPeak, TransportPositionSnapshot};
+use daw_engine::scheduler::{
+    GraphCommand, LoopInstallMode, ScoringReading, StripPeak, TransportPositionSnapshot,
+};
 use daw_engine::timeline::ClapAuxReturnReadiness;
 use daw_engine::transport_map::{
-    LoopRegion, TempoMap, TempoSegment, TimeSignatureMap, TimeSignatureSegment, TransportMapError,
-    TransportMaps,
+    AuthoredLoopBounds, LoopRegion, TempoMap, TempoSegment, TimeSignatureMap, TimeSignatureSegment,
+    TransportMapError, TransportMaps,
 };
 use daw_engine::{CaptureClockQuality, CaptureClockSnapshot};
 use serde::ser::SerializeMap;
@@ -80,6 +84,15 @@ pub struct LoopRegionPayload {
     pub enabled: bool,
     pub start_seconds: f64,
     pub end_seconds: f64,
+    #[serde(default)]
+    pub authored_bounds: Option<AuthoredLoopBoundsPayload>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthoredLoopBoundsPayload {
+    pub start_beat: f64,
+    pub end_beat: f64,
 }
 
 /// Everything the engine's transport follows, as one replacing write.
@@ -96,6 +109,39 @@ pub struct TransportMapsPayload {
     pub loop_region: Option<LoopRegionPayload>,
 }
 
+/// Optional clip programme carried only by the native prepared transition.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreparedLoopClipProgrammePayload {
+    pub previous_loop_region: LoopRegionPayload,
+    pub engine_incarnation: String,
+    pub batch: crate::commands::graph::GraphBatchPayload,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransportMapsRequest {
+    #[serde(flatten)]
+    pub maps: TransportMapsPayload,
+    #[serde(default)]
+    pub prepared_loop_clip_programme: Option<PreparedLoopClipProgrammePayload>,
+}
+
+pub async fn set_transport_maps_request(
+    request: TransportMapsRequest,
+    state: &AppState,
+) -> Result<serde_json::Value, String> {
+    match request.prepared_loop_clip_programme {
+        None => serde_json::to_value(set_transport_maps(request.maps, state).await?)
+            .map_err(|error| error.to_string()),
+        Some(prepared) => crate::commands::graph::apply_prepared_loop_clip_programme(
+            request.maps,
+            prepared,
+            state,
+        ),
+    }
+}
+
 /// What the engine did with the maps.
 ///
 /// `sampleRate` is echoed because it is the rate the frames were derived
@@ -108,6 +154,8 @@ pub struct TransportMapsApplied {
     pub tempo_segments: u32,
     pub time_signature_segments: u32,
     pub loop_enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub authored_loop_frames_match: Option<bool>,
     /// The fence number [`EngineTransportPosition::batches_applied`] reaches
     /// once this install has drained, so a caller can tell a later reading
     /// from one taken before the maps reached the audio thread. Numbered from
@@ -498,7 +546,7 @@ fn time_signature_segments(
     Ok(last_per_frame(segments, |segment| segment.start_frame))
 }
 
-fn loop_region(
+pub(super) fn loop_region(
     payload: Option<LoopRegionPayload>,
     sample_rate: f32,
 ) -> Result<LoopRegion, ValueRefusal> {
@@ -514,10 +562,11 @@ fn loop_region(
 
 /// Why a maps write could not be turned into engine maps.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum TransportMapsRefusal {
+pub(super) enum TransportMapsRefusal {
     Value(ValueRefusal),
     UnusableTempo(TransportMapError),
     UnusableTimeSignature(TransportMapError),
+    InvalidAuthoredLoop,
 }
 
 impl fmt::Display for TransportMapsRefusal {
@@ -528,6 +577,7 @@ impl fmt::Display for TransportMapsRefusal {
             Self::UnusableTimeSignature(error) => {
                 write!(f, "time signature map is unusable: {error}")
             }
+            Self::InvalidAuthoredLoop => write!(f, "authored loop bounds are invalid"),
         }
     }
 }
@@ -545,7 +595,7 @@ impl From<ValueRefusal> for TransportMapsRefusal {
 /// Split out of the command so the mapping — the part that can silently swap a
 /// numerator for a denominator, or derive a frame against the wrong rate — is
 /// testable without a live device.
-fn transport_maps_commands(
+pub(super) fn transport_maps_commands(
     payload: &TransportMapsPayload,
     sample_rate: f32,
 ) -> Result<(Vec<GraphCommand>, TransportMapsApplied), TransportMapsRefusal> {
@@ -558,12 +608,27 @@ fn transport_maps_commands(
     )?)
     .map_err(TransportMapsRefusal::UnusableTimeSignature)?;
     let region = loop_region(payload.loop_region, sample_rate)?;
+    let authored = match payload.loop_region.and_then(|loop_| loop_.authored_bounds) {
+        Some(bounds) => Some(
+            AuthoredLoopBounds::new(bounds.start_beat, bounds.end_beat)
+                .ok_or(TransportMapsRefusal::InvalidAuthoredLoop)?,
+        ),
+        None => None,
+    };
 
+    let maps = Box::new(TransportMaps {
+        tempo,
+        time_signature,
+        sample_rate: rate,
+    });
+    let authored_loop_frames_match =
+        authored.map(|bounds| maps.supports_loop_projection(region, bounds));
     let applied = TransportMapsApplied {
         sample_rate: rate,
-        tempo_segments: tempo.segment_count() as u32,
-        time_signature_segments: time_signature.segment_count() as u32,
+        tempo_segments: maps.tempo.segment_count() as u32,
+        time_signature_segments: maps.time_signature.segment_count() as u32,
         loop_enabled: region.active_end().is_some(),
+        authored_loop_frames_match,
         // Stamped by whoever publishes the fence: a mapping that is never sent
         // has no fence number, and inventing one here would name a batch the
         // engine will never drain.
@@ -571,14 +636,12 @@ fn transport_maps_commands(
     };
 
     Ok((
-        vec![
-            GraphCommand::SetTransportMaps(Box::new(TransportMaps {
-                tempo,
-                time_signature,
-                sample_rate: rate,
-            })),
-            GraphCommand::SetLoopRegion(region),
-        ],
+        vec![GraphCommand::InstallTransportMaps {
+            maps,
+            region,
+            authored_loop: authored,
+            mode: LoopInstallMode::KeepFrame,
+        }],
         applied,
     ))
 }
@@ -735,6 +798,7 @@ mod tests {
                 enabled: true,
                 start_seconds: 1.0,
                 end_seconds: 3.0,
+                authored_bounds: None,
             }),
         }
     }
@@ -753,20 +817,45 @@ mod tests {
         assert_eq!(applied.time_signature_segments, 1);
         assert!(applied.loop_enabled);
 
-        let Some(GraphCommand::SetLoopRegion(region)) = ops.get(1) else {
-            panic!("the second command should be the loop region");
+        let Some(GraphCommand::InstallTransportMaps { maps, region, .. }) = ops.first() else {
+            panic!("the command should install the maps and loop together");
         };
         assert_eq!(region.start_frame, 44_100);
         assert_eq!(region.end_frame, 132_300);
 
-        let Some(GraphCommand::SetTransportMaps(maps)) = ops.first() else {
-            panic!("the first command should be the maps");
-        };
         // The second tempo segment starts at 2s, so the frame just before it
         // still reads the first tempo and the frame at it reads the second.
         assert_eq!(maps.tempo.tempo_at(88_199), 120.0);
         assert_eq!(maps.tempo.tempo_at(88_200), 90.0);
         assert_eq!(maps.time_signature.at(0), (7, 8));
+    }
+
+    #[test]
+    fn authored_loop_bounds_are_validated_and_installed_with_maps() {
+        let mut payload = maps_payload();
+        payload.loop_region.as_mut().unwrap().authored_bounds = Some(AuthoredLoopBoundsPayload {
+            start_beat: 2.0,
+            end_beat: 6.0,
+        });
+        let (ops, _) = transport_maps_commands(&payload, 48_000.0).unwrap();
+        let Some(GraphCommand::InstallTransportMaps {
+            authored_loop,
+            mode,
+            ..
+        }) = ops.first()
+        else {
+            panic!("combined install expected");
+        };
+        assert_eq!(*authored_loop, AuthoredLoopBounds::new(2.0, 6.0));
+        assert_eq!(*mode, LoopInstallMode::KeepFrame);
+        payload.loop_region.as_mut().unwrap().authored_bounds = Some(AuthoredLoopBoundsPayload {
+            start_beat: 6.0,
+            end_beat: 2.0,
+        });
+        assert!(matches!(
+            transport_maps_commands(&payload, 48_000.0),
+            Err(TransportMapsRefusal::InvalidAuthoredLoop)
+        ));
     }
 
     /// A loop shorter than the engine's floor is held but not honoured, so the
@@ -778,6 +867,7 @@ mod tests {
                 enabled: true,
                 start_seconds: 1.0,
                 end_seconds: 1.000_01,
+                authored_bounds: None,
             }),
             ..maps_payload()
         };
@@ -876,7 +966,7 @@ mod tests {
         let (mut ops, _) =
             transport_maps_commands(payload, sample_rate).map_err(|refusal| refusal.to_string())?;
         match ops.remove(0) {
-            GraphCommand::SetTransportMaps(maps) => Ok(maps),
+            GraphCommand::InstallTransportMaps { maps, .. } => Ok(maps),
             _ => panic!("the first command should be the maps"),
         }
     }
@@ -1517,6 +1607,8 @@ mod tests {
             clap_aux_return_readiness: [None; 2],
             playing: true,
             playhead_frame: 72_000,
+            loop_region: Default::default(),
+            authored_loop: None,
             loop_wraps: 2,
             batches_applied: 11,
             tempo: 128.0,
@@ -1562,6 +1654,8 @@ mod tests {
             clap_aux_return_readiness: [None; 2],
             playing: true,
             playhead_frame: 72_000,
+            loop_region: Default::default(),
+            authored_loop: None,
             loop_wraps: 2,
             batches_applied: 11,
             tempo: 128.0,

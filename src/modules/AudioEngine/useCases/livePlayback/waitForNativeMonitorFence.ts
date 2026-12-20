@@ -19,6 +19,21 @@ export async function waitForNativeMonitorFence(
     if (incarnation === undefined || !isCallbackFence(fence)) {
         return null;
     }
+    return waitForNativeFence({ fence, incarnation, ownsInput, isReady });
+}
+
+export async function waitForNativeFence(
+    input: Readonly<{
+        fence: number;
+        incarnation: string;
+        ownsInput: () => boolean;
+        isReady: (position: EngineTransportPosition) => boolean;
+    }>
+): Promise<EngineTransportPosition | null> {
+    const { fence, incarnation, ownsInput, isReady } = input;
+    if (!isCallbackFence(fence) || readNativeEngineIncarnation(incarnation) === undefined) {
+        return null;
+    }
     const deadlineAt = performance.now() + INPUT_READY_MS;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<null>((resolve) => {

@@ -120,6 +120,7 @@
 import { logger } from '#/infra/logger/appLogger';
 import { hasLiveNativeGraphSession, updateNativeLiveGraphSessionTransportMaps } from '#/modules/AudioEngine/useCases';
 
+import { playheadSeekRequestRef } from '../../stores/playheadSeekRequestRef';
 import { type TempoChange, tempoMapStore } from '../../stores/tempoMapStore';
 import { type TimeSignatureChange, timeSignatureMapStore } from '../../stores/timeSignatureMapStore';
 import { transportStore } from '../../stores/transportStore';
@@ -192,6 +193,25 @@ export function syncTransportMapsToNativeSession(): () => void {
     // Set when a write is seen while `sending` is true, so the flight's
     // settle knows whether to re-check at all — see the module doc.
     let changedDuringFlight = false;
+    let observedTempo = lastSent?.tempo;
+    let observedChanges = lastSent?.tempoChanges;
+    let pendingTempoSeek: number | null = null;
+    let laterTempoSeek: number | null = null;
+
+    function observeTempoEdit(): void {
+        const tempo = transportStore.value?.tempo;
+        const changes = tempoMapStore.value?.changes;
+        if (tempo !== observedTempo || changes !== observedChanges) {
+            observedTempo = tempo;
+            observedChanges = changes;
+            if (sending) {
+                laterTempoSeek ??= playheadSeekRequestRef.current;
+            } else {
+                pendingTempoSeek ??= playheadSeekRequestRef.current;
+            }
+        }
+        scheduleFlush();
+    }
 
     function attemptSend(): void {
         if (sending) {
@@ -199,6 +219,8 @@ export function syncTransportMapsToNativeSession(): () => void {
             return;
         }
         if (!hasLiveNativeGraphSession()) {
+            pendingTempoSeek = null;
+            laterTempoSeek = null;
             return;
         }
         const snapshot = readCurrentSnapshot();
@@ -206,14 +228,26 @@ export function syncTransportMapsToNativeSession(): () => void {
             return;
         }
         if (lastSent && snapshotsMatch(lastSent, snapshot)) {
+            pendingTempoSeek = null;
             return;
         }
 
+        const tempoSeek = pendingTempoSeek;
+        let confirmed = false;
         sending = true;
         Promise.resolve(
             updateNativeLiveGraphSessionTransportMaps({
                 transportMaps: projectEngineTransportMaps(),
                 ...captureNativeRecordingContext(),
+                preparedAdmission: () => {
+                    const current = readCurrentSnapshot();
+                    if (!current || !snapshotsMatch(current, snapshot)) {
+                        throw new Error('Transport maps changed during prepared loop admission');
+                    }
+                    return tempoSeek !== null && playheadSeekRequestRef.current === tempoSeek
+                        ? ('eligible' as const)
+                        : ('notApplicable' as const);
+                },
             })
         )
             .then((result) => {
@@ -224,6 +258,7 @@ export function syncTransportMapsToNativeSession(): () => void {
                 // Recorded only on confirmed success — see the module doc on
                 // diffing against what was last sent.
                 lastSent = snapshot;
+                confirmed = true;
             })
             .catch((error: unknown) => {
                 logger.warn(
@@ -232,6 +267,16 @@ export function syncTransportMapsToNativeSession(): () => void {
             })
             .finally(() => {
                 sending = false;
+                if (confirmed) {
+                    if (laterTempoSeek !== null && tempoSeek !== null && laterTempoSeek !== tempoSeek) {
+                        pendingTempoSeek = tempoSeek;
+                    } else {
+                        pendingTempoSeek = laterTempoSeek;
+                    }
+                } else if (pendingTempoSeek === null) {
+                    pendingTempoSeek = laterTempoSeek;
+                }
+                laterTempoSeek = null;
                 if (!changedDuringFlight) {
                     return;
                 }
@@ -259,12 +304,8 @@ export function syncTransportMapsToNativeSession(): () => void {
         void Promise.resolve().then(flush);
     }
 
-    const unsubscribeTransport = transportStore.subscribe(() => {
-        scheduleFlush();
-    });
-    const unsubscribeTempoMap = tempoMapStore.subscribe(() => {
-        scheduleFlush();
-    });
+    const unsubscribeTransport = transportStore.subscribe(observeTempoEdit);
+    const unsubscribeTempoMap = tempoMapStore.subscribe(observeTempoEdit);
     const unsubscribeTimeSignatureMap = timeSignatureMapStore.subscribe(() => {
         scheduleFlush();
     });
