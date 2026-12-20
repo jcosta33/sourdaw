@@ -53,8 +53,20 @@ test.describe('All device panels — open, verify, close', () => {
         const captures = ['A', 'B', 'C', 'D'].map((id) =>
             snapshots.getByRole('button', { name: `Capture snapshot ${id}` })
         );
+        const scrollOffsets = () =>
+            controls.evaluate((element) => {
+                const offsets = [];
+                for (let current: HTMLElement | null = element; current; current = current.parentElement) {
+                    offsets.push({ left: current.scrollLeft, top: current.scrollTop });
+                }
+                offsets.push({ left: window.scrollX, top: window.scrollY });
+                return offsets;
+            });
+        const initialScroll = await scrollOffsets();
+        expect(initialScroll[0]).toEqual({ left: 0, top: 0 });
         const morph = controls.getByRole('button', { name: 'Morph', exact: true });
         await morph.focus();
+        expect(await scrollOffsets()).toEqual(initialScroll);
         const firstCapture = captures[0];
         if (!firstCapture) {
             throw new Error('Capture A is missing');
@@ -64,7 +76,7 @@ test.describe('All device panels — open, verify, close', () => {
                 break;
             }
             await page.keyboard.press('Tab');
-            expect(await controls.evaluate((element) => element.scrollTop)).toBe(0);
+            expect(await scrollOffsets()).toEqual(initialScroll);
         }
         const boxes = [];
         for (const [index, capture] of captures.entries()) {
@@ -72,7 +84,7 @@ test.describe('All device panels — open, verify, close', () => {
                 await page.keyboard.press('Tab');
             }
             await expect(capture).toBeFocused();
-            expect(await controls.evaluate((element) => element.scrollTop)).toBe(0);
+            expect(await scrollOffsets()).toEqual(initialScroll);
             expect(await capture.evaluate((button) => button.matches(':focus-visible'))).toBe(true);
             await expect(capture).toHaveCount(1);
             const box = await capture.boundingBox();
