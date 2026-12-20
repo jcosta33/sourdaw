@@ -137,8 +137,15 @@ test.describe('Export stems mode', () => {
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         const unavailable = dialog.getByRole('status');
         const exportMixdown = dialog.getByRole('button', { name: 'Export mixdown', exact: true });
+        // toBeInViewport accepts a zero-height element; assert its rendered box as well.
+        const expectNoticeVisible = async (): Promise<void> => {
+            await expect(unavailable).toBeVisible();
+            const box = await unavailable.boundingBox();
+            expect(box?.height ?? 0).toBeGreaterThan(0);
+        };
         await expect(unavailable).toContainText('Save File picker');
         await expect(unavailable).toContainText('Export Project File still works in this browser.');
+        await expectNoticeVisible();
         await expect(unavailable).toBeInViewport();
         await expect(unavailable).toHaveAttribute('aria-atomic', 'true');
         await expect(dialog).toHaveAccessibleDescription(/Save File picker/);
@@ -156,6 +163,7 @@ test.describe('Export stems mode', () => {
         await dialog.getByRole('button', { name: 'Mixdown (Whole loaf)' }).click();
         await expect(exportMixdown).toBeDisabled();
         await expect(dialog).toHaveAccessibleDescription(/Save File picker/);
+        await expectNoticeVisible();
         await expect(unavailable).toBeInViewport();
 
         await dialog.getByTestId('export-cancel').click();
