@@ -8550,17 +8550,6 @@
             "count": 1
         }
     },
-    "src/modules/AudioEngine/repositories/offlineScheduler/__tests__/offlineAutomationCoverage.spec.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
-        "vitest/no-conditional-expect": {
-            "count": 2
-        }
-    },
     "src/modules/AudioEngine/repositories/offlineScheduler/__tests__/offlineModulatorParity.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 14
@@ -17173,10 +17162,7 @@
     },
     "src/modules/Transport/stores/tempoAudioSourcePromotion.ts": {
         "eslint/complexity": {
-            "count": 4
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
+            "count": 2
         },
         "typescript/no-non-null-assertion": {
             "count": 1
