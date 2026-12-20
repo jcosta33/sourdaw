@@ -55,6 +55,7 @@ function readProgramme(state: LoopAudioScheduleState, transport: TransportState)
     const cached = new Map<string, AudioBuffer | null>();
     let available = true;
     let hasMaterial = false;
+    const livePass = {};
     const view = eligible.map((track) => {
         const frozen = track.freezeState.status === 'frozen' ? track.freezeState.frozenBufferId : undefined;
         let parts: ReturnType<typeof resolveClipsWithComping> = [];
@@ -73,9 +74,11 @@ function readProgramme(state: LoopAudioScheduleState, transport: TransportState)
         }
         let compensation: number;
         if (frozen) {
-            compensation = track.freezeState.compensationSeconds ?? getCompensationDelay(track.id);
+            compensation =
+                track.freezeState.compensationSeconds ??
+                getCompensationDelay(track.id, undefined, undefined, undefined, livePass);
         } else {
-            compensation = getCompensationDelay(track.id);
+            compensation = getCompensationDelay(track.id, undefined, undefined, undefined, livePass);
         }
         return {
             id: track.id,

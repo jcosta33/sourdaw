@@ -403,12 +403,13 @@ export function applyAutomation(currentBeat: number): Set<string> {
     // track's compensation so every lane schedules at `now + compensation`.
     const now = getCurrentTime();
     const compensationByTrack = new Map<string, number>();
+    const livePass = {};
     function compensationFor(trackId: string): number {
         const cached = compensationByTrack.get(trackId);
         if (cached !== undefined) {
             return cached;
         }
-        const compensation = getCompensationDelay(trackId);
+        const compensation = getCompensationDelay(trackId, undefined, undefined, undefined, livePass);
         compensationByTrack.set(trackId, compensation);
         return compensation;
     }
