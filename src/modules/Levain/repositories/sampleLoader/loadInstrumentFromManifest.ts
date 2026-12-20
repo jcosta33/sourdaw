@@ -764,13 +764,14 @@ export async function loadInstrumentFromManifest({
 }: LoadInstrumentFromManifestInput): Promise<DecodedBank | undefined> {
     const portClosed = getLevainPortCloseSignal(nodePort);
     portClosed.throwIfAborted();
-    const lease = await acquireBankForPort(
+    const acquiredLease = await acquireBankForPort(
         { manifestUrl, basePath, expectedInstrumentId, lod, onProgress, signal },
         portClosed
     );
-    if (!lease) {
+    if (!acquiredLease) {
         return undefined;
     }
+    const lease: DecodedBankLease = acquiredLease;
     const bank = lease.bank;
     // Register with the port before anything is posted, so a load that starts
     // while this one may still commit waits for it (see `PortLoads`).
