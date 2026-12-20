@@ -89,6 +89,21 @@ export function getClapAuxReturns(routesByBusId = clapAuxReturnStore.value?.rout
     return projectReturns(routesByBusId ?? empty.routesByBusId);
 }
 
+/**
+ * Reads one route from the document the way the store reads an inbound slot:
+ * a conflicted `clapAuxReturn` slot is resolved over its alternatives first.
+ */
+export function readClapAuxReturnFromDocument(
+    document: Readonly<Record<string, unknown>>,
+    busId: string
+): ClapAuxReturn | null {
+    const conflicts = getConflicts(document as Doc<Readonly<Record<string, unknown>>>, 'clapAuxReturn');
+    if (conflicts) {
+        return readClapAuxReturn(busId, resolveSlotConflicts(Object.values(conflicts)).routesByBusId);
+    }
+    return readClapAuxReturn(busId, sanitize(document.clapAuxReturn).routesByBusId);
+}
+
 export function readClapAuxReturn(
     busId: string,
     routesByBusId = clapAuxReturnStore.value?.routesByBusId

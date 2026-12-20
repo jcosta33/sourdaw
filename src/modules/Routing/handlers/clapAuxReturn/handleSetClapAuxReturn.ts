@@ -13,6 +13,7 @@ import {
     getClapAuxReturns,
     isClapAuxReturn,
     readClapAuxReturn,
+    readClapAuxReturnFromDocument,
     readClapAuxReturnRowIds,
 } from '../../stores/clapAuxReturnStore';
 import { readClapAuxReturnWitness } from '../../stores/clapAuxReturnWitnessStore';
@@ -137,6 +138,58 @@ function guardPromotion(witness: PromotionWitness): HandlerCommitValidation {
     };
 }
 
+function laterReturnEditWritesBus(context: HandlerValidationContext | undefined, busId: string): boolean {
+    if (!context) {
+        return false;
+    }
+    return context.actions.slice(context.actionIndex + 1).some((later) => {
+        if (later.type !== 'setClapAuxReturn' || !hasStableRoutes(later.payload)) {
+            return false;
+        }
+        return (later.payload.route?.busId ?? later.payload.expectedRoute?.busId) === busId;
+    });
+}
+
+function guardReturnWrite(
+    action: ReturnAction,
+    promotion: PromotionWitness | undefined,
+    context: HandlerValidationContext | undefined
+): HandlerCommitValidation {
+    const { route, expectedRoute } = action.payload;
+    const busId = route?.busId ?? expectedRoute?.busId;
+    const intendedKey = clapAuxReturnKey(route);
+    const promotionGuard = promotion ? guardPromotion(promotion) : null;
+    // A later action of the same batch owns this Bus' final value; its own
+    // guard checks where that write landed.
+    const laterEditOwnsBus = busId !== undefined && laterReturnEditWritesBus(context, busId);
+    return {
+        documentId: 'root',
+        beforeCommit: () => {
+            const promotionReason = promotionGuard?.beforeCommit() ?? null;
+            if (promotionReason) {
+                return promotionReason;
+            }
+            if (busId === undefined || laterEditOwnsBus) {
+                return null;
+            }
+            const before = clapAuxReturnKey(readClapAuxReturn(busId));
+            return before === intendedKey ? null : 'The CLAP auxiliary return changed before commit.';
+        },
+        validateDocument: (document) => {
+            const promotionReason = promotionGuard?.validateDocument(document) ?? null;
+            if (promotionReason) {
+                return promotionReason;
+            }
+            if (busId === undefined || laterEditOwnsBus) {
+                return null;
+            }
+            const written = clapAuxReturnKey(readClapAuxReturnFromDocument(document, busId));
+            return written === intendedKey ? null : 'The CLAP auxiliary return edit did not reach the document.';
+        },
+        release: () => {},
+    };
+}
+
 function projectEdit(routes: RoutesByBusId, action: ReturnAction, context?: ReplayContext): ReturnEdit {
     const { route, expectedRoute } = action.payload;
     const busId = expectedRoute?.busId ?? route?.busId;
@@ -200,7 +253,7 @@ export const handleSetClapAuxReturn = createHandler<'setClapAuxReturn'>({
         const clearParked = () => (previous ? clearParkedNativeClapAuxReturn(previous) : undefined);
         return {
             status: 'written',
-            commitValidation: edit.promotion ? guardPromotion(edit.promotion) : undefined,
+            commitValidation: guardReturnWrite(action, edit.promotion, context),
             postCommitEffect: { kind: 'runtime-graph', remediation: 'retry' },
             afterCommit: clearParked,
             afterAmbiguousCommit: clearParked,

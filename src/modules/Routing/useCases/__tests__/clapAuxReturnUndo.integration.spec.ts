@@ -1,10 +1,10 @@
-import { clone, getConflicts, merge, type Doc } from '@automerge/automerge';
+import { change, clone, getConflicts, merge, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
-import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import * as automergeStorage from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
@@ -87,7 +87,7 @@ async function selectInPeer(shared: Doc<Record<string, unknown>>, actor: string,
 
 describe('CLAP auxiliary return history', () => {
     beforeEach(() => {
-        configureAutomergeStoragePort(null);
+        automergeStorage.configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('CLAP auxiliary return history');
         removeCrdtDoc('root');
         createCrdtDoc('root');
@@ -147,7 +147,7 @@ describe('CLAP auxiliary return history', () => {
         clearHandlerRegistry();
         transportStore.set(defaultTransportState);
         recordingStartStore.set(false);
-        configureAutomergeStoragePort(null);
+        automergeStorage.configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
     });
 
@@ -683,4 +683,32 @@ describe('CLAP auxiliary return history', () => {
             expect(getCrdtDoc('root')?.clapAuxReturn).toBeUndefined();
         }
     );
+
+    it('refuses a same-bus peer route that arrives after the local edit is admitted', async () => {
+        const peerRoute = { ...route, portId: 7 };
+        const runWithTransaction = automergeStorage.runWithAutomergeStorageTransaction;
+        const transactionSpy = vi
+            .spyOn(automergeStorage, 'runWithAutomergeStorageTransaction')
+            .mockImplementation((...args) => {
+                const transaction = runWithTransaction(...args);
+                // The handler has written its pending edit; a peer change arrives before commit.
+                const current = getCrdtDoc('root');
+                if (!current) {
+                    throw new Error('Expected the root document');
+                }
+                const peer = change(clone(current), (draft) => {
+                    draft.clapAuxReturn = { routesByBusId: { return: peerRoute } };
+                });
+                hydratePeer(peer);
+                transactionSpy.mockRestore();
+                return transaction;
+            });
+
+        await expect(
+            executeAppAction({ type: 'setClapAuxReturn', payload: { route, expectedRoute: null } })
+        ).rejects.toThrow();
+        expect(getClapAuxReturn('return')).toEqual(peerRoute);
+        expect(undoHistoryStore.value).toEqual({ past: [], future: [] });
+        expect(getCrdtDoc('root')?.clapAuxReturn).toEqual({ routesByBusId: { return: peerRoute } });
+    });
 });

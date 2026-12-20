@@ -83,6 +83,14 @@ export function rebasePendingTracks<TState extends { tracks: Track[] }>(
  * keeps the per-leaf merge, and identity-bearing collections keep merging
  * row by row with their rows merged field by field.
  */
+/**
+ * Records whose `status` names a state machine: leaves belonging to different
+ * states do not compose, so a conflict inside one takes the authority's record
+ * whole. Every other nested record — parameter maps, device state, render
+ * settings, overrides — merges leaf by leaf.
+ */
+const ATOMIC_STATE_RECORD_FIELDS: ReadonlySet<string> = new Set(['freezeState']);
+
 type RecordMergeInput = {
     base: unknown;
     authority: unknown;
@@ -90,6 +98,19 @@ type RecordMergeInput = {
     merged: unknown;
     identityByField: CrdtEntityIdentityByField;
 };
+
+function authorityRecordStandsWhole(
+    field: string,
+    baseField: unknown,
+    authorityField: unknown,
+    pendingField: unknown
+): boolean {
+    return (
+        ATOMIC_STATE_RECORD_FIELDS.has(field) &&
+        isRecordValue(authorityField) &&
+        hasConflictingLeaf(baseField, authorityField, pendingField)
+    );
+}
 
 function mergeRecordFields(input: RecordMergeInput): unknown {
     const { base, authority, pending, merged, identityByField } = input;
@@ -100,7 +121,7 @@ function mergeRecordFields(input: RecordMergeInput): unknown {
         const authorityField = authority[field];
         const baseField = base[field];
         const pendingField = pending[field];
-        if (isRecordValue(authorityField) && hasConflictingLeaf(baseField, authorityField, pendingField)) {
+        if (authorityRecordStandsWhole(field, baseField, authorityField, pendingField)) {
             merged[field] = authorityField;
             continue;
         }

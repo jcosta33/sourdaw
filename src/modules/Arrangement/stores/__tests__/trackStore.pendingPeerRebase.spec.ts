@@ -476,4 +476,51 @@ describe('trackStore pending rebase over a peer change', () => {
         expect(trackById('track-drums').name).toBe('Drums Renamed');
         expect(trackById('track-drums').freezeState).toEqual({ status: 'freezing', renderProgress: 0.25 });
     });
+
+    it('takes only a conflicted parameter leaf and keeps a disjoint sibling leaf', () => {
+        const baseline = baselineDoc();
+        const drums = baseline.tracks?.tracks.find((track) => track.id === 'track-drums');
+        if (!drums) {
+            throw new Error('Expected the drums track');
+        }
+        drums.devices = [
+            {
+                id: 'comp',
+                name: 'Comp',
+                type: 'compressor',
+                bypassed: false,
+                parameterValues: { threshold: -18, ratio: 3 },
+            },
+        ];
+        const document = createDocumentPort(baseline);
+        configureAutomergeStoragePort(document.port);
+        resetAutomergeStorageProjections('root');
+        trackStore.hydrate();
+
+        const state = readTracks();
+        const tracks = structuredClone(state.tracks);
+        const localDrums = tracks.find((track) => track.id === 'track-drums');
+        const localComp = localDrums?.devices.find((device) => device.id === 'comp');
+        if (!localComp) {
+            throw new Error('Expected the compressor');
+        }
+        localComp.parameterValues = { threshold: -15, ratio: 4 };
+        trackStore.set({ ...state, tracks });
+
+        document.applyPeerChange((draft) => {
+            const peerComp = draft.tracks?.tracks
+                .find((track) => track.id === 'track-drums')
+                ?.devices.find((device) => device.id === 'comp');
+            if (!peerComp) {
+                throw new Error('Expected the compressor');
+            }
+            peerComp.parameterValues.threshold = -12;
+        });
+        trackStore.hydrate({ keepLocalRuntimeState: true });
+
+        expect(trackById('track-drums').devices.find((device) => device.id === 'comp')?.parameterValues).toEqual({
+            threshold: -12,
+            ratio: 4,
+        });
+    });
 });
