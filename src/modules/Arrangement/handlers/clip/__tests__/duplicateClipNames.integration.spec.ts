@@ -231,11 +231,11 @@ describe('duplicate clip name integration', () => {
             expect(allClips.filter((clip) => clip.name === copy.name)).toHaveLength(1);
             expect(copy.name.includes(' (copy) (')).toBe(false);
         }
-        copies.forEach((copy, index) => {
+        for (const [index, copy] of copies.entries()) {
             expect(copy.startBeat).toBe(clips[index]!.startBeat + 32);
             expect(copy.endBeat).toBe(clips[index]!.endBeat + 32);
             expect(clipWithoutNameAndPlacement(copy)).toEqual(clipWithoutNameAndPlacement(clips[index]!));
-        });
+        }
 
         const liveNamesById = new Map(allClips.map((clip) => [clip.id, clip.name]));
         const historyActions = undoHistoryStore.value!.past.flatMap((entry) =>
