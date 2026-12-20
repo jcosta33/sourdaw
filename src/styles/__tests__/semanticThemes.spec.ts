@@ -37,6 +37,10 @@ const gainSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustGainStrip.tsx'),
     'utf8'
 );
+const limiterModeSource = readFileSync(
+    resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustLimiterModeControls.tsx'),
+    'utf8'
+);
 const controlZoneSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustControlZone.tsx'),
     'utf8'
@@ -994,7 +998,7 @@ describe('semantic light theme', () => {
 
     it('keeps both Crust Style tile text rows readable on their nested black wells', () => {
         const styleTileSource =
-            /const StyleTile =[\s\S]*?\n\);\n\nexport const CrustLimiterModeControls/u.exec(controlZoneSource)?.[0] ??
+            /const StyleTile =[\s\S]*?\n\);\n\nexport const CrustLimiterModeControls/u.exec(limiterModeSource)?.[0] ??
             '';
         const inactiveClass = /:\s*'([^']*bg-black\/20[^']*)'/u.exec(styleTileSource)?.[1] ?? '';
         const subtitleClass = /<span className="([^"]*text-micro[^"]*)">\{subtitle\}/u.exec(styleTileSource)?.[1] ?? '';

@@ -2,7 +2,8 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { type CrustPatch, DEFAULT_CRUST_PATCH } from '../../../models/CrustPatch';
-import { CrustControlZone, CrustLimiterModeControls } from '../CrustControlZone';
+import { CrustControlZone } from '../CrustControlZone';
+import { CrustLimiterModeControls } from '../CrustLimiterModeControls';
 
 function selectSection(name: string): void {
     fireEvent.change(screen.getByRole('combobox', { name: 'Crust section' }), { target: { value: name } });
