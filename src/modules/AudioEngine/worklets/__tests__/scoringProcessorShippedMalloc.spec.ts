@@ -66,13 +66,13 @@ async function makeGuitarFixture() {
     const seq = new Int32Array(sab);
     send(processor, { type: 'init' });
     send(processor, { type: 'init-sab', sab, byteOffset: 0 });
-    send(processor, { type: 'param', name: 'poly', value: 1 });
     send(processor, { type: 'param', name: 'instrument', value: 0 });
+    send(processor, { type: 'param', name: 'poly', value: 1 });
     const input = makeChannels(1, FRAMES);
     const output = makeChannels(2, FRAMES);
     let frame = 0;
-    const feedTone = (frequency: number) => {
-        for (let quantum = 0; quantum < 1125; quantum++) {
+    const feedTone = (frequency: number, quanta = 1125) => {
+        for (let quantum = 0; quantum < quanta; quantum++) {
             for (let i = 0; i < FRAMES; i++) {
                 input[0]![i] = 0.8 * Math.sin((2 * Math.PI * frequency * frame++) / 48000);
             }
@@ -183,6 +183,32 @@ describe('shipped ScoringProcessor disconnected input', () => {
         expect(view[7]).toBe(6);
         expect(view[8]).toBe(1);
         expect(processor.port.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    });
+});
+
+describe('shipped ScoringProcessor short reconnect', () => {
+    it.each([1125, 1123])('does not republish a held note after one empty quantum (seed %i)', async (quanta) => {
+        const { processor, view, seq, input, feedTone } = await makeGuitarFixture();
+        feedTone(82.41, quanta);
+        expect(view[0]).toBe(1);
+        expect(view[7]).toBe(6);
+        expect(view[8]).toBe(1);
+        const output = makeChannels(2, FRAMES);
+        const before = Atomics.load(seq, 31);
+        processor.process([[]], [output]);
+        expect(view[0]).toBe(0);
+        expect(view[7]).toBe(0);
+        expect(Atomics.load(seq, 31)).toBe(before + 2);
+        input[0]!.fill(0);
+        for (let quantum = 0; quantum < 4; quantum++) {
+            const silentOutput = makeChannels(2, FRAMES);
+            processor.process([input], [silentOutput]);
+            expect(silentOutput.every((channel) => channel.every((sample) => sample === 0))).toBe(true);
+            expect(Atomics.load(seq, 31) % 2).toBe(0);
+            expect(view[0]).toBe(0);
+            expect(view[7] > 0 && view[8] === 1).toBe(false);
+        }
+        expect(Atomics.load(seq, 31)).toBeGreaterThan(before + 2);
     });
 });
 
