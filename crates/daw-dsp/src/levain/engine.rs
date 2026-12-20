@@ -3862,15 +3862,18 @@ mod tests {
         render(&mut engine, 20);
         let rendered = render(&mut engine, 40);
         let window = &rendered[..4800];
-        let incoming_layer = tone_amplitude(window, 660.0);
-        let stale = tone_amplitude(window, 330.0);
+        // 660 Hz recorded at 24 kHz plays 1320 Hz at note 72 (base speed 1,
+        // output rate 48 kHz), and the old note's layer was 660 Hz.
+        let incoming_layer = tone_amplitude(window, 1320.0);
+        let stale = tone_amplitude(window, 660.0);
         assert!(
             incoming_layer > 0.02,
-            "the reattached 24 kHz layer must sound at its incoming 660 Hz: {incoming_layer}"
+            "the reattached 24 kHz layer must sound at its incoming 1320 Hz: {incoming_layer}"
         );
         assert!(
             incoming_layer > 4.0 * stale,
-            "the old-note 330 Hz layer must not survive: 660 Hz {incoming_layer}, 330 Hz {stale}"
+            "the old-note 660 Hz layer must not survive: 1320 Hz {incoming_layer}, \
+             660 Hz {stale}"
         );
     }
 
