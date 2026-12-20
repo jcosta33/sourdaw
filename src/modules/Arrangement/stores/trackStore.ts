@@ -21,7 +21,6 @@ import {
     tempoAudioSourceTrackIntentMatches,
     type TempoAudioSourceWriteIntent,
 } from './tempoAudioSourceWriteIntent';
-
 import { rebasePendingTracks } from './trackPendingRebase';
 
 import type {
