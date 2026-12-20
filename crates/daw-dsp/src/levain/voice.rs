@@ -1623,9 +1623,7 @@ impl LevainVoice {
                 sample[mic] = gain_old * old_output + gain_new * new_output;
             }
         } else {
-            for mic in 0..mics {
-                sample[mic] = incoming_primary[mic];
-            }
+            sample[..mics].copy_from_slice(&incoming_primary[..mics]);
             if self.crossfading {
                 // Voice-steal de-click: the incoming attack fades in while the
                 // outgoing voice fades out separately (steal_fade_sample).
