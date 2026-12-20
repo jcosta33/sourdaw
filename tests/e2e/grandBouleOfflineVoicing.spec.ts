@@ -16,8 +16,8 @@ test.use({ launchOptions: { args: ['--mute-audio'] } });
 async function captureMix(page: Page, info: TestInfo, label: string): Promise<Float32Array> {
     const capture = await installFilePickerCapture(page, info.outputPath(`${label}.wav`));
     try {
-        const isMac = await page.evaluate(() => navigator.platform.toUpperCase().includes('MAC'));
-        await page.keyboard.press(isMac ? 'Meta+Shift+E' : 'Control+Shift+E');
+        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByRole('menuitem', { name: /^Export Audio/ }).click();
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
         await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
@@ -32,6 +32,8 @@ async function captureMix(page: Page, info: TestInfo, label: string): Promise<Fl
             'aria-pressed',
             'true'
         );
+        await dialog.getByRole('button', { name: '24-bit', exact: true }).click();
+        await dialog.getByRole('button', { name: 'Off', exact: true }).click();
         await dialog.getByRole('button', { name: 'Export mixdown' }).click();
         await expect(dialog.getByText(/Export complete/)).toBeVisible({ timeout: 120_000 });
         await capture.waitForClose();
@@ -41,6 +43,7 @@ async function captureMix(page: Page, info: TestInfo, label: string): Promise<Fl
         expect(bytes.toString('ascii', 0, 4)).toBe('RIFF');
         expect(bytes.toString('ascii', 8, 12)).toBe('WAVE');
         expect(bytes.readUInt32LE(24)).toBe(44_100);
+        expect(bytes.readUInt16LE(34)).toBe(24);
         const decoded = await page.evaluate(async (base64) => {
             const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
             const context = new OfflineAudioContext(2, 1, 44_100);
@@ -78,7 +81,7 @@ test.describe('Grand Boule session voicing in WAV export', () => {
             await setupWorkspace(page);
             await launch_new_project(page);
             await open_browser_instrument({ page, instrument: 'Grand Boule' });
-            await page.evaluate(
+            const deviceId = await page.evaluate(
                 async ({ entry, pitch: note }) => {
                     const { arrangement, command, crdt }: typeof import('./persistedHydrationEntry') = await import(
                         entry
@@ -107,17 +110,35 @@ test.describe('Grand Boule session voicing in WAV export', () => {
                         payload: { clipId, notes: [{ pitch: note, velocity: 100, startBeat: 1, duration: 1 }] },
                     });
                     crdt.settlePendingProjectWritesAndCaptureRevision();
+                    const device = track.devices.find((item) => item.type === 'grand-boule');
+                    if (!device) {
+                        throw new Error('Grand Boule device is missing');
+                    }
+                    return device.id;
                 },
                 { entry: ENTRY, pitch }
             );
 
             const slider = page.getByRole('slider', { name: label, exact: true });
             await expect(slider).toHaveAttribute('aria-valuenow', '1');
+            const close = page.getByRole('button', { name: 'Close Grand Boule', exact: true });
+            await close.click();
+            await expect(close).toBeHidden();
             const reference = await captureMix(page, info, `${label}-reference`);
             const repeat = await captureMix(page, info, `${label}-repeat`);
+            const inspector = page.getByRole('button', { name: 'Toggle inspector' });
+            if ((await inspector.getAttribute('aria-pressed')) !== 'true') {
+                await inspector.click();
+            }
+            const card = page.getByTestId(`device-card-${deviceId}`);
+            await expect(card).toHaveCount(1);
+            await card.click();
+            await expect(slider).toHaveAttribute('aria-valuenow', '1');
             await slider.focus();
             await page.keyboard.press('Home');
             await expect(slider).toHaveAttribute('aria-valuenow', '0');
+            await close.click();
+            await expect(close).toBeHidden();
             const zero = await captureMix(page, info, `${label}-zero`);
             const start = Math.round(0.5 * 44_100);
             const end = start + Math.round(duration * 44_100);
