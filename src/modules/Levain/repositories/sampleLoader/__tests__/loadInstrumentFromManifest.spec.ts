@@ -91,8 +91,10 @@ function mockFetchOk(): void {
     );
 }
 
+type FakePostMessage = (message: unknown, transfer?: Transferable[] | StructuredSerializeOptions) => void;
+
 type FakePort = MessagePort & {
-    postMessage: ReturnType<typeof vi.fn>;
+    postMessage: ReturnType<typeof vi.fn<FakePostMessage>>;
     emit: (message: unknown) => void;
     /** The most chunks that were ever posted and not yet answered at once. */
     peakUnacknowledgedChunks: () => number;
@@ -186,7 +188,7 @@ function makePort(options: MakePortOptions = {}): FakePort {
             listener(event);
         }
     }
-    const postMessage = vi.fn((message: unknown) => {
+    const postMessage = vi.fn<FakePostMessage>((message) => {
         if (!isRecord(message) || typeof message.loadToken !== 'number') {
             return;
         }
@@ -348,7 +350,7 @@ function pause(milliseconds: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
-function postedTypes(port: { postMessage: ReturnType<typeof vi.fn> }): string[] {
+function postedTypes(port: Pick<FakePort, 'postMessage'>): string[] {
     return port.postMessage.mock.calls.map((c) => (c[0] as { type: string }).type);
 }
 
@@ -367,7 +369,7 @@ function getPostedSampleData(call: unknown[] | undefined): Float32Array {
 /** Messages that upload one sample's PCM, in the order the loader posts them. */
 const UPLOAD_TYPES = ['beginSample', 'sampleChunk', 'sealSample'];
 
-function postedMessages(port: { postMessage: ReturnType<typeof vi.fn> }): Record<string, unknown>[] {
+function postedMessages(port: Pick<FakePort, 'postMessage'>): Record<string, unknown>[] {
     return port.postMessage.mock.calls.map(([message]) => message as Record<string, unknown>);
 }
 
@@ -1364,11 +1366,11 @@ describe('loadInstrumentFromManifest', () => {
                 if (!forward) {
                     throw new Error('Expected fake post implementation');
                 }
-                holder.postMessage.mockImplementation((message: unknown) => {
+                holder.postMessage.mockImplementation((message, transfer) => {
                     if (isRecord(message) && message.type === 'releaseRetiredBank') {
                         throw new Error('retirement post failed');
                     }
-                    return forward(message);
+                    return forward(message, transfer);
                 });
                 const controller = new AbortController();
                 const first = loadChunkBank(holder, 'retire-throw-holder', controller.signal);
@@ -1409,7 +1411,7 @@ describe('loadInstrumentFromManifest', () => {
                     throw new Error('Expected fake post implementation');
                 }
                 let attempts = 0;
-                holder.postMessage.mockImplementation((message: unknown) => {
+                holder.postMessage.mockImplementation((message, transfer) => {
                     if (
                         isRecord(message) &&
                         message.type === 'sampleChunk' &&
@@ -1417,7 +1419,7 @@ describe('loadInstrumentFromManifest', () => {
                     ) {
                         throw new Error('chunk post failed');
                     }
-                    return forward(message);
+                    return forward(message, transfer);
                 });
                 const first = loadChunkBank(holder, 'throw-holder');
                 const settlements = [Promise.allSettled([first])];
