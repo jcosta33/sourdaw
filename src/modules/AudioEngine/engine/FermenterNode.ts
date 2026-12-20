@@ -23,6 +23,7 @@ import {
     type FermenterNoteMessage,
     type FermenterOfflineNote,
 } from '../models/FermenterOfflineNotes';
+import { isOfflineAudioContext } from '../transformers/isOfflineAudioContext';
 import fermenterProcessorUrl from '../worklets/fermenterProcessor.ts?worker&url';
 
 import {
@@ -163,8 +164,7 @@ export async function createFermenterNode(
 
     signal?.throwIfAborted();
 
-    const schedulingMode =
-        typeof OfflineAudioContext !== 'undefined' && ctx instanceof OfflineAudioContext ? 'offline' : 'live';
+    const schedulingMode = isOfflineAudioContext(ctx) ? 'offline' : 'live';
     let node: AudioWorkletNode;
     try {
         node = new AudioWorkletNode(ctx, 'fermenter-processor', {

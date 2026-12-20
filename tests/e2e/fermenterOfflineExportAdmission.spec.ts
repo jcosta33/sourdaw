@@ -126,16 +126,15 @@ test('real Fermenter mixdown admits the complete note plan before rendering', as
                     ) {
                         throw new Error('Non-finite audio or unexpected pre-onset signal');
                     }
-                    const hash = [
-                        ...new Uint8Array(
+                    const hash = Array.from(
+                        new Uint8Array(
                             await crypto.subtle.digest(
                                 'SHA-256',
                                 new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength)
                             )
                         ),
-                    ]
-                        .map((byte) => byte.toString(16).padStart(2, '0'))
-                        .join('');
+                        (byte) => byte.toString(16).padStart(2, '0')
+                    ).join('');
                     const rms = (start: number, end: number) => {
                         const segment = samples.subarray(
                             Math.floor(start * buffer.sampleRate),
