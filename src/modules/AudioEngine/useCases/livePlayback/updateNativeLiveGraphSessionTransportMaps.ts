@@ -295,6 +295,11 @@ function currentLoopFence(): number | null {
 }
 
 function disarmEmptyRearms(automationEpoch: number, midiEpoch: number): void {
+    disarmEmptyAutomationRearm(automationEpoch);
+    disarmEmptyMidiRearm(midiEpoch);
+}
+
+function disarmEmptyAutomationRearm(automationEpoch: number): void {
     if (
         nativeLiveAutomationWriter.epoch === automationEpoch &&
         (nativeLiveAutomationWriter.pass?.targets.length ?? 0) === 0 &&
@@ -302,6 +307,9 @@ function disarmEmptyRearms(automationEpoch: number, midiEpoch: number): void {
     ) {
         disarmNativeLiveAutomationWriter();
     }
+}
+
+function disarmEmptyMidiRearm(midiEpoch: number): void {
     if (
         nativeLiveMidiWriter.epoch === midiEpoch &&
         (nativeLiveMidiWriter.pass?.targets.length ?? 0) === 0 &&

@@ -619,7 +619,7 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
             );
     }
 
-    const backend = {
+    return {
         backendId: NATIVE_LIVE_BACKEND_ID,
         applyPreparedLoop: (input: PreparedNativeLoopInput) =>
             installPrepared(input, { transport, deps, material, isDisposed: () => disposed }),
@@ -651,5 +651,4 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
             releaseNativeSampleBankClaims(claimBackendId);
         },
     };
-    return backend;
 }
