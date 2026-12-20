@@ -2,6 +2,22 @@ import { describe, expect, it } from 'vitest';
 
 import { nextDuplicateClipName } from '../DuplicateClipName';
 
+function duplicateNewestCopy(sourceName: string, steps: number): string[] {
+    const names = [sourceName];
+    const existing = [sourceName];
+    let source = sourceName;
+    for (let step = 0; step < steps; step += 1) {
+        source = nextDuplicateClipName(source, existing);
+        existing.push(source);
+        names.push(source);
+    }
+    return names;
+}
+
+function emptyBaseCopyNames(count: number): string[] {
+    return Array.from({ length: count }, (_, index) => (index === 0 ? ' (copy)' : ` (copy ${index + 1})`));
+}
+
 describe('nextDuplicateClipName', () => {
     it('keeps the first copy name unchanged when it is free', () => {
         expect(nextDuplicateClipName('Drums', ['Drums'])).toBe('Drums (copy)');
@@ -58,9 +74,24 @@ describe('nextDuplicateClipName', () => {
         expect(nextDuplicateClipName('Drums', existing)).toBe('Drums (copy 21)');
     });
 
-    it('keeps the whole source name as the base when stripping would leave nothing', () => {
-        expect(nextDuplicateClipName(' (copy)', [' (copy)'])).toBe(' (copy) (copy)');
-        expect(nextDuplicateClipName(' (copy)', [' (copy)', ' (copy) (copy)'])).toBe(' (copy) (copy 2)');
+    it('keeps an empty base when stripping leaves nothing instead of stacking the source name', () => {
+        expect(nextDuplicateClipName('', [''])).toBe(' (copy)');
+        expect(nextDuplicateClipName('', ['', ' (copy)'])).toBe(' (copy 2)');
+        expect(nextDuplicateClipName(' (copy)', [' (copy)'])).toBe(' (copy 2)');
+        expect(nextDuplicateClipName(' (copy)', [' (copy)', ' (copy 2)'])).toBe(' (copy 3)');
+        expect(nextDuplicateClipName(' (copy 4)', [' (copy 4)', ' (copy)'])).toBe(' (copy 2)');
+    });
+
+    it('bounds repeated newest-copy names from an empty name', () => {
+        const names = duplicateNewestCopy('', 7);
+        expect(names).toEqual(['', ...emptyBaseCopyNames(7)]);
+        expect(names.every((name) => (name.match(/\(copy/g) ?? []).length <= 1)).toBe(true);
+    });
+
+    it('bounds repeated newest-copy names from a marker-only name', () => {
+        const names = duplicateNewestCopy(' (copy)', 8);
+        expect(names).toEqual(emptyBaseCopyNames(9));
+        expect(names.every((name) => (name.match(/\(copy/g) ?? []).length <= 1)).toBe(true);
     });
 
     it('reads the existing names without mutating them', () => {

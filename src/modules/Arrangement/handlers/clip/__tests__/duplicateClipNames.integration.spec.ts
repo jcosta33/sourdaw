@@ -10,6 +10,7 @@ import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore 
 import {
     clearUndoHistory,
     executeAppAction,
+    executeAppActionBatch,
     redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -274,6 +275,69 @@ describe('duplicate clip name integration', () => {
         expect(undoHistoryStore.value?.past.at(-1)?.label).toBe('Remove clip "Take (copy 2)"');
     });
 
+    it('keeps inactive-alternative names in a two-action replay after the first duplicate adds its copy', async () => {
+        const sourceA = ClipDummy.create({ id: 'a', trackId: 'track-1', name: 'Take', startBeat: 0, endBeat: 4 });
+        const sourceB = ClipDummy.create({ id: 'b', trackId: 'track-1', name: 'Take', startBeat: 4, endBeat: 8 });
+        const inactiveAlternativeClip = ClipDummy.create({
+            id: 'alternative-copy',
+            trackId: 'track-1',
+            name: 'Take (copy)',
+            startBeat: 0,
+            endBeat: 4,
+        });
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'audio',
+                    clips: [sourceA, sourceB],
+                    activeAlternativeId: 'alt-1',
+                    alternatives: [
+                        { id: 'alt-1', name: 'Alternative 1', clips: [] },
+                        { id: 'alt-2', name: 'Alternative 2', clips: [inactiveAlternativeClip] },
+                    ],
+                }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        const initialTracks = structuredClone(trackStore.value!.tracks);
+        const actions = [
+            {
+                type: 'duplicateClipAt' as const,
+                payload: { clipId: 'a', destinationTrackId: 'track-1', startBeat: 8, targetClipId: 'copy-a' },
+            },
+            {
+                type: 'duplicateClipAt' as const,
+                payload: { clipId: 'b', destinationTrackId: 'track-1', startBeat: 12, targetClipId: 'copy-b' },
+            },
+        ];
+
+        const result = await executeAppActionBatch(actions, {
+            groupId: 'duplicate-inactive-alternative',
+            groupLabel: 'Duplicate 2 clips forward',
+            source: 'manual',
+        });
+        expect(result.status, result.status === 'rejected' ? result.reason : undefined).toBe('committed');
+        flushAutomergeStorageWrites();
+
+        const liveNames = ['copy-a', 'copy-b'].map((clipId) => clipOnTrack().find((clip) => clip.id === clipId)?.name);
+        expect(liveNames).toEqual(['Take (copy 2)', 'Take (copy 3)']);
+
+        const projected = projectClipReplayPrefix(actions, {
+            tracks: initialTracks,
+            takeLanes: [],
+            automationLanes: [],
+            clock: { tempo: 120, changes: [] },
+        });
+        expect(projected).not.toBeNull();
+        const projectedNames = ['copy-a', 'copy-b'].map(
+            (clipId) => projected!.clips.find((owner) => owner.clip.id === clipId)?.clip.name
+        );
+        expect(projectedNames).toEqual(liveNames);
+        expect(projected!.tracks?.[0]?.clips.map((clip) => clip.id)).toEqual(['a', 'b', 'copy-a', 'copy-b']);
+    });
+
     it('avoids names held by another track and by an inactive alternative', async () => {
         const source = ClipDummy.create({ id: 'source', trackId: 'track-1', name: 'Take', startBeat: 0, endBeat: 4 });
         const otherTrackClip = ClipDummy.create({
@@ -316,7 +380,7 @@ describe('duplicate clip name integration', () => {
         expect(trackStore.value?.tracks[0]?.alternatives[1]?.clips[0]?.name).toBe('Take (copy 2)');
     });
 
-    it('projects the duplicate name from clip names when the replay state has no track snapshot', () => {
+    it('projects the duplicate name from clip names and carried inactive-alternative names when the replay state has no track snapshot', () => {
         const source = ClipDummy.create({ id: 'source', trackId: 'track-1', name: 'Take', startBeat: 0, endBeat: 4 });
         const existingCopy = ClipDummy.create({
             id: 'existing-copy',
@@ -325,7 +389,25 @@ describe('duplicate clip name integration', () => {
             startBeat: 4,
             endBeat: 8,
         });
-        const tracks = [TrackDummy.create({ id: 'track-1', kind: 'audio', clips: [source, existingCopy] })];
+        const inactiveAlternativeClip = ClipDummy.create({
+            id: 'alternative-copy',
+            trackId: 'track-1',
+            name: 'Take (copy 2)',
+            startBeat: 8,
+            endBeat: 12,
+        });
+        const tracks = [
+            TrackDummy.create({
+                id: 'track-1',
+                kind: 'audio',
+                clips: [source, existingCopy],
+                activeAlternativeId: 'alt-1',
+                alternatives: [
+                    { id: 'alt-1', name: 'Alternative 1', clips: [] },
+                    { id: 'alt-2', name: 'Alternative 2', clips: [inactiveAlternativeClip] },
+                ],
+            }),
+        ];
         trackStore.set({ tracks, selectedTrackId: 'track-1', ghostClips: [] });
         const initial = projectClipReplayPrefix([], {
             tracks,
@@ -351,6 +433,6 @@ describe('duplicate clip name integration', () => {
             ['track-1']
         );
 
-        expect(projected?.clips.find((owner) => owner.clip.id === 'new-copy')?.clip.name).toBe('Take (copy 2)');
+        expect(projected?.clips.find((owner) => owner.clip.id === 'new-copy')?.clip.name).toBe('Take (copy 3)');
     });
 });
