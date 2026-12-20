@@ -255,8 +255,8 @@ it to obtain green. Diagnostic retries never replace the original failure or aut
 Use native proof before removal. Strand abandoned work to preserve its tip. If cleanup
 is blocked, hand off the lane path, tip, branch if present and blocker to an accepting owner.
 
-- If the validated PR body has a canonical closing target, verify that issue closed as completed
-  and its board item reads Done. A `--relates` issue stays open. After native cleanup, follow
+- If the validated PR body has a canonical closing target, verify that issue closed as completed.
+  A `--relates` issue stays open. After native cleanup, follow
   [issue handback](references/lane-publication.md#issue-filing-and-reconciliation) for the original claim.
   An issueless PR skips this step.
 - Delivery attempts lane cleanup after receipt and tracker writes and release of its lock. If

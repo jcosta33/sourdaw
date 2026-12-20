@@ -116,12 +116,23 @@ both win. The winner rechecks the issue's open Todo state before writing and wit
 comment if that changed. `pnpm issue:release <issue> --claim <uuid>` edits only the matching
 active claim comment to append its release line, verifies no active claim remains, and sets the
 native status to Todo; a replay from the already released comment is accepted when the native
-status is not Backlog. Backlog is a handback outcome and release leaves it alone.
+status is not Backlog. Backlog is a handback outcome and release leaves it alone. It requires
+exactly one current-epoch active claim comment whose token matches the argument.
 
-`pnpm issue:handback` has not been migrated to native status in this change. It still takes
-`--status <ready|tracking|needs-evidence>`, swaps `status:active` for the chosen retired
-`status:*` label, and updates existing project Status fields. Do not use the legacy handback path
-after `pnpm issue:migrate-status --retire-labels`; its native-status rewrite lands separately.
+`pnpm issue:handback <issue> --pr <pr> --claim <UUID> --status <ready|tracking|needs-evidence>`
+runs after a merged `--relates` PR for a still-open issue. Its initial native state must be In
+progress or In review (GitHub may advance a claimed issue to In review when its linked PR is
+ready), and it requires exactly one current-epoch active claim comment whose token matches. It
+releases only the exact winning claim comment by `commentId`, appending the same `sourdaw-release`
+line release writes, then sets native status: `ready` → Todo, `tracking` → Backlog + plain
+`tracking`, `needs-evidence` → Backlog + plain `needs-evidence`; the plain label is added after the
+status. It swaps no status labels and reads or writes no project board. Delivery proof and
+successor checks are unchanged. The durable intent journal and per-boundary reads make crashes
+replayable, and a repeat run at the final state writes nothing. A new active claim, a changed or
+unexpected native state, a closed issue, or a missing or foreign claim comment refuses. Because
+both release and handback require the exact claim comment, a label-only `status:active` issue with
+no token can be neither released nor handed back; the migration allowlist is the explicit route
+for those legacy rows.
 
 An issueless lane's worktree and PR are the claim: choose a slug that names the change precisely and
 publish early, before the head is final if needed. Work that outlives one lane or session — an
@@ -223,11 +234,22 @@ write; labels are only the form's descriptive labels plus `--label`/priority han
 The native tracker routes are claim, release, migration, handback and reconciliation.
 `pnpm issue:claim <issue>` claims an open Todo issue by comment election and sets native status In
 progress; `pnpm issue:release <issue> --claim <UUID>` releases that claim and returns native status
-Todo; `pnpm issue:migrate-status [--apply] [--retire-labels] [--json]` is the dry-run-first
-native-status migration. `--apply` writes only unambiguous `set-status` and `add-label` rows after
-re-reading their pre-state, and re-plans to verify they are `no-change`; conflicts, active claims,
-legacy `status:active` without a claim token, and unrecognized native statuses are held and never
-written. `--retire-labels` deletes exactly the four retired labels only when every open issue is
+Todo; `pnpm issue:migrate-status [--apply] [--resolve-ready-conflicts] [--legacy-allowlist <path>]
+[--retire-labels] [--json]` is the dry-run-first native-status migration. `--apply` writes only
+unambiguous `set-status` and `add-label` rows after re-reading their pre-state, and re-plans to
+verify they are `no-change`; conflicts, active claims, legacy label-only rows (`status:active` with
+no claim token while native status is unset), and unrecognized native statuses are held and never
+written. A recognized native status is authoritative even when a stale `status:active` label
+remains: that row is `no-change`.
+`--resolve-ready-conflicts` is the explicit second batch: without `--apply` it only reports the
+candidate `conflict-native` rows; with `--apply` it resolves only workflow Backlog rows whose only
+status label is `status:ready` to Todo, using the same lease, pre-state re-read, read-back and replan
+mechanics. `--legacy-allowlist <path>` is usable only with `--apply`: `<path>` is a non-empty JSON
+array of unique positive issue numbers, and every listed row must be `legacy-label-only-active`
+(native unset, no token) or already cleared; it sets native Backlog only for the listed rows, with
+no claim comment, no In progress, and no label change, and refuses the whole batch before any write
+on a malformed list or any wrong class. Replaying the same list treats already-cleared rows as
+done. `--retire-labels` deletes exactly the four retired labels only when every open issue is
 `no-change` with a recognized native workflow status, then verifies they are gone. The dry run is
 read-only and can run directly from the lane as `node scripts/migrateTrackerStatus.ts --json`;
 `--apply` and `--retire-labels` require the trusted launcher and run under the shared tracker
@@ -245,21 +267,27 @@ pnpm issue:handback <issue> --pr <pr> --claim <UUID> --status <ready|tracking|ne
 ```
 
 Choose `ready` when the next work is ready, `tracking` for ongoing tracking, or `needs-evidence`
-when the next action requires evidence. The command requires the original unedited current claim,
-the merged related PR and its exact immutable native delivery receipt. A claim and PR created in the
-same timestamp second are refused because their order cannot be proven. Legacy v1 or multiple
-receipts, newer claims, successor work, incomplete inventories, and unsafe project cards refuse
-handback. Remove the delivered worktree through native cleanup before handback. The exact delivered
-branch ref may remain.
+when the next action requires evidence. The initial native state must be In progress or In review
+(GitHub may advance a claimed issue to In review when its linked PR is ready); exactly one
+current-epoch active claim comment must exist for this token. Delivery proof and successor checks
+are unchanged: the original unedited current claim, the merged related PR and its exact immutable
+native delivery receipt are required; a claim and PR created in the same timestamp second are
+refused because their order cannot be proven. Legacy v1 or multiple receipts, newer claims,
+successor work and incomplete inventories refuse. Remove the delivered worktree through native
+cleanup before handback. The exact delivered branch ref may remain.
 
-This handback path is still on the retired label/board flow: it swaps `status:active` for the chosen
-`status:*` label and updates existing project Status fields, not the native status. It has not been
-migrated in this change and must not be used after `issue:migrate-status --retire-labels` until its
-native-status rewrite lands. The same-primary sanctioned lease serializes cooperating writers.
-External GitHub changes do not participate. The durable intent precedes the first write. A partial
-failure stops the operation. Inspect the reported state, resolve its cause and replay the exact same
-arguments only when that intent and state remain valid. Never blindly roll back or remove a
-malformed journal. Do not experiment on live issues to verify this operation.
+Handback holds the same-primary sanctioned lease across the operation. It releases only the exact
+winning claim comment by `commentId` (appending the `sourdaw-release` line), then sets native
+status: `ready` → Todo, `tracking` → Backlog + plain `tracking`, `needs-evidence` → Backlog + plain
+`needs-evidence`; the plain label is added after the status. It never swaps status labels and never
+reads or writes a project board. The durable intent journal precedes the first write; each phase is
+verified by a fresh read, and a later replay at any saved boundary continues without repeating a
+write, with an already-final state treated as a no-write replay. A new active claim or any
+unexpected state refuses. Since both release and handback require the exact active claim comment, a
+label-only `status:active` issue without a token can be neither released nor handed back; the
+operator allowlist in `issue:migrate-status` is the explicit route for those legacy rows. External
+GitHub changes do not participate. Never blindly roll back or remove a malformed journal. Do not
+experiment on live issues to verify this operation.
 
 `issue:reconcile` performs the delivery-time reconciliation `deliver` does not perform itself, in two
 modes: replacing exact text in an open issue's body (an `--edits-file` JSON array of 1–64
