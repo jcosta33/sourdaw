@@ -26,6 +26,9 @@ import {
     TRACKER_MIGRATION_CLASSES,
     buildTrackerStatusMigrationPlan,
     classifyTrackerStatusIssue,
+    isClearedLegacyLabelOnlyRow,
+    isReadyConflictCandidate,
+    readyConflictCandidates,
     sameLabelSet,
     sameTrackerMigrationWrites,
     trackerStatusRetirementBlockers,
@@ -35,13 +38,16 @@ import {
     type TrackerMigrationWrite,
 } from './trackerStatusMigration.ts';
 
-export const MIGRATE_STATUS_USAGE = 'usage: pnpm issue:migrate-status [--apply] [--retire-labels] [--json]';
+export const MIGRATE_STATUS_USAGE =
+    'usage: pnpm issue:migrate-status [--apply] [--resolve-ready-conflicts] [--legacy-allowlist <path>] [--retire-labels] [--json]';
 
 export type MigrateStatusArgs = {
     help: boolean;
     apply: boolean;
     retireLabels: boolean;
     json: boolean;
+    resolveReadyConflicts: boolean;
+    legacyAllowlist?: string;
 };
 
 export function parseMigrateStatusArgs(args: string[]): MigrateStatusArgs {
@@ -49,12 +55,15 @@ export function parseMigrateStatusArgs(args: string[]): MigrateStatusArgs {
         if (args.length !== 1) {
             fail('--help takes no other arguments');
         }
-        return { help: true, apply: false, retireLabels: false, json: false };
+        return { help: true, apply: false, retireLabels: false, json: false, resolveReadyConflicts: false };
     }
     let apply = false;
     let retireLabels = false;
     let json = false;
-    for (const arg of args) {
+    let resolveReadyConflicts = false;
+    let legacyAllowlist: string | undefined;
+    for (let index = 0; index < args.length; index += 1) {
+        const arg = args[index];
         if (arg === '--apply') {
             if (apply) {
                 fail('duplicate option: --apply');
@@ -76,9 +85,74 @@ export function parseMigrateStatusArgs(args: string[]): MigrateStatusArgs {
             json = true;
             continue;
         }
+        if (arg === '--resolve-ready-conflicts') {
+            if (resolveReadyConflicts) {
+                fail('duplicate option: --resolve-ready-conflicts');
+            }
+            resolveReadyConflicts = true;
+            continue;
+        }
+        if (arg === '--legacy-allowlist') {
+            if (legacyAllowlist !== undefined) {
+                fail('duplicate option: --legacy-allowlist');
+            }
+            const value = args[index + 1];
+            if (value === undefined || value.startsWith('--')) {
+                fail('missing value for --legacy-allowlist');
+            }
+            if (value.trim() === '') {
+                fail('--legacy-allowlist is empty');
+            }
+            legacyAllowlist = value.trim();
+            index += 1;
+            continue;
+        }
         fail(`unknown option: ${arg}\n${MIGRATE_STATUS_USAGE}`);
     }
-    return { help: false, apply, retireLabels, json };
+    if (legacyAllowlist !== undefined && !apply) {
+        fail('--legacy-allowlist requires --apply');
+    }
+    return {
+        help: false,
+        apply,
+        retireLabels,
+        json,
+        resolveReadyConflicts,
+        ...(legacyAllowlist === undefined ? {} : { legacyAllowlist }),
+    };
+}
+
+/** Parses the operator-confirmed allowlist: a non-empty JSON array of unique positive issue numbers. */
+export function parseLegacyAllowlist(source: string): number[] {
+    let value: unknown;
+    try {
+        value = JSON.parse(source) as unknown;
+    } catch {
+        return fail('legacy allowlist is not valid JSON');
+    }
+    if (!Array.isArray(value) || value.length === 0) {
+        return fail('legacy allowlist must be a non-empty JSON array of positive issue numbers');
+    }
+    const numbers = value.map((entry) => {
+        if (typeof entry !== 'number' || !Number.isSafeInteger(entry) || entry <= 0) {
+            return fail('legacy allowlist must contain only positive issue numbers');
+        }
+        return entry;
+    });
+    if (new Set(numbers).size !== numbers.length) {
+        return fail('legacy allowlist contains duplicate issue numbers');
+    }
+    return numbers.sort((left, right) => left - right);
+}
+
+export function readLegacyAllowlist(path: string): number[] {
+    let source: string;
+    try {
+        source = readFileSync(path, 'utf8');
+    } catch (error) {
+        return fail(`cannot read legacy allowlist ${path}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    return parseLegacyAllowlist(source);
 }
 
 export function openIssueListArgs(): string[] {
@@ -310,6 +384,228 @@ export function applyTrackerStatusMigration(
     return { applied, changed, failed, after };
 }
 
+export type TrackerMigrationConflictApplyResult = {
+    applied: TrackerMigrationAppliedRow[];
+    changed: TrackerMigrationChangedRow[];
+    failed: TrackerMigrationFailedRow[];
+    after: TrackerMigrationPlan;
+};
+
+/**
+ * The separately approved second batch: resolve only conflict-native rows whose native status is
+ * Backlog and whose only status label is status:ready by setting native Todo. Every row is re-read
+ * and must still match its planned pre-state before the write.
+ */
+export function applyReadyConflictResolutions(
+    plan: TrackerMigrationPlan,
+    gh: Gh,
+    log: (message: string) => void
+): TrackerMigrationConflictApplyResult {
+    const candidates = readyConflictCandidates(plan);
+    const applied: TrackerMigrationAppliedRow[] = [];
+    const changed: TrackerMigrationChangedRow[] = [];
+    const failed: TrackerMigrationFailedRow[] = [];
+    if (candidates.length === 0) {
+        return { applied, changed, failed, after: plan };
+    }
+    for (const row of candidates) {
+        let state: IssueNativeState;
+        let current: TrackerMigrationRow;
+        try {
+            state = readIssueNativeState(row.number, gh);
+            if (state.state !== 'OPEN') {
+                changed.push({
+                    number: row.number,
+                    plannedClass: row.class,
+                    currentClass: row.class,
+                    detail: `issue is ${state.state}`,
+                });
+                continue;
+            }
+            const activeClaims = activeClaimTokens(readSettledTimeline(row.number, gh)).length;
+            current = classifyTrackerStatusIssue({
+                number: row.number,
+                labels: state.labels,
+                status: state.status,
+                activeClaimTokens: activeClaims,
+            });
+        } catch (error) {
+            failed.push({ number: row.number, error: errorMessage(error), writes: [] });
+            continue;
+        }
+        if (
+            !isReadyConflictCandidate(current) ||
+            !sameLabelSet(current.labels, row.labels) ||
+            current.nativeStatus !== row.nativeStatus ||
+            current.nativeStatusKind !== row.nativeStatusKind
+        ) {
+            changed.push({
+                number: row.number,
+                plannedClass: row.class,
+                currentClass: current.class,
+                detail: current.detail ?? 'issue state changed since the plan',
+            });
+            continue;
+        }
+        const writes: TrackerMigrationWrite[] = [{ kind: 'set-status', status: 'Todo' }];
+        try {
+            setIssueStatus(gh, state, 'Todo');
+            verifyAppliedRow(current, readIssueNativeState(row.number, gh));
+            applied.push({ number: row.number, class: 'conflict-native', writes });
+            log(`issue #${row.number}: applied conflict-native -> Todo`);
+        } catch (error) {
+            failed.push({ number: row.number, error: errorMessage(error), writes });
+        }
+    }
+    const after = readTrackerStatusMigrationPlan(gh);
+    const afterByNumber = new Map(after.rows.map((row) => [row.number, row]));
+    for (const entry of applied) {
+        const afterRow = afterByNumber.get(entry.number);
+        if (afterRow === undefined || afterRow.class !== 'no-change') {
+            failed.push({
+                number: entry.number,
+                error: `post-apply verification observed ${
+                    afterRow === undefined ? 'no row' : afterRow.class
+                }; expected no-change`,
+                writes: entry.writes,
+            });
+        }
+    }
+    return { applied, changed, failed, after };
+}
+
+export type TrackerMigrationPreparedLegacy = {
+    targets: Array<{ row: TrackerMigrationRow; state: IssueNativeState }>;
+    alreadyCleared: number[];
+};
+
+/**
+ * Validates an operator allowlist against the plan and a fresh read. Every listed issue must
+ * either still be legacy-label-only-active or already be cleared (no-change native Backlog with
+ * the stale label). Any other shape refuses the whole allowlist before any write.
+ */
+export function prepareLegacyAllowlist(
+    plan: TrackerMigrationPlan,
+    allowlist: readonly number[],
+    gh: Gh
+): TrackerMigrationPreparedLegacy {
+    const byNumber = new Map(plan.rows.map((row) => [row.number, row]));
+    const blockers: string[] = [];
+    const planned: TrackerMigrationRow[] = [];
+    for (const number of allowlist) {
+        const row = byNumber.get(number);
+        if (row === undefined) {
+            blockers.push(`#${number} is not an open issue in the plan`);
+            continue;
+        }
+        if (row.class !== 'legacy-label-only-active' && !isClearedLegacyLabelOnlyRow(row)) {
+            blockers.push(`#${number} is ${row.class} (native ${row.nativeStatus}), not legacy-label-only-active`);
+            continue;
+        }
+        planned.push(row);
+    }
+    if (blockers.length > 0) {
+        return fail(`legacy allowlist refused: ${blockers.join('; ')}`);
+    }
+    const targets: Array<{ row: TrackerMigrationRow; state: IssueNativeState }> = [];
+    const alreadyCleared: number[] = [];
+    for (const row of planned) {
+        let state: IssueNativeState;
+        let current: TrackerMigrationRow;
+        try {
+            state = readIssueNativeState(row.number, gh);
+            if (state.state !== 'OPEN') {
+                blockers.push(`#${row.number} is ${state.state}`);
+                continue;
+            }
+            const activeClaims = activeClaimTokens(readSettledTimeline(row.number, gh)).length;
+            current = classifyTrackerStatusIssue({
+                number: row.number,
+                labels: state.labels,
+                status: state.status,
+                activeClaimTokens: activeClaims,
+            });
+        } catch (error) {
+            return fail(`legacy allowlist refused for #${row.number}: ${errorMessage(error)}`);
+        }
+        if (current.class === 'legacy-label-only-active') {
+            targets.push({ row: current, state });
+            continue;
+        }
+        if (isClearedLegacyLabelOnlyRow(current)) {
+            alreadyCleared.push(row.number);
+            continue;
+        }
+        blockers.push(`#${row.number} is now ${current.class} (native ${current.nativeStatus})`);
+    }
+    if (blockers.length > 0) {
+        return fail(`legacy allowlist refused: ${blockers.join('; ')}`);
+    }
+    targets.sort((left, right) => left.row.number - right.row.number);
+    alreadyCleared.sort((left, right) => left - right);
+    return { targets, alreadyCleared };
+}
+
+export type TrackerMigrationLegacyApplyResult = {
+    applied: TrackerMigrationAppliedRow[];
+    changed: TrackerMigrationChangedRow[];
+    failed: TrackerMigrationFailedRow[];
+    alreadyCleared: number[];
+    after: TrackerMigrationPlan;
+};
+
+/** Sets Backlog for the preflighted legacy allowlist rows: no claim comment and no label change. */
+export function applyPreparedLegacyAllowlist(
+    prepared: TrackerMigrationPreparedLegacy,
+    gh: Gh,
+    log: (message: string) => void
+): TrackerMigrationLegacyApplyResult {
+    const applied: TrackerMigrationAppliedRow[] = [];
+    const changed: TrackerMigrationChangedRow[] = [];
+    const failed: TrackerMigrationFailedRow[] = [];
+    for (const { row, state } of prepared.targets) {
+        const writes: TrackerMigrationWrite[] = [{ kind: 'set-status', status: 'Backlog' }];
+        try {
+            setIssueStatus(gh, state, 'Backlog');
+            const afterState = readIssueNativeState(row.number, gh);
+            if (afterState.state !== 'OPEN') {
+                fail(`issue #${row.number} is ${afterState.state} after clearing; expected OPEN`);
+            }
+            if (afterState.status.kind !== 'workflow' || afterState.status.name !== 'Backlog') {
+                fail(`issue #${row.number} native status did not read back as Backlog`);
+            }
+            if (!sameLabelSet(afterState.labels, state.labels)) {
+                fail(`issue #${row.number} labels changed while clearing the legacy label-only row`);
+            }
+            applied.push({ number: row.number, class: 'legacy-label-only-active', writes });
+            log(`issue #${row.number}: applied legacy label-only clear -> Backlog`);
+        } catch (error) {
+            failed.push({ number: row.number, error: errorMessage(error), writes });
+        }
+    }
+    const after = readTrackerStatusMigrationPlan(gh);
+    const afterByNumber = new Map(after.rows.map((row) => [row.number, row]));
+    for (const entry of applied) {
+        const afterRow = afterByNumber.get(entry.number);
+        if (afterRow === undefined || !isClearedLegacyLabelOnlyRow(afterRow)) {
+            failed.push({
+                number: entry.number,
+                error: `post-apply verification observed ${
+                    afterRow === undefined ? 'no row' : afterRow.class
+                }; expected a cleared legacy label-only row`,
+                writes: entry.writes,
+            });
+        }
+    }
+    return {
+        applied,
+        changed,
+        failed,
+        alreadyCleared: prepared.alreadyCleared,
+        after,
+    };
+}
+
 export type TrackerMigrationRetireResult = {
     blocked: false;
     labels: readonly string[];
@@ -387,7 +683,13 @@ function planSummaryLines(plan: TrackerMigrationPlan): string[] {
     ];
 }
 
-export type MigrateStatusRunOptions = { apply: boolean; retireLabels: boolean; json: boolean };
+export type MigrateStatusRunOptions = {
+    apply: boolean;
+    retireLabels: boolean;
+    json: boolean;
+    resolveReadyConflicts?: boolean;
+    legacyAllowlist?: readonly number[];
+};
 
 export function runTrackerStatusMigration(
     options: MigrateStatusRunOptions,
@@ -396,17 +698,38 @@ export function runTrackerStatusMigration(
     writeStdout: (text: string) => void
 ): number {
     const human = options.json ? () => undefined : log;
+    const resolveReadyConflicts = options.resolveReadyConflicts === true;
+    if (options.legacyAllowlist !== undefined && !options.apply) {
+        fail('--legacy-allowlist requires --apply');
+    }
     const before = readTrackerStatusMigrationPlan(gh);
-    let report: Record<string, unknown>;
+    const plannedConflictCandidates = resolveReadyConflicts ? readyConflictCandidates(before) : undefined;
 
     if (!options.apply && !options.retireLabels) {
         human('issue:migrate-status: dry-run (read-only)');
         for (const line of planSummaryLines(before)) {
             human(line);
         }
+        if (plannedConflictCandidates !== undefined) {
+            human(`ready-conflict candidates (no writes): ${plannedConflictCandidates.length}`);
+            if (plannedConflictCandidates.length > 0) {
+                human(`  candidates: ${plannedConflictCandidates.map((row) => `#${row.number}`).join(', ')}`);
+            }
+        }
         if (options.json) {
             writeStdout(
-                `${JSON.stringify({ command: 'issue:migrate-status', mode: 'dry-run', ...before }, null, 2)}\n`
+                `${JSON.stringify(
+                    {
+                        command: 'issue:migrate-status',
+                        mode: 'dry-run',
+                        ...before,
+                        ...(plannedConflictCandidates === undefined
+                            ? {}
+                            : { conflictCandidates: plannedConflictCandidates }),
+                    },
+                    null,
+                    2
+                )}\n`
             );
         }
         return 0;
@@ -414,6 +737,8 @@ export function runTrackerStatusMigration(
 
     if (!options.apply) {
         const blockers = trackerStatusRetirementBlockers(before);
+        const conflictBits =
+            plannedConflictCandidates === undefined ? {} : { conflictCandidates: plannedConflictCandidates };
         if (blockers.length > 0) {
             human(`refusing to retire status labels: ${blockers.join('; ')}`);
             for (const line of planSummaryLines(before)) {
@@ -427,6 +752,7 @@ export function runTrackerStatusMigration(
                             mode: 'retire-labels',
                             before,
                             retire: { blocked: true, blockers },
+                            ...conflictBits,
                         },
                         null,
                         2
@@ -439,7 +765,7 @@ export function runTrackerStatusMigration(
         if (options.json) {
             writeStdout(
                 `${JSON.stringify(
-                    { command: 'issue:migrate-status', mode: 'retire-labels', before, retire },
+                    { command: 'issue:migrate-status', mode: 'retire-labels', before, retire, ...conflictBits },
                     null,
                     2
                 )}\n`
@@ -453,11 +779,76 @@ export function runTrackerStatusMigration(
     for (const line of planSummaryLines(before)) {
         human(`  ${line}`);
     }
+
+    let legacyAllowlistReport:
+        | {
+              allowlist: number[];
+              applied: TrackerMigrationAppliedRow[];
+              changed: TrackerMigrationChangedRow[];
+              failed: TrackerMigrationFailedRow[];
+              alreadyCleared: number[];
+          }
+        | undefined;
+    if (options.legacyAllowlist !== undefined) {
+        const prepared = prepareLegacyAllowlist(before, options.legacyAllowlist, gh);
+        if (prepared.targets.length === 0) {
+            legacyAllowlistReport = {
+                allowlist: [...options.legacyAllowlist],
+                applied: [],
+                changed: [],
+                failed: [],
+                alreadyCleared: prepared.alreadyCleared,
+            };
+        } else {
+            const legacy = applyPreparedLegacyAllowlist(prepared, gh, human);
+            legacyAllowlistReport = {
+                allowlist: [...options.legacyAllowlist],
+                applied: legacy.applied,
+                changed: legacy.changed,
+                failed: legacy.failed,
+                alreadyCleared: legacy.alreadyCleared,
+            };
+        }
+    }
+
     const result = applyTrackerStatusMigration(before, gh, human);
+    let after = result.after;
+    let conflictResult: TrackerMigrationConflictApplyResult | undefined;
+    if (resolveReadyConflicts) {
+        conflictResult = applyReadyConflictResolutions(after, gh, human);
+        after = conflictResult.after;
+    }
+
+    if (legacyAllowlistReport !== undefined && legacyAllowlistReport.applied.length > 0) {
+        const afterByNumber = new Map(after.rows.map((row) => [row.number, row]));
+        for (const entry of legacyAllowlistReport.applied) {
+            const afterRow = afterByNumber.get(entry.number);
+            if (afterRow === undefined || !isClearedLegacyLabelOnlyRow(afterRow)) {
+                legacyAllowlistReport.failed.push({
+                    number: entry.number,
+                    error: `post-apply verification observed ${
+                        afterRow === undefined ? 'no row' : afterRow.class
+                    }; expected a cleared legacy label-only row`,
+                    writes: entry.writes,
+                });
+            }
+        }
+    }
+
     let exitCode = result.failed.length > 0 || result.changed.length > 0 ? 1 : 0;
+    if (
+        legacyAllowlistReport !== undefined &&
+        (legacyAllowlistReport.failed.length > 0 || legacyAllowlistReport.changed.length > 0)
+    ) {
+        exitCode = 1;
+    }
+    if (conflictResult !== undefined && (conflictResult.failed.length > 0 || conflictResult.changed.length > 0)) {
+        exitCode = 1;
+    }
+
     let retire: TrackerMigrationRetireResult | TrackerMigrationRetireBlocked | undefined;
     if (options.retireLabels) {
-        const blockers = trackerStatusRetirementBlockers(result.after);
+        const blockers = trackerStatusRetirementBlockers(after);
         if (blockers.length > 0) {
             human(`refusing to retire status labels: ${blockers.join('; ')}`);
             retire = { blocked: true, blockers };
@@ -466,19 +857,44 @@ export function runTrackerStatusMigration(
             retire = retireTrackerStatusLabels(gh, human);
         }
     }
+
     human('after:');
-    for (const line of planSummaryLines(result.after)) {
+    for (const line of planSummaryLines(after)) {
         human(`  ${line}`);
     }
     human(
         `applied: ${result.applied.length}; changed before write: ${result.changed.length}; failed: ${result.failed.length}`
     );
-    report = {
+    if (legacyAllowlistReport !== undefined) {
+        human(
+            `legacy allowlist: applied ${legacyAllowlistReport.applied.length}; already cleared ${legacyAllowlistReport.alreadyCleared.length}; changed ${legacyAllowlistReport.changed.length}; failed ${legacyAllowlistReport.failed.length}`
+        );
+    }
+    if (resolveReadyConflicts) {
+        human(
+            `ready-conflict candidates: ${plannedConflictCandidates?.length ?? 0}; resolved: ${
+                conflictResult?.applied.length ?? 0
+            }; changed: ${conflictResult?.changed.length ?? 0}; failed: ${conflictResult?.failed.length ?? 0}`
+        );
+    }
+    const report: Record<string, unknown> = {
         command: 'issue:migrate-status',
         mode: options.retireLabels ? 'apply+retire-labels' : 'apply',
         before,
         apply: { applied: result.applied, changed: result.changed, failed: result.failed },
-        after: result.after,
+        ...(legacyAllowlistReport === undefined ? {} : { legacyAllowlist: legacyAllowlistReport }),
+        ...(resolveReadyConflicts
+            ? {
+                  conflictCandidates: plannedConflictCandidates ?? [],
+                  conflictApplied: {
+                      resolved: conflictResult?.applied.length ?? 0,
+                      applied: conflictResult?.applied ?? [],
+                      changed: conflictResult?.changed ?? [],
+                      failed: conflictResult?.failed ?? [],
+                  },
+              }
+            : {}),
+        after,
         ...(retire === undefined ? {} : { retire }),
     };
     if (options.json) {
@@ -569,8 +985,23 @@ function migrateTrackerStatusFromCli(args: string[], deps?: MigrateStatusCliDeps
         console.log('Reads every open issue and prints the native-status migration plan without writing.');
         console.log('--apply writes only unambiguous set-status/add-label rows; --retire-labels deletes');
         console.log('the four retired status labels once the plan is clean; --json prints machine-readable JSON.');
+        console.log(
+            '--resolve-ready-conflicts reports or (with --apply) resolves only Backlog conflict rows whose only status label is status:ready to Todo.'
+        );
+        console.log(
+            '--legacy-allowlist <path> (only with --apply) sets Backlog for listed legacy-label-only-active issues without claim comments or label changes; all entries must be valid or the whole batch is refused.'
+        );
         return 0;
     }
+    const runOptions: MigrateStatusRunOptions = {
+        apply: parsed.apply,
+        retireLabels: parsed.retireLabels,
+        json: parsed.json,
+        resolveReadyConflicts: parsed.resolveReadyConflicts,
+        ...(parsed.legacyAllowlist === undefined
+            ? {}
+            : { legacyAllowlist: readLegacyAllowlist(parsed.legacyAllowlist) }),
+    };
     const wired = deps ?? realMigrateStatusCliDeps(parsed);
     if (parsed.apply || parsed.retireLabels) {
         wired.bindLauncher();
@@ -578,7 +1009,7 @@ function migrateTrackerStatusFromCli(args: string[], deps?: MigrateStatusCliDeps
     const auth = wired.authenticate();
     try {
         const gh = wired.createGh(auth.session);
-        const operation = () => runTrackerStatusMigration(parsed, gh, wired.log, wired.writeStdout);
+        const operation = () => runTrackerStatusMigration(runOptions, gh, wired.log, wired.writeStdout);
         return parsed.apply || parsed.retireLabels ? wired.withLease(operation) : operation();
     } finally {
         auth.session.dispose();

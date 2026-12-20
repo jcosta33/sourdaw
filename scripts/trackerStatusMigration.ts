@@ -99,10 +99,11 @@ function addLabelWrite(plainLabel: 'tracking' | 'needs-evidence'): TrackerMigrat
 
 /**
  * Classifies one open issue from its native status, labels and current-epoch active claim count.
- * The order matters: an active claim is held regardless of its label or native status; a
- * status:active label with no live claim is its own held legacy class; an unrecognized native
- * status is never normalized. The remaining rows derive one unambiguous target from exactly one
- * known status label.
+ * The order matters: an active claim is held regardless of its label or native status; an
+ * unrecognized native status is always its own held class; a lone stale status:active label is
+ * only the legacy-label-only-active class while the native status is unset. Once a recognized
+ * native workflow status exists, it is authoritative and the old label is a no-change row. The
+ * remaining rows derive one unambiguous target from exactly one known status label.
  */
 export function classifyTrackerStatusIssue(input: TrackerIssueClassificationInput): TrackerMigrationRow {
     const statusLabels = input.labels.filter((label) => label.startsWith('status:'));
@@ -112,14 +113,6 @@ export function classifyTrackerStatusIssue(input: TrackerIssueClassificationInpu
                 ? `ambiguous: ${input.activeClaimTokens} current-epoch active claim tokens`
                 : 'held: one current-epoch active claim token';
         return row(input, { class: 'active-claim', target: null, writes: [], detail });
-    }
-    if (input.labels.includes('status:active')) {
-        return row(input, {
-            class: 'legacy-label-only-active',
-            target: null,
-            writes: [],
-            detail: 'status:active label without a current-epoch claim token',
-        });
     }
     if (input.status.kind === 'unrecognized') {
         return row(input, {
@@ -135,6 +128,22 @@ export function classifyTrackerStatusIssue(input: TrackerIssueClassificationInpu
             target: null,
             writes: [],
             detail: `multiple status labels: ${statusLabels.join(', ')}`,
+        });
+    }
+    if (statusLabels.length === 1 && statusLabels[0] === 'status:active') {
+        if (input.status.kind === 'workflow') {
+            return row(input, {
+                class: 'no-change',
+                target: input.status.name,
+                writes: [],
+                detail: 'stale status:active label; the native workflow status is authoritative',
+            });
+        }
+        return row(input, {
+            class: 'legacy-label-only-active',
+            target: null,
+            writes: [],
+            detail: 'status:active label without a current-epoch claim token and without a native status',
         });
     }
     if (statusLabels.length === 0) {
@@ -246,4 +255,40 @@ export function sameLabelSet(left: readonly string[], right: readonly string[]):
     const a = [...new Set(left)].sort();
     const b = [...new Set(right)].sort();
     return a.length === b.length && a.every((label, index) => label === b[index]);
+}
+
+/**
+ * The lead's separately approved second batch: a conflict-native row whose native status is
+ * Backlog, whose only status label is status:ready, and whose label-derived target is Todo.
+ * No other conflict shape is eligible.
+ */
+export function isReadyConflictCandidate(row: TrackerMigrationRow): boolean {
+    if (row.class !== 'conflict-native' || row.nativeStatusKind !== 'workflow' || row.target !== 'Todo') {
+        return false;
+    }
+    if (row.nativeStatus !== 'Backlog') {
+        return false;
+    }
+    const statusLabels = row.labels.filter((label) => label.startsWith('status:'));
+    return statusLabels.length === 1 && statusLabels[0] === 'status:ready';
+}
+
+export function readyConflictCandidates(plan: TrackerMigrationPlan): TrackerMigrationRow[] {
+    return plan.rows.filter(isReadyConflictCandidate);
+}
+
+/**
+ * A legacy-label-only-active row the allowlist has already cleared: the native status is Backlog
+ * and the only remaining status label, if any, is the stale status:active label. This is what an
+ * idempotent replay of the same allowlist observes.
+ */
+export function isClearedLegacyLabelOnlyRow(row: TrackerMigrationRow): boolean {
+    if (row.class !== 'no-change' || row.nativeStatusKind !== 'workflow' || row.nativeStatus !== 'Backlog') {
+        return false;
+    }
+    if (row.activeClaimTokens !== 0) {
+        return false;
+    }
+    const statusLabels = row.labels.filter((label) => label.startsWith('status:'));
+    return statusLabels.length === 0 || (statusLabels.length === 1 && statusLabels[0] === 'status:active');
 }

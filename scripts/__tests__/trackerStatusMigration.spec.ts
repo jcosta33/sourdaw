@@ -7,6 +7,9 @@ import {
     TRACKER_MIGRATION_CLASSES,
     buildTrackerStatusMigrationPlan,
     classifyTrackerStatusIssue,
+    isClearedLegacyLabelOnlyRow,
+    isReadyConflictCandidate,
+    readyConflictCandidates,
     trackerStatusRetirementBlockers,
     type TrackerMigrationClass,
     type TrackerMigrationRow,
@@ -98,20 +101,57 @@ describe('classifyTrackerStatusIssue', () => {
         expect(ambiguous.target).toBeNull();
     });
 
-    it('holds status:active with no current-epoch claim token as a distinct legacy class', () => {
-        const legacy = classify(['status:active'], workflow('Backlog'));
+    it('holds status:active with no token as legacy only while the native status is unset', () => {
+        const legacy = classify(['status:active'], { kind: 'unset' });
         expect(legacy.class).toBe('legacy-label-only-active');
         expect(legacy.writes).toEqual([]);
         expect(classify(['status:active'], workflow('In progress'), 1).class).toBe('active-claim');
     });
 
-    it('never normalizes an unrecognized native status', () => {
+    it('treats a stale status:active label with a recognized native status as authoritative no-change', () => {
+        for (const name of ['Backlog', 'Todo', 'In progress', 'In review'] as const) {
+            const row = classify(['status:active'], workflow(name));
+            expect(row.class, name).toBe('no-change');
+            expect(row.target, name).toBe(name);
+            expect(row.writes).toEqual([]);
+        }
+        // A release/handback leaves the stale status:active label behind together with the plain label.
+        const handedBack = classify(['status:active', 'tracking'], workflow('Backlog'));
+        expect(handedBack.class).toBe('no-change');
+        expect(handedBack.target).toBe('Backlog');
+        expect(isClearedLegacyLabelOnlyRow(handedBack)).toBe(true);
+    });
+
+    it('never normalizes an unrecognized native status, even with a legacy status:active label', () => {
         const row = classify(['status:ready'], UNRECOGNIZED);
         expect(row.class).toBe('unrecognized-native');
         expect(row.target).toBeNull();
         expect(row.writes).toEqual([]);
         expect(row.nativeStatus).toBe('Draft');
         expect(classify([], UNRECOGNIZED).class).toBe('unrecognized-native');
+        const legacyLabelUnrecognized = classify(['status:active'], UNRECOGNIZED);
+        expect(legacyLabelUnrecognized.class).toBe('unrecognized-native');
+        expect(legacyLabelUnrecognized.writes).toEqual([]);
+    });
+
+    it('selects only Backlog + lone status:ready conflict-native rows for the opt-in batch', () => {
+        const candidate = classify(['status:ready', 'bug'], workflow('Backlog'));
+        expect(candidate.class).toBe('conflict-native');
+        expect(isReadyConflictCandidate(candidate)).toBe(true);
+        const plan = buildTrackerStatusMigrationPlan(
+            [
+                candidate,
+                classify(['status:ready'], workflow('In progress')),
+                classify(['status:tracking'], workflow('Backlog')),
+                classify(['status:ready', 'status:tracking'], workflow('Backlog')),
+                classify(['status:ready'], workflow('Todo')),
+                classify(['status:ready'], { kind: 'unset' }),
+            ],
+            0
+        );
+        expect(readyConflictCandidates(plan).map((row) => row.class)).toEqual(['conflict-native']);
+        expect(readyConflictCandidates(plan)[0]?.target).toBe('Todo');
+        expect(readyConflictCandidates(plan)[0]?.number).toBe(12);
     });
 });
 
@@ -137,8 +177,11 @@ describe('current-epoch claim boundaries', () => {
     it('ends a v1 claim at the legacy status:active unlabel event', () => {
         const entries = [comment(1, TOKEN, 'v1'), unlabeledActive];
         expect(activeClaimTokens(entries)).toHaveLength(0);
-        expect(classify(['status:active'], workflow('In progress'), activeClaimTokens(entries).length).class).toBe(
+        expect(classify(['status:active'], { kind: 'unset' }, activeClaimTokens(entries).length).class).toBe(
             'legacy-label-only-active'
+        );
+        expect(classify(['status:active'], workflow('In progress'), activeClaimTokens(entries).length).class).toBe(
+            'no-change'
         );
     });
 
@@ -169,7 +212,7 @@ describe('buildTrackerStatusMigrationPlan', () => {
             classify(['status:ready'], workflow('Backlog')),
             classify(['status:ready', 'status:tracking'], { kind: 'unset' }),
             classify(['status:active'], workflow('In progress'), 2),
-            classify(['status:active'], workflow('Backlog')),
+            classify(['status:active'], { kind: 'unset' }),
             classify([], UNRECOGNIZED),
         ];
         const plan = buildTrackerStatusMigrationPlan(rows, 17);
@@ -191,7 +234,7 @@ describe('buildTrackerStatusMigrationPlan', () => {
             ['conflict-native', classify(['status:ready'], workflow('Backlog'))],
             ['conflict-labels', classify([], { kind: 'unset' })],
             ['active-claim', classify(['status:active'], workflow('In progress'), 1)],
-            ['legacy-label-only-active', classify(['status:active'], workflow('Backlog'))],
+            ['legacy-label-only-active', classify(['status:active'], { kind: 'unset' })],
             ['unrecognized-native', classify([], UNRECOGNIZED)],
         ];
         for (const [migrationClass, row] of cases) {

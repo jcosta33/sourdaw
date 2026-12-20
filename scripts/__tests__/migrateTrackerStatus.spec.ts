@@ -1,9 +1,14 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import { ORCHESTRATOR_USER_NODE_ID } from '../githubAppIdentity.ts';
 import { claimCommentBody, type Gh, type TimelineEntry } from '../claimTrackerIssue.ts';
 import {
     runMigrateTrackerStatusCli,
+    parseLegacyAllowlist,
     parseMigrateStatusArgs,
     type MigrateStatusCliDeps,
 } from '../migrateTrackerStatus.ts';
@@ -254,6 +259,13 @@ function countsOf(plan: Record<string, any>): Record<string, number> {
     return plan.counts as Record<string, number>;
 }
 
+function tempAllowlist(contents: string): { path: string; cleanup: () => void } {
+    const directory = mkdtempSync(join(tmpdir(), 'sourdaw-migrate-allowlist-'));
+    const path = join(directory, 'allowlist.json');
+    writeFileSync(path, contents);
+    return { path, cleanup: () => rmSync(directory, { recursive: true, force: true }) };
+}
+
 function mixedWorld(): FakeWorld {
     return new FakeWorld(
         [
@@ -263,7 +275,7 @@ function mixedWorld(): FakeWorld {
             issue(4, ['status:ready'], { kind: 'workflow', name: 'Todo' }),
             issue(5, ['status:tracking'], { kind: 'workflow', name: 'Todo' }),
             issue(6, ['status:active'], { kind: 'workflow', name: 'In progress' }, activeClaimTimeline()),
-            issue(7, ['status:active'], { kind: 'workflow', name: 'Backlog' }),
+            issue(7, ['status:active'], null),
             issue(8, ['status:ready'], { kind: 'unrecognized', name: 'Draft' }),
             issue(9, ['status:ready', 'status:tracking'], null),
             issue(10, [], { kind: 'workflow', name: 'In review' }),
@@ -434,10 +446,7 @@ describe('issue:migrate-status CLI', () => {
 
     it('refuses to retire labels while held classes remain, without deleting anything', async () => {
         const world = new FakeWorld(
-            [
-                issue(1, [], { kind: 'workflow', name: 'Todo' }),
-                issue(2, ['status:active'], { kind: 'workflow', name: 'Backlog' }),
-            ],
+            [issue(1, [], { kind: 'workflow', name: 'Todo' }), issue(2, ['status:active'], null)],
             ['bug', ...RETIRED_STATUS_LABELS]
         );
         const wire = makeDeps(world);
@@ -464,12 +473,15 @@ describe('issue:migrate-status CLI', () => {
             [
                 issue(1, [], { kind: 'workflow', name: 'Todo' }),
                 issue(2, ['tracking'], { kind: 'workflow', name: 'Backlog' }),
+                issue(3, ['status:active'], { kind: 'workflow', name: 'Backlog' }),
             ],
             ['bug', 'tracking', ...RETIRED_STATUS_LABELS]
         );
         const wire = makeDeps(world);
         await expect(runMigrateTrackerStatusCli(['--retire-labels', '--json'], wire.deps)).resolves.toBe(0);
         const report = reportOf(wire.output());
+        expect(report.before.counts['legacy-label-only-active']).toBe(0);
+        expect(report.before.counts['no-change']).toBe(3);
         expect(report.retire).toMatchObject({ blocked: false, verified: true });
         expect(report.retire.deleted).toEqual([...RETIRED_STATUS_LABELS]);
         expect(report.retire.alreadyMissing).toEqual([]);
@@ -521,12 +533,228 @@ describe('issue:migrate-status CLI', () => {
         expect(world.writes).toEqual([]);
     });
 
+    it('reports ready-conflict candidates only when asked, and never writes without --apply', async () => {
+        const world = new FakeWorld(
+            [
+                issue(1, ['status:ready'], { kind: 'workflow', name: 'Backlog' }),
+                issue(2, ['status:ready'], { kind: 'workflow', name: 'In progress' }),
+            ],
+            ['bug', ...RETIRED_STATUS_LABELS]
+        );
+        const baseline = makeDeps(world);
+        await expect(runMigrateTrackerStatusCli(['--json'], baseline.deps)).resolves.toBe(0);
+        const baselineReport = reportOf(baseline.output());
+        expect(baselineReport.counts['conflict-native']).toBe(2);
+        expect(baselineReport).not.toHaveProperty('conflictCandidates');
+        expect(world.writes).toEqual([]);
+
+        const candidates = makeDeps(world);
+        await expect(
+            runMigrateTrackerStatusCli(['--resolve-ready-conflicts', '--json'], candidates.deps)
+        ).resolves.toBe(0);
+        expect(world.writes).toEqual([]);
+        expect(candidates.counts()).toEqual({ bind: 0, lease: 0, authenticate: 1, dispose: 1 });
+        const report = reportOf(candidates.output());
+        expect(report.conflictCandidates.map((row: { number: number }) => row.number)).toEqual([1]);
+        expect(report.counts['conflict-native']).toBe(2);
+        expect(report).not.toHaveProperty('conflictApplied');
+
+        const human = makeDeps(world);
+        await expect(runMigrateTrackerStatusCli(['--resolve-ready-conflicts'], human.deps)).resolves.toBe(0);
+        expect(human.logs.join('\n')).toContain('ready-conflict candidates (no writes): 1');
+        expect(human.logs.join('\n')).toContain('#1');
+        expect(world.writes).toEqual([]);
+    });
+
+    it('resolves only Backlog + lone status:ready conflict rows after an explicit flag, idempotently', async () => {
+        const world = new FakeWorld(
+            [
+                issue(1, ['status:ready'], { kind: 'workflow', name: 'Backlog' }),
+                issue(2, ['status:ready'], { kind: 'workflow', name: 'In progress' }),
+            ],
+            ['bug', ...RETIRED_STATUS_LABELS]
+        );
+        const plain = makeDeps(world);
+        await expect(runMigrateTrackerStatusCli(['--apply', '--json'], plain.deps)).resolves.toBe(0);
+        expect(world.writes).toEqual([]);
+        expect(reportOf(plain.output())).not.toHaveProperty('conflictApplied');
+        expect(world.issues[0]?.native).toEqual({ kind: 'workflow', name: 'Backlog' });
+
+        const flagged = makeDeps(world);
+        await expect(
+            runMigrateTrackerStatusCli(['--apply', '--resolve-ready-conflicts', '--json'], flagged.deps)
+        ).resolves.toBe(0);
+        expect(world.issues[0]?.native).toEqual({ kind: 'workflow', name: 'Todo' });
+        expect(world.issues[1]?.native).toEqual({ kind: 'workflow', name: 'In progress' });
+        expect(world.writes).toHaveLength(1);
+        const report = reportOf(flagged.output());
+        expect(report.conflictCandidates.map((row: { number: number }) => row.number)).toEqual([1]);
+        expect(report.conflictApplied.resolved).toBe(1);
+        expect(report.conflictApplied.applied.map((row: { number: number }) => row.number)).toEqual([1]);
+        expect(report.conflictApplied.changed).toEqual([]);
+        expect(report.conflictApplied.failed).toEqual([]);
+        expect(report.after.counts['conflict-native']).toBe(1);
+        expect(report.after.counts['no-change']).toBe(1);
+        expect(report.after.pendingWrites).toBe(0);
+
+        const repeat = makeDeps(world);
+        await expect(
+            runMigrateTrackerStatusCli(['--apply', '--resolve-ready-conflicts', '--json'], repeat.deps)
+        ).resolves.toBe(0);
+        const repeatReport = reportOf(repeat.output());
+        expect(repeatReport.conflictCandidates).toEqual([]);
+        expect(repeatReport.conflictApplied.resolved).toBe(0);
+        expect(repeatReport.conflictApplied.applied).toEqual([]);
+        expect(world.writes).toHaveLength(1);
+        expect(world.issues[0]?.native).toEqual({ kind: 'workflow', name: 'Todo' });
+    });
+
+    it('skips a ready-conflict candidate whose pre-state changed before the conflict write', async () => {
+        const world = new FakeWorld([issue(1, ['status:ready'], { kind: 'workflow', name: 'Backlog' })], []);
+        let statusReads = 0;
+        const gh: Gh = (args) => {
+            if (isStatusReadFor(args, 1)) {
+                statusReads += 1;
+                if (statusReads === 3) {
+                    world.issues[0]?.labels.push('status:tracking');
+                }
+            }
+            return world.gh(args);
+        };
+        const wire = makeDeps(world, gh);
+        await expect(
+            runMigrateTrackerStatusCli(['--apply', '--resolve-ready-conflicts', '--json'], wire.deps)
+        ).resolves.toBe(1);
+        expect(world.writes).toEqual([]);
+        const report = reportOf(wire.output());
+        expect(report.conflictApplied.applied).toEqual([]);
+        expect(report.conflictApplied.changed).toHaveLength(1);
+        expect(report.conflictApplied.changed[0]).toMatchObject({
+            number: 1,
+            plannedClass: 'conflict-native',
+            currentClass: 'conflict-labels',
+        });
+        expect(report.after.rows[0]).toMatchObject({ number: 1, class: 'conflict-labels' });
+    });
+
+    it('refuses a legacy allowlist without --apply and validates its JSON strictly', async () => {
+        const world = new FakeWorld([issue(1, ['status:active'], null)], []);
+        await expect(
+            runMigrateTrackerStatusCli(['--legacy-allowlist', '/tmp/not-used.json'], makeDeps(world).deps)
+        ).rejects.toThrow(/--legacy-allowlist requires --apply/);
+        expect(parseLegacyAllowlist('[3, 1]')).toEqual([1, 3]);
+        expect(parseLegacyAllowlist('[1]')).toEqual([1]);
+        for (const bad of ['', 'not json', '{}', '[]', '[0]', '[-1]', '[1.5]', '["1"]', '[1,1]', 'null']) {
+            expect(() => parseLegacyAllowlist(bad), bad).toThrow(/legacy allowlist/);
+        }
+        expect(world.writes).toEqual([]);
+    });
+
+    it('refuses a malformed legacy allowlist file before auth, lease, or any write', async () => {
+        for (const contents of ['not json', '{}', '[]', '[0]', '[1,1]']) {
+            const temporary = tempAllowlist(contents);
+            try {
+                const world = new FakeWorld([issue(1, ['status:active'], null)], []);
+                const wire = makeDeps(world);
+                await expect(
+                    runMigrateTrackerStatusCli(['--apply', '--legacy-allowlist', temporary.path, '--json'], wire.deps)
+                ).rejects.toThrow(/legacy allowlist/);
+                expect(wire.counts()).toEqual({ bind: 0, lease: 0, authenticate: 0, dispose: 0 });
+                expect(world.writes).toEqual([]);
+            } finally {
+                temporary.cleanup();
+            }
+        }
+    });
+
+    it('refuses the whole allowlist before any write when a listed issue is not legacy-label-only-active', async () => {
+        const world = new FakeWorld([issue(1, ['status:active'], null), issue(2, ['status:ready'], null)], []);
+        const temporary = tempAllowlist('[1, 2]');
+        try {
+            const wire = makeDeps(world);
+            await expect(
+                runMigrateTrackerStatusCli(['--apply', '--legacy-allowlist', temporary.path, '--json'], wire.deps)
+            ).rejects.toThrow(/legacy allowlist refused: #2 is set-status/);
+            expect(world.writes).toEqual([]);
+            expect(world.issues[1]?.native).toBeNull();
+        } finally {
+            temporary.cleanup();
+        }
+        const missing = tempAllowlist('[1, 999]');
+        try {
+            const wire = makeDeps(new FakeWorld([issue(1, ['status:active'], null)], []));
+            await expect(
+                runMigrateTrackerStatusCli(['--apply', '--legacy-allowlist', missing.path, '--json'], wire.deps)
+            ).rejects.toThrow(/legacy allowlist refused: #999 is not an open issue/);
+        } finally {
+            missing.cleanup();
+        }
+    });
+
+    it('clears only the explicitly allowlisted legacy rows to Backlog with no label or comment change, then replays idempotently', async () => {
+        const world = new FakeWorld(
+            [
+                issue(1, ['status:active'], null),
+                issue(2, ['status:active', 'priority:P1'], null),
+                issue(3, ['status:active'], null),
+            ],
+            ['bug', ...RETIRED_STATUS_LABELS]
+        );
+        const temporary = tempAllowlist('[2, 1]');
+        try {
+            const wire = makeDeps(world);
+            await expect(
+                runMigrateTrackerStatusCli(['--apply', '--legacy-allowlist', temporary.path, '--json'], wire.deps)
+            ).resolves.toBe(0);
+            const report = reportOf(wire.output());
+            expect(report.legacyAllowlist).toMatchObject({ allowlist: [1, 2], alreadyCleared: [] });
+            expect(report.legacyAllowlist.applied.map((row: { number: number }) => row.number)).toEqual([1, 2]);
+            expect(report.legacyAllowlist.applied[0].writes).toEqual([{ kind: 'set-status', status: 'Backlog' }]);
+            expect(world.issues.map((entry) => entry.native)).toEqual([
+                { kind: 'workflow', name: 'Backlog' },
+                { kind: 'workflow', name: 'Backlog' },
+                null,
+            ]);
+            expect(world.issues[0]?.labels).toEqual(['status:active']);
+            expect(world.issues[1]?.labels).toEqual(['status:active', 'priority:P1']);
+            expect(world.writes).toHaveLength(2);
+            expect(
+                world.writes.every(
+                    (args) =>
+                        args[0] === 'api' && args[1] === 'graphql' && args.some((arg) => arg.includes('setIssueStatus'))
+                )
+            ).toBe(true);
+            expect(world.writes.some((args) => args[0] === 'issue' || args[0] === 'label')).toBe(false);
+            expect(report.before.counts['legacy-label-only-active']).toBe(3);
+            expect(report.after.counts['legacy-label-only-active']).toBe(1);
+            expect(report.after.counts['no-change']).toBe(2);
+            expect(report.after.rows.find((row: { number: number }) => row.number === 3).class).toBe(
+                'legacy-label-only-active'
+            );
+
+            const beforeReplayWrites = world.writes.length;
+            const replay = makeDeps(world);
+            await expect(
+                runMigrateTrackerStatusCli(['--apply', '--legacy-allowlist', temporary.path, '--json'], replay.deps)
+            ).resolves.toBe(0);
+            const replayReport = reportOf(replay.output());
+            expect(replayReport.legacyAllowlist.applied).toEqual([]);
+            expect(replayReport.legacyAllowlist.alreadyCleared).toEqual([1, 2]);
+            expect(world.writes).toHaveLength(beforeReplayWrites);
+            expect(world.issues[2]?.native).toBeNull();
+        } finally {
+            temporary.cleanup();
+        }
+    });
+
     it('answers help without launcher environment or credentials and parses flags strictly', async () => {
         const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
         try {
             await expect(runMigrateTrackerStatusCli(['--help'])).resolves.toBe(0);
             const lines = log.mock.calls.map((call) => call.join(' ')).join('\n');
-            expect(lines).toContain('issue:migrate-status [--apply] [--retire-labels] [--json]');
+            expect(lines).toContain(
+                'issue:migrate-status [--apply] [--resolve-ready-conflicts] [--legacy-allowlist <path>] [--retire-labels] [--json]'
+            );
         } finally {
             log.mockRestore();
         }
@@ -535,12 +763,22 @@ describe('issue:migrate-status CLI', () => {
             apply: false,
             retireLabels: false,
             json: false,
+            resolveReadyConflicts: false,
         });
         expect(parseMigrateStatusArgs(['--apply', '--retire-labels', '--json'])).toEqual({
             help: false,
             apply: true,
             retireLabels: true,
             json: true,
+            resolveReadyConflicts: false,
+        });
+        expect(parseMigrateStatusArgs(['--apply', '--legacy-allowlist', ' /tmp/issues.json '])).toEqual({
+            help: false,
+            apply: true,
+            retireLabels: false,
+            json: false,
+            resolveReadyConflicts: false,
+            legacyAllowlist: '/tmp/issues.json',
         });
         expect(() => parseMigrateStatusArgs(['--apply', '--apply'])).toThrow(/duplicate option: --apply/);
         expect(() => parseMigrateStatusArgs(['--retire-labels', '--retire-labels'])).toThrow(
