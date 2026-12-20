@@ -4,6 +4,7 @@ import {
     type HandlerDescribeResult,
     type HandlerExecutionResult,
     type HandlerMaterializationContext,
+    type HandlerNoopContext,
     type HandlerDeviceOwnerChange,
     type HandlerSessionActionEntry,
     type HandlerValidationContext,
@@ -26,6 +27,13 @@ type HandlerConfig<ActionType extends AppAction['type']> = {
         action: Extract<AppAction, { type: ActionType }>,
         context: HandlerValidationContext
     ) => string | null;
+    /** See `ActionHandlerCommon.compensationRefusalReason`. */
+    compensationRefusalReason?: (
+        action: Extract<AppAction, { type: ActionType }>,
+        context: HandlerValidationContext
+    ) => string | null;
+    /** See `ActionHandlerCommon.admitForwardDispatch`. */
+    admitForwardDispatch?: (action: Extract<AppAction, { type: ActionType }>) => string | null;
     canReapplyAfterDivergence?: (
         action: Extract<AppAction, { type: ActionType }>,
         context?: HandlerValidationContext
@@ -45,7 +53,7 @@ type HandlerConfig<ActionType extends AppAction['type']> = {
     ) => () => void | Promise<void>;
     /** See `ActionHandlerCommon.afterRedoReplay`; runs when a redo replays the entry this inverse inverts. */
     afterRedoReplay?: (action: Extract<AppAction, { type: ActionType }>) => void;
-    isNoop?: (action: Extract<AppAction, { type: ActionType }>) => boolean;
+    isNoop?: (action: Extract<AppAction, { type: ActionType }>, context?: HandlerNoopContext) => boolean;
     validateSessionEntry?: (entry: HandlerSessionActionEntry) => boolean;
     /** See `ActionHandlerCommon.restoreSessionEntry`. */
     restoreSessionEntry?: (entry: HandlerSessionActionEntry) => void;
@@ -97,6 +105,8 @@ export function createHandler<ActionType extends AppAction['type']>(
         describe: config.describe,
         validate: config.validate ?? (() => true),
         validationRefusalReason: config.validationRefusalReason,
+        compensationRefusalReason: config.compensationRefusalReason,
+        admitForwardDispatch: config.admitForwardDispatch,
         canReapplyAfterDivergence: config.canReapplyAfterDivergence,
         canReportConflict: config.canReportConflict ?? false,
         materializeCommandArguments: config.materializeCommandArguments,

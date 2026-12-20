@@ -1,11 +1,20 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { createStore } from '#/infra/store/createStore';
+import {
+    configureAutomergeStoragePort,
+    countPendingAutomergeStorageWrites,
+    createAutomergeStorage,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
 import { AppActionCommittedError } from '../../errors/AppActionExecutionError';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { undo } from '../undo';
+import { undoRecordingSettlementPort } from '../undoRecordingSettlementPort';
+import { UNDO_CONFLICT } from '../undoResult';
 
 import type { ActionUndoEntry, CallbackUndoEntry, UndoEntry } from '../../models/UndoEntry';
 
@@ -87,6 +96,11 @@ describe('undo', () => {
         clearHandlerRegistry();
     });
 
+    afterEach(() => {
+        flushAutomergeStorageWrites();
+        configureAutomergeStoragePort(null);
+    });
+
     it('notifies once after a successful callback undo settles the history', async () => {
         const entry = callbackEntry();
         mocks.undoStoreValue.value = { past: [entry], future: [] };
@@ -114,7 +128,13 @@ describe('undo', () => {
 
         expect(mocks.executeAppAction).toHaveBeenCalledWith(
             { type: 'toggleRecording' },
-            { skipUndo: true, skipMacroRecording: true, undoEntryId: entry.id, onCommitted: expect.any(Function) }
+            {
+                skipUndo: true,
+                skipMacroRecording: true,
+                replaysRecordedAction: true,
+                undoEntryId: entry.id,
+                onCommitted: expect.any(Function),
+            }
         );
         expect(mocks.undoStoreSet).toHaveBeenCalledWith({
             past: [],
@@ -136,6 +156,96 @@ describe('undo', () => {
             past: [],
             future: [entry],
         });
+    });
+
+    it('keeps a callback entry on past and notifies once when its undo returns UNDO_CONFLICT', async () => {
+        const emit = vi.fn(() => Promise.resolve());
+        setNotificationEventBus({ emit, on: () => () => undefined });
+        const undoFn = vi.fn(() => UNDO_CONFLICT);
+        const entry = callbackEntry({ label: 'Bounce Selection', undo: undoFn });
+        mocks.undoStoreValue.value = { past: [entry], future: [] };
+
+        await expect(undo()).resolves.toEqual({ headConsumed: false });
+
+        expect(undoFn).toHaveBeenCalledOnce();
+        expect(mocks.undoStoreValue.value).toEqual({ past: [entry], future: [] });
+        expect(mocks.undoTreeMoveTo).not.toHaveBeenCalled();
+        expect(emit).toHaveBeenCalledTimes(1);
+        expect(emit).toHaveBeenCalledWith('ui.notify', {
+            message: 'Cannot undo "Bounce Selection": project state has changed',
+            level: 'warning',
+            action: undefined,
+        });
+    });
+
+    it('waits for undoRecordingSettlementPort before reading undoStore and executing undo (#5589)', async () => {
+        const e1 = actionEntry({ id: 'e1', label: 'E1' });
+        const e2 = actionEntry({ id: 'e2', label: 'E2' });
+        const entered = Promise.withResolvers<void>();
+        const gate = Promise.withResolvers<void>();
+
+        undoRecordingSettlementPort.setProvider(async () => {
+            entered.resolve();
+            await gate.promise;
+        });
+
+        mocks.undoStoreValue.value = { past: [e1], future: [] };
+
+        let settled = false;
+        const undoPromise = undo().then((result) => {
+            settled = true;
+            return result;
+        });
+        await entered.promise;
+
+        expect(settled).toBe(false);
+        expect(mocks.executeAppAction).not.toHaveBeenCalled();
+
+        mocks.undoStoreValue.value = { past: [e1, e2], future: [] };
+        gate.resolve();
+
+        await expect(undoPromise).resolves.toEqual({ headConsumed: true });
+        expect(mocks.undoStoreValue.value.past).toEqual([e1]);
+        expect(mocks.undoStoreValue.value.future).toEqual([e2]);
+        expect(mocks.executeAppAction).toHaveBeenCalledExactlyOnceWith(
+            e2.inverseAction,
+            expect.objectContaining({ undoEntryId: e2.id })
+        );
+    });
+
+    it('waits for in-flight take commit settlement before undoing when past starts empty (#5589)', async () => {
+        const e1 = actionEntry({ id: 'e1', label: 'E1' });
+        const entered = Promise.withResolvers<void>();
+        const gate = Promise.withResolvers<void>();
+
+        undoRecordingSettlementPort.setProvider(async () => {
+            entered.resolve();
+            await gate.promise;
+        });
+
+        mocks.undoStoreValue.value = { past: [], future: [] };
+
+        let settled = false;
+        const undoPromise = undo().then((result) => {
+            settled = true;
+            return result;
+        });
+        await entered.promise;
+
+        expect(settled).toBe(false);
+        expect(mocks.executeAppAction).not.toHaveBeenCalled();
+
+        mocks.undoStoreValue.value = { past: [e1], future: [] };
+        gate.resolve();
+
+        const result = await undoPromise;
+        expect(result).toEqual({ headConsumed: true });
+        expect(mocks.undoStoreValue.value.past).toEqual([]);
+        expect(mocks.undoStoreValue.value.future).toEqual([e1]);
+        expect(mocks.executeAppAction).toHaveBeenCalledExactlyOnceWith(
+            e1.inverseAction,
+            expect.objectContaining({ undoEntryId: e1.id })
+        );
     });
 
     it('preserves a normal commit made while callback undo yields', async () => {
@@ -279,6 +389,7 @@ describe('undo', () => {
             onCommitted: expect.any(Function),
             skipUndo: true,
             skipMacroRecording: true,
+            replaysRecordedAction: true,
         });
         expect(mocks.undoStoreSet).toHaveBeenLastCalledWith({
             past: [expect.not.objectContaining({ groupId: 'legacy-group' })],
@@ -306,7 +417,13 @@ describe('undo', () => {
 
         expect(mocks.executeAppAction).toHaveBeenCalledWith(
             { type: 'toggleRecording' },
-            { skipUndo: true, skipMacroRecording: true, undoEntryId: undoable.id, onCommitted: expect.any(Function) }
+            {
+                skipUndo: true,
+                skipMacroRecording: true,
+                replaysRecordedAction: true,
+                undoEntryId: undoable.id,
+                onCommitted: expect.any(Function),
+            }
         );
         // The inert entry is dropped without reaching future: nothing was undone for
         // it, so redo must never re-apply its action.
@@ -325,7 +442,13 @@ describe('undo', () => {
         expect(mocks.executeAppAction).toHaveBeenCalledTimes(1);
         expect(mocks.executeAppAction).toHaveBeenCalledWith(
             { type: 'toggleRecording' },
-            { skipUndo: true, skipMacroRecording: true, undoEntryId: undoable.id, onCommitted: expect.any(Function) }
+            {
+                skipUndo: true,
+                skipMacroRecording: true,
+                replaysRecordedAction: true,
+                undoEntryId: undoable.id,
+                onCommitted: expect.any(Function),
+            }
         );
         expect(mocks.undoStoreSet).toHaveBeenCalledWith({ past: [], future: [undoable] });
     });
@@ -346,7 +469,13 @@ describe('undo', () => {
         expect(mocks.executeAppAction).toHaveBeenCalledTimes(1);
         expect(mocks.executeAppAction).toHaveBeenCalledWith(
             { type: 'stopPlayback' },
-            { skipUndo: true, skipMacroRecording: true, undoEntryId: real.id, onCommitted: expect.any(Function) }
+            {
+                skipUndo: true,
+                skipMacroRecording: true,
+                replaysRecordedAction: true,
+                undoEntryId: real.id,
+                onCommitted: expect.any(Function),
+            }
         );
         expect(mocks.undoStoreSet).toHaveBeenCalledWith({ past: [previous], future: [real] });
         expect(mocks.undoTreeMoveTo).toHaveBeenCalledWith('previous');
@@ -401,6 +530,7 @@ describe('undo', () => {
             {
                 skipUndo: true,
                 skipMacroRecording: true,
+                replaysRecordedAction: true,
                 undoEntryId: entry.id,
                 authorizeFirstHandler: expect.any(Function),
                 onCommitted: expect.any(Function),
@@ -436,7 +566,13 @@ describe('undo', () => {
                     replacement: { present: true, enabled: true, loopOriginBeat: null },
                 },
             },
-            { skipUndo: true, skipMacroRecording: true, undoEntryId: entry.id, onCommitted: expect.any(Function) }
+            {
+                skipUndo: true,
+                skipMacroRecording: true,
+                replaysRecordedAction: true,
+                undoEntryId: entry.id,
+                onCommitted: expect.any(Function),
+            }
         );
     });
 
@@ -460,6 +596,7 @@ describe('undo', () => {
             {
                 skipUndo: true,
                 skipMacroRecording: true,
+                replaysRecordedAction: true,
                 undoEntryId: valued.id,
                 authorizeFirstHandler: expect.any(Function),
                 onCommitted: expect.any(Function),
@@ -501,5 +638,79 @@ describe('undo', () => {
                 onCommitted: expect.any(Function),
             }
         );
+    });
+
+    it('keeps callback CRDT writes deferred when no sibling entry carries prepareSiblingReplay', async () => {
+        const doc: Record<string, unknown> = { editingTool: { tool: 'select' } };
+        configureAutomergeStoragePort({
+            getDoc: () => doc,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => {
+                changeFn(doc);
+            },
+        });
+        const storage = createAutomergeStorage<{ tool: string }>('root', 'editingTool');
+        storage.hydrate?.();
+        const store = createStore<{ tool: string }>({
+            storage,
+            initialData: { tool: 'select' },
+        });
+
+        const entry = callbackEntry({
+            id: 'cb-deferred',
+            undo: () => {
+                store.set({ tool: 'marquee' });
+            },
+        });
+        mocks.undoStoreValue.value = { past: [entry], future: [] };
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+
+        expect(doc.editingTool).toEqual({ tool: 'select' });
+        expect(countPendingAutomergeStorageWrites()).toBe(1);
+
+        flushAutomergeStorageWrites();
+        expect(doc.editingTool).toEqual({ tool: 'marquee' });
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+    });
+
+    it('commits callback CRDT writes synchronously before afterReplay when a sibling carries prepareSiblingReplay', async () => {
+        const doc: Record<string, unknown> = { editingTool: { tool: 'select' } };
+        configureAutomergeStoragePort({
+            getDoc: () => doc,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => {
+                changeFn(doc);
+            },
+        });
+        const storage = createAutomergeStorage<{ tool: string }>('root', 'editingTool');
+        storage.hydrate?.();
+        const store = createStore<{ tool: string }>({
+            storage,
+            initialData: { tool: 'select' },
+        });
+
+        let observedInAfterReplay: unknown;
+        const sibling = callbackEntry({
+            id: 'sibling-observer',
+            prepareSiblingReplay: () => () => {
+                observedInAfterReplay = structuredClone(doc.editingTool);
+            },
+        });
+        const entry = callbackEntry({
+            id: 'cb-sync',
+            undo: () => {
+                store.set({ tool: 'marquee' });
+            },
+        });
+        mocks.undoStoreValue.value = { past: [sibling, entry], future: [] };
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+
+        expect(doc.editingTool).toEqual({ tool: 'marquee' });
+        expect(observedInAfterReplay).toEqual({ tool: 'marquee' });
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
     });
 });

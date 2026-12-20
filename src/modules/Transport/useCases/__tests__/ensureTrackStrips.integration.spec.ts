@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -7,15 +9,17 @@ import {
 import { defaultSoloModeState, soloModeStore, trackStore, type Track } from '#/modules/Arrangement/stores';
 import {
     createTrack,
+    ensureSendTargetLiveStrip,
     projectTrackToLiveStrip,
     restoreTrackSnapshot,
     runtimeGraphTopology,
 } from '#/modules/Arrangement/useCases';
 import {
-    audioEngine,
+    configureAudioDeviceRuntimeSink,
     configureRuntimeGraphProjectRevisionValidator,
     configureRuntimeGraphTopologyValidator,
     initEngineDeviceCollaborators,
+    readAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import {
     captureProjectRevision,
@@ -25,9 +29,13 @@ import {
     removeCrdtDoc,
 } from '#/modules/CrdtDocument/useCases';
 import { sidechainStore } from '#/modules/Routing/stores';
+import { sendTargetStripProjection } from '#/modules/Routing/useCases';
 
 import { createMockAudioContext } from '../../../../helpers/__tests__/audioContext.mock';
 import { ensureTrackStrips } from '../ensureTrackStrips';
+
+fillAudioEngineToken();
+const audioEngine = readAudioEngine();
 
 // Only platform primitives are controlled. The projector, compiler, engine,
 // TrackNode, BusNode and builtin EQ factory all execute their production code.
@@ -102,6 +110,8 @@ describe('project strip initialization before bus facade and send publication', 
     }
 
     beforeEach(() => {
+        fillAudioEngineToken();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         configureAutomergeStoragePort(null);
         audioEngine.resetGraph();
         const WorkletNode = globalThis.AudioWorkletNode;
@@ -202,6 +212,7 @@ describe('project strip initialization before bus facade and send publication', 
         });
         configureRuntimeGraphProjectRevisionValidator((revision) => revision === captureProjectRevision());
         configureRuntimeGraphTopologyValidator(runtimeGraphTopology.matchesCurrentProject);
+        sendTargetStripProjection.configure(ensureSendTargetLiveStrip);
         initEngineDeviceCollaborators();
         soloModeStore.set({ ...defaultSoloModeState, soloMode: 'sip' });
     });

@@ -203,7 +203,7 @@ describe('Crust numeric controller with real Command and CRDT', () => {
                 return createMockAudioContext();
             })
         );
-        setAutomationParameterRangeResolver(getAutomationParameterRange);
+        setAutomationParameterRangeResolver(getAutomationParameterRange, () => null);
         recordingContext = new AudioContext();
         setAutomationRecordingDependencies({
             getAudioContext: getRecordingContext,

@@ -64,6 +64,7 @@ export const automationReferenceByActionType: {
     setLoopEnabled: automationReferenceRules.namesLaneOrContent,
     setMetronomeEnabled: automationReferenceRules.namesLaneOrContent,
     restoreLoopRegion: automationReferenceRules.namesLaneOrContent,
+    restoreTimeSignatureChanges: automationReferenceRules.namesLaneOrContent,
     addClip: automationReferenceRules.namesLaneOrContent,
     moveClip: automationReferenceRules.namesLaneOrContent,
     restoreClipPlacement: automationReferenceRules.namesLaneOrContent,

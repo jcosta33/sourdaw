@@ -55,6 +55,7 @@ export const changesLinkedValuesByActionType: { readonly [Type in AppActionType]
     setLoopEnabled: true,
     setMetronomeEnabled: true,
     restoreLoopRegion: true,
+    restoreTimeSignatureChanges: true,
     addClip: true,
     moveClip: true,
     restoreClipPlacement: true,

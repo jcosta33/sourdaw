@@ -7,6 +7,7 @@ import {
 import { type CrdtEntityIdentityByField } from '#/infra/store/storage/reconcileCrdtSlot';
 import { hasValidAudioSourceState } from '#/utils/audioSourceTime';
 import { valuesEqual } from '#/utils/structuralEquality';
+import { breakTrackParentCycles } from '#/utils/trackParentCycles';
 
 import {
     encodeStoredDeviceParameterValues,
@@ -14,12 +15,14 @@ import {
 } from '../models/StoredDeviceParameterMigration';
 import { normalizeTrack } from '../models/Track';
 
+import { decodeRebasedTrackSnapshot } from './decodeRebasedTrackSnapshot';
 import {
     captureTempoAudioSourceTrackMetadata,
     projectTempoAudioSourceTrackWrite,
     tempoAudioSourceTrackIntentMatches,
     type TempoAudioSourceWriteIntent,
 } from './tempoAudioSourceWriteIntent';
+import { rebasePendingTracks } from './trackPendingRebase';
 
 import type {
     AutomationMode,
@@ -831,7 +834,7 @@ function normalize_tracks(value: unknown): Track[] {
         return [];
     }
 
-    return value.map(normalize_track_row).filter(is_not_null);
+    return breakTrackParentCycles(value.map(normalize_track_row).filter(is_not_null));
 }
 
 export function sanitizeTrackSnapshot(value: unknown): TrackSnapshotState {
@@ -977,22 +980,32 @@ export const trackStore = createStore<TrackStoreState>({
                     return pending;
                 },
             },
-            mutateCrdtWithMetadata: ({ metadata, doc, value, baseValue, reconcile }) => {
-                if (metadata?.some((intent) => !tempoAudioSourceTrackIntentMatches(intent, doc))) {
-                    throw new AutomergeStorageWriteConflictError('Tempo source inputs changed before the track write');
-                }
-                if (metadata?.some((intent) => 'rowClock' in intent)) {
-                    const tracks = value ? projectTempoAudioSourceTrackWrite(value.tracks, metadata) : null;
-                    if (!tracks || !value) {
+            mutateCrdtWithMetadata: {
+                withoutDecodedAuthority: ({ metadata, doc, value, baseValue, reconcile }) => {
+                    if (metadata?.some((intent) => !tempoAudioSourceTrackIntentMatches(intent, doc))) {
                         throw new AutomergeStorageWriteConflictError(
-                            'Tempo-map source tuple changed during projection'
+                            'Tempo source inputs changed before the track write'
                         );
                     }
-                    reconcile({ ...value, tracks }, baseValue);
-                    return;
-                }
-                reconcile(value, baseValue);
+                    if (metadata?.some((intent) => 'rowClock' in intent)) {
+                        const tracks = value ? projectTempoAudioSourceTrackWrite(value.tracks, metadata) : null;
+                        if (!tracks || !value) {
+                            throw new AutomergeStorageWriteConflictError(
+                                'Tempo-map source tuple changed during projection'
+                            );
+                        }
+                        reconcile({ ...value, tracks }, baseValue);
+                        return;
+                    }
+                    reconcile(value, baseValue);
+                },
             },
+            rebasePending: (input) =>
+                rebasePendingTracks(input, {
+                    toDurable: (value) => ({ tracks: encodeTracksForCrdt(value.tracks) }),
+                    decodeTracks: (value) => decodeRebasedTrackSnapshot(value),
+                    identityByField: trackCrdtEntityIdentity,
+                }),
             // Tracks, clips, devices, midiFx and alternatives all carry an `id`, so
             // the slot reconciles row by row on its own. Sends are the one
             // collection here without one: a send is identified by the bus it

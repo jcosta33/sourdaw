@@ -119,6 +119,7 @@ const exactDescriberByActionType: { readonly [Type in AppActionType]: ExactActio
     setLoopEnabled: describeAsPlanned,
     setMetronomeEnabled: describeAsPlanned,
     restoreLoopRegion: describeAsPlanned,
+    restoreTimeSignatureChanges: describeAsPlanned,
     addClip: describeAsPlanned,
     moveClip: describeAsPlanned,
     restoreClipPlacement: describeAsPlanned,

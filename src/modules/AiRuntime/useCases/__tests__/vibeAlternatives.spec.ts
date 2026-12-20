@@ -54,6 +54,7 @@ import { readBriefMixIntent } from '../readBriefMixIntent';
 import { reproposePendingChatActions } from '../reproposePendingChatActions';
 import { planVibeRunSchedule } from '../vibeRun/planVibeRunSchedule';
 import { prepareVibeRunSchedule } from '../vibeRun/prepareVibeRunSchedule';
+import { readOpposingBriefAlternatives } from '../vibeRun/readOpposingBriefAlternatives';
 
 registerDeviceEnginePorts();
 registerSupportingServicePorts();
@@ -502,6 +503,20 @@ describe('a single selection whose characters oppose', () => {
         );
     });
 
+    it('offers the original warm and bright readings within the name cap beside neutral characters', () => {
+        cheapRecipes.enabled = true;
+        const characters = ['warm', 'bright', 'intimate', 'controlled', 'glued'];
+        const result = compileOpposing(
+            characters,
+            'make the bass warm, bright, intimate, controlled and glued',
+            createLiveRun()
+        );
+
+        const names = result.mixAlternatives?.map(({ name }) => name);
+        expect(names).toEqual(['warm and intimate', 'bright and controlled']);
+        expect(names?.every((name) => name.length <= BRIEF_ALTERNATIVE_NAME_MAX_LENGTH)).toBe(true);
+    });
+
     it('offers a reading whose name is exactly as long as a card holds', () => {
         cheapRecipes.enabled = true;
         const characters = ['warm', 'dark', 'vintage', 'controlled', 'tight', 'bright', 'airy', 'intimate'];
@@ -530,6 +545,43 @@ describe('a single selection whose characters oppose', () => {
         expect(result.mixIntent?.requestedDescriptors).toEqual(OPPOSING_CHARACTERS);
     });
 
+    it('derives no readings when a held-state word the protection reader cannot read stands in the request', () => {
+        const prompt = `${OPPOSING_PROMPT}, and keep the Overall Level locked`;
+        const result = compileOpposing(OPPOSING_CHARACTERS, prompt, createLiveRun());
+
+        expect(result.mixAlternatives).toBeUndefined();
+        expect(result.mixIntent?.requestedDescriptors).toEqual(OPPOSING_CHARACTERS);
+    });
+
+    it('schedules no batch, saying the held-state protection is unread, for a request holding one', () => {
+        const prompt = `${OPPOSING_PROMPT}, and keep the Overall Level locked`;
+        const runId = createLiveRun();
+        const result = compileOpposing(['warm'], prompt, runId);
+
+        expect(refusalOfPooledRun(result, ['warm'], prompt, runId)).toBe(
+            'No batches were scheduled after the brief: unread held-state original-request protection: "keep the Overall Level locked".'
+        );
+    });
+
+    it('reads no opposing readings for a request holding an unread held clause, whatever the later planning refuses', () => {
+        // Called directly: through `executeBriefCompile` the derived readings are also planned, and that planning
+        // refuses an unread held clause itself, so only a direct call shows this reader's own gate.
+        const result = compileOpposing(OPPOSING_CHARACTERS, OPPOSING_PROMPT, createLiveRun());
+        const brief = result.composedBrief;
+        const mixIntent = readBriefMixIntent({
+            catalogId: getBriefMixIntentCatalog().catalogId,
+            requestedDescriptors: OPPOSING_CHARACTERS,
+        });
+        if (brief === null || mixIntent === null) {
+            throw new TypeError('Expected a composed brief and a selection from the live catalogue');
+        }
+        const read = (prompt: string) =>
+            readOpposingBriefAlternatives({ prompt, context: getProjectContext(), brief, mixIntent });
+
+        expect(read(OPPOSING_PROMPT).map(({ name }) => name)).toEqual(['warm', 'tight']);
+        expect(read(`${OPPOSING_PROMPT}, and keep the Overall Level locked`)).toEqual([]);
+    });
+
     it('plans only the chosen character when a reading is chosen', async () => {
         const { card } = await ask(OPPOSING_SELECTION, OPPOSING_PROMPT);
 
@@ -538,6 +590,40 @@ describe('a single selection whose characters oppose', () => {
         ).resolves.toEqual({ status: 'chosen' });
 
         expect(scheduledDescriptors(card.runId)).toEqual([['tight'], ['tight'], ['tight']]);
+    });
+
+    it('omits derived readings that exceed twelve renders and offers the warm reading that fits', () => {
+        const characters = ['warm', 'tight', 'bright'];
+        const runId = createLiveRun({ maxRenderJobs: 12 });
+        const result = compileOpposing(characters, 'make this mix warm, tight and bright', runId);
+
+        expect(result.receipt.status).toBe('success');
+        expect(
+            result.mixAlternatives?.map(({ name, requestedDescriptors }) => ({ name, requestedDescriptors }))
+        ).toEqual([{ name: 'warm', requestedDescriptors: ['warm'] }]);
+        expect(result.mixIntent?.requestedDescriptors).toEqual([]);
+    });
+
+    it('omits a derived reading no authored recipe plans and offers the reading that plans', async () => {
+        const schedule = await import('../vibeRun/prepareVibeRunSchedule');
+        const prepare = schedule.prepareVibeRunSchedule;
+        vi.spyOn(schedule, 'prepareVibeRunSchedule').mockImplementation((input) => {
+            if (
+                input.mixIntent.requestedDescriptors.length === 1 &&
+                input.mixIntent.requestedDescriptors[0] === 'warm'
+            ) {
+                return { status: 'none' };
+            }
+            return prepare(input);
+        });
+
+        const result = compileOpposing(OPPOSING_CHARACTERS, OPPOSING_PROMPT, createLiveRun());
+
+        expect(result.receipt.status).toBe('success');
+        expect(
+            result.mixAlternatives?.map(({ name, requestedDescriptors }) => ({ name, requestedDescriptors }))
+        ).toEqual([{ name: 'tight', requestedDescriptors: ['tight'] }]);
+        expect(result.mixIntent?.requestedDescriptors).toEqual([]);
     });
 
     it('refuses the run, naming the pair, when no reading fits the run', () => {

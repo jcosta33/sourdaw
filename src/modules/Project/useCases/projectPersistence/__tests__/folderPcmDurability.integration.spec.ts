@@ -1,8 +1,9 @@
 import { Blob as NodeBlob } from 'node:buffer';
 
 import { IDBFactory, IDBKeyRange, IDBObjectStore as FakeObjectStore } from 'fake-indexeddb';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
@@ -355,6 +356,10 @@ async function writeCommittedStereoFolder() {
 }
 
 describe('regular PCM durability on folder reopen', () => {
+    beforeEach(() => {
+        fillAudioEngineToken();
+    });
+
     afterEach(() => {
         Reflect.deleteProperty(getAudioContext(), 'createBuffer');
         vi.restoreAllMocks();

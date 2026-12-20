@@ -14,6 +14,8 @@ type MidiEvents = {
 };
 
 async function loadViews() {
+    const { fillAudioEngineToken } = await import('#/app/__tests__/fillAudioEngineToken');
+    fillAudioEngineToken();
     const eventBus = createEventBus<MidiEvents>();
     const { setWebMidiRuntimeEventBus } = await import('#/modules/MIDI/useCases');
     setWebMidiRuntimeEventBus({ eventBus });

@@ -1,11 +1,9 @@
 /**
- * Oscillator section — visualization-first.
- * Large waveform display as hero, controls alongside.
+ * Oscillator engine and waveform controls with a waveform preview.
  */
 import { type ReactElement } from 'react';
 
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
-import { DawPluginSectionHeader } from '#/components/daw/DawPluginSectionHeader';
 import { RotaryKnob, type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
 import { OscillatorWaveform } from '#/components/daw/visualizers/OscillatorWaveform';
 import { Row, Stack } from '#/components/layout';
@@ -16,6 +14,8 @@ const WAVEFORM_KEYS = ['sine', 'sawtooth', 'square', 'triangle'] as const;
 
 type OscillatorSectionProps = {
     rotaryKnob?: RotaryKnobComponent;
+    activeLayer: number;
+    numLayers: number;
     engine: number;
     waveform: number;
     level: number;
@@ -36,6 +36,8 @@ type OscillatorSectionProps = {
 
 export const OscillatorSection = ({
     rotaryKnob: Knob = RotaryKnob,
+    activeLayer,
+    numLayers,
     engine,
     waveform,
     level,
@@ -57,9 +59,15 @@ export const OscillatorSection = ({
     const showPW = engine === 1 && waveform === 2;
 
     return (
-        <Stack gap={2} className="w-full min-w-0 max-w-[300px]">
-            <DawPluginSectionHeader title="Oscillator" titleClassName="text-muted-foreground" />
-            <Row align="stretch" wrap gap={0.5}>
+        <Stack gap={2} role="group" aria-label="Oscillator edit context" className="w-full min-w-0 max-w-[300px]">
+            <div className="text-xs font-medium text-foreground">
+                Layer {activeLayer + 1} edit target
+                {activeLayer >= numLayers ? ' · inactive' : null}
+            </div>
+            {numLayers > 1 || activeLayer >= numLayers ? (
+                <div className="text-xs text-muted-foreground">Patch settings may differ from individual layers</div>
+            ) : null}
+            <Row role="group" aria-label="Oscillator engine" align="stretch" wrap gap={0.5}>
                 {ENGINE_NAMES.map((name, i) => (
                     <DawPluginChip
                         key={name}
@@ -73,20 +81,8 @@ export const OscillatorSection = ({
                 ))}
             </Row>
 
-            {/* HERO: Large waveform visualization */}
-            <div className="overflow-hidden rounded-md border border-border/20 bg-black/20 [&>canvas]:max-w-full">
-                <OscillatorWaveform
-                    waveform={wfKey}
-                    osc2Waveform={wfKey}
-                    osc2Mix={0}
-                    detune={0}
-                    width={290}
-                    height={80}
-                />
-            </div>
-
             {/* Waveform selector */}
-            <Row align="stretch" wrap gap={0.5}>
+            <Row role="group" aria-label="Oscillator waveform" align="stretch" wrap gap={0.5}>
                 {WAVEFORM_NAMES.map((name, i) => (
                     <DawPluginChip
                         key={name}
@@ -100,6 +96,28 @@ export const OscillatorSection = ({
                     </DawPluginChip>
                 ))}
             </Row>
+
+            {engine === 0 || engine === 1 ? (
+                <div>
+                    <div className="text-xs text-muted-foreground">
+                        {showPW ? 'Patch waveform model · pulse width not shown' : 'Patch waveform model'}
+                    </div>
+                    <div className="overflow-clip rounded-md border border-border/20 bg-black/20 [&>canvas]:max-w-full">
+                        <OscillatorWaveform
+                            waveform={wfKey}
+                            osc2Waveform={wfKey}
+                            osc2Mix={0}
+                            detune={0}
+                            width={290}
+                            height={52}
+                        />
+                    </div>
+                </div>
+            ) : (
+                <div className="text-xs text-muted-foreground">
+                    Stored patch waveform setting · model available for Wavetable and Analog
+                </div>
+            )}
 
             {/* Knob row: Level + Coarse + Fine + (PW) */}
             <Row align="end" wrap gap={2}>

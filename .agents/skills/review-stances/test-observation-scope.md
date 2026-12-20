@@ -2,11 +2,8 @@
 
 A test is invalid when it observes project truth or output in one place only, or when the boundary its claim depends on
 is replaced by a controlled one.
-Each probe answers the baseline question from the Review section of root `AGENTS.md` (what must break for this
-check to fail, and does it observe what its name claims?) and carries its baseline mechanical probe unrestated:
-revert the behavioral hunk or apply one targeted mutation, run the named spec, and a remaining green fails the
-round. Run mutations only on a committed head through [reviewer isolation](README.md#reviewer-isolation).
-Report a probe that cannot run with its exact mutation, named check and limitation, never as passed.
+Determine what should make each check fail and whether it observes its claim. For temporary mutations,
+follow [reviewer isolation](README.md#reviewer-isolation). Report unrun checks and their limitations.
 
 ## Standing probes
 
@@ -35,6 +32,10 @@ Report a probe that cannot run with its exact mutation, named check and limitati
    across presets must fail musical discrimination. Admit project/history preservation only after the
    inspection bridge observes a genuine UI edit in the same app singleton; an empty bridge must fail.
    A placeholder that asserts its common tone rather than the sound it claims to audition is the blind form.
+   Verify recorded PCM at the capture frontier before comparing it across reopen. Zero a known nonzero
+   terminal interval at the producer-to-publication boundary while preserving its length. Require the independent
+   terminal-content assertion to fail. The edited mixed-punch case (#6317) used an envelope matcher that cropped
+   the final two blocks (#5888). Its published review covered MIDI tails and PCM read failures.
    Proof's active benchmark controls were silently ignored (#974, retained by #1084; related #832).
    Non-silence and a small default gain reduction could not prove the requested load. Observe the
    actual recipe's stereo PCM and public limiter telemetry on real WASM: +6 dB input into a -1 dB
@@ -129,8 +130,8 @@ Report a probe that cannot run with its exact mutation, named check and limitati
    configuration, drive checkout depth through a real fetch topology, and prove a reload by a changed
    `performance.timeOrigin`. Confirm the run checked the integration that lands.
    For keyboard controls, assert owned effects and that unowned keys during playback cause no state change or
-   default prevention. Follow surviving Tab and focus moves needs a browser case: read the affected end-to-end
-   job that runs it on the head, since a component case cannot show it.
+   default prevention. Follow surviving Tab and focus moves needs a browser case: run it on the head with a guarded `pnpm guard --profile broad -- pnpm test:e2e <spec>` and read the latest nightly `e2e`
+   job, since a component case cannot show it.
    (#5243, #3548, #3170)
 
 8. **The evidence claims more than its scope.**

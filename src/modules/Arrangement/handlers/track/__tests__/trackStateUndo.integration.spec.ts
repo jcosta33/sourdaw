@@ -13,7 +13,9 @@ vi.mock('../../../useCases/freezeBounce/renderOffline', () => ({
 }));
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -24,13 +26,14 @@ import {
     undo,
 } from '#/modules/Command/useCases';
 import {
+    captureProjectRootIdentity,
     createCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { defaultKneadState, kneadStore } from '#/modules/Knead/stores';
-import { updateClipKneadState } from '#/modules/Knead/useCases';
+import { kneadClipOperations, updateClipKneadState } from '#/modules/Knead/useCases';
 import { LEGACY_MIDI_PROBABILITY_SEED, midiStore } from '#/modules/MIDI/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
@@ -41,9 +44,17 @@ import { clipSelectionStore, defaultClipSelectionState } from '../../../stores/c
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+import { updateKneadClipAudio } from '../../../useCases/updateKneadClipAudio';
+import { updateKneadClipState } from '../../../useCases/updateKneadClipState';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+    kneadClipOperations.configure({
+        updateAudio: updateKneadClipAudio,
+        updateState: updateKneadClipState,
+        captureRootIdentity: captureProjectRootIdentity,
+    });
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
 });
 
 // `disableTrack` and the solo-safe path drive the live engine strip, which jsdom's
@@ -52,7 +63,10 @@ beforeEach(() => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        isNativeProgrammeOutputOwned: () => false,
+        requestNativeLiveClipMove: vi.fn(),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+        configureAudioDeviceRuntimeSink: actual.configureAudioDeviceRuntimeSink,
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         engineSampleRateOf: vi.fn((): number | null => null),
         getSidechainTargetCapability: actual.getSidechainTargetCapability,
@@ -80,7 +94,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         analyzePitchForClip: vi.fn(),
         applyNoteExpression: vi.fn(),
         applyRuntimeGraphDelta: vi.fn(),
-        audioEngine: {},
+        AudioEngineToken: {},
+        readAudioEngine: vi.fn(),
         cacheAudioBuffer: vi.fn(),
         clearReportedLatency: vi.fn(),
         createRuntimeGraphTopologyFingerprint: vi.fn(),
@@ -124,6 +139,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         updateDeviceParam: vi.fn(),
         wireSidechainRoute: vi.fn(),
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
         isBuiltinSynthDevice: actual.isBuiltinSynthDevice,

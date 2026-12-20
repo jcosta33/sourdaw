@@ -11,7 +11,8 @@ TypeScript tests use **Vitest** and live under **`__tests__/`** folders (see §3
 - **Unit-first.** Playwright E2E lives under `tests/e2e/`. Run only affected specs with `pnpm guard --profile broad -- pnpm test:e2e <spec>`. Prefer Vitest for behavior observable below the browser; use an environment that actually renders audio, uses hardware, or hosts the full UI when that is the claim.
 - **E2E files take `test` and `expect` from `tests/e2e/e2eTest.ts`.** That module is the one place a per-test fixture reaches every test, so importing them from `@playwright/test` bypasses it; `scripts/__tests__/e2eSharedTestFixture.spec.ts` enforces the import. Type-only names still come from `@playwright/test`.
 - **Ad-hoc live-UI probes.** Keep one-off scripts and screenshots in the artifact workspace outside the checkout. Follow the lane setup and guarded execution steps in the [Playwright UI bridge skill](../.agents/skills/playwright-ui-bridge/SKILL.md).
-- **CI browser shards serve a production-mode build.** The dev server's cold module transform is about half of all browser runner time, so a CI shard serves `vite build --mode e2e` through `vite preview` with one Playwright worker. A build serves no `/src/...` module URLs, so any file that loads one at runtime (itself, through a helper, or through an HTML probe) is listed in `tests/e2e/devServerOnlySpecs.ts` and runs against a dev server started in the same shard. Local runs, the offline smoke job, and nightly use the dev server throughout. A built shard runs a production React build, so a browser spec asserting zero console errors there cannot see React's development-only warnings; the dev-server runs still can. `scripts/__tests__/e2eDevServerOnlySpecs.spec.ts` fails when a file loads a `/src/...` URL without being listed, or stays listed after it stops.
+- **Production browser lint admission remains open.** `tests/production-e2e/` is covered by `tests/tsconfig.json` and its Playwright config, but the full Oxlint and ESLint targets and the ESLint browser override admit only `tests/e2e/`. Bring the production suite into both lint paths in a separate change.
+- **Browser specs run against the dev server in every workflow.** The nightly shards and local runs use the dev server throughout. The harness keeps an opt-in built mode (`SOURDAW_SHARED_E2E_BUILD` with `E2E_SPECS`, serving `vite build --mode e2e` through `vite preview`) that no workflow currently enables. A build serves no `/src/...` module URLs, so any file that loads one at runtime (itself, through a helper, or through an HTML probe) is listed in `tests/e2e/devServerOnlySpecs.ts`. `scripts/__tests__/e2eDevServerOnlySpecs.spec.ts` fails when a file loads a `/src/...` URL without being listed, or stays listed after it stops.
 - **Browser performance gates observe the product, not the runner.** Main-thread work the product can split, defer or move off-thread keeps an absolute ceiling, such as the 50 ms long-task line: exceeding it is a product defect to fix by splitting the work. A single third-party operation the product cannot split is bounded against the same operation measured in the same page and run (a robust figure from several standalone samples, plus a stated margin, derived from measured shares and written beside the constant, for the work that has to share its task). Never gate a task with a bare wall-clock ceiling that it reaches only on a slower runner. That gate measures runner speed, and its failure points at no product change. Record every figure in the spec's attachment, and say in a comment which gates block and why.
 - **Browser specs run with reduced motion.** `playwright.config.ts` emulates `prefers-reduced-motion: reduce`, so decorative transitions do not add a fixed wait to every boot. The product must honour that preference wherever motion delays interaction, such as the launch overlay's exit. A spec that asserts a full-motion path opts back in with `test.use({ reducedMotion: 'no-preference' })`, as `tests/e2e/launchFlows.spec.ts` does for the launch fade.
 - **Two reference hosts, no test-only privilege.** Surfaces that have to hold in both hosts are proven in both. `tests/e2e/agentWorkspace.spec.ts` drives the agent workspace in the standalone browser — chat composer, Agent bottom tab, approval card, A/B comparison, revert — against an OpenAI-compatible endpoint on loopback admitted through `configureCloudProvider`. `pnpm desktop:agent-proof` (`scripts/proveDesktopAgentWorkspace.ts`, nightly only) drives the same flow in the packaged Electron app over the DevTools protocol, admitting the same endpoint through the Preferences AI form because the packaged renderer has no `/src/...` to import, and streaming one explain-mode answer back from it — as `tests/e2e/aiConfirmApplyUndo.spec.ts` does for the browser host — because admission alone is a local write and proves no round trip. Neither adds a hook, a test id, or a relaxed policy to the app or the preload: a proof that needs a privilege the product does not ship is proving something the product is not.
@@ -710,6 +711,15 @@ binaries and fails if the render cannot use the native engine. It copies the thr
 the artifact directory. Auto-detect displays the plugin's reported tail, and the dialog's two-second
 minimum determines the Auto WAV length for this fixture.
 
+### Listening tests
+
+Agents judge rendered and played audio through measurements and spectrogram images, not by ear. Capture
+with `pnpm listen:run <scenario.json...> --out <dir outside the checkout>` (macOS, BlackHole 2ch, an
+unpackaged lane build; one live run at a time host-wide). Analyze a WAV with
+`pnpm listen <wav> --out <dir>`. The [listening-tests skill](../.agents/skills/listening-tests/SKILL.md)
+holds the scenario format, safety invariants, expectation rules and the defect-versus-owner-audition line.
+Live runs are not CI-collectable.
+
 ### Hosted browser quantum measurements
 
 Changes to the browser quantum harness, its measured DSP closure, or the committed WASM it loads trigger
@@ -728,21 +738,56 @@ unchanged into a passing record.
 
 ## 9. Running tests
 
-| Command                                                                      | Purpose                                                                                                                         |
-| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm test:watch`                                                            | Vitest watch mode for active development                                                                                        |
-| `pnpm guard --profile focused -- pnpm test:run <target>`                     | Focused local run; pass the exact changed spec. PR CI owns the broader unit matrix                                              |
-| `pnpm test:coverage`                                                         | Full Vitest coverage run; PR CI owns routine repository-wide validation                                                         |
-| `pnpm guard --profile broad -- pnpm test:e2e <spec>`                         | Focused local diagnostic; PR CI selects affected E2E specs. Bare command runs the full suite and is for explicit debugging only |
-| `pnpm guard --profile focused -- pnpm cargo:test --package <crate> <filter>` | Run affected Rust tests in debug mode                                                                                           |
+For agent verification, name exact affected test files or a filtered Rust test.
+Shared code alone never justifies widening the run. Never verify in watch mode.
+Start a server only when needed. Use at most two test workers and one for Playwright.
+Wrap tests, Playwright, Cargo tests, builds, WASM generation and measurements with the guard.
+Keep repository-wide checks, coverage and release inventory in CI. Local browser, build
+and measurement diagnostics require an explicit targeted debugging need.
+[Required artifact generation](../.agents/skills/delivery-orchestration/references/delivery-checks.md#generated-artifacts-before-publication)
+is scoped to affected packages.
+
+### Install and recover
+
+Without `node_modules`, pnpm can fail with `ERR_PNPM_VERIFY_DEPS_BEFORE_RUN`
+before the guard starts. In a fresh or pruned lane, run the guard directly.
+
+```sh
+node scripts/resourceGuard.ts --profile focused -- pnpm install --offline --frozen-lockfile
+```
+
+If the store lacks a package, omit only `--offline`. A timeout, RSS kill or failed
+memory monitor stops guarded work in that lane. A failure receipt blocks further
+runs until a relevant commit lands or `pnpm guard:recover` reruns the recorded
+command successfully in the lane. If a failed install left a receipt and no
+`node_modules`, use `node scripts/resourceGuard.ts --recover` there. The guard
+retains the output tail by default. Use `--show-output` for full output.
+
+### Select a check
+
+Use `pnpm format <changed-files>` for explicit file paths. For Rust, restrict
+`pnpm cargo:fmt --package <crate>` to the affected package. Inspect its file
+scope first and avoid rewriting unrelated files. Limit formatters, codemods and
+autofixes to owned files. Run `format:full` only on explicit request.
+Use the pinned `pnpm exec ast-grep run` for read-only structural searches.
+Rewrite modes are forbidden.
+
+| Command                                                                      | Purpose                                                                                                                               |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm test:watch`                                                            | Vitest watch mode for active development                                                                                              |
+| `pnpm guard --profile focused -- pnpm test:run <target>`                     | Focused local run; pass the exact changed spec. PR CI owns the broader unit matrix                                                    |
+| `pnpm test:coverage`                                                         | Full Vitest coverage run; PR CI owns routine repository-wide validation                                                               |
+| `pnpm guard --profile broad -- pnpm test:e2e <spec>`                         | Focused local run of the exact affected specs; PR CI runs no E2E. Bare command runs the full suite and is for explicit debugging only |
+| `pnpm guard --profile focused -- pnpm cargo:test --package <crate> <filter>` | Run affected Rust tests in debug mode                                                                                                 |
 
 Run only checks affected by the changed files. Keep local verification focused on tests and
 formatting; CI owns lint, TypeScript typechecks, module boundaries, barrel-mock coverage, builds,
-and broad unit, Rust, and E2E suites. Use PR CI for those results; run a broader check locally only
+and broad unit and Rust suites. Use PR CI for those results; run a broader check locally only
 for an explicit, targeted debugging need. Run checks sequentially
-within each lane through `package.json`. Other lanes may validate concurrently when RAM permits.
+within each lane through `package.json`. Other lanes may validate concurrently only when the guard admits them.
 Wrap compute-heavy agent runs with
-`pnpm guard --profile <p> [--max-rss-mib <estimate>] -- <command>`. Estimate peak RAM from the
+`pnpm guard --profile <focused|broad|extended> [--max-rss-mib <estimate>] [--require-target] -- <command>`.
+Estimate peak RAM from the
 latest observed guard peak or the nearest command; without an estimate the guard applies the
 profile ceiling, raised to the measured budget it records for known heavy scripts, and an RSS
 kill prints the budget it applied — record a budget above the observed peak in the guard's
@@ -780,6 +825,28 @@ still block this outcome. Storage with a live holder stays in place and the guar
 
 The warning names the actual payload path, including under `.claims/` after a reclaim moved it. Later
 guarded starts can reclaim retained storage after its supervisor dies and the census proves it free.
+Each start's automatic recovery has a bounded pass window for its candidates, leaves the rest for
+later starts, and never reclaims a payload it cannot prove free. The direct and claimed-payload
+passes each list and sort their candidate tokens (and the claims pass ensures its root) before
+setting their deadline, so O(entries) enumeration and sort is uninterrupted startup work before the
+pass window. Startup cost is that O(entries) enumeration and sort plus the pass window plus one
+in-flight candidate's proof/rechecks, independently for each pass. It sorts the candidate tokens and
+starts after the token recorded in a durable, advisory, non-UUID cursor file under the storage root,
+wrapping to the first token at the end; each chosen candidate is persisted to the cursor before its
+proof runs, so an interrupted guard keeps the advance. A stored cursor orders work only while its
+destination can still be atomically rewritten. With a persistable cursor, sorted-token order and wrap
+carry attempts through every candidate across starts. A missing, untrusted or unreplaceable cursor —
+including a non-empty directory at the cursor path, or a failed cursor write — falls back to a start
+offset drawn from a random source for that pass, so later starts vary in expectation; without a
+persistable cursor there is no deterministic every-candidate guarantee, for example under a read-only
+root. An empty non-symlink directory at the cursor path is removed only to place the atomic rename;
+symlinks are never followed and no other path content is removed. Where no-follow, nonblocking opens
+are unavailable, cursor inspection is unavailable and the pass uses its random fallback start.
+Cursor state never proves an owner
+free. A candidate in flight may finish its own proof and reclaim rechecks — on the dead-and-reclaimed
+path up to three `sessionState` censuses, each with its own roughly five-second deadline — because
+the window only gates starting the next candidate. Startup is therefore bounded by the enumeration
+and sort plus the pass window plus that candidate's proof/rechecks, independently for each pass.
 The guard never deletes old unowned system-temp caches.
 Before claiming or deleting storage, Unix command/environment census also vetoes removal when a
 process references its original temp path. This protects detached descendants that replace their
@@ -884,8 +951,7 @@ file-use proof: unrelated concurrent process transitions can make a later cleanu
 Each command must finish successfully before the next starts. Failed or unavailable guard verification
 blocks the remaining commands and parallel shard with the original failure status. After success,
 the shard excludes exactly those three already-run files and keeps its normal worker setting.
-All other selected specs still run once across the four shards. The global shard exclusions stay
-unchanged.
+Each other selected specification runs in exactly one shard.
 
 No hosted Linux route runs those three files as the runner account. That account holds same-UID
 processes the guard cannot fully inspect, so the guard correctly retains the storage it creates
@@ -965,7 +1031,7 @@ recorded cwd and receipt ownership still come from the stopped lane.
 
 Vitest config is in `vite.config.ts` (`test` and `test.coverage` blocks). Global setup is `src/setupTests.ts`, which loads `@testing-library/jest-dom`. Coverage uses `@vitest/coverage-istanbul`.
 
-CI owns lint and all TypeScript typechecks, including the spec-inclusive `tsconfig.test.json` check. Do not run lint or typecheck commands locally; use the pull request's CI results as their verification evidence. When you touch a spec, dummy factory, or model shape mirrored by fixtures, keep fixtures aligned with the real types and never silence errors with `any` or `@ts-expect-error`.
+CI owns lint and all TypeScript typechecks, including the spec-inclusive `tsconfig.json` check. Do not run lint or typecheck commands locally; use the pull request's CI results as their verification evidence. When you touch a spec, dummy factory, or model shape mirrored by fixtures, keep fixtures aligned with the real types and never silence errors with `any` or `@ts-expect-error`.
 
 ---
 
@@ -987,48 +1053,86 @@ Do not:
 
 ## Required pull-request scope and nightly coverage
 
-`Gate` requires validation, the affected browser plan, its selected E2E workflows and hardware
-proof, and applicable CodeQL execution. The aggregate and its assertion step always run, including
-after cancellation, and reject cancelled or unexpectedly skipped dependencies. Every non-draft
-pull request runs that full path. A draft fails `Gate` without the heavy jobs, because a skipped
-required check would pass.
+`Gate` requires scope resolution, validation, and applicable CodeQL execution. The aggregate and
+its assertion step always run, including after cancellation, and reject cancelled or unexpectedly
+skipped dependencies. Every non-draft pull request runs that full path. A draft fails `Gate`
+without running the selected checks, because a skipped required check would pass.
+
+Pull-request CI runs no end-to-end tests. The nightly owns the full E2E train and the Browser AI
+WebGPU hardware proof. An author who changes browser-visible behavior runs the exact affected
+specs locally through the guard (`pnpm guard --profile broad -- pnpm test:e2e <spec>`) and reports
+that evidence; reviewers rely on those runs and the latest nightly.
 
 The deterministic selector in `scripts/prValidationScope.ts` reads the complete Git diff between
 immutable base/head revisions, including both rename paths. It publishes `pr-validation-scope`
-with the selected files and reasons. Product changes run the offline smoke set and complete browser
-suite with hardware admission, including presentation files, shared application code, test helpers,
-dependencies, deleted browser tests and unknown paths. Changed E2E specs run directly. Documentation and
-known review tooling avoid browser execution. Vitest-collected spec files under `src/` keep broad
-non-browser validation without browser execution, since the browser never loads them; non-spec files
-under `__tests__/` stay on the product route. The same affected profile reaches validation: a
-documentation-only pull request runs the standing static and security jobs; explicitly known review
-tooling also runs script types, lint, the script unit suite and review contracts. Application builds,
-application unit shards, browser jobs and native checks require a product or unclassified change.
-Unknown scripts, build configuration and mixed product changes keep broad coverage. A forced full
-validation run and the nightly retain their full scope. An AI judgment cannot waive deterministic coverage.
-Missing selected files and malformed plans fail.
-Selected browser files split into at most twelve shards by recorded duration: longest file first, each
-into the shard with the least recorded time, so one slow shard does not hold `Gate`. Durations live in
-`scripts/e2eSpecDurations.json`, refreshed from a green full run by the command its module documents;
-a file without a recording weighs as the median file.
+with the selected profile, CodeQL and lint plan and the reasons per path. Documentation and known
+review tooling take the narrow profiles: a documentation-only pull request runs the standing static
+and security jobs; explicitly known review tooling also runs script types, lint, the script unit
+suite and review contracts. Application builds, application unit shards and native checks require a
+product or unclassified change. Unknown scripts, build configuration and mixed product changes keep
+broad coverage. A change that touches only `tests/e2e/**` or `playwright.config.ts` still runs lint
+and boundaries. A forced full validation run and the nightly retain their full scope. An AI judgment
+cannot waive deterministic coverage. Missing selected files and malformed plans fail.
 CodeQL runs for JavaScript/TypeScript and relevant workflow or security configuration changes;
 the PR secret scan and dependency review remain in required validation even when CodeQL is skipped.
 
+### Required PR lint
+
+The lint job reads the plan for the tested GitHub merge commit and checks it against its own
+checkout. For deltas confined to regular Rust files under crate source or test directories, the
+job records that it can skip the JavaScript and TypeScript lint engines. The job runs all lint engines
+on the exact changed files when up to 20 existing regular files each qualify. In a
+`src/**/__tests__/**/*.spec.ts` unit spec, only eligible test callback bodies can change. For
+ordinary `.ts` modules under `src/{app,components,helpers,infra,modules,routes,utils}`, only
+bodies of top-level named function declarations with explicit return types and typed identifier
+parameters without defaults can change. Type queries and computed property names in a signature
+can resolve body-local values, so those functions' bodies are ineligible. Declaration,
+generated, vendor and other test or mock paths are outside the product scope. The proof preserves
+imports, exports, signatures, and all other source outside the edited bodies byte for byte. Body
+eligibility excludes syntax for loading modules, declaring ambient names, or publishing CommonJS
+exports. A change can combine qualifying test and product edits.
+
+Structural edits, unrecognized file paths, lint configuration and ledger changes, and unavailable
+or unrecognized lint plans take the full lint route. Nightly always runs full lint.
+
 ### Required PR unit coverage
 
-The four isolated PR unit shards run the existing test suite with Istanbul coverage. Istanbul
+The isolated PR unit shards run the existing test suite with Istanbul coverage. Istanbul
 instruments production sources selectively so test helpers, dependencies and compiler tooling
-run without coverage instrumentation. The coverage job checks all four reports belong to the
-current run attempt and tested revision, merges them into one production report and contributes
-its result to the required `Gate`. The unit coverage artifact contains the HTML report, exact
+run without coverage instrumentation. The coverage job requires exactly one report from each shard
+for the current run attempt and tested revision, merges them into one production report and
+contributes its result to the required `Gate`. The unit coverage artifact contains the HTML report, exact
 covered/total counts, the uncovered changed file and line list in `gate.json`, and shard
 wall-clock durations.
 
-The isolated PR coverage child computes all file assignments using Vitest's default sharder, then
-assigns `src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts` to shard four to spread the
-work of the Agent acceptance corpus. It requires exactly one collected copy of that file and the
-four-shard matrix. Every other file keeps its default assignment, and Vitest still orders the selected
-files for dispatch. Nightly and local runs use Vitest's default sequencer.
+The isolated PR coverage child computes shard assignments from the collected Vitest specs. It
+requires exactly one copy of `src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts` and
+reserves its measured cost on the final shard. It places the other measured expensive specs from longest
+to shortest on the lightest shard. The remaining specs start in equal path-hash ranges. Each shard
+keeps the portion of its range that fits its estimated capacity, and the excess fills the other
+shards. Every collected project occurrence keeps its own specification. Vitest still orders the
+selected files for dispatch. Nightly and local runs use Vitest's default sequencer.
+
+The isolated PR coverage runner checks the copied integration commit against its first parent.
+A clean delta consisting entirely of existing collected unit specs with only eligible test
+callback body edits uses the same body proof as focused lint. The coverage sequencer moves those
+files ahead within their assigned shard, retaining Vitest's order within each group. It enables
+Vitest's native bail in that shard so a test failure stops queued work and returns a failing
+status. The other worker may complete ordinary files while an affected file is running.
+Ambiguous provenance, mixed changes, uncollected targets, and shards without affected specs
+take the normal full dispatch. A passing shard runs every assigned specification once and
+produces its full Istanbul report. Static import edges alone cannot justify dropping green-run
+specs that read files, expand globs, or invoke tools. Narrowing successful runs would require
+proven dependency evidence for those inputs and an independent full coverage check.
+
+Refresh `scripts/prUnitTestDurations.ts` from successful full PR coverage runs on the hosted
+Linux runners. Use per-file Vitest durations from the parallel coverage invocation in each
+`Run shard` log. Take the median across runs and retain specs present in every source run with
+at least 15 seconds of median test time, rounded to the nearest second. The sequencer also budgets
+1.8 seconds of equivalent work per file for transforms, imports, environment and setup. This
+estimate comes from the non-test share of the parallel Vitest duration per file, converted using
+the ratio of test wall time to reported test time. Keep the isolated serial preflight outside
+these estimates and compare any refresh against separate full runs.
 
 Coverage applies to production TypeScript and TSX under `src/`. It excludes declarations, test
 specs and test helpers, the test setup and the app bootstrap entry point. The coverage configuration
@@ -1048,6 +1152,31 @@ suite's measured baseline. To raise them, review `measured-floors.json` in the u
 artifact and commit the desired increases. A successful change must meet the proposed floors
 as well as the changed-line minimum.
 
-The nightly keeps the full E2E matrix, Browser AI hardware admission, platform and desktop proofs,
+The nightly owns the full E2E matrix, Browser AI hardware admission, platform and desktop proofs,
 full-history secret scan and security analysis. Production deployment remains downstream of that
 full successful train. Scoped PR coverage supplements rather than replaces this full-load gate.
+
+The native render-invariance suite is nightly-only. Its cases live in
+`crates/sourdaw-native/src/commands/graph/tests/render_invariance.rs`, are `#[ignore]`d and are
+named `render_invariance_*`, so pull-request CI reports them ignored and spends nothing on them.
+The nightly `native-macos` leg runs them in its `Native render invariance` step:
+`cargo test --package sourdaw-native --features napi-addon render_invariance -- --ignored`.
+They prove that a rich graph prints bit-identically twice and at a spread of block sizes up to
+the live callback ceiling, that a latent built-in's real delay is the latency it declares (plus
+any smear its source documents as deliberately undeclared), and that tone
+level, pitch and musical time agree across sample rates. Stamped built-in device-parameter writes
+are not yet in the block-size case: they land at the head of the block that reaches them, so they
+join it once they land on their own frame.
+
+The export conformance suites
+(`src/modules/AudioRendering/useCases/audioExport/__tests__/exportConformance.*.spec.ts`) are
+nightly-only. They sit behind `describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')` and
+load their product imports dynamically inside that gate, so PR CI collects and skips them. The
+nightly `static` job runs them in its `Export conformance` step. Run them locally with:
+
+```sh
+SOURDAW_EXPORT_CONFORMANCE=1 node scripts/resourceGuard.ts --profile focused -- pnpm test:run src/modules/AudioRendering/useCases/audioExport/__tests__/exportConformance
+```
+
+They prove dither, sample-rate conversion, Vorbis alignment and gapless loops, loudness
+normalisation on the written file, and headers, channel layout and length.

@@ -145,6 +145,7 @@ vi.mock('../registerSupportingServicePorts', () => ({ registerSupportingServiceP
 vi.mock('../registerKernelPorts', () => ({ registerKernelPorts: vi.fn() }));
 vi.mock('../registerLiveMidiInputPorts', () => ({ registerLiveMidiInputPorts: vi.fn() }));
 vi.mock('../initAudioBufferCacheAccess', () => ({ initAudioBufferCacheAccess: vi.fn() }));
+vi.mock('../configureDeviceRuntimeSink', () => ({ configureDeviceRuntimeSink: vi.fn() }));
 
 vi.mock('#/modules/WorkspaceShell/useCases', () => ({
     resetDisplayScaleForStartup: mocks.resetDisplayScaleForStartup,
@@ -179,11 +180,14 @@ vi.mock('#/modules/MIDI/useCases', () => ({
     addChordEvent: vi.fn(),
     appendMidiNotes: vi.fn(),
     arpeggiate: vi.fn(),
+    isValidMidiNoteSnapshot: vi.fn(() => true),
+    projectSyncopatedArpeggio: vi.fn(() => null),
     assignGrooveTemplate: vi.fn(),
     canPrepareMidiClipGlueState: vi.fn(),
     createGrooveTemplate: vi.fn(),
     downloadMidiFile: vi.fn(),
     commitRecordedControllers: vi.fn(),
+    endRecordedControllerTake: vi.fn(() => Promise.resolve()),
     discardRecordedControllers: vi.fn(),
     planRecordedControllers: vi.fn(),
     isOverdubLanding: () => false,
@@ -254,6 +258,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     isAppActionConflictError: vi.fn(() => false),
     setCommandEventBus: mocks.setCommandEventBus,
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
     clearUndoHistory: vi.fn(),
     describeAppActionRefusal: vi.fn(),
     isAppActionAdmissionRefusal: vi.fn(),

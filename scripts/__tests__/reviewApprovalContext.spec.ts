@@ -13,6 +13,7 @@ import {
     spawnCapture,
 } from '../githubAppIdentity.ts';
 import { shellPort } from '../publishReview.ts';
+import { GENERAL_REVIEW_POLICY_MARKER, readGeneralReviewPolicy } from '../reviewPolicyMarker.ts';
 import { writeLaneStack, type LaneStack } from '../stackedLanes.ts';
 
 const FIXTURE_TOKEN = ['ghs', 'fixture'].join('_');
@@ -313,6 +314,33 @@ describe('real shell live review comparison', () => {
             );
         } finally {
             removeFixture(f.root);
+        }
+    });
+});
+
+describe('general review policy trust', () => {
+    it('requires the marker on the governing base and its trusted ancestor, and fails closed on unreadable objects', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-general-policy-'));
+        const git = (args: string[]) => spawnCapture('git', args, { cwd: root });
+        const commit = (message: string) => {
+            git(['add', 'AGENTS.md']);
+            git(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-m', message]);
+            return git(['rev-parse', 'HEAD']);
+        };
+        try {
+            git(['init', '-b', 'main']);
+            writeFileSync(join(root, 'AGENTS.md'), '# Review\n');
+            const old = commit('old');
+            git(['checkout', '-b', 'untrusted']);
+            writeFileSync(join(root, 'AGENTS.md'), `${GENERAL_REVIEW_POLICY_MARKER}\n`);
+            const marked = commit('marked');
+            expect(readGeneralReviewPolicy(root, marked, old, spawnCapture)).toBe(false);
+            expect(readGeneralReviewPolicy(root, marked, marked, spawnCapture)).toBe(true);
+            expect(readGeneralReviewPolicy(root, old, marked, spawnCapture)).toBe(false);
+            expect(() => readGeneralReviewPolicy(root, marked, '', spawnCapture)).toThrow(/valid verified base/);
+            expect(() => readGeneralReviewPolicy(root, marked, 'f'.repeat(40), spawnCapture)).toThrow();
+        } finally {
+            removeFixture(root);
         }
     });
 });

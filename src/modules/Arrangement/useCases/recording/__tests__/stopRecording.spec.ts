@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { defaultTransportState } from '#/modules/Transport/stores';
 
 import { recordingPassTiming } from '../recordingPassTiming';
@@ -17,7 +18,7 @@ const mocks = vi.hoisted(
         transportStoreValue: TransportState | null;
         takeLaneStoreValue: { value: TakeLaneStoreState | null };
         takeLaneStoreSet: Mock<typeof takeLaneStore.set>;
-        activeRecordingRef: { current: string[] };
+        activeRecordingRef: { current: string[]; overdubTargets: unknown[] };
         commitRecording: Mock<(clip: unknown) => Promise<void>>;
     } => ({
         getTrackState: vi.fn<typeof import('../../../repositories/track/getTrackState').getTrackState>(),
@@ -25,7 +26,7 @@ const mocks = vi.hoisted(
         transportStoreValue: null,
         takeLaneStoreValue: { value: { lanes: [] } },
         takeLaneStoreSet: vi.fn<typeof import('#/modules/Arrangement/stores/takeLaneStore').takeLaneStore.set>(),
-        activeRecordingRef: { current: ['c1'] },
+        activeRecordingRef: { current: ['c1'], overdubTargets: [] },
         commitRecording: vi.fn<(clip: unknown) => Promise<void>>(() => Promise.resolve()),
     })
 );
@@ -67,7 +68,9 @@ vi.mock('../commitRecording', () => ({
 describe('stopRecording', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         mocks.activeRecordingRef.current = ['c1'];
+        mocks.activeRecordingRef.overdubTargets = [];
         recordingPassTiming.retire('c1');
     });
 

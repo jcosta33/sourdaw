@@ -2088,9 +2088,332 @@ fn native_clap_auxiliary_return_accepts_mono_layouts() {
                 .as_mut()
                 .unwrap()
                 .transport_position_snapshot()
-                .clap_aux_return_readiness,
+                .clap_aux_return_readiness
+                .into_iter()
+                .flatten()
+                .next()
+                .map(|(_, readiness)| readiness),
             Some(ClapAuxReturnReadiness::ActivationInvalidated)
         );
+    }
+}
+
+mod clap_return_alignment;
+
+#[test]
+fn native_clap_auxiliary_returns_keep_distinct_buses_in_both_orders() {
+    use sourdaw_harness_fx::{
+        CLAP_AUX_B_PORT_ID, CLAP_MONO_AUX_LAST_PLUGIN_ID, CLAP_MONO_AUX_PLUGIN_ID,
+        CLAP_MONO_AUX_PORT_ID,
+    };
+    const BLOCK: usize = daw_engine::offline::OFFLINE_BLOCK_FRAMES;
+    const PROGRAMME: [f32; 2] = [0.125, -0.0625];
+    const MONO: [f32; 2] = [0.09375, 0.09375];
+    const STEREO: [f32; 2] = [-0.09375, 0.03125];
+    const SILENCE: [f32; 2] = [0.0; 2];
+    const OTHER_INSTANCE: &str = "fx-other";
+    const OTHER_DEVICE: &str = "other-fx";
+    for descriptor_id in [CLAP_MONO_AUX_PLUGIN_ID, CLAP_MONO_AUX_LAST_PLUGIN_ID] {
+        for bus_order in [["return-a", "return-b"], ["return-b", "return-a"]] {
+            let fx = InstalledFx::create("clap-paired-returns");
+            let mut device = fx_device();
+            device["externalPluginId"] = json!(descriptor_id);
+            let mut other_device = device.clone();
+            other_device["id"] = json!(OTHER_DEVICE);
+            other_device["externalInstanceId"] = json!(OTHER_INSTANCE);
+            let (mut engine, mut output) =
+                daw_engine::capture_lifecycle_fixture(64, false).expect("native output callback");
+            let state = AppState::default();
+            let hosted = attach(
+                &state,
+                live_runtime(&fx, Format::Clap, descriptor_id),
+                fx.instrument_resolution(Format::Clap, descriptor_id),
+                DeviceKind::Generator,
+            );
+            engine
+                .add_hosted_plugin(
+                    ENGINE_PLUGIN_ID,
+                    Box::new(HostedPluginSlot::new(Arc::clone(&hosted))),
+                )
+                .expect("register instrument");
+            let other = Arc::new(SharedHostedPlugin::new(live_runtime(
+                &fx,
+                Format::Clap,
+                descriptor_id,
+            )));
+            state.engine_plugins.lock().expect("engine plugins").insert(
+                OTHER_INSTANCE.to_owned(),
+                EnginePluginInstanceData {
+                    engine_plugin_id: ENGINE_PLUGIN_ID + 1,
+                    runtime: Arc::clone(&other),
+                    name: "Second CLAP fixture".to_owned(),
+                    parameters: Vec::new(),
+                    has_gui: false,
+                    chain_kind: DeviceKind::Generator,
+                    parameter_events: None,
+                    load_resolution: fx.instrument_resolution(Format::Clap, descriptor_id),
+                },
+            );
+            engine
+                .add_hosted_plugin(ENGINE_PLUGIN_ID + 1, Box::new(HostedPluginSlot::new(other)))
+                .expect("register the distinct instrument");
+            *state.engine.lock().expect("engine") = Some(engine);
+            let ports = crate::commands::plugins::read_clap_aux_outputs(INSTANCE, &state)
+                .expect("active layout witnesses");
+            let expected_ports = if descriptor_id == CLAP_MONO_AUX_PLUGIN_ID {
+                [CLAP_MONO_AUX_PORT_ID, CLAP_AUX_B_PORT_ID]
+            } else {
+                [CLAP_AUX_B_PORT_ID, CLAP_MONO_AUX_PORT_ID]
+            };
+            assert_eq!(
+                ports.iter().map(|port| port.port_id).collect::<Vec<_>>(),
+                expected_ports
+            );
+            let witness = &ports[0].layout_witness;
+            assert_eq!(&ports[1].layout_witness, witness);
+            let apply = |commands| {
+                block_on_test(apply_graph_commands(
+                    batch(commands),
+                    &state,
+                    &CrumbsState::default(),
+                ))
+                .expect("submit graph")
+            };
+            let create_bus = |id: &str| {
+                json!({ "kind": "create-bus-strip", "busId": id, "name": id,
+                "state": { "gain": 1, "pan": 0, "muted": false, "soloGated": false, "vcaMultiplier": 1 },
+                "devices": [], "honorMuted": true, "contributesAudio": true })
+            };
+            let note = |frame: usize, is_note_on: bool| {
+                json!({ "time": frame as f64 / LIVE_RATE,
+                "note": 60, "velocity": 127, "channel": 0, "isNoteOn": is_note_on })
+            };
+            let applied = |result: Value| assert_eq!(result["application"], "applied", "{result}");
+            let refused =
+                |result: Value| assert_eq!(result["application"], "not-applied", "{result}");
+            applied(apply(vec![
+                create_bus(bus_order[0]),
+                create_bus(bus_order[1]),
+                create_bus("spare"),
+                create_bus("upstream"),
+                strip("t1", json!([device])),
+                strip("other", json!([other_device])),
+                json!({ "kind": "set-track-output", "trackId": "upstream",
+                    "target": { "kind": "track", "trackId": "t1" } }),
+                schedule_notes(vec![note(BLOCK - 1, true), note(2 * BLOCK + 1, false)]),
+            ]));
+            let bus_ids = ["return-a", "return-b"].map(|id| {
+                state
+                    .graph
+                    .lock()
+                    .unwrap()
+                    .bus_native_id(id)
+                    .expect("Bus ID")
+            });
+            output.render(1).expect("settle stopped graph");
+
+            let connect = |bus_id: &str, port_id, layout: &str| {
+                json!({
+                    "kind": "connect-clap-aux-return", "sourceTrackId": "t1", "busId": bus_id,
+                    "source": { "deviceId": "d-fx", "instanceId": INSTANCE, "layoutWitness": layout, "portId": port_id }
+                })
+            };
+            let play = json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0, "locate": false });
+            let stop = json!({ "kind": "set-transport", "playing": false, "positionSeconds": 0 });
+            let write = |id: &str, kind: &str, value: f32| {
+                json!({
+                    "kind": "write-parameter", "target": { "kind": kind, "trackId": id },
+                    "write": { "shape": "step", "time": 0, "value": value }
+                })
+            };
+            let verify = |output: &mut daw_engine::CaptureLifecycleDriver,
+                          master: [f32; 2],
+                          buses: [[f32; 2]; 2]| {
+                for block in 0..3 {
+                    output.service_owner_commands();
+                    let pcm = assert_no_alloc::assert_no_alloc(|| output.render_pcm(BLOCK))
+                        .expect("stereo callback PCM")
+                        .to_vec();
+                    for (bus_id, expected) in bus_ids.into_iter().zip(buses) {
+                        let (left, right) = output.bus_input(bus_id, BLOCK).expect("Bus input");
+                        for offset in 0..BLOCK {
+                            let frame = block * BLOCK + offset;
+                            let sign = clap_return_fixture_sign(frame, BLOCK);
+                            assert_eq!(
+                                [left[offset], right[offset]],
+                                expected.map(|sample| sample * sign),
+                                "{descriptor_id} {bus_order:?} Bus {bus_id} frame {frame}"
+                            );
+                        }
+                    }
+                    for (offset, actual) in pcm.as_chunks::<2>().0.iter().enumerate() {
+                        let frame = block * BLOCK + offset;
+                        let sign = clap_return_fixture_sign(frame, BLOCK);
+                        assert_eq!(
+                            *actual,
+                            master.map(|sample| sample * sign),
+                            "{descriptor_id} {bus_order:?} Master frame {frame}"
+                        );
+                    }
+                }
+                applied(apply(vec![stop.clone()]));
+                output.render(1).expect("settle stop");
+            };
+
+            applied(apply(vec![play.clone()]));
+            verify(&mut output, PROGRAMME, [SILENCE; 2]);
+            applied(apply(vec![connect(
+                "return-a",
+                CLAP_MONO_AUX_PORT_ID,
+                witness,
+            )]));
+            output.render(1).expect("settle Bus A");
+
+            let other_stereo =
+                crate::commands::plugins::read_clap_aux_outputs(OTHER_INSTANCE, &state)
+                    .expect("read the second instrument's active outputs")
+                    .into_iter()
+                    .find(|port| port.port_id == CLAP_AUX_B_PORT_ID && port.channel_count == 2)
+                    .expect("declared stereo port on the second instrument");
+            let other_result = apply(vec![json!({
+                "kind": "connect-clap-aux-return", "sourceTrackId": "other", "busId": "return-b",
+                "source": {
+                    "deviceId": OTHER_DEVICE, "instanceId": OTHER_INSTANCE,
+                    "layoutWitness": other_stereo.layout_witness, "portId": other_stereo.port_id
+                }
+            })]);
+            assert_eq!(other_result["application"], "not-applied", "{other_result}");
+            assert_eq!(
+                other_result["reason"],
+                "commands[0]: Connect both auxiliary returns to outputs on the same activated CLAP instrument"
+            );
+
+            let second_connection = apply(vec![connect("return-b", CLAP_AUX_B_PORT_ID, witness)]);
+            let incarnation = second_connection["engineIncarnation"]
+                .as_str()
+                .expect("the applied return names its engine")
+                .to_owned();
+            applied(second_connection);
+            output.render(1).expect("settle Bus B");
+            applied(apply(vec![play.clone()]));
+            verify(&mut output, [0.125, 0.0625], [MONO, STEREO]);
+
+            let scope_required =
+                "Disconnect a CLAP auxiliary return by Bus and current engine incarnation";
+            for (disconnect, reason) in [
+                (
+                    json!({ "kind": "disconnect-clap-aux-return" }),
+                    scope_required,
+                ),
+                (
+                    json!({ "kind": "disconnect-clap-aux-return", "busId": "return-a" }),
+                    scope_required,
+                ),
+                (
+                    json!({ "kind": "disconnect-clap-aux-return", "engineIncarnation": incarnation }),
+                    scope_required,
+                ),
+                (
+                    json!({ "kind": "disconnect-clap-aux-return", "busId": "return-a",
+                            "engineIncarnation": "stale-incarnation" }),
+                    "stale or unavailable",
+                ),
+            ] {
+                let result = apply(vec![disconnect]);
+                assert_eq!(result["application"], "not-applied", "{result}");
+                assert!(
+                    result["reason"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .contains(reason),
+                    "{result}"
+                );
+                applied(apply(vec![play.clone()]));
+                verify(&mut output, [0.125, 0.0625], [MONO, STEREO]);
+            }
+
+            refused(apply(vec![connect("return-b", 0, witness)]));
+            refused(apply(vec![connect(
+                "return-a",
+                CLAP_AUX_B_PORT_ID,
+                witness,
+            )]));
+            refused(apply(vec![connect(
+                "spare",
+                CLAP_MONO_AUX_PORT_ID,
+                witness,
+            )]));
+            refused(apply(vec![connect(
+                "return-a",
+                CLAP_MONO_AUX_PORT_ID,
+                "stale",
+            )]));
+            applied(apply(vec![
+                write("t1", "track-fader", 0.0),
+                write("return-b", "track-fader", 0.0),
+                play.clone(),
+            ]));
+            verify(&mut output, MONO, [MONO, STEREO]);
+            applied(apply(vec![
+                write("return-a", "track-fader", 0.0),
+                write("return-b", "track-fader", 0.5),
+                play.clone(),
+            ]));
+            verify(
+                &mut output,
+                STEREO.map(|sample| sample * 0.5),
+                [MONO, STEREO],
+            );
+
+            applied(apply(vec![json!({
+                "kind": "disconnect-clap-aux-return", "busId": "return-a",
+                "engineIncarnation": incarnation
+            })]));
+            output.render(1).expect("settle scoped disconnect");
+            applied(apply(vec![
+                write("return-b", "track-fader", 1.0),
+                play.clone(),
+            ]));
+            verify(&mut output, STEREO, [SILENCE, STEREO]);
+
+            applied(apply(vec![connect(
+                "return-a",
+                CLAP_MONO_AUX_PORT_ID,
+                witness,
+            )]));
+            output.render(1).expect("settle restored Bus A");
+            hosted
+                .try_with_control(Duration::from_millis(20), |plugin| match plugin {
+                    daw_plugin_host::HostedRuntime::Clap(plugin) => {
+                        plugin.reactivate_for_latency().map(|_| ())
+                    }
+                    daw_plugin_host::HostedRuntime::Vst3(_) => panic!("expected CLAP"),
+                })
+                .expect("invalidate the shared activation");
+            applied(apply(vec![write("t1", "track-fader", 1.0), play]));
+            verify(&mut output, PROGRAMME, [SILENCE; 2]);
+            let position =
+                block_on_test(crate::commands::engine_transport::engine_transport_position(&state))
+                    .expect("settled return readiness payload");
+            let readiness = serde_json::to_value(position).expect("transport wire payload");
+            assert_eq!(
+                readiness["clapAuxReturnReadiness"],
+                json!({
+                    "return-a": "activation-invalidated", "return-b": "activation-invalidated"
+                })
+            );
+        }
+    }
+}
+
+fn clap_return_fixture_sign(frame: usize, block: usize) -> f32 {
+    if !(block - 1..2 * block + 1).contains(&frame) {
+        return 0.0;
+    }
+    if (frame - (block - 1)) % 113 < 56 {
+        1.0
+    } else {
+        -1.0
     }
 }
 
@@ -2221,7 +2544,11 @@ fn verify_native_clap_aux_return(descriptor_id: &str, return_b_first: bool) {
             .as_mut()
             .unwrap()
             .transport_position_snapshot()
-            .clap_aux_return_readiness,
+            .clap_aux_return_readiness
+            .into_iter()
+            .flatten()
+            .next()
+            .map(|(_, readiness)| readiness),
         Some(ClapAuxReturnReadiness::Ready)
     );
     // A later ordinary edge must also account for the installed return.
@@ -2321,6 +2648,10 @@ fn verify_native_clap_aux_return(descriptor_id: &str, return_b_first: bool) {
             .unwrap()
             .transport_position_snapshot()
             .clap_aux_return_readiness
+            .into_iter()
+            .flatten()
+            .next()
+            .map(|(_, readiness)| readiness)
     };
     let unserved_before = hosted.unserved_blocks();
     hosted
@@ -2354,7 +2685,10 @@ fn verify_native_clap_aux_return(descriptor_id: &str, return_b_first: bool) {
             .expect("the normal transport read exposes the callback observation");
     let wire = serde_json::to_value(position).expect("the transport observation serializes");
     assert_eq!(wire["playing"], true);
-    assert_eq!(wire["clapAuxReturnReadiness"], "activation-invalidated");
+    assert_eq!(
+        wire["clapAuxReturnReadiness"]["return"],
+        "activation-invalidated"
+    );
 }
 
 #[test]
@@ -3835,42 +4169,89 @@ fn a_cancel_between_the_capture_and_the_first_construction_runs_no_ui_task() {
     assert_eq!(ui.tasks_run(), 0, "no UI-thread task ran");
 }
 
-/// Set by [`enter_then_read_live_state`] once the capture is under way.
-static CAPTURE_ENTERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+thread_local! {
+    /// Whether this thread's live-state capture reports its gate wait's cancel
+    /// reads; set by [`watch_gate_wait_then_read_live_state`].
+    static GATE_WAIT_WATCHED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
-fn enter_then_read_live_state(
+/// Set once a watched capture's gate wait has read the cancel and found none.
+static GATE_WAIT_READ_NO_CANCEL: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Called by [`read_live_state`]'s gate-wait closure with each cancel read.
+/// The gate wait calls that closure only after a failed take of the held gate,
+/// so a read that found no cancel proves the capture is waiting on the gate and
+/// that only a later read can see a cancel sent after it.
+pub(super) fn note_gate_wait_cancel_read(cancelled: bool) {
+    if GATE_WAIT_WATCHED.get() && !cancelled {
+        GATE_WAIT_READ_NO_CANCEL.store(true, Ordering::SeqCst);
+    }
+}
+
+fn watch_gate_wait_then_read_live_state(
     runtime: &SharedHostedPlugin,
     state: &AppState,
     render_control: &OfflineRenderControl,
 ) -> Result<Vec<u8>, PluginCommandError> {
-    CAPTURE_ENTERED.store(true, Ordering::SeqCst);
-    read_live_state(runtime, state, render_control)
+    GATE_WAIT_WATCHED.set(true);
+    let read = read_live_state(runtime, state, render_control);
+    GATE_WAIT_WATCHED.set(false);
+    read
 }
 
 /// A capture waiting on the live instance's held control gate ends once the
-/// render is cancelled, instead of waiting out the control timeout.
+/// render is cancelled, while the gate is still held.
+///
+/// The cancel is sent only once the gate wait has read it and found none, so
+/// only a later read in that wait can end it. The hold then lets go on its own
+/// `HELD_AFTER_CANCEL` after the cancel, inside the instance's gate deadline,
+/// so a wait the cancel did not end takes the gate and the render returns only
+/// after the gate is free. The observable is that ordering: the render has
+/// returned and the gate is still held. A correct run still fails if the render
+/// takes longer than `REACHES_GATE_WITHIN` to start waiting on the gate, or
+/// longer than `HELD_AFTER_CANCEL` from the cancel to the gate probe.
 #[test]
 fn a_cancel_cuts_short_a_live_state_capture_waiting_on_a_held_control_gate() {
-    const HELD_FOR: Duration = Duration::from_secs(10);
-    const CUT_SHORT_WITHIN: Duration = Duration::from_millis(500);
+    const REACHES_GATE_WITHIN: Duration = Duration::from_secs(20);
+    const HELD_AFTER_CANCEL: Duration = Duration::from_secs(20);
+    const GATE_DEADLINE: Duration = Duration::from_secs(60);
+    const _: () = assert!(
+        REACHES_GATE_WITHIN.as_secs() + HELD_AFTER_CANCEL.as_secs() < GATE_DEADLINE.as_secs()
+    );
     let fx = InstalledFx::create("cancel-held-gate");
-    let (state, live) = state_with_live_fx(&fx, Format::Clap);
+    let state = AppState::default();
+    let descriptor = processing_class(Format::Clap);
+    let live = Arc::new(
+        SharedHostedPlugin::new(live_runtime(&fx, Format::Clap, &descriptor))
+            .with_control_gate_deadline(GATE_DEADLINE),
+    );
+    record_engine_instance(
+        &state,
+        Arc::clone(&live),
+        fx.load_resolution(Format::Clap, &descriptor),
+        DeviceKind::Effect,
+        ENGINE_PLUGIN_ID,
+    );
+    register_material(&state);
     let ui = RecordingUiThread::start();
-    CAPTURE_ENTERED.store(false, Ordering::SeqCst);
+    GATE_WAIT_READ_NO_CANCEL.store(false, Ordering::SeqCst);
     let mut seams = fx.seams();
-    seams.capture_state = enter_then_read_live_state;
+    seams.capture_state = watch_gate_wait_then_read_live_state;
     let (holding, hold_reached) = mpsc::channel::<()>();
-    let (release_hold, hold_released) = mpsc::channel::<()>();
+    let (cancel_sent, cancel_reached) = mpsc::channel::<()>();
+    let (release, released) = mpsc::channel::<()>();
 
-    let (outcome, cut_short_in) = thread::scope(|scope| {
+    let (outcome, gate_after_render) = thread::scope(|scope| {
         let held = &live;
         scope.spawn(move || {
-            held.with_control(OFFLINE_CONTROL_TIMEOUT, |_| {
+            let _ = held.with_control(OFFLINE_CONTROL_TIMEOUT, |_| {
                 holding.send(()).expect("the test is watching the hold");
-                let _ = hold_released.recv_timeout(HELD_FOR);
+                if cancel_reached.recv_timeout(REACHES_GATE_WITHIN).is_ok() {
+                    let _ = released.recv_timeout(HELD_AFTER_CANCEL);
+                }
                 Ok::<_, std::convert::Infallible>(())
-            })
-            .expect("the hold runs");
+            });
         });
         hold_reached
             .recv_timeout(Duration::from_secs(10))
@@ -3884,23 +4265,33 @@ fn a_cancel_cuts_short_a_live_state_capture_waiting_on_a_held_control_gate() {
                 Some("render-held-gate"),
             )
         });
-        while !CAPTURE_ENTERED.load(Ordering::SeqCst) {
-            assert!(!rendering.is_finished(), "the render ended before capture");
+        while !GATE_WAIT_READ_NO_CANCEL.load(Ordering::SeqCst) {
+            assert!(
+                !rendering.is_finished(),
+                "the render ended before its capture waited on the held gate"
+            );
             thread::yield_now();
         }
         cancel_graph_offline("render-held-gate".to_string(), &state).expect("the cancel lands");
-        let cancelled_at = std::time::Instant::now();
+        let _ = cancel_sent.send(());
         let outcome = rendering.join().expect("the render thread returns");
-        let cut_short_in = cancelled_at.elapsed();
-        release_hold.send(()).expect("the hold is waiting");
-        (outcome, cut_short_in)
+        let gate_after_render = live.try_with_control(Duration::from_millis(10), |_| {
+            Ok::<_, std::convert::Infallible>(())
+        });
+        let _ = release.send(());
+        (outcome, gate_after_render)
     });
 
     let refusal = outcome.expect_err("a render cancelled while capturing returns no print");
     assert!(refusal.starts_with(OFFLINE_RENDER_CANCELLED), "{refusal}");
     assert!(
-        cut_short_in < CUT_SHORT_WITHIN,
-        "the cancel ended the wait on the held gate: {cut_short_in:?}"
+        matches!(
+            gate_after_render,
+            Err(crate::host::native_bridge::PluginControlError::Refused(
+                PluginControlRefusal::GateBusy { .. }
+            ))
+        ),
+        "the render returned while the hold still had the gate: {gate_after_render:?}"
     );
     assert_eq!(ui.tasks_run(), 0, "no instance was constructed");
 }

@@ -1,5 +1,6 @@
 import { inject } from '#/infra/di/inject';
 import {
+    getTrackStrip,
     hostsPadOutputs,
     removeBusStrip,
     removeTrackStrip,
@@ -141,7 +142,9 @@ export const removeTrack = inject({ eventBus: ArrangementEventBus })(
             async function runRuntimeRemoval(): Promise<void> {
                 const effects: Array<() => void> = [...deferredSidechainRuntimeEffects];
                 effects.push(() => stopTrackInputMonitoring(trackId));
-                if (shouldCreateLiveTrackStrip(removedTrack, hostsPadOutputs)) {
+                // A prior action in the same Undo batch (such as restorePresetDeviceChain)
+                // may have emptied a folder's devices while its live TrackNode strip still exists.
+                if (shouldCreateLiveTrackStrip(removedTrack, hostsPadOutputs) || getTrackStrip(trackId) !== undefined) {
                     effects.push(() => removeTrackStrip(trackId));
                 }
                 if (removedTrack.kind === 'bus') {
