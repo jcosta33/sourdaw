@@ -309,7 +309,8 @@ async function contentsProof(root: string, proof: Json, identity: ReleaseIdentit
     const desktop = record(proof.desktop, 'release proof desktop');
     if (
         desktop.contentsManifestPath !== CONTENTS_MANIFEST ||
-        desktop.artifactPath !== `desktop/${macZipName(identity.version)}`
+        desktop.artifactPath !== `desktop/${macZipName(identity.version)}` ||
+        desktop.dmgPath !== `desktop/Sourdaw-${identity.version}-arm64.dmg`
     ) {
         fail(`${CONTENTS_MANIFEST}: desktop proof paths do not match the expected release`);
     }
@@ -318,7 +319,9 @@ async function contentsProof(root: string, proof: Json, identity: ReleaseIdentit
     assertIdentity(contents, 2, identity.revision, CONTENTS_MANIFEST);
     if (
         contents.artifact !== 'desktop-contents' ||
-        contents.archiveSha256 !== sha256(desktop.artifactSha256, CONTENTS_MANIFEST)
+        !Array.isArray(contents.appTree) ||
+        contents.archiveSha256 !== sha256(desktop.artifactSha256, CONTENTS_MANIFEST) ||
+        contents.dmgSha256 !== sha256(desktop.dmgSha256, CONTENTS_MANIFEST)
     ) {
         fail(`${CONTENTS_MANIFEST}: desktop archive identity does not match the proof`);
     }
@@ -408,10 +411,29 @@ async function claims(
         proof = await readJson(root, RELEASE_PROOF);
         assertIdentity(proof, 2, identity.revision, RELEASE_PROOF);
         const needsContents = selected.some(
-            ({ kind, path }) => kind === 'legal' || (kind === 'evidence' && path === CONTENTS_MANIFEST)
+            ({ kind, path }) =>
+                kind === 'legal' ||
+                (kind === 'evidence' && path === CONTENTS_MANIFEST) ||
+                (kind === 'package' &&
+                    (path === macZipName(identity.version) || path === `Sourdaw-${identity.version}-arm64.dmg`))
         );
         if (needsContents) {
             desktop = await contentsProof(root, proof, identity);
+        }
+    }
+
+    if (packageClaims !== undefined && desktop !== undefined) {
+        for (const item of selected) {
+            if (item.kind !== 'package') {
+                continue;
+            }
+            const packageIdentity = packageClaim(packageClaims, item);
+            if (
+                (packageIdentity.format === 'zip' && packageIdentity.sha256 !== desktop.contents.archiveSha256) ||
+                (packageIdentity.format === 'dmg' && packageIdentity.sha256 !== desktop.contents.dmgSha256)
+            ) {
+                fail(`${item.path}: package manifest does not match the desktop pair proof`);
+            }
         }
     }
 
