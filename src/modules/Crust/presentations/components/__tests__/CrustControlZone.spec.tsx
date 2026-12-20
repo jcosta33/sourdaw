@@ -1,8 +1,9 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { type CrustPatch, DEFAULT_CRUST_PATCH } from '../../../models/CrustPatch';
 import { CrustControlZone } from '../CrustControlZone';
+import { CrustLimiterModeControls } from '../CrustLimiterModeControls';
 
 describe('CrustControlZone', () => {
     it('offers limiter controls at a saved Play tier', () => {
@@ -20,9 +21,25 @@ describe('CrustControlZone', () => {
         );
 
         expect(screen.getByRole('combobox', { name: 'Crust section' })).toHaveValue('Limiter');
-        expect(screen.getByText('Algorithm')).toBeInTheDocument();
         expect(screen.getByRole('switch', { name: /attack auto/i })).toBeInTheDocument();
         expect(screen.getByRole('switch', { name: /release auto/i })).toBeInTheDocument();
+    });
+
+    it('shows literal Lookahead values at zero and fractional milliseconds', () => {
+        const props = {
+            setParam: vi.fn(),
+            lufsIntegrated: -14,
+            lufsShortTerm: -14,
+            lufsMomentary: -14,
+            lra: 4,
+            truepeakMax: -1,
+            grDb: 0,
+        };
+        const { rerender } = render(<CrustControlZone {...props} patch={{ ...DEFAULT_CRUST_PATCH, lookahead: 0 }} />);
+
+        expect(screen.getByText('0 ms')).toBeInTheDocument();
+        rerender(<CrustControlZone {...props} patch={{ ...DEFAULT_CRUST_PATCH, lookahead: 0.1 }} />);
+        expect(screen.getByText('0.1 ms')).toBeInTheDocument();
     });
 
     // NOTE on the `setParam` per-key type-safety fix (widened Setter -> generic
@@ -35,18 +52,12 @@ describe('CrustControlZone', () => {
     // `setParam`.
     it('forwards the algorithm id to setParam when a pill is clicked', () => {
         const setParam = vi.fn<(key: keyof CrustPatch, value: unknown) => void>();
-        render(
-            <CrustControlZone
-                patch={DEFAULT_CRUST_PATCH}
-                setParam={setParam}
-                lufsIntegrated={-14}
-                lufsShortTerm={-14}
-                lufsMomentary={-14}
-                lra={4}
-                truepeakMax={-1}
-                grDb={0}
-            />
-        );
+        render(<CrustLimiterModeControls patch={DEFAULT_CRUST_PATCH} setParam={setParam} />);
+
+        const algorithm = within(screen.getByRole('group', { name: 'Limiter algorithm' }));
+        expect(algorithm.getByText('Algorithm')).toBeVisible();
+        expect(algorithm.getByText('Clean ceiling, no color')).toBeInTheDocument();
+        expect(algorithm.getByRole('button', { name: 'Transparent' })).toHaveAttribute('aria-pressed', 'true');
 
         fireEvent.click(screen.getByText('Punchy'));
         expect(setParam).toHaveBeenCalledTimes(1);
