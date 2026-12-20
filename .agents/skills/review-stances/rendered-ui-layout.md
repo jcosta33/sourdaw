@@ -32,10 +32,10 @@ row multiplicity.
    `restoreFocusAfterModeChangeRef` on a mode change must fail "keeps unrelated focus outside the footer through a mode change", each under
    `pnpm guard --profile focused -- pnpm test:run
 src/modules/WorkspaceShell/presentations/views/__tests__/StatusBar.spec.tsx`. Focus restored from portaled
-   Project Links items across real mode changes is observed only in the browser: read the affected end-to-end job
-   that runs "restores focus from portaled Project Links items after each mode change at 2 UI scale" in
+   Project Links items across real mode changes is observed only in the browser: run, with a guarded `pnpm guard --profile broad -- pnpm test:e2e <spec>` and the latest nightly `e2e` job,
+   "restores focus from portaled Project Links items after each mode change at 2 UI scale" in
    `tests/e2e/statusBarResponsive.spec.ts` on the head.
-4. **A canvas surface proves a fresh paint, not presence (Crumbs waveform, #5780; ruler, #5247).** Read the affected end-to-end job that runs the paint case on the head, and run the ruler
+4. **A canvas surface proves a fresh paint, not presence (Crumbs waveform, #5780; ruler, #5247).** Run the paint case on the head with a guarded `pnpm guard --profile broad -- pnpm test:e2e <spec>`, read the latest nightly `e2e` job, and run the ruler
    subscription mutation against
    `src/modules/Arrangement/presentations/views/__tests__/BeatRulerBar.meterMap.integration.spec.tsx` under the
    focused guard. A setter call, mounted canvas, counter or an older matching frame cannot show stale pixels.
@@ -48,8 +48,8 @@ src/modules/WorkspaceShell/presentations/views/__tests__/StatusBar.spec.tsx`. Fo
    after each, observing the real painter's fill, labels and strokes; a matching earlier frame is not a fresh
    read. Restoring the empty-data early return, or replacing the subscribed hook with an imperative read, must
    fail the unchanged pixel, stopped map-change or history paint case.
-5. **The requested size and the allocated rectangle are asserted separately.** Read the
-   affected end-to-end job that runs the panel case on the head, and from the fixed commit checks that both
+5. **The requested size and the allocated rectangle are asserted separately.** Run
+   the panel case on the head with a guarded `pnpm guard --profile broad -- pnpm test:e2e <spec>`, read the latest nightly `e2e` job, and from the fixed commit checks that both
    values are asserted. An element's inline `style.height` (or flex basis) is the requested CSS size; its
    bounding rect is what layout allocated, and flex can shrink a panel below its request. Make a sibling push the
    panel below its request: a case asserting only `style.height` or the flex basis stays green and must go red,

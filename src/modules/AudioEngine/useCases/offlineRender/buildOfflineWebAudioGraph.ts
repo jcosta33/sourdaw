@@ -1,5 +1,6 @@
 import { type Track } from '#/modules/Arrangement/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
+import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
 import { createExportError } from '../../errors/ExportError';
 import { type AudioGraphApplyResult, type AudioGraphCommand } from '../../models/AudioGraphBackend';
@@ -149,6 +150,7 @@ function insertAdjustmentBusChains({
     masterNode: AudioNode;
     onWarning?: OfflineRenderOptions['onWarning'];
 }): void {
+    const sum = offlineDeterministicSum(offlineCtx);
     let warnedMovingDsp = false;
     for (const track of plan.allRenderableTracks) {
         const strip = trackStripsById.get(track.id);
@@ -184,13 +186,13 @@ function insertAdjustmentBusChains({
             targetNode = trackStripsById.get(outputTarget.trackId)?.inputNode ?? masterNode;
         }
         try {
-            strip.outputNode.disconnect(targetNode);
+            sum.disconnect(strip.outputNode, targetNode);
         } catch {
             // The edge `set-track-output` wired is the one being replaced; if
             // it was already gone there is nothing to unwind.
         }
         const buses = createOfflineAdjustmentBusChain({ context: offlineCtx, layers: steadyDsp });
-        wireAdjustmentBusChain(strip.outputNode, buses, targetNode);
+        wireAdjustmentBusChain(strip.outputNode, buses, targetNode, offlineCtx);
     }
 }
 
@@ -446,6 +448,7 @@ export async function buildOfflineWebAudioGraph(args: GraphInput) {
     });
     connectOfflineSidechainRoutes({
         offlineCtx,
+        connector: offlineDeterministicSum(offlineCtx),
         routes: sidechainRoutes,
         trackStripsById,
         deviceEntriesByTrack,

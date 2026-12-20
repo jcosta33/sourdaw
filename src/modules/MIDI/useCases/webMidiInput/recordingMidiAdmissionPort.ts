@@ -12,6 +12,8 @@ export type RecordingMidiAdmissionPort = {
         audioTime: number;
         position: EventPosition;
         initialExpression?: RecordingMidiAdmission['initialExpression'];
+        /** Placement `resolveRecordingPlacement` picks for the raw admitted beat. */
+        overdubPlacement?: RecordingMidiAdmission['overdubPlacement'];
     }): RecordingMidiAdmission | null;
     admitRecordingMidiNoteOff(input: {
         channel: number;

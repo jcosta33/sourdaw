@@ -932,6 +932,7 @@ vi.mock('#/modules/Yeast/useCases', () => ({
     configureYeastRuntime: noop,
     copyYeastRack: callbackWiring.copyYeastRack,
     createOfflineYeastMidiProcessor: noop,
+    getYeastCommandDeviceTypes: () => ({}),
     getYeastHandlers: sentinelHandlers('Yeast'),
     processRealtimeMidiInput: noop,
     teardownYeastRuntime: callbackWiring.teardownYeastRuntime,

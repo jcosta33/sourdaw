@@ -75,6 +75,57 @@ function sameLoopRegion(left: EngineLoopRegion | null, right: EngineLoopRegion |
     );
 }
 
+function invalidateFlatClock(owner: object): void {
+    const session = nativeLiveGraphSession;
+    const source = session.clipProgrammeSource;
+    if (session.backend === owner && source && source.flatTempoBpm !== null) {
+        session.clipProgrammeSource = { ...source, flatTempoBpm: null };
+    }
+}
+
+function matchesFlatClock(maps: EngineTransportMaps, tempo: number): boolean {
+    return maps.tempo.length === 1 && maps.tempo[0]?.startSeconds === 0 && maps.tempo[0].beatsPerMinute === tempo;
+}
+
+function prepareClockForMaps(owner: object, maps: EngineTransportMaps): boolean {
+    const source = nativeLiveGraphSession.clipProgrammeSource;
+    const loopChanged = !sameLoopRegion(maps.loopRegion, nativeLiveGraphSession.loopRegion);
+    // A failed IPC may still have changed the engine clock; a differing
+    // attempt therefore ends this play's flat-clock proof before the await.
+    if (source && source.flatTempoBpm !== null && !matchesFlatClock(maps, source.flatTempoBpm)) {
+        invalidateFlatClock(owner);
+    }
+    return loopChanged;
+}
+
+function invalidateChangedLoop(owner: object, changed: boolean): void {
+    if (changed) {
+        invalidateFlatClock(owner);
+    }
+}
+
+async function rearmChangedLoop(input: {
+    owner: object;
+    region: EngineLoopRegion | null;
+    loopEnabled: boolean;
+    admittedBatch: number;
+}): Promise<void> {
+    try {
+        rearmNativeLiveAutomationWriterInPlace({
+            provenAfterBatch: input.admittedBatch,
+            positionSeconds: nativeEnginePlayheadFeed.reading?.positionSeconds,
+        });
+        await rearmNativeLiveMidiWriterInPlace({ positionSeconds: nativeEnginePlayheadFeed.reading?.positionSeconds });
+        const replaced = await replaceNativeLiveClipProgramme(input.loopEnabled ? input.region : null);
+        if (!replaced) {
+            invalidateFlatClock(input.owner);
+        }
+    } catch (error) {
+        invalidateFlatClock(input.owner);
+        throw error;
+    }
+}
+
 export function updateNativeLiveGraphSessionTransportMaps(
     input: UpdateNativeLiveGraphSessionTransportMapsInput
 ): Promise<UpdateNativeLiveGraphSessionTransportMapsResult> {
@@ -82,20 +133,22 @@ export function updateNativeLiveGraphSessionTransportMaps(
         if (!nativeLiveGraphSession.backend) {
             return { outcome: 'declined', reason: 'no live native graph session' };
         }
+        const owner = nativeLiveGraphSession.backend;
+        const loopChanged = prepareClockForMaps(owner, input.transportMaps);
         const captureMutation = nativeRecordingCaptureClockState.beginMutation('maps', input.recordingOwner);
         let maps: Awaited<ReturnType<typeof setEngineTransportMaps>>;
         try {
             maps = await setEngineTransportMaps(input.transportMaps);
         } catch (error) {
+            invalidateChangedLoop(owner, loopChanged);
             nativeRecordingCaptureClockState.settleMutation(captureMutation, 'unknown');
             throw error;
         }
         if (maps.outcome === 'declined') {
+            invalidateChangedLoop(owner, loopChanged);
             nativeRecordingCaptureClockState.settleMutation(captureMutation, 'rejected');
-            // The engine keeps the pair it already had, which is the pair
-            // this session installed at its start. The session itself is
-            // untouched: a refused maps write says nothing about the
-            // topology or the handle it was sent through.
+            // A declined result leaves the topology and handle untouched;
+            // the clock witness is conservative when IPC was ambiguous.
             return { outcome: 'declined', reason: maps.reason };
         }
         const region = input.transportMaps.loopRegion;
@@ -114,26 +167,12 @@ export function updateNativeLiveGraphSessionTransportMaps(
         }
 
         if (regionChanged) {
-            // The pass was written for the region that just went away — its
-            // seam re-arm would return the playhead to a loop start the engine
-            // no longer has. The install's own fence dates the new pass: the
-            // region it is written into is not the engine's until that batch
-            // has drained.
-            rearmNativeLiveAutomationWriterInPlace({
-                provenAfterBatch: maps.applied.admittedBatch,
-                positionSeconds: nativeEnginePlayheadFeed.reading?.positionSeconds,
+            await rearmChangedLoop({
+                owner,
+                region,
+                loopEnabled: maps.applied.loopEnabled,
+                admittedBatch: maps.applied.admittedBatch,
             });
-            // The note pass turns on the region too, and in the opposite
-            // direction from either side of the change: a pass that was looping
-            // holds the whole region and is never pumped, while one that is not
-            // holds a window and is. So a region arriving or leaving decides
-            // which of those a pass is, and only a re-read can change it.
-            await rearmNativeLiveMidiWriterInPlace({
-                positionSeconds: nativeEnginePlayheadFeed.reading?.positionSeconds,
-            });
-            // The clips were cut at the seam of the region that went away, so
-            // they are placed again for the one the engine now plays.
-            await replaceNativeLiveClipProgramme(maps.applied.loopEnabled ? region : null);
         }
         if (input.recordingGeometry) {
             return { outcome: 'updated', admittedBatch: maps.applied.admittedBatch };

@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { scheduleDrumVoice } from '../drumSynthVoices';
 import { scheduleBuiltinSynthNote } from '../scheduleBuiltinSynthNote';
 
 type ParamEvent = { method: string; value: number; time: number; param?: string };
@@ -52,15 +53,40 @@ function makeFakeContext() {
         };
     }
 
+    /** Channel data of every buffer `createBuffer` handed out, in order. */
+    const createdBuffers: Float32Array[] = [];
+
+    /** Every buffer a noise source was handed, in assignment order. */
+    const playedBuffers: { getChannelData: (channel: number) => Float32Array }[] = [];
+
+    function makeBufferSource() {
+        return {
+            set buffer(value: { getChannelData: (channel: number) => Float32Array }) {
+                playedBuffers.push(value);
+            },
+            connect: (destination: unknown) => destination,
+            disconnect: () => {},
+            start: () => {},
+            stop: () => {},
+            onended: null as null | (() => void),
+        };
+    }
+
     const ctx = {
         sampleRate: 48000,
         currentTime: 0,
         createGain: makeGain,
         createOscillator: makeOscillator,
         createBiquadFilter: makeFilter,
+        createBufferSource: makeBufferSource,
+        createBuffer: (_channels: number, length: number) => {
+            const data = new Float32Array(length);
+            createdBuffers.push(data);
+            return { getChannelData: () => data };
+        },
     } as unknown as BaseAudioContext;
 
-    return { ctx, events };
+    return { ctx, events, playedBuffers, createdBuffers };
 }
 
 const destination = { connect: () => {}, disconnect: () => {} } as unknown as AudioNode;
@@ -536,5 +562,78 @@ describe('scheduleBuiltinSynthNote envelope note-off interruption', () => {
             { method: 'linearRampToValueAtTime', value: 0.3, time: 1.0, param: 'gain' },
             { method: 'linearRampToValueAtTime', value: 0, time: 1.3, param: 'gain' },
         ]);
+    });
+});
+
+// Exports build a fresh context per render, and a new session a fresh module
+// graph. The noise layer must draw the same samples each time, or two exports
+// of one project differ.
+describe('scheduleBuiltinSynthNote noise layer', () => {
+    class FakeAudioBuffer {
+        readonly sampleRate: number;
+        private readonly channel: Float32Array;
+        constructor(options: { numberOfChannels: number; length: number; sampleRate: number }) {
+            this.sampleRate = options.sampleRate;
+            this.channel = new Float32Array(options.length);
+        }
+        getChannelData(): Float32Array {
+            return this.channel;
+        }
+    }
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.resetModules();
+    });
+
+    /** The noise the layer plays on a fresh context, from a module instance loaded just now. */
+    async function noiseFromFreshModule(): Promise<number[]> {
+        vi.resetModules();
+        const { scheduleBuiltinSynthNote: schedule } = await import('../scheduleBuiltinSynthNote');
+        const { ctx, playedBuffers } = makeFakeContext();
+        schedule({
+            ctx,
+            destination,
+            pitch: 69,
+            startTime: 0,
+            duration: 1,
+            velocity: 100,
+            params: { ...baseBuiltinSynthParams, noiseLevel: 0.5 },
+            clipGain: 1,
+        });
+        const played = playedBuffers[0];
+        if (!played) {
+            throw new Error('the noise layer never handed a buffer to its source');
+        }
+        return Array.from(played.getChannelData(0));
+    }
+
+    it('fills the noise buffer with the same samples in every fresh module instance', async () => {
+        vi.stubGlobal('AudioBuffer', FakeAudioBuffer);
+
+        const first = await noiseFromFreshModule();
+        const second = await noiseFromFreshModule();
+
+        expect(first).toHaveLength(4800);
+        // White noise, not a constant or a short cycle.
+        expect(new Set(first).size).toBeGreaterThan(1000);
+        expect(first.some((sample) => sample > 0)).toBe(true);
+        expect(first.some((sample) => sample < 0)).toBe(true);
+        expect(second).toEqual(first);
+    });
+
+    it('does not duplicate the maracas noise at 48 kHz', async () => {
+        vi.stubGlobal('AudioBuffer', FakeAudioBuffer);
+
+        const synthNoise = await noiseFromFreshModule();
+        const { ctx, createdBuffers } = makeFakeContext();
+        scheduleDrumVoice(ctx, destination, 'maracas', 0, 100);
+        const maracas = createdBuffers[0];
+        if (!maracas) {
+            throw new Error('the maracas voice never created a noise buffer');
+        }
+
+        expect(maracas).toHaveLength(synthNoise.length);
+        expect(synthNoise).not.toEqual(Array.from(maracas));
     });
 });

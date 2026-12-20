@@ -31,6 +31,7 @@ export { isExactMidiClipDataActionSnapshot } from './midiClipData/isExactMidiCli
 export { commitRecordedControllers } from './recordedControllerTake/commitRecordedControllers';
 export { countSettledOverdubPasses } from './recordedControllerTake/countSettledOverdubPasses';
 export { discardRecordedControllers } from './recordedControllerTake/discardRecordedControllers';
+export { endRecordedControllerTake } from './recordedControllerTake/endRecordedControllerTake';
 export { isOverdubLanding } from './recordedControllerTake/isOverdubLanding';
 export { planRecordedControllers } from './recordedControllerTake/planRecordedControllers';
 export { waitForOverdubLanding } from './recordedControllerTake/waitForOverdubLanding';

@@ -1,15 +1,15 @@
 import { batchStoreUpdates } from '#/infra/store/createStore';
 
 import { setYeastRuntimeProjection } from '../engine/yeastRuntime';
-import { createDurableYeastProcessorParams } from '../models/YeastProcessorProjection';
+import { createDurableYeastProcessors } from '../models/YeastProcessorProjection';
 import { yeastStore, type YeastProcessorInfo } from '../stores/yeastStore';
 
 import { createYeastRuntimeProjection } from './createYeastRuntimeProjection';
 import { reconcileYeastGrooveAssignments } from './reconcileYeastGrooveAssignments';
 
 /**
- * The single write path for the Yeast processor list — add, remove, reorder,
- * param and bypass all land here.
+ * The single write path for the active Yeast processor list — add, remove,
+ * reorder, param and bypass all land here.
  *
  * Groove assignments are reconciled against the committed list right here, at
  * the mutation site, rather than from the CRDT projection (audit CC-2: a
@@ -24,10 +24,7 @@ export function commitYeastProjection(processors: readonly YeastProcessorInfo[])
         return false;
     }
 
-    const nextProcessors = processors.map((processor) => ({
-        ...processor,
-        params: createDurableYeastProcessorParams(processor.type, processor.params),
-    }));
+    const nextProcessors = createDurableYeastProcessors(processors);
     let grooveChanged = false;
     batchStoreUpdates(() => {
         yeastStore.set({

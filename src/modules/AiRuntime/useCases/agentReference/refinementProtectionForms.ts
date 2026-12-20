@@ -40,13 +40,20 @@ const form = (pattern: RegExp, options: Partial<Omit<FormPattern, 'pattern'>> = 
 
 /** The words a protection closes on after the object it keeps ("keep the Drum Bus unchanged"). */
 const CLOSING_PHRASE = `(?:${refinementActionWords.protectionStateClosingPhrases.join('|')})`;
+/** The held states a protection closes on only after a protection verb or a stay verb ("keep the Drum Bus locked"). */
+const HELD_STATE_PHRASE = `(?:${refinementActionWords.protectionHeldStatePhrases.join('|')})`;
 
 /**
  * The closed protection forms, in normalized words, each stating its slot once and tried in order, so a
  * form opening with its verb is read before the forms opening with their object.
  */
 const PROTECTION_FORMS: readonly FormPattern[] = [
-    form(new RegExp(String.raw`^(?:leave|leaving|keep|keeping|preserve|preserving)\s+(.+?)\s+${CLOSING_PHRASE}$`, 'u')),
+    form(
+        new RegExp(
+            String.raw`^(?:leave|leaving|keep|keeping|preserve|preserving)\s+(.+?)\s+(?:${CLOSING_PHRASE}|${HELD_STATE_PHRASE})$`,
+            'u'
+        )
+    ),
     form(/^leaving\s+(.+?)\s+alone$/u, { leaveAlone: true }),
     form(/^leave\s+(.+?)\s+alone$/u, { leaveAlone: true, removalForm: true }),
     form(/^leave\s+(.+?)\s+be$/u, { leaveAlone: true }),
@@ -54,6 +61,7 @@ const PROTECTION_FORMS: readonly FormPattern[] = [
     form(/^without\s+(?:touching|changing)\s+(.+)$/u),
     form(/^(.+?)\s+should\s+(?:stay\s+the\s+same|not\s+change)$/u),
     form(new RegExp(String.raw`^(.+?)\s+(?:(?:stays|stay|remains|remain)\s+)?${CLOSING_PHRASE}$`, 'u')),
+    form(new RegExp(String.raw`^(.+?)\s+(?:stays|stay|remains|remain)\s+${HELD_STATE_PHRASE}$`, 'u')),
     form(/^no\s+changes?\s+to\s+(.+)$/u),
     form(/^(?:keep|keeping)\s+(.+)$/u, { restOnly: true }),
     form(/^(.+?)\s+(?:stays|stay|remains|remain)$/u, { restOnly: true }),
@@ -220,6 +228,8 @@ function readsRestOfMix(words: string): boolean {
 export const refinementProtectionForms = {
     /** The closing words a protection takes after its object, as a regular expression source. */
     closingPhrase: CLOSING_PHRASE,
+    /** The held states a protection takes only at its end, as a regular expression source. */
+    heldStatePhrase: HELD_STATE_PHRASE,
     read: readProtection,
     readList: readProtectionList,
     readsRestOfMix,

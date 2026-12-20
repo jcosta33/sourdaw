@@ -50,6 +50,7 @@ export type Clip = {
     type: 'audio' | 'midi';
     audioBufferId?: string;
     assetHash?: string;
+    audioOffsetSeconds?: number;
     audioOffsetBeats?: number;
     fadeInBeats: number;
     fadeOutBeats: number;

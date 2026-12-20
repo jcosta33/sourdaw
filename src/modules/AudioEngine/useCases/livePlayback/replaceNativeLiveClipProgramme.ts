@@ -31,7 +31,9 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
 
+import { applyNativeClipBatch } from './applyNativeClipBatch';
 import { capacityExcludedClipIds } from './capacityExcludedClipIds';
+import { installedClipCounts } from './installedClipCounts';
 import { logProgrammeExclusions } from './logProgrammeExclusions';
 import { type LoopSeconds } from './loopSeamFrames';
 import { nativeLiveGraphSession, type NativeClipProgrammeSource } from './nativeLiveGraphSessionState';
@@ -77,11 +79,11 @@ function refuseReplacement(dropped: readonly LiveGraphProgrammeExclusion[]): voi
     );
 }
 
-export async function replaceNativeLiveClipProgramme(loopRegion: LoopSeconds | null): Promise<void> {
+export async function replaceNativeLiveClipProgramme(loopRegion: LoopSeconds | null): Promise<boolean> {
     const backend = nativeLiveGraphSession.backend;
     const source = nativeLiveGraphSession.clipProgrammeSource;
     if (!backend || !source || source.scheduledStripIds.size === 0) {
-        return;
+        return false;
     }
     const programme = readLiveGraphProgramme({
         stripTracks: source.stripTracks,
@@ -96,27 +98,31 @@ export async function replaceNativeLiveClipProgramme(loopRegion: LoopSeconds | n
     const dropped = newlyDroppedForCapacity(source, programme.exclusions);
     if (dropped.length > 0) {
         refuseReplacement(dropped);
-        return;
+        return false;
     }
     // The re-read drops what session start would drop (it is the same
     // producer), so the clips it cannot carry are absent from the batch; say so
     // for the strips this batch replaces, as session start does for all.
     logProgrammeExclusions(programme.exclusions.filter((exclusion) => source.scheduledStripIds.has(exclusion.stripId)));
-    const result = await backend.apply({ schemaVersion: 1, commands: clipReplacementCommands(source, programme) });
+    const commands = clipReplacementCommands(source, programme);
+    const result = await applyNativeClipBatch({ backend, source, batch: { schemaVersion: 1, commands } });
     if (result.application !== 'applied') {
-        // A refused batch leaves the clips cut for the previous region until
-        // the next play places them again; one that needs reconciling is the
-        // backend's to report like any other. Either way the musician hears
-        // the loop as it played before the edit, which is worth a trace.
+        // A confirmed refusal keeps the previous cuts. An uncertain result
+        // cannot establish what the engine holds, so the shared apply helper
+        // drops the installed-source proof until the next play.
         logger.warn('[nativeLiveGraph] clip re-placement for the new loop region did not apply', {
             reason: result.reason,
         });
-        return;
+        return false;
     }
     if (nativeLiveGraphSession.clipProgrammeSource === source) {
         nativeLiveGraphSession.clipProgrammeSource = {
             ...source,
+            flatTempoBpm: source.flatTempoBpm === programme.flatTempoBpm ? source.flatTempoBpm : null,
+            installedClipCounts: installedClipCounts(commands),
             capacityExcludedClipIds: capacityExcludedClipIds(programme.exclusions),
         };
+        return true;
     }
+    return false;
 }

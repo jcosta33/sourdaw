@@ -109,6 +109,7 @@ function createHandler<Action extends AppAction>(input: {
     materializeCommandArguments?: ActionHandler<Action>['materializeCommandArguments'];
     materializeCommandArgumentsAt?: ActionHandler<Action>['materializeCommandArgumentsAt'];
     validate?: ActionHandler<Action>['validate'];
+    compensationRefusalReason?: ActionHandler<Action>['compensationRefusalReason'];
     requiresAbortCompensation?: boolean;
     undoable?: boolean;
 }): ActionHandler<Action> {
@@ -121,6 +122,7 @@ function createHandler<Action extends AppAction>(input: {
         materializeCommandArguments: input.materializeCommandArguments,
         materializeCommandArgumentsAt: input.materializeCommandArgumentsAt,
         validate: input.validate ?? (() => true),
+        compensationRefusalReason: input.compensationRefusalReason,
         requiresAbortCompensation: input.requiresAbortCompensation,
         undoable: input.undoable ?? true,
     };
@@ -1484,6 +1486,99 @@ describe('executeAppActionBatch', () => {
             reason: 'Action is not compensable inside an atomic batch: setEditingTool',
             actions: [],
         });
+        expect(execute).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        {
+            label: 'names the reason the handler gives for a no-inverse action',
+            compensationRefusalReason: () => 'the playhead is inside a tempo ramp',
+            expected:
+                'Action conflicts with current project state: setEditingTool: the playhead is inside a tempo ramp',
+        },
+        {
+            label: 'keeps the not-compensable text when the hook has no reason',
+            compensationRefusalReason: () => null,
+            expected: 'Action is not compensable inside an atomic batch: setEditingTool',
+        },
+        {
+            label: 'keeps the not-compensable text without a hook',
+            compensationRefusalReason: undefined,
+            expected: 'Action is not compensable inside an atomic batch: setEditingTool',
+        },
+    ])('under atomic compensation, $label', async ({ compensationRefusalReason, expected }) => {
+        const execute = vi.fn();
+        registerHandlerMap({
+            setEditingTool: createHandler<SetEditingToolAction>({
+                execute,
+                describe: () => ({ label: 'Set editing tool', inverseAction: null }),
+                compensationRefusalReason,
+            }),
+        });
+
+        const result = await executeAppActionBatch([{ type: 'setEditingTool', payload: { tool: 'marquee' } }], {
+            requireCompensation: true,
+        });
+
+        expect(result).toEqual({ status: 'rejected', reason: expected, actions: [] });
+        expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('hands the refusal hook the refused action at its own position in the whole batch', async () => {
+        const snapAction: SetSnapValueAction = { type: 'setSnapValue', payload: { value: 0.5 } };
+        const toolAction: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const compensationRefusalReason = vi.fn(
+            (_action: SetEditingToolAction, _context: HandlerValidationContext) => 'the playhead is inside a tempo ramp'
+        );
+        const execute = vi.fn();
+        registerHandlerMap({
+            setSnapValue: {
+                ...createHandler<SetSnapValueAction>({ execute }),
+                canReapplyAfterDivergence: () => true,
+            },
+            setEditingTool: createHandler<SetEditingToolAction>({
+                execute,
+                describe: () => ({ label: 'Set editing tool', inverseAction: null }),
+                compensationRefusalReason,
+            }),
+        });
+
+        const result = await executeAppActionBatch([snapAction, toolAction], { requireCompensation: true });
+
+        expect(result).toEqual({
+            status: 'rejected',
+            reason: 'Action conflicts with current project state: setEditingTool: the playhead is inside a tempo ramp',
+            actions: [],
+        });
+        expect(compensationRefusalReason).toHaveBeenCalledTimes(1);
+        expect(compensationRefusalReason).toHaveBeenCalledWith(
+            toolAction,
+            expect.objectContaining({ actionIndex: 1, actions: [snapAction, toolAction] })
+        );
+        expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('never calls validate to explain a no-inverse refusal under atomic compensation', async () => {
+        const execute = vi.fn();
+        const validate = vi.fn(() => false);
+        registerHandlerMap({
+            setEditingTool: createHandler<SetEditingToolAction>({
+                execute,
+                describe: () => ({ label: 'Set editing tool', inverseAction: null }),
+                validate,
+            }),
+        });
+
+        const result = await executeAppActionBatch([{ type: 'setEditingTool', payload: { tool: 'marquee' } }], {
+            requireCompensation: true,
+        });
+
+        expect(result).toEqual({
+            status: 'rejected',
+            reason: 'Action is not compensable inside an atomic batch: setEditingTool',
+            actions: [],
+        });
+        expect(validate).not.toHaveBeenCalled();
         expect(execute).not.toHaveBeenCalled();
     });
 

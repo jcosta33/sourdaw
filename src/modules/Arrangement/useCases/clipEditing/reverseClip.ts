@@ -12,6 +12,7 @@ import { liveTempoTimeline } from '../liveTempoTimeline';
 import { findReversedBufferIdRefusal } from './findReversedBufferIdRefusal';
 import { reversedClipAudioOffsetBeats } from './reversedClipAudioOffsetBeats';
 import { reversedClipAudioSource } from './reversedClipAudioSource';
+import { reversedClipConsumedLengthBeats } from './reversedClipConsumedLengthBeats';
 
 function createReversedAudioBuffer(buffer: AudioBuffer): AudioBuffer {
     const reversed = new AudioBuffer({
@@ -79,7 +80,7 @@ export function reverseClip(clipId: string, reversedBufferId?: string): boolean 
         cacheAudioBuffer({ buffer: reversed, bufferId: newId });
         const remappedAudioOffsetBeats = reversedClipAudioOffsetBeats({
             audioOffsetBeats: candidate.audioOffsetBeats ?? 0,
-            clipLengthBeats: candidate.endBeat - candidate.startBeat,
+            clipLengthBeats: reversedClipConsumedLengthBeats(candidate, clipTempo, liveTempoTimeline.secondsAtBeat),
             bufferLength: buffer.length,
             sampleRate: buffer.sampleRate,
             tempo: clipTempo,

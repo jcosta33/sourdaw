@@ -30,6 +30,7 @@ import {
 import { selectTransformItems } from '../services/declarativeTransform/selectTransformItems';
 
 import { getExecutableAppActionEffect } from './executableAppActionEffects';
+import { isProviderWithheldAppActionType } from './isProviderWithheldAppActionType';
 
 /**
  * A binding resolves only because the producing command mints an application-owned identity the
@@ -256,6 +257,9 @@ function emitStep(
     }
     if (getExecutableAppActionEffect(step.operation) === null) {
         return failed(`step "${step.id}" names unknown operation "${step.operation}"`);
+    }
+    if (isProviderWithheldAppActionType(step.operation)) {
+        return failed(`step "${step.id}" names withheld operation "${step.operation}"`);
     }
     const bindingFailure = validateBinding(step, state);
     if (bindingFailure) {

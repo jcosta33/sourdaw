@@ -243,6 +243,62 @@ describe('NativeDspDeviceStrategy', () => {
         }
         expect(scheduleParam).toHaveBeenCalledWith('mix', segments);
     });
+
+    it('resolves an AudioParam-owning node to its exact audioParam identity and null otherwise', () => {
+        const audioParam = {} as AudioParam;
+        const offlineAutomationParam = vi.fn((name: string) => (name === 'gain' ? audioParam : null));
+        const strategy = new NativeDspDeviceStrategy(make_dsp_node({ offlineAutomationParam }));
+
+        const binding = strategy.resolveOfflineAutomation('gain');
+
+        expect(binding?.kind).toBe('audioParam');
+        if (binding?.kind !== 'audioParam') {
+            throw new Error('Expected an audioParam binding');
+        }
+        expect(binding.targets).toHaveLength(1);
+        expect(binding.targets[0]?.audioParam).toBe(audioParam);
+        expect(binding.targets[0]?.scale).toBe(1);
+        expect(binding.targets[0]?.offset).toBe(0);
+        expect(strategy.resolveOfflineAutomation('bright')).toBeNull();
+        expect(offlineAutomationParam).toHaveBeenCalledWith('gain');
+        expect(offlineAutomationParam).toHaveBeenCalledWith('bright');
+    });
+
+    it('prefers segments when both capabilities accept the same name and falls back to audioParam for others', () => {
+        const audioParam = {} as AudioParam;
+        const acceptsScheduledParam = vi.fn((name: string) => name === 'mix');
+        const scheduleParam = vi.fn();
+        const offlineAutomationParam = vi.fn((name: string) => (name === 'mix' || name === 'gain' ? audioParam : null));
+        const strategy = new NativeDspDeviceStrategy(
+            make_dsp_node({
+                acceptsScheduledParam,
+                scheduleParam,
+                offlineAutomationParam,
+            })
+        );
+
+        const segments = strategy.resolveOfflineAutomation('mix');
+        expect(segments?.kind).toBe('segments');
+        expect(offlineAutomationParam).not.toHaveBeenCalled();
+        const segmentList = [{ startFrame: 0, endFrame: 128, startValue: 0, endValue: 1 }];
+        if (segments?.kind === 'segments') {
+            segments.apply(segmentList);
+        }
+        expect(scheduleParam).toHaveBeenCalledWith('mix', segmentList);
+
+        const fallback = strategy.resolveOfflineAutomation('gain');
+        expect(fallback?.kind).toBe('audioParam');
+        if (fallback?.kind !== 'audioParam') {
+            throw new Error('Expected an audioParam fallback binding');
+        }
+        expect(fallback.targets).toHaveLength(1);
+        expect(fallback.targets[0]?.audioParam).toBe(audioParam);
+        expect(fallback.targets[0]?.scale).toBe(1);
+        expect(fallback.targets[0]?.offset).toBe(0);
+        expect(strategy.resolveOfflineAutomation('unknown')).toBeNull();
+        expect(offlineAutomationParam.mock.calls.map(([name]) => name)).toEqual(['gain', 'unknown']);
+        expect(scheduleParam).toHaveBeenCalledTimes(1);
+    });
 });
 
 describe('createNativeDspStrategy factory dispatch', () => {

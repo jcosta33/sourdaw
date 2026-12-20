@@ -61,6 +61,7 @@ import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores
 import { productionBriefActionBatchAdmission } from '#/modules/Project/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 import { countSettledTakes, isTransportIdle, stopPlayback } from '#/modules/Transport/useCases';
+import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
@@ -157,6 +158,7 @@ describe('overdubbed controller rows and undo', () => {
         });
         resetMidiState();
         setWebMidiRuntimeEventBus({ eventBus: { emit: () => Promise.resolve(), on: () => () => {} } });
+        setNotificationEventBus({ emit: () => Promise.resolve(), on: () => () => {} });
     });
 
     afterEach(async () => {

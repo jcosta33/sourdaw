@@ -35,10 +35,11 @@ import { projectAudioLoopPassSegments } from '#/utils/audioSourceTime';
 import { type ConfirmPayload, type NotifyPayload, type PromptPayload } from '#/utils/Notification/notificationEventBus';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
-import { createTake, createTakeLane } from '../../../models/TakeLane';
+import { createTake, createTakeLane, type CompRegion, type Take } from '../../../models/TakeLane';
 import { type Clip } from '../../../models/Track';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
+import { captureRetiredTakeLanes } from '../../../useCases/comping/captureRetiredTakeLanes';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { commitRecording } from '../../../useCases/recording/commitRecording';
 import { recordingPassTiming } from '../../../useCases/recording/recordingPassTiming';
@@ -103,6 +104,14 @@ function laneIds(): string[] {
 
 function findClip(clipId: string): Clip | undefined {
     return trackStore.value?.tracks.flatMap((track) => track.clips).find((clip) => clip.id === clipId);
+}
+
+function rawTakeLaneState() {
+    return getCrdtDoc<{ takeLanes: NonNullable<typeof takeLaneStore.value> }>('root')?.takeLanes.lanes;
+}
+
+function rawTrackState() {
+    return getCrdtDoc<{ tracks: NonNullable<typeof trackStore.value> }>('root')?.tracks.tracks;
 }
 
 /**
@@ -555,6 +564,190 @@ describe('recording gesture commit (issue #4439)', () => {
         await redo();
         flushAutomergeStorageWrites();
         expect(takeRefs().map((take) => take.id)).toEqual(recordedTakeIds);
+    });
+
+    it('keeps a take and comp edits that land after the recording commit through undo and redo', async () => {
+        const [provisional] = startRecording(4);
+        if (!provisional) {
+            throw new Error('expected a provisional recording clip');
+        }
+        stageRecordingTake({
+            trackId: TRACK_ID,
+            clipId: provisional.id,
+            name: 'Take 2',
+            startBeat: 0,
+            endBeat: 4,
+            sourceOffsetBeats: 0,
+        });
+        flushAutomergeStorageWrites();
+        const recordedTakeIds = takeRefs().map((take) => take.id);
+        expect(recordedTakeIds).toHaveLength(2);
+        const [stagedLane] = takeLaneStore.value?.lanes ?? [];
+        if (!stagedLane) {
+            throw new Error('expected a staged recording take lane');
+        }
+        takeLaneStore.set({
+            lanes: [
+                {
+                    ...stagedLane,
+                    activeCompRegions: [{ startBeat: 0, endBeat: 1, takeId: recordedTakeIds[0]! }],
+                },
+            ],
+        });
+        flushAutomergeStorageWrites();
+
+        await commitRecording({ ...provisional, audioBufferId: 'rec-buffer-1', startBeat: 4, endBeat: 6 });
+        flushAutomergeStorageWrites();
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+        const [entry] = undoHistoryStore.value?.past ?? [];
+        if (entry?.kind !== 'action') {
+            throw new Error('expected one recording gesture entry');
+        }
+        const gestureEntryId = entry.id;
+
+        const [committedLane] = takeLaneStore.value?.lanes ?? [];
+        if (!committedLane || committedLane.takes.length !== 2) {
+            throw new Error('expected the committed recording lane');
+        }
+        // A peer writes another take on the same clip after the commit, then
+        // comps across the recorded and the peer take with new spans and a
+        // source payload. The undo owns removing all of it; the redo has to
+        // replay what the removal actually retired, not only what the commit
+        // saw.
+        const peerTake: Take = {
+            ...createTake(provisional.id, 'Peer pass after commit', 6, 10, 5),
+            selected: true,
+            recordingPassIndex: 3,
+        };
+        const editedRegions: CompRegion[] = [
+            {
+                startBeat: 0,
+                endBeat: 3,
+                takeId: recordedTakeIds[0]!,
+                audioSource: {
+                    startBeat: 0,
+                    audioOffsetSeconds: 0.5,
+                    audioLoopStartSeconds: 0,
+                    audioLoopPassEntrySeconds: 0.25,
+                    audioLoopPassOriginBeat: 0,
+                    loopOriginBeat: 0,
+                    loopLength: 4,
+                },
+            },
+            { startBeat: 3, endBeat: 6, takeId: peerTake.id },
+            { startBeat: 6, endBeat: 10, takeId: recordedTakeIds[1]! },
+        ];
+        takeLaneStore.set({
+            lanes: [
+                {
+                    ...committedLane,
+                    takes: [...committedLane.takes, peerTake],
+                    activeCompRegions: editedRegions,
+                },
+            ],
+        });
+        flushAutomergeStorageWrites();
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+        expect(rawTakeLaneState()?.flatMap((lane) => lane.takes.map((take) => take.id))).toEqual([
+            ...recordedTakeIds,
+            peerTake.id,
+        ]);
+        expect(rawTakeLaneState()?.[0]?.activeCompRegions).toEqual(editedRegions);
+
+        const expectedTracks = structuredClone(trackStore.value?.tracks);
+        const expectedLanes = structuredClone(takeLaneStore.value?.lanes);
+        expect(expectedLanes).toHaveLength(1);
+        expect(expectedLanes?.[0]?.takes.map((take) => take.id)).toEqual([...recordedTakeIds, peerTake.id]);
+        expect(expectedLanes?.[0]?.takes.find((take) => take.id === peerTake.id)).toEqual(peerTake);
+        expect(expectedLanes?.[0]?.activeCompRegions).toEqual(editedRegions);
+        expect(rawTakeLaneState()).toEqual(expectedLanes);
+
+        await undo();
+        flushAutomergeStorageWrites();
+        expect(clipIds()).toEqual([]);
+        expect(takeRefs()).toEqual([]);
+        expect(takeLaneStore.value?.lanes).toEqual([]);
+        expect(rawTakeLaneState()).toEqual([]);
+        expect(rawTrackState()?.flatMap((track) => track.clips)).toEqual([]);
+        expect(undoHistoryStore.value?.past).toEqual([]);
+        expect(undoHistoryStore.value?.future).toHaveLength(1);
+        expect(undoHistoryStore.value?.future[0]?.id).toBe(gestureEntryId);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(takeRefs()).toEqual([...recordedTakeIds, peerTake.id].map((id) => ({ id, clipId: provisional.id })));
+        expect(takeLaneStore.value?.lanes).toEqual(expectedLanes);
+        expect(rawTakeLaneState()).toEqual(expectedLanes);
+        expect(trackStore.value?.tracks).toEqual(expectedTracks);
+        expect(rawTrackState()).toEqual(expectedTracks);
+        expect(undoHistoryStore.value?.future).toEqual([]);
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+        const [redone] = undoHistoryStore.value?.past ?? [];
+        expect(redone?.id).toBe(gestureEntryId);
+        if (redone?.kind !== 'action') {
+            throw new Error('expected the same recording gesture entry');
+        }
+        expect(redone.action.type).toBe('commitRecording');
+        expect(redone.inverseAction?.type).toBe('discardRecording');
+        expect(redone.redoAction?.type).toBe('restoreRecording');
+    });
+
+    it('still replays a legacy recording entry whose inverse names only the clip', async () => {
+        const [provisional] = startRecording(4);
+        if (!provisional) {
+            throw new Error('expected a provisional recording clip');
+        }
+        stageRecordingTake({
+            trackId: TRACK_ID,
+            clipId: provisional.id,
+            name: 'Take 2',
+            startBeat: 0,
+            endBeat: 4,
+            sourceOffsetBeats: 0,
+        });
+        flushAutomergeStorageWrites();
+        const recordedTakeIds = takeRefs().map((take) => take.id);
+        expect(recordedTakeIds).toHaveLength(2);
+
+        await commitRecording({ ...provisional, audioBufferId: 'rec-buffer-1', startBeat: 4, endBeat: 6 });
+        flushAutomergeStorageWrites();
+        const [entry] = undoHistoryStore.value?.past ?? [];
+        if (entry?.kind !== 'action' || entry.redoAction?.type !== 'restoreRecording') {
+            throw new Error('expected one explicit recording redo');
+        }
+        const legacyEntry = {
+            ...entry,
+            // A pre-change entry carries the commit-time take capture on its
+            // redo only; its inverse names the clip and nothing else.
+            inverseAction: { type: 'discardRecording' as const, payload: { clipId: provisional.id } },
+            redoAction: {
+                type: 'restoreRecording' as const,
+                payload: {
+                    ...entry.redoAction.payload,
+                    retiredTakeLanes: captureRetiredTakeLanes([provisional.id]),
+                },
+            },
+        };
+        undoHistoryStore.set({ past: [legacyEntry], future: [] });
+        const expectedTracks = structuredClone(trackStore.value?.tracks);
+        const expectedLanes = structuredClone(takeLaneStore.value?.lanes);
+
+        await undo();
+        flushAutomergeStorageWrites();
+        expect(clipIds()).toEqual([]);
+        expect(takeRefs()).toEqual([]);
+        expect(takeLaneStore.value?.lanes).toEqual([]);
+        expect(rawTakeLaneState()).toEqual([]);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(takeRefs().map((take) => take.id)).toEqual(recordedTakeIds);
+        expect(takeLaneStore.value?.lanes).toEqual(expectedLanes);
+        expect(rawTakeLaneState()).toEqual(expectedLanes);
+        expect(trackStore.value?.tracks).toEqual(expectedTracks);
+        expect(rawTrackState()).toEqual(expectedTracks);
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+        expect(undoHistoryStore.value?.future).toEqual([]);
     });
 
     it('commits an armed MIDI take as exactly one action entry when the recording stops', async () => {

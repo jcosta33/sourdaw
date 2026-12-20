@@ -32,7 +32,7 @@ export function readOpposingBriefAlternatives(input: {
         return [];
     }
     const protections = readExplicitProtections(input.prompt, withBriefRoleContext(input.context, input.brief));
-    if (protections.unresolved.length > 0) {
+    if (protections.unresolved.length > 0 || protections.unreadHeldClauses.length > 0) {
         return [];
     }
     const candidate = readVibeRunCandidates(

@@ -1197,6 +1197,63 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         Container.clear();
     });
 
+    it('keeps a duplicated audio track active snapshot valid after a cross-track move and reload', async () => {
+        const clip = { ...createClipFixture('clip-a', 0, 4), type: 'audio' as const, audioBufferId: 'source-buffer' };
+        trackStore.set({
+            tracks: [TrackDummy.create({ id: TRACK_ID, kind: 'audio', clips: [clip] })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        flushAutomergeStorageWrites();
+        stopProjectionBridge = setupProjectionBridge();
+        projectCrdtToStores();
+        await executeAppAction(
+            { type: 'duplicateTrack', payload: { trackId: TRACK_ID, targetTrackId: 'track-copy' } },
+            { source: 'manual' }
+        );
+        expect(
+            captureAgentProjectInspectionState({ projectDocument: getCrdtDoc('root')!, targetIds: [] })
+                .projectInvariantsValid
+        ).toBe(true);
+        const copy = trackStore.value!.tracks.find((track) => track.id === 'track-copy')!;
+        const copyClip = copy.clips[0]!;
+        expect(copy.alternatives.find((alt) => alt.id === copy.activeAlternativeId)?.clips[0]?.id).toBe(copyClip.id);
+        await executeAppAction(
+            { type: 'moveClip', payload: { clipId: copyClip.id, trackId: TRACK_ID, startBeat: 12 } },
+            { source: 'manual' }
+        );
+        const raw = getCrdtDoc<PeerProject>('root')!;
+        const source = raw.tracks.tracks.find((track) => track.id === 'track-copy')!;
+        expect(source.clips).toEqual([]);
+        expect(source.alternatives.find((alt) => alt.id === source.activeAlternativeId)?.clips[0]).toMatchObject({
+            id: copyClip.id,
+            trackId: 'track-copy',
+            startBeat: 0,
+            endBeat: 4,
+        });
+        expect(raw.tracks.tracks.find((track) => track.id === TRACK_ID)?.clips).toContainEqual(
+            expect.objectContaining({ id: copyClip.id, trackId: TRACK_ID, startBeat: 12 })
+        );
+        expect(captureAgentProjectInspectionState({ projectDocument: raw, targetIds: [] }).projectInvariantsValid).toBe(
+            true
+        );
+        reloadSavedProject();
+        expect(agentProjectRepairStateStore.value).toBeNull();
+        expect(clipOnTrack(TRACK_ID, copyClip.id)).toMatchObject({ startBeat: 12 });
+        expect(trackStore.value!.tracks.find((track) => track.id === 'track-copy')?.clips).toEqual([]);
+        expect(
+            trackStore
+                .value!.tracks.find((track) => track.id === 'track-copy')
+                ?.alternatives.find((alt) => alt.id === copy.activeAlternativeId)?.clips[0]
+        ).toMatchObject({ id: copyClip.id, trackId: 'track-copy', startBeat: 0 });
+        expect((await undo()).headConsumed).toBe(true);
+        expect(clipOnTrack('track-copy', copyClip.id)).toBeDefined();
+        await redo();
+        reloadSavedProject();
+        expect(agentProjectRepairStateStore.value).toBeNull();
+        expect(clipOnTrack(TRACK_ID, copyClip.id)).toMatchObject({ startBeat: 12 });
+    });
+
     describe('saved audio split source authority', () => {
         afterEach(() => {
             vi.restoreAllMocks();
