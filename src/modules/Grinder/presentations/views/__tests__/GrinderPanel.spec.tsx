@@ -13,8 +13,8 @@ import { getGrinderState, grinderStore } from '../../../stores/grinderStore';
 import { grinderParamBridgeDependencies } from '../../../useCases/grinderParamBridge/grinderParamBridgeDependencies';
 import { loadGrinderPatchWithAudio } from '../../../useCases/grinderParamBridge/loadGrinderPatchWithAudio';
 import { recallGrinderSnapshotWithAudio } from '../../../useCases/grinderParamBridge/recallGrinderSnapshotWithAudio';
-import { GRINDER_PRESETS } from '../../../useCases/grinderPresets';
 import { setGrinderParamWithAudio } from '../../../useCases/grinderParamBridge/setGrinderParamWithAudio';
+import { GRINDER_PRESETS } from '../../../useCases/grinderPresets';
 import { GrinderPanel } from '../GrinderPanel';
 
 const batch = vi.hoisted(() => vi.fn(async () => ({ status: 'no-op', actions: [] })));

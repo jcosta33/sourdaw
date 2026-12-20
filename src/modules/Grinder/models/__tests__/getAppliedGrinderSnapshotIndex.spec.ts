@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_PATCH, type GrinderPatch, type GrinderSnapshot } from '../GrinderPatch';
 import { getAppliedGrinderSnapshotIndex } from '../getAppliedGrinderSnapshotIndex';
+import { DEFAULT_PATCH, type GrinderPatch, type GrinderSnapshot } from '../GrinderPatch';
 
 const clean: GrinderSnapshot = {
     id: 'clean',
