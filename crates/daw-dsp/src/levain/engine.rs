@@ -194,10 +194,16 @@ impl RetiredBank {
 struct RenderQuantum {
     remaining: usize,
     prepared: bool,
-    cc1_start: f32,
-    cc11_start: f32,
     cc1_target: f32,
     cc11_value: u8,
+    /// State each smoother was advanced from at its last anchor (the quantum
+    /// start, or the last interior target change), and the quantum frames
+    /// remaining at that anchor. An interior change uses them to continue the
+    /// exact elapsed-frame trajectory instead of replaying from the start.
+    cc1_anchor: f32,
+    cc11_anchor: f32,
+    cc1_anchor_remaining: usize,
+    cc11_anchor_remaining: usize,
     realism_cc1: f32,
     vibrato: VibratoSettings,
     pending_pedal_releases: bool,
@@ -1474,45 +1480,75 @@ impl LevainEngine {
     fn prepare_quantum(&mut self, frames: usize, release_lookahead: usize) -> RenderQuantum {
         self.advance_pedal_releases(frames, release_lookahead);
         let cc1_start = self.expression.crossfader.current_cc1();
+        let cc11_start = self.expression.cc11_gain.current;
         let quantum = RenderQuantum {
             remaining: frames,
             prepared: true,
-            cc1_start,
-            cc11_start: self.expression.cc11_gain.current,
             cc1_target: self.expression.crossfader.cc1_target(),
             cc11_value: self.expression.cc11,
+            cc1_anchor: cc1_start,
+            cc11_anchor: cc11_start,
+            cc1_anchor_remaining: frames,
+            cc11_anchor_remaining: frames,
             realism_cc1: cc1_start,
             vibrato: self.vibrato_settings(),
             fallback_active: self.fallback.active_count() > 0,
             pending_pedal_releases: false,
         };
-        self.expression.cc11_gain.tick();
         self.update_realism_expression(quantum.realism_cc1);
         for voice in &mut self.voice_pool.voices {
             voice.project_vibrato(quantum.vibrato, frames, self.sample_rate);
         }
-        self.update_dynamic_layer_gains();
+        self.advance_expression_smoothers(frames);
         quantum
     }
 
     fn update_interior_controls(&mut self) {
         let cc1_target = self.expression.crossfader.cc1_target();
         let cc1_changed = cc1_target != self.render_quantum.cc1_target;
-        let cc11_changed = self.expression.cc11 != self.render_quantum.cc11_value;
-        // A target that changes within the quantum replaces that quantum's
-        // one smoothing step. Unrelated event spans add no smoothing steps.
+        let cc11_value = self.expression.cc11;
+        let cc11_changed = cc11_value != self.render_quantum.cc11_value;
+        let remaining = self.render_quantum.remaining;
+        // A target that changes inside the quantum continues from the exact
+        // state the elapsed frames reached: advance its anchor to this span
+        // with the target that was in force, then carry the new target to the
+        // quantum's end. The span keeps applying that end-of-quantum value, so
+        // unrelated event spans add no smoothing step.
         if cc1_changed {
-            self.render_quantum.cc1_target = cc1_target;
-            self.expression
+            let elapsed = self.render_quantum.cc1_anchor_remaining - remaining;
+            let now = self.expression.crossfader.value_after(
+                self.render_quantum.cc1_anchor,
+                self.render_quantum.cc1_target,
+                elapsed,
+            );
+            let end = self
+                .expression
                 .crossfader
-                .reset_cc1_step(self.render_quantum.cc1_start);
-            self.update_dynamic_layer_gains();
-            self.render_quantum.realism_cc1 = self.expression.crossfader.current_cc1();
+                .value_after(now, cc1_target, remaining);
+            self.expression.crossfader.reset_cc1_step(end);
+            self.render_quantum.cc1_anchor = now;
+            self.render_quantum.cc1_anchor_remaining = remaining;
+            self.render_quantum.cc1_target = cc1_target;
+            self.render_quantum.realism_cc1 = end;
+            self.apply_dynamic_layer_gains(end);
         }
         if cc11_changed {
-            self.render_quantum.cc11_value = self.expression.cc11;
-            self.expression.cc11_gain.current = self.render_quantum.cc11_start;
-            self.expression.cc11_gain.tick();
+            let elapsed = self.render_quantum.cc11_anchor_remaining - remaining;
+            let old_target = self.render_quantum.cc11_value as f32 / 127.0;
+            let new_target = cc11_value as f32 / 127.0;
+            let now = self.expression.cc11_gain.value_after(
+                self.render_quantum.cc11_anchor,
+                old_target,
+                elapsed,
+            );
+            let end = self
+                .expression
+                .cc11_gain
+                .value_after(now, new_target, remaining);
+            self.expression.cc11_gain.current = end;
+            self.render_quantum.cc11_anchor = now;
+            self.render_quantum.cc11_anchor_remaining = remaining;
+            self.render_quantum.cc11_value = cc11_value;
         }
         if cc1_changed || cc11_changed {
             self.update_realism_expression(self.render_quantum.realism_cc1);
@@ -1566,8 +1602,18 @@ impl LevainEngine {
         }
     }
 
-    fn update_dynamic_layer_gains(&mut self) {
-        let cc1 = self.expression.crossfader.tick();
+    /// Advance the CC11 volume and CC1 dynamic-crossfade smoothers over the
+    /// `frames` a render quantum covers, then push the new CC1 position to
+    /// every active voice. The smoothers' time constants are declared in
+    /// seconds, so the step is over the quantum's frames rather than one
+    /// per-sample step once per quantum.
+    fn advance_expression_smoothers(&mut self, frames: usize) {
+        self.expression.cc11_gain.advance(frames);
+        let cc1 = self.expression.crossfader.advance(frames);
+        self.apply_dynamic_layer_gains(cc1);
+    }
+
+    fn apply_dynamic_layer_gains(&mut self, cc1: f32) {
         for voice in &mut self.voice_pool.voices {
             if voice.layer_active {
                 voice.update_dynamic_layer_gains(cc1);
@@ -3263,6 +3309,44 @@ mod tests {
                 state_512.1
             );
         }
+    }
+
+    /// Matches the #8250 contract: unrelated event spans add no smoothing
+    /// step and repeating the same CC11 value is not an extra change. The
+    /// quantum still advances its whole 128 frames (tau 0.02 s → e^-128/960).
+    #[test]
+    fn unrelated_spans_and_identical_cc_repeats_add_no_smoothing_step() {
+        fn state_after(spans: &[(usize, bool)]) -> f32 {
+            let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+            engine.handle_cc(11, 0);
+            assert!(engine.begin_render_quantum(128));
+            let mut left = [0.0_f32; 128];
+            let mut right = [0.0_f32; 128];
+            for &(span, repeat) in spans {
+                if repeat {
+                    engine.handle_cc(11, 0);
+                }
+                assert!(engine.process_render_span(&mut left[..span], &mut right[..span]));
+            }
+            engine.expression.cc11_gain.current
+        }
+
+        let expected = (-(128.0_f32) / 960.0).exp();
+        let whole = state_after(&[(128, false)]);
+        let split = state_after(&[(1, false), (63, false), (63, false), (1, false)]);
+        let repeated = state_after(&[(71, false), (36, true), (21, false)]);
+        assert!(
+            (whole - expected).abs() < 1e-4,
+            "one 128-frame quantum advances the 0.02 s tau by its frames: expected              {expected}, got {whole}"
+        );
+        assert!(
+            (split - whole).abs() < 1e-4,
+            "unrelated spans must not change the CC11 state: {split} vs {whole}"
+        );
+        assert!(
+            (repeated - whole).abs() < 1e-4,
+            "an identical CC11 repeat must not add a smoothing step: {repeated} vs {whole}"
+        );
     }
 
     /// The faster smoothing must still drive the #8756 equal-power layer
