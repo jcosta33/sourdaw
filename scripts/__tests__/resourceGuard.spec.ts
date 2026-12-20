@@ -858,7 +858,8 @@ describe('resource admission', () => {
                 expect(existsSync(`${path}.reaper`)).toBe(true);
                 expect(readdirSync(root).some((name) => name.includes('.candidate-'))).toBe(false);
                 expect(readdirSync(reservations)).toEqual([]);
-                writeFileSync(first.reservationPath, savedReservation);
+                const fixtureRecordPath = join(reservations, basename(first.reservationPath));
+                writeFileSync(fixtureRecordPath, savedReservation, { flag: 'wx', mode: 0o600 });
                 available = 3 * 1024 ** 3;
                 rmSync(`${path}.reaper`, { recursive: true });
                 await vi.waitFor(() => expect(existsSync(path)).toBe(false));
