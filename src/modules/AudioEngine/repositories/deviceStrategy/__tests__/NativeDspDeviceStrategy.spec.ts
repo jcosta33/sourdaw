@@ -243,6 +243,42 @@ describe('NativeDspDeviceStrategy', () => {
         }
         expect(scheduleParam).toHaveBeenCalledWith('mix', segments);
     });
+
+    it('resolves an AudioParam-owning node to an exact identity audioParam binding and null otherwise', () => {
+        const audioParam = {} as AudioParam;
+        const offlineAutomationParam = vi.fn((name: string) => (name === 'gain' ? audioParam : null));
+        const strategy = new NativeDspDeviceStrategy(make_dsp_node({ offlineAutomationParam }));
+
+        const binding = strategy.resolveOfflineAutomation('gain');
+
+        expect(binding).toEqual({ kind: 'audioParam', targets: [{ audioParam, scale: 1, offset: 0 }] });
+        expect(binding?.kind === 'audioParam' && binding.targets[0]?.scale).toBe(1);
+        expect(binding?.kind === 'audioParam' && binding.targets[0]?.offset).toBe(0);
+        expect(strategy.resolveOfflineAutomation('bright')).toBeNull();
+        expect(offlineAutomationParam).toHaveBeenCalledWith('gain');
+        expect(offlineAutomationParam).toHaveBeenCalledWith('bright');
+    });
+
+    it('keeps the segments path preferred when a node exposes both bindings and falls back for the rest', () => {
+        const audioParam = {} as AudioParam;
+        const acceptsScheduledParam = vi.fn((name: string) => name === 'mix');
+        const scheduleParam = vi.fn();
+        const strategy = new NativeDspDeviceStrategy(
+            make_dsp_node({
+                acceptsScheduledParam,
+                scheduleParam,
+                offlineAutomationParam: (name) => (name === 'gain' ? audioParam : null),
+            })
+        );
+
+        const segments = strategy.resolveOfflineAutomation('mix');
+        expect(segments?.kind).toBe('segments');
+
+        const fallback = strategy.resolveOfflineAutomation('gain');
+        expect(fallback).toEqual({ kind: 'audioParam', targets: [{ audioParam, scale: 1, offset: 0 }] });
+        expect(strategy.resolveOfflineAutomation('unknown')).toBeNull();
+        expect(scheduleParam).not.toHaveBeenCalled();
+    });
 });
 
 describe('createNativeDspStrategy factory dispatch', () => {
