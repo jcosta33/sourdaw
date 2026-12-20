@@ -32,6 +32,7 @@ import { readLoadedExternalInstanceIds } from './livePlayback/readLoadedExternal
 import { assertCompensatedDeviceLatency } from './offlineRender/assertCompensatedDeviceLatency';
 import { compensatedDeviceDropRefusal } from './offlineRender/compensatedDeviceDropRefusal';
 import { isOfflineInstrumentDevice } from './offlineRender/isOfflineInstrumentDevice';
+import { offlineDeterministicSum } from './offlineRender/offlineDeterministicSum';
 import { unrenderableDeviceRefusal } from './offlineRender/unrenderableDeviceRefusal';
 
 export type DeviceNodeEntry = {
@@ -345,6 +346,7 @@ async function assembleChain({
     logger: ChainLogger;
 }): Promise<BuildDeviceChainOutput> {
     let prev: AudioNode = inputNode;
+    const sum = offlineDeterministicSum(ctx);
     for (const device of activeDevices) {
         let strategy: AudioDeviceStrategy | undefined;
         let releaseWithheld = false;
@@ -505,7 +507,7 @@ async function assembleChain({
         const isWorklet = typeof AudioWorkletNode !== 'undefined' && dn.inputNode instanceof AudioWorkletNode;
         const isSourceNode = isWorklet && dn.inputNode.numberOfInputs === 0;
         if (isSourceNode) {
-            dn.outputNode.connect(prev);
+            sum.connect(dn.outputNode, prev);
             // Don't advance `prev` — subsequent effects chain from trackGain forward
         } else {
             prev.connect(dn.inputNode);

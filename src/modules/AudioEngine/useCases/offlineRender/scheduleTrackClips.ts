@@ -56,6 +56,7 @@ import { type captureOfflineSchedulingInput } from './captureOfflineSchedulingIn
 import { YIELD_EVERY_N_NOTES } from './constants';
 import { drivesTrackMixer } from './drivesTrackMixer';
 import { getSourceOccurrenceOffset } from './getSourceOccurrenceOffset';
+import { offlineDeterministicSum } from './offlineDeterministicSum';
 import { type OfflineRenderSessionSource } from './OfflineRenderSource';
 import { projectOfflineAudioClipPlaybacks } from './projectOfflineAudioClipPlaybacks';
 import { projectOfflineYeastTrackNotes } from './projectOfflineYeastTrackNotes';
@@ -310,6 +311,7 @@ export async function scheduleTrackClips({
     const regionStartSec = projectBeatToSeconds(regionStartBeat);
     const compensationInput = readCompensationInput(captured, latency);
     const compensationDelay = getCompensationDelay(track.id, undefined, undefined, compensationInput);
+    const sum = offlineDeterministicSum(offlineCtx);
 
     const allAutomationLanes = captured?.automationLanes ?? automationStore.value?.lanes ?? [];
     const buffers = captured?.buffers ?? audioBufferCache;
@@ -368,7 +370,7 @@ export async function scheduleTrackClips({
             onWarning,
             deviceLatencyMs: compensationInput?.deviceLatencyMs,
         });
-        trackPanNode.connect(destination);
+        sum.connect(trackPanNode, destination);
     }
 
     // Apply the same region/latency corrections clip scheduling gets, so
@@ -718,6 +720,14 @@ export async function scheduleTrackClips({
 
     const channelBend = projectTrackChannelBend();
 
+    /** Run one voice call into its own unity leaf, then sum that leaf into the strip's input. */
+    function scheduleVoiceDestination(schedule: (destination: AudioNode) => void): void {
+        const leaf = offlineCtx.createGain();
+        leaf.gain.value = 1;
+        schedule(leaf);
+        sum.connect(leaf, trackInputNode);
+    }
+
     async function scheduleMidiNoteBatch(notes: readonly ScheduledMidiNote[]): Promise<void> {
         // A bypassed receiver plays nothing, as it does live; no note is handed
         // to an instrument, so none is counted either.
@@ -802,40 +812,46 @@ export async function scheduleTrackClips({
                     });
                 }
             } else if (kitDef) {
-                voice.scheduleDrumKitNote(
-                    offlineCtx,
-                    trackInputNode,
-                    kitDef,
-                    note.pitch,
-                    startTime,
-                    note.velocity,
-                    note.clipGain,
-                    drumKitGain
+                scheduleVoiceDestination((destination) =>
+                    voice.scheduleDrumKitNote(
+                        offlineCtx,
+                        destination,
+                        kitDef,
+                        note.pitch,
+                        startTime,
+                        note.velocity,
+                        note.clipGain,
+                        drumKitGain
+                    )
                 );
             } else if (drumKit) {
-                voice.scheduleKitNote(
-                    offlineCtx,
-                    trackInputNode,
-                    drumKit,
-                    note.pitch,
-                    startTime,
-                    duration,
-                    note.velocity,
-                    note.clipGain,
-                    drumKitGain
+                scheduleVoiceDestination((destination) =>
+                    voice.scheduleKitNote(
+                        offlineCtx,
+                        destination,
+                        drumKit,
+                        note.pitch,
+                        startTime,
+                        duration,
+                        note.velocity,
+                        note.clipGain,
+                        drumKitGain
+                    )
                 );
             } else {
                 const mpe = resolveScheduledMpe(note);
-                voice.scheduleNoteOffline(
-                    offlineCtx,
-                    trackInputNode,
-                    note.pitch,
-                    startTime,
-                    duration,
-                    note.velocity,
-                    synthParams!,
-                    mpe,
-                    note.clipGain
+                scheduleVoiceDestination((destination) =>
+                    voice.scheduleNoteOffline(
+                        offlineCtx,
+                        destination,
+                        note.pitch,
+                        startTime,
+                        duration,
+                        note.velocity,
+                        synthParams!,
+                        mpe,
+                        note.clipGain
+                    )
                 );
             }
 

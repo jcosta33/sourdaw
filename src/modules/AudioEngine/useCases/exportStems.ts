@@ -35,6 +35,7 @@ import { cropHistoryFromRenderedBuffer } from './offlineRender/cropHistoryFromRe
 import { destroyOfflineDeviceStrategies } from './offlineRender/destroyOfflineDeviceStrategies';
 import { endExportCancellationScope } from './offlineRender/endExportCancellationScope';
 import { isCancelRequested } from './offlineRender/isCancelRequested';
+import { offlineDeterministicSum } from './offlineRender/offlineDeterministicSum';
 import { planPrintedLatencyFrames } from './offlineRender/planPrintedLatencyFrames';
 import { prepareOfflineContext } from './offlineRender/prepareOfflineContext';
 import { refuseUnsupportedClapAuxReturn } from './offlineRender/refuseUnsupportedClapAuxReturn';
@@ -299,6 +300,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
             const stemDurationSeconds = durationSeconds + shiftFrames / sampleRate;
             const stemHistoryFrameCount = historyFrameCount + shiftFrames;
             const offlineCtx = new OfflineAudioContext(2, frameCount + shiftFrames, sampleRate);
+            const sum = offlineDeterministicSum(offlineCtx);
             // The frame scheduler for this stem's context. One instance per
             // `OfflineAudioContext` comes back from the factory, so this stem's
             // Faust devices share it rather than colliding on shared frames.
@@ -367,10 +369,13 @@ export const exportStems: ExportStemsFn = async function exportStems(
                         deviceEntriesByTrack,
                     });
                     for (const pad of groupedPads) {
-                        trackStripsById.get(pad.id)?.outputNode.connect(strip.inputNode);
+                        const padStrip = trackStripsById.get(pad.id);
+                        if (padStrip) {
+                            sum.connect(padStrip.outputNode, strip.inputNode);
+                        }
                     }
                 }
-                strip.outputNode.connect(offlineCtx.destination);
+                sum.connect(strip.outputNode, offlineCtx.destination);
 
                 // FX-9 — the key sources: built and scheduled so the detector sees real
                 // program, but deliberately never connected to `offlineCtx.destination`.
@@ -401,6 +406,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                 if (stemSidechain.routes.length > 0) {
                     connectOfflineSidechainRoutes({
                         offlineCtx,
+                        connector: sum,
                         routes: stemSidechain.routes,
                         trackStripsById,
                         deviceEntriesByTrack,

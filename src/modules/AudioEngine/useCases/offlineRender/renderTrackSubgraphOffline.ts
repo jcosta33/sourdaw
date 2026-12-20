@@ -22,6 +22,7 @@ import { createOfflineTrackStrip } from './createOfflineTrackStrip';
 import { createScheduleTally } from './createScheduleTally';
 import { cropHistoryFromRenderedBuffer } from './cropHistoryFromRenderedBuffer';
 import { destroyOfflineDeviceStrategies } from './destroyOfflineDeviceStrategies';
+import { offlineDeterministicSum } from './offlineDeterministicSum';
 import { resolveTrackAdjustmentComposition } from './offlineAdjustmentLayers';
 import { planSubgraphPrintedLatency } from './planSubgraphPrintedLatency';
 import { prepareOfflineContext } from './prepareOfflineContext';
@@ -222,6 +223,7 @@ export async function renderTrackSubgraphOffline({
     // `OfflineAudioContext` comes back from the factory, so this path's Faust
     // devices share it rather than racing a second suspend for the same frame.
     const scheduleFrame = makeOfflineFrameScheduler(offlineCtx);
+    const sum = offlineDeterministicSum(offlineCtx);
 
     const sidechainRoutes = latency.routes;
 
@@ -402,6 +404,7 @@ export async function renderTrackSubgraphOffline({
 
         connectOfflineSidechainRoutes({
             offlineCtx,
+            connector: sum,
             routes: sidechainRoutes,
             trackStripsById,
             deviceEntriesByTrack,
@@ -424,9 +427,9 @@ export async function renderTrackSubgraphOffline({
             if (destination) {
                 const buses = adjustmentBusesByTrackId.get(track.id);
                 if (buses) {
-                    wireAdjustmentBusChain(strip.outputNode, buses, destination);
+                    wireAdjustmentBusChain(strip.outputNode, buses, destination, offlineCtx);
                 } else {
-                    strip.outputNode.connect(destination);
+                    sum.connect(strip.outputNode, destination);
                 }
             }
 
@@ -443,7 +446,7 @@ export async function renderTrackSubgraphOffline({
                 sendGain.gain.value = Math.max(0, Math.min(1, send.level));
                 const tapNode = send.preFader ? strip.preFaderTap : strip.outputNode;
                 tapNode.connect(sendGain);
-                sendGain.connect(busStrip.inputNode);
+                sum.connect(sendGain, busStrip.inputNode);
             }
         }
 

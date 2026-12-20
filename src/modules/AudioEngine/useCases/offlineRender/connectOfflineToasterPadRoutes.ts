@@ -2,6 +2,7 @@ import { type DeviceNodeEntry } from '../buildDeviceChain';
 import { hostsPadOutputs } from '../deviceCapabilities/hostsPadOutputs';
 import { resolveToasterPadBinding } from '../resolveToasterPadBinding';
 
+import { offlineDeterministicSum } from './offlineDeterministicSum';
 import { type OfflineTrackStrip } from './types';
 
 type OfflineToasterTrack = Parameters<typeof resolveToasterPadBinding>[0][number];
@@ -29,7 +30,11 @@ export function connectOfflineToasterPadRoutes({
         if (!destination || !toaster?.strategy.connectPadOutput || !toaster.strategy.setPadDryRouted) {
             continue;
         }
-        toaster.strategy.connectPadOutput(binding.padIndex, destination);
+        const context = destination.context;
+        const leaf = context.createGain();
+        leaf.gain.value = 1;
+        toaster.strategy.connectPadOutput(binding.padIndex, leaf);
+        offlineDeterministicSum(context).connect(leaf, destination);
         toaster.strategy.setPadDryRouted(binding.padIndex, true);
     }
 }

@@ -48,6 +48,7 @@ import { type DeviceNodeEntry, type BuildDeviceChainContext } from '../buildDevi
 import { createOfflineBusStrip } from './createOfflineBusStrip';
 import { createOfflineTrackStrip } from './createOfflineTrackStrip';
 import { destroyOfflineDeviceStrategies } from './destroyOfflineDeviceStrategies';
+import { offlineDeterministicSum } from './offlineDeterministicSum';
 import { scheduleOfflineClipSource } from './scheduleOfflineClipSource';
 import { type OfflineBusStrip, type OfflineTrackStrip } from './types';
 
@@ -134,6 +135,7 @@ function describeUnsupported(command: AudioGraphCommand): string | null {
 
 export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): WebAudioOfflineBackend {
     const { context, masterNode, onWarning, acceptCorrelation } = deps;
+    const sum = offlineDeterministicSum(context);
 
     const trackStrips = new Map<string, OfflineTrackStrip>();
     const busStrips = new Map<string, OfflineBusStrip>();
@@ -319,7 +321,9 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
             }
             case 'set-track-output': {
                 const strip = trackStrips.get(command.trackId);
-                strip?.outputNode.connect(resolveRouteTarget(command.target));
+                if (strip) {
+                    sum.connect(strip.outputNode, resolveRouteTarget(command.target));
+                }
                 return null;
             }
             case 'add-send': {
@@ -335,7 +339,7 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                 sendGain.gain.value = Math.max(0, Math.min(1, command.level));
                 const tapNode = command.tap === 'pre-fader' ? strip.preFaderTap : strip.outputNode;
                 tapNode.connect(sendGain);
-                sendGain.connect(busStrip.gainNode);
+                sum.connect(sendGain, busStrip.gainNode);
 
                 let gains = sendGainsByTrack.get(command.trackId);
                 if (!gains) {
@@ -355,7 +359,10 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
             case 'remove-send': {
                 const key = sendParameterKey(command.busId);
                 const sendGain = sendGainsByTrack.get(command.trackId)?.get(key);
-                sendGain?.disconnect();
+                const busStrip = busStrips.get(command.busId);
+                if (sendGain && busStrip) {
+                    sum.disconnect(sendGain, busStrip.gainNode);
+                }
                 sendGainsByTrack.get(command.trackId)?.delete(key);
                 sendParamsByTrack.get(command.trackId)?.delete(key);
                 return null;

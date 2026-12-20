@@ -314,9 +314,13 @@ vi.mock('#/modules/AudioEngine/services/deviceResolution', () => ({
     resolveDrumKit: mocks.resolveDrumKit,
 }));
 
-/** Minimal OfflineAudioContext stub — the instrument path never touches it. */
+/** Minimal OfflineAudioContext stub; the connector mints its unity leaves on it. */
 function makeOfflineCtx(): OfflineAudioContext {
-    return { sampleRate: 48_000, currentTime: 0 } as unknown as OfflineAudioContext;
+    return {
+        sampleRate: 48_000,
+        currentTime: 0,
+        createGain: vi.fn(() => ({ gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() })),
+    } as unknown as OfflineAudioContext;
 }
 
 function makeInstrumentEntry(): DeviceNodeEntry {

@@ -187,6 +187,30 @@ function createNode() {
     };
 }
 
+/** Whether a direct connect or a connector's unity-gain tree leads to `destination`. */
+function connectionReaches(source: { connect: { mock: { calls: unknown[][] } } }, destination: unknown): boolean {
+    const seen = new Set<object>();
+    const stack: unknown[] = [source];
+    while (stack.length > 0) {
+        const current = stack.pop();
+        if (current === destination) {
+            return true;
+        }
+        if (!current || typeof current !== 'object' || seen.has(current)) {
+            continue;
+        }
+        seen.add(current);
+        const calls = (current as { connect?: { mock?: { calls?: unknown[][] } } }).connect?.mock?.calls;
+        if (!Array.isArray(calls)) {
+            continue;
+        }
+        for (const call of calls) {
+            stack.push(call[0]);
+        }
+    }
+    return false;
+}
+
 class RenderHarnessContext {
     readonly destination = createNode();
     currentTime = 0;
@@ -1843,12 +1867,12 @@ describe('renderTrackSubgraphOffline', () => {
             expect(busStrip).toBeDefined();
             // The return's own output routing ('master') lies outside the
             // subgraph; the print marking is what carries its wet to the file.
-            expect(busStrip!.outputNode.connect).toHaveBeenCalledWith(destination);
+            expect(connectionReaches(busStrip!.outputNode, destination)).toBe(true);
 
             // The target's send edge feeds the bus strip through a gain set to
             // the send level — the wet that bus then processes.
-            const sendEdge = createdGains.find((gain) =>
-                gain.connect.mock.calls.some((call) => call[0] === busStrip!.inputNode)
+            const sendEdge = createdGains.find(
+                (gain) => gain.gain.value === 0.5 && connectionReaches(gain, busStrip!.inputNode)
             );
             expect(sendEdge).toBeDefined();
             expect(sendEdge!.gain.value).toBe(0.5);
@@ -2542,21 +2566,24 @@ describe('renderTrackSubgraphOffline', () => {
                     expect(filters.map((filter) => filter.gain.value)).toEqual([6, 0, 0, 0, 0, -4]);
                     const contributorStrip = mocks.builtStripsById.get(contributor.id)!;
                     const targetStrip = mocks.builtStripsById.get(target.id)!;
-                    const busInput = contributorStrip.outputNode.connect.mock.calls[0]![0] as ReturnType<
+                    const busLeaf = contributorStrip.outputNode.connect.mock.calls[0]![0] as ReturnType<
                         typeof createNode
                     >;
+                    const busInput = busLeaf.connect.mock.calls.at(-1)![0] as ReturnType<typeof createNode>;
                     expect(busInput.connect).toHaveBeenCalledWith(filters[0]);
                     const wetGain = filters[2]!.connect.mock.calls[0]![0] as ReturnType<
                         RenderHarnessContext['createGain']
                     >;
                     const busOutput = wetGain.connect.mock.calls[0]![0] as ReturnType<typeof createNode>;
-                    const secondBusInput = busOutput.connect.mock.calls[0]![0] as ReturnType<typeof createNode>;
+                    const secondBusLeaf = busOutput.connect.mock.calls.at(-1)![0] as ReturnType<typeof createNode>;
+                    const secondBusInput = secondBusLeaf.connect.mock.calls.at(-1)![0] as ReturnType<typeof createNode>;
                     expect(secondBusInput.connect).toHaveBeenCalledWith(filters[3]);
                     const secondWetGain = filters[5]!.connect.mock.calls[0]![0] as ReturnType<
                         RenderHarnessContext['createGain']
                     >;
                     const secondBusOutput = secondWetGain.connect.mock.calls[0]![0] as ReturnType<typeof createNode>;
-                    expect(secondBusOutput.connect).toHaveBeenCalledWith(targetStrip.inputNode);
+                    const finalLeaf = secondBusOutput.connect.mock.calls.at(-1)![0] as ReturnType<typeof createNode>;
+                    expect(finalLeaf.connect).toHaveBeenCalledWith(targetStrip.inputNode, 0, 0);
                     expect(targetStrip.faderNode.gain.value).toBe(1);
                     expect(targetStrip.panNode.pan.value).toBe(0);
                     expect(targetStrip.faderNode.gain.setValueAtTime).not.toHaveBeenCalled();

@@ -168,6 +168,7 @@ type FakeSource = {
 type FakeGain = {
     gain: FakeParam;
     connect: ReturnType<typeof vi.fn>;
+    disconnect: ReturnType<typeof vi.fn>;
 };
 
 function makeParam(): FakeParam {
@@ -195,7 +196,7 @@ function makeRecordingOfflineCtx(): {
             return source;
         }),
         createGain: vi.fn(() => {
-            const gain: FakeGain = { gain: makeParam(), connect: vi.fn() };
+            const gain: FakeGain = { gain: makeParam(), connect: vi.fn(), disconnect: vi.fn() };
             gains.push(gain);
             return gain;
         }),
@@ -322,7 +323,9 @@ describe('scheduleTrackClips — audio clip scheduling', () => {
         expect(source.buffer).toEqual(makeBuffer(10));
         expect(source.connect).toHaveBeenCalledWith(envelopeGain);
         expect(envelopeGain.connect).toHaveBeenCalledWith(fadeGain);
-        expect(fadeGain.connect).toHaveBeenCalledWith(trackInputNode);
+        const connectorLeaf = fadeGain.connect.mock.calls[0]![0] as FakeGain;
+        expect(connectorLeaf.gain.value).toBe(1);
+        expect(connectorLeaf.connect).toHaveBeenCalledWith(trackInputNode, 0, 0);
         // Micro fade-in from silence at the clip head…
         expect(fadeGain.gain.setValueAtTime).toHaveBeenCalledWith(0, 1);
         expect(fadeGain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.8, 1 + MICRO_FADE_SECONDS);
@@ -607,7 +610,9 @@ describe('scheduleTrackClips — audio clip scheduling', () => {
             trackPanNode,
             expect.objectContaining({ trackName: track.name })
         );
-        expect(trackPanNode.connect).toHaveBeenCalledWith(destination);
+        const connectorLeaf = vi.mocked(trackPanNode.connect).mock.calls[0]![0] as FakeGain;
+        expect(connectorLeaf.gain.value).toBe(1);
+        expect(connectorLeaf.connect).toHaveBeenCalledWith(destination, 0, 0);
     });
 });
 
