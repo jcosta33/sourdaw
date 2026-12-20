@@ -54,7 +54,10 @@ import {
 } from '../../../models/AudioGraphBackend';
 import { type EngineLoopRegion, type EngineTransportMaps } from '../../../models/EngineTransportPosition';
 import { withNativeTimelineMaterialTransport } from '../../../repositories/nativeGraph/__tests__/withNativeTimelineMaterialTransport';
-import { type NativeGraphTransport } from '../../../repositories/nativeGraph/nativeGraphTransport';
+import {
+    type NativeGraphTransport,
+    type NativeTimelineLifecycleRequest,
+} from '../../../repositories/nativeGraph/nativeGraphTransport';
 import { nativeTimelineMaterialLeases } from '../../../repositories/nativeGraph/nativeTimelineMaterialLeases';
 import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
@@ -458,7 +461,6 @@ describe('committed audio clip moves during native play', () => {
     it.each(['normal', 'recording', 'stop', 'start', 'source', 'tempo', 'project'] as const)(
         'handles %s during real native material preparation',
         async (condition) => {
-            const cleanup = setupLiveClipMove();
             let releasePreparation: () => void = () => undefined;
             let markPrepared: () => void = () => undefined;
             const held = new Promise<void>((resolve) => {
@@ -479,8 +481,13 @@ describe('committed audio clip moves during native play', () => {
                 renderGraphOffline: unexpected,
                 mapGraphBatch: unexpected,
             });
-            const lifecycle = vi.fn(async (request: Parameters<NativeGraphTransport['timelineSampleLifecycle']>[0]) => {
-                const result = await base.timelineSampleLifecycle(request);
+            const nativeLifecycle = base.timelineSampleLifecycle;
+            if (!nativeLifecycle) {
+                throw new Error('Expected native timeline lifecycle');
+            }
+            const cleanup = setupLiveClipMove();
+            const lifecycle = vi.fn(async (request: NativeTimelineLifecycleRequest) => {
+                const result = await nativeLifecycle(request);
                 if (request.action === 'prepare') {
                     markPrepared();
                     await held;
