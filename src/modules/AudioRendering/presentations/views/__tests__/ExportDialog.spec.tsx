@@ -3802,7 +3802,12 @@ describe('ExportDialog', () => {
         function describedUnit(input: HTMLElement, unit: string): HTMLElement {
             const units = describedElements(input).filter((element) => element.textContent?.trim() === unit);
             expect(units).toHaveLength(1);
-            return units[0];
+            const described = units[0];
+            expect(described).toBeDefined();
+            if (described === undefined) {
+                throw new Error(`Expected one ${unit} description for the field`);
+            }
+            return described;
         }
 
         function visibleLabel(input: HTMLElement): HTMLLabelElement {
