@@ -136,6 +136,7 @@ mod tests {
                 for (case, order) in [
                     ("forward", [0, 1]),
                     ("reverse", [1, 0]),
+                    ("skew", [0, 1]),
                     ("race", [0, 1]),
                     ("stale", [0, 1]),
                     ("interrupt", [0, 1]),
@@ -193,27 +194,44 @@ mod tests {
                                 driver.project_stream_epoch(0).unwrap(),
                                 driver.project_stream_epoch(1).unwrap(),
                             ];
-                            for part in 0..2 {
-                                for route in order {
-                                    let (source, samples): (u64, &[f32]) = match (route, part) {
-                                        (0, 0) => (99, &[90.0, 91.0, 92.0, 1.0, 2.0, 3.0]),
-                                        (0, _) => (101, &[4.0, 5.0, 6.0, 93.0, 94.0, 95.0]),
-                                        (_, 0) => (199, &[80.0, 81.0, 82.0, 7.0, 8.0, 9.0]),
-                                        (_, _) => (201, &[10.0, 11.0, 12.0, 83.0, 84.0, 85.0]),
-                                    };
-                                    driver
-                                        .deliver_project_input(
-                                            route,
-                                            source,
-                                            samples,
-                                            epoch,
-                                            if case == "stale" {
-                                                streams[route] + 1
-                                            } else {
-                                                streams[route]
-                                            },
-                                        )
-                                        .unwrap();
+                            let deliveries = if case == "skew" {
+                                [(0, 0), (0, 1), (1, 0), (1, 1)]
+                            } else {
+                                [(order[0], 0), (order[1], 0), (order[0], 1), (order[1], 1)]
+                            };
+                            for (index, (route, part)) in deliveries.into_iter().enumerate() {
+                                let (source, samples): (u64, &[f32]) = match (route, part) {
+                                    (0, 0) => (99, &[90.0, 91.0, 92.0, 1.0, 2.0, 3.0]),
+                                    (0, _) => (101, &[4.0, 5.0, 6.0, 93.0, 94.0, 95.0]),
+                                    (_, 0) => (199, &[80.0, 81.0, 82.0, 7.0, 8.0, 9.0]),
+                                    (_, _) => (201, &[10.0, 11.0, 12.0, 83.0, 84.0, 85.0]),
+                                };
+                                driver
+                                    .deliver_project_input(
+                                        route,
+                                        source,
+                                        samples,
+                                        epoch,
+                                        if case == "stale" {
+                                            streams[route] + 1
+                                        } else {
+                                            streams[route]
+                                        },
+                                    )
+                                    .unwrap();
+                                if case == "skew" && index == 1 {
+                                    driver.service_owner_commands();
+                                    assert!(
+                                        driver.project_stream_epoch(1).is_some(),
+                                        "second stream stopped before delivery"
+                                    );
+                                    assert!(!worker.is_finished(), "partial take completed");
+                                    assert!(!path.exists(), "partial take was published");
+                                    assert!(!std::fs::read_dir(&root).unwrap().any(|entry| entry
+                                        .unwrap()
+                                        .file_name()
+                                        .to_string_lossy()
+                                        .contains("sourdaw-export-")));
                                 }
                             }
                             driver.service_owner_commands();
@@ -224,7 +242,7 @@ mod tests {
                         }
                         assert!(worker.is_finished(), "capture worker did not finish");
                         let result = worker.join().unwrap();
-                        if case == "forward" || case == "reverse" {
+                        if case == "forward" || case == "reverse" || case == "skew" {
                             let take = result.unwrap();
                             assert_eq!(take.first_frame, 12);
                             let mut reader = hound::WavReader::open(&path).unwrap();
