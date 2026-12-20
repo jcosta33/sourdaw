@@ -1,17 +1,16 @@
 # Crust — Limiter
 
-Crust is a limiter. Reach for it when a track or bus must not go above a ceiling, and when you want
-that ceiling to hold on true peaks, not only on sample peaks. A saturation stage sits in front of
-the limiter and is off until you turn it on.
+Crust is a limiter for controlling peaks on a track or bus. True peak mode uses inter-sample peak
+detection. A saturation stage sits in front of the limiter and is off until you turn it on.
 
-The panel is labelled **Loudness desk**. It opens at **L2**. **L1** is a three-choice starting
-point; **L3**–**L5** add saturation, routing, and extra statistics.
+The panel opens on the **Limiter** section. Use the section picker for Saturation, Routing, Dither,
+and Loudness. Style and Algorithm remain visible across sections.
 
 **Type** Audio effect · **Category** Limiter · **Load from** Sidebar → Effects → Crust
 
 ## At a glance
 
-- Eight limiter algorithms, or three styles on **L1**.
+- Eight limiter algorithms and three starting styles.
 - A **Target** menu that writes a ceiling for streaming, broadcast, and music delivery.
 - Input **Gain** on a vertical strip; output **Ceiling** in dBTP.
 - Optional saturation, multi-band limiting, mid-side, dither, and delta monitoring.
@@ -24,27 +23,17 @@ point; **L3**–**L5** add saturation, routing, and extra statistics.
    hand.
 3. Raise **Gain** until **Shave** shows a few dB on the loudest hits. The ceiling is the stop, not
    the gain.
-4. Turn on **True peak** if it is off — it is on by default — so inter-sample peaks cannot sneak
-   past the ceiling.
-5. Compare with **A=B** if you have pushed **Gain** and want to hear the limiting without the extra
-   level.
+4. Turn on **True peak** if it is off — it is on by default — to use inter-sample peak detection.
+5. Select **Routing** and compare with **A=B** if you have pushed **Gain** and want to hear the limiting without the extra level.
 
-## Levels
+## Sections and style
 
-**L1** through **L5** in the header change how much of the panel you see. They do not bypass the
-limiter. The device opens on **L2**.
+The **Crust section** picker selects **Limiter**, **Saturation**, **Routing**, **Dither**, or
+**Loudness** without bypassing the device. The Limiter section is selected initially.
 
-| Chip | What you get |
-|---|---|
-| **L1** | Three style tiles: **TRANSPARENT**, **PUNCHY**, **LOUD**. |
-| **L2** | Algorithm, Lookahead, Attack, Release, Link Trans, Link Rel. Oversampling chips appear in the footer. |
-| **L3** | Saturation, plus **DELTA** and **A=B** in the control zone (the footer already has those two). |
-| **L4** | Multi-band, Stereo, SC HPF, Dithering. |
-| **L5** | Extra loudness statistics under the controls. |
-
-**L1** writes the limiter to Transparent, Punchy, or Wall (**LOUD**). It does not move the
-**Algorithm** chips on **L2**. After using **L1**, listen — the highlighted algorithm on **L2** can
-disagree with what you hear.
+The always-visible **Style** choices Transparent, Punchy, and Loud select the corresponding
+Transparent, Punchy, and Wall algorithms, including when reselected. You can then choose a different
+**Algorithm** explicitly. Timing and oversampling controls are in **Limiter**.
 
 ## Target
 
@@ -78,12 +67,12 @@ the LED still reads **On target**, so that status is not a measurement.
 
 ## Gain and ceiling
 
-| Control | Range | Default | What it does |
-|---|---|---|---|
-| **Gain** | 0 to +18 dB | 0 dB | Input push, on the left strip. Drag up to add gain. Hold Ctrl or Cmd for a finer drag. |
-| **Ceiling** | −6 to 0 dBTP | −0.3 dBTP | Output stop. Also in the header as a readout, and as a number field in the footer. |
-| **True peak** | On / Off | On | Limits inter-sample peaks, not only sample peaks. |
-| **OS off · 2× · 4× · 8× · 16× · 32×** | those six | **4×** | Oversamples the saturator only. **OS off** is 1×. Visible from **L2** up. No effect while saturation is off. |
+| Control                               | Range        | Default   | What it does                                                                                           |
+| ------------------------------------- | ------------ | --------- | ------------------------------------------------------------------------------------------------------ |
+| **Gain**                              | 0 to +18 dB  | 0 dB      | Input push, on the left strip. Drag up to add gain. Hold Ctrl or Cmd for a finer drag.                 |
+| **Ceiling**                           | −6 to 0 dBTP | −0.3 dBTP | The single editable ceiling field, beside True peak. Press Enter or move focus away to apply; Escape cancels. |
+| **True peak**                         | On / Off     | On        | Uses inter-sample peak detection.                                                                      |
+| **OS off · 2× · 4× · 8× · 16× · 32×** | those six    | **4×**    | Oversamples the saturator only. **OS off** is 1×. No effect while saturation is off.                   |
 
 **Push** (top tile) is the same value as **Gain**. **Shave** is how much the limiter is taking off
 right now.
@@ -91,33 +80,33 @@ right now.
 **A=B** removes that input gain at the output so you can hear the limiting without the extra level.
 It is off by default.
 
-## Algorithm (L2)
+## Algorithm
 
 The line under the chips is the panel's own description of the selected algorithm.
 
-| Control | Range | Default | What it does |
-|---|---|---|---|
-| **Transparent** | — | on | Clean ceiling, no color. |
-| **Punchy** | — | off | Snap and edge, rhythm. |
-| **Dynamic** | — | off | Enhances transients. |
-| **Allround** | — | off | Balanced loudness. |
-| **Aggressive** | — | off | Pushes hard. |
-| **Bus** | — | off | Glue and pump. |
-| **Safe** | — | off | Zero distortion. |
-| **Wall** | — | off | Max ceiling. **L1** **LOUD** uses this. |
+| Control         | Range | Default | Panel description                           |
+| --------------- | ----- | ------- | -------------------------------------- |
+| **Transparent** | —     | on      | Clean ceiling, no color.               |
+| **Punchy**      | —     | off     | Snap and edge, rhythm.                 |
+| **Dynamic**     | —     | off     | Enhances transients.                   |
+| **Allround**    | —     | off     | Balanced loudness.                     |
+| **Aggressive**  | —     | off     | Pushes hard.                           |
+| **Bus**         | —     | off     | Glue and pump.                         |
+| **Safe**        | —     | off     | Zero distortion.                       |
+| **Wall**        | —     | off     | Max ceiling. **Loud** style uses this. |
 
-| Control | Range | Default | What it does |
-|---|---|---|---|
-| **Lookahead** | 0 to 10 ms | 2 ms | Extra delay for the main limiter so reduction can start before the peak. At 0 ms that adjustable look-ahead is off. **True peak** still adds its own fixed look-ahead while it is on. |
-| **Attack** | 0 to 100 ms | Auto | How quickly reduction engages. **Attack Auto** is on by default; while it is on, the millisecond value is ignored. |
-| **Release** | 0 to 1000 ms | Auto | How quickly reduction lets go. **Release Auto** is on by default. Release also stays automatic while the knob is at 0 ms, even if Auto is off. |
-| **Link Trans** | 0 to 100% | 100% | How much the two channels share transient reduction. |
-| **Link Rel** | 0 to 100% | 100% | How much the two channels share release. |
+| Control        | Range        | Default | What it does                                                                                                                                                                          |
+| -------------- | ------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Lookahead**  | 0 to 10 ms   | 2 ms    | Extra delay for the main limiter so reduction can start before the peak. At 0 ms that adjustable look-ahead is off. **True peak** still adds its own fixed look-ahead while it is on. |
+| **Attack**     | 0 to 100 ms  | Auto    | How quickly reduction engages. **Attack Auto** is on by default; while it is on, the millisecond value is ignored. Manual changes use 0.5 ms steps.                                   |
+| **Release**    | 0 to 1000 ms | Auto    | How quickly reduction lets go. **Release Auto** is on by default. Manual changes use 5 ms steps. Release also stays automatic while the knob is at 0 ms, even if Auto is off.         |
+| **Link Trans** | 0 to 100%    | 100%    | How much the two channels share transient reduction.                                                                                                                                  |
+| **Link Rel**   | 0 to 100%    | 100%    | How much the two channels share release.                                                                                                                                              |
 
 Turn Auto off, then move the knob, when you want a fixed time. On **Attack**, 0 ms with Auto off is
 a real zero, not Auto.
 
-## Saturation (L3)
+## Saturation
 
 Off by default. Drive and Mix do nothing until the section switch is on. The chips, curve, and knobs
 go dim while it is off.
@@ -129,10 +118,9 @@ go dim while it is off.
 | **Drive** | 0 to +18 dB | 0 dB | How hard the saturator is hit. **HOT** appears under the knob above +6 dB. |
 | **Mix** | 0 to 100% | 0% | Blend of saturated and clean signal into the limiter. |
 
-The limiter's ceiling still holds after saturation — fold at full mix cannot push the output back
-over it.
+## Routing and dither
 
-## Multi-band, stereo, and dither (L4)
+**Routing** contains the multi-band, stereo and sidechain controls. Select **Dither** for dithering and bit depth.
 
 | Control | Range | Default | What it does |
 |---|---|---|---|
@@ -146,16 +134,18 @@ over it.
 **3band** and **5band** split at 80 Hz and 2 kHz. There is no on-screen control for those
 frequencies.
 
-## Footer
+## Monitoring controls
 
 | Control | Range | Default | What it does |
 |---|---|---|---|
-| **Delta** | On / Off | Off | Difference between the delayed dry input and the complete Crust output — gain, saturation, limiting, dither, and the rest, not only the limiter's reduction. Also labelled **DELTA** on **L3**. |
-| **A=B** | On / Off | Off | See Gain and ceiling. |
-| **Reset** | — | — | Clears the panel meter readouts. Live meters fill in again as soon as audio is passing. |
+| **Delta** | On / Off | Off | Difference between the delayed dry input and the complete Crust output — gain, saturation, limiting, dither, and the rest, not only the limiter's reduction. Available in **Routing**. |
+| **A=B** | On / Off | Off | Available in **Routing**; see Gain and ceiling. |
+| **Reset** | — | — | Beside Ceiling and True peak; clears the panel meter readouts. Live meters fill in again as soon as audio is passing. |
 | **TP max** reset | — | — | The small button on the **TP max** heading. Clears the held true-peak reading in the limiter. Use this, not **Reset**, when **Clip** has latched. |
 
 ## Meters and readouts
+
+Live readouts describe the current signal. For delivery, verify the rendered file separately.
 
 | Readout | Shows |
 |---|---|
@@ -169,7 +159,7 @@ frequencies.
 | Loudness | Integrated LUFS against the Target, plus **ST**, **MOM**, and **LRA** |
 | **TP max** | Held true-peak maximum, with **Clear** or **Clip** |
 
-**L5** repeats six readouts under the controls. **TP Max** is the held true-peak maximum. Despite
+The **Loudness** section shows six readouts. **TP Max** is the held true-peak maximum. Despite
 the names, **ST Max**, **MOM Max**, and **GR Max** are the live short-term, momentary, and
 gain-reduction readings — they are not held maxima. **Integrated** and **LRA** are the live
 loudness values.
@@ -183,27 +173,35 @@ saturation.
 
 These panel controls have automation lanes. The lane uses the longer name where the two differ:
 
-| On the panel | In automation lanes |
-|---|---|
-| **Gain** | Gain |
-| **Ceiling** | Ceiling |
-| **Lookahead** | Lookahead |
-| **Attack** | Attack |
-| **Attack Auto** | Attack Auto |
-| **Release** | Release |
-| **Release Auto** | Release Auto |
-| **Link Trans** | Link Trans |
-| **Link Rel** | Link Rel |
-| **True peak** | True Peak |
-| Oversampling chips | Oversampling |
-| Saturation switch | Sat On |
-| **Drive** | Sat Drive |
-| **Mix** | Sat Mix |
-| **Delta** | Delta |
-| **HPF** | SC HPF |
+| On the panel       | In automation lanes |
+| ------------------ | ------------------- |
+| **Gain**           | Gain                |
+| **Ceiling**        | Ceiling             |
+| **Attack**         | Attack              |
+| **Attack Auto**    | Attack Auto         |
+| **Release**        | Release             |
+| **Release Auto**   | Release Auto        |
+| **Link Trans**     | Link Trans          |
+| **Link Rel**       | Link Rel            |
+| Oversampling chips | Oversampling        |
+| Saturation switch  | Sat On              |
+| **Drive**          | Sat Drive           |
+| **Mix**            | Sat Mix             |
+| **Delta**          | Delta               |
+| **HPF**            | SC HPF              |
 
-**L1**–**L5**, **Target**, **Algorithm**, saturation type, **A=B**, **Wide / 3band / 5band**,
+**Lookahead** and **True peak** are available manually but do not have automation lanes because they
+can change processing latency. **Target**, **Style**, **Algorithm**, saturation type, **A=B**,
+**Wide / 3band / 5band**,
 **STEREO / MS**, **SC HPF** on/off, **Dithering**, and bit depth do not appear as lanes.
+
+Numeric control gestures create one undo entry when the settled value changes, including Gain,
+Ceiling, timing, links, Drive, Mix, HPF, oversampling and bit depth. Immediate choices and switches,
+including Auto, True peak, Style, Algorithm, routing and dither choices, are not individually
+undoable. A factory preset load is a grouped undo/redo step. A Target choice other than Custom sets
+Ceiling; it creates a history entry only when the value changes. Custom leaves it unchanged. Numeric
+settings, including manually selected Lookahead, persist in the project. The Target choice label and
+factory preset name are session metadata, not saved project parameters.
 
 ## See also
 
