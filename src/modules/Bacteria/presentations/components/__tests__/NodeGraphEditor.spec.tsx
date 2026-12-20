@@ -34,7 +34,9 @@ function edges(container: HTMLElement): string[] {
     const nodes = [...container.querySelectorAll('g')].flatMap((g) => {
         const rect = g.querySelector('rect');
         const label = g.querySelector('text');
-        if (!rect || !label) return [];
+        if (!rect || !label) {
+            return [];
+        }
         return [
             {
                 label: label.textContent!,
@@ -118,8 +120,12 @@ describe('NodeGraphEditor', () => {
             ].sort()
         );
         expect(group(container, 'Band 1')).toHaveTextContent('Mid');
-        if (count > 1) expect(group(container, 'Band 2')).toHaveTextContent('Side');
-        for (let i = 3; i <= count; i++) expect(group(container, `Band ${i}`)).toHaveTextContent('Unused');
+        if (count > 1) {
+            expect(group(container, 'Band 2')).toHaveTextContent('Side');
+        }
+        for (let i = 3; i <= count; i++) {
+            expect(group(container, `Band ${i}`)).toHaveTextContent('Unused');
+        }
     });
 
     it.each([{ mute: true }, { enabled: false }])(
@@ -223,6 +229,46 @@ describe('NodeGraphEditor', () => {
         }
         expect(group(container, 'Band 2')).not.toHaveTextContent('Dist');
         expect(group(container, 'Band 2')).not.toHaveTextContent('Phaser');
+    });
+
+    it('retains M/S identities when a used lane is silent and omits its effects', () => {
+        const { container } = render(
+            <NodeGraphEditor {...props(2, 'mid-side', [band({ mute: true, phaserEnabled: true }), band()])} />
+        );
+        expect(group(container, 'Band 1')).toHaveTextContent('Mid');
+        expect(group(container, 'Band 1')).toHaveTextContent('Silent');
+        expect(group(container, 'Band 1')).not.toHaveTextContent('Phaser');
+        expect(group(container, 'Band 2')).toHaveTextContent('Side');
+        expect(container.querySelectorAll('path[stroke-dasharray="4 3"]')).toHaveLength(2);
+    });
+
+    it('provides a keyboard-focusable region when the serial graph exceeds its width', () => {
+        const { getByRole } = render(<NodeGraphEditor {...props(6, 'serial')} width={200} />);
+        expect(getByRole('region', { name: 'Scrollable routing diagram' })).toHaveAttribute('tabindex', '0');
+    });
+
+    it('keeps all six M/S bands inside a compact scrollable graph without overlapping', () => {
+        const { container, getByRole } = render(<NodeGraphEditor {...props(6, 'mid-side')} width={200} />);
+        expect(getByRole('region', { name: 'Scrollable routing diagram' })).toHaveAttribute('tabindex', '0');
+        const svg = container.querySelector('svg')!;
+        const width = Number(svg.getAttribute('width'));
+        const rects = Array.from({ length: 6 }, (_, i) => group(container, `Band ${i + 1}`).querySelector('rect')!);
+        for (const rect of rects) {
+            expect(Number(rect.getAttribute('x'))).toBeGreaterThanOrEqual(0);
+            expect(Number(rect.getAttribute('x')) + Number(rect.getAttribute('width'))).toBeLessThanOrEqual(width);
+        }
+        for (let i = 0; i < rects.length; i++) {
+            for (let j = i + 1; j < rects.length; j++) {
+                const a = rects[i]!;
+                const b = rects[j]!;
+                const separated =
+                    Number(a.getAttribute('x')) + Number(a.getAttribute('width')) <= Number(b.getAttribute('x')) ||
+                    Number(b.getAttribute('x')) + Number(b.getAttribute('width')) <= Number(a.getAttribute('x')) ||
+                    Number(a.getAttribute('y')) + Number(a.getAttribute('height')) <= Number(b.getAttribute('y')) ||
+                    Number(b.getAttribute('y')) + Number(b.getAttribute('height')) <= Number(a.getAttribute('y'));
+                expect(separated).toBe(true);
+            }
+        }
     });
 
     it('shows all enabled effects in DSP order within the band rectangle', () => {
