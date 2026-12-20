@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { type CrustPatch, DEFAULT_CRUST_PATCH } from '../../../models/CrustPatch';
@@ -54,7 +54,10 @@ describe('CrustControlZone', () => {
         const setParam = vi.fn<(key: keyof CrustPatch, value: unknown) => void>();
         render(<CrustLimiterModeControls patch={DEFAULT_CRUST_PATCH} setParam={setParam} />);
 
-        expect(screen.getByText('Clean ceiling, no color')).toBeInTheDocument();
+        const algorithm = within(screen.getByRole('group', { name: 'Limiter algorithm' }));
+        expect(algorithm.getByText('Algorithm')).toBeVisible();
+        expect(algorithm.getByText('Clean ceiling, no color')).toBeInTheDocument();
+        expect(algorithm.getByRole('button', { name: 'Transparent' })).toHaveAttribute('aria-pressed', 'true');
 
         fireEvent.click(screen.getByText('Punchy'));
         expect(setParam).toHaveBeenCalledTimes(1);
