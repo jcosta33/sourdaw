@@ -34,6 +34,7 @@ import { warpStates } from '../../../stores/warpStates';
 import { duplicateSelectedClipsForward } from '../../../useCases/clip/duplicateSelectedClipsForward';
 import { projectClipAction } from '../../../useCases/clipEditing/projectClipAction';
 import { projectClipReplayPrefix } from '../../../useCases/clipEditing/projectClipReplayPrefix';
+import { readLocatedClipName } from '../../../useCases/clipEditing/ShiftedOwnerState';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 
 beforeEach(() => {
@@ -249,7 +250,9 @@ describe('duplicate clip name integration', () => {
             clock: { tempo: 120, changes: [] },
         });
         expect(projected).not.toBeNull();
-        expect(new Map(projected!.clips.map((owner) => [owner.clip.id, owner.clip.name]))).toEqual(liveNamesById);
+        expect(new Map(projected!.clips.map((owner) => [owner.clip.id, readLocatedClipName(owner.clip)]))).toEqual(
+            liveNamesById
+        );
 
         await undo();
         expect(clipNames()).toEqual(names);
@@ -331,9 +334,10 @@ describe('duplicate clip name integration', () => {
             clock: { tempo: 120, changes: [] },
         });
         expect(projected).not.toBeNull();
-        const projectedNames = ['copy-a', 'copy-b'].map(
-            (clipId) => projected!.clips.find((owner) => owner.clip.id === clipId)?.clip.name
-        );
+        const projectedNames = ['copy-a', 'copy-b'].map((clipId) => {
+            const owner = projected!.clips.find((candidate) => candidate.clip.id === clipId);
+            return owner ? readLocatedClipName(owner.clip) : null;
+        });
         expect(projectedNames).toEqual(liveNames);
     });
 
@@ -432,6 +436,7 @@ describe('duplicate clip name integration', () => {
             ['track-1']
         );
 
-        expect(projected?.clips.find((owner) => owner.clip.id === 'new-copy')?.clip.name).toBe('Take (copy 3)');
+        const newCopy = projected?.clips.find((owner) => owner.clip.id === 'new-copy');
+        expect(newCopy ? readLocatedClipName(newCopy.clip) : null).toBe('Take (copy 3)');
     });
 });

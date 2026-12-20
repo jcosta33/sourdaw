@@ -7,6 +7,19 @@ import { type TempoTimeline } from '../../models/TempoTimeline';
 import { type Clip, type Track } from '../../stores/trackStore';
 
 export type LocatedClip = { owningTrackId: string; clip: ClipSnapshot & Pick<Clip, 'loopOriginBeat'> };
+
+/**
+ * Replayed clip snapshots carry the clip's name on the shipped flows, though
+ * the minimal LocatedClip snapshot type does not declare it. Read it only
+ * when the runtime value actually has a string name.
+ */
+export function readLocatedClipName(clip: LocatedClip['clip']): string | null {
+    if ('name' in clip && typeof clip.name === 'string') {
+        return clip.name;
+    }
+    return null;
+}
+
 export type ShiftedOwnerState = {
     clips: readonly LocatedClip[];
     lanes: readonly ClipAutomationLaneSnapshot[];
