@@ -353,6 +353,32 @@ function projectTimeSignature(
  * is integrated through the same tempo map — a meter change and a tempo change
  * at the same beat cannot land at two different times.
  */
+function projectLoopRegion(
+    transport: TransportState | null | undefined,
+    loopClock: (beat: number) => number,
+    exactInterior: boolean
+): EngineTransportMaps['loopRegion'] {
+    let loopRegion: EngineTransportMaps['loopRegion'] = null;
+    if (transport && transport.loopEnd > transport.loopStart) {
+        const region = {
+            enabled: transport.isLooping,
+            startSeconds: loopClock(transport.loopStart),
+            endSeconds: loopClock(transport.loopEnd),
+        };
+        loopRegion = region;
+        if (
+            transport.isLooping &&
+            exactInterior &&
+            Number.isFinite(transport.loopStart) &&
+            Number.isFinite(transport.loopEnd) &&
+            transport.loopStart >= 0
+        ) {
+            loopRegion = { ...region, authoredBounds: { startBeat: transport.loopStart, endBeat: transport.loopEnd } };
+        }
+    }
+    return loopRegion;
+}
+
 export function projectEngineTransportMaps(): EngineTransportMaps {
     const transport: TransportState | null = getTransportState();
     const tempoChanges = tempoMapStore.value?.changes ?? [];
@@ -374,21 +400,7 @@ export function projectEngineTransportMaps(): EngineTransportMaps {
     );
 
     const loopClock = createBeatClock(tempoChanges, defaultTempo);
-    const loopRegion =
-        transport && transport.loopEnd > transport.loopStart
-            ? {
-                  enabled: transport.isLooping,
-                  startSeconds: loopClock(transport.loopStart),
-                  endSeconds: loopClock(transport.loopEnd),
-                  ...(transport.isLooping &&
-                  tempoProjection.exactInterior &&
-                  Number.isFinite(transport.loopStart) &&
-                  Number.isFinite(transport.loopEnd) &&
-                  transport.loopStart >= 0
-                      ? { authoredBounds: { startBeat: transport.loopStart, endBeat: transport.loopEnd } }
-                      : {}),
-              }
-            : null;
+    const loopRegion = projectLoopRegion(transport, loopClock, tempoProjection.exactInterior);
 
     return { tempo, timeSignature, loopRegion };
 }

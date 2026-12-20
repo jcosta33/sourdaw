@@ -25,16 +25,17 @@ export function readEngineTransportMapsApplied(response: unknown): EngineTranspo
         return null;
     }
 
-    return {
+    const applied = {
         sampleRate,
         tempoSegments,
         timeSignatureSegments,
         loopEnabled: payload.loopEnabled === true,
         admittedBatch,
-        ...(typeof payload.authoredLoopFramesMatch === 'boolean'
-            ? { authoredLoopFramesMatch: payload.authoredLoopFramesMatch }
-            : {}),
     };
+    if (typeof payload.authoredLoopFramesMatch === 'boolean') {
+        return { ...applied, authoredLoopFramesMatch: payload.authoredLoopFramesMatch };
+    }
+    return applied;
 }
 
 /**

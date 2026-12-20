@@ -411,9 +411,10 @@ export function applyPreparedNativeLoop(
     backend: AudioGraphBackend,
     input: PreparedNativeLoopInput
 ): Promise<PreparedNativeLoopResult> {
-    return hasPreparedInstaller(backend)
-        ? backend.applyPreparedLoop(input)
-        : Promise.resolve({ outcome: 'notApplicable' });
+    if (hasPreparedInstaller(backend)) {
+        return backend.applyPreparedLoop(input);
+    }
+    return Promise.resolve({ outcome: 'notApplicable' });
 }
 
 function readPreparedReply(

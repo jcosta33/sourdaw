@@ -142,7 +142,8 @@ export function readLiveGraphProgramme(input: ReadLiveGraphProgrammeInput): Live
                 scheduled.has(lane.trackId) &&
                 (lane.activeCompRegions.length > 0 || (lane.baseGapAudioSources?.length ?? 0) > 0)
         );
-    return changes.length === 0
-        ? { ...programme, flatTempoBpm: defaultTempo, tempoReprojectionSafe }
-        : { ...programme, tempoReprojectionSafe };
+    if (changes.length === 0) {
+        return { ...programme, flatTempoBpm: defaultTempo, tempoReprojectionSafe };
+    }
+    return { ...programme, tempoReprojectionSafe };
 }

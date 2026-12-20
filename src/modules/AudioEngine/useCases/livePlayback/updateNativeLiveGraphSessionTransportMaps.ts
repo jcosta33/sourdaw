@@ -701,10 +701,10 @@ async function continueHeldLoop({
     const incarnation = readNativeEngineIncarnation(nativeEnginePlayheadFeed.reading?.engineIncarnation);
     const fence = currentLoopFence();
     const owns = ownsHeldProject;
-    const position =
-        incarnation && fence !== null
-            ? await waitForNativeFence({ fence, incarnation, ownsInput: owns, isReady: () => true })
-            : null;
+    let position: Awaited<ReturnType<typeof waitForNativeFence>> = null;
+    if (incarnation && fence !== null) {
+        position = await waitForNativeFence({ fence, incarnation, ownsInput: owns, isReady: () => true });
+    }
     if (!position || fence === null || !owns()) {
         if (ownsHeldSession()) {
             nativeLiveGraphSession.loopProjection = 'acceptedPending';
@@ -766,9 +766,10 @@ async function rearmHeldLoop({
         nativeLiveGraphSession.preparedLoopHold = false;
     }
 
-    return input.recordingGeometry
-        ? { outcome: 'updated', admittedBatch: applied.admittedBatch }
-        : { outcome: 'updated' };
+    if (input.recordingGeometry) {
+        return { outcome: 'updated', admittedBatch: applied.admittedBatch };
+    }
+    return { outcome: 'updated' };
 }
 
 type OrdinaryLoopInput = Readonly<{
