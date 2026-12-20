@@ -1,5 +1,4 @@
 import { getObjectId } from '@automerge/automerge';
-
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -250,13 +249,21 @@ describe('factory kit pad track names', () => {
     });
 
     it.each(['custom', 'incomplete'] as const)('preserves %s child labels when switching kits', async (scenario) => {
-        const { source } = seed808(scenario);
+        const { source, children } = seed808(scenario);
         const target = getToasterPresetKit('909-punchy');
         if (!target) {
             throw new Error('Missing 909 kit');
         }
         await selectToasterFactoryKit('toaster', '909-punchy');
         const result = trackStore.value?.tracks.slice(1) ?? [];
+        const raw = getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks;
+        expect.soft(raw?.[0]?.devices[0]?.deviceState).toEqual(toToasterKitState(target));
+        expect
+            .soft(raw?.slice(1).map((track) => [track.id, track.outputId]))
+            .toEqual(children.map((track) => [track.id, 'drums']));
+        if (scenario === 'incomplete') {
+            expect.soft(undoHistoryStore.value?.past.length).toBe(1);
+        }
         expect(result[5]?.name).toBe(scenario === 'custom' ? 'My rim' : 'Rim');
         expect(result[14]?.name).toBe(scenario === 'custom' ? target.pads[14]?.name : source.pads[14]?.name);
     });
@@ -634,11 +641,20 @@ describe('factory kit pad track names', () => {
         });
         const before = getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks;
         const expected = JSON.parse(JSON.stringify(before));
+        const projectedOrder = trackStore.value?.tracks.map((track) => track.id);
+        expect(before?.map((track) => track.id)).not.toEqual(projectedOrder);
+        const peer = before?.find((track) => track.id === children[5]?.id);
+        if (!peer) {
+            throw new Error('Missing peer');
+        }
+        const peerId = getObjectId(peer);
         await selectToasterFactoryKit('toaster', '909-punchy');
         const raw = getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks;
-        expect(raw).toEqual(expected);
-        expect(raw?.[0]?.devices[0]?.deviceState).toEqual(toToasterKitState(source));
-        expect(undoHistoryStore.value?.past ?? []).toEqual([]);
+        expect.soft(raw).toEqual(expected);
+        const afterPeer = raw?.find((track) => track.id === children[5]?.id);
+        expect.soft(afterPeer && getObjectId(afterPeer)).toBe(peerId);
+        expect.soft(raw?.[0]?.devices[0]?.deviceState).toEqual(toToasterKitState(source));
+        expect.soft(undoHistoryStore.value?.past ?? []).toEqual([]);
     });
 
     it('refuses a same-ID peer replacement during selection', async () => {
@@ -650,6 +666,7 @@ describe('factory kit pad track names', () => {
         }
         const oldId = getObjectId(before);
         const detached = JSON.parse(JSON.stringify(before));
+        const projectedOrder = trackStore.value?.tracks.map((track) => track.id);
         const selection = selectToasterFactoryKit('toaster', '909-punchy');
         mutateCrdtDoc<{ tracks: TrackStoreState }>({
             id: 'root',
@@ -662,16 +679,28 @@ describe('factory kit pad track names', () => {
         if (!peer) {
             throw new Error('Missing peer');
         }
-        expect(getObjectId(peer)).not.toBe(oldId);
+        const peerId = getObjectId(peer);
+        expect(peerId).not.toBeNull();
+        expect(peerId).not.toBe(oldId);
+        expect(trackStore.value?.tracks.map((track) => track.id)).toEqual(projectedOrder);
+        expect(trackStore.value?.tracks.find((track) => track.id === id)?.gain).not.toBe(0.31);
+        const expected = JSON.parse(JSON.stringify(getCrdtDoc('root')));
         await selection;
         const raw = getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks;
-        expect(raw?.find((track) => track.id === id)?.gain).toBe(0.31);
-        expect(raw?.find((track) => track.id === id)?.name).toBe(source.pads[5]?.name);
+        expect.soft(raw).toEqual(expected.tracks.tracks);
+        const afterPeer = raw?.find((track) => track.id === id);
+        expect.soft(afterPeer && getObjectId(afterPeer)).toBe(peerId);
+        expect.soft(raw?.find((track) => track.id === id)?.gain).toBe(0.31);
+        expect.soft(raw?.find((track) => track.id === id)?.name).toBe(source.pads[5]?.name);
         expect(raw?.[0]?.devices[0]?.deviceState).toEqual(toToasterKitState(source));
         expect(undoHistoryStore.value?.past ?? []).toEqual([]);
     });
     it('preserves mismatched names on a settled reordered stack through undo and redo', async () => {
         const { source, children } = seed808();
+        const target = getToasterPresetKit('909-punchy');
+        if (!target) {
+            throw new Error('Missing kit');
+        }
         const state = trackStore.value;
         if (!state) {
             throw new Error('Missing tracks');
@@ -688,15 +717,23 @@ describe('factory kit pad track names', () => {
         tracks[second] = a;
         trackStore.set({ ...state, tracks });
         flushAutomergeStorageWrites();
+        expect(getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks.map((track) => track.id)).toEqual(
+            tracks.map((track) => track.id)
+        );
         await selectToasterFactoryKit('toaster', '909-punchy');
         const read = () => getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks;
         expect(read()?.find((track) => track.id === children[5]?.id)?.name).toBe(source.pads[5]?.name);
         expect(read()?.find((track) => track.id === children[6]?.id)?.name).toBe(source.pads[6]?.name);
-        expect(JSON.stringify(read()?.[0]?.devices[0]?.deviceState)).toContain('Rye 909');
+        expect(read()?.[0]?.devices[0]?.deviceState).toEqual(toToasterKitState(target));
+        expect(read()?.find((track) => track.id === children[14]?.id)?.name).toBe(target.pads[14]?.name);
+        expect(read()?.map((track) => [track.id, track.outputId])).toEqual(
+            tracks.map((track) => [track.id, track.outputId])
+        );
         await undo();
+        expect(read()?.map((track) => track.name)).toEqual(tracks.map((track) => track.name));
         expect(read()?.[0]?.devices[0]?.deviceState).toEqual(toToasterKitState(source));
         await redo();
-        expect(JSON.stringify(read()?.[0]?.devices[0]?.deviceState)).toContain('Rye 909');
+        expect(read()?.[0]?.devices[0]?.deviceState).toEqual(toToasterKitState(target));
         expect(read()?.find((track) => track.id === children[5]?.id)?.name).toBe(source.pads[5]?.name);
         expect(read()?.find((track) => track.id === children[6]?.id)?.name).toBe(source.pads[6]?.name);
     });

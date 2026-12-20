@@ -24,7 +24,7 @@ export function capturePadTopology(trackId: string, deviceId: string) {
     ) {
         return null;
     }
-    const readChildren = (document: Readonly<Record<string, unknown>>) => {
+    function readChildren(document: Readonly<Record<string, unknown>>) {
         if (!isRecord(document.tracks) || !Array.isArray(document.tracks.tracks)) {
             return null;
         }
@@ -36,7 +36,7 @@ export function capturePadTopology(trackId: string, deviceId: string) {
             return null;
         }
         return document.tracks.tracks.filter((track: unknown) => isRecord(track) && track.parentId === trackId);
-    };
+    }
     const root = getCrdtDoc<Readonly<Record<string, unknown>>>(DOC_PREFIX_ROOT);
     const rawChildren = root ? readChildren(root) : null;
     if (!rawChildren || rawChildren.length !== children.length) {
