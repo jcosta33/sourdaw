@@ -45,7 +45,7 @@ function chooseRecordingClip(input: RecordingMidiNoteOnInput, track: Track | und
     if (!track || !transportStore.value?.overdubEnabled) {
         return null;
     }
-    const targets = (activeRecordingRef.overdubTargets ?? []).filter((target) => target.trackId === track.id);
+    const targets = activeRecordingRef.overdubTargets.filter((target) => target.trackId === track.id);
     const liveClips = targets.flatMap((target) => {
         const owner = readRecordingClipOwner(target.clipId);
         if (
@@ -67,15 +67,20 @@ function chooseRecordingClip(input: RecordingMidiNoteOnInput, track: Track | und
     return clip ? { kind: 'overdub', clipId: clip.id, placement } : null;
 }
 
-export function admitRecordingMidiNoteOn(input: RecordingMidiNoteOnInput): RecordingMidiAdmission | null {
+/** Whether this input belongs to an open recording take that owns its root and has not crossed its bound. */
+function recordingTakeAdmits(input: RecordingMidiNoteOnInput): boolean {
     if (!recordingCommitGroups.reconcileAdmission(undefined, input.trackId)) {
-        return null;
+        return false;
     }
-    if (
-        transportStore.value?.isRecording !== true ||
-        !takeOwnsRecordingRoot() ||
-        recordingMidiBound.excludes(input.audioTime, input.trackId)
-    ) {
+    return (
+        transportStore.value?.isRecording === true &&
+        takeOwnsRecordingRoot() &&
+        !recordingMidiBound.excludes(input.audioTime, input.trackId)
+    );
+}
+
+export function admitRecordingMidiNoteOn(input: RecordingMidiNoteOnInput): RecordingMidiAdmission | null {
+    if (!recordingTakeAdmits(input)) {
         return null;
     }
     const track = getTrackState()?.tracks.find((candidate) => candidate.id === input.trackId && candidate.armed);

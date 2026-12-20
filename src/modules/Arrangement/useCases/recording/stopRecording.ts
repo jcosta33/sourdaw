@@ -504,7 +504,7 @@ export async function stopRecording(
 ): Promise<StopRecordingOutcome> {
     recordingCommitGroups.reconcileAdmission();
     const clipIds = activeRecordingRef.current;
-    const overdubTargets = activeRecordingRef.overdubTargets ?? [];
+    const overdubTargets = activeRecordingRef.overdubTargets;
     const captureRootIdentity = activeRecordingRef.capturedRootIdentity ?? null;
     const midiAdmissions = activeRecordingRef.midiAdmissions;
     const bounded = boundedRecordingEnd(ending, manualAudioEnd);

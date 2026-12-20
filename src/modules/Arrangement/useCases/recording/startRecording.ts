@@ -63,6 +63,36 @@ function stageOverdubTargets(
     return true;
 }
 
+function createRecordingClip(track: Track, clipId: string, startBeat: number): Clip {
+    return {
+        id: clipId,
+        trackId: track.id,
+        name: `Recording ${recordClipId}`,
+        startBeat,
+        endBeat: startBeat,
+        type: track.kind === 'midi' ? 'midi' : 'audio',
+        fadeInBeats: 0,
+        fadeOutBeats: 0,
+        gain: 1.0,
+        color: '',
+        locked: false,
+        muted: false,
+    };
+}
+
+function audioPassClockFor(
+    firstPassClock: (() => number | null) | undefined,
+    audioClock: AudioRecordingClock | null | undefined
+): (() => number | null) | undefined {
+    if (audioClock) {
+        return () => audioClock.contextSeconds;
+    }
+    if (audioClock === null) {
+        return () => null;
+    }
+    return firstPassClock;
+}
+
 /**
  * Open recording clips on every armed, recording-eligible track.
  *
@@ -81,23 +111,6 @@ function stageOverdubTargets(
  * `audioClock` retains an audible audio entry as one beat/context pair while
  * MIDI continues to use `atBeat` on its scheduling clock.
  */
-function createRecordingClip(track: Track, clipId: string, startBeat: number): Clip {
-    return {
-        id: clipId,
-        trackId: track.id,
-        name: `Recording ${recordClipId}`,
-        startBeat,
-        endBeat: startBeat,
-        type: track.kind === 'midi' ? 'midi' : 'audio',
-        fadeInBeats: 0,
-        fadeOutBeats: 0,
-        gain: 1.0,
-        color: '',
-        locked: false,
-        muted: false,
-    };
-}
-
 function stageRecording(
     atBeat?: number,
     firstPassClock?: () => number | null,
@@ -131,13 +144,12 @@ function stageRecording(
         const clip = createRecordingClip(track, clipId, startBeat);
         newClips.push(clip);
         if (clip.type === 'audio') {
-            let passClock = firstPassClock;
-            if (audioClock) {
-                passClock = () => audioClock.contextSeconds;
-            } else if (audioClock === null) {
-                passClock = () => null;
-            }
-            recordingPassTiming.begin(clipId, trackRecordBeat, passClock, audioClock === null);
+            recordingPassTiming.begin(
+                clipId,
+                trackRecordBeat,
+                audioPassClockFor(firstPassClock, audioClock),
+                audioClock === null
+            );
         }
 
         // Take labels count per lane, the way the scheduler's wrap path mints
