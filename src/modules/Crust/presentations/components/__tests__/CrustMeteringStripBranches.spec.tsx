@@ -154,8 +154,16 @@ describe('CrustMeteringStrip — semantic loudness colors', () => {
 describe('truthful processed metering', () => {
     it('exposes one processed peak and an independent gain reduction in their actual units', () => {
         render(<CrustMeteringStrip {...defaultProps({ outputDb: -6, grDb: -4.5 })} />);
-        expect(screen.getByRole('meter', { name: 'Processed peak' })).toHaveAttribute('aria-valuetext', '-6.0 dBFS');
-        expect(screen.getByRole('meter', { name: 'Gain reduction' })).toHaveAttribute('aria-valuetext', '4.5 dB');
+        const peak = screen.getByRole('meter', { name: 'Processed peak' });
+        expect(peak).toHaveAttribute('aria-valuemin', '-60');
+        expect(peak).toHaveAttribute('aria-valuemax', '6');
+        expect(peak).toHaveAttribute('aria-valuenow', '-6');
+        expect(peak).toHaveAttribute('aria-valuetext', '-6.0 dBFS');
+        const reduction = screen.getByRole('meter', { name: 'Gain reduction' });
+        expect(reduction).toHaveAttribute('aria-valuemin', '0');
+        expect(reduction).toHaveAttribute('aria-valuemax', '18');
+        expect(reduction).toHaveAttribute('aria-valuenow', '4.5');
+        expect(reduction).toHaveAttribute('aria-valuetext', '4.5 dB');
         expect(screen.getAllByRole('meter')).toHaveLength(2);
     });
 

@@ -75,9 +75,12 @@ test.describe('Crust metering layout', () => {
             const spans = line?.querySelectorAll('span');
             const card = line?.closest('section');
             const peakCard = reset?.closest('section');
-            const status = peakCard
-                ? [...peakCard.querySelectorAll('*')].find((element) => element.textContent === 'Ceiling exceeded')
-                : null;
+            if (!peakCard) {
+                throw new Error('Peak card missing');
+            }
+            const status = Array.from(peakCard.querySelectorAll('*')).find(
+                (element) => element.textContent === 'Ceiling exceeded'
+            );
             if (
                 !integrated ||
                 integrated.textContent !== '-14.0' ||
@@ -87,7 +90,6 @@ test.describe('Crust metering layout', () => {
                 !spans ||
                 spans.length !== 3 ||
                 !card ||
-                !peakCard ||
                 !status
             ) {
                 throw new Error('Valid meter fixture did not render');
@@ -129,7 +131,7 @@ test.describe('Crust metering layout', () => {
                 validDelta,
                 contentLeft: line.getBoundingClientRect().left,
                 contentRight: card.getBoundingClientRect().right - Number.parseFloat(cardStyle.paddingRight),
-                children: [...spans].map(rect),
+                children: Array.from(spans, rect),
                 reset: rect(reset),
                 status: rect(status),
                 held: rect(held),

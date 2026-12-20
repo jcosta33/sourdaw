@@ -1,7 +1,7 @@
 /**
  * CrustMeteringStrip — processed output peak, gain reduction, loudness and held true peak.
  */
-import { type ReactElement } from 'react';
+import { type HTMLAttributes, type ReactElement } from 'react';
 
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { DawPluginReadoutList } from '#/components/daw/DawPluginReadoutList';
@@ -69,15 +69,23 @@ const MeterBar = ({
     if (valid) {
         valueText = unavailable ? 'Below meter floor' : `${value.toFixed(1)} ${unit}`;
     }
+    const aria: Pick<
+        HTMLAttributes<HTMLDivElement>,
+        'role' | 'aria-label' | 'aria-valuemin' | 'aria-valuemax' | 'aria-valuenow' | 'aria-valuetext'
+    > = valid
+        ? {
+              role: 'meter',
+              'aria-label': label,
+              'aria-valuemin': min,
+              'aria-valuemax': max,
+              'aria-valuenow': displayed,
+              'aria-valuetext': valueText,
+          }
+        : { role: 'img', 'aria-label': `${label}: No data` };
     return (
         <Stack gap={0.5} className="min-w-0 grow text-center">
             <div
-                role={valid ? 'meter' : 'img'}
-                aria-label={valid ? label : `${label}: No data`}
-                aria-valuemin={valid ? min : undefined}
-                aria-valuemax={valid ? max : undefined}
-                aria-valuenow={displayed}
-                aria-valuetext={valid ? valueText : undefined}
+                {...aria}
                 className="relative min-h-[60px] grow overflow-hidden rounded-sm border border-control-rail-edge/40 bg-surface-inset"
             >
                 <div

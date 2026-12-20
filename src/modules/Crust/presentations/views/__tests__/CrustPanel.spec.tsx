@@ -177,7 +177,9 @@ describe('CrustPanel', () => {
         render(<CrustPanel deviceId="crust-1" />);
 
         const output = screen.getByRole('img', { name: 'Processed peak: No data' });
-        expect(output).not.toHaveAttribute('aria-valuenow');
+        for (const attribute of ['aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext']) {
+            expect(output).not.toHaveAttribute(attribute);
+        }
         const props = lastWaveformProps();
         expect(props.inputDb).not.toBe(-60);
         expect(props.outputDb).not.toBe(-60);
