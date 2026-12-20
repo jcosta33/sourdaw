@@ -156,6 +156,7 @@ test.describe('Export stems mode', () => {
         await dialog.getByRole('button', { name: 'Mixdown (Whole loaf)' }).click();
         await expect(exportMixdown).toBeDisabled();
         await expect(dialog).toHaveAccessibleDescription(/Save File picker/);
+        await expect(unavailable).toBeInViewport();
 
         await dialog.getByTestId('export-cancel').click();
         await expect(dialog).toHaveCount(0);

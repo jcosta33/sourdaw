@@ -129,6 +129,7 @@ const BrowserExportUnavailableNotice = ({ unavailable }: { unavailable: boolean 
         role="status"
         aria-live="polite"
         aria-atomic="true"
+        shrink={false}
         className={unavailable ? 'animate-in fade-in duration-300' : 'sr-only'}
     >
         {unavailable ? (
