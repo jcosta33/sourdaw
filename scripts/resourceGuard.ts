@@ -491,13 +491,15 @@ function readOwner(path: string): LockOwner {
     return JSON.parse(readFileSync(join(path, 'owner.json'), 'utf8')) as LockOwner;
 }
 
+class RecoveryContention extends Error {}
+
 function withReaper<Result>(path: string, action: () => Result): Result {
     const reaperPath = `${path}.reaper`;
     try {
         mkdirSync(reaperPath);
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-            throw new Error(`validation lock recovery is busy at ${reaperPath}`, { cause: error });
+            throw new RecoveryContention(`validation lock recovery is busy at ${reaperPath}`, { cause: error });
         }
         throw error;
     }
@@ -566,6 +568,9 @@ export function acquireResourceLock(input: { root?: string; command?: string } =
                 continue;
             } catch (recoveryError) {
                 rmSync(candidatePath, { recursive: true, force: true });
+                if (recoveryError instanceof RecoveryContention) {
+                    throw recoveryError;
+                }
                 throw new Error(`validation lock at ${path} is unreadable and cannot be quarantined`, {
                     cause: recoveryError,
                 });
@@ -884,11 +889,35 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
             : { orphanUntil: Date.now() + (input.orphanTimeoutMs ?? profiles.focused.timeoutMs) }),
     };
     let waitReported = false;
+    let recoveryStartedAt: number | undefined;
 
     while (true) {
-        let lock: ResourceLock | undefined;
+        let lock: ResourceLock;
         try {
             lock = acquireResourceLock({ root, command: 'validation admission' });
+            recoveryStartedAt = undefined;
+        } catch (error) {
+            if (error instanceof RecoveryContention) {
+                const now = performance.now();
+                if (recoveryStartedAt === undefined) {
+                    recoveryStartedAt = now;
+                    input.onWait?.(`waiting for validation lock recovery: ${error.message}`);
+                }
+                if (now - recoveryStartedAt >= 30_000) {
+                    throw new Error(
+                        `timed out after 30 seconds waiting for validation lock recovery: ${error.message}`,
+                        {
+                            cause: error,
+                        }
+                    );
+                }
+            } else if (!(error instanceof Error) || !error.message.startsWith('validation is busy:')) {
+                throw error;
+            }
+            await new Promise((resolve) => setTimeout(resolve, waitIntervalMs));
+            continue;
+        }
+        try {
             const availableBytes = readAvailableMemory();
             if (availableBytes === undefined) {
                 throw new Error('available memory could not be measured');
@@ -931,12 +960,8 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
                 input.onWait?.(message);
                 waitReported = true;
             }
-        } catch (error) {
-            if (!(error instanceof Error) || !error.message.startsWith('validation is busy:')) {
-                throw error;
-            }
         } finally {
-            lock?.release();
+            lock.release();
         }
         await new Promise((resolve) => setTimeout(resolve, waitIntervalMs));
     }
