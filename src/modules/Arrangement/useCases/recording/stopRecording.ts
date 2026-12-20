@@ -211,7 +211,7 @@ type RecordingEnd = {
 function captureMidiStopState(
     clipIds: readonly string[],
     tracks: NonNullable<ReturnType<typeof getTrackState>>['tracks'],
-    ending?: RecordingEnd
+    stopPosition: { beat: number; passIndex: number }
 ): {
     midiSourceEndBeats: Map<string, number | null>;
     finalMidiPassOffsets: ReadonlyMap<string, FinalMidiPassOffset>;
@@ -230,7 +230,6 @@ function captureMidiStopState(
     if (midiClipIds.length === 0) {
         return { midiSourceEndBeats, finalMidiPassOffsets: new Map() };
     }
-    const stopPosition = ending?.midiPosition ?? captureEventPositionAt({ audioTime: ending?.contextSeconds ?? 0 });
     for (const clipId of midiClipIds) {
         midiSourceEndBeats.set(clipId, recordingMidiSourceBeatAt(clipId, stopPosition));
     }
@@ -353,11 +352,16 @@ export async function stopRecording(
     const midiAdmissions = activeRecordingRef.midiAdmissions;
     const bounded = boundedRecordingEnd(ending, manualAudioEnd);
     ({ ending, manualAudioEnd } = bounded);
+    const stopPosition = ending?.midiPosition ?? captureEventPositionAt({ audioTime: ending?.contextSeconds ?? 0 });
+    const overdubSourceEndBeats = new Map<string, number | null>();
+    for (const target of overdubTargets) {
+        overdubSourceEndBeats.set(target.clipId, recordingMidiSourceBeatAt(target.clipId, stopPosition));
+    }
     const trackState = getTrackState();
     const { midiSourceEndBeats, finalMidiPassOffsets } = captureMidiStopState(
         clipIds,
         trackState?.tracks ?? [],
-        ending
+        stopPosition
     );
     activeRecordingRef.current = [];
     activeRecordingRef.capturedRootIdentity = null;
@@ -400,11 +404,14 @@ export async function stopRecording(
         );
     });
     for (const target of liveOverdubTargets) {
+        const sourceEnd = overdubSourceEndBeats.get(target.clipId) ?? undefined;
         sealHeldRecordedMidiNotes({
             clipId: target.clipId,
             trackId: target.trackId,
             endAudioTime: ending?.contextSeconds,
             admissions: midiAdmissions,
+            endSourceBeat: sourceEnd,
+            exclusiveEndSourceBeat: bounded.automaticOwned ? sourceEnd : undefined,
             landing: 'overdub-pass',
         });
     }

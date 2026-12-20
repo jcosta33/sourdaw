@@ -32,6 +32,7 @@ import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
+    executeAppAction,
     executeUserAppAction,
     redo,
     resetActionReplayAuthority,
@@ -845,6 +846,38 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         expect(midiStore.value?.notesByClipId[clip.id]).toEqual(notes);
     });
 
+    it('seals a held overdub note at its tempo-map end rather than the base tempo', async () => {
+        const { clip, clock } = prepareExistingClipOverdub();
+        tempoMapStore.set({ changes: [{ id: 'tempo-60', beat: 6, tempo: 60, curve: 'instant' }] });
+        expect(startRecording(6)).toEqual([]);
+
+        clock.beat = 6.5;
+        mocks.audioClock.currentTime = 0.5;
+        playheadPositionRef.current = 6.5;
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+
+        clock.beat = 6.75;
+        mocks.audioClock.currentTime = 0.75;
+        playheadPositionRef.current = 6.75;
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        const notes = midiStore.value?.notesByClipId[clip.id] ?? [];
+        expect(notes).toHaveLength(1);
+        expect(notes[0]).toMatchObject({ pitch: 60, velocity: 100 });
+        expect(notes[0]?.startBeat).toBeCloseTo(2.5, 9);
+        expect(notes[0]?.duration).toBeCloseTo(0.25, 9);
+
+        const passEntries = (undoHistoryStore.value?.past ?? []).filter(
+            (entry) => entry.kind === 'action' && entry.action.type === 'appendOverdubControllers'
+        );
+        expect(passEntries).toHaveLength(1);
+        await undo();
+        expect(midiStore.value?.notesByClipId[clip.id] ?? []).toEqual([]);
+        await redo();
+        expect(midiStore.value?.notesByClipId[clip.id]).toEqual(notes);
+    });
+
     it('keeps an existing-clip overdub note released before Stop (control)', async () => {
         const { clip, clock } = prepareExistingClipOverdub();
         expect(startRecording(6)).toEqual([]);
@@ -918,6 +951,40 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         await redo();
         expect(midiStore.value?.notesByClipId[clip.id] ?? []).toHaveLength(1);
         expect(midiStore.value?.ccByClipId[clip.id] ?? []).toHaveLength(1);
+    });
+
+    it('refuses to seal a held overdub note into a clip incarnation replaced before Stop', async () => {
+        const { clip, clock } = prepareExistingClipOverdub();
+        expect(startRecording(6)).toEqual([]);
+        clock.beat = 6.5;
+        mocks.audioClock.currentTime = 0.5;
+        playheadPositionRef.current = 6.5;
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+
+        await executeAppAction({ type: 'removeClip', payload: { clipId: clip.id } }, { skipUndo: true });
+        await executeAppAction(
+            {
+                type: 'addClip',
+                payload: {
+                    id: clip.id,
+                    trackId: TRACK_ID,
+                    startBeat: 4,
+                    endBeat: 8,
+                    name: 'Replacement',
+                    type: 'midi',
+                },
+            },
+            { skipUndo: true }
+        );
+
+        clock.beat = 7;
+        mocks.audioClock.currentTime = 0.75;
+        playheadPositionRef.current = 7;
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        expect(midiStore.value?.notesByClipId[clip.id] ?? []).toEqual([]);
+        expect(undoHistoryStore.value?.past ?? []).toHaveLength(0);
     });
 
     it('refuses to seal a held overdub note into a replaced project root', async () => {
