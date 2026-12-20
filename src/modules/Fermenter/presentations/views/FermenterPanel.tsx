@@ -158,6 +158,32 @@ function renderEngineControls(patch: FermenterPatch, onParam: (key: string, valu
     );
 }
 
+function ResponsiveOutputTrace({ deviceId }: { deviceId: string }): ReactElement {
+    const containerRef = useRef<HTMLDivElement>(null);
+    const [width, setWidth] = useState(360);
+
+    useEffect(() => {
+        const container = containerRef.current;
+        if (!container) {
+            return undefined;
+        }
+        const observer = new ResizeObserver(([entry]) => {
+            const measuredWidth = Math.floor(entry?.contentRect.width ?? 0);
+            if (measuredWidth > 0) {
+                setWidth(Math.min(measuredWidth, 1200));
+            }
+        });
+        observer.observe(container);
+        return () => observer.disconnect();
+    }, []);
+
+    return (
+        <div ref={containerRef} className="min-w-0 [&>canvas]:max-w-full">
+            <Oscilloscope deviceId={deviceId} width={width} height={96} />
+        </div>
+    );
+}
+
 function SectionContent({
     section,
     deviceId,
@@ -215,7 +241,7 @@ function SectionContent({
 
     if (section === 'osc') {
         return (
-            <Row align="start" wrap gap={4}>
+            <div className="grid min-w-0 grid-cols-1 gap-3 @min-[32rem]/inspector:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
                 <OscillatorSection
                     rotaryKnob={MidiLearnRotaryKnob}
                     engine={patch.oscEngine}
@@ -235,8 +261,8 @@ function SectionContent({
                     onNoiseLevelChange={(value) => onParam('noiseLevel', value)}
                     onNoiseColorChange={(value) => onParam('noiseColor', value)}
                 />
-                <div className="border-l border-border/15 pl-4">{renderEngineControls(patch, onParam)}</div>
-                <div className="border-l border-border/15 pl-4">
+                <div className="min-w-0 border-t border-border/15 pt-2">{renderEngineControls(patch, onParam)}</div>
+                <div className="min-w-0 border-t border-border/15 pt-2 @min-[32rem]/inspector:col-span-2">
                     <WarpSection
                         warpMode={patch.warpMode}
                         warpAmount={patch.warpAmount}
@@ -246,7 +272,7 @@ function SectionContent({
                         onParam={onParam}
                     />
                 </div>
-            </Row>
+            </div>
         );
     }
 
@@ -665,7 +691,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     }
 
     return (
-        <Stack className="fermenter-faceplate @container/fermenter h-full min-h-0 min-w-0">
+        <Stack className="fermenter-faceplate h-full min-h-0 min-w-0">
             <Row
                 role="group"
                 aria-label="Current patch"
@@ -778,7 +804,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                 as="section"
                 aria-label="Fermenter editor controls"
                 tabIndex={0}
-                className="block flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-2 pb-2 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-border-focus"
+                className="@container/editor block flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-2 pb-2 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-border-focus"
             >
                 <Row align="center" wrap gap={1} className="py-1">
                     <SectionNav
@@ -789,12 +815,12 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                     />
                 </Row>
 
-                <div className="grid grid-cols-1 items-stretch gap-2 @min-[54rem]/fermenter:grid-cols-[minmax(0,1fr)_minmax(0,13rem)_minmax(0,15rem)]">
+                <div className="grid grid-cols-1 items-stretch gap-2 @min-[42rem]/editor:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] @min-[68rem]/editor:grid-cols-[minmax(0,1.7fr)_minmax(0,0.73fr)_minmax(0,1fr)]">
                     <Stack
                         as="section"
                         aria-label="Fermenter inspector"
                         gap={2}
-                        className="fermenter-window min-w-0 p-2"
+                        className="fermenter-window @container/inspector min-w-0 p-2 @min-[42rem]/editor:col-span-2 @min-[68rem]/editor:col-span-1"
                     >
                         <div
                             role="tabpanel"
@@ -826,9 +852,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                     <OutputMeter deviceId={deviceId} height={18} />
                                 </Row>
                             </Row>
-                            <div className="[&>canvas]:max-w-full">
-                                <Oscilloscope deviceId={deviceId} width={360} height={96} />
-                            </div>
+                            <ResponsiveOutputTrace deviceId={deviceId} />
                         </Stack>
                     </Stack>
 
