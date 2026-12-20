@@ -1,8 +1,8 @@
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 
-import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { projectStore } from '../../../stores/projectStore';
+import { isProjectLoadSettled } from '../helpers/isProjectLoadSettled';
 import { type OutgoingProjectDisposition } from '../helpers/resetCrdtProjectWithTransportStopped';
 
 import { saveProject } from './saveProject';
@@ -13,17 +13,6 @@ type PreReplacementDisposition = OutgoingProjectDisposition | 'stay';
 type SaveProjectBeforeReplacementOptions = {
     shouldContinue?: () => boolean;
 };
-
-/**
- * Whether the user is in a project they could choose to leave. A load in flight
- * has not settled which project is open, and after a failed load the store
- * still names a project whose session is gone; discarding there would replace
- * the copy a reload restores.
- */
-function hasLeavableProject(): boolean {
-    const project = projectStore.value;
-    return project !== null && !project.loading && projectLoadFailureStore.value === null;
-}
 
 function defaultShouldContinue(): boolean {
     return true;
@@ -56,7 +45,7 @@ async function confirmLeavingUnsavedProject(
         return 'stay';
     }
     const stillSameProject =
-        hasLeavableProject() &&
+        isProjectLoadSettled() &&
         projectStore.value?.createdAt === project?.createdAt &&
         captureProjectIdentity() === projectIdentity;
     return stillSameProject ? 'discard' : 'stay';
@@ -88,7 +77,7 @@ export async function saveProjectBeforeReplacement({
     if (saved && projectStore.value?.dirty !== true) {
         return 'save-closed-takes';
     }
-    if (!hasLeavableProject()) {
+    if (!isProjectLoadSettled()) {
         return 'stay';
     }
     return confirmLeavingUnsavedProject(shouldContinue);

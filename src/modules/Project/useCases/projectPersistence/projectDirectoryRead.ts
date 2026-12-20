@@ -13,7 +13,7 @@ import { collectProjectAllBufferIds } from './helpers/collectProjectAllBufferIds
 import { collectProjectAudioBufferIds } from './helpers/collectProjectAudioBufferIds';
 import { collectTrackStateAudioBufferIds } from './helpers/collectTrackStateAudioBufferIds';
 import { collectProjectOriginalHashes } from './helpers/collectProjectOriginalHashes';
-import { isHydratableProjectData } from './helpers/isHydratableProjectData';
+import { isHydratableProjectData, type HydratableProjectData } from './helpers/isHydratableProjectData';
 
 const { openProjectDirectory } = projectDirectoryBinding;
 
@@ -136,7 +136,14 @@ function selectDeferredDirectoryPcm(snapshot: string): ReadonlySet<string> {
         }
         throw error;
     }
-    if (!isHydratableProjectData(data) || !data.activeArrangementId) {
+    if (!isHydratableProjectData(data)) {
+        return new Set();
+    }
+    return collectDeferredDirectoryPcm(data);
+}
+
+function collectDeferredDirectoryPcm(data: HydratableProjectData): ReadonlySet<string> {
+    if (!data.activeArrangementId) {
         return new Set();
     }
     const activeIds = new Set([
@@ -155,6 +162,29 @@ function selectDeferredDirectoryPcm(snapshot: string): ReadonlySet<string> {
         }
     }
     return inactiveIds;
+}
+
+function validateDirectoryPcm(
+    content: Awaited<ReturnType<typeof projectDirectory.readForReopen>>,
+    data: HydratableProjectData
+): void {
+    const expectedPcm = new Set(collectProjectAllBufferIds(data));
+    if (
+        expectedPcm.size !== content.pcm.durabilitySources.size + content.pcm.frozen.size ||
+        [...expectedPcm].some((id) => !content.pcm.durabilitySources.has(id) && !content.pcm.frozen.has(id))
+    ) {
+        throw new Error('Project directory PCM references differ from its document');
+    }
+    const deferred = collectDeferredDirectoryPcm(data);
+    for (const entry of content.manifest.pcm) {
+        if (
+            entry.freezeProjectId === undefined &&
+            !deferred.has(entry.bufferId) &&
+            !content.pcm.decoded.has(entry.bufferId)
+        ) {
+            throw new Error(`Project directory active PCM was not prepared: ${entry.bufferId}`);
+        }
+    }
 }
 
 /** Validate the entire generation and prepare playable buffers before changing the open project. */
@@ -185,23 +215,7 @@ export async function prepareProjectDirectoryRead(
     if (expectedHashes.size !== manifestHashes.size || [...expectedHashes].some((hash) => !manifestHashes.has(hash))) {
         throw new Error('Project directory media references differ from its document');
     }
-    const expectedPcm = new Set(collectProjectAllBufferIds(data));
-    if (
-        expectedPcm.size !== content.pcm.durabilitySources.size + content.pcm.frozen.size ||
-        [...expectedPcm].some((id) => !content.pcm.durabilitySources.has(id) && !content.pcm.frozen.has(id))
-    ) {
-        throw new Error('Project directory PCM references differ from its document');
-    }
-    const deferred = selectDeferredDirectoryPcm(content.snapshot);
-    for (const entry of content.manifest.pcm) {
-        if (
-            entry.freezeProjectId === undefined &&
-            !deferred.has(entry.bufferId) &&
-            !content.pcm.decoded.has(entry.bufferId)
-        ) {
-            throw new Error(`Project directory active PCM was not prepared: ${entry.bufferId}`);
-        }
-    }
+    validateDirectoryPcm(content, data);
     const frozenAudioBuffers: PreparedProjectDirectoryRead['frozenAudioBuffers'] = {};
     for (const [bufferId, entry] of content.pcm.frozen) {
         const length = (entry.channels[0]?.byteLength ?? 0) / Float32Array.BYTES_PER_ELEMENT;

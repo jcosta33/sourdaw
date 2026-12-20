@@ -4,8 +4,7 @@ import { captureProjectRevision } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { downloadProjectFile } from '../../../repositories/project/downloadProjectFile';
-import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
-import { projectStore } from '../../../stores/projectStore';
+import { isProjectLoadSettled } from '../helpers/isProjectLoadSettled';
 import { captureExternalPluginStates } from '../saveProject/captureExternalPluginStates';
 import { pluginStateEditCount } from '../saveProject/pluginStateEditCount';
 
@@ -28,26 +27,33 @@ async function captureEveryPluginState(): Promise<boolean> {
     }
 }
 
-function projectAvailable(): boolean {
-    return projectStore.value?.loading === false && projectLoadFailureStore.value === null;
+function canWriteProjectExport(): boolean {
+    return isProjectLoadSettled() && agentProjectRepairStateStore.value === null;
 }
 
-export async function exportProjectFile(): Promise<void> {
-    if (!projectAvailable()) {
-        return;
+async function captureReadyExport() {
+    if (!isProjectLoadSettled()) {
+        return null;
     }
     const pluginEditsAtCapture = pluginStateEditCount.read();
     const everyPluginCaptured = await captureEveryPluginState();
-    if (!projectAvailable()) {
-        return;
+    if (!isProjectLoadSettled()) {
+        return null;
     }
-    // The one sanctioned base64 producer: an explicit, user-initiated export.
-    // Every other caller leaves it off — see `BuildProjectDataInput`.
+    // Only an explicit project export embeds base64 PCM.
     const built = await buildProjectData({ includeAudioBuffers: true });
-    if (!projectAvailable() || !built) {
+    if (!isProjectLoadSettled() || !built) {
+        return null;
+    }
+    return { built, everyPluginCaptured, pluginEditsAtCapture };
+}
+
+export async function exportProjectFile(): Promise<void> {
+    const captured = await captureReadyExport();
+    if (!captured) {
         return;
     }
-
+    const { built, everyPluginCaptured, pluginEditsAtCapture } = captured;
     const { data, missingBufferCount } = built;
     if (missingBufferCount > 0) {
         notifyUser(
@@ -59,14 +65,11 @@ export async function exportProjectFile(): Promise<void> {
     try {
         const archiveData = await buildProjectOriginalMediaArchive(
             data,
-            () =>
-                projectAvailable() &&
-                agentProjectRepairStateStore.value === null &&
-                captureProjectRevision() === built.snapshotRevision
+            () => canWriteProjectExport() && captureProjectRevision() === built.snapshotRevision
         );
         const outcome = await downloadProjectFile({
             data: archiveData,
-            shouldWrite: () => projectAvailable() && agentProjectRepairStateStore.value === null,
+            shouldWrite: canWriteProjectExport,
         });
         if (outcome !== 'written') {
             return;

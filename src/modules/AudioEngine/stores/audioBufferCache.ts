@@ -99,7 +99,6 @@ function isRehydratableFromStorage(id: string): boolean {
     return source?.status === 'durable' && source.isAuthoritative() && source.identity.status === 'authenticated';
 }
 
-/** Reads the injected references once for a whole eviction pass. */
 function isCurrentStoredExport(
     id: string,
     source: CachedAudioDurabilitySource | undefined,
@@ -118,6 +117,7 @@ function isCurrentStoredExport(
     );
 }
 
+/** Reads the injected references once for a whole eviction pass. */
 function readEvictionProtection(): EvictionProtection {
     const liveReferences = readLiveAudioBufferReferences();
     const historyReferences = readHistoryAudioBufferReferences();
