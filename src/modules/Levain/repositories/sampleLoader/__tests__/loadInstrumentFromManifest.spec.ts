@@ -1,3 +1,5 @@
+import { setImmediate as drainEventLoop } from 'node:timers/promises';
+
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 
 import { closeLevainPort } from '#/infra/audioWorklet/levainPortLifetime';
@@ -938,7 +940,7 @@ describe('loadInstrumentFromManifest', () => {
                     port.emit(ack);
                     await vi.waitFor(() => expect(chunkCount(port)).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT + 1));
                     port.emit(ack);
-                    await pause(0);
+                    await drainEventLoop();
                     expect(chunkCount(port)).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT + 1);
                     const second = postedMessages(port).filter((message) => message.type === 'sampleChunk')[1];
                     if (!second) {
@@ -3072,12 +3074,12 @@ describe('loadInstrumentFromManifest', () => {
                     port.emit(lutAck);
                     await vi.waitFor(() => expect(tableChunkCount(port)).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT + 1));
                     port.emit(lutAck);
-                    await pause(0);
+                    await drainEventLoop();
                     expect(tableChunkCount(port)).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT + 1);
                     port.emit(arenaAck);
                     await vi.waitFor(() => expect(tableChunkCount(port)).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT + 2));
                     port.emit(arenaAck);
-                    await pause(0);
+                    await drainEventLoop();
                     expect(tableChunkCount(port)).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT + 2);
                 } finally {
                     port.emit({ type: 'disposed' });
