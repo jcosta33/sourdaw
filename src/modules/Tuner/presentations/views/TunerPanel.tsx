@@ -389,13 +389,19 @@ const NeedleDisplay = ({
             return undefined;
         }
 
-        // Handle high-DPI displays
-        const dpr = window.devicePixelRatio || 1;
-        const logicalWidth = 480;
-        const logicalHeight = 200;
-        canvas.width = logicalWidth * dpr;
-        canvas.height = logicalHeight * dpr;
-        ctx.scale(dpr, dpr);
+        let logicalWidth = 480;
+        let logicalHeight = 200;
+        const resize = (): void => {
+            logicalWidth = canvas.clientWidth || 480;
+            logicalHeight = (logicalWidth * 200) / 480;
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = Math.round(logicalWidth * dpr);
+            canvas.height = Math.round(logicalHeight * dpr);
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        };
+        resize();
+        const observer = new ResizeObserver(resize);
+        observer.observe(canvas);
 
         const draw = (): void => {
             const currentCents = centsRef.current;
@@ -406,7 +412,8 @@ const NeedleDisplay = ({
             const height = logicalHeight;
             const centerX = width / 2;
             const centerY = height * 0.85;
-            const radius = height * 0.7;
+            // Reserve the label's ascent above the center tick at compact widths.
+            const radius = Math.min(height * 0.7, centerY - 26);
             const maxAngle = Math.PI * 0.4;
 
             const angleForCents = (value: number): number => Math.PI * 1.5 + (value / 50) * maxAngle;
@@ -486,13 +493,16 @@ const NeedleDisplay = ({
         };
 
         rafRef.current = requestAnimationFrame(draw);
-        return () => cancelAnimationFrame(rafRef.current);
+        return () => {
+            observer.disconnect();
+            cancelAnimationFrame(rafRef.current);
+        };
     }, []);
 
     return (
         <canvas
             ref={canvasRef}
-            className="mx-auto block h-auto w-full max-w-[480px]"
+            className="mx-auto block aspect-[12/5] h-auto w-full max-w-[480px]"
             role="img"
             aria-label="Needle tuner display"
             data-testid="tuner-needle-display"
@@ -645,13 +655,18 @@ const HistoryGraph = ({ cents, active }: { cents: number; active: boolean }): Re
             return undefined;
         }
 
-        // Handle high-DPI displays
-        const dpr = window.devicePixelRatio || 1;
-        const logicalWidth = 720;
+        let logicalWidth = 720;
         const logicalHeight = 112;
-        canvas.width = logicalWidth * dpr;
-        canvas.height = logicalHeight * dpr;
-        ctx.scale(dpr, dpr);
+        const resize = (): void => {
+            logicalWidth = canvas.clientWidth || 720;
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = Math.round(logicalWidth * dpr);
+            canvas.height = Math.round(logicalHeight * dpr);
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        };
+        resize();
+        const observer = new ResizeObserver(resize);
+        observer.observe(canvas);
 
         const draw = (timestamp: number): void => {
             const currentCents = centsRef.current;
@@ -667,18 +682,24 @@ const HistoryGraph = ({ cents, active }: { cents: number; active: boolean }): Re
                 const lastValue =
                     posRef.current > 0 ? history[(posRef.current - 1) % HISTORY_GRAPH_WINDOW]! : Number.NaN;
                 const bridgeJitter =
-                    elapsed === 2 &&
+                    elapsed <= 4 &&
                     valid &&
                     observation?.active === true &&
-                    timestamp - observation.timestamp <= 2 * (1000 / 60) &&
+                    timestamp - observation.timestamp <= 50 &&
                     Number.isFinite(lastValue);
                 for (let i = 0; i < elapsed; i += 1) {
-                    // Only a single normal-jitter bucket can reuse the previously recorded value.
-                    history[posRef.current % HISTORY_GRAPH_WINDOW] =
-                        i === elapsed - 1 ? (valid ? currentCents : Number.NaN) : bridgeJitter ? lastValue : Number.NaN;
+                    let value = Number.NaN;
+                    if (i === elapsed - 1 && valid) {
+                        value = currentCents;
+                    } else if (i < elapsed - 1 && bridgeJitter) {
+                        value = lastValue;
+                    }
+                    history[posRef.current % HISTORY_GRAPH_WINDOW] = value;
                     posRef.current++;
                 }
                 lastBucketRef.current = bucket;
+            } else if (!valid && posRef.current > 0) {
+                history[(posRef.current - 1) % HISTORY_GRAPH_WINDOW] = Number.NaN;
             }
             lastObservationRef.current = { timestamp, active: valid };
 
@@ -723,6 +744,7 @@ const HistoryGraph = ({ cents, active }: { cents: number; active: boolean }): Re
                 ctx.shadowColor = 'rgba(130,200,220,0.3)';
                 ctx.shadowBlur = 4;
                 ctx.strokeStyle = 'rgba(140,200,220,0.7)';
+                ctx.fillStyle = 'rgba(140,200,220,0.7)';
                 ctx.lineWidth = 1.5;
                 ctx.beginPath();
                 let drawing = false;
@@ -741,6 +763,7 @@ const HistoryGraph = ({ cents, active }: { cents: number; active: boolean }): Re
                         ctx.lineTo(x, y);
                     } else {
                         ctx.moveTo(x, y);
+                        ctx.fillRect(x - 1, y - 1, 2, 2);
                         drawing = true;
                     }
                 }
@@ -762,13 +785,16 @@ const HistoryGraph = ({ cents, active }: { cents: number; active: boolean }): Re
         };
 
         rafRef.current = requestAnimationFrame(draw);
-        return () => cancelAnimationFrame(rafRef.current);
+        return () => {
+            observer.disconnect();
+            cancelAnimationFrame(rafRef.current);
+        };
     }, []);
 
     return (
         <canvas
             ref={canvasRef}
-            className="mx-auto block h-auto w-full max-w-[720px]"
+            className="mx-auto block h-[112px] w-full max-w-[720px]"
             role="img"
             aria-label="Pitch history graph"
         />
