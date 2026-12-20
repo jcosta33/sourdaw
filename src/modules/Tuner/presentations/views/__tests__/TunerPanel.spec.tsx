@@ -360,7 +360,7 @@ describe('TunerPanel', () => {
             cents: 0,
             toneClass: 'text-text-secondary',
             note: 'Waiting for pitch',
-            centsText: '—',
+            expectedReadoutText: 'Waiting for pitch',
         },
         {
             state: 'in-tune',
@@ -368,7 +368,7 @@ describe('TunerPanel', () => {
             cents: 0,
             toneClass: 'text-[var(--color-accent-mint)]',
             note: 'A4',
-            centsText: '+0.0',
+            expectedReadoutText: '+0.0¢',
         },
         {
             state: 'warning',
@@ -376,7 +376,7 @@ describe('TunerPanel', () => {
             cents: 6,
             toneClass: 'text-[var(--color-state-warning)]',
             note: 'A4',
-            centsText: '+6.0',
+            expectedReadoutText: '+6.0¢',
         },
         {
             state: 'danger',
@@ -384,21 +384,22 @@ describe('TunerPanel', () => {
             cents: -18,
             toneClass: 'text-[var(--color-state-danger)]',
             note: 'A4',
-            centsText: '-18.0',
+            expectedReadoutText: '-18.0¢',
         },
-    ])('routes both main readouts to the $state tone color', ({ active, cents, toneClass, note, centsText }) => {
-        fixtureState.active = active;
-        fixtureState.cents = cents;
-        render(<TunerPanel deviceId={mockDeviceId} />);
+    ])(
+        'routes both main readouts to the $state tone color',
+        ({ active, cents, toneClass, note, expectedReadoutText }) => {
+            fixtureState.active = active;
+            fixtureState.cents = cents;
+            render(<TunerPanel deviceId={mockDeviceId} />);
 
-        const noteReadout = screen.getByText(note, { selector: 'dd, dd span' });
-        const readout = screen.getByText('Pitch status').nextElementSibling;
-        expect(noteReadout.closest('dd')).toBe(readout);
-        expect(readout).toHaveClass(toneClass);
-        if (active) {
-            expect(readout).toHaveTextContent(`${centsText}¢`);
+            const noteReadout = screen.getByText(note, { selector: 'dd, dd span' });
+            const readout = screen.getByText('Pitch status').nextElementSibling;
+            expect(noteReadout.closest('dd')).toBe(readout);
+            expect(readout).toHaveClass(toneClass);
+            expect(readout).toHaveTextContent(expectedReadoutText);
         }
-    });
+    );
 
     it('should display confidence value', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);

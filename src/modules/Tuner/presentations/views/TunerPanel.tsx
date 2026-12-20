@@ -358,6 +358,34 @@ export const TunerPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
     );
 };
 
+function drawNeedleScale(
+    ctx: CanvasRenderingContext2D,
+    { centerX, centerY, radius }: { centerX: number; centerY: number; radius: number },
+    angleForCents: (value: number) => number
+): void {
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, radius, angleForCents(-50), angleForCents(50));
+    ctx.stroke();
+    ctx.font = '12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'white';
+    for (const value of [-50, -25, 0, 25, 50]) {
+        const angle = angleForCents(value);
+        ctx.beginPath();
+        ctx.moveTo(centerX + Math.cos(angle) * (radius - 6), centerY + Math.sin(angle) * (radius - 6));
+        ctx.lineTo(centerX + Math.cos(angle) * (radius + 4), centerY + Math.sin(angle) * (radius + 4));
+        ctx.stroke();
+        ctx.fillText(
+            value > 0 ? `+${value}` : `${value}`,
+            centerX + Math.cos(angle) * (radius + 18),
+            centerY + Math.sin(angle) * (radius + 18)
+        );
+    }
+}
+
 const NeedleDisplay = ({
     cents,
     active,
@@ -423,27 +451,7 @@ const NeedleDisplay = ({
                 rafRef.current = requestAnimationFrame(draw);
                 return;
             }
-            ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.arc(centerX, centerY, radius, angleForCents(-50), angleForCents(50));
-            ctx.stroke();
-            ctx.font = '12px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillStyle = 'white';
-            for (const value of [-50, -25, 0, 25, 50]) {
-                const angle = angleForCents(value);
-                ctx.beginPath();
-                ctx.moveTo(centerX + Math.cos(angle) * (radius - 6), centerY + Math.sin(angle) * (radius - 6));
-                ctx.lineTo(centerX + Math.cos(angle) * (radius + 4), centerY + Math.sin(angle) * (radius + 4));
-                ctx.stroke();
-                ctx.fillText(
-                    value > 0 ? `+${value}` : `${value}`,
-                    centerX + Math.cos(angle) * (radius + 18),
-                    centerY + Math.sin(angle) * (radius + 18)
-                );
-            }
+            drawNeedleScale(ctx, { centerX, centerY, radius }, angleForCents);
 
             const zones = [
                 { range: 2, color: 'rgba(52,220,160,0.18)' },
@@ -634,12 +642,137 @@ const StrobeDisplay = ({ cents, active }: { cents: number; active: boolean }): R
 
 const HISTORY_GRAPH_WINDOW = 300;
 
+type HistoryState = {
+    history: Float32Array;
+    position: number;
+    lastBucket: number | null;
+    observation: { timestamp: number; active: boolean } | null;
+};
+
+function shouldBridgeHistory(
+    elapsed: number,
+    current: { timestamp: number; active: boolean },
+    observation: HistoryState['observation'],
+    lastValue: number
+): boolean {
+    return (
+        elapsed <= 4 &&
+        current.active &&
+        observation?.active === true &&
+        current.timestamp - observation.timestamp <= 50 &&
+        Number.isFinite(lastValue)
+    );
+}
+
+function recordHistory(state: HistoryState, timestamp: number, currentCents: number, currentActive: boolean): void {
+    // Five seconds at a fixed 60 samples per second, independent of display refresh.
+    const history = state.history;
+    const bucket = Math.floor(timestamp / (1000 / 60));
+    const previous = state.lastBucket;
+    const observation = state.observation;
+    const valid = currentActive && Number.isFinite(currentCents);
+    const current = { timestamp, active: valid };
+    if (previous === null || bucket > previous) {
+        const elapsed = previous === null ? 1 : Math.min(bucket - previous, HISTORY_GRAPH_WINDOW);
+        const lastValue = history[(state.position - 1) % HISTORY_GRAPH_WINDOW] ?? Number.NaN;
+        const bridgeJitter = shouldBridgeHistory(elapsed, current, observation, lastValue);
+        for (let i = 0; i < elapsed; i += 1) {
+            let value = Number.NaN;
+            if (i === elapsed - 1 && valid) {
+                value = currentCents;
+            } else if (bridgeJitter) {
+                value = lastValue;
+            }
+            history[state.position % HISTORY_GRAPH_WINDOW] = value;
+            state.position++;
+        }
+        state.lastBucket = bucket;
+    } else if (!valid && state.position > 0) {
+        history[(state.position - 1) % HISTORY_GRAPH_WINDOW] = Number.NaN;
+    }
+    state.observation = current;
+}
+
+type HistoryBounds = { left: number; right: number; top: number; bottom: number };
+
+function drawHistoryTrace(
+    ctx: CanvasRenderingContext2D,
+    historyLength: number,
+    readHistory: (index: number) => number,
+    { left, right, top, bottom }: HistoryBounds
+): void {
+    if (historyLength >= 2) {
+        // Single shadowed trace of the pitch history. A previous revision walked
+        // this same moveTo/lineTo path twice (a shadowed pass then a plain pass),
+        // doubling per-frame path cost for a barely-perceptible second stroke; the
+        // shadowed pass alone carries the glow and the visible line.
+        ctx.save();
+        ctx.shadowColor = 'rgba(130,200,220,0.3)';
+        ctx.shadowBlur = 4;
+        ctx.strokeStyle = 'rgba(140,200,220,0.7)';
+        ctx.fillStyle = 'rgba(140,200,220,0.7)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        let drawing = false;
+        for (let index = 0; index < historyLength; index += 1) {
+            const value = readHistory(index);
+            if (!Number.isFinite(value)) {
+                drawing = false;
+                continue;
+            }
+            const x =
+                left + ((HISTORY_GRAPH_WINDOW - historyLength + index) / (HISTORY_GRAPH_WINDOW - 1)) * (right - left);
+            const clamped = Math.max(-50, Math.min(50, value));
+            const y = (top + bottom) / 2 - (clamped / 50) * ((bottom - top) / 2);
+            if (drawing) {
+                ctx.lineTo(x, y);
+            } else {
+                ctx.moveTo(x, y);
+                ctx.fillRect(x - 1, y - 1, 2, 2);
+                drawing = true;
+            }
+        }
+        ctx.stroke();
+        ctx.restore();
+    }
+}
+
+function drawHistoryGrid(
+    ctx: CanvasRenderingContext2D,
+    { width, height }: { width: number; height: number },
+    { left, right, top, bottom }: HistoryBounds
+): void {
+    const background = ctx.createLinearGradient(0, 0, 0, height);
+    background.addColorStop(0, 'rgb(8,8,11)');
+    background.addColorStop(1, 'rgb(4,4,6)');
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+    ctx.lineWidth = 0.5;
+    for (const fraction of [0.25, 0.75]) {
+        ctx.beginPath();
+        ctx.moveTo(left, top + (bottom - top) * fraction);
+        ctx.lineTo(right, top + (bottom - top) * fraction);
+        ctx.stroke();
+    }
+
+    ctx.strokeStyle = 'rgba(52,220,160,0.15)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(left, (top + bottom) / 2);
+    ctx.lineTo(right, (top + bottom) / 2);
+    ctx.stroke();
+}
+
 const HistoryGraph = ({ cents, active }: { cents: number; active: boolean }): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const historyRef = useRef<Float32Array>(createCompactFloatBuffer({ length: HISTORY_GRAPH_WINDOW }));
-    const posRef = useRef(0);
-    const lastBucketRef = useRef<number | null>(null);
-    const lastObservationRef = useRef<{ timestamp: number; active: boolean } | null>(null);
+    const historyStateRef = useRef<HistoryState>({
+        history: createCompactFloatBuffer({ length: HISTORY_GRAPH_WINDOW }),
+        position: 0,
+        lastBucket: null,
+        observation: null,
+    });
     const centsRef = useRef(cents);
     const activeRef = useRef(active);
     const rafRef = useRef(0);
@@ -675,105 +808,21 @@ const HistoryGraph = ({ cents, active }: { cents: number; active: boolean }): Re
         const draw = (timestamp: number): void => {
             const currentCents = centsRef.current;
             const currentActive = activeRef.current;
-            const history = historyRef.current;
-            // Five seconds at a fixed 60 samples per second, independent of display refresh.
-            const bucket = Math.floor(timestamp / (1000 / 60));
-            const previous = lastBucketRef.current;
-            const observation = lastObservationRef.current;
-            const valid = currentActive && Number.isFinite(currentCents);
-            if (previous === null || bucket > previous) {
-                const elapsed = previous === null ? 1 : Math.min(bucket - previous, HISTORY_GRAPH_WINDOW);
-                const lastValue =
-                    posRef.current > 0 ? history[(posRef.current - 1) % HISTORY_GRAPH_WINDOW]! : Number.NaN;
-                const bridgeJitter =
-                    elapsed <= 4 &&
-                    valid &&
-                    observation?.active === true &&
-                    timestamp - observation.timestamp <= 50 &&
-                    Number.isFinite(lastValue);
-                for (let i = 0; i < elapsed; i += 1) {
-                    let value = Number.NaN;
-                    if (i === elapsed - 1 && valid) {
-                        value = currentCents;
-                    } else if (i < elapsed - 1 && bridgeJitter) {
-                        value = lastValue;
-                    }
-                    history[posRef.current % HISTORY_GRAPH_WINDOW] = value;
-                    posRef.current++;
-                }
-                lastBucketRef.current = bucket;
-            } else if (!valid && posRef.current > 0) {
-                history[(posRef.current - 1) % HISTORY_GRAPH_WINDOW] = Number.NaN;
-            }
-            lastObservationRef.current = { timestamp, active: valid };
-
-            const historyLength = Math.min(posRef.current, HISTORY_GRAPH_WINDOW);
-            const pos = posRef.current;
+            const state = historyStateRef.current;
+            const history = state.history;
+            recordHistory(state, timestamp, currentCents, currentActive);
+            const historyLength = Math.min(state.position, HISTORY_GRAPH_WINDOW);
+            const pos = state.position;
             const readHistory = (i: number): number => history[(pos - historyLength + i) % HISTORY_GRAPH_WINDOW]!;
 
             const width = logicalWidth;
-            const height = logicalHeight;
             const left = 42;
             const right = width - 4;
             const top = 14;
-            const bottom = height - 20;
-            const background = ctx.createLinearGradient(0, 0, 0, height);
-            background.addColorStop(0, 'rgb(8,8,11)');
-            background.addColorStop(1, 'rgb(4,4,6)');
-            ctx.fillStyle = background;
-            ctx.fillRect(0, 0, width, height);
-
-            ctx.strokeStyle = 'rgba(255,255,255,0.03)';
-            ctx.lineWidth = 0.5;
-            for (const fraction of [0.25, 0.75]) {
-                ctx.beginPath();
-                ctx.moveTo(left, top + (bottom - top) * fraction);
-                ctx.lineTo(right, top + (bottom - top) * fraction);
-                ctx.stroke();
-            }
-
-            ctx.strokeStyle = 'rgba(52,220,160,0.15)';
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(left, (top + bottom) / 2);
-            ctx.lineTo(right, (top + bottom) / 2);
-            ctx.stroke();
-
-            if (historyLength >= 2) {
-                // Single shadowed trace of the pitch history. A previous revision walked
-                // this same moveTo/lineTo path twice (a shadowed pass then a plain pass),
-                // doubling per-frame path cost for a barely-perceptible second stroke; the
-                // shadowed pass alone carries the glow and the visible line.
-                ctx.save();
-                ctx.shadowColor = 'rgba(130,200,220,0.3)';
-                ctx.shadowBlur = 4;
-                ctx.strokeStyle = 'rgba(140,200,220,0.7)';
-                ctx.fillStyle = 'rgba(140,200,220,0.7)';
-                ctx.lineWidth = 1.5;
-                ctx.beginPath();
-                let drawing = false;
-                for (let index = 0; index < historyLength; index += 1) {
-                    const value = readHistory(index);
-                    if (!Number.isFinite(value)) {
-                        drawing = false;
-                        continue;
-                    }
-                    const x =
-                        left +
-                        ((HISTORY_GRAPH_WINDOW - historyLength + index) / (HISTORY_GRAPH_WINDOW - 1)) * (right - left);
-                    const clamped = Math.max(-50, Math.min(50, value));
-                    const y = (top + bottom) / 2 - (clamped / 50) * ((bottom - top) / 2);
-                    if (drawing) {
-                        ctx.lineTo(x, y);
-                    } else {
-                        ctx.moveTo(x, y);
-                        ctx.fillRect(x - 1, y - 1, 2, 2);
-                        drawing = true;
-                    }
-                }
-                ctx.stroke();
-                ctx.restore();
-            }
+            const bottom = logicalHeight - 20;
+            const bounds = { left, right, top, bottom };
+            drawHistoryGrid(ctx, { width, height: logicalHeight }, bounds);
+            drawHistoryTrace(ctx, historyLength, readHistory, bounds);
 
             ctx.font = '14px sans-serif';
             ctx.fillStyle = 'rgba(255,255,255,0.85)';
@@ -782,9 +831,9 @@ const HistoryGraph = ({ cents, active }: { cents: number; active: boolean }): Re
             ctx.fillText('0¢', 2, (top + bottom) / 2 + 5);
             ctx.fillText('−50¢', 2, bottom + 5);
             ctx.textAlign = 'right';
-            ctx.fillText('now', right, height - 2);
+            ctx.fillText('now', right, logicalHeight - 2);
             ctx.textAlign = 'left';
-            ctx.fillText('−5s', left, height - 2);
+            ctx.fillText('−5s', left, logicalHeight - 2);
             rafRef.current = requestAnimationFrame(draw);
         };
 
