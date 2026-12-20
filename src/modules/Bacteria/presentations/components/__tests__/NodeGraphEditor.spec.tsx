@@ -162,6 +162,41 @@ describe('NodeGraphEditor', () => {
         }
     );
 
+    it.each(['serial', 'parallel'] as const)(
+        'counts a disabled solo band when excluding active-prefix bands in %s',
+        (mode) => {
+            const { container } = render(
+                <NodeGraphEditor {...props(2, mode, [band({ enabled: false, solo: true }), band()])} />
+            );
+            const status = mode === 'serial' ? 'Bypass' : 'Silent';
+            expect(group(container, 'Band 1')).toHaveTextContent(status);
+            expect(group(container, 'Band 2')).toHaveTextContent(status);
+            if (mode === 'serial') {
+                expect(edges(container)).toEqual(serialEdges(2));
+            } else {
+                expect(edges(container)).toEqual(
+                    [
+                        'Input → Crossover',
+                        'Crossover → Band 1',
+                        'Crossover → Band 2',
+                        'Band 1 → Sum',
+                        'Band 2 → Sum',
+                        'Sum → Output',
+                    ].sort()
+                );
+                expect(container.querySelectorAll('path[stroke-dasharray="4 3"]')).toHaveLength(4);
+            }
+        }
+    );
+
+    it.each(['serial', 'parallel'] as const)('ignores a solo flag beyond the active band count in %s', (mode) => {
+        const { container } = render(<NodeGraphEditor {...props(2, mode, [band(), band(), band({ solo: true })])} />);
+        const status = mode === 'serial' ? 'Bypass' : 'Silent';
+        expect(group(container, 'Band 1')).not.toHaveTextContent(status);
+        expect(group(container, 'Band 2')).not.toHaveTextContent(status);
+        expect(container).not.toHaveTextContent('Band 3');
+    });
+
     it('marks a parallel branch silent when another band is soloed', () => {
         const { container } = render(<NodeGraphEditor {...props(2, 'parallel', [band({ solo: true }), band()])} />);
         expect(group(container, 'Band 2')).toHaveTextContent('Silent');
