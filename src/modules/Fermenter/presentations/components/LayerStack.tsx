@@ -54,8 +54,8 @@ const LayerButton = ({ index, active, currentEngine, onActiveLayerChange }: Laye
         <div className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: LAYER_COLORS[index] }} />
         <div className="flex-1 min-w-0">
             <div className="text-[9px] font-medium text-foreground">Layer {index + 1}</div>
-            <div className="text-[7px] text-muted-foreground/60">
-                {active ? (ENGINE_NAMES[currentEngine] ?? 'Wavetable') : '—'}
+            <div className="text-xs text-muted-foreground">
+                {active ? `Patch engine: ${ENGINE_NAMES[currentEngine] ?? 'Wavetable'}` : '—'}
             </div>
         </div>
         {active ? (

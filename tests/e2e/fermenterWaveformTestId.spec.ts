@@ -18,6 +18,7 @@ test.describe('Fermenter oscillator waveform', () => {
         const layer2 = dialog.getByRole('button', { name: /^Layer 2/u });
         await layer2.click();
         await expect(layer2).toHaveAttribute('aria-pressed', 'true');
+        await expect(layer2).toContainText('Patch engine: Wavetable');
         await dialog.getByRole('tab', { name: 'Oscillator', exact: true }).click();
         await expect(dialog.getByText('Layer 2 edit target', { exact: true })).toBeVisible();
         await expect(dialog.getByText('Patch settings may differ from individual layers')).toBeVisible();
@@ -35,6 +36,9 @@ test.describe('Fermenter oscillator waveform', () => {
         );
         await expect(dialog.getByRole('img', { name: 'square oscillator waveform' })).toBeVisible();
         await expect(dialog.getByText('Patch waveform model · pulse width not shown')).toBeVisible();
+        const pulseWidth = dialog.getByRole('slider', { name: 'PW', exact: true });
+        await expect(pulseWidth).toBeVisible();
+        await expect(pulseWidth).toHaveAttribute('aria-valuenow', '0.5');
         await dialog.getByRole('tab', { name: 'Layers', exact: true }).click();
         await dialog.getByRole('button', { name: /^Layer 1/u }).click();
         await dialog.getByRole('tab', { name: 'Oscillator', exact: true }).click();

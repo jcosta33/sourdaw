@@ -74,13 +74,13 @@ describe('LayerStack', () => {
             // ENGINE_NAMES = ['Wavetable','Analog','FM','String','Granular','Additive','Sampler']
             render(<LayerStack {...defaultProps({ numLayers: 2, activeLayer: 0, currentEngine: 3 })} />);
             // Active layer 0 → 'String'; inactive layer shows an em dash.
-            expect(screen.getByText('String')).toBeInTheDocument();
+            expect(screen.getByText('Patch engine: String')).toBeInTheDocument();
             expect(screen.getAllByText('—').length).toBeGreaterThan(0);
         });
 
         it('falls back to "Wavetable" when the engine index is out of range', () => {
             render(<LayerStack {...defaultProps({ activeLayer: 0, currentEngine: 99 })} />);
-            expect(screen.getByText('Wavetable')).toBeInTheDocument();
+            expect(screen.getByText('Patch engine: Wavetable')).toBeInTheDocument();
         });
     });
 
