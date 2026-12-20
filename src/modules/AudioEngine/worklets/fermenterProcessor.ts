@@ -37,7 +37,7 @@ import {
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, FermenterInstance } from '../wasm/daw_dsp.js';
 
-import { assertFermenterOfflineNoteOrder } from './assertFermenterOfflineNoteOrder';
+import { assertFermenterOfflineNotePlan } from './assertFermenterOfflineNotePlan';
 import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
 import { WasmView } from './wasmView';
 
@@ -318,7 +318,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
         if (this._offlineNotesAdmitted || this._queue.length > 0) {
             throw new Error('Fermenter offline notes were already queued');
         }
-        assertFermenterOfflineNoteOrder(notes);
+        assertFermenterOfflineNotePlan(notes);
         for (const note of notes) {
             this._enqueue(note);
         }

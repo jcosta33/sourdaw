@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 
+import { type FermenterOfflineNote } from '../../models/FermenterOfflineNotes';
 import {
     RealFloat32Array,
     installWorkletGlobals,
@@ -35,6 +36,7 @@ type FermenterProcessorLike = {
     port: { onmessage: ((event: { data: unknown }) => void) | null; postMessage: Mock<(message: unknown) => void> };
     _faulted: boolean;
     _queue: unknown[];
+    _enqueue(event: FermenterOfflineNote): void;
     _telemetryView: Float32Array | null;
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;
 };
@@ -492,6 +494,38 @@ describe('Fermenter offline note admission', () => {
             { kind: 'on', note: 60, velocity: 90, channel: 2, offset: 9, absoluteFrame: 137 },
             { kind: 'expression', note: 60, channel: 2, offset: 9, absoluteFrame: 137 },
         ]);
+    });
+
+    it.each([
+        { type: 'noteOn', sampleFrame: 10, velocity: 100 },
+        { type: 'noteOn', sampleFrame: 10, note: 60, velocity: NaN },
+        { type: 'noteOff', sampleFrame: 10, note: Infinity },
+        { type: 'noteOff', sampleFrame: 10, note: 60, channel: NaN },
+        { type: 'noteExpression', sampleFrame: 10, note: 60, channel: 0, bendSemitones: 1, pressure: 0 },
+        {
+            type: 'noteExpression',
+            sampleFrame: 10,
+            note: 60,
+            channel: Infinity,
+            bendSemitones: 1,
+            pressure: 0,
+            slide: 0,
+        },
+    ])('rejects the whole plan before enqueueing malformed payload $type', async (invalid) => {
+        const proc = await loadProcessor('offline');
+        const enqueue = vi.spyOn(proc, '_enqueue');
+        try {
+            send(proc, {
+                type: 'admit-offline-fermenter-notes',
+                notes: [{ type: 'noteOn', note: 60, velocity: 100, sampleFrame: 0 }, invalid],
+            });
+            expect(proc._faulted).toBe(true);
+            expect(enqueue).not.toHaveBeenCalled();
+            expect(applied).toHaveLength(0);
+            expect(proc.port.postMessage).not.toHaveBeenCalledWith({ type: 'offline-fermenter-notes-admitted' });
+        } finally {
+            enqueue.mockRestore();
+        }
     });
 
     it('admits a complete offline plan beyond the live queue limit', async () => {

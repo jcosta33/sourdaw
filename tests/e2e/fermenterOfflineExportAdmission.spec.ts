@@ -128,7 +128,13 @@ test('real Fermenter mixdown admits the complete note plan before rendering', as
                         }
                         return Math.sqrt(energy / segment.length);
                     };
-                    return { hash, onset: rms(0.26, 0.32), middle: rms(0.45, 0.65), later: rms(0.78, 0.95) };
+                    return {
+                        hash,
+                        onset: rms(0.26, 0.32),
+                        middle: rms(0.45, 0.65),
+                        later: rms(0.78, 0.95),
+                        tail: rms(1.2, 1.4),
+                    };
                 })
             );
             return { rate: buffer.sampleRate, length: buffer.length, channels };
@@ -137,20 +143,14 @@ test('real Fermenter mixdown admits the complete note plan before rendering', as
         const short = await measure(await render());
         checkFixture(0.18);
         const repeat = await measure(await render());
-        resizeMidiNote(clipId, noteId, undefined, 1.5);
-        crdt.settlePendingProjectWritesAndCaptureRevision();
-        checkFixture(1.5);
-        const long = await measure(await render());
-        resizeMidiNote(clipId, noteId, undefined, 0.18);
-        crdt.settlePendingProjectWritesAndCaptureRevision();
-        checkFixture(0.18);
-
         const NativeNode = AudioWorkletNode;
         const nativeStart = OfflineAudioContext.prototype.startRendering;
         const contexts = new WeakSet<OfflineAudioContext>();
         const admitted = new WeakSet<OfflineAudioContext>();
         type Held = { release: () => void; simulateInitReady: () => void; fail: () => void; notes: unknown };
         let held = Promise.withResolvers<Held>();
+        let transparent = true;
+        const plans: unknown[] = [];
         let starts = 0;
         let acks = 0;
         window.AudioWorkletNode = class extends NativeNode {
@@ -177,6 +177,11 @@ test('real Fermenter mixdown admits the complete note plan before rendering', as
                         message.type === 'admit-offline-fermenter-notes' &&
                         'notes' in message
                     ) {
+                        if (transparent) {
+                            plans.push(message.notes);
+                            forward();
+                            return;
+                        }
                         held.resolve({
                             release: forward,
                             simulateInitReady: () =>
@@ -233,7 +238,21 @@ test('real Fermenter mixdown admits the complete note plan before rendering', as
             );
         }
         try {
+            resizeMidiNote(clipId, noteId, undefined, 1.5);
+            crdt.settlePendingProjectWritesAndCaptureRevision();
+            checkFixture(1.5);
+            const long = await measure(await render());
+            resizeMidiNote(clipId, noteId, undefined, 2.5);
+            crdt.settlePendingProjectWritesAndCaptureRevision();
+            checkFixture(2.5);
+            const longer = await measure(await render());
+            const transparentReceipt = { plans: [...plans], starts, acks };
+            resizeMidiNote(clipId, noteId, undefined, 0.18);
+            crdt.settlePendingProjectWritesAndCaptureRevision();
             checkFixture(0.18);
+            transparent = false;
+            starts = 0;
+            acks = 0;
             const rendering = render();
             const pending = await observe(rendering);
             pending.simulateInitReady();
@@ -256,6 +275,8 @@ test('real Fermenter mixdown admits the complete note plan before rendering', as
                 short,
                 repeat,
                 long,
+                longer,
+                transparentReceipt,
                 heldResult,
                 before,
                 starts,
@@ -276,6 +297,21 @@ test('real Fermenter mixdown admits the complete note plan before rendering', as
         { type: 'noteOff', note: 60, sampleFrame: 16_320, channel: 0 },
     ]);
     expect(errors).toEqual([]);
+    expect(result.transparentReceipt.starts).toBe(2);
+    expect(result.transparentReceipt.acks).toBe(2);
+    expect(result.transparentReceipt.plans).toEqual([
+        [
+            { type: 'noteOn', note: 60, velocity: 100, sampleFrame: 12_000, channel: 0 },
+            { type: 'noteOff', note: 60, sampleFrame: 48_000, channel: 0 },
+        ],
+        [
+            { type: 'noteOn', note: 60, velocity: 100, sampleFrame: 12_000, channel: 0 },
+            { type: 'noteOff', note: 60, sampleFrame: 72_000, channel: 0 },
+        ],
+    ]);
+    expect(result.longer.rate).toBe(48_000);
+    expect(result.longer.length).toBe(108_000);
+    expect(result.longer.channels).toHaveLength(2);
     expect(result.long.rate).toBe(48_000);
     expect(result.long.length).toBe(108_000);
     expect(result.short.rate).toBe(48_000);
@@ -288,6 +324,7 @@ test('real Fermenter mixdown admits the complete note plan before rendering', as
         expect(result.short.channels[channel].onset).toBeGreaterThan(0);
         expect(result.long.channels[channel].middle).toBeGreaterThan(result.short.channels[channel].middle);
         expect(result.long.channels[channel].later).toBeGreaterThan(result.short.channels[channel].later);
+        expect(result.longer.channels[channel].tail).toBeGreaterThan(result.long.channels[channel].tail);
     }
     expect(result.before).toEqual({ starts: 0, acks: 0 });
     expect({ starts: result.starts, acks: result.acks }).toEqual({ starts: 1, acks: 1 });
