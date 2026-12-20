@@ -1392,13 +1392,13 @@
                 "wasm-pack 0.15.1",
                 "wasm-bindgen 0.2.130",
                 "wasm-opt bundled-by-wasm-pack@0.15.1",
-                "daw-dsp sha256:bd7646df1414f42671a02942bf1294392d731a054215a6c887e83cf507d5a825",
+                "daw-dsp sha256:8b60609a3fc1ca2f66d1c853cf13badca392bc3bec14c0dee46bb6e845211b2e",
                 "daw-wasm-decoder sha256:8480178847a2baf751289eb5bfefb43097f250958f0f6393d645962ea4620e5b",
                 "proof-chamber sha256:117a4259878c1a4e1c303c0ad32eb1f40b1ec9628da1ec97842534721e26a774",
-                "scoring sha256:4b0e432d43d9a0c851b32374b7f93dcf0668eb286c6b067d421ac45a8bc7daca"
+                "scoring sha256:35924eb00a4eaeb2c1515eb035556f38bb7b9faf01528d1c55f55b6d36b7e6fe"
             ],
             "digests": [
-                "sha256:983258c2413490f293b94251b1878cd505900276f138ac388a3b757e8c15d5ce:public/wasm/manifest.json"
+                "sha256:d048d76aca86f9dfd6f3d8ad090652d3af1a731d6eeedf90d946a86b3ef55ba3:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1955,7 +1955,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "983258c2413490f293b94251b1878cd505900276f138ac388a3b757e8c15d5ce"
+            "sha256": "d048d76aca86f9dfd6f3d8ad090652d3af1a731d6eeedf90d946a86b3ef55ba3"
         }
     ],
     "externalReferences": [
@@ -2373,11 +2373,6 @@
             "file": "scripts/dependencyLicenseReport.ts",
             "value": "https://crates.io/api/v1/crates/${slot}/${slot}/download",
             "templateSha256": "76033b3c969dd78f5a5033be69b396efae1e6de3ab36abb07552ce9c721667ae"
-        },
-        {
-            "surface": "project-source",
-            "file": "scripts/fetchE2eCoverageMap.ts",
-            "value": "https://api.github.com"
         },
         {
             "surface": "project-source",

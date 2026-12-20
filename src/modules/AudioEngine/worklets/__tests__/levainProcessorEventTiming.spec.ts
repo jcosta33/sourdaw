@@ -284,10 +284,14 @@ describe('shipped LevainProcessor event timing', () => {
     });
 
     it('keeps the shipped whole-quantum stereo response to a CC11 change', async () => {
+        // Refreshed for #8746. One 128-frame quantum at the declared 0.02 s
+        // time constant moves the CC11 smoother by 1 - e^-128/960 of the
+        // step; the old baseline encoded the per-sample alpha applied once
+        // per quantum, 128× too slow.
         const pcm = await renderCc11Change([QUANTUM]);
         const baseline = {
-            sample127: expect.closeTo(0.09322094917297363, 7),
-            rms112To127: expect.closeTo(0.08235792785755691, 7),
+            sample127: expect.closeTo(0.08166950941085815, 7),
+            rms112To127: expect.closeTo(0.07215258077046706, 7),
         };
 
         expect(stereoOnsets(pcm)).toEqual([0, 0]);
@@ -341,7 +345,10 @@ describe('shipped LevainProcessor event timing', () => {
         const split = await render(0, [1, 63, 63, 1], true);
 
         expect(stereoOnsets(stock)).toEqual([0, 0]);
-        expect(firstStereoDifferences(stock, opposite)).toEqual([0, 0]);
+        // Both layer samples start at the same 0.5 value, so under the
+        // equal-power pair law the swapped weights give the same first frame;
+        // the CC1 response shows from the next frame on.
+        expect(firstStereoDifferences(stock, opposite)).toEqual([1, 1]);
         expect(firstStereoDifferences(stock, split)).toEqual([-1, -1]);
     });
 

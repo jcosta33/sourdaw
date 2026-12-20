@@ -4375,8 +4375,8 @@ const _: () = assert!(LEVAIN_RUN_FRAMES <= LEVAIN_BLOCK_FRAMES);
 /// recomposed from both halves rather than from the half just written
 /// (`effective_envelope_scaling`), so neither undoes the other;
 /// `expression_dynamic_crossfade_time` rebuilds the dynamic crossfader but
-/// carries its layer count and curve across, and no other name writes either
-/// of those; and a `mic_<n>_<name>` address reaches one field of one mic
+/// carries its CC1 curve across, and no other name writes that curve; and a
+/// `mic_<n>_<name>` address reaches one field of one mic
 /// position.
 ///
 /// One pair does read across rather than write across: `vibrato_depth` derives
