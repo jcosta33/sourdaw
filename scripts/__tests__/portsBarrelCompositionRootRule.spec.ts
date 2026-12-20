@@ -10,7 +10,7 @@ type CruiserConfig = { forbidden: IForbiddenRuleType[] };
 
 const require = createRequire(import.meta.url);
 const mainConfig: CruiserConfig = require('../../.dependency-cruiser.cjs');
-const typeConfig: CruiserConfig = require('../../.dependency-cruiser.types.cjs');
+const typeConfig: CruiserConfig = require('../boundaries/dependency-cruiser.types.cjs');
 
 const RULE_NAME = 'ports-barrel-composition-root-only';
 
