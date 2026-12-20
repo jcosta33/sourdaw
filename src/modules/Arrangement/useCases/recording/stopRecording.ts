@@ -1,4 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
+import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { captureProjectRootIdentity, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import {
     captureEventPositionAt,
@@ -27,6 +28,7 @@ import {
     recordingCommitGroups,
 } from './recordingCommitGroup';
 import { recordingMidiBound } from './recordingMidiBound';
+import { recordingMidiPlacementBeatsFor } from './recordingMidiPlacementBeatsFor';
 import { recordingMidiSourceBeatAt } from './recordingMidiSourceBeatAt';
 import { recordingPassOrigin } from './recordingPassOrigin';
 import { recordingPassTiming } from './recordingPassTiming';
@@ -353,10 +355,6 @@ export async function stopRecording(
     const bounded = boundedRecordingEnd(ending, manualAudioEnd);
     ({ ending, manualAudioEnd } = bounded);
     const stopPosition = ending?.midiPosition ?? captureEventPositionAt({ audioTime: ending?.contextSeconds ?? 0 });
-    const overdubSourceEndBeats = new Map<string, number | null>();
-    for (const target of overdubTargets) {
-        overdubSourceEndBeats.set(target.clipId, recordingMidiSourceBeatAt(target.clipId, stopPosition));
-    }
     const trackState = getTrackState();
     const { midiSourceEndBeats, finalMidiPassOffsets } = captureMidiStopState(
         clipIds,
@@ -404,14 +402,30 @@ export async function stopRecording(
         );
     });
     for (const target of liveOverdubTargets) {
-        const sourceEnd = overdubSourceEndBeats.get(target.clipId) ?? undefined;
+        const stoppedAt = ending?.contextSeconds ?? readAudioEngine().context.currentTime;
+        const placementEnds = new Map<string, { endSourceBeat: number; exclusiveEndSourceBeat?: number }>();
+        for (const admitted of midiAdmissions) {
+            if (admitted.clipId !== target.clipId || admitted.trackId !== target.trackId) {
+                continue;
+            }
+            const placement =
+                admitted.overdubPlacement?.clipId === admitted.clipId ? admitted.overdubPlacement : undefined;
+            if (!placement) {
+                continue;
+            }
+            const endSourceBeat =
+                placement.clipBeat + recordingMidiPlacementBeatsFor(placement, stoppedAt - admitted.onsetAudioTime);
+            placementEnds.set(admitted.id, {
+                endSourceBeat,
+                ...(bounded.automaticOwned ? { exclusiveEndSourceBeat: endSourceBeat } : {}),
+            });
+        }
         sealHeldRecordedMidiNotes({
             clipId: target.clipId,
             trackId: target.trackId,
-            endAudioTime: ending?.contextSeconds,
+            endAudioTime: stoppedAt,
             admissions: midiAdmissions,
-            endSourceBeat: sourceEnd,
-            exclusiveEndSourceBeat: bounded.automaticOwned ? sourceEnd : undefined,
+            placementEnds,
             landing: 'overdub-pass',
         });
     }

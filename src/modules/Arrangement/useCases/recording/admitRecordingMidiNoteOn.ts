@@ -21,10 +21,10 @@ export function admitRecordingMidiNoteOn(input: {
     position: EventPosition;
     initialExpression?: RecordingMidiAdmission['initialExpression'];
     /**
-     * Clip `resolveRecordingPlacement` picks for the raw admitted beat; an
-     * overdub accepts only its own captured target.
+     * Placement `resolveRecordingPlacement` picks for the raw admitted beat; an
+     * overdub accepts only its own captured target and shares this coordinate.
      */
-    clipId?: string;
+    overdubPlacement?: RecordingMidiAdmission['overdubPlacement'];
 }): RecordingMidiAdmission | null {
     if (!recordingCommitGroups.reconcileAdmission(undefined, input.trackId)) {
         return null;
@@ -56,7 +56,7 @@ export function admitRecordingMidiNoteOn(input: {
             const live = track.clips.find((candidate) => candidate.id === target.clipId && candidate.type === 'midi');
             return live ? [live] : [];
         });
-        clip = liveTargets.find((candidate) => candidate.id === input.clipId);
+        clip = liveTargets.find((candidate) => candidate.id === input.overdubPlacement?.clipId);
         overdubAdmission = clip !== undefined;
     }
     if (
@@ -66,7 +66,10 @@ export function admitRecordingMidiNoteOn(input: {
     ) {
         return null;
     }
-    const onsetSourceBeat = recordingMidiSourceBeatAt(clip.id, input.position);
+    const overdubPlacement = overdubAdmission ? input.overdubPlacement : undefined;
+    const onsetSourceBeat = overdubPlacement
+        ? overdubPlacement.clipBeat
+        : recordingMidiSourceBeatAt(clip.id, input.position);
     if (onsetSourceBeat === null) {
         return null;
     }
@@ -93,6 +96,9 @@ export function admitRecordingMidiNoteOn(input: {
     }
     if (input.initialExpression) {
         admitted.initialExpression = Object.assign({}, input.initialExpression);
+    }
+    if (overdubPlacement) {
+        admitted.overdubPlacement = { ...overdubPlacement };
     }
     activeRecordingRef.midiAdmissions.push(admitted);
     return admitted;

@@ -40,10 +40,11 @@ export function triggerLiveNoteOn(channel: number, note: number, velocity: numbe
             position: captureCompensatedRecordingPosition(trackId, audioTime),
             initialExpression: captureRecordingMemberExpression(channel),
             // Same raw admitted beat and placement call as the Web MIDI path.
-            clipId: resolveRecordingPlacement(midiMessageHandlerDependencies, {
-                trackId,
-                admittedBeat: position.beat,
-            })?.clipId,
+            overdubPlacement:
+                resolveRecordingPlacement(midiMessageHandlerDependencies, {
+                    trackId,
+                    admittedBeat: position.beat,
+                }) ?? undefined,
         });
     }
     const time: {

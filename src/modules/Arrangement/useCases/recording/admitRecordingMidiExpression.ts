@@ -2,6 +2,7 @@ import { activeRecordingRef, type RecordingMidiAdmission } from '../../stores/ac
 
 import { recordingCommitGroups } from './recordingCommitGroup';
 import { recordingMidiBound } from './recordingMidiBound';
+import { recordingMidiPlacementBeatsFor } from './recordingMidiPlacementBeatsFor';
 import { recordingMidiSourceBeatAt } from './recordingMidiSourceBeatAt';
 import { takeOwnsRecordingRoot } from './takeOwnsRecordingRoot';
 
@@ -27,7 +28,12 @@ export function admitRecordingMidiExpression(input: {
     ) {
         return;
     }
-    const sourcePosition = recordingMidiSourceBeatAt(admitted.clipId, input.position);
+    const overdubPlacement =
+        admitted.overdubPlacement?.clipId === admitted.clipId ? admitted.overdubPlacement : undefined;
+    const sourcePosition = overdubPlacement
+        ? overdubPlacement.clipBeat +
+          recordingMidiPlacementBeatsFor(overdubPlacement, input.audioTime - admitted.onsetAudioTime)
+        : recordingMidiSourceBeatAt(admitted.clipId, input.position);
     if (sourcePosition === null) {
         return;
     }

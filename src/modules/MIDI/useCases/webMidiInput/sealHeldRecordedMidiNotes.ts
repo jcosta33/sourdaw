@@ -22,6 +22,8 @@ type SealHeldRecordedMidiNotesInput = {
     admissions?: readonly RecordingMidiAdmission[];
     endSourceBeat?: number;
     exclusiveEndSourceBeat?: number;
+    /** Per-admission Stop ends at the overdub placement's own coordinate. */
+    placementEnds?: ReadonlyMap<string, { endSourceBeat: number; exclusiveEndSourceBeat?: number }>;
     landing?: 'take-commit' | 'overdub-pass';
 };
 
@@ -35,6 +37,7 @@ export const sealHeldRecordedMidiNotes = inject({ audioEngine: AudioEngineToken 
             admissions = [],
             endSourceBeat,
             exclusiveEndSourceBeat,
+            placementEnds,
             landing = 'take-commit',
         }: SealHeldRecordedMidiNotesInput): void {
             const stoppedAt = endAudioTime ?? audioEngine.context.currentTime;
@@ -53,7 +56,13 @@ export const sealHeldRecordedMidiNotes = inject({ audioEngine: AudioEngineToken 
                 ) {
                     continue;
                 }
-                const note = createRecordedAdmittedMidiNote(admitted, stoppedAt, endSourceBeat, exclusiveEndSourceBeat);
+                const placementEnd = placementEnds?.get(admitted.id);
+                const note = createRecordedAdmittedMidiNote(
+                    admitted,
+                    stoppedAt,
+                    placementEnd?.endSourceBeat ?? endSourceBeat,
+                    placementEnd ? placementEnd.exclusiveEndSourceBeat : exclusiveEndSourceBeat
+                );
                 if (note) {
                     landHeldNote(note);
                 }

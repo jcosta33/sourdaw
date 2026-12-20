@@ -242,11 +242,12 @@ function handleAdmittedNoteOn(
                 initialExpression: captureRecordingMemberExpression(channel),
                 // The raw admitted beat, as the controller path reads it:
                 // placement latency-compensates internally, so both select
-                // the same clip for the same instant.
-                clipId: resolveRecordingPlacement(midiMessageHandlerDependencies, {
-                    trackId,
-                    admittedBeat: position.beat,
-                })?.clipId,
+                // the same clip and share one coordinate for the same instant.
+                overdubPlacement:
+                    resolveRecordingPlacement(midiMessageHandlerDependencies, {
+                        trackId,
+                        admittedBeat: position.beat,
+                    }) ?? undefined,
             });
         }
     }
