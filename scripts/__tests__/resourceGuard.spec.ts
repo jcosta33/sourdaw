@@ -18,7 +18,7 @@ import {
 } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { basename, delimiter, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterAll, describe, expect, it, type TestContext, vi } from 'vitest';
@@ -126,13 +126,14 @@ function startMarkerServer(
 
 // The bound is only a fail-safe against a hung condition; each caller waits on an event.
 async function waitUntil(predicate: () => boolean, timeoutMs = 60_000): Promise<void> {
-    const deadline = Date.now() + timeoutMs;
-    while (!predicate()) {
-        if (Date.now() >= deadline) {
-            throw new Error('condition timed out');
-        }
-        await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+    await vi.waitFor(
+        () => {
+            if (!predicate()) {
+                throw new Error('condition timed out');
+            }
+        },
+        { interval: 20, timeout: timeoutMs }
+    );
 }
 
 function isAlive(pid: number): boolean {
@@ -150,7 +151,10 @@ async function killAndWait(pid: number | undefined): Promise<void> {
     }
     try {
         process.kill(pid, 'SIGKILL');
-    } catch {
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
+            throw error;
+        }
         return;
     }
     await waitUntil(() => !isAlive(pid));
@@ -242,11 +246,15 @@ describe('resource admission', () => {
                 availableMemoryBytes: 3 * 1024 ** 3,
             });
             let admitted = false;
+            let memorySamples = 0;
             const waits: string[] = [];
             const secondPromise = enterResourceSession({
                 root,
                 requiredRssBytes: 1024 ** 3,
-                availableMemoryBytes: 3 * 1024 ** 3,
+                memorySampler: () => {
+                    memorySamples += 1;
+                    return 3 * 1024 ** 3;
+                },
                 waitIntervalMs: 10,
                 onWait: (message) => waits.push(message),
             }).then((session) => {
@@ -254,7 +262,7 @@ describe('resource admission', () => {
                 return session;
             });
 
-            await new Promise((resolve) => setTimeout(resolve, 30));
+            await vi.waitFor(() => expect(memorySamples).toBeGreaterThanOrEqual(3));
             expect(admitted).toBe(false);
             expect(waits).toHaveLength(1);
             expect(waits[0]).toMatch(/need 4096 MiB, 3072 MiB available/);
@@ -710,17 +718,21 @@ describe('resource admission', () => {
             const owner = JSON.parse(readFileSync(first.reservationPath, 'utf8')) as Record<string, unknown>;
             writeFileSync(first.reservationPath, JSON.stringify({ ...owner, pid: 2_147_483_647 }));
             let admitted = false;
+            let memorySamples = 0;
             const secondPromise = enterResourceSession({
                 root,
                 requiredRssBytes: 1024 ** 3,
-                availableMemoryBytes: 3 * 1024 ** 3,
+                memorySampler: () => {
+                    memorySamples += 1;
+                    return 3 * 1024 ** 3;
+                },
                 waitIntervalMs: 10,
             }).then((session) => {
                 admitted = true;
                 return session;
             });
 
-            await new Promise((resolve) => setTimeout(resolve, 30));
+            await vi.waitFor(() => expect(memorySamples).toBeGreaterThanOrEqual(3));
             expect(admitted).toBe(false);
             first.release();
 
@@ -790,6 +802,248 @@ describe('resource admission', () => {
 
             expect(() => acquireResourceLock({ root })).toThrow(/recovery is busy/);
             expect(readFileSync(join(first.path, 'owner.json'), 'utf8')).toContain('stale');
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it.each(['stale', 'corrupt'])(
+        'waits for %s lock recovery and rechecks capacity and reservations',
+        async (shape) => {
+            const root = fixtureRoot('recovery-wait');
+            const path = join(root, 'sourdaw-validation.lock');
+            const reservations = join(root, 'sourdaw-validation.reservations');
+            const waits: string[] = [];
+            let available = 0;
+            let admission:
+                Promise<{ session: Awaited<ReturnType<typeof enterResourceSession>> } | { error: unknown }> | undefined;
+            let firstPath: string | undefined;
+            try {
+                const first = await enterResourceSession({
+                    root,
+                    requiredRssBytes: 1024 ** 3,
+                    availableMemoryBytes: abundantMemoryBytes,
+                });
+                firstPath = first.reservationPath;
+                const savedReservation = readFileSync(first.reservationPath, 'utf8');
+                first.release();
+                admission = enterResourceSession({
+                    root,
+                    requiredRssBytes: 1024 ** 3,
+                    memorySampler: () => available,
+                    activeRssSampler: () => 0,
+                    waitIntervalMs: 10,
+                    onWait: (message) => waits.push(message),
+                }).then(
+                    (session) => ({ session }),
+                    (error: unknown) => ({ error })
+                );
+                expect(waits[0]).toContain('waiting for validation capacity');
+                mkdirSync(path);
+                let owner = '{';
+                if (shape !== 'corrupt') {
+                    owner = JSON.stringify({
+                        token: 'stale',
+                        pid: 2_147_483_647,
+                        cwd: '/gone',
+                        command: 'gone',
+                        startedAt: '2020-01-01',
+                        processStartedAt: 'gone',
+                    });
+                }
+                writeFileSync(join(path, 'owner.json'), owner);
+                mkdirSync(`${path}.reaper`);
+                await vi.waitFor(() => expect(waits.some((message) => message.includes('lock recovery'))).toBe(true));
+                expect(readFileSync(join(path, 'owner.json'), 'utf8')).toBe(owner);
+                expect(existsSync(`${path}.reaper`)).toBe(true);
+                expect(readdirSync(root).some((name) => name.includes('.candidate-'))).toBe(false);
+                expect(readdirSync(reservations)).toEqual([]);
+                const fixtureRecordPath = join(reservations, basename(first.reservationPath));
+                writeFileSync(fixtureRecordPath, savedReservation, { flag: 'wx', mode: 0o600 });
+                available = 3 * 1024 ** 3;
+                rmSync(`${path}.reaper`, { recursive: true });
+                await vi.waitFor(() => expect(existsSync(path)).toBe(false));
+                expect(readdirSync(reservations)).toEqual([basename(first.reservationPath)]);
+                rmSync(first.reservationPath);
+                const outcome = await admission;
+                if ('error' in outcome) {
+                    throw outcome.error;
+                }
+                expect(existsSync(outcome.session.reservationPath)).toBe(true);
+                outcome.session.release();
+            } finally {
+                rmSync(`${path}.reaper`, { recursive: true, force: true });
+                available = abundantMemoryBytes;
+                if (firstPath !== undefined) {
+                    rmSync(firstPath, { force: true });
+                }
+                try {
+                    if (admission !== undefined) {
+                        const outcome = await admission;
+                        if ('session' in outcome) {
+                            outcome.session.release();
+                        }
+                    }
+                } finally {
+                    rmSync(root, { recursive: true, force: true });
+                }
+            }
+        }
+    );
+
+    it('starts the guarded child once after recovery clears', async () => {
+        const root = fixtureRoot('recovery-child');
+        const path = join(root, 'sourdaw-validation.lock');
+        const marker = join(root, 'child-marker');
+        let result: Promise<{ value: GuardedCommandResult } | { error: unknown }> | undefined;
+        const errorLog = vi.spyOn(console, 'error');
+        try {
+            mkdirSync(path);
+            writeFileSync(join(path, 'owner.json'), '{');
+            mkdirSync(`${path}.reaper`);
+            result = runGuardedCommand({
+                command: process.execPath,
+                args: ['-e', "require('node:fs').appendFileSync(process.argv[1], 'started\\n')", marker],
+                profile: 'focused',
+                admissionRoot: root,
+                storageRoot: join(root, 'storage'),
+                availableMemoryBytes: abundantMemoryBytes,
+                admissionWaitIntervalMs: 10,
+            }).then(
+                (value) => ({ value }),
+                (error: unknown) => ({ error })
+            );
+            await vi.waitFor(() =>
+                expect(errorLog).toHaveBeenCalledWith(expect.stringContaining('waiting for validation lock recovery'))
+            );
+            expect(existsSync(marker)).toBe(false);
+            expect(existsSync(`${path}.reaper`)).toBe(true);
+            rmSync(`${path}.reaper`, { recursive: true });
+            const outcome = await result;
+            if ('error' in outcome) {
+                throw outcome.error;
+            }
+            expect(outcome.value.code).toBe(0);
+            expect(readFileSync(marker, 'utf8')).toBe('started\n');
+        } finally {
+            rmSync(`${path}.reaper`, { recursive: true, force: true });
+            try {
+                if (result !== undefined) {
+                    await result;
+                }
+            } finally {
+                errorLog.mockRestore();
+                rmSync(root, { recursive: true, force: true });
+            }
+        }
+    });
+
+    it('bounds persistent recovery contention without disturbing its owner', async () => {
+        const root = fixtureRoot('recovery-timeout');
+        const path = join(root, 'sourdaw-validation.lock');
+        const rejected = vi.fn();
+        let settled: Promise<void> | undefined;
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+        try {
+            mkdirSync(path);
+            writeFileSync(join(path, 'owner.json'), '{');
+            mkdirSync(`${path}.reaper`);
+            settled = enterResourceSession({
+                root,
+                waitIntervalMs: 1_000,
+                availableMemoryBytes: abundantMemoryBytes,
+            }).then((session) => session.release(), rejected);
+            await vi.advanceTimersByTimeAsync(30_000);
+            expect(rejected).toHaveBeenCalledOnce();
+            expect(rejected).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    message: expect.stringContaining('timed out after 30 seconds'),
+                    cause: expect.objectContaining({ message: expect.stringContaining(`${path}.reaper`) }),
+                })
+            );
+            expect(readFileSync(join(path, 'owner.json'), 'utf8')).toBe('{');
+            expect(existsSync(`${path}.reaper`)).toBe(true);
+            expect(readdirSync(root).some((name) => name.includes('.candidate-'))).toBe(false);
+            expect(existsSync(join(root, 'sourdaw-validation.reservations'))).toBe(false);
+        } finally {
+            try {
+                rmSync(`${path}.reaper`, { recursive: true, force: true });
+                await vi.advanceTimersByTimeAsync(1_000);
+                await settled;
+            } finally {
+                vi.useRealTimers();
+                rmSync(root, { recursive: true, force: true });
+            }
+        }
+    });
+
+    it('restarts the recovery deadline after a live owner', async () => {
+        const root = fixtureRoot('recovery-episodes');
+        const path = join(root, 'sourdaw-validation.lock');
+        const owner = acquireResourceLock({ root });
+        const liveOwner = readFileSync(join(path, 'owner.json'), 'utf8');
+        owner.release();
+        const rejected = vi.fn();
+        const waits: string[] = [];
+        let settled: Promise<void> | undefined;
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+        try {
+            mkdirSync(path);
+            writeFileSync(join(path, 'owner.json'), '{');
+            mkdirSync(`${path}.reaper`);
+            settled = enterResourceSession({
+                root,
+                waitIntervalMs: 1_000,
+                availableMemoryBytes: abundantMemoryBytes,
+                onWait: (message) => waits.push(message),
+            }).then((session) => session.release(), rejected);
+            await vi.advanceTimersByTimeAsync(20_000);
+            rmSync(`${path}.reaper`, { recursive: true });
+            writeFileSync(join(path, 'owner.json'), liveOwner);
+            await vi.advanceTimersByTimeAsync(20_000);
+            expect(rejected).not.toHaveBeenCalled();
+            writeFileSync(join(path, 'owner.json'), '{');
+            mkdirSync(`${path}.reaper`);
+            await vi.advanceTimersByTimeAsync(1_000);
+            expect(rejected).not.toHaveBeenCalled();
+            expect(waits.filter((message) => message.includes('lock recovery'))).toHaveLength(2);
+            await vi.advanceTimersByTimeAsync(29_000);
+            expect(rejected).not.toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(1_000);
+            expect(rejected).toHaveBeenCalledOnce();
+            expect(readFileSync(join(path, 'owner.json'), 'utf8')).toBe('{');
+            expect(existsSync(`${path}.reaper`)).toBe(true);
+            expect(readdirSync(root).some((name) => name.includes('.candidate-'))).toBe(false);
+            expect(existsSync(join(root, 'sourdaw-validation.reservations'))).toBe(false);
+        } finally {
+            try {
+                rmSync(`${path}.reaper`, { recursive: true, force: true });
+                rmSync(path, { recursive: true, force: true });
+                await vi.advanceTimersByTimeAsync(1_000);
+                await settled;
+            } finally {
+                vi.useRealTimers();
+                rmSync(root, { recursive: true, force: true });
+            }
+        }
+    });
+
+    it('propagates unrelated acquisition and post-acquisition errors', async () => {
+        const root = fixtureRoot('recovery-unrelated');
+        const error = new Error('validation is busy: unrelated sampler failure');
+        try {
+            const file = join(root, 'file');
+            writeFileSync(file, 'fixture');
+            await expect(enterResourceSession({ root: file })).rejects.toMatchObject({ code: 'ENOTDIR' });
+            await expect(
+                enterResourceSession({
+                    root,
+                    memorySampler: () => {
+                        throw error;
+                    },
+                })
+            ).rejects.toBe(error);
+            expect(existsSync(join(root, 'sourdaw-validation.lock'))).toBe(false);
         } finally {
             rmSync(root, { recursive: true, force: true });
         }
@@ -1074,9 +1328,10 @@ describe('process identity ownership', () => {
                 if (phase === 'failed refresh' && censusCalls === 2 && failure === 'census') {
                     return undefined;
                 }
-                return phase === 'unreadable'
-                    ? [row(100, 1, 100, 1), row(200, 1, 200, 2), row(201, 200, 200, 4)]
-                    : originalRows;
+                if (phase === 'unreadable') {
+                    return [row(100, 1, 100, 1), row(200, 1, 200, 2), row(201, 200, 200, 4)];
+                }
+                return originalRows;
             };
             host.processStartedAt = (pid) => {
                 if (pid === 100) {
@@ -1837,11 +2092,11 @@ describe('resource enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
                 writeFileSync(join(fixture.root, 'admit-publication'), 'admit');
                 await fixture.barrier(() => existsSync(recordPath) && fixture.child() !== undefined);
                 const child = fixture.child()!;
-                expect(readSignalAcknowledgement(recordPath)).toEqual(
-                    acknowledgement === 'ready'
-                        ? { pid: child.pid, tmp: child.tempDirectory }
-                        : { pid: child.pid, tempExists: true }
-                );
+                let expected: object = { pid: child.pid, tempExists: true };
+                if (acknowledgement === 'ready') {
+                    expected = { pid: child.pid, tmp: child.tempDirectory };
+                }
+                expect(readSignalAcknowledgement(recordPath)).toEqual(expected);
             } finally {
                 const cleanup = await fixture.cleanup();
                 expect(cleanup, cleanup.diagnostic).toMatchObject({ removedRoot: true, childExitProved: true });
@@ -2905,9 +3160,10 @@ describe('guard failure stop enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS },
                     const sourcePath = String(source);
                     const targetPathStr = String(target);
                     const candidateExistedBeforeRename = existsSync(source);
-                    const candidateContentBeforeRename = candidateExistedBeforeRename
-                        ? readFileSync(source, 'utf8')
-                        : '';
+                    let candidateContentBeforeRename = '';
+                    if (candidateExistedBeforeRename) {
+                        candidateContentBeforeRename = readFileSync(source, 'utf8');
+                    }
                     const targetExistedBeforeRename = existsSync(target);
                     renameCalls.push({
                         source: sourcePath,

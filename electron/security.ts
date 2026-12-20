@@ -16,6 +16,149 @@ import { APP_HOST } from './protocol.js';
 
 import type { Session, WebContents } from 'electron';
 
+/** Enables dev-shell renderer logging, loopback dev server loading, and the isolation probe when unpackaged. */
+export const DESKTOP_DEV_ENV = 'SOURDAW_DESKTOP_DEV';
+/** Optional loopback Vite dev server URL honored only in an unpackaged dev shell. */
+export const DEV_SERVER_URL_ENV = 'SOURDAW_DEV_SERVER_URL';
+/** Optional delay before quitting after the dev-only isolation probe completes. */
+export const DESKTOP_PROBE_EXIT_MS_ENV = 'SOURDAW_DESKTOP_PROBE_EXIT_MS';
+
+export type ResolveDesktopShellLaunchConfigInput = {
+    readonly isPackaged: boolean;
+    readonly env: Readonly<Record<string, string | undefined>>;
+};
+
+export type DesktopShellLaunchConfig = {
+    readonly isDevShell: boolean;
+    readonly devServerUrl: string | undefined;
+    readonly probeExitMs: number;
+};
+
+const LOOPBACK_DEV_SERVER_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+const parseLoopbackDevServerUrl = (raw: string | undefined): string | undefined => {
+    if (raw === undefined || raw === '') {
+        return undefined;
+    }
+    const parsed = URL.parse(raw);
+    if (parsed === null) {
+        return undefined;
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return undefined;
+    }
+    if (parsed.username !== '' || parsed.password !== '') {
+        return undefined;
+    }
+    if (!LOOPBACK_DEV_SERVER_HOSTS.has(parsed.hostname)) {
+        return undefined;
+    }
+    return parsed.href;
+};
+
+/**
+ * Resolve dev-shell launch overrides from the process environment.
+ *
+ * Packaged builds ignore every development override unconditionally: honoring
+ * `SOURDAW_DESKTOP_DEV`, `SOURDAW_DEV_SERVER_URL`, or
+ * `SOURDAW_DESKTOP_PROBE_EXIT_MS` in a packaged app would let an external
+ * environment redirect a signed, fuse-hardened binary outside `app.asar`, admit
+ * that origin into `allowedOrigins()` (granting native IPC, microphone, MIDI,
+ * and filesystem access), skip `PRODUCTION_CSP`, and execute the isolation
+ * probe.
+ *
+ * Unpackaged builds honor these variables only when `SOURDAW_DESKTOP_DEV=1` and
+ * require `SOURDAW_DEV_SERVER_URL` to be a credential-free loopback HTTP/HTTPS
+ * URL (`localhost`, `127.0.0.1`, or `[::1]`) so an arbitrary remote origin is
+ * never admitted into `allowedOrigins()`.
+ */
+export const resolveDesktopShellLaunchConfig = ({
+    isPackaged,
+    env,
+}: ResolveDesktopShellLaunchConfigInput): DesktopShellLaunchConfig => {
+    if (isPackaged) {
+        return {
+            isDevShell: false,
+            devServerUrl: undefined,
+            probeExitMs: Number.NaN,
+        };
+    }
+    const isDevShell = env[DESKTOP_DEV_ENV] === '1';
+    if (!isDevShell) {
+        return {
+            isDevShell: false,
+            devServerUrl: undefined,
+            probeExitMs: Number.NaN,
+        };
+    }
+    return {
+        isDevShell: true,
+        devServerUrl: parseLoopbackDevServerUrl(env[DEV_SERVER_URL_ENV]),
+        probeExitMs: Number.parseInt(env[DESKTOP_PROBE_EXIT_MS_ENV] ?? '', 10),
+    };
+};
+
+const SCAN_WORKER_CONTROLLED_ENV_KEYS: ReadonlySet<string> = new Set([
+    DESKTOP_DEV_ENV,
+    DEV_SERVER_URL_ENV,
+    DESKTOP_PROBE_EXIT_MS_ENV,
+    'SOURDAW_DESKTOP_RUNTIME_SCOPE_ROOT',
+    'SOURDAW_NATIVE_ADDON',
+    'SOURDAW_PLUGIN_SCAN_HELPER',
+    'SOURDAW_PLUGIN_SCAN_WORKER_COMMAND',
+]);
+
+export type BuildScanWorkerEnvInput = {
+    readonly baseEnv: Readonly<Record<string, string | undefined>>;
+    readonly addonPath: string;
+    readonly scanWorkerCommand?: string;
+    readonly runtimeScopeEnv?: Readonly<Record<string, string>>;
+};
+
+/**
+ * Build the environment handed to the forked `scanWorker.js` utility process.
+ *
+ * `scanWorker.js` has no Electron `app` handle, so it relies on main passing
+ * the resolved addon path through `SOURDAW_NATIVE_ADDON`. On Windows, spreading
+ * `process.env` into a plain object keeps each key's original casing, letting a
+ * mixed-case `sourdaw_native_addon` (or other colliding override key) survive
+ * alongside the canonical uppercase entry in the child environment — and
+ * re-reading `baseEnv` through Windows's case-insensitive `process.env` proxy
+ * would resurrect stripped lowercase keys. Filtering controlled override keys
+ * case-insensitively and taking main's resolved addon path, explicit scan
+ * command, and runtime scope as arguments prevents case-colliding injection
+ * while preserving unrelated environment variables.
+ */
+export const buildScanWorkerEnv = ({
+    baseEnv,
+    addonPath,
+    scanWorkerCommand,
+    runtimeScopeEnv,
+}: BuildScanWorkerEnvInput): Record<string, string | undefined> => {
+    const strippedUpperKeys = new Set<string>(SCAN_WORKER_CONTROLLED_ENV_KEYS);
+    if (runtimeScopeEnv !== undefined) {
+        for (const key of Object.keys(runtimeScopeEnv)) {
+            strippedUpperKeys.add(key.toUpperCase());
+        }
+    }
+
+    const result: Record<string, string | undefined> = {};
+    for (const [key, value] of Object.entries(baseEnv)) {
+        if (!strippedUpperKeys.has(key.toUpperCase())) {
+            result[key] = value;
+        }
+    }
+
+    if (scanWorkerCommand !== undefined) {
+        result.SOURDAW_PLUGIN_SCAN_WORKER_COMMAND = scanWorkerCommand;
+    }
+    result.SOURDAW_NATIVE_ADDON = addonPath;
+    if (runtimeScopeEnv !== undefined) {
+        Object.assign(result, runtimeScopeEnv);
+    }
+    return result;
+};
+
 /**
  * The permissions the renderer is allowed to hold, on the app's origin only.
  *
