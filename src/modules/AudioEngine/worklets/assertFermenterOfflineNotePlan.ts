@@ -20,7 +20,7 @@ function hasValidPayload(note: FermenterOfflineNote): boolean {
 
 export function assertFermenterOfflineNotePlan(notes: readonly FermenterOfflineNote[]): void {
     if (!Array.isArray(notes)) {
-        throw new Error('Invalid Fermenter offline note plan');
+        throw new TypeError('Invalid Fermenter offline note plan');
     }
     let previousFrame = 0;
     for (const note of notes) {

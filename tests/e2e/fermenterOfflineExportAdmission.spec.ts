@@ -88,7 +88,7 @@ test('real Fermenter mixdown admits the complete note plan before rendering', as
                 saved[0].startBeat !== 0.5 ||
                 saved[0].pitch !== 60 ||
                 saved[0].velocity !== 100 ||
-                cc.length ||
+                cc.length > 0 ||
                 !device ||
                 JSON.stringify([device.deviceState, device.parameterValues]) !== patch
             ) {
