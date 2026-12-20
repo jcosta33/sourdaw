@@ -8,7 +8,7 @@ import { isRecord } from '#/utils/structuralEquality';
 
 import { type ToasterFactoryKitAction } from '../events/toasterAppActions';
 import { TOASTER_PAD_COUNT } from '../models/ToasterKit';
-import { isToasterPadTrackId } from '../useCases/toasterPadTrackId';
+import { isToasterPadTrackId } from '../models/ToasterPadTrackId';
 
 function isDevice(value: unknown): value is { id: string; type: string } {
     return isRecord(value) && typeof value.id === 'string' && typeof value.type === 'string';

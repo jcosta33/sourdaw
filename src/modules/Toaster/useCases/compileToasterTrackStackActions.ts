@@ -3,8 +3,7 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { DEFAULT_PAD_NAMES, PAD_COLORS } from '../models/ToasterKit';
 import { createAuthoredPercussionPair } from '../models/ToasterPercussionVoicings';
-
-import { createToasterPadTrackId } from './toasterPadTrackId';
+import { TOASTER_PAD_TRACK_ID_PREFIX } from '../models/ToasterPadTrackId';
 
 type ToasterTrackStackPlan = Readonly<{
     actions: readonly AppAction[];
@@ -34,7 +33,7 @@ export function compileToasterTrackStackActions(): ToasterTrackStackPlan | null 
     const padActions: AppAction[] = padNames.map((name, index) => ({
         type: 'addTrack',
         payload: {
-            id: createToasterPadTrackId(),
+            id: nextId(TOASTER_PAD_TRACK_ID_PREFIX),
             initialAlternativeId: nextId('toaster-pad-alternative'),
             name,
             kind: 'midi',

@@ -7,8 +7,7 @@ import { isRecord } from '#/utils/structuralEquality';
 
 import { TOASTER_PAD_COUNT, type ToasterKit } from '../models/ToasterKit';
 import { TOASTER_KIT_STATE_VERSION } from '../models/ToasterKitState';
-
-import { isToasterPadTrackId } from './toasterPadTrackId';
+import { isToasterPadTrackId } from '../models/ToasterPadTrackId';
 
 export function planFactoryPadTrackRenames(trackId: string, deviceId: string, before: unknown, kit: ToasterKit) {
     if (
