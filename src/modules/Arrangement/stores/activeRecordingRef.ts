@@ -42,6 +42,14 @@ export type RecordingMidiAdmission = {
 /** Where a pass begins: its beat on the unwrapped recording timeline, and the loop beat it enters at. */
 export type RecordingPassOrigin = { unwrappedBeat: number; beat: number };
 
+/** An existing MIDI clip an overdub take records into when it opens no recording clip. */
+export type RecordingOverdubTarget = {
+    clipId: string;
+    trackId: string;
+    /** Object identity of the clip when the take began; a replaced clip is not the same target. */
+    incarnation: string;
+};
+
 export const activeRecordingRef: {
     current: string[];
     capturedRootIdentity: string | null;
@@ -51,6 +59,8 @@ export const activeRecordingRef: {
     /** Origins of later passes, keyed by pass, each fixed when the pass before it is staged. */
     passOrigins: Map<number, RecordingPassOrigin>;
     midiAdmissions: RecordingMidiAdmission[];
+    /** Existing MIDI clips this take overdubs when it opened no recording clip. */
+    overdubTargets: RecordingOverdubTarget[];
 } = {
     current: [],
     capturedRootIdentity: null,
@@ -59,4 +69,5 @@ export const activeRecordingRef: {
     startedLooping: false,
     passOrigins: new Map(),
     midiAdmissions: [],
+    overdubTargets: [],
 };

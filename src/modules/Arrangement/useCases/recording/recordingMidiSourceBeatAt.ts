@@ -11,7 +11,8 @@ export function recordingMidiSourceBeatAt(clipId: string, position: EventPositio
     if (
         !takeOwnsRecordingRoot() ||
         !recordingCommitGroups.reconcileAdmission(clipId) ||
-        !activeRecordingRef.current.includes(clipId)
+        (!activeRecordingRef.current.includes(clipId) &&
+            !(activeRecordingRef.overdubTargets ?? []).some((target) => target.clipId === clipId))
     ) {
         return null;
     }

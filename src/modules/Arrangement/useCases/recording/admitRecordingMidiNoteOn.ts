@@ -3,6 +3,7 @@ import { transportStore } from '#/modules/Transport/stores';
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { activeRecordingRef, type RecordingMidiAdmission } from '../../stores/activeRecordingRef';
 
+import { readRecordingClipOwner } from './readRecordingClipOwner';
 import { recordingCommitGroups } from './recordingCommitGroup';
 import { recordingMidiBound } from './recordingMidiBound';
 import { recordingMidiSourceBeatAt } from './recordingMidiSourceBeatAt';
@@ -31,9 +32,31 @@ export function admitRecordingMidiNoteOn(input: {
         return null;
     }
     const track = getTrackState()?.tracks.find((candidate) => candidate.id === input.trackId && candidate.armed);
-    const clip = track?.clips.find(
+    let clip = track?.clips.find(
         (candidate) => candidate.type === 'midi' && activeRecordingRef.current.includes(candidate.id)
     );
+    let overdubAdmission = false;
+    if (!clip && track && transportStore.value?.overdubEnabled) {
+        const targets = (activeRecordingRef.overdubTargets ?? []).filter((target) => target.trackId === track.id);
+        const liveTargets = targets.flatMap((target) => {
+            const owner = readRecordingClipOwner(target.clipId);
+            if (
+                owner?.trackId !== target.trackId ||
+                owner.kind !== 'midi' ||
+                owner.clip.type !== 'midi' ||
+                owner.incarnation !== target.incarnation
+            ) {
+                return [];
+            }
+            const live = track.clips.find((candidate) => candidate.id === target.clipId && candidate.type === 'midi');
+            return live ? [live] : [];
+        });
+        clip =
+            liveTargets.find(
+                (candidate) => input.position.beat >= candidate.startBeat && input.position.beat < candidate.endBeat
+            ) ?? liveTargets[0];
+        overdubAdmission = clip !== undefined;
+    }
     if (
         !clip ||
         !Number.isFinite(input.audioTime) ||
@@ -45,9 +68,13 @@ export function admitRecordingMidiNoteOn(input: {
     if (onsetSourceBeat === null) {
         return null;
     }
-    const onsetPassIndex = recordingPassIndex(input.position);
-    if (onsetPassIndex === null) {
-        return null;
+    let onsetPassIndex: number | undefined;
+    if (!overdubAdmission) {
+        const passIndex = recordingPassIndex(input.position);
+        if (passIndex === null) {
+            return null;
+        }
+        onsetPassIndex = passIndex;
     }
     const admitted: RecordingMidiAdmission = {
         id: crypto.randomUUID(),
@@ -58,8 +85,10 @@ export function admitRecordingMidiNoteOn(input: {
         velocity: input.velocity,
         onsetAudioTime: input.audioTime,
         onsetSourceBeat,
-        onsetPassIndex,
     };
+    if (onsetPassIndex !== undefined) {
+        admitted.onsetPassIndex = onsetPassIndex;
+    }
     if (input.initialExpression) {
         admitted.initialExpression = Object.assign({}, input.initialExpression);
     }

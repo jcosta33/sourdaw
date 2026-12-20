@@ -3,6 +3,7 @@ import { captureProjectRootIdentity, getCrdtDoc } from '#/modules/CrdtDocument/u
 import {
     captureEventPositionAt,
     captureRecordedControllerRetirement,
+    endRecordedControllerTake,
     sealHeldRecordedMidiNotes,
 } from '#/modules/MIDI/useCases';
 import { transportStore } from '#/modules/Transport/stores';
@@ -19,6 +20,7 @@ import { type Clip } from '../../stores/trackStore';
 import { commitRecording } from './commitRecording';
 import { discardRecording } from './discardRecording';
 import { passDepthAt } from './passDepthAt';
+import { readRecordingClipOwner } from './readRecordingClipOwner';
 import {
     RecordingCommitOwnershipRefusal,
     RecordingRootMovedRefusal,
@@ -346,6 +348,7 @@ export async function stopRecording(
 ): Promise<StopRecordingOutcome> {
     recordingCommitGroups.reconcileAdmission();
     const clipIds = activeRecordingRef.current;
+    const overdubTargets = activeRecordingRef.overdubTargets ?? [];
     const captureRootIdentity = activeRecordingRef.capturedRootIdentity ?? null;
     const midiAdmissions = activeRecordingRef.midiAdmissions;
     const bounded = boundedRecordingEnd(ending, manualAudioEnd);
@@ -360,10 +363,11 @@ export async function stopRecording(
     activeRecordingRef.capturedRootIdentity = null;
     activeRecordingRef.midiAdmissions = [];
     activeRecordingRef.passOrigins = new Map();
+    activeRecordingRef.overdubTargets = [];
     recordingMidiBound.clear();
     recordingCommitGroups.settleActive(captureRootIdentity);
 
-    if (clipIds.length === 0) {
+    if (clipIds.length === 0 && overdubTargets.length === 0) {
         return 'closed';
     }
     // The take belongs to the root it was opened on (#5517): a branch switch
@@ -386,6 +390,27 @@ export async function stopRecording(
     }
 
     const endBeat = atBeat ?? transportState.playheadPosition;
+    const liveOverdubTargets = overdubTargets.filter((target) => {
+        const owner = readRecordingClipOwner(target.clipId);
+        return (
+            owner?.trackId === target.trackId &&
+            owner.kind === 'midi' &&
+            owner.clip.type === 'midi' &&
+            owner.incarnation === target.incarnation
+        );
+    });
+    for (const target of liveOverdubTargets) {
+        sealHeldRecordedMidiNotes({
+            clipId: target.clipId,
+            trackId: target.trackId,
+            endAudioTime: ending?.contextSeconds,
+            admissions: midiAdmissions,
+            landing: 'overdub-pass',
+        });
+    }
+    if (liveOverdubTargets.length > 0) {
+        void endRecordedControllerTake();
+    }
     const clipIdSet = new Set(
         trackState.tracks.flatMap((track) =>
             track.clips

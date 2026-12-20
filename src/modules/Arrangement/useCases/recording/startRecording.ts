@@ -1,15 +1,19 @@
-import { runWithAutomergeStorageTransaction } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    flushAutomergeStorageWrites,
+    runWithAutomergeStorageTransaction,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { playheadWrapCountRef, transportStore } from '#/modules/Transport/stores';
 
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { setTrackState } from '../../repositories/track/setTrackState';
-import { activeRecordingRef } from '../../stores/activeRecordingRef';
+import { activeRecordingRef, type RecordingOverdubTarget } from '../../stores/activeRecordingRef';
 import { isFrozenTrackRefusingRecording } from '../../stores/frozenTrackRecording';
 import { getTrackEligibility } from '../../stores/trackEligibility';
 import { type Clip, type Track } from '../../stores/trackStore';
 import { getTakeLaneForTrack } from '../comping/getTakeLaneForTrack';
 
+import { readRecordingClipOwner } from './readRecordingClipOwner';
 import { recordingCommitGroups } from './recordingCommitGroup';
 import { recordingMidiBound } from './recordingMidiBound';
 import { recordingOverdubMidiTargets } from './recordingOverdubMidiTargets';
@@ -65,6 +69,8 @@ function stageRecording(
         (time) => time.armed && getTrackEligibility(time.kind).acceptsRecording && !isFrozenTrackRefusingRecording(time)
     );
     const newClips: Clip[] = [];
+    const overdubTargets: RecordingOverdubTarget[] = [];
+    const overdubClipIds = new Set<string>();
 
     for (const track of armedTracks) {
         // Native audio capture can join a different audible phase from the
@@ -73,7 +79,19 @@ function stageRecording(
         // The signed audio entry still dates the PCM. Keep the provisional
         // clip and take on the project timeline so they survive projection.
         const startBeat = provisionalRecordingBeat(track.kind, trackRecordBeat, audioClock);
-        if (recordingOverdubMidiTargets(track, recordBeat, transportState).length > 0) {
+        const overdubClips = recordingOverdubMidiTargets(track, recordBeat, transportState);
+        if (overdubClips.length > 0) {
+            for (const clip of overdubClips) {
+                if (overdubClipIds.has(clip.id)) {
+                    continue;
+                }
+                const owner = readRecordingClipOwner(clip.id);
+                if (owner?.trackId !== track.id || owner.kind !== 'midi' || owner.clip.type !== 'midi') {
+                    continue;
+                }
+                overdubClipIds.add(clip.id);
+                overdubTargets.push({ clipId: clip.id, trackId: track.id, incarnation: owner.incarnation });
+            }
             continue;
         }
 
@@ -119,17 +137,19 @@ function stageRecording(
         stageRecordingTake(takeInput);
     }
 
-    if (newClips.length > 0) {
-        setTrackState({
-            ...trackState,
-            tracks: trackState.tracks.map((time) => {
-                const clip = newClips.find((context) => context.trackId === time.id);
-                if (!clip) {
-                    return time;
-                }
-                return { ...time, clips: [...time.clips, clip] };
-            }),
-        });
+    if (newClips.length > 0 || overdubTargets.length > 0) {
+        if (newClips.length > 0) {
+            setTrackState({
+                ...trackState,
+                tracks: trackState.tracks.map((time) => {
+                    const clip = newClips.find((context) => context.trackId === time.id);
+                    if (!clip) {
+                        return time;
+                    }
+                    return { ...time, clips: [...time.clips, clip] };
+                }),
+            });
+        }
         // Mark these clips as actively recording so the timeline renderer can
         // grow them visually using the live playhead position.
         activeRecordingRef.current = newClips.map((context) => context.id);
@@ -138,6 +158,7 @@ function stageRecording(
         activeRecordingRef.startedLooping = transportState.isLooping;
         activeRecordingRef.passOrigins = new Map();
         activeRecordingRef.midiAdmissions = [];
+        activeRecordingRef.overdubTargets = overdubTargets;
         // The take belongs to the root it is opened on (#5517): the Stop
         // finaliser compares against this witness before closing or committing.
         activeRecordingRef.capturedRootIdentity = captureProjectRootIdentity();
@@ -154,6 +175,9 @@ export function startRecording(
     audioClock?: AudioRecordingClock | null,
     bound?: Parameters<typeof recordingMidiBound.begin>[0]
 ): Clip[] {
+    // An overdub target captures the clip's CRDT object identity, so a pending
+    // projected timeline write must land in the document before it is read.
+    flushAutomergeStorageWrites();
     recordingMidiBound.begin(bound);
     const transaction = runWithAutomergeStorageTransaction(undefined, () =>
         stageRecording(atBeat, firstPassClock, audioClock)
@@ -172,6 +196,7 @@ export function startRecording(
             recordingPassTiming.retire(clip.id);
         }
         activeRecordingRef.current = [];
+        activeRecordingRef.overdubTargets = [];
         activeRecordingRef.capturedRootIdentity = null;
         recordingMidiBound.clear();
         throw error;

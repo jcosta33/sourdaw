@@ -7,6 +7,7 @@ import { getMpeEnabled } from '../../repositories/webMidi/getMpeEnabled';
 import { activeNotes } from '../../repositories/webMidi/state';
 import { appendRecordedMidiNote } from '../appendRecordedMidiNote';
 import { createMidiNote } from '../createMidiNote';
+import { bufferHeldOverdubMidiNote } from '../recordedControllerTake/bufferHeldOverdubMidiNote';
 
 import { createRecordedAdmittedMidiNote } from './createRecordedAdmittedMidiNote';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
@@ -21,6 +22,7 @@ type SealHeldRecordedMidiNotesInput = {
     admissions?: readonly RecordingMidiAdmission[];
     endSourceBeat?: number;
     exclusiveEndSourceBeat?: number;
+    landing?: 'take-commit' | 'overdub-pass';
 };
 
 /** Close registered held keys inside the recording's existing Stop commit. */
@@ -33,8 +35,16 @@ export const sealHeldRecordedMidiNotes = inject({ audioEngine: AudioEngineToken 
             admissions = [],
             endSourceBeat,
             exclusiveEndSourceBeat,
+            landing = 'take-commit',
         }: SealHeldRecordedMidiNotesInput): void {
             const stoppedAt = endAudioTime ?? audioEngine.context.currentTime;
+            const landHeldNote = (note: Parameters<typeof appendRecordedMidiNote>[0]['note']): void => {
+                if (landing === 'overdub-pass') {
+                    bufferHeldOverdubMidiNote({ clipId, note });
+                } else {
+                    appendRecordedMidiNote({ clipId, note });
+                }
+            };
             for (const admitted of admissions) {
                 if (
                     admitted.clipId !== clipId ||
@@ -45,7 +55,7 @@ export const sealHeldRecordedMidiNotes = inject({ audioEngine: AudioEngineToken 
                 }
                 const note = createRecordedAdmittedMidiNote(admitted, stoppedAt, endSourceBeat, exclusiveEndSourceBeat);
                 if (note) {
-                    appendRecordedMidiNote({ clipId, note });
+                    landHeldNote(note);
                 }
             }
             for (const held of activeNotes.values()) {
@@ -90,10 +100,7 @@ export const sealHeldRecordedMidiNotes = inject({ audioEngine: AudioEngineToken 
                     ),
                     channel: held.channel,
                 };
-                appendRecordedMidiNote({
-                    clipId,
-                    note: getMpeEnabled() ? withRecordedNoteExpression(note, held, secondsToBeats) : note,
-                });
+                landHeldNote(getMpeEnabled() ? withRecordedNoteExpression(note, held, secondsToBeats) : note);
             }
         }
 );
