@@ -1135,6 +1135,36 @@ describe('TunerPanel', () => {
         }
     });
 
+    it('does not revive a previously settled magnitude during jitter', () => {
+        vi.useFakeTimers();
+        try {
+            fixtureState.cents = 8;
+            const view = render(<TunerPanel deviceId={mockDeviceId} />);
+            const live = screen.getByRole('status');
+            act(() => {
+                vi.advanceTimersByTime(750);
+            });
+            expect(live).toHaveTextContent('sharp 8 cents');
+            fixtureState.cents = 9;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            expect(live).toHaveTextContent('A4, sharp');
+            expect(live).not.toHaveTextContent('8 cents');
+            act(() => {
+                vi.advanceTimersByTime(250);
+            });
+            fixtureState.cents = 8;
+            view.rerender(<TunerPanel deviceId={mockDeviceId} />);
+            expect(live).toHaveTextContent('A4, sharp');
+            expect(live).not.toHaveTextContent('8 cents');
+            act(() => {
+                vi.advanceTimersByTime(750);
+            });
+            expect(live).toHaveTextContent('sharp 8 cents');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('stops the strobe when confidence falls below the detector floor', () => {
         const context = document.createElement('canvas').getContext('2d');
         if (!context) {

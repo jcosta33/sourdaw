@@ -1,4 +1,3 @@
-import { presentPitch } from './presentPitch';
 import { type KeyboardEvent, type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { Activity, FileUp, Waves } from 'lucide-react';
@@ -21,6 +20,8 @@ import { tunerStore, getTunerState, type DisplayMode, type TunerPolyStringState 
 import { importTuningScale } from '../../useCases/importTuningScale';
 import { setA4Reference } from '../../useCases/setA4Reference';
 import { setDisplayMode } from '../../useCases/setDisplayMode';
+
+import { presentPitch } from './presentPitch';
 
 const MODES: ReadonlyArray<{ id: DisplayMode; label: string }> = [
     { id: 'needle', label: 'Needle' },
@@ -72,13 +73,14 @@ function useDebouncedAnnouncement(message: string): string {
     return announced;
 }
 
+function SettledPitchDetail({ detail, summary }: { detail: string; summary: string }): ReactElement {
+    const settledDetail = useDebouncedAnnouncement(detail);
+    return <>{settledDetail || summary}</>;
+}
+
 function ReliableAnnouncement({ summary, detail }: { summary: string; detail: string }): ReactElement {
     const settledSummary = useDebouncedAnnouncement(summary);
-    const settledDetail = useDebouncedAnnouncement(detail);
-    if (!settledSummary) {
-        return <></>;
-    }
-    return <>{settledDetail === detail ? detail : settledSummary}</>;
+    return <SettledPitchDetail key={detail} detail={detail} summary={settledSummary} />;
 }
 
 function SectionCard({
