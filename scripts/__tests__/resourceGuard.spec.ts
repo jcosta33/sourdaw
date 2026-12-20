@@ -940,6 +940,56 @@ describe('resource admission', () => {
         }
     });
 
+    it('restarts the recovery deadline after a live owner', async () => {
+        const root = fixtureRoot('recovery-episodes');
+        const path = join(root, 'sourdaw-validation.lock');
+        const owner = acquireResourceLock({ root });
+        const liveOwner = readFileSync(join(path, 'owner.json'), 'utf8');
+        owner.release();
+        const rejected = vi.fn();
+        const waits: string[] = [];
+        let settled: Promise<void> | undefined;
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+        try {
+            mkdirSync(path);
+            writeFileSync(join(path, 'owner.json'), '{');
+            mkdirSync(`${path}.reaper`);
+            settled = enterResourceSession({
+                root,
+                waitIntervalMs: 1_000,
+                availableMemoryBytes: abundantMemoryBytes,
+                onWait: (message) => waits.push(message),
+            }).then((session) => session.release(), rejected);
+            await vi.advanceTimersByTimeAsync(20_000);
+            rmSync(`${path}.reaper`, { recursive: true });
+            writeFileSync(join(path, 'owner.json'), liveOwner);
+            await vi.advanceTimersByTimeAsync(20_000);
+            expect(rejected).not.toHaveBeenCalled();
+            writeFileSync(join(path, 'owner.json'), '{');
+            mkdirSync(`${path}.reaper`);
+            await vi.advanceTimersByTimeAsync(1_000);
+            expect(rejected).not.toHaveBeenCalled();
+            expect(waits.filter((message) => message.includes('lock recovery'))).toHaveLength(2);
+            await vi.advanceTimersByTimeAsync(29_000);
+            expect(rejected).not.toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(1_000);
+            expect(rejected).toHaveBeenCalledOnce();
+            expect(readFileSync(join(path, 'owner.json'), 'utf8')).toBe('{');
+            expect(existsSync(`${path}.reaper`)).toBe(true);
+            expect(readdirSync(root).some((name) => name.includes('.candidate-'))).toBe(false);
+            expect(existsSync(join(root, 'sourdaw-validation.reservations'))).toBe(false);
+        } finally {
+            try {
+                rmSync(`${path}.reaper`, { recursive: true, force: true });
+                await vi.advanceTimersByTimeAsync(1_000);
+                await settled;
+            } finally {
+                vi.useRealTimers();
+                rmSync(root, { recursive: true, force: true });
+            }
+        }
+    });
+
     it('propagates unrelated acquisition and post-acquisition errors', async () => {
         const root = fixtureRoot('recovery-unrelated');
         const error = new Error('validation is busy: unrelated sampler failure');

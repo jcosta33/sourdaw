@@ -911,7 +911,9 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
                         }
                     );
                 }
-            } else if (!(error instanceof Error) || !error.message.startsWith('validation is busy:')) {
+            } else if (error instanceof Error && error.message.startsWith('validation is busy:')) {
+                recoveryStartedAt = undefined;
+            } else {
                 throw error;
             }
             await new Promise((resolve) => setTimeout(resolve, waitIntervalMs));
