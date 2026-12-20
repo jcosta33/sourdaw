@@ -15,6 +15,7 @@ import {
 } from '../models/StoredDeviceParameterMigration';
 import { normalizeTrack } from '../models/Track';
 
+import { decodeRebasedTrackSnapshot } from './decodeRebasedTrackSnapshot';
 import {
     captureTempoAudioSourceTrackMetadata,
     projectTempoAudioSourceTrackWrite,
@@ -1002,7 +1003,7 @@ export const trackStore = createStore<TrackStoreState>({
             rebasePending: (input) =>
                 rebasePendingTracks(input, {
                     toDurable: (value) => ({ tracks: encodeTracksForCrdt(value.tracks) }),
-                    decodeTracks: (value) => sanitizeTrackSnapshot(value).tracks,
+                    decodeTracks: (value) => decodeRebasedTrackSnapshot(value),
                     identityByField: trackCrdtEntityIdentity,
                 }),
             // Tracks, clips, devices, midiFx and alternatives all carry an `id`, so

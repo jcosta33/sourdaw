@@ -39,10 +39,11 @@ export function rebasePendingTracks<TState extends { tracks: Track[] }>(
     if (input.baseValue === null || input.flushBaseUnknown) {
         return input.hydratedValue;
     }
+    const hydratedValue = includeLegacyVcaRows(input.hydratedValue, input.pendingValue);
     const merged = projectPendingFlush({
         key: 'tracks',
         baseValue: input.baseValue,
-        pendingValue: input.hydratedValue,
+        pendingValue: hydratedValue,
         authorityValue: input.pendingValue,
         replayable: true,
         toDurable: dependencies.toDurable,
@@ -55,14 +56,14 @@ export function rebasePendingTracks<TState extends { tracks: Track[] }>(
     // The merge runs on the document's stored encoding: `toCrdt` drops a
     // legacy-value fill key that absence already reads as. Decode the merged
     // tracks back to the store shape, as `fromCrdt` does for a plain hydrate.
-    const rebased = { ...input.hydratedValue, tracks: dependencies.decodeTracks(merged) };
+    const rebased = { ...hydratedValue, tracks: dependencies.decodeTracks(merged) };
     // The decode writes an optional field as an own `undefined` key where the
     // write's own state omitted it: both read the same. A merge that changed
     // nothing is still this write — prepared-state writers check their next
     // state by reference after the set — so keep the intended state object.
     const reconciled = mergeRecordFields({
         base: input.baseValue,
-        authority: input.hydratedValue,
+        authority: hydratedValue,
         pending: input.pendingValue,
         merged: rebased,
         identityByField: dependencies.identityByField,
@@ -90,6 +91,28 @@ export function rebasePendingTracks<TState extends { tracks: Track[] }>(
  * settings, overrides — merges leaf by leaf.
  */
 const ATOMIC_STATE_RECORD_FIELDS: ReadonlySet<string> = new Set(['freezeState']);
+
+/**
+ * A legacy dormant `vca` track is not a TrackKind, so the snapshot sanitizer
+ * drops it from the hydrated (authority) value while the document still holds
+ * the row and the pending write carries it. Restore those rows on the
+ * authority side before reconciling: otherwise the swapped reconcile reads
+ * the projection loss as an authority deletion and drops the pending edit.
+ */
+function isLegacyVcaTrack(track: Track): boolean {
+    const kind: unknown = Reflect.get(track, 'kind');
+    return kind === 'vca';
+}
+
+function includeLegacyVcaRows<TState extends { tracks: Track[] }>(hydrated: TState, pending: TState): TState {
+    const missing = pending.tracks.filter(
+        (track) => isLegacyVcaTrack(track) && !hydrated.tracks.some((known) => known.id === track.id)
+    );
+    if (missing.length === 0) {
+        return hydrated;
+    }
+    return { ...hydrated, tracks: [...hydrated.tracks, ...missing] };
+}
 
 type RecordMergeInput = {
     base: unknown;
