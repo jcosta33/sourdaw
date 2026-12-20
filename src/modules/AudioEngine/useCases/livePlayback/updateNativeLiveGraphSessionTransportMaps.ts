@@ -239,16 +239,22 @@ function canHoldLoopWriters(tracks: readonly Track[]): boolean {
         )
     );
     return (
+        hasNativeAudioCarrier(session, tracks) &&
+        !audibleInput &&
+        !noteSource &&
+        !hasComp &&
+        hasNoActiveLoopWork(loopStation, activeLoopStation)
+    );
+}
+
+function hasNativeAudioCarrier(session: typeof nativeLiveGraphSession, tracks: readonly Track[]): boolean {
+    return (
         session.rolling &&
         session.startsPending === 0 &&
         transportStore.value?.isPlaying === true &&
         session.audibleCarrier &&
         stripIdsHoldingLiveClips(tracks.filter((track) => !session.carriedStripIds.has(track.id))).size === 0 &&
-        session.inputMonitorTrackIds.length === 0 &&
-        !audibleInput &&
-        !noteSource &&
-        !hasComp &&
-        hasNoActiveLoopWork(loopStation, activeLoopStation)
+        session.inputMonitorTrackIds.length === 0
     );
 }
 
@@ -344,6 +350,18 @@ function readPreparedLoopBase(input: UpdateNativeLiveGraphSessionTransportMapsIn
     return { session, admission, owner, source, previous, next, projectOwner: input.recordingOwner };
 }
 
+function readPreparedLoopPlan(base: NonNullable<ReturnType<typeof readPreparedLoopBase>>) {
+    const { source, next, projectOwner, session, owner, admission } = base;
+    try {
+        return prepareNativeTempoLoopProgramme(source, next);
+    } catch (error) {
+        if (projectOwner.isCurrent() && session.backend === owner && admission?.() === 'eligible') {
+            notifyUser('Stop and play again to refresh native playback for this tempo edit.', 'warning');
+        }
+        throw error;
+    }
+}
+
 function prepareTempoLoop(input: UpdateNativeLiveGraphSessionTransportMapsInput) {
     const base = readPreparedLoopBase(input);
     if (!base) {
@@ -367,15 +385,7 @@ function prepareTempoLoop(input: UpdateNativeLiveGraphSessionTransportMapsInput)
     if (!canPrepareTempoLoop(currentTracks)) {
         return null;
     }
-    let plan: ReturnType<typeof prepareNativeTempoLoopProgramme>;
-    try {
-        plan = prepareNativeTempoLoopProgramme(source, next);
-    } catch (error) {
-        if (projectOwner.isCurrent() && session.backend === owner && admission?.() === 'eligible') {
-            notifyUser('Stop and play again to refresh native playback for this tempo edit.', 'warning');
-        }
-        throw error;
-    }
+    const plan = readPreparedLoopPlan(base);
     if (!plan) {
         return null;
     }
