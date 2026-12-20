@@ -793,7 +793,9 @@ profile ceiling, raised to the measured budget it records for known heavy script
 kill prints the budget it applied — record a budget above the observed peak in the guard's
 `measuredScriptBudgets`, never in a note. The guard reserves that budget and waits until measured
 free RAM covers active unused headroom, the new command, and the 2 GiB system reserve. It still
-enforces timeouts, process cleanup, host pressure, and the command RSS ceiling. Never bypass it.
+enforces timeouts, process cleanup, host pressure, and the command RSS ceiling. Admission waits up to
+30 seconds for each continuous validation-lock recovery contention, then fails with the recovery cause.
+Never bypass it.
 
 Each guarded command inherits `TMPDIR`, `TMP`, and `TEMP` before startup, pointing to its own
 private directory under `<root>/.agents/artifacts/sourdaw/guard-storage/`, the artifacts root on the
