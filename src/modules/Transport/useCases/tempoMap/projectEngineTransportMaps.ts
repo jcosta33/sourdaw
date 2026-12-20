@@ -346,15 +346,8 @@ function projectTimeSignature(
     ];
 }
 
-/**
- * Read the arrangement's transport maps as the engine's shape.
- *
- * The two maps and the loop share one beat clock, so every second on the result
- * is integrated through the same tempo map — a meter change and a tempo change
- * at the same beat cannot land at two different times.
- */
 function projectLoopRegion(
-    transport: TransportState | null | undefined,
+    transport: TransportState | null,
     loopClock: (beat: number) => number,
     exactInterior: boolean
 ): EngineTransportMaps['loopRegion'] {
@@ -379,6 +372,13 @@ function projectLoopRegion(
     return loopRegion;
 }
 
+/**
+ * Read the arrangement's transport maps as the engine's shape.
+ *
+ * The two maps and the loop share one beat clock, so every second on the result
+ * is integrated through the same tempo map — a meter change and a tempo change
+ * at the same beat cannot land at two different times.
+ */
 export function projectEngineTransportMaps(): EngineTransportMaps {
     const transport: TransportState | null = getTransportState();
     const tempoChanges = tempoMapStore.value?.changes ?? [];

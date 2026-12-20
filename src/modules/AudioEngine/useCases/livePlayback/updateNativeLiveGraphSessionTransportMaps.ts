@@ -628,9 +628,9 @@ async function rearmPreparedLoop({
     try {
         rearmNativeLiveAutomationWriterInPlace({
             provenAfterBatch: result.maps.admittedBatch,
-            positionSeconds: positionSeconds,
+            positionSeconds,
         });
-        const midiRearm = rearmNativeLiveMidiWriterInPlace({ positionSeconds: positionSeconds });
+        const midiRearm = rearmNativeLiveMidiWriterInPlace({ positionSeconds });
         const rearmedAutomation = nativeLiveAutomationWriter.epoch;
         const rearmedMidi = nativeLiveMidiWriter.epoch;
         await midiRearm;
@@ -744,9 +744,9 @@ async function rearmHeldLoop({
     try {
         rearmNativeLiveAutomationWriterInPlace({
             provenAfterBatch: fence,
-            positionSeconds: positionSeconds,
+            positionSeconds,
         });
-        const midiRearm = rearmNativeLiveMidiWriterInPlace({ positionSeconds: positionSeconds });
+        const midiRearm = rearmNativeLiveMidiWriterInPlace({ positionSeconds });
         const rearmedAutomation = nativeLiveAutomationWriter.epoch;
         const rearmedMidi = nativeLiveMidiWriter.epoch;
         await midiRearm;

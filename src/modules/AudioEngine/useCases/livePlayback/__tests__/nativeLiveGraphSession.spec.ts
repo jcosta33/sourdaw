@@ -3756,7 +3756,7 @@ describe('startNativeLiveGraphSession', () => {
     });
 });
 
-async function setupDenseLoopScenario(followup: string) {
+async function setupDenseLoopScenario(followup: 'shrink' | 'undo' | 'unknown' | 'no-echo' | 'retired-root' | 'locate') {
     const identity = 'dc0f62d1-dc26-4c5c-81db-36130c1466e4:1';
     const bufferRead = vi.spyOn(audioBufferCache, 'get').mockReturnValue(MATERIAL);
     const previousTransport = transportStore.value;
@@ -3951,7 +3951,7 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
     it.each(['unknown', 'no-echo', 'retired-root'] as const)(
         'submits the 48-track 64-clip native programme, then %s',
         async (scenario) => {
-            const followup: string = scenario;
+            const followup = scenario;
             const { result, next, ordinaryBefore, cleanup } = await setupDenseLoopScenario(followup);
             try {
                 expect(result.outcome).toBe(followup === 'unknown' ? 'declined' : 'updated');
@@ -3976,8 +3976,7 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
         }
     );
     it.each(['locate'] as const)('submits the 48-track 64-clip native programme, then %s', async (scenario) => {
-        const followup: string = scenario;
-        const { result, next, ordinaryBefore, locate, cleanup } = await setupDenseLoopScenario(followup);
+        const { result, ordinaryBefore, locate, cleanup } = await setupDenseLoopScenario(scenario);
         try {
             expect(result).toEqual({ outcome: 'updated', admittedBatch: 3 });
             expect(await locate).toEqual({ outcome: 'repositioned' });
@@ -3990,7 +3989,7 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
         }
     });
     it.each(['shrink', 'undo'] as const)('submits the 48-track 64-clip native programme, then %s', async (scenario) => {
-        const followup: string = scenario;
+        const followup = scenario;
         const { result, next, ordinaryBefore, graphBefore, tracks, oldLoop, identity, cleanup } =
             await setupDenseLoopScenario(followup);
         try {
