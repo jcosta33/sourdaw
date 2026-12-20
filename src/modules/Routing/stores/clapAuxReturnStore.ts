@@ -252,6 +252,10 @@ function rebasePendingClapAuxReturns(input: {
     if (input.baseValue === null || input.flushBaseUnknown) {
         return input.hydratedValue;
     }
+    let documentPresence: CrdtSlotPresence | undefined;
+    if (input.baseDocumentPresence !== undefined) {
+        documentPresence = { slot: sanitize(input.baseDocumentPresence.slot) };
+    }
     return (
         projectPendingFlush({
             key: 'clapAuxReturn',
@@ -261,7 +265,7 @@ function rebasePendingClapAuxReturns(input: {
             replayable: true,
             toDurable: (value) => value,
             identityByField: undefined,
-            documentPresence: input.baseDocumentPresence,
+            documentPresence,
         }) ?? input.hydratedValue
     );
 }

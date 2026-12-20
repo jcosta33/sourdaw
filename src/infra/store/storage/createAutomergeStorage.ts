@@ -2704,24 +2704,27 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         if (!predecessorOwner || !pendingWritesByOwner.has(predecessorOwner)) {
             return intendedValue;
         }
-        const intentBaseDocumentPresence = captureBaseDocumentPresence();
         settleUnscopedPredecessor(context.commitOwner);
+        // The snapshot must describe the document the rebase will reconcile
+        // over: the settlement may have just added or removed nodes.
+        const intentBaseDocumentPresence = captureBaseDocumentPresence();
         if (!writeMetadata || !rebasePending) {
             return intendedValue;
         }
         if (cachedValue === null) {
             return intendedValue;
         }
+        const rebased = rebasePending({
+            baseValue: intentBase,
+            pendingValue: intendedValue,
+            hydratedValue: cachedValue,
+            document: committedAuthorityDocument,
+            metadata,
+            flushBaseUnknown: false, // the new intent's base is this settled visible value
+            baseDocumentPresence: intentBaseDocumentPresence,
+        });
         return guardInboundValue(
-            rebasePending({
-                baseValue: intentBase,
-                pendingValue: intendedValue,
-                hydratedValue: cachedValue,
-                document: committedAuthorityDocument,
-                metadata,
-                flushBaseUnknown: false, // the new intent's base is this settled visible value
-                baseDocumentPresence: intentBaseDocumentPresence,
-            }),
+            keepLocalRuntimeState(rebased, intendedValue, { keepLocalRuntimeState: true }),
             'visible'
         );
     };

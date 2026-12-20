@@ -137,4 +137,24 @@ describe('clapAuxReturnStore pending rebase over a peer change', () => {
         expect(document.readRoutes().return?.portId).toBe(7);
         expect(clapAuxReturnStore.value?.routesByBusId.return?.portId).toBe(7);
     });
+
+    it('deletes a route from a legacy slot while keeping a peer-added route', () => {
+        const document = createDocumentPort({ clapAuxReturn: { route } });
+        configureAutomergeStoragePort(document.port);
+        resetAutomergeStorageProjections('root');
+        clapAuxReturnStore.hydrate();
+
+        expect(clapAuxReturnStore.value?.routesByBusId.return).toEqual(route);
+        clapAuxReturnStore.set({ routesByBusId: {} });
+
+        document.applyPeerChange((draft) => {
+            draft.clapAuxReturn = { routesByBusId: { return: route, 'return-b': second } };
+        });
+        clapAuxReturnStore.hydrate({ keepLocalRuntimeState: true });
+
+        expect(clapAuxReturnStore.value?.routesByBusId).toEqual({ 'return-b': second });
+
+        flushAutomergeStorageWrites();
+        expect(document.readRoutes()).toEqual({ 'return-b': second });
+    });
 });

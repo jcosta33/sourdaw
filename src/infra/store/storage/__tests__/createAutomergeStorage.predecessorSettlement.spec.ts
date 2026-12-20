@@ -11,6 +11,7 @@ import {
     resetAutomergeStorageProjections,
     runWithAutomergeStorageTransaction,
 } from '../createAutomergeStorage';
+import { projectPendingFlush } from '../projectPendingFlush';
 
 type State = { readonly items: readonly string[]; readonly selected: string | null };
 type Operation =
@@ -202,7 +203,7 @@ describe('createAutomergeStorage metadata predecessor settlement', () => {
                 hydratedValue: { items: ['a'], selected: null },
                 document: doc,
                 flushBaseUnknown: false,
-                baseDocumentPresence: { slot: { items: [], selected: null } },
+                baseDocumentPresence: { slot: { items: ['a'], selected: null } },
             })
         );
         transaction.commit();
@@ -641,5 +642,57 @@ describe('createAutomergeStorage metadata predecessor settlement', () => {
         );
         expect(storage.get()).toEqual({ items: ['a', 'scoped'], selected: null });
         transaction.abort();
+    });
+
+    it('captures the document presence after predecessor settlement for a fresh intent that deletes its add', () => {
+        const doc = { state: { items: ['a'], selected: null } as State, contextVersion: 1 };
+        configureAutomergeStoragePort({
+            getDoc: () => doc,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => {
+                doc.contextVersion += 1;
+                changeFn(doc);
+            },
+        });
+        const rebasePending = vi.fn(
+            (input: {
+                baseValue: State | null;
+                pendingValue: State | null;
+                hydratedValue: State;
+                baseDocumentPresence: { slot: unknown } | undefined;
+            }) => {
+                if (input.pendingValue === null) {
+                    return null;
+                }
+                return projectPendingFlush({
+                    key: 'state',
+                    baseValue: input.baseValue,
+                    pendingValue: input.hydratedValue,
+                    authorityValue: input.pendingValue,
+                    replayable: true,
+                    toDurable: (value) => value,
+                    identityByField: undefined,
+                    documentPresence: input.baseDocumentPresence,
+                });
+            }
+        );
+        const storage = createAutomergeStorage<State, State>('root', 'state', {
+            writeMetadata: {
+                captureMode: 'values',
+                capture: ({ nextValue }) => nextValue,
+                reduce: ({ captured }) => captured,
+            },
+            rebasePending,
+        });
+        expect(storage.hydrate?.()).toBe(true);
+        storage.set({ items: ['a', 'b'], selected: null });
+        const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ items: ['a'], selected: null });
+        });
+        expect(rebasePending).toHaveBeenCalledOnce();
+        transaction.commit();
+        expect(storage.get()).toEqual({ items: ['a'], selected: null });
+        expect(doc.state).toEqual({ items: ['a'], selected: null });
     });
 });

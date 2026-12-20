@@ -330,4 +330,89 @@ describe('trackStore pending rebase over a peer change', () => {
         });
         transaction.abort();
     });
+
+    it('keeps a pending edit on a track the peer reordered', () => {
+        const baseline: RootDocument = {
+            tracks: {
+                tracks: [
+                    createTrack({ id: 'track-drums', name: 'Drums', kind: 'audio' }),
+                    createTrack({ id: 'track-bass', name: 'Bass', kind: 'audio' }),
+                    createTrack({ id: 'track-keys', name: 'Keys', kind: 'audio' }),
+                ],
+            },
+        };
+        const document = createDocumentPort(baseline);
+        configureAutomergeStoragePort(document.port);
+        resetAutomergeStorageProjections('root');
+        trackStore.hydrate();
+
+        const state = readTracks();
+        const tracks = structuredClone(state.tracks);
+        const keys = tracks.find((track) => track.id === 'track-keys');
+        if (!keys) {
+            throw new Error('Expected the keys track');
+        }
+        keys.gain = 0.25;
+        keys.clips = [...keys.clips, { ...audioClip('clip-keys'), trackId: 'track-keys' }];
+        trackStore.set({ ...state, tracks });
+
+        const peerKeys = document.readTrack('track-keys');
+        if (!peerKeys) {
+            throw new Error('Expected the keys track');
+        }
+        document.applyPeerChange((draft) => {
+            const peerSlot = draft.tracks;
+            if (!peerSlot) {
+                throw new Error('Expected the peer tracks');
+            }
+            const keysIndex = peerSlot.tracks.findIndex((track) => track.id === 'track-keys');
+            if (keysIndex < 0) {
+                throw new Error('Expected the keys track');
+            }
+            peerSlot.tracks.splice(keysIndex, 1);
+            peerSlot.tracks.unshift(peerKeys);
+        });
+        trackStore.hydrate({ keepLocalRuntimeState: true });
+
+        expect(trackStore.value?.tracks.map((track) => track.id)).toEqual(['track-keys', 'track-drums', 'track-bass']);
+        expect(trackById('track-keys').gain).toBe(0.25);
+        expect(trackById('track-keys').clips.some((clip) => clip.id === 'clip-keys')).toBe(true);
+
+        flushAutomergeStorageWrites();
+        const rawTracks = document.document().tracks?.tracks ?? [];
+        expect(rawTracks.map((track) => track.id)).toEqual(['track-keys', 'track-drums', 'track-bass']);
+        expect(rawTracks.find((track) => track.id === 'track-keys')?.gain).toBe(0.25);
+        expect(
+            rawTracks.find((track) => track.id === 'track-keys')?.clips.some((clip) => clip.id === 'clip-keys')
+        ).toBe(true);
+    });
+
+    it('keeps the intended selection of a scoped write after the predecessor settles', () => {
+        const document = createDocumentPort(baselineDoc());
+        configureAutomergeStoragePort(document.port);
+        resetAutomergeStorageProjections('root');
+        trackStore.hydrate();
+
+        const state = readTracks();
+        const tracks = structuredClone(state.tracks);
+        const drums = tracks.find((track) => track.id === 'track-drums');
+        if (!drums) {
+            throw new Error('Expected the drums track');
+        }
+        drums.gain = 0.5;
+        trackStore.set({ ...state, tracks });
+
+        const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+            const current = readTracks();
+            const nextTracks = structuredClone(current.tracks);
+            const nextDrums = nextTracks.find((track) => track.id === 'track-drums');
+            if (!nextDrums) {
+                throw new Error('Expected the drums track');
+            }
+            nextDrums.name = 'Drums Scoped';
+            trackStore.set({ ...current, tracks: nextTracks, selectedTrackId: 'track-bass' });
+            expect(trackStore.value?.selectedTrackId).toBe('track-bass');
+        });
+        transaction.abort();
+    });
 });
