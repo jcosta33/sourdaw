@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { GROOVE_TEMPLATE_SCHEMA_VERSION } from '../../../models/GrooveTemplate';
 import { type GrooveTemplateState } from '../../../models/GrooveTemplateState';
 import { defaultGrooveTemplateState } from '../../../models/GrooveTemplateState';
 import { getGrooveProjection } from '../getGrooveProjection';
@@ -295,5 +296,58 @@ describe('getGrooveProjection.projectClipMidiEvents', () => {
         expect(result).toHaveLength(1);
         // No groove shift — startBeat stays at 0.25
         expect(result[0]?.startBeat).toBe(0.25);
+    });
+
+    it('preserves sub-tolerance wrapped starts across sequencer groove displacement on headOnSeam clips', () => {
+        const makeSequencerState = (amount: number): GrooveTemplateState => ({
+            templates: [
+                {
+                    id: 'seq-shift',
+                    name: 'Seq Shift',
+                    schemaVersion: GROOVE_TEMPLATE_SCHEMA_VERSION,
+                    subdivision: '1/16',
+                    slots: [{ index: 0, timingOffset: 0.001, dynamicsOffset: 0 }],
+                    provenance: { type: 'user', sourceId: 'test' },
+                },
+            ],
+            assignments: [
+                {
+                    consumerType: 'sequencer',
+                    consumerId: 'project',
+                    templateId: 'seq-shift',
+                    amount,
+                },
+            ],
+        });
+
+        const negativeTrim = getGrooveProjection(makeSequencerState(4e-6)).projectClipMidiEvents({
+            events: [event('wrap-neg', -1.5e-9, 0.1)],
+            clipId: 'clip-neg',
+            clipStartBeat: 2 - 1e-10,
+            clipEndBeat: 4 - 1e-10,
+            iterationStartBeat: 2 - 1e-10,
+            loopOriginBeat: 0,
+            midiOffsetBeats: 0,
+            loopLengthBeats: 2,
+            loopEnabled: true,
+        });
+        expect(negativeTrim.map((segment) => segment.startBeat)).toEqual([2 - 1e-10, 3.9999999984 + 1e-9]);
+        expect(negativeTrim.find((segment) => segment.beatsIntoNote === undefined)?.startBeat).toBe(
+            3.9999999984 + 1e-9
+        );
+
+        const positiveTrim = getGrooveProjection(makeSequencerState(1e-7)).projectClipMidiEvents({
+            events: [event('wrap-pos', 2, 0.1)],
+            clipId: 'clip-pos',
+            clipStartBeat: 2 + 1e-10,
+            clipEndBeat: 4 + 1e-10,
+            iterationStartBeat: 2 + 1e-10,
+            loopOriginBeat: 0,
+            midiOffsetBeats: 4 + 1e-10,
+            loopLengthBeats: 2,
+            loopEnabled: true,
+        });
+        expect(positiveTrim.map((segment) => segment.startBeat)).toEqual([2 + 1e-10, 4.000000000025]);
+        expect(positiveTrim.find((segment) => segment.beatsIntoNote === undefined)?.startBeat).toBe(4.000000000025);
     });
 });

@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { undoHistoryStore } from '#/modules/Command/stores';
+import { arrangementStore, defaultArrangementId } from '#/modules/Project/stores';
 import { projectAudioLoopPassSegments } from '#/utils/audioSourceTime';
 
 import { reverseClip } from '../reverseClip';
@@ -146,6 +148,24 @@ function readerEntrySeconds(clip: CanonicalClip): number {
 describe('reverseClip', () => {
     let mockCtx: any;
 
+    function stubCachedAudioBuffer(
+        bufferIds: readonly string[],
+        data: Float32Array = new Float32Array(4),
+        sampleRate = 44100
+    ): void {
+        mocks.getCachedAudioBuffer.mockImplementation(({ bufferId }: { bufferId: string }) => {
+            if (bufferIds.includes(bufferId)) {
+                return {
+                    numberOfChannels: 1,
+                    length: data.length,
+                    sampleRate,
+                    getChannelData: vi.fn(() => data),
+                };
+            }
+            return null;
+        });
+    }
+
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.resolveEligibleClipWriteTarget.mockReturnValue({
@@ -184,10 +204,58 @@ describe('reverseClip', () => {
         globalThis.OfflineAudioContext = function () {
             return mockCtx;
         } as any;
+        vi.stubGlobal('AudioBuffer', function ({ numberOfChannels, length, sampleRate }: AudioBufferOptions) {
+            return mockCtx.createBuffer(numberOfChannels, length, sampleRate);
+        });
     });
 
     afterEach(() => {
+        arrangementStore.set({
+            arrangements: [
+                {
+                    id: defaultArrangementId,
+                    name: 'Arrangement 1',
+                    tracks: { tracks: [], selectedTrackId: null },
+                    automation: { lanes: [] },
+                    midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
+                },
+            ],
+            activeArrangementId: defaultArrangementId,
+        });
         vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+    });
+
+    it('does not publish when buffer allocation fails and retries without a render context', () => {
+        const clip = { id: 'c1', type: 'audio', audioBufferId: 'buf1', name: 'Sample' };
+        mocks.getTrackState.mockReturnValue({ tracks: [{ id: 'track-1', clips: [clip] }] });
+        mocks.getCachedAudioBuffer.mockReturnValue({
+            numberOfChannels: 1,
+            length: 2,
+            sampleRate: 44100,
+            getChannelData: () => new Float32Array([1, 2]),
+        });
+        mocks.updateClip.mockImplementation((_id: string, update: (candidate: typeof clip) => typeof clip) => {
+            update(clip);
+            return true;
+        });
+        const allocate = vi
+            .fn()
+            .mockImplementationOnce(() => {
+                throw new Error('buffer allocation failed');
+            })
+            .mockReturnValue({ getChannelData: () => new Float32Array(2) });
+        vi.stubGlobal('AudioBuffer', function (options: AudioBufferOptions) {
+            return allocate(options);
+        });
+        const offline = vi.fn();
+        vi.stubGlobal('OfflineAudioContext', offline);
+        expect(() => reverseClip('c1')).toThrow('buffer allocation failed');
+        expect(mocks.updateClip).not.toHaveBeenCalled();
+        expect(mocks.cacheAudioBuffer).not.toHaveBeenCalled();
+        expect(reverseClip('c1')).toBe(true);
+        expect(mocks.cacheAudioBuffer).toHaveBeenCalledOnce();
+        expect(offline).not.toHaveBeenCalled();
     });
 
     it('reverses an audio clip buffer and updates its ID', () => {
@@ -915,11 +983,225 @@ describe('reverseClip', () => {
         expect(mocks.updateClip).not.toHaveBeenCalled();
     });
 
+    it.each(['', '   '])('refuses blank reversedBufferId %j before audio allocation, cache, or clip writes', (id) => {
+        mocks.getTrackState.mockReturnValue({
+            tracks: [{ id: 'track-1', clips: [{ id: 'c1', type: 'audio', audioBufferId: 'buf1', name: 'Sample' }] }],
+        });
+        stubCachedAudioBuffer(['buf1']);
+
+        const didWrite = reverseClip('c1', id);
+
+        expect(didWrite).toBe(false);
+        expect(mockCtx.createBuffer).not.toHaveBeenCalled();
+        expect(mocks.cacheAudioBuffer).not.toHaveBeenCalled();
+        expect(mocks.updateClip).not.toHaveBeenCalled();
+        expect(mocks.clearClipPitchAnalysis).not.toHaveBeenCalled();
+    });
+
+    it.each(['buf1', 'foreign'])('refuses a reversedBufferId %s already present in the audio cache', (existingId) => {
+        mocks.getTrackState.mockReturnValue({
+            tracks: [{ id: 'track-1', clips: [{ id: 'c1', type: 'audio', audioBufferId: 'buf1', name: 'Sample' }] }],
+        });
+        stubCachedAudioBuffer(['buf1', 'foreign']);
+
+        const didWrite = reverseClip('c1', existingId);
+
+        expect(didWrite).toBe(false);
+        expect(mockCtx.createBuffer).not.toHaveBeenCalled();
+        expect(mocks.cacheAudioBuffer).not.toHaveBeenCalled();
+        expect(mocks.updateClip).not.toHaveBeenCalled();
+        expect(mocks.clearClipPitchAnalysis).not.toHaveBeenCalled();
+    });
+
+    it('refuses a reversedBufferId held by another clip in getTrackState even when evicted from the cache', () => {
+        mocks.getTrackState.mockReturnValue({
+            tracks: [
+                {
+                    id: 'track-1',
+                    clips: [
+                        { id: 'c1', type: 'audio', audioBufferId: 'buf1', name: 'Sample' },
+                        { id: 'c2', type: 'audio', audioBufferId: 'evicted-other', name: 'Other' },
+                    ],
+                },
+            ],
+        });
+        stubCachedAudioBuffer(['buf1']);
+
+        const didWrite = reverseClip('c1', 'evicted-other');
+
+        expect(didWrite).toBe(false);
+        expect(mockCtx.createBuffer).not.toHaveBeenCalled();
+        expect(mocks.cacheAudioBuffer).not.toHaveBeenCalled();
+        expect(mocks.updateClip).not.toHaveBeenCalled();
+        expect(mocks.clearClipPitchAnalysis).not.toHaveBeenCalled();
+    });
+
+    it('refuses a reversedBufferId referenced in undoHistoryStore even when evicted from the cache', () => {
+        mocks.getTrackState.mockReturnValue({
+            tracks: [{ id: 'track-1', clips: [{ id: 'c1', type: 'audio', audioBufferId: 'buf1', name: 'Sample' }] }],
+        });
+        stubCachedAudioBuffer(['buf1']);
+        undoHistoryStore.set({
+            past: [
+                {
+                    id: 'earlier-reverse',
+                    label: 'Reverse clip',
+                    timestamp: 0,
+                    source: 'manual',
+                    kind: 'action',
+                    action: { type: 'reverseClip', payload: { clipId: 'other', reversedBufferId: 'history-only' } },
+                    inverseAction: {
+                        type: 'restoreReversedClip',
+                        payload: {
+                            clipId: 'other',
+                            expectedAudioBufferId: 'history-only',
+                            audioBufferId: 'buf1',
+                            name: 'Other',
+                        },
+                    },
+                    redoAction: {
+                        type: 'restoreReversedClip',
+                        payload: {
+                            clipId: 'other',
+                            expectedAudioBufferId: 'buf1',
+                            audioBufferId: 'history-only',
+                            name: 'Other (reversed)',
+                        },
+                    },
+                },
+            ],
+            future: [],
+        });
+
+        try {
+            const didWrite = reverseClip('c1', 'history-only');
+
+            expect(didWrite).toBe(false);
+            expect(mockCtx.createBuffer).not.toHaveBeenCalled();
+            expect(mocks.cacheAudioBuffer).not.toHaveBeenCalled();
+            expect(mocks.updateClip).not.toHaveBeenCalled();
+            expect(mocks.clearClipPitchAnalysis).not.toHaveBeenCalled();
+        } finally {
+            undoHistoryStore.set({ past: [], future: [] });
+        }
+    });
+
+    it('refuses a reversedBufferId held by an inactive arrangement and succeeds with a fresh id', () => {
+        const mockClip = { id: 'c1', type: 'audio', audioBufferId: 'buf1', name: 'Sample' };
+        mocks.getTrackState.mockReturnValue({
+            tracks: [{ id: 'track-1', clips: [mockClip] }],
+        });
+        stubCachedAudioBuffer(['buf1']);
+        mocks.updateClip.mockImplementation(
+            (_clipId: string, updater: (candidate: typeof mockClip) => typeof mockClip) => {
+                updater(mockClip);
+                return true;
+            }
+        );
+        mockCtx.createBuffer.mockReturnValue({
+            numberOfChannels: 1,
+            length: 4,
+            getChannelData: vi.fn(() => new Float32Array(4)),
+        });
+        arrangementStore.set({
+            activeArrangementId: defaultArrangementId,
+            arrangements: [
+                {
+                    id: defaultArrangementId,
+                    name: 'Arrangement 1',
+                    tracks: { tracks: [], selectedTrackId: null },
+                    automation: { lanes: [] },
+                    midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
+                },
+                {
+                    id: 'arr-inactive',
+                    name: 'Arrangement 2',
+                    tracks: {
+                        tracks: [
+                            {
+                                id: 't-inactive',
+                                name: 'Audio Inactive',
+                                kind: 'audio',
+                                muted: false,
+                                soloed: false,
+                                armed: false,
+                                gain: 0.8,
+                                pan: 0,
+                                color: '#ff0000',
+                                clips: [
+                                    {
+                                        id: 'ic1',
+                                        trackId: 't-inactive',
+                                        name: 'Inactive Clip',
+                                        startBeat: 0,
+                                        endBeat: 4,
+                                        type: 'audio',
+                                        audioBufferId: 'inactive-shared',
+                                        fadeInBeats: 0,
+                                        fadeOutBeats: 0,
+                                        gain: 1,
+                                        color: '#ff0000',
+                                        locked: false,
+                                        muted: false,
+                                    },
+                                ],
+                                devices: [],
+                                sends: [],
+                                midiFx: [],
+                                frozen: false,
+                                freezeState: { status: 'unfrozen' },
+                                parentId: null,
+                                collapsed: false,
+                                inputMonitoring: 'auto',
+                                hidden: false,
+                                disabled: false,
+                                height: 80,
+                                outputId: 'master',
+                                automationMode: 'read',
+                                groupId: null,
+                                soloSafe: false,
+                                notes: '',
+                                inputId: null,
+                                activeAlternativeId: 'alt-1',
+                                alternatives: [{ id: 'alt-1', name: 'Alternative 1', clips: [] }],
+                                vcaGroupId: null,
+                                midiOutputTrackId: null,
+                                followChordTrack: false,
+                            },
+                        ],
+                        selectedTrackId: null,
+                    },
+                    automation: { lanes: [] },
+                    midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
+                },
+            ],
+        });
+
+        expect(reverseClip('c1', 'inactive-shared')).toBe(false);
+        expect(mockCtx.createBuffer).not.toHaveBeenCalled();
+        expect(mocks.cacheAudioBuffer).not.toHaveBeenCalled();
+        expect(mocks.updateClip).not.toHaveBeenCalled();
+        expect(mocks.clearClipPitchAnalysis).not.toHaveBeenCalled();
+
+        expect(reverseClip('c1', 'fresh-id')).toBe(true);
+        expect(mocks.cacheAudioBuffer).toHaveBeenCalledWith(expect.objectContaining({ bufferId: 'fresh-id' }));
+        expect(mocks.updateClip).toHaveBeenCalledOnce();
+        expect(mocks.clearClipPitchAnalysis).toHaveBeenCalledWith('c1');
+    });
+
     describe('canonical source entry', () => {
-        function reverseWithBuffer(clip: CanonicalClip, sourceSamples: number, sampleRate = 8) {
-            const originalData = new Float32Array(sourceSamples);
-            for (let index = 0; index < sourceSamples; index++) {
-                originalData[index] = index / sourceSamples;
+        function reverseWithBuffer(
+            clip: CanonicalClip,
+            sourceSamples: number,
+            sampleRate = 8,
+            reversedBufferId = 'reversed-1',
+            sourceData?: Float32Array
+        ) {
+            const originalData = sourceData ?? new Float32Array(sourceSamples);
+            if (!sourceData) {
+                for (let index = 0; index < sourceSamples; index++) {
+                    originalData[index] = index / sourceSamples;
+                }
             }
             const reversedData = new Float32Array(sourceSamples);
             let publishedClip: CanonicalClip | undefined;
@@ -930,18 +1212,13 @@ describe('reverseClip', () => {
                     return true;
                 }
             );
-            mocks.getCachedAudioBuffer.mockReturnValue({
-                numberOfChannels: 1,
-                length: sourceSamples,
-                sampleRate,
-                getChannelData: vi.fn(() => originalData),
-            });
+            stubCachedAudioBuffer([clip.audioBufferId], originalData, sampleRate);
             mockCtx.createBuffer.mockReturnValue({
                 numberOfChannels: 1,
                 length: sourceSamples,
                 getChannelData: vi.fn(() => reversedData),
             });
-            const didWrite = reverseClip('c1', 'reversed-1');
+            const didWrite = reverseClip('c1', reversedBufferId);
             return { didWrite, publishedClip, originalData, reversedData };
         }
 
@@ -1031,6 +1308,126 @@ describe('reverseClip', () => {
             expect(result.publishedClip?.audioOffsetSeconds).toBe(3);
             expect(result.reversedData[144000]).toBe(result.originalData[239999]);
             expect(result.reversedData[335999]).toBe(result.originalData[48000]);
+        });
+
+        it('reverses each pass of a repeated loop about its own loop body', () => {
+            // 120 BPM, a 10 s source, clip [0, 4) with a 1-beat loop: before
+            // reverse every pass plays source [0, 0.5); each pass must play that
+            // body backwards from the mirrored entry 9.5 s.
+            mocks.transportTempo = 120;
+            const clip: CanonicalClip = {
+                ...baseClip,
+                startBeat: 0,
+                endBeat: 4,
+                audioOffsetSeconds: 0,
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+            };
+
+            const { didWrite, publishedClip, originalData, reversedData } = reverseWithBuffer(clip, 480000, 48000);
+
+            expect(didWrite).toBe(true);
+            expect(publishedClip).toMatchObject({
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+                audioOffsetSeconds: 9.5,
+            });
+            const segments = projectAudioLoopPassSegments({
+                clip: publishedClip!,
+                loopLengthBeats: 1,
+                iterationStartBeat: 0,
+                iterationEndBeat: 4,
+                stretchRatio: 1,
+                tempoAtClipStart: 120,
+                secondsAtBeat: (beat) => beat * 0.5,
+            });
+            expect(segments.map((segment) => segment.sourceStartSeconds)).toEqual([9.5, 9.5, 9.5, 9.5]);
+            for (let frame = 0; frame < 24000; frame++) {
+                if (reversedData[456000 + frame] !== originalData[23999 - frame]) {
+                    throw new Error(`The reversed loop body diverged at frame ${frame}`);
+                }
+            }
+        });
+
+        it('reverses a repeated loop back to its original source when reversed twice', () => {
+            mocks.transportTempo = 120;
+            const clip: CanonicalClip = {
+                ...baseClip,
+                startBeat: 0,
+                endBeat: 4,
+                audioOffsetSeconds: 0,
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+            };
+
+            const first = reverseWithBuffer(clip, 480000, 48000);
+            expect(first.didWrite).toBe(true);
+
+            const second = reverseWithBuffer(first.publishedClip!, 480000, 48000, 'reversed-2', first.reversedData);
+            expect(second.didWrite).toBe(true);
+            expect(second.publishedClip).toMatchObject({
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+                audioOffsetSeconds: 0,
+            });
+            expect(second.reversedData[0]).toBe(first.originalData[0]);
+            expect(second.reversedData[479999]).toBe(first.originalData[479999]);
+        });
+
+        it('mirrors the stretched source span of each pass, not the timeline span', () => {
+            mocks.transportTempo = 120;
+            const clip: CanonicalClip = {
+                ...baseClip,
+                startBeat: 0,
+                endBeat: 4,
+                audioOffsetSeconds: 0,
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+                stretchMode: 'timestretch',
+                stretchRatio: 0.5,
+            };
+
+            const { didWrite, publishedClip } = reverseWithBuffer(clip, 480000, 48000);
+
+            expect(didWrite).toBe(true);
+            expect(publishedClip?.audioOffsetSeconds).toBe(9.75);
+            const segments = projectAudioLoopPassSegments({
+                clip: publishedClip!,
+                loopLengthBeats: 1,
+                iterationStartBeat: 0,
+                iterationEndBeat: 4,
+                stretchRatio: 0.5,
+                tempoAtClipStart: 120,
+                secondsAtBeat: (beat) => beat * 0.5,
+            });
+            expect(segments.map((segment) => segment.sourceStartSeconds)).toEqual([9.75, 9.75, 9.75, 9.75]);
+        });
+
+        it('refuses a repeated loop whose passes consume different source spans', () => {
+            mocks.transportTempo = 120;
+            mocks.tempoMapChanges = [
+                { beat: 0, tempo: 120, curve: 'instant' },
+                { beat: 2, tempo: 60, curve: 'instant' },
+            ];
+            const clip: CanonicalClip = {
+                ...baseClip,
+                startBeat: 0,
+                endBeat: 4,
+                audioOffsetSeconds: 0,
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+            };
+
+            const { didWrite } = reverseWithBuffer(clip, 480000, 48000);
+
+            expect(didWrite).toBe(false);
+            expect(mocks.cacheAudioBuffer).not.toHaveBeenCalled();
         });
 
         it('refuses a currently linear partial period whose mirrored repeat would exceed the buffer', () => {
@@ -1158,7 +1555,7 @@ describe('reverseClip', () => {
             const clip: CanonicalClip = { ...baseClip, startBeat: 1, endBeat: 3, audioOffsetSeconds: 0.5 };
 
             const first = reverseWithBuffer(clip, 32).publishedClip!;
-            const second = reverseWithBuffer(first, 32).publishedClip!;
+            const second = reverseWithBuffer(first, 32, 8, 'reversed-2').publishedClip!;
 
             expect(second.audioOffsetSeconds).toBeCloseTo(0.5, 12);
         });
@@ -1185,6 +1582,100 @@ describe('reverseClip', () => {
 
             expect(publishedClip?.audioOffsetBeats).toBe(2);
             expect(Object.hasOwn(publishedClip!, 'audioOffsetSeconds')).toBe(false);
+        });
+
+        it('remaps a beat-only repeated loop about one loop body', () => {
+            // 120 BPM, a 10 s source (80 samples at 8 Hz), clip [0, 4) looped
+            // every beat: the reversed window is the 1-beat loop body, not the
+            // 4-beat clip span, so the legacy offset lands at 20 − 0 − 1 = 19.
+            mocks.transportTempo = 120;
+            const clip: CanonicalClip = {
+                ...baseClip,
+                startBeat: 0,
+                endBeat: 4,
+                audioOffsetBeats: 0,
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+            };
+
+            const { didWrite, publishedClip } = reverseWithBuffer(clip, 80, 8);
+
+            expect(didWrite).toBe(true);
+            expect(publishedClip?.audioOffsetBeats).toBe(19);
+            expect(Object.hasOwn(publishedClip!, 'audioOffsetSeconds')).toBe(false);
+        });
+
+        it('mirrors the integrated loop-body span of a beat-only repeated loop under a periodic tempo map', () => {
+            // 120 BPM for the first three quarters of a beat, 240 for the last
+            // quarter: one beat is 0.4375 s, so the 1-beat loop body reads
+            // 0.4375 s of source. Mirrored in a 10 s buffer from 0 s it opens
+            // at 10 − 0.4375 = 9.5625 s = 19.125 beats at the clip-start tempo
+            // (120). A flat reading uses 1 beat = 0.5 s and opens at 19 beats.
+            mocks.transportTempo = 120;
+            mocks.tempoMapChanges = [
+                { beat: 0, tempo: 120, curve: 'instant' },
+                { beat: 0.75, tempo: 240, curve: 'instant' },
+                { beat: 1, tempo: 120, curve: 'instant' },
+                { beat: 1.75, tempo: 240, curve: 'instant' },
+            ];
+            const clip: CanonicalClip = {
+                ...baseClip,
+                startBeat: 0,
+                endBeat: 2,
+                audioOffsetBeats: 0,
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+            };
+
+            const { didWrite, publishedClip, reversedData } = reverseWithBuffer(clip, 480000, 48000);
+
+            expect(didWrite).toBe(true);
+            expect(publishedClip?.audioOffsetBeats).toBeCloseTo(19.125, 12);
+            expect(Object.hasOwn(publishedClip!, 'audioOffsetSeconds')).toBe(false);
+            expect(publishedClip).toMatchObject({ loopEnabled: true, loopLength: 1, loopOriginBeat: 0 });
+            const segments = projectAudioLoopPassSegments({
+                clip: publishedClip!,
+                loopLengthBeats: 1,
+                iterationStartBeat: 0,
+                iterationEndBeat: 2,
+                stretchRatio: 1,
+                tempoAtClipStart: 120,
+                secondsAtBeat: integratedSecondsAtBeat,
+            });
+            expect(segments.map((segment) => segment.sourceStartSeconds)).toEqual([9.5625, 9.5625]);
+
+            const second = reverseWithBuffer(publishedClip!, 480000, 48000, 'reversed-2', reversedData);
+
+            expect(second.didWrite).toBe(true);
+            expect(second.publishedClip?.audioOffsetBeats).toBe(0);
+        });
+
+        it('agrees with the canonical loop-body entry for a repeated loop under a periodic tempo map', () => {
+            mocks.transportTempo = 120;
+            mocks.tempoMapChanges = [
+                { beat: 0, tempo: 120, curve: 'instant' },
+                { beat: 0.75, tempo: 240, curve: 'instant' },
+                { beat: 1, tempo: 120, curve: 'instant' },
+                { beat: 1.75, tempo: 240, curve: 'instant' },
+            ];
+            const clip: CanonicalClip = {
+                ...baseClip,
+                startBeat: 0,
+                endBeat: 2,
+                audioOffsetBeats: 0,
+                audioOffsetSeconds: 0,
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+            };
+
+            const { didWrite, publishedClip } = reverseWithBuffer(clip, 480000, 48000);
+
+            expect(didWrite).toBe(true);
+            expect(publishedClip?.audioOffsetSeconds).toBeCloseTo(9.5625, 12);
+            expect(publishedClip?.audioOffsetBeats).toBeCloseTo(19.125, 12);
         });
     });
 });

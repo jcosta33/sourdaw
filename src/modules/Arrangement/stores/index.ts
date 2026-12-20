@@ -14,12 +14,12 @@ export { scratchPadStore } from './scratchPadStore';
 export type { ScratchPadStoreState } from './scratchPadStore';
 
 export { isValidTakePlacement } from './isValidTakePlacement';
+export { isValidTakeRange } from './isValidTakeRange';
 export { takeLaneStore } from './takeLaneStore';
 export type { TakeLaneStoreState } from './takeLaneStore';
 
 export {
     timelineViewStore,
-    zoomTimeline,
     scrollTimeline,
     setScrollX,
     setAutoScroll,

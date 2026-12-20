@@ -18,6 +18,7 @@ import { tempoMapStore } from '../../stores/tempoMapStore';
 import { stopPlayheadScheduler } from '../playheadScheduler/stopPlayheadScheduler';
 import { secondsBetweenBeats } from '../secondsBetweenBeats';
 
+import { captureManualRecordingEnd, type ManualRecordingGesture } from './captureManualRecordingEnd';
 import { panicYeastRuntime } from './panicYeastRuntime';
 import { stopActiveRecording } from './stopActiveRecording';
 
@@ -30,10 +31,13 @@ function captureTeardown(teardown: () => void | Promise<void>): Promise<void> {
     }
 }
 
-function haltTransport(engine: Pick<ReturnType<typeof readAudioEngine>, 'setTransportInfo'>): Promise<void> {
+function haltTransport(
+    engine: Pick<ReturnType<typeof readAudioEngine>, 'setTransportInfo'>,
+    recordingEnd: ManualRecordingGesture
+): Promise<void> {
     // Runtime recording can still be flushing after transport state turns false,
     // and this also cancels a pending count-in.
-    const recordingFlush = captureTeardown(stopActiveRecording);
+    const recordingFlush = captureTeardown(() => stopActiveRecording(undefined, recordingEnd));
     const state = getTransportState();
     if (!state) {
         return recordingFlush;
@@ -83,7 +87,10 @@ function haltTransport(engine: Pick<ReturnType<typeof readAudioEngine>, 'setTran
         state.isLooping
     );
 
-    updateTransportState({ isPlaying: false, isRecording: false, playheadPosition });
+    const current = getTransportState();
+    if (current && (current.isPlaying || current.isRecording || current.playheadPosition !== playheadPosition)) {
+        updateTransportState({ isPlaying: false, isRecording: false, playheadPosition });
+    }
     playheadPositionRef.current = playheadPosition;
     // Same law as pause: the resting epoch above ends the counted roll, and a
     // parked capture reads the store, never the count.
@@ -92,7 +99,7 @@ function haltTransport(engine: Pick<ReturnType<typeof readAudioEngine>, 'setTran
 }
 
 /**
- * One Stop gesture is one transport publication. Stopping from a recording
+ * A Stop that changes transport state is one publication. Stopping from a recording
  * clears `isRecording` inside `stopActiveRecording` and `isPlaying` below, so
  * subscribers would otherwise see a rolling, not-recording transport in
  * between — the one state in which an armed Auto track is not heard — and
@@ -102,7 +109,8 @@ function haltTransport(engine: Pick<ReturnType<typeof readAudioEngine>, 'setTran
 export const stopPlayback = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function stopPlayback(): Promise<void> {
+            const recordingEnd = getTransportState()?.isRecording ? captureManualRecordingEnd() : undefined;
             audioEngine.beginAudioPreviewIntent().release();
-            return batchStoreUpdates(() => haltTransport(audioEngine));
+            return batchStoreUpdates(() => haltTransport(audioEngine, recordingEnd));
         }
 );

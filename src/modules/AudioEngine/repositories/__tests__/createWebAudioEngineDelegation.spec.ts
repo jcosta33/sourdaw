@@ -2,12 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { createMockAudioContext, type MockAudioContext } from '../../../../helpers/__tests__/audioContext.mock';
 import { DROPOUT_IDX, dropoutCounters } from '../../engine/dropoutCounter';
-import { createPhaser } from '../devices/modulation/createPhaser';
-
 import {
     createAudioEngineTopologyTestHarness as createAudioEngine,
     type AudioEngineTopologyTestHarness,
-} from './createAudioEngineTopologyTestHarness';
+} from '../../useCases/__tests__/createAudioEngineTopologyTestHarness';
+import { createPhaser } from '../devices/modulation/createPhaser';
 
 import type {
     AdjustmentLayerTickInput,
@@ -73,6 +72,7 @@ vi.mock('../../engine/TrackNode', () => ({
                 setGain: vi.fn<(...args: unknown[]) => void>(),
                 setPan: vi.fn<(...args: unknown[]) => void>(),
                 setMute: vi.fn<(...args: unknown[]) => void>(),
+                setSoloGate: vi.fn<(...args: unknown[]) => void>(),
                 setNativeCarried: vi.fn<(...args: unknown[]) => void>(),
                 getPeakLevel: vi.fn<(...args: unknown[]) => void>(),
                 setOutput: vi.fn<(...args: unknown[]) => void>(),
@@ -103,6 +103,9 @@ vi.mock('../../engine/TrackNode', () => ({
         }
         setMute(...args: unknown[]) {
             this.mocks.setMute!(...args);
+        }
+        setSoloGate(...args: unknown[]) {
+            this.mocks.setSoloGate!(...args);
         }
         setNativeCarried(...args: unknown[]) {
             this.mocks.setNativeCarried!(...args);
@@ -579,10 +582,18 @@ describe('AudioEngine — public API delegation and lifecycle', () => {
         expect(trackMocks('vocal-1').scheduleSendAutomation).toHaveBeenCalledWith('hall-bus', 0.35, 5.05);
     });
 
-    it('setTrackMute creates the strip on demand before muting it', () => {
+    it('setTrackMute and setTrackSoloGate forward to existing strips without materializing absent ones', () => {
         engine.setTrackMute('t-new', true);
+        engine.setTrackSoloGate('t-absent-solo', true);
+        expect(engine.getTrackStrip('t-new')).toBeUndefined();
+        expect(engine.getTrackStrip('t-absent-solo')).toBeUndefined();
 
-        expect(trackMocks('t-new').setMute).toHaveBeenCalledWith(true);
+        engine.ensureTrackStrip('t1');
+        engine.setTrackMute('t1', true);
+        engine.setTrackSoloGate('t1', true);
+
+        expect(trackMocks('t1').setMute).toHaveBeenCalledWith(true);
+        expect(trackMocks('t1').setSoloGate).toHaveBeenCalledWith(true);
     });
 
     describe('setNativeCarriedTracks', () => {

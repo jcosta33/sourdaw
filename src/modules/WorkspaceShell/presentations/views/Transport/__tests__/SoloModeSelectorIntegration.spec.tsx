@@ -24,19 +24,16 @@ afterEach(() => {
 
 describe('Solo mode selector', () => {
     // Covers the radio identities and transitions formerly in soloModeTestId.
-    it('cycles the real solo owner through AFL, PFL, and SIP', () => {
+    it('cycles the real solo owner through PFL and SIP without AFL', () => {
         setSoloMode('sip');
         render(<OwnerSelector />);
+        expect(screen.queryByTestId('solo-mode-afl')).toBeNull();
         const sip = screen.getByTestId('solo-mode-sip');
-        const afl = screen.getByTestId('solo-mode-afl');
         const pfl = screen.getByTestId('solo-mode-pfl');
         expect(sip).toHaveAttribute('aria-checked', 'true');
-        expect(afl).toHaveAttribute('aria-checked', 'false');
-        fireEvent.click(afl);
-        expect(sip).toHaveAttribute('aria-checked', 'false');
-        expect(afl).toHaveAttribute('aria-checked', 'true');
+        expect(pfl).toHaveAttribute('aria-checked', 'false');
         fireEvent.click(pfl);
-        expect(afl).toHaveAttribute('aria-checked', 'false');
+        expect(sip).toHaveAttribute('aria-checked', 'false');
         expect(pfl).toHaveAttribute('aria-checked', 'true');
         fireEvent.click(sip);
         expect(pfl).toHaveAttribute('aria-checked', 'false');

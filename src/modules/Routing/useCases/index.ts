@@ -2,6 +2,7 @@ export { ensureBusStrip } from './busControls/ensureBusStrip';
 export { setBusGain } from './busControls/setBusGain';
 export { setSend } from './busControls/setSend';
 export { removeSend } from './busControls/removeSend';
+export { sendTargetStripProjection } from './busControls/sendTargetStripProjection';
 export { captureClapAuxReturnProject } from './clapAuxReturn/captureClapAuxReturnProject';
 export { describeClapAuxReturnEndpointRefusal } from './clapAuxReturn/describeClapAuxReturnEndpointRefusal';
 export { getClapAuxReturn } from './clapAuxReturn/getClapAuxReturn';

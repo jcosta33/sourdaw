@@ -36,7 +36,7 @@ function canonicalPath(path: string): boolean {
             )
     );
 }
-async function readExport(root: string, name: string): Promise<unknown> {
+export async function readExport(root: string, name: string): Promise<unknown> {
     const { file, metadata } = await openRegularFile(join(root, name), name);
     try {
         if (metadata.size > BigInt(MAX_EXPORT_BYTES)) {
@@ -60,9 +60,15 @@ async function readExport(root: string, name: string): Promise<unknown> {
     }
 }
 type VerifiedAsset = Awaited<ReturnType<typeof verifyManifestAssets>>[number];
-function assertExportIdentity(
+type ExportAsset = {
+    target: { format: string; platform: string; arch: string };
+    name: string;
+    sha256: string;
+    legalFiles: VerifiedAsset['legalFiles'];
+};
+export function assertExportIdentity(
     value: unknown,
-    asset: VerifiedAsset,
+    asset: ExportAsset,
     revision: string
 ): asserts value is Record<string, unknown> & { files: unknown[] } {
     if (
@@ -80,7 +86,7 @@ function assertExportIdentity(
         fail('export identity mismatch');
     }
 }
-function validateFiles(value: unknown[], asset: VerifiedAsset, budget: { total: number }) {
+export function validateFiles(value: unknown[], asset: ExportAsset, budget: { total: number }) {
     if (asset.legalFiles === undefined) {
         fail('strict legal verification required');
     }

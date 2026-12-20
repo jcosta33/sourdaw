@@ -1323,6 +1323,95 @@ describe('binding a terse refinement to the pending card it refines', () => {
         });
     });
 
+    describe('a refinement asks about a held-state clause the explicit reader cannot read', () => {
+        const DRUMS_CONTEXT = projectContext([...BASE_TRACKS, projectTrack('track-drums', 'Drums')]);
+        const drumsBy = (deltaDb: number): ProviderCall => ({
+            name: 'setTrackGain',
+            arguments: { trackId: 'track-drums', deltaDb },
+        });
+
+        it.each([
+            ['turn Drums down 2 dB and keep the Drums locked to the grid', 'keep the Drums locked'],
+            [
+                'turn Drums down 2 dB and the Drums stay locked to the grid',
+                'turn Drums down 2 dB and the Drums stay locked',
+            ],
+        ])('asks about "%s" with no action', (refinement, clause) => {
+            const result = refine(P0_CARD, refinement, [vocalsBy(-3), drumsBy(-2)], DRUMS_CONTEXT);
+
+            expect(result.status).toBe('clarify');
+            expect(result.status === 'clarify' ? result.planningOutcome.reason : null).toBe(
+                `Could not tell which tracks the protection "${clause}" keeps unchanged, so the request needs clarifying`
+            );
+            expect(result.status === 'clarify' ? result.planningOutcome.questions : []).toEqual([
+                'Which tracks should stay unchanged? Name each track to leave alone, for example "keep <track name> unchanged"',
+            ]);
+        });
+
+        it('asks about two unread held clauses in the plural, quoting both', () => {
+            const result = refine(
+                P0_CARD,
+                'turn Drums down 2 dB; keep Drums locked to the grid; keep Bass locked to the grid',
+                [vocalsBy(-3), drumsBy(-2)],
+                DRUMS_CONTEXT
+            );
+
+            expect(result.status).toBe('clarify');
+            expect(result.status === 'clarify' ? result.planningOutcome.reason : null).toBe(
+                'Could not tell which tracks the protections "keep Drums locked", "keep Bass locked" keep unchanged, so the request needs clarifying'
+            );
+        });
+
+        it('shows the placeholder, never the first project track, when that track is the one the request changes', () => {
+            // Vocals is the first project track and the request's own target: suggesting "keep Vocals unchanged"
+            // would block the requested cut.
+            expect(DRUMS_CONTEXT.tracks[0]?.name).toBe('Vocals');
+
+            const result = refine(
+                P0_CARD,
+                'turn Vocals down 2 dB and keep the Drums locked to the grid',
+                [vocalsBy(-2)],
+                DRUMS_CONTEXT
+            );
+
+            expect(result.status).toBe('clarify');
+            expect(result.status === 'clarify' ? result.planningOutcome.questions : []).toEqual([
+                'Which tracks should stay unchanged? Name each track to leave alone, for example "keep <track name> unchanged"',
+            ]);
+        });
+
+        // The refinement grammar reads a rest-of-mix clause with a held word, but the explicit reader leaves the held
+        // state unread and this question comes first, so each is asked rather than read (current behaviour).
+        it.each([
+            ['turn Drums down 2 dB, keep everything else locked', 'keep everything else locked'],
+            // A comma is no hard boundary, so a stay clause is quoted from the request's start.
+            ['turn Drums down 2 dB, the rest stays frozen', 'turn Drums down 2 dB, the rest stays frozen'],
+            ['turn Drums down 2 dB and leave the rest safe', 'leave the rest safe'],
+        ])('asks about the rest-of-mix held clause in "%s"', (refinement, clause) => {
+            const result = refine(P0_CARD, refinement, [vocalsBy(-3), drumsBy(-2)], DRUMS_CONTEXT);
+
+            expect(result.status).toBe('clarify');
+            expect(result.status === 'clarify' ? result.planningOutcome.reason : null).toBe(
+                `Could not tell which tracks the protection "${clause}" keeps unchanged, so the request needs clarifying`
+            );
+        });
+
+        it('still grounds a held state the explicit reader reads', () => {
+            const result = refine(
+                P0_CARD,
+                'turn Drums down 2 dB and keep the Bass locked',
+                [vocalsBy(-3), drumsBy(-2)],
+                DRUMS_CONTEXT
+            );
+
+            expect(result.status).toBe('grounded');
+            expect(commandsOf(result)).toEqual([
+                { type: 'setTrackGain', trackId: 'track-vocals', deltaDb: -3 },
+                { type: 'setTrackGain', trackId: 'track-drums', deltaDb: -2 },
+            ]);
+        });
+    });
+
     describe('a referenced level phrase on a device parameter, a pan or a mixed card is read as main reads it', () => {
         const toneDevice: ProjectTrack['devices'][number] = {
             id: 'device-tone',
@@ -5024,6 +5113,27 @@ describe('binding a terse refinement to the pending card it refines', () => {
                     status: expect.stringMatching(/^(?:clarify|rejected)$/u),
                 });
             }
+        });
+
+        it('reads a held state as a protection only after a keep verb or a stay verb', () => {
+            const later = { prompt: 'turn Bass up 2 dB', calls: [...RESTATED_PLAN, bassBy(2)] };
+            const protectedRows = [
+                `${RESTATED}, keep the Bass locked`,
+                `${RESTATED}, the Bass stays frozen`,
+                `${RESTATED}, leave the Bass as it was`,
+            ];
+            expect(protectedRows.map((refinement) => chainOf(TWO_CUTS_CARD, refinement, RESTATED_PLAN, later))).toEqual(
+                protectedRows.map((refinement) => ({
+                    refinement,
+                    status: 'grounded',
+                    later: expect.stringContaining('changes "Bass", which the request chain leaves unchanged'),
+                }))
+            );
+            // With no stay verb the held state closes nothing, so the clause is no protection.
+            const bare = `${RESTATED}, the Bass frozen`;
+            expect(chainOf(TWO_CUTS_CARD, bare, RESTATED_PLAN, later)).toEqual(
+                expect.not.objectContaining({ later: expect.stringContaining('leaves unchanged') })
+            );
         });
 
         it('reads a bare "s" as seconds directly after a figure the value reading does not read', () => {

@@ -37,6 +37,8 @@ export type RafBatcher<Value> = {
      * value (e.g. immediate mode).
      */
     cancel: (key: string) => void;
+    /** Settle this key before another edit captures its baseline. */
+    flushPending: (key: string) => void;
     /** Drop all pending entries without flushing. For teardown. */
     cancelAll: () => void;
     /** Number of entries currently pending. Test aid. */
@@ -78,6 +80,15 @@ export const createRafBatcher = <Value>(): RafBatcher<Value> => {
         pending.delete(key);
     };
 
+    const flushPending = (key: string): void => {
+        const entry = pending.get(key);
+        if (!entry) {
+            return;
+        }
+        cancel(key);
+        entry.flush(key, entry.value);
+    };
+
     const cancelAll = (): void => {
         for (const entry of pending.values()) {
             cancelAnimationFrame(entry.rafId);
@@ -88,6 +99,7 @@ export const createRafBatcher = <Value>(): RafBatcher<Value> => {
     return {
         schedule,
         cancel,
+        flushPending,
         cancelAll,
         get pendingSize() {
             return pending.size;

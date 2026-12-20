@@ -174,8 +174,8 @@ describe('projectToasterKitToEngineMessages — per-pad messages', () => {
         expect(engineType?.type === 'padParam' && engineType.value).toBe(13);
     });
 
-    it.each([{}, { cymbal_articulation: 2 }])(
-        'clears cymbal articulation even if the engine id is unknown to this build (%j)',
+    it.each([{}, { cymbal_articulation: 2, hand_percussion_articulation: 1 }])(
+        'clears pad articulations even if the engine id is unknown to this build (%j)',
         (articulation) => {
             const chunk = toToasterKitState(makeKit([makePad(0)]));
             const kit = fromToasterKitState({
@@ -197,8 +197,36 @@ describe('projectToasterKitToEngineMessages — per-pad messages', () => {
             expect(messages.filter((message) => message.name === 'cymbal_articulation')).toEqual([
                 { type: 'padParam', pad: 0, name: 'cymbal_articulation', value: 0 },
             ]);
+            expect(messages.filter((message) => message.name === 'hand_percussion_articulation')).toEqual([
+                { type: 'padParam', pad: 0, name: 'hand_percussion_articulation', value: 0 },
+            ]);
             expect(messages).toContainEqual({ type: 'padParam', pad: 0, name: 'old_override', value: 0.75 });
             expect(messages.some((message) => message.name === 'engine_type')).toBe(false);
+        }
+    );
+
+    it('applies a saved hand articulation after the Shaker engine resets its pad', () => {
+        const pad = makePad(0, { engineType: 'shaker', engineParams: { hand_percussion_articulation: 3 } });
+        const messages = projectToasterKitToEngineMessages({ kit: makeKit([pad]) });
+        const typeIndex = messages.findIndex((message) => message.name === 'engine_type');
+        const articulationIndex = messages.findIndex((message) => message.name === 'hand_percussion_articulation');
+        expect(typeIndex).toBeGreaterThanOrEqual(0);
+        expect(messages[typeIndex]).toMatchObject({ value: 11 });
+        expect(articulationIndex).toBeGreaterThan(typeIndex);
+        expect(messages[articulationIndex]).toMatchObject({ value: 3 });
+    });
+
+    it.each([1 + Number.EPSILON, 2.25, -1, 5])(
+        'projects malformed hand articulation %j as legacy before f32 conversion',
+        (articulation) => {
+            const pad = makePad(0, {
+                engineType: 'shaker',
+                engineParams: { hand_percussion_articulation: articulation },
+            });
+            const messages = projectToasterKitToEngineMessages({ kit: makeKit([pad]) });
+            expect(messages.filter((message) => message.name === 'hand_percussion_articulation')).toEqual([
+                { type: 'padParam', pad: 0, name: 'hand_percussion_articulation', value: 0 },
+            ]);
         }
     );
 

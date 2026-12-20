@@ -12,6 +12,7 @@ import { isDuplicateClipAtSessionEntry } from '../validateCreationSessionEntries
 import { createdClipMidiCapture } from './createdClipMidiCapture';
 import { prepareCreatedClipRedoGuard } from './prepareCreatedClipRedoGuard';
 import { stampCreatedClipStateGuard } from './stampCreatedClipStateGuard';
+import { admitWriteTargets, findWriteProtectionRefusal } from './writeProtection';
 
 type DuplicateClipAtAction = Extract<AppAction, { type: 'duplicateClipAt' }>;
 
@@ -74,7 +75,14 @@ function batchMembersAreIndependent(action: DuplicateClipAtAction, context: Hand
     );
 }
 
+function findDestinationProtectionRefusal(action: DuplicateClipAtAction): string | null {
+    return findWriteProtectionRefusal({ trackIds: [action.payload.destinationTrackId] });
+}
+
 export const handleDuplicateClipAt = createHandler<'duplicateClipAt'>({
+    admitForwardDispatch: admitWriteTargets((action: DuplicateClipAtAction) => ({
+        trackIds: [action.payload.destinationTrackId],
+    })),
     // Batch co-execution (grouped per-clip duplicate dispatches, grouped redo)
     // preflights the state the action assumes — source present and eligible,
     // destination track eligible, copy id still fresh — and refuses the whole
@@ -93,8 +101,9 @@ export const handleDuplicateClipAt = createHandler<'duplicateClipAt'>({
         ) {
             return false;
         }
-        return batchMembersAreIndependent(action, context);
+        return findDestinationProtectionRefusal(action) === null && batchMembersAreIndependent(action, context);
     },
+    validationRefusalReason: findDestinationProtectionRefusal,
     materializeCommandArguments: (action) => {
         ensureTargetClipId(action);
     },
