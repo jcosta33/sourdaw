@@ -800,14 +800,31 @@ impl LevainEngine {
         num_articulations: usize,
         num_mics: usize,
     ) -> Result<(), ZoneMapBuildError> {
+        self.build_zone_map_with_velocity_fallback(num_articulations, num_mics, false)
+    }
+
+    pub fn build_zone_map_with_velocity_fallback(
+        &mut self,
+        num_articulations: usize,
+        num_mics: usize,
+        velocity_fallback: bool,
+    ) -> Result<(), ZoneMapBuildError> {
         if let Some(pending) = self.pending_sample_bank.as_mut() {
-            pending.zone_map.build_lut(num_articulations, num_mics)?;
+            pending.zone_map.build_lut_with_velocity_fallback(
+                num_articulations,
+                num_mics,
+                velocity_fallback,
+            )?;
             pending.num_articulations = num_articulations;
             pending.num_mics = num_mics;
             pending.built = true;
             return Ok(());
         }
-        self.zone_map.build_lut(num_articulations, num_mics)?;
+        self.zone_map.build_lut_with_velocity_fallback(
+            num_articulations,
+            num_mics,
+            velocity_fallback,
+        )?;
         self.num_articulations = num_articulations;
         self.num_mics = num_mics;
         // Disable fallback — real samples are loaded
@@ -1389,9 +1406,9 @@ impl LevainEngine {
         let mut zones = [None; MAX_MIC_POSITIONS];
         let mut round_robin_advances = false;
         for (mic, zone) in zones[..mics].iter_mut().enumerate() {
-            let candidates = self
-                .zone_map
-                .lookup(articulation, mic as MicId, note, velocity);
+            let candidates =
+                self.zone_map
+                    .lookup_note_on(articulation, mic as MicId, note, velocity);
             let candidates = &candidates[..candidates.len().min(MAX_ROUND_ROBIN_CANDIDATES)];
             round_robin_advances |= candidates.len() > 1;
             *zone = self
@@ -1789,6 +1806,15 @@ impl LevainEngine {
                 let Some(primary_zone) = primary.zone(mic) else {
                     continue;
                 };
+                // A borrowed attack has no authored layer at this velocity; another
+                // take in its borrowed band must not become a CC1 blend.
+                if self
+                    .zone_map
+                    .lookup(articulation, mic as MicId, note, velocity)
+                    .is_empty()
+                {
+                    continue;
+                }
                 *layer = self
                     .zone_map
                     .lookup(articulation, mic as MicId, note, representative_velocity)
@@ -2902,6 +2928,27 @@ mod tests {
              the velocity-adjacent dynamic layer: low-only {low_crossings}, \
              high-only {high_crossings}, dual-zone {dual_crossings}"
         );
+    }
+
+    #[test]
+    fn borrowed_round_robin_primary_does_not_become_a_cc1_layer() {
+        let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+        let mut first = wide_zone(0, 0, VelRange { lo: 64, hi: 127 }, false);
+        first.rr_len = 2;
+        let mut second = wide_zone(1, 0, VelRange { lo: 64, hi: 127 }, false);
+        second.rr_pos = 1;
+        second.rr_len = 2;
+        engine.add_zone(first);
+        engine.add_zone(second);
+        engine
+            .build_zone_map_with_velocity_fallback(1, 1, true)
+            .unwrap();
+        for _ in 0..2 {
+            let primary = engine.resolve_note_zones(0, 60, 32).unwrap();
+            assert!(engine
+                .find_adjacent_layer_zones(0, 60, &primary, 32)
+                .is_none());
+        }
     }
 
     /// F7 — a true-legato transition triggered the sustain zone and then

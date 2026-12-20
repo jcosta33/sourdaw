@@ -10,8 +10,10 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { clearUndoHistory, resetActionReplayAuthority } from '#/modules/Command/useCases';
 import {
+    captureProjectIdentity,
     compactProject,
     createCrdtDoc,
+    DOC_BRANCHES,
     projectActionHistoryToStore,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
@@ -196,7 +198,7 @@ vi.mock('#/modules/CrdtDocument/useCases', async () => {
         hasForeignPendingProjectWrites: actual.hasForeignPendingProjectWrites,
         captureDurableDocumentWitness: actual.captureDurableDocumentWitness,
         captureProjectMutationAuthorization: actual.captureProjectMutationAuthorization,
-        captureProjectRootIdentity: vi.fn<() => string>(() => 'root-identity'),
+        captureProjectRootIdentity: actual.captureProjectRootIdentity,
         captureProjectRevision: actual.captureProjectRevision,
         captureProjectIdentity: actual.captureProjectIdentity,
         readOwnedProjectPublications: actual.readOwnedProjectPublications,
@@ -386,9 +388,10 @@ describe('discardProjectChanges real load path', () => {
         expect(resetCrdtProject).not.toHaveBeenCalled();
     });
 
-    it('refuses when the document identity moves while the saved copy loads', async () => {
+    it('refuses when the root project document is replaced while the saved copy loads', async () => {
         const { discard, release } = await holdTheSavedCopyLoad();
-        createCrdtDoc('replacement-document');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
         release();
 
         await expect(discard).resolves.toBe(false);
@@ -452,6 +455,28 @@ describe('discardProjectChanges real load path', () => {
 
             await expect(discardProjectChanges()).resolves.toBe(true);
 
+            expect(resetCrdtProject).toHaveBeenCalledOnce();
+            expect(projectStore.value?.name).toBe('Saved song');
+            expect(projectStore.value?.dirty).toBe(false);
+            expect(notifyUser).not.toHaveBeenCalled();
+        });
+
+        it('restores the saved copy after its own collaboration leave removes the branch document', async () => {
+            createCrdtDoc(DOC_BRANCHES);
+            setProjectIdentityTransitionDependencies({
+                leaveCollaborationSession: () => {
+                    // Leaving the session removes the branch document, moving
+                    // the document-set identity epoch without replacing the root.
+                    removeCrdtDoc(DOC_BRANCHES);
+                    return Promise.resolve();
+                },
+            });
+            vi.mocked(readNamedProjectJson).mockResolvedValue(savedProject);
+            const documentIdentityBeforeLeave = captureProjectIdentity();
+
+            await expect(discardProjectChanges()).resolves.toBe(true);
+
+            expect(captureProjectIdentity()).not.toBe(documentIdentityBeforeLeave);
             expect(resetCrdtProject).toHaveBeenCalledOnce();
             expect(projectStore.value?.name).toBe('Saved song');
             expect(projectStore.value?.dirty).toBe(false);

@@ -1105,7 +1105,7 @@ describe('package scripts and gitignore', () => {
         expect(Object.keys(workflowRecordAt(validation, 'on'))).toEqual(['workflow_call']);
         expect(
             workflowRecordAt(workflowRecordAt(workflowRecordAt(validation, 'on'), 'workflow_call'), 'inputs')
-        ).toHaveProperty('browser', { description: expect.any(String), required: true, type: 'boolean' });
+        ).not.toHaveProperty('browser');
         expect(Object.hasOwn(workflowJob(validation, 'decide'), 'if')).toBe(false);
 
         const gate = stableRequiredGateSummary(workflow);
@@ -1126,21 +1126,18 @@ describe('package scripts and gitignore', () => {
             'only the gate job may emit the stable Gate summary check name'
         );
         expect(gate.if).toBe(REQUIRED_GATE_CONDITION);
-        expect(workflowArrayAt(gate, 'needs')).toEqual(['scope', 'e2e-build', 'validation', 'affected', 'codeql']);
+        expect(workflowArrayAt(gate, 'needs')).toEqual(['scope', 'validation', 'codeql']);
         const gateStep = workflowStep(gate, 'Require selected checks to succeed');
         expect(gateStep.if).toBe(REQUIRED_GATE_CONDITION);
         expect(workflowRecordAt(gateStep, 'env')).toEqual({
             RESULTS: '${{ toJSON(needs) }}',
-            MATRIX: '${{ needs.scope.outputs.matrix }}',
             DRAFT: '${{ github.event.pull_request.draft }}',
         });
-        expect(gateStep.run).toContain(
-            'if type != "object" or (.include | type) != "array" then error("invalid E2E plan")'
-        );
-        expect(gateStep.run).toContain('.["e2e-build"].result == $selected');
+        expect(gateStep.run).not.toContain('E2E');
+        expect(gateStep.run).not.toContain('e2e-build');
         expect(gateStep.run).toContain('.scope.result == "success"');
         expect(gateStep.run).toContain('.validation.result == "success"');
-        expect(gateStep.run).toContain('.affected.result == "success"');
+        expect(gateStep.run).not.toContain('affected');
         expect(gateStep.run).toContain('.codeql.result == "success"');
         expect(gateStep.run).toContain('.codeql.result == "skipped"');
     });
@@ -1737,6 +1734,8 @@ describe('package scripts and gitignore', () => {
                 expected: [
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/claimTrackerIssue.ts',
+                    'scripts/reconcileTrackerIssue.ts',
+                    'scripts/trackerIssueReconciliation.ts',
                     'scripts/githubAppIdentity.ts',
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
@@ -3226,7 +3225,7 @@ describe('package scripts and gitignore', () => {
                 expect(result.stderr).toMatch(/usage: trustedGithubWriteBootstrap\.ts/i);
                 // The usage must name every command `parseCommand` accepts, not a subset of them.
                 expect(result.stderr).toContain(
-                    'usage: trustedGithubWriteBootstrap.ts <deliver|issue:claim|issue:reconcile|lane:publish|lane:sync-parent|pr:supersede|review:accept|review:publish|review:publish:recover|review:repair|review:confirm|review:resolve|review:shadow-status|pr:retire|ruleset:harden|branch:prune|release:cut>'
+                    'usage: trustedGithubWriteBootstrap.ts <deliver|issue:claim|issue:handback|issue:reconcile|lane:publish|lane:sync-parent|pr:supersede|review:accept|review:publish|review:publish:recover|review:repair|review:confirm|review:resolve|review:shadow-status|pr:retire|ruleset:harden|branch:prune|release:cut>'
                 );
                 expect(result.stderr).not.toMatch(/trusted ps executable|protected primary checkout/i);
             } finally {
@@ -3420,10 +3419,34 @@ describe('package scripts and gitignore', () => {
         }
     });
 
+    it('pins the issue:handback trusted closure exactly', () => {
+        expect(trustedDependencyPaths('issue:handback')).toEqual([
+            'scripts/trustedGithubWriteBootstrap.ts',
+            'scripts/handbackTrackerIssue.ts',
+            'scripts/handbackTrackerState.ts',
+            'scripts/handbackTrackerAdmission.ts',
+            'scripts/handbackDeliveryProof.ts',
+            'scripts/trackerIssueHandback.ts',
+            'scripts/deliveryReceipt.ts',
+            'scripts/canonicalRecord.ts',
+            'scripts/evidenceSafety.ts',
+            'scripts/uniqueKeyJson.ts',
+            'scripts/claimTrackerIssue.ts',
+            'scripts/reconcileTrackerIssue.ts',
+            'scripts/trackerIssueReconciliation.ts',
+            'scripts/githubAppIdentity.ts',
+            'scripts/tokenBearingChildPlacement.ts',
+            'scripts/prContract.ts',
+            'scripts/guardFailureReceipt.ts',
+        ]);
+    });
+
     it('pins the issue:claim trusted closure exactly', () => {
         expect(trustedDependencyPaths('issue:claim')).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/claimTrackerIssue.ts',
+            'scripts/reconcileTrackerIssue.ts',
+            'scripts/trackerIssueReconciliation.ts',
             'scripts/githubAppIdentity.ts',
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/prContract.ts',

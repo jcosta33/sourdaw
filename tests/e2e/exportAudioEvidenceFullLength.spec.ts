@@ -10,7 +10,7 @@ import { expectNebulaMixQuality, watchExportRun } from './exportAudioEvidenceHar
 import { installFilePickerCapture } from './exportFilePickerCapture';
 
 // #5960: the whole 301 s project renders in minutes on one Web Audio offline thread, far past what
-// a PR browser shard should pay. exportAudioEvidence.spec.ts proves the same quality bounds on a
+// a built shard run should pay. exportAudioEvidence.spec.ts proves the same quality bounds on a
 // 30 s loop region there; this file keeps the full-length proof on the nightly and local runs,
 // which never set CI together with E2E_SPECS.
 test.skip(

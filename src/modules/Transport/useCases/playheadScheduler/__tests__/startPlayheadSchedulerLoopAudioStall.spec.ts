@@ -1555,6 +1555,29 @@ describe('queued loop audio preservation and retirement', () => {
             owner.reset();
         }
     );
+    it('admits a distant clip moved in place into the audible loop', async () => {
+        const track = await startShortLoop();
+        const original = snapshotSources();
+        const distant = {
+            ...track.clips[0]!,
+            id: 'distant',
+            startBeat: 10,
+            endBeat: 11,
+            audioBufferId: 'distant-buffer',
+        };
+        buffers.set('distant-buffer', { duration: 16, sampleRate: SAMPLE_RATE } as AudioBuffer);
+        track.clips.push(distant);
+        await tickAt(1_200);
+        expect(snapshotSources().some((source) => source.bufferId === 'distant-buffer')).toBe(false);
+        distant.startBeat = 0;
+        distant.endBeat = 0.25;
+        await tickAt(2_400);
+        const after = snapshotSources();
+        const admitted = after.find((source) => source.bufferId === 'distant-buffer');
+        expect(admitted?.start.when).toBeCloseTo(10.05, 12);
+        expect(admitted?.start.offset).toBeCloseTo(0.425, 12);
+        expect(after[0]!.stops).toEqual(original[0]!.stops);
+    });
     it('keeps every admitted source after name-only changes', async () => {
         const track = await startShortLoop();
         const before = snapshotSources();

@@ -978,21 +978,25 @@ export const trackStore = createStore<TrackStoreState>({
                     return pending;
                 },
             },
-            mutateCrdtWithMetadata: ({ metadata, doc, value, baseValue, reconcile }) => {
-                if (metadata?.some((intent) => !tempoAudioSourceTrackIntentMatches(intent, doc))) {
-                    throw new AutomergeStorageWriteConflictError('Tempo source inputs changed before the track write');
-                }
-                if (metadata?.some((intent) => 'rowClock' in intent)) {
-                    const tracks = value ? projectTempoAudioSourceTrackWrite(value.tracks, metadata) : null;
-                    if (!tracks || !value) {
+            mutateCrdtWithMetadata: {
+                withoutDecodedAuthority: ({ metadata, doc, value, baseValue, reconcile }) => {
+                    if (metadata?.some((intent) => !tempoAudioSourceTrackIntentMatches(intent, doc))) {
                         throw new AutomergeStorageWriteConflictError(
-                            'Tempo-map source tuple changed during projection'
+                            'Tempo source inputs changed before the track write'
                         );
                     }
-                    reconcile({ ...value, tracks }, baseValue);
-                    return;
-                }
-                reconcile(value, baseValue);
+                    if (metadata?.some((intent) => 'rowClock' in intent)) {
+                        const tracks = value ? projectTempoAudioSourceTrackWrite(value.tracks, metadata) : null;
+                        if (!tracks || !value) {
+                            throw new AutomergeStorageWriteConflictError(
+                                'Tempo-map source tuple changed during projection'
+                            );
+                        }
+                        reconcile({ ...value, tracks }, baseValue);
+                        return;
+                    }
+                    reconcile(value, baseValue);
+                },
             },
             // Tracks, clips, devices, midiFx and alternatives all carry an `id`, so
             // the slot reconciles row by row on its own. Sends are the one

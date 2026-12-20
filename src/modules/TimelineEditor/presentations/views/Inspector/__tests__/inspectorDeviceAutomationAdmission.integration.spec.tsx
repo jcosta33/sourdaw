@@ -225,6 +225,172 @@ describe('Inspector device automation target admission', () => {
         expect.soft(screen.queryByRole('alert')).toHaveTextContent('Could not add Distortion: Drive');
     });
 
+    it('refuses Crust Lookahead automation while admitting Gain and discloses retained points', async () => {
+        const reason =
+            'Changing Crust Lookahead changes its processing latency, and Sourdaw cannot align this automation yet.';
+        const retainedLane: AutomationLane = {
+            id: 'legacy-crust-lookahead',
+            trackId: TRACK_ID,
+            parameterId: 'crust-1:lookahead',
+            parameterName: 'Lookahead',
+            points: [{ id: 'point-1', beat: 1, value: 2, curve: 'step', tension: 0 }],
+            objects: [],
+            visible: true,
+            enabled: true,
+            collapsed: false,
+            minValue: 0,
+            maxValue: 10,
+        };
+        setTrackStoreState({
+            ...defaultTrackState,
+            selectedTrackId: TRACK_ID,
+            tracks: [
+                {
+                    ...createTrack({ id: TRACK_ID, name: 'Bus', kind: 'audio' }),
+                    devices: [
+                        {
+                            id: 'crust-1',
+                            name: 'Crust',
+                            type: 'crust',
+                            bypassed: false,
+                            parameterValues: { lookahead: 2, gain: 0 },
+                        },
+                    ],
+                },
+            ],
+        });
+        await expect(
+            commandUseCases.executeAppAction({
+                type: 'addAutomationLane',
+                payload: {
+                    trackId: TRACK_ID,
+                    parameterId: 'crust-1:lookahead',
+                    parameterName: 'Lookahead',
+                    laneId: 'refused',
+                },
+            })
+        ).rejects.toThrow(reason);
+        expect(automationStore.value?.lanes.some(({ id }) => id === 'refused')).toBe(false);
+        automationStore.set({ lanes: [retainedLane] });
+        render(<Inspector />);
+        fireEvent.click(screen.getByRole('button', { name: 'Add automation lane' }));
+        expect(screen.getByRole('menuitem', { name: new RegExp(`Lookahead.*Unavailable: ${reason}`) })).toBeDisabled();
+        expect(document.getElementById('automation-unavailable-legacy-crust-lookahead')).toHaveTextContent(reason);
+        await commandUseCases.executeAppAction({
+            type: 'addAutomationLane',
+            payload: { trackId: TRACK_ID, parameterId: 'crust-1:gain', parameterName: 'Gain', laneId: 'allowed' },
+        });
+        expect(automationStore.value?.lanes).toContainEqual(retainedLane);
+        expect(automationStore.value?.lanes.map(({ parameterId }) => parameterId)).toContain('crust-1:gain');
+    });
+
+    it('refuses Gluten Lookahead automation while admitting Makeup', async () => {
+        const reason =
+            'Changing Gluten Lookahead changes its processing latency, and Sourdaw cannot align this automation yet.';
+        setTrackStoreState({
+            ...defaultTrackState,
+            selectedTrackId: TRACK_ID,
+            tracks: [
+                {
+                    ...createTrack({ id: TRACK_ID, name: 'Bus', kind: 'audio' }),
+                    devices: [
+                        {
+                            id: 'gluten-1',
+                            name: 'Gluten',
+                            type: 'gluten',
+                            bypassed: false,
+                            parameterValues: { lookahead: 0, makeup: 0 },
+                        },
+                    ],
+                },
+            ],
+        });
+        await expect(
+            commandUseCases.executeAppAction({
+                type: 'addAutomationLane',
+                payload: {
+                    trackId: TRACK_ID,
+                    parameterId: 'gluten-1:lookahead',
+                    parameterName: 'Lookahead',
+                    laneId: 'refused',
+                },
+            })
+        ).rejects.toThrow(reason);
+        await commandUseCases.executeAppAction({
+            type: 'addAutomationLane',
+            payload: { trackId: TRACK_ID, parameterId: 'gluten-1:makeup', parameterName: 'Makeup', laneId: 'allowed' },
+        });
+        expect(automationStore.value?.lanes.map(({ parameterId }) => parameterId)).toEqual(['gluten-1:makeup']);
+    });
+
+    it('refuses Bacteria latency controls and preserves an existing lane while admitting slope', async () => {
+        const reason =
+            'Changing Bacteria crossover mode or band count can change its processing latency, and Sourdaw cannot align this automation yet.';
+        const retainedLane: AutomationLane = {
+            id: 'legacy-bacteria',
+            trackId: TRACK_ID,
+            parameterId: 'bacteria-1:bandCount',
+            parameterName: 'Bands',
+            points: [{ id: 'old-point', beat: 1, value: 2, curve: 'step', tension: 0 }],
+            objects: [],
+            visible: true,
+            enabled: true,
+            collapsed: false,
+            minValue: 1,
+            maxValue: 6,
+        };
+        setTrackStoreState({
+            ...defaultTrackState,
+            selectedTrackId: TRACK_ID,
+            tracks: [
+                {
+                    ...createTrack({ id: TRACK_ID, name: 'Bus', kind: 'audio' }),
+                    devices: [
+                        {
+                            id: 'bacteria-1',
+                            name: 'Bacteria',
+                            type: 'bacteria',
+                            bypassed: false,
+                            parameterValues: { bandCount: 2, crossoverMode: 0, crossoverSlope: 1 },
+                        },
+                    ],
+                },
+            ],
+        });
+        render(<Inspector />);
+        fireEvent.click(screen.getByRole('button', { name: 'Add automation lane' }));
+        expect(screen.getByRole('menuitem', { name: new RegExp(`Bands.*Unavailable: ${reason}`) })).toBeDisabled();
+        expect(screen.getByRole('menuitem', { name: new RegExp(`XOver Mode.*Unavailable: ${reason}`) })).toBeDisabled();
+        for (const parameterId of ['bandCount', 'crossoverMode']) {
+            await expect(
+                commandUseCases.executeAppAction({
+                    type: 'addAutomationLane',
+                    payload: {
+                        trackId: TRACK_ID,
+                        parameterId: `bacteria-1:${parameterId}`,
+                        parameterName: parameterId,
+                        laneId: `refused-${parameterId}`,
+                    },
+                })
+            ).rejects.toThrow(reason);
+        }
+        automationStore.set({ lanes: [retainedLane] });
+        expect(automationStore.value?.lanes).toEqual([retainedLane]);
+        await commandUseCases.executeAppAction({
+            type: 'addAutomationLane',
+            payload: {
+                trackId: TRACK_ID,
+                parameterId: 'bacteria-1:crossoverSlope',
+                parameterName: 'Slope',
+                laneId: 'allowed-slope',
+            },
+        });
+        expect(automationStore.value?.lanes[0]).toEqual(retainedLane);
+        expect(automationStore.value?.lanes.map(({ parameterId }) => parameterId)).toContain(
+            'bacteria-1:crossoverSlope'
+        );
+    });
+
     it('discloses unsupported Grinder lanes, retains clip points, and leaves manual writes and safe lanes available', async () => {
         const reason =
             'Changing Grinder oversampling changes its processing latency, and Sourdaw cannot align this automation yet.';
