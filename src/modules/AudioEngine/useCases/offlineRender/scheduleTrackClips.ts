@@ -13,6 +13,7 @@ import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 import { isBeatInEnabledClipLoopWindow, resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { PITCH_BEND_MAX, PITCH_BEND_MIN } from '#/utils/midiData';
+import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 // Not `#/modules/Arrangement/useCases`. This file is the single edge that decides whether the
 // 43-module knot (Arrangement, Transport, Collaboration, CrdtDocument, Yeast, MIDI, AudioEngine, …)
 // is a cycle: importing that barrel here reds `deps:validate` with ~200 no-circular rows.
@@ -54,6 +55,7 @@ import { builtinSynthVoice } from '../scheduling/builtinSynthVoice';
 
 import { type captureOfflineSchedulingInput } from './captureOfflineSchedulingInput';
 import { YIELD_EVERY_N_NOTES } from './constants';
+import { createOfflineVoiceLeaf } from './createOfflineVoiceLeaf';
 import { deferOfflineVoiceCreation } from './deferOfflineVoiceCreation';
 import { drivesTrackMixer } from './drivesTrackMixer';
 import { getSourceOccurrenceOffset } from './getSourceOccurrenceOffset';
@@ -369,7 +371,7 @@ export async function scheduleTrackClips({
             onWarning,
             deviceLatencyMs: compensationInput?.deviceLatencyMs,
         });
-        trackPanNode.connect(destination);
+        offlineDeterministicSum(offlineCtx).connect(trackPanNode, destination);
     }
 
     // Apply the same region/latency corrections clip scheduling gets, so
@@ -811,27 +813,29 @@ export async function scheduleTrackClips({
                 createVoiceNear(startTime, () =>
                     voice.scheduleDrumKitNote(
                         offlineCtx,
-                        trackInputNode,
+                        createOfflineVoiceLeaf(offlineCtx, trackInputNode),
                         kitDef,
                         note.pitch,
                         startTime,
                         note.velocity,
                         note.clipGain,
-                        drumKitGain
+                        drumKitGain,
+                        offlineDeterministicSum(offlineCtx).connect
                     )
                 );
             } else if (drumKit) {
                 createVoiceNear(startTime, () =>
                     voice.scheduleKitNote(
                         offlineCtx,
-                        trackInputNode,
+                        createOfflineVoiceLeaf(offlineCtx, trackInputNode),
                         drumKit,
                         note.pitch,
                         startTime,
                         duration,
                         note.velocity,
                         note.clipGain,
-                        drumKitGain
+                        drumKitGain,
+                        offlineDeterministicSum(offlineCtx).connect
                     )
                 );
             } else {
@@ -839,14 +843,15 @@ export async function scheduleTrackClips({
                 createVoiceNear(startTime, () =>
                     voice.scheduleNoteOffline(
                         offlineCtx,
-                        trackInputNode,
+                        createOfflineVoiceLeaf(offlineCtx, trackInputNode),
                         note.pitch,
                         startTime,
                         duration,
                         note.velocity,
                         synthParams!,
                         mpe,
-                        note.clipGain
+                        note.clipGain,
+                        offlineDeterministicSum(offlineCtx).connect
                     )
                 );
             }

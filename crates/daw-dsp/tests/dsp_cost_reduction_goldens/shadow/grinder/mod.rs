@@ -2,6 +2,10 @@ pub mod cabinet {
     pub use daw_dsp::grinder::cabinet::*;
 }
 
+pub mod dc_block {
+    pub use daw_dsp::grinder::dc_block::*;
+}
+
 pub mod input {
     pub use daw_dsp::grinder::input::*;
 }

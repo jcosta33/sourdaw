@@ -500,6 +500,120 @@ describe('createAutomergeStorage', () => {
         expect(storage.readOwnPendingWriteMetadata()).toBeNull();
     });
 
+    describe('reading the journals of every pending write', () => {
+        function createJournaledStorage() {
+            const { port } = createTestPort({ initialDoc: { state: { count: 0 } } });
+            configureAutomergeStoragePort(port);
+            let nextTag = 0;
+            const storage = createAutomergeStorage<{ count: number }, readonly number[]>('root', 'state', {
+                writeMetadata: {
+                    captureMode: 'operation',
+                    capture: () => [++nextTag],
+                    reduce: ({ current, captured }) => (current ? [...current, ...captured] : captured),
+                },
+            });
+            expect(storage.hydrate?.()).toBe(true);
+            return storage;
+        }
+
+        it('returns the journal of a pending write, from outside its owner scope', () => {
+            const storage = createJournaledStorage();
+            expect(storage.readPendingWriteMetadata()).toEqual([]);
+
+            const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+                storage.set({ count: 1 });
+                storage.set({ count: 2 });
+            });
+
+            expect(storage.readOwnPendingWriteMetadata()).toBeNull();
+            expect(storage.readPendingWriteMetadata()).toEqual([[1, 2]]);
+            transaction.abort();
+        });
+
+        it('returns every owner journal in revision order, whichever owner wrote last', () => {
+            const storage = createJournaledStorage();
+            const first = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 1 }));
+            const second = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 2 }));
+            first.scope(() => storage.set({ count: 3 }));
+
+            expect(storage.readPendingWriteMetadata()).toEqual([[2], [1, 3]]);
+            first.abort();
+            second.abort();
+        });
+
+        it('shows a reader inside an owner only that owner and the unscoped journal, and one outside every owner all of them', () => {
+            const storage = createJournaledStorage();
+            const first = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 1 }));
+            const second = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 2 }));
+            storage.set({ count: 3 });
+
+            expect(second.scope(() => storage.readPendingWriteMetadata())).toEqual([[2], [3]]);
+            expect(first.scope(() => storage.readPendingWriteMetadata())).toEqual([[1], [3]]);
+            expect(storage.readPendingWriteMetadata()).toEqual([[1], [2], [3]]);
+            first.abort();
+            second.abort();
+        });
+
+        it('keeps two scoped owners apart: each reads its own journal and neither reads the other', () => {
+            const storage = createJournaledStorage();
+            const first = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 1 }));
+            const second = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 2 }));
+
+            expect(first.scope(() => storage.readPendingWriteMetadata())).toEqual([[1]]);
+            expect(second.scope(() => storage.readPendingWriteMetadata())).toEqual([[2]]);
+            first.abort();
+            second.abort();
+        });
+
+        it('shows a reader outside every owner both journals, and only the survivor after one owner rolls back', () => {
+            const storage = createJournaledStorage();
+            const first = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 1 }));
+            const second = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 2 }));
+            expect(storage.readPendingWriteMetadata()).toEqual([[1], [2]]);
+
+            first.abort();
+
+            expect(storage.readPendingWriteMetadata()).toEqual([[2]]);
+            expect(second.scope(() => storage.readPendingWriteMetadata())).toEqual([[2]]);
+            second.abort();
+        });
+
+        it('drops the journal of a write once it has committed', () => {
+            const storage = createJournaledStorage();
+            const first = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 1 }));
+            const second = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 2 }));
+            expect(storage.readPendingWriteMetadata()).toEqual([[1], [2]]);
+
+            first.commit();
+
+            expect(storage.readPendingWriteMetadata()).toEqual([[2]]);
+            second.abort();
+        });
+
+        it('drops the journal of a write once it has rolled back', () => {
+            const storage = createJournaledStorage();
+            const first = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 1 }));
+            const second = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 2 }));
+
+            first.abort();
+
+            expect(storage.readPendingWriteMetadata()).toEqual([[2]]);
+            second.abort();
+            expect(storage.readPendingWriteMetadata()).toEqual([]);
+        });
+
+        it('keeps returning the write journal after setProjected replaces the visible value', () => {
+            const storage = createJournaledStorage();
+            const transaction = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 1 }));
+
+            storage.setProjected?.({ count: 9 });
+
+            expect(storage.get()).toEqual({ count: 9 });
+            expect(storage.readPendingWriteMetadata()).toEqual([[1]]);
+            transaction.abort();
+        });
+    });
+
     it('keeps a preview write journal inside that preview and hands its metadata to the CRDT write', () => {
         const { doc, port } = createTestPort({ initialDoc: { state: { count: 0 } } });
         configureAutomergeStoragePort(port);

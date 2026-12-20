@@ -1,3 +1,5 @@
+import { commitRedoInverseCapture } from '#/modules/Command/useCases';
+import { captureDurableDocumentWitness, captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { wireSidechainRoutes } from '#/modules/Routing/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
@@ -12,11 +14,22 @@ import { projectTrackToLiveStrip } from '../../useCases/projectTrackToLiveStrip'
 import { publishTrackRemoved } from '../../useCases/publishTrackRemoved';
 import { removeTrack } from '../../useCases/removeTrack';
 import { removeTrackModulationReferences } from '../../useCases/removeTrackModulationReferences';
+import { captureClipReplayPublication } from '../clip/captureClipReplayPublication';
 import { projectTrackThroughPriorBatchActions } from '../projectTrackThroughPriorBatchActions';
 
 import { recordDiscardedPluginStates } from './discardedPluginStateCarry';
 
 type RemoveTrackAction = Extract<AppAction, { type: 'removeTrack' }>;
+type RestoreTrackAction = Extract<AppAction, { type: 'restoreTrack' }>;
+type PendingRedoInverseCapture = {
+    readonly inverseAction: RestoreTrackAction;
+    readonly recordedRedo: NonNullable<HandlerValidationContext['recordedRedo']>;
+};
+
+// Batch descriptions precede every write. Keep the inverse this redo described
+// from the live row, then replace the history entry's first-run snapshot once
+// the removal commits, so the next undo restores what this redo removed.
+const pendingRedoInverseCaptures = new WeakMap<object, PendingRedoInverseCapture>();
 
 function currentStateMatches(action: RemoveTrackAction): boolean {
     const currentTrack = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
@@ -85,6 +98,67 @@ function currentStateMatches(action: RemoveTrackAction): boolean {
 }
 
 /**
+ * A redo describes a fresh snapshot from the row it removes. Stage that snapshot
+ * before the removal writes, so the Command commit boundary replaces the entry's
+ * first-run snapshot only once the redo's own publication is proved.
+ */
+function stageRedoInverseCapture(action: RemoveTrackAction, context: HandlerValidationContext | undefined): void {
+    const pendingRedo = pendingRedoInverseCaptures.get(action);
+    pendingRedoInverseCaptures.delete(action);
+    if (pendingRedo?.recordedRedo.isCurrent() && context?.replaysRecordedHistory === true) {
+        commitRedoInverseCapture({
+            phase: 'stage',
+            action,
+            inverseAction: pendingRedo.inverseAction,
+            publicationAuthority: {
+                captureIdentity: captureProjectIdentity,
+                captureWitness: captureDurableDocumentWitness,
+                captureOwnedPublication: captureClipReplayPublication,
+            },
+        });
+    }
+}
+
+/**
+ * A grouped history entry carries every sibling removal's index in its inverse.
+ * A refreshed inverse keeps that metadata, re-read from the live row order the
+ * fresh snapshot's own `trackIndex` came from.
+ */
+function refreshBatchRestoreTrackIndexes(
+    batchRestoreTracks: NonNullable<RestoreTrackAction['payload']['batchRestoreTracks']>
+): NonNullable<RestoreTrackAction['payload']['batchRestoreTracks']> {
+    const tracks = getTrackStoreState()?.tracks ?? [];
+    return batchRestoreTracks.map((entry) => {
+        const trackIndex = tracks.findIndex((track) => track.id === entry.trackId);
+        return trackIndex >= 0 ? { trackId: entry.trackId, trackIndex } : entry;
+    });
+}
+
+function recordedRestoreInverse(
+    action: RemoveTrackAction,
+    context: HandlerValidationContext | undefined
+): RestoreTrackAction | undefined {
+    const inverse = context?.recordedRedo?.inverseAction;
+    if (inverse?.type !== 'restoreTrack' || inverse.payload.trackId !== action.payload.trackId) {
+        return undefined;
+    }
+    return inverse;
+}
+
+function refreshedRestorePayload(
+    snapshot: NonNullable<ReturnType<typeof captureTrackRemovalSnapshot>>,
+    context: HandlerValidationContext | undefined,
+    recordedRestore: RestoreTrackAction | undefined
+): RestoreTrackAction['payload'] {
+    const payload = withDisplayStateOfBatch(snapshot, context);
+    const batchRestoreTracks = recordedRestore?.payload.batchRestoreTracks;
+    if (batchRestoreTracks === undefined) {
+        return payload;
+    }
+    return { ...payload, batchRestoreTracks: refreshBatchRestoreTrackIndexes(batchRestoreTracks) };
+}
+
+/**
  * The track is restored as the earlier actions of its batch left its display state, activation and
  * notes, so a hide, fold, resize, disable or notes edit the batch made before the removal is not
  * undone by the restore and the inverse of that edit finds the state it guards.
@@ -114,6 +188,7 @@ export const handleRemoveTrack = createHandler<'removeTrack'>({
         if (removedTrack && context?.undoEntryId !== undefined) {
             recordDiscardedPluginStates(context.undoEntryId, [removedTrack]);
         }
+        stageRedoInverseCapture(action, context);
         const runtimeAuthority = captureTrackRemovalRuntimeAuthority();
         const result = removeTrack(action.payload.trackId, {
             deferRuntimeEffects: true,
@@ -183,9 +258,18 @@ export const handleRemoveTrack = createHandler<'removeTrack'>({
         if (!snapshot) {
             return { label: 'Remove track' };
         }
+        const recordedRedo = context?.recordedRedo;
+        const recordedRestore = recordedRestoreInverse(alpha, context);
+        const inverseAction: RestoreTrackAction = {
+            type: 'restoreTrack',
+            payload: refreshedRestorePayload(snapshot, context, recordedRestore),
+        };
+        if (recordedRedo !== undefined && recordedRestore !== undefined && recordedRedo.isCurrent()) {
+            pendingRedoInverseCaptures.set(alpha, { inverseAction, recordedRedo });
+        }
         return {
             label: `Remove track "${snapshot.trackName}"`,
-            inverseAction: { type: 'restoreTrack', payload: withDisplayStateOfBatch(snapshot, context) },
+            inverseAction,
         };
     },
     previewExecution: 'isolated-project',

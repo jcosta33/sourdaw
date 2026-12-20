@@ -9,7 +9,7 @@ import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, setupWorkspace, wait_for_workspac
 import { expectNebulaMixQuality, watchExportRun } from './exportAudioEvidenceHarness';
 import { installFilePickerCapture } from './exportFilePickerCapture';
 
-// #5960: a PR browser shard should not pay for a 301 s project render, however fast it is.
+// #5960: a built shard run should not pay for a 301 s project render, however fast it is.
 // exportAudioEvidence.spec.ts proves the same quality bounds on a 30 s loop region there; this file
 // keeps the full-length proof, and the real-time-factor record below, on the nightly and local runs,
 // which never set CI together with E2E_SPECS.

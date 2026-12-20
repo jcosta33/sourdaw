@@ -300,14 +300,6 @@
             "count": 8
         }
     },
-    "scripts/__tests__/prValidationScope.spec.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 7
-        },
-        "vitest/no-conditional-expect": {
-            "count": 8
-        }
-    },
     "scripts/__tests__/productionFaustProbe.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 2
@@ -715,16 +707,6 @@
             "count": 2
         },
         "typescript/no-unnecessary-type-parameters": {
-            "count": 1
-        }
-    },
-    "scripts/e2eCoverageSelection.ts": {
-        "sourdaw-craft/no-silent-catch": {
-            "count": 2
-        }
-    },
-    "scripts/e2eShardPartition.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
             "count": 1
         }
     },
@@ -5142,7 +5124,7 @@
             "count": 1
         },
         "vitest/no-conditional-expect": {
-            "count": 47
+            "count": 38
         }
     },
     "src/modules/Arrangement/handlers/clip/__tests__/handleTrimClipStartTakes.integration.spec.ts": {
@@ -5489,11 +5471,6 @@
     "src/modules/Arrangement/handlers/recording/__tests__/recordingSessionMirrorRoundTrip.integration.spec.ts": {
         "sourdaw-craft/no-external-data-assertion": {
             "count": 1
-        }
-    },
-    "src/modules/Arrangement/handlers/recording/recordingSessionEntry.ts": {
-        "eslint/complexity": {
-            "count": 2
         }
     },
     "src/modules/Arrangement/handlers/restore/__tests__/handleRestoreClip.spec.ts": {
@@ -7634,9 +7611,6 @@
         "eslint/complexity": {
             "count": 2
         },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 1
         },
@@ -8574,17 +8548,6 @@
     "src/modules/AudioEngine/repositories/offlineScheduler/__tests__/offlineAutomationBindingCensus.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 1
-        }
-    },
-    "src/modules/AudioEngine/repositories/offlineScheduler/__tests__/offlineAutomationCoverage.spec.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
-        "vitest/no-conditional-expect": {
-            "count": 2
         }
     },
     "src/modules/AudioEngine/repositories/offlineScheduler/__tests__/offlineModulatorParity.spec.ts": {
@@ -11321,7 +11284,7 @@
             "count": 1
         },
         "sourdaw-craft/no-silent-catch": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/Command/stores/midiTransformRegistry.ts": {
@@ -12778,7 +12741,7 @@
     },
     "src/modules/Crust/presentations/components/CrustControlZone.tsx": {
         "eslint/max-lines-per-function": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/Crust/presentations/components/CrustGainStrip.tsx": {
@@ -13286,7 +13249,7 @@
     },
     "src/modules/Fermenter/presentations/views/__tests__/fermenterPatchAuditionUndo.integration.spec.tsx": {
         "vitest/no-conditional-expect": {
-            "count": 9
+            "count": 8
         }
     },
     "src/modules/Fermenter/repositories/fermenterPresets.ts": {
@@ -14660,11 +14623,6 @@
             "count": 1
         },
         "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/MIDI/useCases/webMidiInput/sealHeldRecordedMidiNotes.ts": {
-        "eslint/complexity": {
             "count": 1
         }
     },
@@ -16593,13 +16551,13 @@
             "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
+            "count": 2
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
         },
         "typescript/no-non-null-assertion": {
-            "count": 18
+            "count": 12
         }
     },
     "src/modules/TimelineEditor/presentations/views/ClipView/PianoRoll.tsx": {
@@ -17204,10 +17162,7 @@
     },
     "src/modules/Transport/stores/tempoAudioSourcePromotion.ts": {
         "eslint/complexity": {
-            "count": 4
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
+            "count": 2
         },
         "typescript/no-non-null-assertion": {
             "count": 1

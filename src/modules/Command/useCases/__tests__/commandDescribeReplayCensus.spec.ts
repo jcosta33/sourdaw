@@ -51,24 +51,12 @@ const PRE_EXISTING_MISSING_REPLAY_CONTRACTS = [
     'setVcaGain',
 ].sort();
 
-// #8312 (createBus, duplicateClip, duplicateClipToNextBar, duplicateTrack) and
-// #7441 (arpeggiate, copyMidiArticulations, invertNotes, quantizeNoteLengths, quantizeNotes,
-// removeShortMidiOverlaps, retrogradeNotes, scaleAllVelocities, setAllVelocities, transposeNotes).
+// #8312: pre-existing executable commands still missing a whole-entry session validator.
 const PRE_EXISTING_MISSING_ENTRY_VALIDATORS = [
-    'arpeggiate',
-    'copyMidiArticulations',
     'createBus',
     'duplicateClip',
     'duplicateClipToNextBar',
     'duplicateTrack',
-    'invertNotes',
-    'quantizeNoteLengths',
-    'quantizeNotes',
-    'removeShortMidiOverlaps',
-    'retrogradeNotes',
-    'scaleAllVelocities',
-    'setAllVelocities',
-    'transposeNotes',
 ].sort();
 
 const PRODUCTION_HANDLER_MAP_FILES = [
