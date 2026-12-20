@@ -462,6 +462,82 @@ describe('release tracker issue', () => {
         expect(callsWith(issue.calls, isPatch)).toHaveLength(1);
     });
 
+    it('directs manual repair when a Backlog claim reads back Backlog after a valid Todo mutation', () => {
+        const issue = fakeReleaseIssue({
+            status: statusNamed('Backlog'),
+            timeline: [claimEntry(5000, TOKEN_A, 'v2')],
+            readResponse: (read, response) =>
+                read === 2 ? alterIssue(response, (row) => (row.status = statusNamed('Backlog'))) : response,
+        });
+
+        expect(() => releaseTrackerIssue(ISSUE, TOKEN_A, issue.gh, () => undefined)).toThrow(
+            new RegExp(
+                'issue #7 claim comment 5000 is released while native status is Backlog; ' +
+                    'the Todo write was not confirmed \\(native status read back as "Backlog"; expected "Todo"\\); ' +
+                    'a released-claim Backlog state is treated like a handback outcome and rerun refuses; ' +
+                    'repair the native status with operator or migration action'
+            )
+        );
+        expect(callsWith(issue.calls, isPatch)).toHaveLength(1);
+    });
+
+    it('names a rerun when a Backlog claim writes Todo but its readback throws', () => {
+        const issue = fakeReleaseIssue({
+            status: statusNamed('Backlog'),
+            timeline: [claimEntry(5000, TOKEN_A, 'v2')],
+        });
+        const baseGh = issue.gh;
+        let statusReads = 0;
+        const readbackFails: Gh = (args) => {
+            if (isStatusRead(args)) {
+                statusReads += 1;
+                if (statusReads === 2) {
+                    throw new Error('HTTP 502 reading the status back');
+                }
+            }
+            return baseGh(args);
+        };
+        let error: unknown;
+        try {
+            releaseTrackerIssue(ISSUE, TOKEN_A, readbackFails, () => undefined);
+        } catch (error_) {
+            error = error_;
+        }
+        const message = error instanceof Error ? error.message : String(error);
+
+        expect(message).toBe(
+            'issue #7 claim comment 5000 is released, but native status "Todo" was not confirmed ' +
+                `(HTTP 502 reading the status back); rerun pnpm issue:release 7 --claim ${TOKEN_A}`
+        );
+        expect(message).not.toContain('remains Backlog');
+        expect(issue.status()).toEqual(statusNamed('Todo'));
+        expect(callsWith(issue.calls, isPatch)).toHaveLength(1);
+        expect(callsWith(issue.calls, isStatusMutation)).toHaveLength(1);
+
+        const logs: string[] = [];
+        releaseTrackerIssue(ISSUE, TOKEN_A, readbackFails, (line) => logs.push(line));
+        expect(logs).toEqual(['issue #7: released claim comment 5000; native status Todo']);
+        expect(callsWith(issue.calls, isPatch)).toHaveLength(1);
+    });
+
+    it('names a rerun when a Backlog claim reads back a non-Backlog non-Todo status', () => {
+        const issue = fakeReleaseIssue({
+            status: statusNamed('Backlog'),
+            timeline: [claimEntry(5000, TOKEN_A, 'v2')],
+            readResponse: (read, response) =>
+                read === 2 ? alterIssue(response, (row) => (row.status = statusNamed('In progress'))) : response,
+        });
+
+        expect(() => releaseTrackerIssue(ISSUE, TOKEN_A, issue.gh, () => undefined)).toThrow(
+            new RegExp(
+                'issue #7 claim comment 5000 is released, but native status "Todo" was not confirmed ' +
+                    '\\(native status read back as "In progress"; expected "Todo"\\); ' +
+                    `rerun pnpm issue:release 7 --claim ${TOKEN_A}`
+            )
+        );
+        expect(callsWith(issue.calls, isPatch)).toHaveLength(1);
+    });
+
     it('replays a released claim comment without re-editing it when the status is already Todo', () => {
         const issue = fakeReleaseIssue({
             status: statusNamed('Todo'),

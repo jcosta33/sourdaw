@@ -99,8 +99,10 @@ function completeRelease(
 ): void {
     if (state.status.kind !== 'workflow' || state.status.name !== 'Todo') {
         let readback: IssueNativeState | undefined;
+        let todoMutationReturned = false;
         try {
             setIssueStatus(gh, state, 'Todo');
+            todoMutationReturned = true;
             readback = readIssueNativeState(issue, gh);
             if (readback.state !== 'OPEN' || readback.status.kind !== 'workflow' || readback.status.name !== 'Todo') {
                 fail(`native status read back as ${describeReadBack(readback)}; expected "Todo"`);
@@ -109,10 +111,17 @@ function completeRelease(
             const preStateBacklog = state.status.kind === 'workflow' && state.status.name === 'Backlog';
             const readbackBacklog =
                 readback !== undefined && readback.status.kind === 'workflow' && readback.status.name === 'Backlog';
-            if (preStateBacklog || readbackBacklog) {
-                const statusText = preStateBacklog ? 'remains Backlog' : 'is Backlog';
+            if (readbackBacklog) {
                 fail(
-                    `issue #${issue} claim comment ${commentId} is released while native status ${statusText}; ` +
+                    `issue #${issue} claim comment ${commentId} is released while native status is Backlog; ` +
+                        `the Todo write was not confirmed (${errorMessage(error)}); a released-claim Backlog state ` +
+                        'is treated like a handback outcome and rerun refuses; repair the native status with ' +
+                        'operator or migration action'
+                );
+            }
+            if (readback === undefined && !todoMutationReturned && preStateBacklog) {
+                fail(
+                    `issue #${issue} claim comment ${commentId} is released while native status remains Backlog; ` +
                         `the Todo write was not confirmed (${errorMessage(error)}); a released-claim Backlog state ` +
                         'is treated like a handback outcome and rerun refuses; repair the native status with ' +
                         'operator or migration action'
