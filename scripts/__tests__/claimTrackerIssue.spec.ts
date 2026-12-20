@@ -134,7 +134,10 @@ type ClaimIssueOptions = {
 function fakeIssue(options: ClaimIssueOptions = {}) {
     let currentState = options.state ?? 'OPEN';
     let currentStatus: unknown = options.status === undefined ? statusNamed('Todo') : options.status;
-    let timeline: TimelineEntry[] = [...(options.timeline ?? [])];
+    let timeline: TimelineEntry[] = [];
+    if (options.timeline !== undefined) {
+        timeline = [...options.timeline];
+    }
     const planningNodes = options.planningNodes ?? LIVE_STATUSES;
     const planningTotalCount = options.planningTotalCount ?? planningNodes.length;
     const preassignedIds = options.commentIds ?? [];
@@ -266,11 +269,19 @@ function withStaleFirstNativeRead(gh: Gh, staleResponse: string): Gh {
 }
 
 function alterIssue(response: string, mutate: (issue: Record<string, unknown>) => void): string {
-    const parsed = JSON.parse(response) as {
-        data: { repository: { issue: Record<string, unknown> } };
-    };
+    const parsed: unknown = JSON.parse(response);
+    if (!isRecord(parsed) || !isRecord(parsed.data) || !isRecord(parsed.data.repository)) {
+        throw new Error('alterIssue expected a repository issue response');
+    }
+    if (!isRecord(parsed.data.repository.issue)) {
+        throw new Error('alterIssue expected a repository issue object');
+    }
     mutate(parsed.data.repository.issue);
     return JSON.stringify(parsed);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 describe('claim comment grammar', () => {

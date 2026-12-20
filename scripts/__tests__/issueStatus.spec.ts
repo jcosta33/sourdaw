@@ -245,25 +245,21 @@ describe('native issue status read', () => {
     });
 
     it('refuses more planning statuses than the bounded first page and malformed issue labels', () => {
-        const tooMany = Array.from({ length: 51 }, (_, index) => ({
-            id: `status_${index}`,
-            name:
-                index === 0
-                    ? 'Backlog'
-                    : index === 1
-                      ? 'Todo'
-                      : index === 2
-                        ? 'In progress'
-                        : index === 3
-                          ? 'In review'
-                          : `Extra ${index}`,
-            category:
-                index === 0
-                    ? { key: 'backlog', state: 'OPEN' }
-                    : index === 1
-                      ? { key: 'planned', state: 'OPEN' }
-                      : { key: 'started', state: 'OPEN' },
-        }));
+        const tooMany = Array.from({ length: 51 }, (_, index) => {
+            if (index === 0) {
+                return { id: `status_${index}`, name: 'Backlog', category: { key: 'backlog', state: 'OPEN' } };
+            }
+            if (index === 1) {
+                return { id: `status_${index}`, name: 'Todo', category: { key: 'planned', state: 'OPEN' } };
+            }
+            if (index === 2) {
+                return { id: `status_${index}`, name: 'In progress', category: { key: 'started', state: 'OPEN' } };
+            }
+            if (index === 3) {
+                return { id: `status_${index}`, name: 'In review', category: { key: 'started', state: 'OPEN' } };
+            }
+            return { id: `status_${index}`, name: `Extra ${index}`, category: { key: 'started', state: 'OPEN' } };
+        });
         const page = ghReturning(responseWith({ planningNodes: tooMany }));
         expect(() => readIssueNativeState(ISSUE, page.gh)).toThrow(/one page reads only 50/);
 
