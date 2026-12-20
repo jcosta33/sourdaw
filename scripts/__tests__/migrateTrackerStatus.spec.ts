@@ -253,7 +253,7 @@ function makeDeps(world: { gh: Gh }, overrideGh: Gh = world.gh) {
 }
 
 function reportOf(output: string): Record<string, any> {
-    return JSON.parse(output) as Record<string, any>;
+    return JSON.parse(output);
 }
 
 function countsOf(plan: Record<string, any>): Record<string, number> {
