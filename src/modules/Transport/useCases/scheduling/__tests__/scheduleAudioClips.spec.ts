@@ -166,7 +166,11 @@ type StartFn = (when: number, offset: number, duration: number) => void;
  * `playDuration` and hands it straight to `start()` — exactly the defect the
  * `playDuration <= 0` guard in `scheduleAudioClips.ts` exists to prevent.
  */
-function makeFakeSource(): { start: ReturnType<typeof vi.fn<StartFn>>; [k: string]: unknown } {
+function makeFakeSource(): {
+    start: ReturnType<typeof vi.fn<StartFn>>;
+    onended: (() => void) | null;
+    [k: string]: unknown;
+} {
     return {
         buffer: null,
         playbackRate: { value: 1 },
@@ -1950,7 +1954,7 @@ describe('scheduleAudioClips', () => {
 
         scheduleAudioClips(0, 16, 0, new Set(), new Set(), [], defaultTransportState);
         // Simulate the source ending → onended returns the fadeGain to the pool.
-        const onended = fakeSource.onended as (() => void) | null;
+        const onended = fakeSource.onended;
         expect(onended).not.toBeNull();
         onended!();
 
@@ -1971,7 +1975,7 @@ describe('scheduleAudioClips', () => {
         trackStoreState.value = { tracks: [makeAudioTrack([])] };
 
         scheduleAudioClips(0, 16, 0, new Set(), new Set(), [], defaultTransportState);
-        const onended = fakeSource.onended as (() => void) | null;
+        const onended = fakeSource.onended;
         expect(onended).not.toBeNull();
         // Invoking onended must not throw (env gain disconnect path).
         expect(() => onended!()).not.toThrow();
