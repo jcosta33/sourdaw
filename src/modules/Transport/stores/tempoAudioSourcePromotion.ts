@@ -179,7 +179,7 @@ export function normalizeTempoSourceOwnerContext<Context extends RawSources>(
     }
     const original = createTempoSourceOwnerContext(context);
     const values = new WeakMap<Readonly<Record<string, unknown>>, Map<string, unknown>>();
-    const readField = (row: Readonly<Record<string, unknown>>, field: string) => {
+    function readField(row: Readonly<Record<string, unknown>>, field: string): unknown {
         let fields = values.get(row);
         if (!fields) {
             fields = new Map();
@@ -189,7 +189,7 @@ export function normalizeTempoSourceOwnerContext<Context extends RawSources>(
             fields.set(field, row[field]);
         }
         return fields.get(field);
-    };
+    }
     const projected = original.fork(readField);
     if (requireBeforeFor) {
         for (const row of witness.rows) {

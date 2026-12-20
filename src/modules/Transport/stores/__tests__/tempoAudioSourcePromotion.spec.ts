@@ -280,11 +280,7 @@ describe('tempo source owner normalization work', () => {
                 const result = normalizeTempoSourceOwnerContext(draft, witness);
                 expect(result?.tracks.tracks[0]?.clips[0]).toEqual({ id: 'clip', startBeat: 2, name: 'keep' });
                 const strict = normalizeTempoSourceOwnerContext(draft, witness, 'clip');
-                if (value === 1) {
-                    expect(strict?.tracks.tracks[0]?.clips[0]?.startBeat).toBe(2);
-                } else {
-                    expect(strict).toBeNull();
-                }
+                expect(strict).toEqual(value === 1 ? result : null);
                 expect(clip.startBeat).toBe(value);
             }
             clip.startBeat = 4;
@@ -327,11 +323,15 @@ describe('tempo source owner normalization work', () => {
                 rowReads += 1;
                 return new Proxy(value, {
                     get(row, field, rowReceiver) {
-                        if (field === 'startBeat') leafAccesses += 1;
+                        if (field === 'startBeat') {
+                            leafAccesses += 1;
+                        }
                         return Reflect.get(row, field, rowReceiver);
                     },
                     getOwnPropertyDescriptor(row, field) {
-                        if (field === 'startBeat') leafAccesses += 1;
+                        if (field === 'startBeat') {
+                            leafAccesses += 1;
+                        }
                         return Reflect.getOwnPropertyDescriptor(row, field);
                     },
                 });
