@@ -241,6 +241,75 @@ describe('source owner projection boundaries', () => {
         ).toBeNull();
     });
 
+    it('keeps sparse and malformed rows while resolving a later valid owner', () => {
+        const owner = {
+            kind: 'clip' as const,
+            trackId: 't',
+            collection: 'active' as const,
+            alternativeId: 'a',
+            clipId: 'c',
+        };
+        const clips: unknown[] = ['malformed', { startBeat: 9 }, { id: 'c', startBeat: 1, name: 'kept' }];
+        const tracks: unknown[] = ['malformed'];
+        tracks[2] = { id: 't', activeAlternativeId: 'a', clips };
+        const context = { tracks: { tracks } };
+        const before = present({ startBeat: 1 });
+        const read = present({ startBeat: 2 });
+        expect(captureTempoSourceOwnerValue(context, owner, ['startBeat'])).toEqual(before);
+        expect(captureTempoSourceOwnerValue({}, owner, ['startBeat'])).toBeNull();
+        expect(
+            captureTempoSourceOwnerValue({}, { kind: 'take', trackId: 't', laneId: 'l', takeId: 'x' }, [])
+        ).toBeNull();
+        const result = normalizeTempoSourceOwnerContext(context, {
+            rows: [{ owner, fields: ['startBeat'], before, read, after: before }],
+        });
+        expect(Object.hasOwn(tracks, 1)).toBe(false);
+        expect(Object.hasOwn(result?.tracks.tracks ?? [], 1)).toBe(false);
+        expect(result?.tracks.tracks[0]).toBe('malformed');
+        expect(result?.tracks.tracks[2]).toEqual({
+            id: 't',
+            activeAlternativeId: 'a',
+            clips: ['malformed', { startBeat: 9 }, { id: 'c', startBeat: 2, name: 'kept' }],
+        });
+        expect(clips[2]).toEqual({ id: 'c', startBeat: 1, name: 'kept' });
+        const alternatives: unknown[] = [];
+        alternatives[1] = { id: 'b', clips: [{ id: 'alt', startBeat: 1 }] };
+        const lanes: unknown[] = [];
+        lanes[1] = { id: 'l', trackId: 't', takes: [{ id: 'take', sourceOffsetSeconds: 1 }] };
+        const other = {
+            tracks: { tracks: [{ id: 't', activeAlternativeId: 'a', alternatives }] },
+            takeLanes: { lanes },
+        };
+        const alt = {
+            kind: 'clip' as const,
+            trackId: 't',
+            collection: 'alternative' as const,
+            alternativeId: 'b',
+            clipId: 'alt',
+        };
+        const take = { kind: 'take' as const, trackId: 't', laneId: 'l', takeId: 'take' };
+        const projected = normalizeTempoSourceOwnerContext(other, {
+            rows: [
+                { owner: alt, fields: ['startBeat'], before, read, after: before },
+                {
+                    owner: take,
+                    fields: ['sourceOffsetSeconds'],
+                    before: present({ sourceOffsetSeconds: 1 }),
+                    read: present({ sourceOffsetSeconds: 2 }),
+                    after: present({ sourceOffsetSeconds: 1 }),
+                },
+            ],
+        });
+        expect(Object.hasOwn(projected?.tracks.tracks[0]?.alternatives ?? [], 0)).toBe(false);
+        expect(Object.hasOwn(projected?.takeLanes.lanes ?? [], 0)).toBe(false);
+        expect(projected?.tracks.tracks[0]?.alternatives[1]).toEqual({ id: 'b', clips: [{ id: 'alt', startBeat: 2 }] });
+        expect(projected?.takeLanes.lanes[1]).toEqual({
+            id: 'l',
+            trackId: 't',
+            takes: [{ id: 'take', sourceOffsetSeconds: 2 }],
+        });
+    });
+
     it('retains canonical selected values and rejects present unsupported fields', () => {
         const owner = {
             kind: 'clip' as const,

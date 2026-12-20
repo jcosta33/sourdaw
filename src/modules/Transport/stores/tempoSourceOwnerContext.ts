@@ -294,6 +294,25 @@ function replace(
     return true;
 }
 
+function projectClipGroup(track: unknown, group: Group, owner: ClipOwner): Record<string, unknown> | null {
+    if (!isRecord(track)) {
+        return null;
+    }
+    if (owner.collection === 'active') {
+        return { ...track, clips: group.rows };
+    }
+    if (!Array.isArray(track.alternatives) || group.alternativeIndex === undefined) {
+        return null;
+    }
+    const alternatives: unknown[] = track.alternatives.slice();
+    const alternative: unknown = alternatives[group.alternativeIndex];
+    if (!isRecord(alternative)) {
+        return null;
+    }
+    alternatives[group.alternativeIndex] = { ...alternative, clips: group.rows };
+    return { ...track, alternatives };
+}
+
 function finish<Context extends RawSources>(state: OwnerState<Context>): Context | null {
     const { context, tracks, lanes, trackSlot, laneSlot } = state;
     let nextTracks: unknown[] | undefined;
@@ -304,26 +323,14 @@ function finish<Context extends RawSources>(state: OwnerState<Context>): Context
         }
         const owner = group.owner;
         if (owner.kind === 'clip' && tracks && trackSlot) {
-            nextTracks ??= [...tracks];
-            const track = nextTracks[group.parentIndex];
-            if (!isRecord(track)) {
+            nextTracks ??= tracks.slice();
+            const track = projectClipGroup(nextTracks[group.parentIndex], group, owner);
+            if (!track) {
                 return null;
             }
-            if (owner.collection === 'active') {
-                nextTracks[group.parentIndex] = { ...track, clips: group.rows };
-            } else if (Array.isArray(track.alternatives) && group.alternativeIndex !== undefined) {
-                const alternatives = [...track.alternatives];
-                const alternative: unknown = alternatives[group.alternativeIndex];
-                if (!isRecord(alternative)) {
-                    return null;
-                }
-                alternatives[group.alternativeIndex] = { ...alternative, clips: group.rows };
-                nextTracks[group.parentIndex] = { ...track, alternatives };
-            } else {
-                return null;
-            }
+            nextTracks[group.parentIndex] = track;
         } else if (owner.kind !== 'clip' && lanes && laneSlot) {
-            nextLanes ??= [...lanes];
+            nextLanes ??= lanes.slice();
             const lane = nextLanes[group.parentIndex];
             if (!isRecord(lane)) {
                 return null;
