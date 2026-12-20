@@ -161,6 +161,9 @@ function expectReadingsFitted(geometry: DockGeometry): void {
     expect(geometry.lufs.label.height).toBeGreaterThan(0);
     expect(geometry.lufs.canvas.height).toBeGreaterThan(0);
     expect(geometry.phase.meter.height).toBeGreaterThan(0);
+    // The 64px Phase card leaves a 22px measured meter; reverting the card to
+    // h-[48px] collapses the body and meter to single digits while staying inside it.
+    expect(geometry.phase.meter.height, 'Phase Correlation meter usable height').toBeGreaterThanOrEqual(20);
 
     expectInside(geometry.lufs.readout, geometry.lufs.card, 'LUFS numeric readout in its card');
     expectInside(geometry.lufs.readout, geometry.lufs.body, 'LUFS numeric readout in its body');
