@@ -90,6 +90,7 @@ import {
     validateReleaseProof,
     validateTrustedSystemInterpreter,
 } from '../releaseProof';
+import { mountDesktopDmg } from '../releaseProofDesktopPair';
 import { parseJsonWithUniqueKeys } from '../strictJson';
 
 const workspaceRoot = join(import.meta.dirname, '..', '..');
@@ -3627,6 +3628,45 @@ with open(early, "r+b", buffering=0) as file:
         writeFileSync(path, bytes);
         expect(await validate(fixture)).toContain('desktop DMG');
     });
+
+    it.runIf(process.platform === 'darwin')(
+        'rejects a direct GUID ExFAT image before inspection and detaches it',
+        () => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-exfat-proof-'));
+            fixtureRoots.push(root);
+            const source = join(root, 'source');
+            write(join(source, 'fixture.txt'), 'filesystem admission fixture');
+            const image = join(root, 'exfat.dmg');
+            const volumeName = `SP${basename(root).slice(-6)}`;
+            execFileSync('/usr/bin/hdiutil', [
+                'create',
+                '-quiet',
+                '-layout',
+                'GPTSPUD',
+                '-size',
+                '64m',
+                '-fs',
+                'ExFAT',
+                '-srcfolder',
+                source,
+                '-volname',
+                volumeName,
+                '-format',
+                'UDZO',
+                image,
+            ]);
+            let inspected = false;
+            expect(() =>
+                mountDesktopDmg(image, () => {
+                    inspected = true;
+                })
+            ).toThrow('DMG filesystem must match the pinned HFS+ format');
+            expect(inspected).toBe(false);
+            const inventory = execFileSync('/usr/bin/hdiutil', ['info', '-plist'], { encoding: 'utf8' });
+            expect(inventory).not.toContain(volumeName);
+            expect(inventory).not.toContain(image);
+        }
+    );
 
     it.runIf(process.platform === 'darwin').each([
         { filesystem: 'HFS+', expectedError: '' },

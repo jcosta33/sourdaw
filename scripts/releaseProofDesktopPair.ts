@@ -205,6 +205,9 @@ export function mountDesktopDmg<Result>(archive: string, inspect: (volumeRoot: s
         if (info.DeviceNode !== partition || info.MountPoint !== volume || info.WritableVolume !== false) {
             throw new Error('DMG mounted volume identity or read-only state does not match its attachment');
         }
+        if (info.FilesystemType !== 'hfs') {
+            throw new Error('DMG filesystem must match the pinned HFS+ format');
+        }
         const identity = lstatSync(volume, { bigint: true });
         const result = inspect(volume);
         if (!sameTreeEntry(identity, lstatSync(volume, { bigint: true }))) {
