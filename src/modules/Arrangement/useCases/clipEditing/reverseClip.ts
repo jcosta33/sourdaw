@@ -79,7 +79,7 @@ export function reverseClip(clipId: string, reversedBufferId?: string): boolean 
         cacheAudioBuffer({ buffer: reversed, bufferId: newId });
         const remappedAudioOffsetBeats = reversedClipAudioOffsetBeats({
             audioOffsetBeats: candidate.audioOffsetBeats ?? 0,
-            clipLengthBeats: reversedClipConsumedLengthBeats(candidate),
+            clipLengthBeats: reversedClipConsumedLengthBeats(candidate, clipTempo, liveTempoTimeline.secondsAtBeat),
             bufferLength: buffer.length,
             sampleRate: buffer.sampleRate,
             tempo: clipTempo,

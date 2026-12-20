@@ -42,7 +42,7 @@ function resolveReversedSource(clip: Clip) {
     return {
         audioOffsetBeats: reversedClipAudioOffsetBeats({
             audioOffsetBeats: clip.audioOffsetBeats ?? 0,
-            clipLengthBeats: reversedClipConsumedLengthBeats(clip),
+            clipLengthBeats: reversedClipConsumedLengthBeats(clip, clipTempo, liveTempoTimeline.secondsAtBeat),
             bufferLength: buffer.length,
             sampleRate: buffer.sampleRate,
             tempo: clipTempo,

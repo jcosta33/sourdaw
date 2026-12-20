@@ -1605,5 +1605,77 @@ describe('reverseClip', () => {
             expect(publishedClip?.audioOffsetBeats).toBe(19);
             expect(Object.hasOwn(publishedClip!, 'audioOffsetSeconds')).toBe(false);
         });
+
+        it('mirrors the integrated loop-body span of a beat-only repeated loop under a periodic tempo map', () => {
+            // 120 BPM for the first three quarters of a beat, 240 for the last
+            // quarter: one beat is 0.4375 s, so the 1-beat loop body reads
+            // 0.4375 s of source. Mirrored in a 10 s buffer from 0 s it opens
+            // at 10 − 0.4375 = 9.5625 s = 19.125 beats at the clip-start tempo
+            // (120). A flat reading uses 1 beat = 0.5 s and opens at 19 beats.
+            mocks.transportTempo = 120;
+            mocks.tempoMapChanges = [
+                { beat: 0, tempo: 120, curve: 'instant' },
+                { beat: 0.75, tempo: 240, curve: 'instant' },
+                { beat: 1, tempo: 120, curve: 'instant' },
+                { beat: 1.75, tempo: 240, curve: 'instant' },
+            ];
+            const clip: CanonicalClip = {
+                ...baseClip,
+                startBeat: 0,
+                endBeat: 2,
+                audioOffsetBeats: 0,
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+            };
+
+            const { didWrite, publishedClip, reversedData } = reverseWithBuffer(clip, 480000, 48000);
+
+            expect(didWrite).toBe(true);
+            expect(publishedClip?.audioOffsetBeats).toBeCloseTo(19.125, 12);
+            expect(Object.hasOwn(publishedClip!, 'audioOffsetSeconds')).toBe(false);
+            expect(publishedClip).toMatchObject({ loopEnabled: true, loopLength: 1, loopOriginBeat: 0 });
+            const segments = projectAudioLoopPassSegments({
+                clip: publishedClip!,
+                loopLengthBeats: 1,
+                iterationStartBeat: 0,
+                iterationEndBeat: 2,
+                stretchRatio: 1,
+                tempoAtClipStart: 120,
+                secondsAtBeat: integratedSecondsAtBeat,
+            });
+            expect(segments.map((segment) => segment.sourceStartSeconds)).toEqual([9.5625, 9.5625]);
+
+            const second = reverseWithBuffer(publishedClip!, 480000, 48000, 'reversed-2', reversedData);
+
+            expect(second.didWrite).toBe(true);
+            expect(second.publishedClip?.audioOffsetBeats).toBe(0);
+        });
+
+        it('agrees with the canonical loop-body entry for a repeated loop under a periodic tempo map', () => {
+            mocks.transportTempo = 120;
+            mocks.tempoMapChanges = [
+                { beat: 0, tempo: 120, curve: 'instant' },
+                { beat: 0.75, tempo: 240, curve: 'instant' },
+                { beat: 1, tempo: 120, curve: 'instant' },
+                { beat: 1.75, tempo: 240, curve: 'instant' },
+            ];
+            const clip: CanonicalClip = {
+                ...baseClip,
+                startBeat: 0,
+                endBeat: 2,
+                audioOffsetBeats: 0,
+                audioOffsetSeconds: 0,
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+            };
+
+            const { didWrite, publishedClip } = reverseWithBuffer(clip, 480000, 48000);
+
+            expect(didWrite).toBe(true);
+            expect(publishedClip?.audioOffsetSeconds).toBeCloseTo(9.5625, 12);
+            expect(publishedClip?.audioOffsetBeats).toBeCloseTo(19.125, 12);
+        });
     });
 });

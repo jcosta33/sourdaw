@@ -40,8 +40,7 @@ vi.mock('#/modules/Transport/stores', () => ({
         },
     },
     readTempoAtBeat: ({ beat }: { beat: number }) => mocks.readTempoAtBeat({ beat }),
-    // A flat map at the transport tempo.
-    readSecondsAtBeat: ({ beat }: { beat: number }) => (beat * 60) / mocks.transportTempo,
+    readSecondsAtBeat: ({ beat }: { beat: number }) => integratedSecondsAtBeat(beat),
     readBeatAtSamples: () => {
         throw new Error('reverse never maps source seconds back to beats');
     },
@@ -49,6 +48,23 @@ vi.mock('#/modules/Transport/stores', () => ({
 vi.mock('../../../stores/updateClipInStore', () => ({
     updateClipInStore: mocks.updateClipInStore,
 }));
+
+/** Song seconds at a beat through the mocked instant-step tempo map. */
+function integratedSecondsAtBeat(beat: number): number {
+    const steps = [...mocks.tempoMapChanges].sort((left, right) => left.beat - right.beat);
+    let seconds = 0;
+    let cursor = 0;
+    let tempo = mocks.transportTempo;
+    for (const step of steps) {
+        if (step.beat >= beat) {
+            break;
+        }
+        seconds += ((Math.max(cursor, step.beat) - cursor) * 60) / tempo;
+        cursor = Math.max(cursor, step.beat);
+        tempo = step.tempo;
+    }
+    return seconds + ((beat - cursor) * 60) / tempo;
+}
 
 describe('handleReverseClip', () => {
     beforeEach(() => {
@@ -861,6 +877,52 @@ describe('handleReverseClip', () => {
                 audioOffsetSeconds: 1.5,
                 audioUnwrappedOffsetSeconds: 1.5,
             });
+        });
+
+        it('captures the integrated loop-body alias for a beat-only repeated loop under a periodic tempo map', () => {
+            // 120 BPM for 0.75 beats, then 240 for 0.25, repeating: one beat is
+            // 0.4375 s, so the 1-beat loop body mirrors to 10 − 0.4375 = 9.5625 s
+            // = 19.125 beats at the clip-start tempo.
+            mocks.transportTempo = 120;
+            mocks.tempoMapChanges = [
+                { beat: 0, tempo: 120, curve: 'instant' },
+                { beat: 0.75, tempo: 240, curve: 'instant' },
+                { beat: 1, tempo: 120, curve: 'instant' },
+                { beat: 1.75, tempo: 240, curve: 'instant' },
+            ];
+            mocks.getCachedAudioBuffer.mockReturnValue({ length: 480000, sampleRate: 48000 });
+            const periodic: LiveClip = {
+                id: 'c1',
+                type: 'audio',
+                name: 'Verse',
+                audioBufferId: 'buffer-1',
+                startBeat: 0,
+                endBeat: 2,
+                fadeInBeats: 0,
+                fadeOutBeats: 0,
+                audioOffsetBeats: 0,
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+            };
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', clips: [periodic] }] });
+
+            const description = handleReverseClip.describe({
+                type: 'reverseClip',
+                payload: { clipId: 'c1', reversedBufferId: 'reversed-command-1' },
+            });
+            const inverse = description.inverseAction;
+            const redo = description.redoAction;
+            if (inverse?.type !== 'restoreReversedClip' || redo?.type !== 'restoreReversedClip') {
+                throw new Error('expected restoreReversedClip inverse and redo');
+            }
+
+            expect(inverse.payload.audioOffsetBeatsCapture).toEqual({ present: true, value: 0 });
+            expect(inverse.payload.loopOriginBeat).toBe(0);
+            expect(redo.payload.audioOffsetBeatsCapture).toEqual({ present: true, value: 19.125 });
+            expect(redo.payload.loopOriginBeat).toBe(0);
+            expect(inverse.payload).not.toHaveProperty('audioSource');
+            expect(redo.payload).not.toHaveProperty('audioSource');
         });
 
         it('refuses a capture that is not an exact source clock before writing', () => {
