@@ -904,25 +904,39 @@ describe('resource admission', () => {
     it('bounds persistent recovery contention without disturbing its owner', async () => {
         const root = fixtureRoot('recovery-timeout');
         const path = join(root, 'sourdaw-validation.lock');
-        vi.useFakeTimers();
+        const rejected = vi.fn();
+        let settled: Promise<void> | undefined;
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
         try {
             mkdirSync(path);
             writeFileSync(join(path, 'owner.json'), '{');
             mkdirSync(`${path}.reaper`);
-            const result = enterResourceSession({ root, waitIntervalMs: 1_000 }).catch((error: unknown) => error);
+            settled = enterResourceSession({
+                root,
+                waitIntervalMs: 1_000,
+                availableMemoryBytes: abundantMemoryBytes,
+            }).then((session) => session.release(), rejected);
             await vi.advanceTimersByTimeAsync(30_000);
-            const error = await result;
-            expect(error).toMatchObject({
-                message: expect.stringContaining('timed out after 30 seconds'),
-                cause: { message: expect.stringContaining(`${path}.reaper`) },
-            });
+            expect(rejected).toHaveBeenCalledOnce();
+            expect(rejected).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    message: expect.stringContaining('timed out after 30 seconds'),
+                    cause: expect.objectContaining({ message: expect.stringContaining(`${path}.reaper`) }),
+                })
+            );
             expect(readFileSync(join(path, 'owner.json'), 'utf8')).toBe('{');
             expect(existsSync(`${path}.reaper`)).toBe(true);
             expect(readdirSync(root).some((name) => name.includes('.candidate-'))).toBe(false);
             expect(existsSync(join(root, 'sourdaw-validation.reservations'))).toBe(false);
         } finally {
-            vi.useRealTimers();
-            rmSync(root, { recursive: true, force: true });
+            try {
+                rmSync(`${path}.reaper`, { recursive: true, force: true });
+                await vi.advanceTimersByTimeAsync(1_000);
+                await settled;
+            } finally {
+                vi.useRealTimers();
+                rmSync(root, { recursive: true, force: true });
+            }
         }
     });
 
