@@ -1057,6 +1057,7 @@ impl LevainEngine {
                 // The incoming zones enter at the outgoing streams' elapsed
                 // time, so the slur adds no second attack even when mic
                 // positions have different decoded sample rates.
+                self.voice_pool.voices[from_voice].update_dynamic_layer_gains(cc1_normalized);
                 self.voice_pool.voices[from_voice].start_crossfade(
                     &zones,
                     note,
@@ -3933,6 +3934,56 @@ mod tests {
             "at CC1 0 the new adjacent lower layer (220 Hz) must lead: \
              220 Hz {adjacent}, 880 Hz {incoming_primary}"
         );
+    }
+
+    /// #8745 — a glide into a different velocity pair swaps which authored
+    /// layer is primary. Both old streams (primary and CC1-adjacent layer,
+    /// with their old weights) must fade together into both incoming streams,
+    /// not just the former primary. Check the boundary sample step at both
+    /// CC1 endpoints against the previous block's largest adjacent step;
+    /// the same-velocity glide is the continuity control.
+    #[test]
+    fn synthetic_glide_keeps_a_velocity_pair_change_sample_continuous() {
+        fn max_adjacent_step(samples: &[f32]) -> f32 {
+            samples
+                .windows(2)
+                .map(|pair| (pair[1] - pair[0]).abs())
+                .fold(0.0, f32::max)
+        }
+
+        for (cc1, incoming_velocity) in [(64_u8, 100_u8), (127, 100), (64, 58), (127, 58)] {
+            let mut engine = two_velocity_layer_engine();
+            settled_cc1(&mut engine, cc1);
+            engine.note_on(60, 58);
+            let before = render(&mut engine, 4);
+            let previous_step = max_adjacent_step(&before[before.len() - 128..]);
+            assert!(
+                previous_step > 0.001,
+                "CC1 {cc1} fixture must sound a measurable waveform before the glide"
+            );
+            let before_last = *before.last().expect("four blocks were rendered");
+
+            engine.note_on(72, incoming_velocity);
+            let after = render(&mut engine, 1);
+            let boundary_step = (after[0] - before_last).abs();
+            let voice = engine
+                .voice_pool
+                .voices
+                .iter()
+                .find(|voice| voice.active && voice.held)
+                .expect("the gliding voice is held");
+            assert_eq!(
+                voice.zone_id,
+                u32::from(incoming_velocity >= 64),
+                "velocity {incoming_velocity} must select the matching authored primary"
+            );
+            assert!(
+                boundary_step <= 2.0 * previous_step,
+                "CC1 {cc1} velocity 58->{incoming_velocity}: the glide's first sample \
+                 jumped {boundary_step} against the previous block's max adjacent \
+                 step {previous_step}"
+            );
+        }
     }
 
     /// #8745 — a glide into a note whose zone has no adjacent authored layer
