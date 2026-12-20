@@ -43,7 +43,6 @@ import {
     parsePsProcessCensus,
     pnpmScriptName,
     psSamplingArgs,
-    psStartTimeEnvironment,
     readGuardFailureReceipt,
     reservationRssBytes,
     reservationIsLive,
@@ -867,27 +866,12 @@ describe('process table sampling', () => {
         expect(darwin).toEqual([linux[0], `-${linux[1]}`, ...linux.slice(2)]);
     });
 
-    it('pins both ps start readers to the C locale and UTC over a localized environment', () => {
-        expect(
-            psStartTimeEnvironment({
-                PATH: '/usr/bin:/bin',
-                LANG: 'de_DE.UTF-8',
-                LC_ALL: 'de_DE.UTF-8',
-                LC_TIME: 'de_DE.UTF-8',
-                TZ: 'Europe/Zurich',
-            })
-        ).toEqual({
-            PATH: '/usr/bin:/bin',
-            LC_ALL: 'C',
-            LANG: 'C',
-            TZ: 'UTC',
-        });
-    });
-
-    it('parses each row start time from the same ps census line', () => {
+    it('parses localized and padded row start times from the same ps census line', () => {
         const output = [
             '    1     0     1  22080 Thu Dec 17 23:34:00 2026     /sbin/launchd',
             '  400   100   400     64 Mon Nov  9 10:00:00 2026     SOURDAW_PROCESS_SESSION=session-token node child.mjs --flag 42',
+            '  401   100   400     32 So. 20 Dez. 13:47:40 2026     node german.mjs --year 2026',
+            '  402   100   400     16 日 12/20 13:35:31 2026   node japanese.mjs',
         ].join('\n');
 
         expect(parsePsProcessCensus(output, 'session-token')).toEqual([
@@ -909,30 +893,35 @@ describe('process table sampling', () => {
                 sessionOwned: true,
                 command: 'SOURDAW_PROCESS_SESSION=session-token node child.mjs --flag 42',
             },
+            {
+                pid: 401,
+                parentPid: 100,
+                processGroupId: 400,
+                rssBytes: 32 * 1024,
+                startedAt: 'So. 20 Dez. 13:47:40 2026',
+                sessionOwned: false,
+                command: 'node german.mjs --year 2026',
+            },
+            {
+                pid: 402,
+                parentPid: 100,
+                processGroupId: 400,
+                rssBytes: 16 * 1024,
+                startedAt: '日 12/20 13:35:31 2026',
+                sessionOwned: false,
+                command: 'node japanese.mjs',
+            },
         ]);
     });
 
     it.skipIf(process.platform === 'win32')(
-        'reads the same fixed-width start from the census and per-PID ps with the pinned environment',
+        'reads the same locale-formatted start from the census and per-PID ps with the inherited environment',
         () => {
-            const env = psStartTimeEnvironment({
-                ...process.env,
-                LANG: 'de_DE.UTF-8',
-                LC_ALL: 'de_DE.UTF-8',
-                TZ: 'Europe/Zurich',
-            });
-            const census = spawnSync('ps', psSamplingArgs(process.platform, undefined), {
-                encoding: 'utf8',
-                env,
-            });
+            const census = spawnSync('ps', psSamplingArgs(process.platform, undefined), { encoding: 'utf8' });
             const ownRow = parsePsProcessCensus(census.stdout).find((candidate) => candidate.pid === process.pid);
-            const perPid = spawnSync('ps', ['-o', 'lstart=', '-p', String(process.pid)], {
-                encoding: 'utf8',
-                env,
-            });
+            const perPid = spawnSync('ps', ['-o', 'lstart=', '-p', String(process.pid)], { encoding: 'utf8' });
 
             expect(census.status).toBe(0);
-            expect(ownRow?.startedAt).toMatch(/^[A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2} \d{4}$/);
             expect(ownRow?.startedAt).toBe(perPid.stdout.trim());
         }
     );
