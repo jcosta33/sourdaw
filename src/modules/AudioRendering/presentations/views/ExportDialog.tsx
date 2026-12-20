@@ -58,6 +58,7 @@ import {
     type Mp3BitRate,
 } from '../../models/ExportSettings';
 import { applyDeliveryPreset } from '../../useCases/applyDeliveryPreset';
+import { isBrowserExportAvailable } from '../../useCases/audioExport/isBrowserExportAvailable';
 import { selectNativeAudioExportDirectory } from '../../useCases/audioExport/selectNativeAudioExportDirectory';
 import { selectNativeAudioExportFile } from '../../useCases/audioExport/selectNativeAudioExportFile';
 import { streamExport } from '../../useCases/audioExport/streamExport';
@@ -84,6 +85,9 @@ type TailDetectionSnapshot = {
 };
 
 const DEFAULT_EXPORT_TAIL_SECONDS = 2;
+const BROWSER_EXPORT_UNAVAILABLE_ID = 'export-browser-unavailable';
+const BROWSER_EXPORT_UNAVAILABLE_DESCRIPTION =
+    'Audio export needs a browser with the Save File picker and writable file storage. Open Sourdaw in Chrome with file saving enabled. Export Project File still works in this browser.';
 const deliveryPresets = getDeliveryPresets();
 type DeliveryDraft = { settings: ReturnType<typeof applyDeliveryPreset>; dither: ExportDither };
 
@@ -304,6 +308,9 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
         tracks: tracksState.tracks,
         notesByClipId: midi.notesByClipId,
     });
+    // Mixdown and stems write through a browser Save File destination; render to clip stays in the project.
+    const browserExportUnavailable =
+        mode !== 'render-to-clip' && !isNativeProjectRuntimeAvailable() && !isBrowserExportAvailable();
 
     const resolveRange = (tracks: readonly Track[]): { startBeat: number; durationBeats: number } => {
         const projectMaxBeat = Math.max(16, ...tracks.flatMap((t) => t.clips.map((c) => c.endBeat)));
@@ -456,6 +463,9 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     const handleExport = async () => {
         const session = openSessionRef.current;
         if (activeExportRef.current?.session === session) {
+            return;
+        }
+        if (browserExportUnavailable) {
             return;
         }
         setErrorText('');
@@ -968,6 +978,12 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     // failure message wraps to several lines and needs the slot to grow, so the
     // container drops to min-height exactly when this error branch renders.
     const showExportError = !exporting && progress !== 100 && errorText !== '';
+    let exportStatusDetail = isNativeProjectRuntimeAvailable() ? 'Ready on desktop' : 'Ready in browser';
+    if (showExportError) {
+        exportStatusDetail = 'Export failed';
+    } else if (browserExportUnavailable) {
+        exportStatusDetail = 'Save File picker unavailable';
+    }
 
     const renderExportStatus = (): ReactElement => {
         if (exporting || progress === 100) {
@@ -1011,6 +1027,23 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     <span className="text-xs font-medium text-red-400">{statusText}</span>
                     <Row className="rounded-lg border border-red-900/30 bg-red-950/20 px-3 text-xs text-red-400">
                         {errorText}
+                    </Row>
+                </Stack>
+            );
+        }
+        if (browserExportUnavailable) {
+            return (
+                <Stack
+                    id={BROWSER_EXPORT_UNAVAILABLE_ID}
+                    gap={1}
+                    role="status"
+                    aria-live="polite"
+                    aria-atomic="true"
+                    className="animate-in fade-in duration-300"
+                >
+                    <span className="text-xs font-medium text-amber-300">Audio export unavailable in this browser</span>
+                    <Row className="rounded-lg border border-amber-900/30 bg-amber-950/20 px-3 text-xs text-amber-300">
+                        {BROWSER_EXPORT_UNAVAILABLE_DESCRIPTION}
                     </Row>
                 </Stack>
             );
@@ -1068,7 +1101,12 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     size="sm"
                     onClick={handleExport}
                     data-testid="export-start"
-                    disabled={(mode !== 'render-to-clip' && formats.size === 0) || isExportActive()}
+                    disabled={
+                        browserExportUnavailable ||
+                        (mode !== 'render-to-clip' && formats.size === 0) ||
+                        isExportActive()
+                    }
+                    aria-describedby={browserExportUnavailable ? BROWSER_EXPORT_UNAVAILABLE_ID : undefined}
                     className="shadow-[0_0_15px_rgba(234,88,12,0.3)] transition-all hover:shadow-[0_0_20px_rgba(249,115,22,0.5)]"
                 >
                     <Flame className="mr-1.5 size-3.5 opacity-80" />
@@ -1578,12 +1616,10 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                         </>
                     ) : null}
 
-                    <DawDialogSection
-                        tone="warm"
-                        title="Export status"
-                        detail={isNativeProjectRuntimeAvailable() ? 'Ready on desktop' : 'Ready in browser'}
-                    >
-                        <div className={showExportError ? 'min-h-10' : 'h-10'}>{renderExportStatus()}</div>
+                    <DawDialogSection tone="warm" title="Export status" detail={exportStatusDetail}>
+                        <div className={showExportError || browserExportUnavailable ? 'min-h-10' : 'h-10'}>
+                            {renderExportStatus()}
+                        </div>
                     </DawDialogSection>
 
                     {unbakedToasterPatterns.length > 0 ? (
