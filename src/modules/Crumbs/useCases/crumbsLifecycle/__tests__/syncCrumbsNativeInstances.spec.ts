@@ -31,13 +31,13 @@ import { padStore } from '../../../stores/padStore';
 import { sliceStore } from '../../../stores/sliceStore';
 import { commitCrumbsDeviceState } from '../../commitCrumbsDeviceState';
 import { configureCrumbsSampleProjectAccess } from '../../configureCrumbsSampleProjectAccess';
-import { loadSampleFromPath } from '../../loadSample';
-import { ensureCrumbsInstanceFromProject } from '../ensureCrumbsInstanceFromProject';
 import { initCrumbsDeviceStatePersistence } from '../../initCrumbsDeviceStatePersistence';
+import { loadSampleFromPath } from '../../loadSample';
+import { retireCrumbsProjectSessions } from '../../retireCrumbsProjectSessions';
 import { triggerPadOn } from '../../triggerPad/triggerPadOn';
+import { ensureCrumbsInstanceFromProject } from '../ensureCrumbsInstanceFromProject';
 import { markCrumbsEngineAttached } from '../markCrumbsEngineAttached';
 import { syncCrumbsNativeInstances } from '../syncCrumbsNativeInstances';
-import { retireCrumbsProjectSessions } from '../../retireCrumbsProjectSessions';
 
 import type { CrumbsLoadResult } from '../../../models/CrumbsTypes';
 

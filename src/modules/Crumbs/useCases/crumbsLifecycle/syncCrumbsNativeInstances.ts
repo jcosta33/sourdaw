@@ -59,6 +59,7 @@ import {
     markCrumbsInstanceRestoreFailed,
     readCrumbsNativeLifecycle,
 } from '../../stores/crumbsNativeLifecycleStore';
+import { subscribeCrumbsProjectRetirement } from '../../stores/crumbsProjectRetirement';
 import { crumbsStore, removeInstance } from '../../stores/crumbsStore';
 import { beginNativeOpening, finishNativeOpening } from '../../stores/nativeOpeningWitness';
 import { ensurePadInstance, removePadInstance } from '../../stores/padStore';
@@ -66,7 +67,6 @@ import { ensureSliceInstance, removeSliceInstance } from '../../stores/sliceStor
 import { syncCrumbsRecordingState } from '../recording/syncCrumbsRecordingState';
 
 import { ensureCrumbsInstanceFromProject } from './ensureCrumbsInstanceFromProject';
-import { subscribeCrumbsProjectRetirement } from './projectRetirement';
 
 /** The project's device type for the Crumbs sampler (`CrumbsDescriptor`). */
 const CRUMBS_DEVICE_TYPE = 'builtin-crumbs';
@@ -279,47 +279,74 @@ async function closeInstance(deviceId: string): Promise<void> {
     }
 }
 
-export function syncCrumbsNativeInstances(): () => void {
-    if (!isCrumbsNativeAvailable()) {
-        let previous = new Set<string>();
-        const hydrate = (state: TrackStoreState | null): void => {
-            const present = crumbsDeviceIds(state);
-            for (const deviceId of previous) {
-                if (!present.has(deviceId)) {
-                    removeInstance(deviceId);
-                    removePadInstance(deviceId);
-                    removeSliceInstance(deviceId);
-                }
+function syncBrowserCrumbsInstances(): () => void {
+    let previous = new Set<string>();
+    const hydrate = (state: TrackStoreState | null): void => {
+        const present = crumbsDeviceIds(state);
+        for (const deviceId of previous) {
+            if (!present.has(deviceId)) {
+                removeInstance(deviceId);
+                removePadInstance(deviceId);
+                removeSliceInstance(deviceId);
             }
-            for (const deviceId of present) {
-                if (!previous.has(deviceId) || !crumbsStore.value?.[deviceId]) {
-                    ensureCrumbsInstanceFromProject(deviceId);
-                    ensurePadInstance(deviceId);
-                    ensureSliceInstance(deviceId);
-                }
-            }
-            previous = new Set(present);
-        };
-        const unsubscribe = trackStore.subscribe(hydrate);
-        hydrate(trackStore.value);
-        return unsubscribe;
-    }
-
-    let active = true;
-    const live = new Map<string, { dispatched: boolean; opening: ReturnType<typeof beginNativeOpening> }>();
-    const heldIds = new Map<string, { destroyed: boolean }>();
-    const releaseDestroyedHoldIfAbsent = (deviceId: string, hold: { destroyed: boolean }): void => {
-        if (heldIds.get(deviceId) === hold && hold.destroyed && !live.has(deviceId)) {
-            heldIds.delete(deviceId);
-            releaseCrumbsInstanceAttachment(deviceId);
         }
+        for (const deviceId of present) {
+            if (!previous.has(deviceId) || !crumbsStore.value?.[deviceId]) {
+                ensureCrumbsInstanceFromProject(deviceId);
+                ensurePadInstance(deviceId);
+                ensureSliceInstance(deviceId);
+            }
+        }
+        previous = new Set(present);
     };
+    const unsubscribe = trackStore.subscribe(hydrate);
+    hydrate(trackStore.value);
+    return unsubscribe;
+}
+
+type NativeOpeningToken = { dispatched: boolean; opening: ReturnType<typeof beginNativeOpening> };
+type AttachmentHold = { destroyed: boolean };
+
+function retireNativeCrumbsInstances(
+    live: Map<string, NativeOpeningToken>,
+    heldIds: Map<string, AttachmentHold>,
+    queue: (id: string, work: () => Promise<void>) => void,
+    releaseDestroyedHoldIfAbsent: (id: string, hold: AttachmentHold) => void
+): void {
+    for (const [deviceId, token] of live) {
+        finishNativeOpening(deviceId, token.opening, false);
+        // An undispatched successor owns no native instance to retire; keep its predecessor's hold.
+        if (!token.dispatched) {
+            continue;
+        }
+        holdCrumbsInstanceAttachment(deviceId);
+        const hold = { destroyed: false };
+        heldIds.set(deviceId, hold);
+        forgetCrumbsInstanceLifecycle(deviceId);
+        void syncCrumbsRecordingState(deviceId, 'detach');
+        queue(deviceId, async () => {
+            try {
+                await destroyCrumbsInstance(deviceId);
+                hold.destroyed = true;
+                releaseDestroyedHoldIfAbsent(deviceId, hold);
+            } catch (error) {
+                logger.warn(`[Crumbs] could not destroy the retired instance for ${deviceId}: ${String(error)}`);
+            }
+        });
+    }
+    live.clear();
+    for (const [deviceId, hold] of heldIds) {
+        releaseDestroyedHoldIfAbsent(deviceId, hold);
+    }
+}
+
+function createNativeQueue(isActive: () => boolean): (deviceId: string, work: () => Promise<void>) => void {
     const chains = new Map<string, Promise<void>>();
 
-    const queue = (deviceId: string, work: () => Promise<void>): void => {
+    return (deviceId: string, work: () => Promise<void>): void => {
         const run = async (): Promise<void> => {
             await work();
-            if (!active) {
+            if (!isActive()) {
                 await syncCrumbsRecordingState(deviceId, 'detach');
             }
         };
@@ -331,34 +358,27 @@ export function syncCrumbsNativeInstances(): () => void {
             }
         });
     };
+}
 
-    const unsubscribeRetirement = subscribeCrumbsProjectRetirement(() => {
-        for (const [deviceId, token] of live) {
-            finishNativeOpening(deviceId, token.opening, false);
-            // An undispatched successor owns no native instance to retire; keep its predecessor's hold.
-            if (!token.dispatched) {
-                continue;
-            }
-            holdCrumbsInstanceAttachment(deviceId);
-            const hold = { destroyed: false };
-            heldIds.set(deviceId, hold);
-            forgetCrumbsInstanceLifecycle(deviceId);
-            void syncCrumbsRecordingState(deviceId, 'detach');
-            queue(deviceId, async () => {
-                try {
-                    await destroyCrumbsInstance(deviceId);
-                    hold.destroyed = true;
-                    releaseDestroyedHoldIfAbsent(deviceId, hold);
-                } catch (error) {
-                    logger.warn(`[Crumbs] could not destroy the retired instance for ${deviceId}: ${String(error)}`);
-                }
-            });
+export function syncCrumbsNativeInstances(): () => void {
+    if (!isCrumbsNativeAvailable()) {
+        return syncBrowserCrumbsInstances();
+    }
+
+    let active = true;
+    const live = new Map<string, NativeOpeningToken>();
+    const heldIds = new Map<string, AttachmentHold>();
+    const releaseDestroyedHoldIfAbsent = (deviceId: string, hold: AttachmentHold): void => {
+        if (heldIds.get(deviceId) === hold && hold.destroyed && !live.has(deviceId)) {
+            heldIds.delete(deviceId);
+            releaseCrumbsInstanceAttachment(deviceId);
         }
-        live.clear();
-        for (const [deviceId, hold] of heldIds) {
-            releaseDestroyedHoldIfAbsent(deviceId, hold);
-        }
-    });
+    };
+    const queue = createNativeQueue(() => active);
+
+    const unsubscribeRetirement = subscribeCrumbsProjectRetirement(() =>
+        retireNativeCrumbsInstances(live, heldIds, queue, releaseDestroyedHoldIfAbsent)
+    );
 
     const unsubscribe = trackStore.subscribe((state) => {
         const present = crumbsDeviceIds(state);

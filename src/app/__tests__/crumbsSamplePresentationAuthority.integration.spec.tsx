@@ -762,11 +762,8 @@ describe('Crumbs waveform authority from the actual application producer', () =>
             await request.response.promise;
         });
         expect(modeCompletions()).toBe(modesBeforeOldCompletion);
-        if (replacement === 'root' || replacement === 'root-recreate') {
-            expect(screen.queryByText('a.wav', { exact: true })).not.toBeInTheDocument();
-        } else {
-            expect(screen.getByText('a.wav', { exact: true })).toBeInTheDocument();
-        }
+        const expectedSampleCount = replacement === 'root' || replacement === 'root-recreate' ? 0 : 1;
+        expect(screen.queryAllByText('a.wav', { exact: true })).toHaveLength(expectedSampleCount);
         expect(paint).not.toHaveBeenCalled();
         if (boundary === 'telemetry') {
             expect(
