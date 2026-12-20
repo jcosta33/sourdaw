@@ -54,6 +54,8 @@ const INTENTIONAL_DESCRIPTOR_VERSION_BUMPS: Readonly<Record<string, string>> = {
     'builtin-stereo-widener': 'descriptor-v1:79aea814',
     // Fermenter model 5 (SEM) uses Q damping (1/Q) rather than 2 - value.
     fermenter: 'descriptor-v1:c7a69f07',
+    // #8748 documents the electric piano's 0.45 per-voice headroom scale in ELECTRIC_PIANO_GUIDANCE.
+    'faust-rhodes': 'descriptor-v1:0a8866b4',
 };
 
 const BASELINE_DESCRIPTOR_VERSION_PINS: Readonly<Record<string, string>> = {
