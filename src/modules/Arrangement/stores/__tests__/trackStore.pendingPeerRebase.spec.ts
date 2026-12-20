@@ -315,10 +315,9 @@ describe('trackStore pending rebase over a peer change', () => {
         const transaction = runWithAutomergeStorageTransaction(undefined, () => {
             const current = readTracks();
             const nextTracks = structuredClone(current.tracks).map((track) => {
-                const bare = { ...track };
-                delete bare.frozenBufferId;
-                delete bare.showVariationLanes;
-                return bare;
+                delete track.frozenBufferId;
+                delete track.showVariationLanes;
+                return track;
             });
             const nextDrums = nextTracks.find((track) => track.id === 'track-drums');
             if (!nextDrums) {
