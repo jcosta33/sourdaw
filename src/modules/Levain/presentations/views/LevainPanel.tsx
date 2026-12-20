@@ -190,7 +190,7 @@ const LevainHeader = ({
             gap={2}
             as="section"
             aria-label="Selection detail"
-            className="shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+            className="shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] @max-[28rem]/levain:grid-cols-[minmax(0,1fr)_auto]"
         >
             <Stack className="min-w-0">
                 <span className="text-caption text-muted-foreground">
@@ -198,7 +198,7 @@ const LevainHeader = ({
                 </span>
                 <strong className="text-compact wrap-anywhere">{instrument?.label ?? patch.instrumentId}</strong>
             </Stack>
-            <Stack className="min-w-0">
+            <Stack className="min-w-0 @max-[28rem]/levain:col-span-2 @max-[28rem]/levain:row-start-2">
                 <span className="text-caption text-muted-foreground">Selected patch articulation</span>
                 <ArticulationSelector
                     articulations={patch.articulations}
@@ -207,7 +207,7 @@ const LevainHeader = ({
                     onSelect={onSelectArticulation}
                 />
             </Stack>
-            <Stack align="end" className="min-w-0">
+            <Stack align="end" className="min-w-0 @max-[28rem]/levain:col-start-2 @max-[28rem]/levain:row-start-1">
                 <DawPluginLed
                     tone="amber"
                     role="status"
