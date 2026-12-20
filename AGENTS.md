@@ -30,9 +30,11 @@ outcomes and exceptions. See [ADR 0026](.agents/decisions/0026-ownership-by-exce
   contradictory contracts. Check existing ownership first. Keep the assignment focused.
   Within scope, give sizeable fixes their own lanes and batch small unrelated fixes in a hygiene lane.
   For work left behind, file or update an actionable issue with evidence and a next step.
-- Filing an issue is optional for work you can do now: make the change instead. Create an
-  issue only when the work cannot be handled now and needs an owner or next step, or when an
-  epic is explicitly requested. Never file an issue to journal or validate a direct change.
+- If you encounter a problem or an area needing attention, handle it without filing an issue when
+  it is within your assignment, or when it is close to that work and a quick win. If it is outside
+  your scope and not a quick win, file an actionable issue. Do not file an issue for work you are
+  about to take on anyway. Issues are a backlog drawn from later, not a list of current work: create
+  them for posterity. When the owner explicitly asks for issue-led work, follow that request.
 
 ### Decisions
 

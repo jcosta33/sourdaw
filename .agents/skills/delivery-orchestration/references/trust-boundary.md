@@ -21,8 +21,9 @@ Lanes predating the launcher or trailing `main` can publish and deliver without 
   tracker handback, and legacy `review:accept` and its recovery. The ruleset command selects it on
   `github.com` and verifies actor type `User` and immutable node ID `MDQ6VXNlcjg5NzgyNzA=` in an
   isolated API session. Never add credentials or grant this role to workers. Merge, receipts, and
-  tracker completion retain the author App's identity. `lane:publish` does not read or write project
-  membership.
+  tracker completion retain the author App's identity. `lane:publish` reads or writes project
+  membership only for an explicit `--project <title>` PR link, through the verified operator
+  credential.
 
 ## Measurement branch writes
 

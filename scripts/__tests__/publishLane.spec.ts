@@ -25,6 +25,7 @@ import {
     createGhSession,
     githubAuthorizationGitEnv,
     githubChildEnv,
+    parseJson,
     resolvePrimaryRoot,
     type GhSession,
 } from '../githubAppIdentity.ts';
@@ -32,9 +33,11 @@ import { AUTHOR_MODEL_PATTERN as OPEN_LANE_MODEL_PATTERN, AUTHOR_MODEL_RULE } fr
 import { composePublishBody, readGuardFailureReceipt, type GuardFailureReceipt } from '../prContract.ts';
 import {
     AUTHOR_MODEL_PATTERN,
+    addPullRequestProjectsArgs,
     applyPullRequestMetadataArgs,
     canonicalLabelName,
     canonicalMilestoneTitle,
+    canonicalProjectTitle,
     conflictingPathsFromMergeTree,
     derivedLabelFromSubject,
     descriptiveLabelNames,
@@ -48,7 +51,11 @@ import {
     modelLabelName,
     openMilestoneTitlesArgs,
     openMilestoneTitlesFromRows,
+    operatorSessionAccess,
     PRODUCT_SCOPE_PREFIXES,
+    projectListArgs,
+    projectTitlesFromListing,
+    projectTitlesFromRow,
     pullRequestMergeabilityArgs,
     pullRequestMetadataArgs,
     pullRequestLabelMetadataFromRow,
@@ -63,6 +70,7 @@ import {
     parsePublishLaneArgs,
     parsePublishWorktrees,
     PUBLISH_LANE_TEST_GUIDANCE,
+    pullRequestProjectItemsArgs,
     PUBLISH_LANE_USAGE,
     fetchPublishBaseSha,
     publishLane,
@@ -264,8 +272,10 @@ type FakeInput = {
     /** `branch.<branch>.sourdaw-author-model` as publish reads it back; `null` records no model. */
     authorModel?: string | null;
     /** Raw `gh issue view` rows for the tracker metadata fixture. */
-    issueTracker?: { labels?: unknown[]; milestone?: { title?: unknown } | null };
+    issueTracker?: { labels?: unknown[]; milestone?: { title?: unknown } | null; projectItems?: unknown[] };
     openMilestoneTitles?: string[];
+    /** The owner's live project titles as the verified operator credential would list them. */
+    knownProjects?: string[];
     /** The repository label list `gh label list --limit 200 --json name,description` would answer. */
     repositoryLabels?: LabelRow[];
     /** Current pull-request metadata `gh pr view` would answer; defaults to a complete state. */
@@ -273,6 +283,7 @@ type FakeInput = {
         labels: string[];
         fencedAuthorLabels?: string[];
         milestoneTitle?: string;
+        projectTitles?: string[];
     };
 };
 
@@ -378,6 +389,14 @@ function fakePort(input: FakeInput = {}) {
             calls.push('milestones');
             return input.openMilestoneTitles ?? [];
         },
+        knownProjectTitles: () => {
+            calls.push('projectList');
+            return input.knownProjects ?? [];
+        },
+        readPullRequestProjectTitles: (number) => {
+            calls.push(`prProjects:${number}`);
+            return currentMetadata.projectTitles ?? [];
+        },
         knownLabels: () => {
             calls.push('labelList');
             return input.repositoryLabels ?? [];
@@ -400,6 +419,9 @@ function fakePort(input: FakeInput = {}) {
                     plan.removeLabels.join(',') || '-'
                 }`
             );
+            if (plan.addProjectTitles.length > 0) {
+                calls.push(`projectEdit:${number}:${plan.addProjectTitles.join(',')}`);
+            }
         },
         // Logging is ordered against the mutating calls, so it shares their ledger.
         log: (message) => {
@@ -2548,7 +2570,36 @@ describe('lane publish', () => {
             milestone: 'v1.2',
             help: false,
         });
-        expect(() => parsePublishLaneArgs(['12', '--project', 'Roadmap'])).toThrow(/unknown option: --project/);
+        expect(parsePublishLaneArgs(['12', '--project', 'Roadmap'])).toEqual({
+            issue: 12,
+            projects: ['Roadmap'],
+            help: false,
+        });
+        expect(
+            parsePublishLaneArgs([
+                '12',
+                '--model',
+                'GLM-5.3',
+                '--milestone',
+                'v1.2',
+                '--project',
+                'Roadmap',
+                '--project',
+                'Backlog',
+            ])
+        ).toEqual({
+            issue: 12,
+            model: 'glm-5.3',
+            milestone: 'v1.2',
+            projects: ['Roadmap', 'Backlog'],
+            help: false,
+        });
+        expect(parsePublishLaneArgs(['--project', 'Roadmap', '--project', 'Roadmap'])).toEqual({
+            projects: ['Roadmap'],
+            help: false,
+        });
+        expect(() => parsePublishLaneArgs(['12', '--project'])).toThrow(/usage/);
+        expect(() => parsePublishLaneArgs(['12', '--project', '--label'])).toThrow(/usage/);
         expect(parsePublishLaneArgs(['12', '--label', 'bug', '--label', 'ENHANCEMENT', '--label', 'bug'])).toEqual({
             issue: 12,
             labels: ['bug', 'ENHANCEMENT'],
@@ -4033,14 +4084,14 @@ describe('lane publish', () => {
         });
 
         it('removes exactly the fenced authorship labels a model change supersedes', () => {
-            const target = { model: 'glm-5.3', labels: ['glm-5.3'] };
+            const target = { model: 'glm-5.3', labels: ['glm-5.3'], projectTitles: [] };
             // A republish with a different --model leaves the previous fence behind (the old
             // add-only plan accumulated them); only the current model's fence may stay.
             const plan = metadataEditPlan(target, {
                 labels: ['glm-5.3', 'glm-5.3-flash'],
                 fencedAuthorLabels: ['glm-5.3', 'glm-5.3-flash'],
             });
-            expect(plan).toEqual({ addLabels: [], removeLabels: ['glm-5.3-flash'] });
+            expect(plan).toEqual({ addLabels: [], removeLabels: ['glm-5.3-flash'], addProjectTitles: [] });
             // Every stale fence goes, not just the first.
             expect(
                 metadataEditPlan(target, {
@@ -4094,6 +4145,7 @@ describe('lane publish', () => {
                 model: 'glm-5.3',
                 labels: ['glm-5.3', 'bug'],
                 milestoneTitle: 'v1.2',
+                projectTitles: [],
             };
             const plan = metadataEditPlan(target, {
                 labels: ['glm-5.3', 'enhancement'],
@@ -4104,6 +4156,7 @@ describe('lane publish', () => {
                 addLabels: ['bug'],
                 removeLabels: [],
                 milestoneTitle: 'v1.2',
+                addProjectTitles: [],
             });
             if (plan === undefined) {
                 throw new Error('expected a metadata edit plan');
@@ -4124,7 +4177,7 @@ describe('lane publish', () => {
 
         it('composes one edit carrying every missing label', () => {
             const plan = metadataEditPlan(
-                { model: 'glm-5.3', labels: ['glm-5.3', 'bug', 'security'] },
+                { model: 'glm-5.3', labels: ['glm-5.3', 'bug', 'security'], projectTitles: [] },
                 { labels: [], fencedAuthorLabels: [] }
             );
             if (plan === undefined) {
@@ -4151,6 +4204,7 @@ describe('lane publish', () => {
                     model: 'glm-5.3',
                     labels: ['glm-5.3', 'bug'],
                     milestoneTitle: 'v1.2',
+                    projectTitles: [],
                 },
                 {
                     labels: ['bug', 'glm-5.3'],
@@ -4159,6 +4213,40 @@ describe('lane publish', () => {
                 }
             );
             expect(complete).toBeUndefined();
+        });
+
+        it('plans only missing project links separately from the App-owned metadata edit', () => {
+            const target = {
+                model: 'glm-5.3',
+                labels: ['glm-5.3'],
+                projectTitles: ['Roadmap', 'Sourdaw Bugs'],
+            };
+            const plan = metadataEditPlan(target, {
+                labels: ['glm-5.3'],
+                fencedAuthorLabels: ['glm-5.3'],
+                projectTitles: ['Sourdaw Bugs'],
+            });
+            expect(plan).toEqual({ addLabels: [], removeLabels: [], addProjectTitles: ['Roadmap'] });
+            if (plan === undefined) {
+                throw new Error('expected a metadata edit plan');
+            }
+            expect(applyPullRequestMetadataArgs(41, plan)).not.toContain('--add-project');
+            expect(addPullRequestProjectsArgs(41, plan.addProjectTitles)).toEqual([
+                'pr',
+                'edit',
+                '41',
+                '--repo',
+                'jcosta33/sourdaw',
+                '--add-project',
+                'Roadmap',
+            ]);
+            expect(
+                metadataEditPlan(target, {
+                    labels: ['glm-5.3'],
+                    fencedAuthorLabels: ['glm-5.3'],
+                    projectTitles: ['Sourdaw Bugs', 'Roadmap'],
+                })
+            ).toBeUndefined();
         });
 
         it('labels and asserts metadata on a freshly created pull request', () => {
@@ -4519,17 +4607,300 @@ describe('lane publish', () => {
             expect(unknownMilestone.calls.some((call) => call.startsWith('label:'))).toBe(false);
         });
 
-        it('publishes without any project membership read, flag, or write', () => {
+        it('makes no project calls without --project on a bound issue, including when the issue has project items', () => {
             const { port, calls } = fakePort({
-                issueTracker: { labels: [{ name: 'bug' }], milestone: null },
+                issueTracker: {
+                    labels: [{ name: 'bug' }],
+                    milestone: null,
+                    projectItems: [{ title: 'Issue Board' }],
+                },
+                knownProjects: ['Issue Board'],
                 currentMetadata: { labels: [] },
             });
 
             expect(publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY)).toBe(88);
 
-            expect(calls.some((call) => /project/i.test(call))).toBe(false);
-            expect(Object.keys(port).filter((name) => /project/i.test(name))).toEqual([]);
-            expect(() => parsePublishLaneArgs(['12', '--project', 'Roadmap'])).toThrow(/unknown option: --project/);
+            expect(
+                calls.some(
+                    (call) =>
+                        call === 'projectList' || call.startsWith('prProjects:') || call.startsWith('projectEdit:')
+                )
+            ).toBe(false);
+            expect(calls).toContain('metaEdit:88:glm-5.3,bug:-:-');
+        });
+
+        it('makes no project calls without --project on an issueless lane whose subject could have derived one', () => {
+            const { port, calls } = fakePort({
+                trees: [...otherAuthorLanes(), worktree({ path: CLEANUP_LANE, branch: 'agent/cleanup' })],
+                cwd: CLEANUP_LANE,
+                subject: 'fix(ui): urgent regression',
+                knownProjects: ['Sourdaw Bugs'],
+                currentMetadata: { labels: [] },
+            });
+
+            expect(publishLane(undefined, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY)).toBe(88);
+
+            expect(
+                calls.some(
+                    (call) =>
+                        call === 'projectList' || call.startsWith('prProjects:') || call.startsWith('projectEdit:')
+                )
+            ).toBe(false);
+            expect(calls.some((call) => call.startsWith('metaEdit:'))).toBe(true);
+        });
+
+        it('resolves explicit --project titles case-insensitively and links only those titles', () => {
+            const { port, calls } = fakePort({
+                issueTracker: { labels: [{ name: 'bug' }], projectItems: [{ title: 'Issue Board' }] },
+                knownProjects: ['Explicit Board', 'Sourdaw Roadmap', 'Issue Board'],
+                currentMetadata: { labels: [modelLabelName('glm-5.3')], projectTitles: [] },
+            });
+
+            expect(
+                publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
+                    projects: ['explicit board', 'EXPLICIT BOARD', 'sourdaw roadmap'],
+                })
+            ).toBe(88);
+
+            expect(calls).toContain('projectList');
+            expect(calls.indexOf('projectList')).toBeLessThan(calls.indexOf('push:agent/12/work'));
+            expect(calls).toContain('prProjects:88');
+            expect(calls.filter((call) => call.startsWith('projectEdit:'))).toEqual([
+                'projectEdit:88:Explicit Board,Sourdaw Roadmap',
+            ]);
+            expect(calls.join('\n')).not.toContain('Issue Board');
+        });
+
+        it('refuses an unknown --project title before any write', () => {
+            const { port, calls } = fakePort({ knownProjects: ['Roadmap'], currentMetadata: { labels: [] } });
+
+            expect(() =>
+                publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
+                    projects: ['Nope'],
+                })
+            ).toThrow(/--project "Nope" matches no project in gh project list/);
+
+            expect(calls).toContain('projectList');
+            expect(calls.some((call) => call.startsWith('push:') || call.startsWith('create:'))).toBe(false);
+            expect(calls.some((call) => call.startsWith('label:'))).toBe(false);
+            expect(calls.some((call) => call.startsWith('metaEdit:') || call.startsWith('projectEdit:'))).toBe(false);
+        });
+
+        it('fails an explicit --project before writes when the operator project listing is unavailable', () => {
+            const { port, calls } = fakePort({ currentMetadata: { labels: [] } });
+            port.knownProjectTitles = () => {
+                calls.push('projectList');
+                throw new Error('cannot read stored orchestrator authentication');
+            };
+
+            expect(() =>
+                publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
+                    projects: ['Roadmap'],
+                })
+            ).toThrow(
+                /cannot list the owner's projects with the verified operator credential \(cannot read stored orchestrator authentication\); an explicit --project link requires that credential/
+            );
+
+            expect(calls).toContain('projectList');
+            expect(calls.some((call) => call.startsWith('push:') || call.startsWith('create:'))).toBe(false);
+            expect(calls.some((call) => call.startsWith('label:'))).toBe(false);
+            expect(calls.some((call) => call.startsWith('metaEdit:') || call.startsWith('projectEdit:'))).toBe(false);
+        });
+
+        it('adds only missing project links and is a no-op when the pull request already carries them', () => {
+            const partial = fakePort({
+                knownProjects: ['Roadmap', 'Sourdaw Bugs'],
+                currentMetadata: { labels: [modelLabelName('glm-5.3')], projectTitles: ['Roadmap'] },
+            });
+            expect(
+                publishLane(12, partial.port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
+                    projects: ['roadmap', 'sourdaw bugs'],
+                })
+            ).toBe(88);
+            expect(partial.calls).toContain('prProjects:88');
+            expect(partial.calls.filter((call) => call.startsWith('projectEdit:'))).toEqual([
+                'projectEdit:88:Sourdaw Bugs',
+            ]);
+
+            const complete = fakePort({
+                knownProjects: ['Roadmap'],
+                currentMetadata: { labels: [modelLabelName('glm-5.3')], projectTitles: ['Roadmap'] },
+            });
+            expect(
+                publishLane(12, complete.port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
+                    projects: ['ROADMAP'],
+                })
+            ).toBe(88);
+            expect(complete.calls).toContain('projectList');
+            expect(complete.calls).toContain('prProjects:88');
+            expect(complete.calls.some((call) => call.startsWith('metaEdit:') || call.startsWith('projectEdit:'))).toBe(
+                false
+            );
+        });
+
+        it('never inherits issue membership or derives a project from the subject type', () => {
+            const bound = fakePort({
+                issueTracker: { projectItems: [{ title: 'Issue Board' }] },
+                knownProjects: ['Issue Board', 'Sourdaw Bugs', 'Explicit Board'],
+                currentMetadata: { labels: [modelLabelName('glm-5.3')], projectTitles: [] },
+            });
+            publishLane(12, bound.port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
+                projects: ['Explicit Board'],
+            });
+            expect(bound.calls.filter((call) => call.startsWith('projectEdit:'))).toEqual([
+                'projectEdit:88:Explicit Board',
+            ]);
+            expect(bound.calls.join('\n')).not.toContain('Issue Board');
+            expect(bound.calls.join('\n')).not.toContain('Sourdaw Bugs');
+
+            const issueless = fakePort({
+                trees: [...otherAuthorLanes(), worktree({ path: CLEANUP_LANE, branch: 'agent/cleanup' })],
+                cwd: CLEANUP_LANE,
+                subject: 'fix(ui): urgent regression',
+                knownProjects: ['Sourdaw Bugs', 'Explicit Board'],
+                currentMetadata: { labels: [modelLabelName('glm-5.3')], projectTitles: [] },
+            });
+            publishLane(undefined, issueless.port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
+                projects: ['Explicit Board'],
+            });
+            expect(issueless.calls.filter((call) => call.startsWith('projectEdit:'))).toEqual([
+                'projectEdit:88:Explicit Board',
+            ]);
+        });
+
+        it('parses project rows and arguments and canonicalizes against the live listing', () => {
+            expect(projectTitlesFromListing({ projects: [{ title: 'Roadmap' }, { title: 'Bugs' }] })).toEqual([
+                'Roadmap',
+                'Bugs',
+            ]);
+            expect(projectTitlesFromRow({ projectItems: [{ title: 'Roadmap' }, {}, { title: 'Roadmap' }] })).toEqual([
+                'Roadmap',
+            ]);
+            expect(canonicalProjectTitle('ROADMAP', ['Roadmap'])).toBe('Roadmap');
+            expect(() => canonicalProjectTitle('Nope', ['Roadmap'])).toThrow(
+                /--project "Nope" matches no project in gh project list/
+            );
+            expect(projectListArgs('jcosta33')).toEqual(['project', 'list', '--owner', 'jcosta33', '--format', 'json']);
+            expect(pullRequestProjectItemsArgs(41)).toEqual([
+                'pr',
+                'view',
+                '41',
+                '--repo',
+                'jcosta33/sourdaw',
+                '--json',
+                'projectItems',
+            ]);
+            expect(addPullRequestProjectsArgs(41, ['Sourdaw Bugs', 'Roadmap'])).toEqual([
+                'pr',
+                'edit',
+                '41',
+                '--repo',
+                'jcosta33/sourdaw',
+                '--add-project',
+                'Sourdaw Bugs',
+                '--add-project',
+                'Roadmap',
+            ]);
+        });
+
+        it('uses the operator token for explicit project calls and the App token for the rest', () => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-publish-project-operator-'));
+            try {
+                const log = join(root, 'gh.log');
+                const ghPath = join(root, 'gh');
+                writeFileSync(
+                    ghPath,
+                    [
+                        '#!/usr/bin/env node',
+                        "import { appendFileSync } from 'node:fs';",
+                        'const args = process.argv.slice(2);',
+                        `appendFileSync(${JSON.stringify(log)}, JSON.stringify({ token: process.env.GH_TOKEN, args }) + '\\n');`,
+                        "if (args[0] === 'project') console.log(JSON.stringify({ projects: [{ title: 'Sourdaw Bugs' }], totalCount: 1 }));",
+                        "else if (args[0] === 'pr' && args[1] === 'view' && args.includes('projectItems')) console.log(JSON.stringify({ projectItems: [] }));",
+                    ].join('\n')
+                );
+                chmodSync(ghPath, 0o700);
+                const app: GhSession = {
+                    configDir: join(root, 'app'),
+                    env: { PATH: process.env.PATH, GH_TOKEN: 'app-token' },
+                    dispose: () => undefined,
+                };
+                let sessions = 0;
+                let disposed = 0;
+                const operator = operatorSessionAccess({}, () => {
+                    sessions += 1;
+                    return {
+                        session: {
+                            configDir: join(root, 'operator'),
+                            env: { PATH: process.env.PATH, GH_TOKEN: 'operator-token' },
+                            dispose: () => {
+                                disposed += 1;
+                            },
+                        },
+                    };
+                });
+                const port = shellPort(app, root, root, { git: 'git', gh: ghPath }, operator);
+
+                expect(port.knownProjectTitles()).toEqual(['Sourdaw Bugs']);
+                expect(port.readPullRequestProjectTitles(88)).toEqual([]);
+                port.applyPullRequestMetadata(88, {
+                    addLabels: ['bug'],
+                    removeLabels: [],
+                    addProjectTitles: ['Sourdaw Bugs'],
+                });
+                operator.dispose();
+
+                expect(sessions).toBe(1);
+                expect(disposed).toBe(1);
+                const entries = readFileSync(log, 'utf8')
+                    .trim()
+                    .split('\n')
+                    .map((line) => parseJson<{ token: string; args: string[] }>(line, 'gh call log line'));
+                expect(entries).toHaveLength(4);
+                const isProjectCall = (entry: { args: string[] }) =>
+                    entry.args[0] === 'project' ||
+                    entry.args.includes('projectItems') ||
+                    entry.args.includes('--add-project');
+                for (const entry of entries.filter(isProjectCall)) {
+                    expect(entry.token).toBe('operator-token');
+                }
+                for (const entry of entries.filter((entry) => !isProjectCall(entry))) {
+                    expect(entry.token).toBe('app-token');
+                }
+            } finally {
+                rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+            }
+        });
+
+        it('opens operatorSessionAccess only on first use and disposes it once', () => {
+            let authCalls = 0;
+            let disposeCalls = 0;
+            const access = operatorSessionAccess({}, () => {
+                authCalls += 1;
+                return {
+                    session: {
+                        configDir: '/tmp/sourdaw-operator',
+                        env: {},
+                        dispose: () => {
+                            disposeCalls += 1;
+                        },
+                    },
+                };
+            });
+
+            access.dispose();
+            expect(authCalls).toBe(0);
+            expect(disposeCalls).toBe(0);
+
+            access.session();
+            access.session();
+            expect(authCalls).toBe(1);
+            expect(disposeCalls).toBe(0);
+
+            access.dispose();
+            expect(disposeCalls).toBe(1);
+            access.dispose();
+            expect(disposeCalls).toBe(1);
         });
 
         it('reports a failed metadata edit as safely re-assertable', () => {

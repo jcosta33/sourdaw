@@ -17,6 +17,7 @@ import {
     REQUIRED_REPOSITORY,
     assertRequiredRepository,
     assertTrustedExecutingBlob,
+    authenticateOrchestratorSession,
     authenticatePublishingAuthor,
     isAuthorBotNodeId,
     githubAuthorizationGitEnv,
@@ -115,7 +116,7 @@ export type StackPublicationContext = {
 };
 
 export const PUBLISH_LANE_USAGE =
-    'usage: pnpm lane:publish <issue-number | --lane <absolute-path>> [--relates] [--title <conventional-subject>] [--summary <text>] [--test <instructions>] [--model <model>] [--milestone <title>] [--label <name>]\n       pnpm lane:publish --adopt-pr <pr> --expected-head <full-sha> --model <model> (local custody only; no App mint, source push or PR write)';
+    'usage: pnpm lane:publish <issue-number | --lane <absolute-path>> [--relates] [--title <conventional-subject>] [--summary <text>] [--test <instructions>] [--model <model>] [--milestone <title>] [--project <title>] [--label <name>]\n       pnpm lane:publish --adopt-pr <pr> --expected-head <full-sha> --model <model> (local custody only; no App mint, source push or PR write)';
 
 /**
  * The source trees whose changes a user runs in the app: a lane touching any of them is product
@@ -181,11 +182,13 @@ export function trustedPublishRuntime(env: NodeJS.ProcessEnv = process.env): Tru
 
 /**
  * Flag-authored metadata overrides for one publication. `model` is pre-normalized by argv parsing;
- * `milestone` and `labels` are validated against live tracker state before anything is written.
+ * `milestone`, explicit `projects`, and `labels` are validated against live tracker state before
+ * anything is written. Projects are opt-in only: no issue, subject or type can supply them.
  */
 export type PublishMetadataFlags = {
     model?: string;
     milestone?: string;
+    projects?: string[];
     labels?: string[];
 };
 
@@ -202,6 +205,8 @@ export type PublishMetadataTarget = {
     model: string;
     labels: string[];
     milestoneTitle?: string;
+    /** Only explicit `--project` flags may populate this list. */
+    projectTitles: string[];
 };
 
 /**
@@ -212,6 +217,7 @@ export type MetadataEditPlan = {
     addLabels: string[];
     removeLabels: string[];
     milestoneTitle?: string;
+    addProjectTitles: string[];
 };
 
 export const MODEL_LABEL_COLOR = '8250df';
@@ -327,6 +333,34 @@ export function openMilestoneTitlesFromRows(rows: unknown): string[] {
     });
 }
 
+/** The project titles carried by a pull request's `projectItems` row, deduped. */
+export function projectTitlesFromRow(row: { projectItems?: unknown[] }): string[] {
+    return [
+        ...new Set(
+            (row.projectItems ?? []).flatMap((item) => {
+                const title = titleOf(item);
+                return title === undefined ? [] : [title];
+            })
+        ),
+    ];
+}
+
+/** `gh project list --format json` answers `{"projects":[...],"totalCount":N}`, not a bare array. */
+export function projectTitlesFromListing(listing: unknown): string[] {
+    if (
+        typeof listing !== 'object' ||
+        listing === null ||
+        !('projects' in listing) ||
+        !Array.isArray(listing.projects)
+    ) {
+        fail('project list returned malformed data');
+    }
+    return listing.projects.flatMap((project) => {
+        const title = titleOf(project);
+        return title === undefined ? [] : [title];
+    });
+}
+
 export type PullRequestMetadataRow = {
     labels?: unknown[];
     milestone?: { title?: unknown } | null;
@@ -370,6 +404,14 @@ export function canonicalMilestoneTitle(title: string, openTitles: string[]): st
     const canonical = openTitles.find((open) => open.toLowerCase() === title.toLowerCase());
     if (canonical === undefined) {
         fail(`--milestone "${title}" matches no open milestone in ${REQUIRED_REPOSITORY}`);
+    }
+    return canonical;
+}
+
+export function canonicalProjectTitle(title: string, knownTitles: string[]): string {
+    const canonical = knownTitles.find((known) => known.toLowerCase() === title.toLowerCase());
+    if (canonical === undefined) {
+        fail(`--project "${title}" matches no project in gh project list for ${REQUIRED_REPOSITORY}'s owner`);
     }
     return canonical;
 }
@@ -457,7 +499,7 @@ export function labelRowsFromListing(rows: unknown): LabelRow[] {
  */
 export function metadataEditPlan(
     target: PublishMetadataTarget,
-    current: PullRequestLabelMetadata
+    current: PullRequestLabelMetadata & { projectTitles?: string[] }
 ): MetadataEditPlan | undefined {
     const currentModelLabel = modelLabelName(target.model).toLowerCase();
     const removeLabels = current.fencedAuthorLabels.filter((label) => label.toLowerCase() !== currentModelLabel);
@@ -466,17 +508,29 @@ export function metadataEditPlan(
         target.milestoneTitle !== undefined && current.milestoneTitle !== target.milestoneTitle
             ? target.milestoneTitle
             : undefined;
-    if (addLabels.length === 0 && removeLabels.length === 0 && milestoneTitle === undefined) {
+    const currentProjectTitles = current.projectTitles ?? [];
+    const addProjectTitles = target.projectTitles.filter((title) => !currentProjectTitles.includes(title));
+    if (
+        addLabels.length === 0 &&
+        removeLabels.length === 0 &&
+        milestoneTitle === undefined &&
+        addProjectTitles.length === 0
+    ) {
         return undefined;
     }
     return {
         addLabels,
         removeLabels,
         ...(milestoneTitle === undefined ? {} : { milestoneTitle }),
+        addProjectTitles,
     };
 }
 
-/** Labels and milestone: those are the author App's metadata to write. */
+/**
+ * Labels and milestone are the author App's metadata to write. `--add-project` needs the operator
+ * credential and travels in its own edit, so mixing it in here would fail the whole edit and leave
+ * the labels unapplied too.
+ */
 export function applyPullRequestMetadataArgs(number: number, plan: MetadataEditPlan): string[] {
     return [
         'pr',
@@ -487,6 +541,17 @@ export function applyPullRequestMetadataArgs(number: number, plan: MetadataEditP
         ...plan.addLabels.flatMap((label) => ['--add-label', label]),
         ...plan.removeLabels.flatMap((label) => ['--remove-label', label]),
         ...(plan.milestoneTitle === undefined ? [] : ['--milestone', plan.milestoneTitle]),
+    ];
+}
+
+export function addPullRequestProjectsArgs(number: number, titles: string[]): string[] {
+    return [
+        'pr',
+        'edit',
+        String(number),
+        '--repo',
+        REQUIRED_REPOSITORY,
+        ...titles.flatMap((title) => ['--add-project', title]),
     ];
 }
 
@@ -593,6 +658,9 @@ export type PublishLanePort = {
         labels: LabelRow[];
     };
     openMilestoneTitles: () => string[];
+    /** Operator-credentialed: user-owned Projects v2 are unreachable for an installation token. */
+    knownProjectTitles: () => string[];
+    readPullRequestProjectTitles: (number: number) => string[];
     knownLabels: () => LabelRow[];
     readPullRequestMetadata: (number: number) => PullRequestLabelMetadata;
     applyPullRequestMetadata: (number: number, plan: MetadataEditPlan) => void;
@@ -609,6 +677,7 @@ export function parsePublishLaneArgs(args: string[]): {
     title?: string;
     model?: string;
     milestone?: string;
+    projects?: string[];
     labels?: string[];
     help: boolean;
     adoptPr?: number;
@@ -632,6 +701,7 @@ export function parsePublishLaneArgs(args: string[]): {
     let title: string | undefined;
     let model: string | undefined;
     let milestone: string | undefined;
+    const projects: string[] = [];
     const labels: string[] = [];
     for (let index = 0; index < args.length; index += 1) {
         const arg = args[index];
@@ -688,6 +758,15 @@ export function parsePublishLaneArgs(args: string[]): {
             index += 1;
             continue;
         }
+        if (arg === '--project') {
+            const value = args[index + 1];
+            if (value === undefined || value.startsWith('--')) {
+                fail(PUBLISH_LANE_USAGE);
+            }
+            projects.push(value);
+            index += 1;
+            continue;
+        }
         if (arg === '--label') {
             const value = args[index + 1];
             if (value === undefined || value.startsWith('--')) {
@@ -717,6 +796,10 @@ export function parsePublishLaneArgs(args: string[]): {
         }
         issue = assertIssueNumber(arg, PUBLISH_LANE_USAGE);
     }
+    const projectFlags: { projects?: string[] } = {};
+    if (projects.length > 0) {
+        projectFlags.projects = [...new Set(projects)];
+    }
     return {
         ...(issue === undefined ? {} : { issue }),
         ...(lanePath === undefined ? {} : { lanePath }),
@@ -726,6 +809,7 @@ export function parsePublishLaneArgs(args: string[]): {
         ...(title === undefined ? {} : { title }),
         ...(model === undefined ? {} : { model }),
         ...(milestone === undefined ? {} : { milestone }),
+        ...projectFlags,
         ...(labels.length === 0 ? {} : { labels: [...new Set(labels)] }),
         help: false,
     };
@@ -1521,8 +1605,11 @@ export function prepareAdoptedPublication(
  * left unset rather than forced onto the pull request. Descriptive labels come from the same
  * issue read (minus the retired issue-workflow namespaces and authorship labels), or on an
  * issueless lane from the conventional subject, and `--label` adds more by live canonical name;
- * unlike authorship labels they are never created on demand. The model record is written only
- * after every validation here has passed, so a refused run leaves the shared git config untouched.
+ * unlike authorship labels they are never created on demand. Explicit `--project` titles are the
+ * only project source: they resolve case-insensitively against the live owner listing through the
+ * verified operator credential, never from the issue or the subject type. The model record is
+ * written only after every validation here has passed, so a refused run leaves the shared git
+ * config untouched.
  *
  * `subject` is the pull request's effective title: an explicit replacement, otherwise the frozen
  * existing title or newest non-merge lane subject on a fresh create. A follow-up commit alone must
@@ -1539,7 +1626,7 @@ function resolvePublishMetadata(
 ): PublishMetadataTarget | undefined {
     const flaggedModel = flags?.model;
     if (lane.legacy && flaggedModel === undefined) {
-        if (flags?.milestone !== undefined || flags?.labels !== undefined) {
+        if (flags?.milestone !== undefined || flags?.projects !== undefined || flags?.labels !== undefined) {
             fail('metadata flags require --model on a legacy lane; its pull request predates lane:publish');
         }
         return undefined;
@@ -1564,6 +1651,7 @@ function resolvePublishMetadata(
             }
         }
     }
+    const projectTitles = resolveExplicitProjectTitles(flags?.projects, port);
     // One label-list read serves both the label-creation collision guard and `--label`
     // canonicalization; the collision guard needs it on every conforming publish, flags or not.
     const knownLabels = port.knownLabels();
@@ -1581,6 +1669,7 @@ function resolvePublishMetadata(
         // anything a test could reach on its own — which is why no dedicated test pins it.
         labels: [...new Set([modelLabelName(model), ...descriptive])],
         ...(milestoneTitle === undefined ? {} : { milestoneTitle }),
+        projectTitles,
     };
 }
 
@@ -1616,6 +1705,24 @@ function resolveDescriptiveLabels(
     return [...new Set([...carried, ...canonical])];
 }
 
+function resolveExplicitProjectTitles(flaggedTitles: string[] | undefined, port: PublishLanePort): string[] {
+    if (flaggedTitles === undefined || flaggedTitles.length === 0) {
+        return [];
+    }
+    let knownTitles: string[];
+    try {
+        knownTitles = port.knownProjectTitles();
+    } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        return fail(
+            `cannot list the owner's projects with the verified operator credential (${reason}); ` +
+                'an explicit --project link requires that credential'
+        );
+    }
+    const canonical = flaggedTitles.map((title) => canonicalProjectTitle(title, knownTitles));
+    return [...new Set(canonical)];
+}
+
 function readRecordedAuthorModel(branch: string, port: PublishLanePort): string {
     const recorded = port.readAuthorModel(branch);
     if (recorded === undefined) {
@@ -1635,7 +1742,8 @@ function readRecordedAuthorModel(branch: string, port: PublishLanePort): string 
  */
 function assertPullRequestMetadata(number: number, target: PublishMetadataTarget, port: PublishLanePort): void {
     const current = port.readPullRequestMetadata(number);
-    const plan = metadataEditPlan(target, current);
+    const projectTitles = target.projectTitles.length === 0 ? [] : port.readPullRequestProjectTitles(number);
+    const plan = metadataEditPlan(target, { ...current, projectTitles });
     if (plan === undefined) {
         return;
     }
@@ -1985,6 +2093,36 @@ function readRemoteMainBaseSha(transport: GitRunner): string {
     return transport.capture(['rev-parse', '--verify', 'FETCH_HEAD^{commit}']);
 }
 
+/**
+ * The verified operator credential, opened on its first project read and reused for the rest of the
+ * publish. Opening it lazily keeps every publish without explicit `--project` flags working on a
+ * machine that holds no operator credential at all, and keeps the token's lifetime to the window
+ * that needs it.
+ */
+export type OperatorSessionAccess = {
+    session: () => GhSession;
+    dispose: () => void;
+};
+
+export function operatorSessionAccess(
+    env: NodeJS.ProcessEnv,
+    authenticate: (input: { env: NodeJS.ProcessEnv }) => { session: GhSession } = authenticateOrchestratorSession
+): OperatorSessionAccess {
+    let opened: GhSession | undefined;
+    return {
+        session: () => {
+            if (opened === undefined) {
+                opened = authenticate({ env }).session;
+            }
+            return opened;
+        },
+        dispose: () => {
+            opened?.dispose();
+            opened = undefined;
+        },
+    };
+}
+
 export function fetchPublishBaseSha(gitPath: string, primaryRoot: string, env: NodeJS.ProcessEnv): string {
     return withIsolatedReadGitTransport(
         {
@@ -1999,7 +2137,8 @@ export function shellPort(
     session: GhSession,
     cwd: string = process.cwd(),
     resolvedPrimaryRoot?: string,
-    executables: { git: string; gh: string } = { git: 'git', gh: 'gh' }
+    executables: { git: string; gh: string } = { git: 'git', gh: 'gh' },
+    operator?: OperatorSessionAccess
 ): PublishLanePort {
     const primaryRoot =
         resolvedPrimaryRoot ??
@@ -2008,6 +2147,10 @@ export function shellPort(
             cwd
         );
     const token = session.env.GH_TOKEN ?? '';
+    const [repositoryOwner] = REQUIRED_REPOSITORY.split('/');
+    if (repositoryOwner === undefined) {
+        fail(`invalid GitHub repository: ${REQUIRED_REPOSITORY}`);
+    }
     const repositoryGit = (directory: string): GitRunner => ({
         capture: (args) => spawnCapture(executables.git, args, { cwd: directory, env: session.env }),
         run: (args) => spawnRun(executables.git, args, { cwd: directory, env: session.env }),
@@ -2015,6 +2158,14 @@ export function shellPort(
     const credential = { token, helperDir: session.configDir };
     const gh = (args: string[]) => spawnCapture(executables.gh, args, { cwd: primaryRoot, env: session.env });
     const ghRun = (args: string[]) => spawnRun(executables.gh, args, { cwd: primaryRoot, env: session.env });
+    const operatorEnv = () => {
+        if (operator === undefined) {
+            fail('project membership needs the verified operator credential, which this port was built without');
+        }
+        return operator.session().env;
+    };
+    const operatorGh = (args: string[]) => spawnCapture(executables.gh, args, { cwd: primaryRoot, env: operatorEnv() });
+    const operatorGhRun = (args: string[]) => spawnRun(executables.gh, args, { cwd: primaryRoot, env: operatorEnv() });
     return {
         baseSha: () => withIsolatedGitTransport(repositoryGit(primaryRoot), credential, readRemoteMainBaseSha),
         worktrees: () =>
@@ -2231,6 +2382,15 @@ export function shellPort(
             ),
         openMilestoneTitles: () =>
             openMilestoneTitlesFromRows(parseJson<unknown>(gh(openMilestoneTitlesArgs()), 'open milestone titles')),
+        knownProjectTitles: () =>
+            projectTitlesFromListing(parseJson<unknown>(operatorGh(projectListArgs(repositoryOwner)), 'project list')),
+        readPullRequestProjectTitles: (number) =>
+            projectTitlesFromRow(
+                parseJson<{ projectItems?: unknown[] }>(
+                    operatorGh(pullRequestProjectItemsArgs(number)),
+                    `pull request #${number} project membership`
+                )
+            ),
         knownLabels: () => labelRowsFromListing(parseJson<unknown>(gh(labelListArgs()), 'repository label list')),
         readPullRequestMetadata: (number) =>
             pullRequestLabelMetadataFromRow(
@@ -2242,6 +2402,9 @@ export function shellPort(
         applyPullRequestMetadata: (number, plan) => {
             if (plan.addLabels.length > 0 || plan.removeLabels.length > 0 || plan.milestoneTitle !== undefined) {
                 ghRun(applyPullRequestMetadataArgs(number, plan));
+            }
+            if (plan.addProjectTitles.length > 0) {
+                operatorGhRun(addPullRequestProjectsArgs(number, plan.addProjectTitles));
             }
         },
         log: (message) => {
@@ -2356,6 +2519,14 @@ export function openMilestoneTitlesArgs(): string[] {
 
 export function pullRequestMetadataArgs(number: number): string[] {
     return ['pr', 'view', String(number), '--repo', REQUIRED_REPOSITORY, '--json', 'labels,milestone'];
+}
+
+export function projectListArgs(owner: string): string[] {
+    return ['project', 'list', '--owner', owner, '--format', 'json'];
+}
+
+export function pullRequestProjectItemsArgs(number: number): string[] {
+    return ['pr', 'view', String(number), '--repo', REQUIRED_REPOSITORY, '--json', 'projectItems'];
 }
 
 export function pullRequestMergeabilityArgs(number: number): string[] {
@@ -2735,6 +2906,10 @@ export async function runPublishLaneCli(args: string[]): Promise<number> {
                 trim: false,
             }),
     });
+    // The App session env strips every GH_/GITHUB_ variable and points gh at a throwaway config
+    // directory, so the stored operator credential is only reachable from the process-derived
+    // authorization env. The access stays unopened unless an explicit --project needs it.
+    const operator = operatorSessionAccess(authorizationEnv);
     try {
         const repository = spawnCapture(
             runtime.ghPath,
@@ -2748,23 +2923,28 @@ export async function runPublishLaneCli(args: string[]): Promise<number> {
         if (!isAuthorBotNodeId(auth.minted.actorNodeId)) {
             fail(`minted actor ${auth.minted.actorNodeId} is not ${AUTHOR_BOT_NODE_ID}`);
         }
+        const metadataFlags: PublishMetadataFlags = {
+            ...(parsed.model === undefined ? {} : { model: parsed.model }),
+            ...(parsed.milestone === undefined ? {} : { milestone: parsed.milestone }),
+            ...(parsed.labels === undefined ? {} : { labels: parsed.labels }),
+        };
+        if (parsed.projects !== undefined) {
+            metadataFlags.projects = parsed.projects;
+        }
         publishLane(
             parsed.issue,
-            shellPort(auth.session, selectionPath, primaryRoot, { git: runtime.gitPath, gh: runtime.ghPath }),
+            shellPort(auth.session, selectionPath, primaryRoot, { git: runtime.gitPath, gh: runtime.ghPath }, operator),
             parsed.relationship,
             parsed.testInstructions,
             parsed.summary,
             { ...auth.authorization, legacy: authenticationLane.legacy },
-            {
-                ...(parsed.model === undefined ? {} : { model: parsed.model }),
-                ...(parsed.milestone === undefined ? {} : { milestone: parsed.milestone }),
-                ...(parsed.labels === undefined ? {} : { labels: parsed.labels }),
-            },
+            metadataFlags,
             parsed.title
         );
         return 0;
     } finally {
         auth.session.dispose();
+        operator.dispose();
     }
 }
 

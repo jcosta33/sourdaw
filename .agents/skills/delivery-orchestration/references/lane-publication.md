@@ -52,10 +52,12 @@ otherwise, when no offered rewrite can stay off base-side history, re-create
 the named offending commits. Never a rewrite rooted at the remote tip: it
 would replay base-side commits as the App.
 
-Labels and milestone are written by the author App. Publication does not read, write or
-propagate project membership: `lane:publish` accepts no `--project` flag, derives no project
-from the issue or the subject type, and makes no project call. Project operations are not part
-of lane publication.
+Labels and milestone are written by the author App. The explicit optional repeatable
+`--project <title>` flag links the pull request to each named project through the verified operator
+credential: titles resolve case-insensitively against the live project listing, unknown titles fail
+before any metadata write, and existing membership is left alone. Publication never inherits
+project membership from the issue, derives it from the subject type, or routes issues automatically.
+Project fields and statuses are untouched.
 
 When a typed branch's type differs from the type of the title the PR will show
 (the explicit `--title`, otherwise the newest lane commit on a first publish or frozen title afterwards),
@@ -187,7 +189,10 @@ the model itself, keeping every qualifier that distinguishes capability or editi
 family (flash, mini, pro, air, codex, thinking) and dropping only deployment-routing prefixes and
 date-snapshot suffixes. `lane:publish` labels the PR with the model's bare name and carries the
 bound issue's milestone. `--milestone` overrides it by open title on any lane; leave it empty
-when none applies. Publication carries no project membership and accepts no `--project`. The PR
+when none applies. The repeatable `--project <title>` flag is the only project path: it links the
+PR to each named project through the verified operator credential after case-insensitive live-title
+resolution, leaves existing links alone, and never inherits from the issue or derives a project from
+the subject type. The PR
 carries the repository's descriptive labels: the bound issue's labels minus the `priority:` and
 retired `status:` namespaces, or on an issueless lane one type label derived from the conventional
 subject (`feat` → `enhancement`, `fix` → `bug`, `docs` → `documentation`); `--label <name>` adds
@@ -202,9 +207,11 @@ commit identity without using a credential. Run `pnpm lane:identity` to restamp 
 
 ## Issue filing and reconciliation
 
-Filing an issue is optional for work you can do now: make the change instead. Create an issue
-only when work cannot be handled now and needs an owner or next step, or when an epic is
-explicitly requested. Never file an issue to journal or validate a direct change.
+If you encounter a problem or an area needing attention, handle it without filing an issue when it
+is within your assignment, or when it is close to that work and a quick win. If it is outside your
+scope and not a quick win, file an actionable issue. Do not file an issue for work you are about to
+take on anyway. Issues are a backlog drawn from later, not a list of current work: create them for
+posterity. When the owner explicitly asks for issue-led work, follow that request.
 
 Use GitHub issues for planning handed to future agents. Never use a plan file.
 Leave assigned legacy files in `.agents/specs/` until their work is done and add
@@ -228,8 +235,9 @@ leave it empty rather than force a fit. The resolved template sets the native st
 and inventory to Backlog. Backlog forms carry the plain `tracking` label, and `tracking` and
 `needs-evidence` are ordinary labels on Backlog, not workflow state. A Todo form filed by hand in
 GitHub's UI must choose Todo, whose default is Backlog. The four `status:*` labels are retired:
-forms and `issue:file` never add them. There is no project routing, project label, or project
-write; labels are only the form's descriptive labels plus `--label`/priority handling.
+forms and `issue:file` never add them. Issue forms and `issue:file` never set project membership,
+and there is no project label or automatic routing; labels are only the form's descriptive labels
+plus `--label`/priority handling.
 
 The native tracker routes are claim, release, migration, handback and reconciliation.
 `pnpm issue:claim <issue>` claims an open Todo issue by comment election and sets native status In
