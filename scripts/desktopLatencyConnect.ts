@@ -68,10 +68,10 @@ export async function confirmPluginLive(
     let lastSample: PluginLiveSample | undefined;
     let cancelled = false;
     try {
-        await step('confirm the plugin is live on a track', () =>
+        await step('confirm the plugin is live on a track', (startedAt) =>
             waitForLivePluginOnTrack(
                 readTitle,
-                Date.now(),
+                startedAt,
                 STEP_TIMEOUT_MS,
                 (sample) => {
                     lastSample = sample;

@@ -76,7 +76,7 @@ describe('packaged plugin live diagnostic', () => {
         await vi.advanceTimersByTimeAsync(15_000);
         const error = await result;
         ok(error instanceof Error);
-        expect(error.message).toContain('engine title "waiting" at 14750 ms');
+        expect(error.message).toContain('engine title "waiting" at 14751 ms');
         await vi.runAllTimersAsync();
         expect(evaluate).toHaveBeenCalledTimes(60);
     });
