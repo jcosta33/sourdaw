@@ -130,8 +130,12 @@ function captureOwnerRow(
     row: Readonly<Record<string, unknown>> | null | undefined,
     fields: readonly string[]
 ): SourceOwnerValue | null {
-    if (row === undefined) return null;
-    if (row === null) return { present: false };
+    if (row === undefined) {
+        return null;
+    }
+    if (row === null) {
+        return { present: false };
+    }
     const value = projectSourceOwnerFields(row, fields);
     return value ? { present: true, value } : null;
 }

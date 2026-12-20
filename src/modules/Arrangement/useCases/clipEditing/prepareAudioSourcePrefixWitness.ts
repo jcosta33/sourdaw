@@ -179,7 +179,9 @@ function captureWitness(
         const before = beforeValues[index];
         const atRead = readValues[index];
         const after = afterValues[index];
-        if (!before || !atRead || !after) return null;
+        if (!before || !atRead || !after) {
+            return null;
+        }
         rows.push({ ...request, before, read: atRead, after });
     }
     const ownerWitness: TempoSourceOwnerWitness = { rows };
