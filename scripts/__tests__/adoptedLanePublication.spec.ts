@@ -132,11 +132,8 @@ function fixture() {
         },
         readIssueTrackerMetadata: () => ({ labels: [] }),
         openMilestoneTitles: () => [],
-        knownProjectTitles: () => [],
-        readIssueProjectTitles: () => [],
         knownLabels: () => [],
         readPullRequestMetadata: () => ({ labels: [MODEL], fencedAuthorLabels: [MODEL] }),
-        readPullRequestProjectTitles: () => [],
         applyPullRequestMetadata: () => {
             effects.push('metadata');
         },
