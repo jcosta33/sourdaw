@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
 
-import { getGrinderTimedParameterName } from '../../models/GrinderTimedParameterControl';
 import { GRINDER_AUDIO_PARAM_NAMES, isGrinderAudioParam } from '../../models/GrinderRuntimeControl';
+import { getGrinderTimedParameterName } from '../../models/GrinderTimedParameterControl';
 import { type RuntimeGrinderPreset } from '../../models/RuntimeGrinderPreset';
 import { createGrinderNode, isGrinderDevice } from '../GrinderNode';
 import { GRINDER_IDX, TELEMETRY_SEQ_IDX } from '../telemetryAllocator';
