@@ -50,6 +50,8 @@ pub struct OnePoleSmoother {
     pub current: f32,
     pub target: f32,
     alpha: f32,
+    tau_seconds: f32,
+    sample_rate: f32,
 }
 
 impl OnePoleSmoother {
@@ -62,6 +64,8 @@ impl OnePoleSmoother {
             } else {
                 1.0
             },
+            tau_seconds: tau,
+            sample_rate,
         }
     }
 
@@ -74,6 +78,43 @@ impl OnePoleSmoother {
     pub fn tick(&mut self) -> f32 {
         self.current += self.alpha * (self.target - self.current);
         self.current
+    }
+
+    #[inline]
+    fn frame_alpha(&self, frames: usize) -> f32 {
+        if self.tau_seconds > 0.0 {
+            1.0 - (-(frames as f32) / (self.tau_seconds * self.sample_rate)).exp()
+        } else {
+            1.0
+        }
+    }
+
+    /// Advance over `frames` rendered samples of a constant target and return
+    /// the new value.
+    ///
+    /// `tick` is the one-sample step for a per-sample caller (the voice
+    /// amplitude smoother). A control-rate caller that holds this smoother
+    /// across a block advances by the frames that block renders: the exact
+    /// one-pole step over `frames` samples is
+    /// `1 - exp(-frames / (tau * sample_rate))`, so the state after the same
+    /// elapsed time is the same however the span is split into blocks.
+    #[inline]
+    pub fn advance(&mut self, frames: usize) -> f32 {
+        if frames == 0 {
+            return self.current;
+        }
+        let alpha = self.frame_alpha(frames);
+        self.current += alpha * (self.target - self.current);
+        self.current
+    }
+
+    /// The value `frames` samples after `start` moving toward `target`,
+    /// without changing this smoother's state.
+    pub fn value_after(&self, start: f32, target: f32, frames: usize) -> f32 {
+        if frames == 0 {
+            return start;
+        }
+        start + self.frame_alpha(frames) * (target - start)
     }
 
     pub fn snap(&mut self, value: f32) {
@@ -2915,5 +2956,51 @@ mod tests {
                 "the raised sustain must hold, tick read {held}"
             );
         }
+    }
+
+    #[test]
+    fn one_pole_advance_steps_by_elapsed_frames_and_its_declared_tau() {
+        let mut smoother = OnePoleSmoother::new(0.0, 0.1, 48_000.0);
+        smoother.set_target(1.0);
+        smoother.advance(4_800);
+        assert!(
+            (smoother.current - (1.0 - (-1.0_f32).exp())).abs() < 1e-5,
+            "one 0.1 s tau must move 63.2 %, got {}",
+            smoother.current
+        );
+
+        let mut split = OnePoleSmoother::new(0.0, 0.1, 48_000.0);
+        split.set_target(1.0);
+        for _ in 0..36 {
+            split.advance(128);
+        }
+        let mut whole = OnePoleSmoother::new(0.0, 0.1, 48_000.0);
+        whole.set_target(1.0);
+        whole.advance(4_608);
+        assert!(
+            (split.current - whole.current).abs() < 1e-5,
+            "36 × 128 frames ({}) must equal one 4608-frame span ({})",
+            split.current,
+            whole.current
+        );
+
+        let mut per_sample = OnePoleSmoother::new(0.0, 0.1, 48_000.0);
+        per_sample.set_target(1.0);
+        for _ in 0..128 {
+            per_sample.tick();
+        }
+        let mut per_block = OnePoleSmoother::new(0.0, 0.1, 48_000.0);
+        per_block.set_target(1.0);
+        per_block.advance(128);
+        assert!(
+            (per_sample.current - per_block.current).abs() < 1e-5,
+            "tick is advance(1): 128 ticks ({}) vs one 128-frame advance ({})",
+            per_sample.current,
+            per_block.current
+        );
+
+        let mut immediate = OnePoleSmoother::new(0.0, 0.0, 48_000.0);
+        immediate.set_target(1.0);
+        assert_eq!(immediate.advance(16), 1.0);
     }
 }
