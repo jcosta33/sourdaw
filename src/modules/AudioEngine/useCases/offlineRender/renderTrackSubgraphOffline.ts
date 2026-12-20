@@ -416,18 +416,18 @@ export async function renderTrackSubgraphOffline({
                 continue;
             }
 
-            // The destination — the print, or the next strip downstream — with
-            // the track's DSP adjustment buses inserted in between when it has
-            // them (live routes the strip output through the bus chain).
+            // The destination — the print or next strip downstream — with the track's DSP adjustment buses in between.
             let destination: AudioNode | null = trackStripsById.get(track.outputId)?.inputNode ?? null;
             if (track.id === targetTrackId || printTrackIds.includes(track.id)) {
                 destination = offlineCtx.destination;
             }
-            const buses = adjustmentBusesByTrackId.get(track.id);
-            if (destination && buses) {
-                wireAdjustmentBusChain(strip.outputNode, buses, destination, offlineCtx);
-            } else if (destination) {
-                offlineDeterministicSum(offlineCtx).connect(strip.outputNode, destination);
+            if (destination) {
+                const buses = adjustmentBusesByTrackId.get(track.id);
+                if (buses) {
+                    wireAdjustmentBusChain(strip.outputNode, buses, destination, offlineCtx);
+                } else {
+                    offlineDeterministicSum(offlineCtx).connect(strip.outputNode, destination);
+                }
             }
 
             const sendsRendered = track.id === targetTrackId ? includeSends : true;
