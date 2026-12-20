@@ -104,8 +104,13 @@ function beginSample(processor: LevainProcessorLike, loadToken: number, sampleId
     });
 }
 
-function sendChunk(processor: LevainProcessorLike, loadToken: number, sampleId: number, data: Float32Array): void {
-    send(processor, { type: 'sampleChunk', loadToken, sampleId, data });
+function sendChunk(
+    processor: LevainProcessorLike,
+    loadToken: number,
+    sampleId: number,
+    chunk: { data: Float32Array; floatOffset: number }
+): void {
+    send(processor, { type: 'sampleChunk', loadToken, sampleId, ...chunk });
 }
 
 /** A whole sample as the loader posts it, in chunks of `chunkFloats`. */
@@ -118,7 +123,10 @@ function uploadSample(
 ): void {
     beginSample(processor, loadToken, sampleId, data.length);
     for (let offset = 0; offset < data.length; offset += chunkFloats) {
-        sendChunk(processor, loadToken, sampleId, data.slice(offset, offset + chunkFloats));
+        sendChunk(processor, loadToken, sampleId, {
+            data: data.slice(offset, offset + chunkFloats),
+            floatOffset: offset,
+        });
     }
     send(processor, { type: 'sealSample', loadToken, sampleId });
 }
@@ -226,6 +234,7 @@ describe('shipped LevainProcessor sample upload', () => {
                     type: 'sampleChunk',
                     loadToken: 1,
                     sampleId,
+                    floatOffset: offset,
                     data: data.slice(offset, offset + LEVAIN_SAMPLE_CHUNK_FLOATS),
                 });
             }
@@ -288,12 +297,17 @@ describe('shipped LevainProcessor sample upload', () => {
         uploadSample(processor, 1, 0, pcm(frames));
 
         expect(posted(processor).filter((message) => message.type === 'sampleChunkWritten')).toEqual(
-            Array.from({ length: 4 }, () => ({ type: 'sampleChunkWritten', loadToken: 1, sampleId: 0 }))
+            Array.from({ length: 4 }, (_, index) => ({
+                type: 'sampleChunkWritten',
+                loadToken: 1,
+                sampleId: 0,
+                floatOffset: index * LEVAIN_SAMPLE_CHUNK_FLOATS,
+            }))
         );
         expect(committedWhenAnswered).toEqual([1, 2, 3, 4]);
 
         beginSample(processor, 1, 1, 100);
-        sendChunk(processor, 1, 1, pcm(200));
+        sendChunk(processor, 1, 1, { data: pcm(200), floatOffset: 0 });
 
         expect(posted(processor).filter((message) => message.type === 'sampleChunkWritten')).toHaveLength(4);
         expect(errors(processor)).toEqual(['Levain sample chunk does not fit the open sample']);
@@ -316,7 +330,7 @@ describe('shipped LevainProcessor sample upload', () => {
         for (let offset = 0; offset < data.length; offset += LEVAIN_SAMPLE_CHUNK_FLOATS) {
             const chunk = data.slice(offset, offset + LEVAIN_SAMPLE_CHUNK_FLOATS);
 
-            sendChunk(processor, 1, 0, chunk);
+            sendChunk(processor, 1, 0, { data: chunk, floatOffset: offset });
 
             chunks += 1;
             expect(posted(processor).filter((message) => message.type === 'sampleChunkWritten')).toHaveLength(chunks);
@@ -373,7 +387,7 @@ describe('shipped LevainProcessor sample upload', () => {
         const processor = await createProcessor();
         beginBank(processor, 1);
         beginSample(processor, 1, 0, 1_000);
-        sendChunk(processor, 1, 0, pcm(999));
+        sendChunk(processor, 1, 0, { data: pcm(999), floatOffset: 0 });
 
         send(processor, { type: 'sealSample', loadToken: 1, sampleId: 0 });
 
@@ -391,7 +405,7 @@ describe('shipped LevainProcessor sample upload', () => {
         const watched = 2 * LEVAIN_SAMPLE_CHUNK_FLOATS * Float32Array.BYTES_PER_ELEMENT;
         const before = memoryBytes(processor, address, watched);
 
-        sendChunk(processor, 1, 0, pcm(2 * LEVAIN_SAMPLE_CHUNK_FLOATS).fill(1));
+        sendChunk(processor, 1, 0, { data: pcm(2 * LEVAIN_SAMPLE_CHUNK_FLOATS).fill(1), floatOffset: 0 });
 
         expect(errors(processor)).toEqual(['Levain sample chunk does not fit the open sample']);
         expect(memoryBytes(processor, address, watched)).toEqual(before);
@@ -404,7 +418,7 @@ describe('shipped LevainProcessor sample upload', () => {
         const address = engineOf(processor).sample_write_ptr(0);
         const before = memoryBytes(processor, address, 4_000 * Float32Array.BYTES_PER_ELEMENT);
 
-        sendChunk(processor, 1, 1, pcm(100).fill(1));
+        sendChunk(processor, 1, 1, { data: pcm(100).fill(1), floatOffset: 0 });
 
         expect(errors(processor)).toHaveLength(1);
         expect(memoryBytes(processor, address, 4_000 * Float32Array.BYTES_PER_ELEMENT)).toEqual(before);
@@ -414,11 +428,11 @@ describe('shipped LevainProcessor sample upload', () => {
         const processor = await createProcessor();
         beginBank(processor, 1);
         beginSample(processor, 1, 0, 1_000);
-        sendChunk(processor, 1, 0, pcm(900));
+        sendChunk(processor, 1, 0, { data: pcm(900), floatOffset: 0 });
         const address = engineOf(processor).sample_write_ptr(0);
         const before = memoryBytes(processor, address, 400 * Float32Array.BYTES_PER_ELEMENT);
 
-        sendChunk(processor, 1, 0, pcm(200).fill(1));
+        sendChunk(processor, 1, 0, { data: pcm(200).fill(1), floatOffset: 900 });
 
         expect(errors(processor)).toEqual(['Levain sample chunk does not fit the open sample']);
         expect(memoryBytes(processor, address, 400 * Float32Array.BYTES_PER_ELEMENT)).toEqual(before);
@@ -435,7 +449,7 @@ describe('shipped LevainProcessor sample upload', () => {
 
         beginBank(processor, 2);
         beginSample(processor, 2, 0, 3 * LEVAIN_SAMPLE_CHUNK_FLOATS);
-        sendChunk(processor, 2, 0, pcm(LEVAIN_SAMPLE_CHUNK_FLOATS));
+        sendChunk(processor, 2, 0, { data: pcm(LEVAIN_SAMPLE_CHUNK_FLOATS), floatOffset: 0 });
         send(processor, { type: 'abortSampleBank', loadToken: 2 });
 
         expect(engineOf(processor).has_retired_bank()).toBe(true);

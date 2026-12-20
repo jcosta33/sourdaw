@@ -46,7 +46,7 @@ function stageBank(
         channels: 1,
         sampleRate: 48_000,
     });
-    send(processor, { type: 'sampleChunk', loadToken, sampleId: 0, data });
+    send(processor, { type: 'sampleChunk', loadToken, sampleId: 0, floatOffset: 0, data });
     send(processor, { type: 'sealSample', loadToken, sampleId: 0 });
     send(processor, {
         type: 'addZone',
@@ -175,6 +175,7 @@ async function renderStolenAttack(incomingPcm: number): Promise<Float32Array> {
         type: 'sampleChunk',
         loadToken: 1,
         sampleId: 1,
+        floatOffset: 0,
         data: new Float32Array(SAMPLE_FRAMES).fill(incomingPcm),
     });
     send(processor, { type: 'sealSample', loadToken: 1, sampleId: 1 });

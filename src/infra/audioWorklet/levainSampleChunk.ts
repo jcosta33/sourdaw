@@ -18,7 +18,7 @@ export const LEVAIN_SAMPLE_CHUNK_FLOATS = 16_384;
  * budget per main-thread realm (it cannot derive a context from the port it is
  * given), so the one live context is bounded exactly and an offline render's
  * loads share it conservatively. The worklet answers each
- * written chunk with `sampleChunkWritten`, and the loader posts the next one
+ * written chunk with `sampleChunkWritten` identified by sample id and flat float offset; the loader posts the next one
  * only while fewer than this many are outstanding, so the worklet's queue
  * holds at most this many chunks and it cannot drain a long run of them between
  * two render quanta. This bounds queued upload work; its render-thread timing
