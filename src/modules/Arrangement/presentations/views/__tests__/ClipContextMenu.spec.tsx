@@ -195,14 +195,20 @@ vi.mock('#/components/daw/DawContextMenuSurface', () => ({
 }));
 
 vi.mock('#/components/daw/DawMenuParts', () => ({
-    DawMenuButton: ({ children, onClick, disabled, shortcut }: any) => (
-        <button onClick={onClick} disabled={disabled} data-shortcut={shortcut}>
+    DawMenuButton: ({ children, onClick, disabled, shortcut, id, 'aria-describedby': ariaDescribedBy }: any) => (
+        <button
+            onClick={onClick}
+            disabled={disabled}
+            id={id}
+            aria-describedby={ariaDescribedBy}
+            data-shortcut={shortcut}
+        >
             {children}
         </button>
     ),
     DawMenuSectionLabel: ({ children }: any) => <div>{children}</div>,
     DawMenuSeparator: () => <hr />,
-    DawMenuMutedRow: ({ children }: any) => <div>{children}</div>,
+    DawMenuMutedRow: ({ children, id }: any) => <div id={id}>{children}</div>,
     DawMenuDisabledRow: ({ children }: any) => <div>{children}</div>,
 }));
 
@@ -348,6 +354,16 @@ describe('ClipContextMenu', () => {
     it('should render without crashing', () => {
         render(<ClipContextMenu x={100} y={100} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
         expect(screen.getByText(/Split/i)).toBeInTheDocument();
+    });
+
+    it('describes the MIDI export item with its song-position and pitch-bend disclosure', () => {
+        const disclosure =
+            'Exported MIDI uses song positions from beat 0, so a later clip keeps the silence before it. Pitch bends are omitted.';
+
+        render(<ClipContextMenu x={0} y={0} clipId="midi1" splitBeat={4} onClose={mockOnClose} />);
+
+        expect(screen.getByRole('button', { name: 'Export as MIDI…' })).toHaveAccessibleDescription(disclosure);
+        expect(screen.getByText(disclosure)).toBeVisible();
     });
 
     it('should render at correct position', () => {
