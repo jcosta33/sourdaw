@@ -752,16 +752,6 @@ function captureDeleteTakeReKeyTransitions(
     });
 }
 
-function collectTrackStateClipIds(state: TrackState): ReadonlySet<string> {
-    const clipIds = new Set<string>();
-    for (const track of state.tracks) {
-        for (const clip of getHeldClips(track)) {
-            clipIds.add(clip.id);
-        }
-    }
-    return clipIds;
-}
-
 /**
  * The retired set has to be exactly the ids the prepared track state drops, and
  * every migration target has to be an id that state newly carries. A miss in
@@ -774,7 +764,7 @@ function clipIdentityTransitionMatchesPreparedState(
     existingClipIds: ReadonlySet<string>,
     nextTrackState: TrackState
 ): boolean {
-    const survivingClipIds = collectTrackStateClipIds(nextTrackState);
+    const survivingClipIds = timeOperationAlternativeOwners.collectTrackStateClipIds(nextTrackState);
     const retiredClipIds = collectRetiredClipIds(transition);
     const retired = new Set(retiredClipIds);
     if (retired.size !== retiredClipIds.length) {
@@ -1498,16 +1488,6 @@ function asPreparedHandle(
     };
 }
 
-function collectExistingClipIds(owners: readonly NormalizedOwner[]): ReadonlySet<string> {
-    const ids = new Set<string>();
-    for (const owner of owners) {
-        for (const clip of owner.clips) {
-            ids.add(clip.id);
-        }
-    }
-    return ids;
-}
-
 function compensateAppliedHandles(applied: readonly PreparedHandle[]): unknown[] {
     const failures: unknown[] = [];
     for (let index = applied.length - 1; index >= 0; index--) {
@@ -1665,7 +1645,7 @@ export function executeGlobalTimeOperation(input: ExecuteGlobalTimeOperationInpu
         return rejectResult();
     }
 
-    const existingClipIds = collectExistingClipIds(owners);
+    const existingClipIds = timeOperationAlternativeOwners.collectExistingClipIds(owners);
     const clipRequests = createClipIdentityRequests(owners, validatedInput.operation);
     let clipIdentities: readonly ClipReplayIdentity[];
     let suppliedReplayPlan: GlobalTimeReplayPlan | null = null;

@@ -1,4 +1,5 @@
 import { type Clip, type Track } from '../../models/Track';
+import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { type TrackState } from '../../repositories/track/getTrackState';
 import { createClipWriteTargetIndex } from '../../stores/resolveEligibleClipWriteTarget';
 
@@ -226,7 +227,29 @@ function runAlternativeBucketGeometry<TResult extends { state: TrackState }>(inp
     return { ...result, state: { ...result.state, tracks } };
 }
 
+function collectTrackStateClipIds(state: TrackState): ReadonlySet<string> {
+    const clipIds = new Set<string>();
+    for (const track of state.tracks) {
+        for (const clip of getHeldClips(track)) {
+            clipIds.add(clip.id);
+        }
+    }
+    return clipIds;
+}
+
+function collectExistingClipIds(owners: readonly TimeOperationOwner[]): ReadonlySet<string> {
+    const ids = new Set<string>();
+    for (const owner of owners) {
+        for (const clip of owner.clips) {
+            ids.add(clip.id);
+        }
+    }
+    return ids;
+}
+
 export const timeOperationAlternativeOwners = {
     normalizeTimeOperationOwners,
     runAlternativeBucketGeometry,
+    collectTrackStateClipIds,
+    collectExistingClipIds,
 };
