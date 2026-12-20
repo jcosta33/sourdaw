@@ -9,8 +9,8 @@ import { resetCrdtProjectAuthority } from '#/modules/CrdtDocument/useCases';
 import { createPatchWriteHarness } from '../../__tests__/patchWriteHarness';
 import { getFermenterState } from '../../stores/fermenterStore';
 import { applyFermenterMacroMapping } from '../applyFermenterMacroMapping';
-import { commitFermenterPatch } from '../commitFermenterPatch';
 import { beginFermenterMacroGesture } from '../beginFermenterMacroGesture';
+import { commitFermenterPatch } from '../commitFermenterPatch';
 import { mapFermenterPatchToDspPatch } from '../fermenterParamBridge/mapFermenterPatchToDspPatch';
 import { hydrateFermenterFromProject } from '../hydrateFermenterFromProject';
 

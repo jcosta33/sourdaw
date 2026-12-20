@@ -15,8 +15,7 @@ import { mapFermenterPatchToDspPatch } from './fermenterParamBridge/mapFermenter
 import { getFermenterDependencies } from './getFermenterDependencies';
 import { readFermenterPatchOwner } from './readFermenterPatchOwner';
 
-/** A pointer gesture auditions only runtime values until its single history commit. */
-export function beginFermenterMacroGesture(deviceId: string) {
+function captureFermenterMacroGestureSource(deviceId: string) {
     const authority = captureProjectTransitionAuthority();
     const owner = readFermenterPatchOwner(deviceId);
     const dependencies = getFermenterDependencies();
@@ -31,11 +30,6 @@ export function beginFermenterMacroGesture(deviceId: string) {
     }
     const durable = readFermenterPatchFromProjectDevice(device);
     const base = cloneFermenterPatch(getFermenterState(deviceId).patch);
-    let latest = base;
-    let closed = false;
-    let delivered: typeof base | null = null;
-    const frames = createRafBatcher<typeof base>();
-
     function ownsDevice(): boolean {
         const currentTarget = dependencies.resolveEligibleDeviceWriteTarget(deviceId);
         const currentTrack = trackStore.value?.tracks.find((candidate) => candidate.id === target.trackId);
@@ -61,6 +55,21 @@ export function beginFermenterMacroGesture(deviceId: string) {
             fermenterPatchesEqual(getFermenterState(deviceId).patch, base)
         );
     }
+
+    return { base, durable, dependencies, target, ownsDevice, isCurrent };
+}
+
+/** A pointer gesture auditions only runtime values until its single history commit. */
+export function beginFermenterMacroGesture(deviceId: string) {
+    const source = captureFermenterMacroGestureSource(deviceId);
+    if (!source) {
+        return null;
+    }
+    const { base, durable, dependencies, target, ownsDevice, isCurrent } = source;
+    let latest = base;
+    let closed = false;
+    let delivered: typeof base | null = null;
+    const frames = createRafBatcher<typeof base>();
 
     function writeRuntime(patch: typeof base): void {
         if (dependencies.updateDevicePatch) {
