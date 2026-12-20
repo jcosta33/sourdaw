@@ -218,12 +218,15 @@ function readmitFreshReplacements(
             freshStarts.set(pid, host.processStartedAt(pid));
         }
     }
-    for (const [pid, replacementStartedAt] of changedTrackedStarts(tracked, freshStarts)) {
+    for (const pid of changedTrackedStarts(tracked, freshStarts).keys()) {
         replaced.add(pid);
         const startedAt = tracked.get(pid);
-        if (startedAt !== undefined) {
+        const replacementStartedAt = freshStarts.get(pid);
+        if (startedAt !== undefined && replacementStartedAt !== undefined) {
             recordProcessReplacement(tree, pid, startedAt, replacementStartedAt);
-            replacements.set(pid, replacementStartedAt);
+        }
+        if (!replacements.has(pid)) {
+            uncertain.add(pid);
         }
     }
     const verified = new Map<number, string>();
@@ -257,6 +260,30 @@ function readmitFreshReplacements(
     }
 }
 
+function retireAbsentTrackedProcesses(
+    rootPid: number,
+    tree: ProcessTreeState,
+    rows: ProcessRow[],
+    host: ProcessTreeHost
+): void {
+    const referencedPids = new Set<number>();
+    for (const row of rows) {
+        referencedPids.add(row.pid);
+        referencedPids.add(row.parentPid);
+    }
+    for (const pid of tree.identities.keys()) {
+        if (pid === rootPid || referencedPids.has(pid)) {
+            continue;
+        }
+        if (probeProcess(pid, host).state !== 'absent') {
+            continue;
+        }
+        tree.identities.delete(pid);
+        tree.invalidated.delete(pid);
+        tree.pending.delete(pid);
+    }
+}
+
 function sampleProcessRows(
     rootPid: number,
     tree: ProcessTreeState,
@@ -265,6 +292,10 @@ function sampleProcessRows(
     host: ProcessTreeHost
 ): ProcessTreeSample {
     const tracked = tree.identities;
+    // Exited descendants otherwise remain tracked forever, so every reuse of
+    // their PIDs looks like a fresh replacement. A row reference keeps its
+    // parent edge authoritative; only a conclusive ESRCH probe retires it.
+    retireAbsentTrackedProcesses(rootPid, tree, rows, host);
     const replacements = observeProcessReplacements(tree, rows, host);
     const replaced = new Set(Array.from(tracked.keys()).filter((pid) => processIdentityInvalidated(tree, pid)));
     const possible = selectProcessRows(
