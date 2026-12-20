@@ -1,0 +1,296 @@
+import { isRecord } from '#/utils/structuralEquality';
+
+export type RawSources = { readonly tracks?: unknown; readonly takeLanes?: unknown };
+
+export type TempoSourceOwner =
+    | {
+          readonly kind: 'clip';
+          readonly trackId: string;
+          readonly collection: 'active' | 'alternative';
+          readonly alternativeId: string;
+          readonly clipId: string;
+      }
+    | { readonly kind: 'take'; readonly trackId: string; readonly laneId: string; readonly takeId: string }
+    | {
+          readonly kind: 'region';
+          readonly trackId: string;
+          readonly laneId: string;
+          readonly takeId: string;
+          readonly startBeat: number;
+          readonly endBeat: number;
+      }
+    | {
+          readonly kind: 'gap';
+          readonly trackId: string;
+          readonly laneId: string;
+          readonly clipId: string;
+          readonly startBeat: number;
+          readonly endBeat: number;
+      };
+export type SourceOwnerValue =
+    { readonly present: false } | { readonly present: true; readonly value: Readonly<Record<string, unknown>> };
+type LaneOwner = Exclude<TempoSourceOwner, { readonly kind: 'clip' }>;
+type Group = {
+    readonly owner: TempoSourceOwner;
+    readonly parentIndex: number;
+    readonly alternativeIndex?: number;
+    readonly rows: unknown[];
+    readonly keys: (string | null)[];
+};
+
+function sourceLaneField(owner: LaneOwner): 'takes' | 'activeCompRegions' | 'baseGapAudioSources' {
+    if (owner.kind === 'take') return 'takes';
+    if (owner.kind === 'region') return 'activeCompRegions';
+    return 'baseGapAudioSources';
+}
+
+function idKey(id: unknown): string | null {
+    return typeof id === 'string' ? JSON.stringify([id]) : null;
+}
+
+function intervalKey(id: unknown, start: unknown, end: unknown): string | null {
+    if (
+        typeof id !== 'string' ||
+        typeof start !== 'number' ||
+        typeof end !== 'number' ||
+        Number.isNaN(start) ||
+        Number.isNaN(end)
+    ) {
+        return null;
+    }
+    return JSON.stringify([id, String(start), String(end)]);
+}
+
+function rowKey(row: unknown, owner: TempoSourceOwner): string | null {
+    if (!isRecord(row)) return null;
+    if (owner.kind === 'clip' || owner.kind === 'take') return idKey(row.id);
+    const id = owner.kind === 'region' ? row.takeId : row.clipId;
+    return intervalKey(id, row.startBeat, row.endBeat);
+}
+
+function ownerKey(owner: TempoSourceOwner): string | null {
+    if (owner.kind === 'clip') return idKey(owner.clipId);
+    if (owner.kind === 'take') return idKey(owner.takeId);
+    const id = owner.kind === 'region' ? owner.takeId : owner.clipId;
+    return intervalKey(id, owner.startBeat, owner.endBeat);
+}
+
+function uniqueIndexes(
+    rows: readonly unknown[],
+    key: (row: Record<string, unknown>) => string | null
+): Map<string, number> {
+    const result = new Map<string, number>();
+    rows.forEach((row, index) => {
+        if (!isRecord(row)) return;
+        const id = key(row);
+        if (id !== null) result.set(id, result.has(id) ? -1 : index);
+    });
+    return result;
+}
+
+function groupId(owner: TempoSourceOwner): string {
+    return owner.kind === 'clip'
+        ? JSON.stringify(['clip', owner.trackId, owner.collection, owner.alternativeId])
+        : JSON.stringify([owner.kind, owner.trackId, owner.laneId]);
+}
+
+type OwnerState<Context extends RawSources> = {
+    readonly context: Context;
+    readonly trackSlot: Record<string, unknown> | null;
+    readonly laneSlot: Record<string, unknown> | null;
+    readonly tracks: readonly unknown[] | null;
+    readonly lanes: readonly unknown[] | null;
+    trackIndexes?: Map<string, number>;
+    laneIndexes?: Map<string, number>;
+    readonly groups: Map<string, Group | null>;
+    readonly alternativeIndexes: Map<number, Map<string, number>>;
+};
+
+type ClipOwner = Extract<TempoSourceOwner, { readonly kind: 'clip' }>;
+
+function sourceGroup(
+    owner: TempoSourceOwner,
+    parentIndex: number,
+    rows: readonly unknown[],
+    alternativeIndex?: number
+): Group {
+    const copy = [...rows];
+    return {
+        owner,
+        parentIndex,
+        ...(alternativeIndex === undefined ? {} : { alternativeIndex }),
+        rows: copy,
+        keys: copy.map((row) => rowKey(row, owner)),
+    };
+}
+
+function locateClip(state: OwnerState<RawSources>, owner: ClipOwner): Group | null {
+    const { tracks, alternativeIndexes } = state;
+    if (!tracks) return null;
+    state.trackIndexes ??= uniqueIndexes(tracks, (row) => {
+        const id = row.id;
+        return typeof id === 'string' ? id : null;
+    });
+    const parentIndex = state.trackIndexes.get(owner.trackId) ?? -1;
+    const track = parentIndex >= 0 ? tracks[parentIndex] : undefined;
+    if (!isRecord(track)) return null;
+    if (owner.collection === 'active') {
+        return track.activeAlternativeId === owner.alternativeId && Array.isArray(track.clips)
+            ? sourceGroup(owner, parentIndex, track.clips)
+            : null;
+    }
+    if (track.activeAlternativeId === owner.alternativeId || !Array.isArray(track.alternatives)) return null;
+    let matches = alternativeIndexes.get(parentIndex);
+    if (!matches) {
+        matches = uniqueIndexes(track.alternatives, (row) => {
+            const id = row.id;
+            return typeof id === 'string' ? id : null;
+        });
+        alternativeIndexes.set(parentIndex, matches);
+    }
+    const alternativeIndex = matches.get(owner.alternativeId) ?? -1;
+    const alternative: unknown = alternativeIndex >= 0 ? track.alternatives[alternativeIndex] : undefined;
+    return isRecord(alternative) && Array.isArray(alternative.clips)
+        ? sourceGroup(owner, parentIndex, alternative.clips, alternativeIndex)
+        : null;
+}
+
+function locateLane(state: OwnerState<RawSources>, owner: LaneOwner): Group | null {
+    const { lanes } = state;
+    if (!lanes) return null;
+    state.laneIndexes ??= uniqueIndexes(lanes, (row) => {
+        const trackId = row.trackId;
+        const id = row.id;
+        return typeof trackId === 'string' && typeof id === 'string' ? JSON.stringify([trackId, id]) : null;
+    });
+    const parentIndex = state.laneIndexes.get(JSON.stringify([owner.trackId, owner.laneId])) ?? -1;
+    const lane = parentIndex >= 0 ? lanes[parentIndex] : undefined;
+    if (!isRecord(lane)) return null;
+    const field = sourceLaneField(owner);
+    if (owner.kind === 'gap' && !Object.hasOwn(lane, field)) return sourceGroup(owner, parentIndex, []);
+    const rows = lane[field];
+    return Array.isArray(rows) ? sourceGroup(owner, parentIndex, rows) : null;
+}
+
+function locate(state: OwnerState<RawSources>, owner: TempoSourceOwner): Group | null {
+    const id = groupId(owner);
+    if (state.groups.has(id)) return state.groups.get(id) ?? null;
+    const group = owner.kind === 'clip' ? locateClip(state, owner) : locateLane(state, owner);
+    state.groups.set(id, group);
+    return group;
+}
+
+function find(group: Group, owner: TempoSourceOwner): number | null {
+    const key = ownerKey(owner);
+    if (key === null) return -1;
+    const index = group.keys.indexOf(key);
+    if (index !== -1 && group.keys.indexOf(key, index + 1) !== -1) return null;
+    return index;
+}
+
+function read(
+    state: OwnerState<RawSources>,
+    owner: TempoSourceOwner
+): Readonly<Record<string, unknown>> | null | undefined {
+    const group = locate(state, owner);
+    if (!group) return undefined;
+    const index = find(group, owner);
+    if (index === null) return undefined;
+    if (index === -1) return null;
+    const row = group.rows[index];
+    return isRecord(row) ? row : undefined;
+}
+
+function replace(
+    state: OwnerState<RawSources>,
+    owner: TempoSourceOwner,
+    fields: readonly string[],
+    target: SourceOwnerValue
+): boolean {
+    const group = locate(state, owner);
+    if (!group) return false;
+    const index = find(group, owner);
+    if (index === null) return false;
+    const old = index < 0 ? null : group.rows[index];
+    if (old !== null && !isRecord(old)) return false;
+    const replacement: Record<string, unknown> = {};
+    for (const [field, value] of Object.entries(old ?? {})) {
+        if (!fields.includes(field)) replacement[field] = value;
+    }
+    if (target.present) Object.assign(replacement, target.value);
+    if (index < 0 && target.present) {
+        let destination = -1;
+        if (owner.kind === 'region' || owner.kind === 'gap') {
+            destination = group.rows.findIndex(
+                (row) =>
+                    isRecord(row) &&
+                    (owner.kind === 'region' || row.clipId === owner.clipId) &&
+                    typeof row.startBeat === 'number' &&
+                    row.startBeat > owner.startBeat
+            );
+        }
+        if (destination < 0) destination = group.rows.length;
+        group.rows.splice(destination, 0, replacement);
+        group.keys.splice(destination, 0, rowKey(replacement, owner));
+    } else if (index >= 0 && target.present) {
+        group.rows[index] = replacement;
+        group.keys[index] = rowKey(replacement, owner);
+    } else if (index >= 0) {
+        group.rows.splice(index, 1);
+        group.keys.splice(index, 1);
+    }
+    return true;
+}
+
+function finish<Context extends RawSources>(state: OwnerState<Context>): Context | null {
+    const { context, tracks, lanes, trackSlot, laneSlot } = state;
+    let nextTracks: unknown[] | undefined;
+    let nextLanes: unknown[] | undefined;
+    for (const group of state.groups.values()) {
+        if (!group) continue;
+        const owner = group.owner;
+        if (owner.kind === 'clip' && tracks && trackSlot) {
+            nextTracks ??= [...tracks];
+            const track = nextTracks[group.parentIndex];
+            if (!isRecord(track)) return null;
+            if (owner.collection === 'active') nextTracks[group.parentIndex] = { ...track, clips: group.rows };
+            else if (Array.isArray(track.alternatives) && group.alternativeIndex !== undefined) {
+                const alternatives = [...track.alternatives];
+                const alternative: unknown = alternatives[group.alternativeIndex];
+                if (!isRecord(alternative)) return null;
+                alternatives[group.alternativeIndex] = { ...alternative, clips: group.rows };
+                nextTracks[group.parentIndex] = { ...track, alternatives };
+            } else return null;
+        } else if (owner.kind !== 'clip' && lanes && laneSlot) {
+            nextLanes ??= [...lanes];
+            const lane = nextLanes[group.parentIndex];
+            if (!isRecord(lane)) return null;
+            nextLanes[group.parentIndex] = { ...lane, [sourceLaneField(owner)]: group.rows };
+        } else return null;
+    }
+    return {
+        ...context,
+        ...(nextTracks && trackSlot ? { tracks: { ...trackSlot, tracks: nextTracks } } : {}),
+        ...(nextLanes && laneSlot ? { takeLanes: { ...laneSlot, lanes: nextLanes } } : {}),
+    };
+}
+
+export function createTempoSourceOwnerContext<Context extends RawSources>(context: Context) {
+    const trackSlot = isRecord(context.tracks) ? context.tracks : null;
+    const laneSlot = isRecord(context.takeLanes) ? context.takeLanes : null;
+    const state: OwnerState<Context> = {
+        context,
+        trackSlot,
+        laneSlot,
+        tracks: Array.isArray(trackSlot?.tracks) ? trackSlot.tracks : null,
+        lanes: Array.isArray(laneSlot?.lanes) ? laneSlot.lanes : null,
+        groups: new Map(),
+        alternativeIndexes: new Map(),
+    };
+    return {
+        read: (owner: TempoSourceOwner) => read(state, owner),
+        replace: (owner: TempoSourceOwner, fields: readonly string[], target: SourceOwnerValue) =>
+            replace(state, owner, fields, target),
+        finish: () => finish(state),
+    };
+}
