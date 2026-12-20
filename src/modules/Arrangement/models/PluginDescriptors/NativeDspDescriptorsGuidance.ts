@@ -364,7 +364,9 @@ export const NATIVE_DSP_DESCRIPTORS_GUIDANCE = [
                 [
                     'a4_hz defines the pitch grid after a valid note is detected. mute suppresses dry audio and leaves the tone audible.',
                 ],
-                ['An enabled tone can be audible during playback or export with mute either on or off.'],
+                [
+                    'An enabled tone can remain audible through connected silence during playback or export, with mute either on or off.',
+                ],
                 NO_SOURCE_SPECIFIC_MODULATION
             ),
         }
