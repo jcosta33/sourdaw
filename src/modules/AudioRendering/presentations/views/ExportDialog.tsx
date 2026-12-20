@@ -99,8 +99,14 @@ type ExportDialogProps = {
 const isBrowserExportUnavailable = (mode: ExportMode): boolean =>
     mode !== 'render-to-clip' && !isNativeProjectRuntimeAvailable() && !isBrowserExportAvailable();
 
-const getExportStatusDetail = (showExportError: boolean, browserExportUnavailable: boolean): string => {
-    if (showExportError) {
+const getExportStatusDetail = ({
+    errorShown,
+    browserExportUnavailable,
+}: {
+    errorShown: boolean;
+    browserExportUnavailable: boolean;
+}): string => {
+    if (errorShown) {
         return 'Export failed';
     }
     if (browserExportUnavailable) {
@@ -1018,7 +1024,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     // failure message wraps to several lines and needs the slot to grow, so the
     // container drops to min-height exactly when this error branch renders.
     const showExportError = !exporting && progress !== 100 && errorText !== '';
-    const exportStatusDetail = getExportStatusDetail(showExportError, browserExportUnavailable);
+    const exportStatusDetail = getExportStatusDetail({ errorShown: showExportError, browserExportUnavailable });
 
     const renderExportStatus = (): ReactElement => {
         if (exporting || progress === 100) {
