@@ -3122,11 +3122,11 @@ mod tests {
         }
     }
 
-    /// Drive a 512-frame timeline that steps CC1 and CC11 at frame 256, in
-    /// whole `quantum`-sized quanta through the segmented span API. The
+    /// Drive a 512-frame timeline that steps CC1 and CC11 at `change_frame`,
+    /// in whole `quantum`-sized quanta through the segmented span API. The
     /// target change lands at the span boundary inside the quantum that
-    /// contains frame 256.
-    fn mid_quantum_timeline_state(quantum: usize) -> (f32, f32) {
+    /// contains `change_frame`.
+    fn mid_quantum_timeline_state(quantum: usize, change_frame: usize) -> (f32, f32) {
         let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
         engine.handle_cc(1, 127);
         engine.expression.crossfader.reset_cc1_step(0.0);
@@ -3136,12 +3136,16 @@ mod tests {
         while at < 512 {
             assert!(engine.begin_render_quantum(quantum));
             let end = at + quantum;
-            let split = if at < 256 && 256 < end { 256 } else { end };
+            let split = if at < change_frame && change_frame < end {
+                change_frame
+            } else {
+                end
+            };
             let first = split - at;
             if first > 0 {
                 assert!(engine.process_render_span(&mut left[..first], &mut right[..first]));
             }
-            if split == 256 {
+            if split == change_frame {
                 engine.handle_cc(1, 0);
                 engine.handle_cc(11, 0);
                 let rest = end - split;
@@ -3270,16 +3274,20 @@ mod tests {
     }
 
     /// A target change in the middle of a quantum advances from the state
-    /// the elapsed frames already reached: 256 frames toward the old target,
-    /// then 256 toward the new one. It must not replay the quantum from its
-    /// start, and it must give the same state at every quantum size.
+    /// the elapsed frames already reached: 100 frames toward the old target,
+    /// then 412 toward the new one. It must not replay the quantum from its
+    /// start, and it must give the same state at every quantum size. Frame
+    /// 100 is interior to 64-, 128-, 256- and 512-frame quanta, so every size
+    /// takes the mid-quantum anchor branch.
     #[test]
     fn mid_quantum_cc_changes_advance_over_elapsed_frames_once() {
-        let quarter = (-(256.0_f32) / 4800.0).exp();
-        let expected_cc1 = (1.0 - quarter) * quarter;
-        let expected_cc11 = (-(256.0_f32) / 960.0).exp();
+        let change_frame = 100usize;
+        let before = (-(change_frame as f32) / 4800.0).exp();
+        let after = (-((512 - change_frame) as f32) / 4800.0).exp();
+        let expected_cc1 = (1.0 - before) * after;
+        let expected_cc11 = (-((512 - change_frame) as f32) / 960.0).exp();
 
-        let state_512 = mid_quantum_timeline_state(512);
+        let state_512 = mid_quantum_timeline_state(512, change_frame);
         assert!(
             (state_512.0 - expected_cc1).abs() < 1e-4,
             "mid-quantum CC1 step must continue from the elapsed state: expected \
@@ -3293,7 +3301,7 @@ mod tests {
             state_512.1
         );
         for quantum in [64usize, 128, 256] {
-            let state = mid_quantum_timeline_state(quantum);
+            let state = mid_quantum_timeline_state(quantum, change_frame);
             assert!(
                 (state.0 - state_512.0).abs() < 1e-4,
                 "CC1 after the same mid-timeline change differs between {quantum}-frame and \
