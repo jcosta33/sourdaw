@@ -390,10 +390,10 @@ export const YeastPanel = ({ deviceId = null }: { deviceId?: string | null }): R
     const hasArp = arp !== undefined;
     const enabledCount = state.processors.filter((processor) => !processor.bypassed).length;
 
-    const { addArpeggiatorRef, phraseModeRef, handlePhraseFocus, handlePhraseBlur } = usePhraseFocusRecovery(
+    const { addArpeggiatorRef, phraseModeRef, handlePhraseFocus, handlePhraseBlur } = usePhraseFocusRecovery({
         hasArp,
-        task === 'Phrase'
-    );
+        active: task === 'Phrase',
+    });
 
     function selectTask(nextTask: RackTask): void {
         if (task === nextTask) {

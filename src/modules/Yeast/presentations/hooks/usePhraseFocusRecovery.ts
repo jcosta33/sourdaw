@@ -1,6 +1,6 @@
 import { type FocusEvent, useLayoutEffect, useRef } from 'react';
 
-export function usePhraseFocusRecovery(hasArp: boolean, active: boolean) {
+export function usePhraseFocusRecovery({ hasArp, active }: { hasArp: boolean; active: boolean }) {
     const addArpeggiatorRef = useRef<HTMLButtonElement>(null);
     const phraseModeRef = useRef<HTMLSelectElement>(null);
     const focusedPhraseRef = useRef<HTMLElement>(null);
