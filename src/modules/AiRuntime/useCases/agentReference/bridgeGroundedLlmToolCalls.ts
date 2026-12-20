@@ -3569,7 +3569,12 @@ function validateNumberValue(
     expectedValueOverride?: number,
     unclaimedFigureCount = 0
 ): string | null {
-    const refusal = describeLinearLevelFormRefusal(valueRule.levelForm, valueRule.argument, actionScope.masked);
+    const refusal = describeLinearLevelFormRefusal(
+        valueRule.levelForm,
+        valueRule.argument,
+        actionScope.masked,
+        actionScope.continuationStarts
+    );
     if (refusal !== null) {
         return refusal;
     }

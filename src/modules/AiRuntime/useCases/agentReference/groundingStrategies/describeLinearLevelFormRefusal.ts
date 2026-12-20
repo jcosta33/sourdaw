@@ -34,7 +34,8 @@ function quoteFigureWithUnit(maskedScope: string, number: PromptNumber): string 
 export function describeLinearLevelFormRefusal(
     levelForm: string | undefined,
     argument: string,
-    maskedScope: string
+    maskedScope: string,
+    continuationStarts?: readonly number[]
 ): string | null {
     if (levelForm !== 'linear') {
         return null;
@@ -42,7 +43,7 @@ export function describeLinearLevelFormRefusal(
     if (statesDecibelFigure(maskedScope)) {
         return `Provider value ${argument} must use the decibel form the request states`;
     }
-    const relativePercent = findRelativePercentFigure(maskedScope);
+    const relativePercent = findRelativePercentFigure(maskedScope, continuationStarts);
     if (relativePercent !== null) {
         return describeRelativePercentLevelRefusal(argument, quoteFigureWithUnit(maskedScope, relativePercent));
     }

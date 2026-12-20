@@ -213,10 +213,37 @@ function statesChange(maskedScope: string, number: PromptNumber, unitEnd: number
     );
 }
 
-/** Whether a figure a narrow change word governs stands before the bound figure, with or without a unit. */
-function hasNarrowGovernedFigureBefore(maskedScope: string, bound: PromptNumber): boolean {
+/** The span of the continuation member the figure belongs to: the whole scope when it has none. */
+function getClauseSpan(
+    length: number,
+    continuationStarts: readonly number[] | undefined,
+    index: number
+): { start: number; end: number } {
+    if (continuationStarts === undefined) {
+        return { start: 0, end: length };
+    }
+    const nextStart = continuationStarts.find((start) => start > index);
+    const start = continuationStarts.findLast((candidate) => candidate <= index) ?? 0;
+    return { start, end: nextStart ?? length };
+}
+
+/**
+ * Whether a figure a narrow change word governs stands before the bound figure in the same
+ * continuation member, with or without a unit. A change another member states does not suppress
+ * this landing.
+ */
+function hasNarrowGovernedFigureBefore(
+    maskedScope: string,
+    bound: PromptNumber,
+    continuationStarts: readonly number[] | undefined
+): boolean {
+    const { start, end } = getClauseSpan(maskedScope.length, continuationStarts, bound.index);
     return findPromptNumbers(maskedScope).some(
-        (number) => number.index < bound.index && readGoverningReach(maskedScope, number) === 'narrow'
+        (number) =>
+            number.index >= start &&
+            number.index < end &&
+            number.index < bound.index &&
+            readGoverningReach(maskedScope, number) === 'narrow'
     );
 }
 
@@ -227,9 +254,9 @@ function hasNarrowGovernedFigureBefore(maskedScope: string, bound: PromptNumber)
  * Yielding for any figure the binder does not pick would leave main validating the change, and so
  * would yielding when a narrow change word reaches a figure that stands before the landing.
  */
-function statesPercentLanding(maskedScope: string): boolean {
+function statesPercentLanding(maskedScope: string, continuationStarts: readonly number[] | undefined): boolean {
     const bound = findConnectorBoundNumber(maskedScope, findPromptNumbers(maskedScope));
-    if (bound === null || hasNarrowGovernedFigureBefore(maskedScope, bound)) {
+    if (bound === null || hasNarrowGovernedFigureBefore(maskedScope, bound, continuationStarts)) {
         return false;
     }
     const unitEnd = getPercentUnitEnd(maskedScope, bound);
@@ -262,8 +289,11 @@ function statesLevelChange(maskedScope: string, number: PromptNumber, unitEnd: n
  * Vocals 80% to 60%", "set Vocals to 60% (20% lower)") yields `null`, since the landing is the
  * level the request asks for.
  */
-export function findRelativePercentFigure(maskedScope: string): PromptNumber | null {
-    if (statesPercentLanding(maskedScope)) {
+export function findRelativePercentFigure(
+    maskedScope: string,
+    continuationStarts?: readonly number[]
+): PromptNumber | null {
+    if (statesPercentLanding(maskedScope, continuationStarts)) {
         return null;
     }
     for (const number of findPromptNumbers(maskedScope)) {

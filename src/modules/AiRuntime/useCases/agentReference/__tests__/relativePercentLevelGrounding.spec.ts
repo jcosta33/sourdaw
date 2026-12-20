@@ -282,11 +282,8 @@ describe('a percent request whose scope states a landing', () => {
     ])('refuses the Drums change whose scope holds the landing in "%s"', (prompt) => {
         const result = bridge([vocalsCall, drumsCall], prompt);
 
-        expect(result.rejections).toContainEqual({
-            index: 1,
-            name: 'setTrackGain',
-            reason: refusalReason('gain', '5%'),
-        });
+        expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: 'track-vocals', gain: 0.6 } }]);
+        expect(result.rejections).toEqual([{ index: 1, name: 'setTrackGain', reason: refusalReason('gain', '5%') }]);
     });
 
     it('still refuses a change a "to" that states no landing follows', () => {
