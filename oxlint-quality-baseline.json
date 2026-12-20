@@ -405,17 +405,8 @@
         }
     },
     "scripts/__tests__/resourceGuard.spec.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
-        },
         "sourdaw-craft/no-external-data-assertion": {
             "count": 7
-        },
-        "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 3
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
         },
         "vitest/no-conditional-expect": {
             "count": 12
