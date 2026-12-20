@@ -8,8 +8,8 @@ import { devServerOnlySpecs } from '../../tests/e2e/devServerOnlySpecs.ts';
 import { isPlaywrightCollected, playwrightTestDir } from '../vitestCollectionPatterns.ts';
 
 /**
- * CI browser shards serve a production build, which has no `/src/` module
- * URLs. A browser file that loads one at runtime (directly, through a helper
+ * A built shard run (CI together with `E2E_SPECS`, a mode no workflow uses now, tracked in #8657) serves a
+ * production build, which has no `/src/` module URLs. A browser file that loads one at runtime (directly, through a helper
  * it imports, or through an HTML probe it opens) must therefore be listed in
  * tests/e2e/devServerOnlySpecs.ts, and a listed file that stopped doing so
  * should leave the list and run against the build. Vitest does not collect

@@ -882,24 +882,7 @@ describe('handleSplitClip atomic integration', () => {
             const { result, guardReason, rawOwnerReason } = await splitAtCommitBoundary(boundary, intervene);
             expect(intervened).toBe(true);
             const positive = peer === 'color' || peer === 'track-name' || peer === 'canonical';
-            if (positive && boundary === 'beforeCommit') {
-                // #5521: a full bridge hydrate before write preparation keeps
-                // the peer's nested tracks value. The raw source guard admits
-                // this peer, while the missing split effect must refuse safely.
-                expect(rawOwnerReason).toBeNull();
-                expect(guardReason).toBe('Split source effect did not reach committed owners');
-                expect(result.status).toBe('conflicted');
-                const raw = getCrdtDoc<SplitWitnessRoot>('root');
-                if (!raw) {
-                    throw new Error('Expected retained peer truth');
-                }
-                expect(toJS(raw)).toEqual(peerDocument);
-                expect(raw.tracks).toEqual(toJS(raw).tracks);
-                expect(trackStore.value?.tracks).toEqual(raw.tracks.tracks);
-                expect(raw.tracks.tracks[0]?.clips.some((row) => row.id === 'guarded-right')).toBe(false);
-                expect(getCrdtDoc('root')?.[AUTOMERGE_STORAGE_PUBLICATION_EVIDENCE_KEY]).toBeUndefined();
-                expect(undoStore.value?.past).toHaveLength(0);
-            } else if (positive) {
+            if (positive) {
                 expect(rawOwnerReason).toBeNull();
                 expect(guardReason).toBeNull();
                 expect(result.status).toBe('committed');
