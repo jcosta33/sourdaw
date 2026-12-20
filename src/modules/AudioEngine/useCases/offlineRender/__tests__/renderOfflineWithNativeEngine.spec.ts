@@ -1630,7 +1630,13 @@ describe('Proof retained Lookahead native automation', () => {
                     }
                 }
                 expect(liveWrites.some((write) => write.parameter === 'lim_lookahead')).toBe(false);
-                expect(liveWrites.some((write) => write.parameter === 'output_gain')).toBe(true);
+                const gainWrites = liveWrites.filter((write) => write.parameter === 'output_gain');
+                expect(gainWrites[0]).toEqual({ parameter: 'output_gain', frame: 0, value: 0 });
+                expect(gainWrites.find((write) => write.value !== 0)?.frame).toBe(24_000);
+                expect(gainWrites.at(-1)?.value).toBeCloseTo(-6, 3);
+                expect(
+                    gainWrites.every((write, index) => index === 0 || write.value <= gainWrites[index - 1]!.value)
+                ).toBe(true);
                 expect(live.exclusions.some((entry) => entry.subjectId === 'lane-lim_lookahead')).toBe(row.declined);
                 const { transport, commands } = capturingTransport(48_000);
                 const result = await renderOneTrack({ transport, frames: 48_000, devices: [device] });
