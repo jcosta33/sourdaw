@@ -29,6 +29,8 @@ it('binds and authenticates before entering the lease and refuses a closed issue
         assertNoSuccessor: () => {},
         readIntent: () => null,
         writeIntent: write,
+        readCompletion: () => null,
+        writeCompletion: write,
         releaseClaim: write,
         setNativeStatus: write,
         addPlainLabel: write,

@@ -1,16 +1,19 @@
+import { randomUUID } from 'node:crypto';
 import {
     closeSync,
     constants,
     fsyncSync,
     fstatSync,
+    linkSync,
     lstatSync,
     mkdirSync,
     openSync,
     readFileSync,
     realpathSync,
+    unlinkSync,
     writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { isValidClaimToken, releasedClaimBody, trustedClaimRuntime } from './claimTrackerIssue.ts';
@@ -30,6 +33,7 @@ import { withRepositoryTrackerMutationLease } from './reconcileTrackerIssue.ts';
 import { patchClaimCommentArgs } from './releaseTrackerIssue.ts';
 import {
     executeIssueHandback,
+    type HandbackCompletion,
     type HandbackIntent,
     type HandbackPort,
     type HandbackRequest,
@@ -71,16 +75,24 @@ const nonempty = (input: unknown): input is string => typeof input === 'string' 
 const positiveInteger = (input: unknown): input is number =>
     typeof input === 'number' && Number.isSafeInteger(input) && input > 0;
 
-function validateJournal(value: unknown): HandbackIntent {
-    const intent = journalObject(value);
-    const request = journalObject(intent.request);
-    const proof = journalObject(intent.proof);
+function validateJournalRequest(value: unknown, message: string): void {
+    const request = journalObject(value);
     if (
         !positiveInteger(request.issue) ||
         !positiveInteger(request.pullRequest) ||
         typeof request.claim !== 'string' ||
         !isValidClaimToken(request.claim) ||
-        !JOURNAL_DISPOSITIONS.includes(String(request.disposition)) ||
+        !JOURNAL_DISPOSITIONS.includes(String(request.disposition))
+    ) {
+        fail(message);
+    }
+}
+
+function validateJournal(value: unknown): HandbackIntent {
+    const intent = journalObject(value);
+    validateJournalRequest(intent.request, 'handback journal malformed');
+    const proof = journalObject(intent.proof);
+    if (
         !positiveInteger(intent.claimId) ||
         !nonempty(proof.receiptId) ||
         !nonempty(proof.head) ||
@@ -90,6 +102,21 @@ function validateJournal(value: unknown): HandbackIntent {
     }
     validateJournalState(intent.initialState);
     return value as HandbackIntent;
+}
+
+function validateCompletion(value: unknown): HandbackCompletion {
+    const completion = journalObject(value);
+    validateJournalRequest(completion.request, 'handback completion marker malformed');
+    const proof = journalObject(completion.proof);
+    if (
+        !positiveInteger(completion.claimId) ||
+        !nonempty(proof.receiptId) ||
+        !nonempty(proof.head) ||
+        !nonempty(proof.branch)
+    ) {
+        return fail('handback completion marker malformed');
+    }
+    return value as HandbackCompletion;
 }
 
 function validateJournalState(value: unknown): void {
@@ -163,53 +190,72 @@ function validateJournalClaim(value: unknown): void {
     }
 }
 
-function journal(primaryRoot: string, request: HandbackRequest) {
+export type HandbackJournal = {
+    read(): HandbackIntent | null;
+    write(intent: HandbackIntent): void;
+    readCompletion(): HandbackCompletion | null;
+    writeCompletion(completion: HandbackCompletion): void;
+};
+
+function readJournalFile<Value>(path: string, label: string, validate: (value: unknown) => Value): Value | null {
+    let fd: number;
+    try {
+        fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+            return null;
+        }
+        throw error;
+    }
+    try {
+        if (!fstatSync(fd).isFile()) {
+            return fail(`${label} is not a regular file`);
+        }
+        return validate(parseJsonWithoutDuplicateMembers(readFileSync(fd, 'utf8')));
+    } finally {
+        closeSync(fd);
+    }
+}
+
+function writeJournalFile(path: string, value: unknown): void {
+    const temporary = `${path}.${randomUUID()}.tmp`;
+    const fd = openSync(
+        temporary,
+        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+        0o600
+    );
+    try {
+        try {
+            writeFileSync(fd, JSON.stringify(value));
+            fsyncSync(fd);
+        } finally {
+            closeSync(fd);
+        }
+        linkSync(temporary, path);
+    } finally {
+        unlinkSync(temporary);
+    }
+    const directory = openSync(dirname(path), constants.O_RDONLY);
+    try {
+        fsyncSync(directory);
+    } finally {
+        closeSync(directory);
+    }
+}
+
+export function openHandbackJournal(primaryRoot: string, request: HandbackRequest): HandbackJournal {
     const directory = join(primaryRoot, '.git', 'sourdaw-handback-intents');
     mkdirSync(directory, { mode: 0o700, recursive: true });
     if (!lstatSync(directory).isDirectory() || lstatSync(directory).isSymbolicLink()) {
         return fail('handback journal directory is invalid');
     }
-    const path = join(directory, `${request.issue}-${request.claim}.json`);
+    const intentPath = join(directory, `${request.issue}-${request.claim}.json`);
+    const completionPath = join(directory, `${request.issue}-${request.claim}.complete.json`);
     return {
-        read(): HandbackIntent | null {
-            let fd: number;
-            try {
-                fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-            } catch (error) {
-                if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-                    return null;
-                }
-                throw error;
-            }
-            try {
-                if (!fstatSync(fd).isFile()) {
-                    return fail('handback journal is not a regular file');
-                }
-                const parsed = parseJsonWithoutDuplicateMembers(readFileSync(fd, 'utf8'));
-                return validateJournal(parsed);
-            } finally {
-                closeSync(fd);
-            }
-        },
-        write(intent: HandbackIntent): void {
-            const fd = openSync(
-                path,
-                constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-                0o600
-            );
-            try {
-                writeFileSync(fd, JSON.stringify(intent));
-                fsyncSync(fd);
-            } finally {
-                closeSync(fd);
-            }
-            const dir = openSync(directory, constants.O_RDONLY);
-            try {
-                fsyncSync(dir);
-            } finally {
-                closeSync(dir);
-            }
-        },
+        read: () => readJournalFile(intentPath, 'handback journal', validateJournal),
+        write: (intent) => writeJournalFile(intentPath, intent),
+        readCompletion: () => readJournalFile(completionPath, 'handback completion marker', validateCompletion),
+        writeCompletion: (completion) => writeJournalFile(completionPath, completion),
     };
 }
 
@@ -244,7 +290,7 @@ function realDependencies(): HandbackCliDependencies {
         port: (request, session) => {
             const gh = (ghArgs: string[]) =>
                 spawnCapture(runtime.ghPath, ghArgs, { cwd: runtime.primaryRoot, env: session.env });
-            const intent = journal(runtime.primaryRoot, request);
+            const journal = openHandbackJournal(runtime.primaryRoot, request);
             return {
                 withLease: (callback) => withRepositoryTrackerMutationLease(runtime.primaryRoot, callback),
                 readState: () => readHandbackState(request, gh),
@@ -271,8 +317,10 @@ function realDependencies(): HandbackCliDependencies {
                                 }
                             )
                     ),
-                readIntent: () => intent.read(),
-                writeIntent: (value) => intent.write(value),
+                readIntent: () => journal.read(),
+                writeIntent: (value) => journal.write(value),
+                readCompletion: () => journal.readCompletion(),
+                writeCompletion: (value) => journal.writeCompletion(value),
                 releaseClaim: (claim) => {
                     gh(
                         patchClaimCommentArgs(

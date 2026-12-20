@@ -24,6 +24,7 @@ export type HandbackIntent = {
     claimId: number;
     proof: HandbackProof;
 };
+export type HandbackCompletion = { request: HandbackRequest; claimId: number; proof: HandbackProof };
 export type HandbackPort = {
     withLease(callback: () => void): void;
     readState(): HandbackState;
@@ -31,6 +32,8 @@ export type HandbackPort = {
     assertNoSuccessor(proof: HandbackProof): void;
     readIntent(): HandbackIntent | null;
     writeIntent(intent: HandbackIntent): void;
+    readCompletion(): HandbackCompletion | null;
+    writeCompletion(completion: HandbackCompletion): void;
     releaseClaim(claim: HandbackClaim): void;
     setNativeStatus(state: IssueNativeState, destination: WorkflowStatusName): void;
     addPlainLabel(label: string): void;
@@ -190,6 +193,22 @@ export function executeIssueHandback(request: HandbackRequest, port: HandbackPor
             const state = port.readState();
             return { phase: validateState(state, intent, winning), state };
         };
+        const completion = port.readCompletion();
+        if (completion !== null) {
+            if (
+                !same(completion.request, request) ||
+                completion.claimId !== intent.claimId ||
+                !same(completion.proof, intent.proof)
+            ) {
+                stopHandback('persisted completion belongs to a different request');
+            }
+            const snapshot = inspect();
+            if (snapshot.phase !== 'final') {
+                stopHandback('completed handback state changed');
+            }
+            report(request, winning, port);
+            return;
+        }
         let snapshot = inspect();
         if (snapshot.phase === 'initial') {
             try {
@@ -228,6 +247,11 @@ export function executeIssueHandback(request: HandbackRequest, port: HandbackPor
             if (snapshot.phase !== 'final') {
                 stopHandback('plain label did not settle');
             }
+        }
+        try {
+            port.writeCompletion(structuredClone({ request, claimId: intent.claimId, proof: intent.proof }));
+        } catch (error) {
+            stopHandback(`completion boundary write failed: ${String(error)}`);
         }
         report(request, winning, port);
     });

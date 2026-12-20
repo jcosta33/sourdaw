@@ -8,6 +8,7 @@ import { withRepositoryTrackerMutationLease } from '../reconcileTrackerIssue.ts'
 import {
     executeIssueHandback,
     type HandbackClaim,
+    type HandbackCompletion,
     type HandbackIntent,
     type HandbackPort,
     type HandbackRequest,
@@ -57,10 +58,11 @@ function fixture(requestOverrides: Partial<HandbackRequest> = {}) {
     const request: HandbackRequest = { ...baseRequest, ...requestOverrides };
     const state: HandbackState = { open: true, native: nativeState(), claims: [claim()] };
     let intent: HandbackIntent | null = null;
+    let completion: HandbackCompletion | null = null;
     let successor = false;
     const calls: string[] = [];
     const logs: string[] = [];
-    const counts = { intent: 0, release: 0, status: 0, label: 0 };
+    const counts = { intent: 0, release: 0, status: 0, label: 0, complete: 0 };
     const port: HandbackPort = {
         withLease: (callback) => callback(),
         readState: () => structuredClone(state),
@@ -75,6 +77,12 @@ function fixture(requestOverrides: Partial<HandbackRequest> = {}) {
             counts.intent += 1;
             intent = structuredClone(value);
             calls.push('intent');
+        },
+        readCompletion: () => (completion === null ? null : structuredClone(completion)),
+        writeCompletion: (value) => {
+            counts.complete += 1;
+            completion = structuredClone(value);
+            calls.push('complete');
         },
         releaseClaim: (value) => {
             counts.release += 1;
@@ -109,6 +117,12 @@ function fixture(requestOverrides: Partial<HandbackRequest> = {}) {
         get intent() {
             return intent;
         },
+        get completion() {
+            return completion;
+        },
+        setCompletion(value: HandbackCompletion | null) {
+            completion = value;
+        },
         setSuccessor(value: boolean) {
             successor = value;
         },
@@ -128,7 +142,7 @@ describe('issue handback', () => {
         executeIssueHandback(f.request, f.port);
 
         expect(released).toEqual(claim());
-        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Todo']);
+        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Todo', 'complete']);
         expect(f.state.claims).toEqual([claim({ released: true })]);
         expect(f.state.native.status).toEqual(workflow('Todo'));
         expect(f.state.native.labels).toEqual(['bug']);
@@ -143,7 +157,7 @@ describe('issue handback', () => {
 
         executeIssueHandback(f.request, f.port);
 
-        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Backlog', `label:${label}`]);
+        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Backlog', `label:${label}`, 'complete']);
         expect(f.state.native.status).toEqual(workflow('Backlog'));
         expect(f.state.native.labels).toEqual(['bug', label]);
         expect(f.logs).toEqual([
@@ -157,7 +171,7 @@ describe('issue handback', () => {
 
         executeIssueHandback(f.request, f.port);
 
-        expect(f.counts).toEqual({ intent: 1, release: 1, status: 1, label: 0 });
+        expect(f.counts).toEqual({ intent: 1, release: 1, status: 1, label: 0, complete: 1 });
         expect(f.state.native.status).toEqual(workflow('Todo'));
     });
 
@@ -178,7 +192,7 @@ describe('issue handback', () => {
             claim({ commentId: 1000, token: OTHER_CLAIM, released: true }),
             claim({ released: true }),
         ]);
-        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Todo']);
+        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Todo', 'complete']);
     });
 
     it('passes the v1 claim version through to its release', () => {
@@ -266,8 +280,8 @@ describe('issue handback', () => {
 
         f.port.releaseClaim = release;
         executeIssueHandback(f.request, f.port);
-        expect(f.counts).toEqual({ intent: 1, release: 1, status: 1, label: 0 });
-        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Todo']);
+        expect(f.counts).toEqual({ intent: 1, release: 1, status: 1, label: 0, complete: 1 });
+        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Todo', 'complete']);
     });
 
     it('replays after a crash following the release write without releasing twice', () => {
@@ -283,8 +297,8 @@ describe('issue handback', () => {
 
         f.port.releaseClaim = release;
         executeIssueHandback(f.request, f.port);
-        expect(f.counts).toEqual({ intent: 1, release: 1, status: 1, label: 0 });
-        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Todo']);
+        expect(f.counts).toEqual({ intent: 1, release: 1, status: 1, label: 0, complete: 1 });
+        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Todo', 'complete']);
         expect(f.logs).toEqual(['Issue #1 OPEN, native status Todo; released claim comment 1234']);
     });
 
@@ -301,8 +315,8 @@ describe('issue handback', () => {
 
         f.port.setNativeStatus = setNativeStatus;
         executeIssueHandback(f.request, f.port);
-        expect(f.counts).toEqual({ intent: 1, release: 1, status: 1, label: 1 });
-        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Backlog', 'label:tracking']);
+        expect(f.counts).toEqual({ intent: 1, release: 1, status: 1, label: 1, complete: 1 });
+        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Backlog', 'label:tracking', 'complete']);
     });
 
     it('replays after a crash following the label write without any further write', () => {
@@ -318,8 +332,8 @@ describe('issue handback', () => {
 
         f.port.addPlainLabel = addPlainLabel;
         executeIssueHandback(f.request, f.port);
-        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Backlog', 'label:tracking']);
-        expect(f.counts).toEqual({ intent: 1, release: 1, status: 1, label: 1 });
+        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Backlog', 'label:tracking', 'complete']);
+        expect(f.counts).toEqual({ intent: 1, release: 1, status: 1, label: 1, complete: 1 });
         expect(f.logs).toEqual([
             'Issue #1 OPEN, native status Backlog; tracking label present; released claim comment 1234',
         ]);
@@ -333,8 +347,98 @@ describe('issue handback', () => {
         executeIssueHandback(f.request, f.port);
 
         expect(f.calls).toEqual(calls);
-        expect(f.counts).toEqual({ intent: 1, release: 1, status: 1, label: 1 });
+        expect(f.counts).toEqual({ intent: 1, release: 1, status: 1, label: 1, complete: 1 });
         expect(f.logs).toHaveLength(2);
+    });
+
+    it.each(['tracking', 'needs-evidence'] as const)(
+        'refuses a removed destination label after completed %s handback',
+        (disposition) => {
+            const f = fixture({ disposition });
+            executeIssueHandback(f.request, f.port);
+            const calls = [...f.calls];
+            f.state.native.labels = f.state.native.labels.filter((label) => label !== disposition);
+
+            expect(() => executeIssueHandback(f.request, f.port)).toThrow(/completed handback state changed/);
+            expect(f.calls).toEqual(calls);
+            expect(f.counts.label).toBe(1);
+        }
+    );
+
+    it.each(['In progress', 'In review'] as const)(
+        'refuses ready completion whose native status regressed to %s',
+        (statusName) => {
+            const f = fixture();
+            executeIssueHandback(f.request, f.port);
+            const calls = [...f.calls];
+            f.state.native.status = workflow(statusName);
+
+            expect(() => executeIssueHandback(f.request, f.port)).toThrow(/completed handback state changed/);
+            expect(f.calls).toEqual(calls);
+            expect(f.counts.status).toBe(1);
+        }
+    );
+
+    it('refuses an extra label after completion', () => {
+        const f = fixture({ disposition: 'tracking' });
+        executeIssueHandback(f.request, f.port);
+        const calls = [...f.calls];
+        f.state.native.labels.push('unexpected');
+
+        expect(() => executeIssueHandback(f.request, f.port)).toThrow(/labels changed unexpectedly/);
+        expect(f.calls).toEqual(calls);
+    });
+
+    it('finishes safely when a completion boundary write failed before its effect', () => {
+        const f = fixture({ disposition: 'tracking' });
+        const writeCompletion = f.port.writeCompletion;
+        f.port.writeCompletion = () => {
+            throw new Error('before boundary');
+        };
+
+        expect(() => executeIssueHandback(f.request, f.port)).toThrow(/before boundary/);
+        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Backlog', 'label:tracking']);
+        expect(f.completion).toBeNull();
+
+        f.port.writeCompletion = writeCompletion;
+        executeIssueHandback(f.request, f.port);
+        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Backlog', 'label:tracking', 'complete']);
+        expect(f.counts).toEqual({ intent: 1, release: 1, status: 1, label: 1, complete: 1 });
+    });
+
+    it('requires the exact final state once a completion boundary was persisted', () => {
+        const f = fixture();
+        const writeCompletion = f.port.writeCompletion;
+        f.port.writeCompletion = (value) => {
+            writeCompletion(value);
+            throw new Error('after boundary');
+        };
+
+        expect(() => executeIssueHandback(f.request, f.port)).toThrow(/after boundary/);
+        f.port.writeCompletion = writeCompletion;
+
+        executeIssueHandback(f.request, f.port);
+        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Todo', 'complete']);
+        expect(f.counts).toEqual({ intent: 1, release: 1, status: 1, label: 0, complete: 1 });
+
+        f.state.native.status = workflow('In progress');
+        expect(() => executeIssueHandback(f.request, f.port)).toThrow(/completed handback state changed/);
+        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Todo', 'complete']);
+    });
+
+    it('refuses a completion marker for a different request', () => {
+        const f = fixture();
+        executeIssueHandback(f.request, f.port);
+        const completion = f.completion;
+        if (completion === null) {
+            throw new Error('fixture has no completion marker');
+        }
+        f.setCompletion({ ...completion, request: { ...completion.request, pullRequest: 99 } });
+
+        expect(() => executeIssueHandback(f.request, f.port)).toThrow(
+            /persisted completion belongs to a different request/
+        );
+        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Todo', 'complete']);
     });
 
     it('refuses a new active claim after the release', () => {
@@ -412,7 +516,7 @@ describe('issue handback', () => {
         };
 
         expect(() => executeIssueHandback(f.request, f.port)).toThrow('successor');
-        expect(f.counts).toEqual({ intent: 1, release: 1, status: 0, label: 0 });
+        expect(f.counts).toEqual({ intent: 1, release: 1, status: 0, label: 0, complete: 0 });
     });
 
     it('refuses missing delivery proof before writing the intent', () => {
@@ -431,7 +535,7 @@ describe('issue handback', () => {
         expect(() => executeIssueHandback({ ...f.request, disposition: 'tracking' }, f.port)).toThrow(
             /different request/
         );
-        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Todo']);
+        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Todo', 'complete']);
     });
 
     it('holds the real repository lease across all three write boundaries', () => {
@@ -467,7 +571,7 @@ describe('issue handback', () => {
             executeIssueHandback(f.request, f.port);
 
             expect(competingWrites).toBe(0);
-            expect(f.counts).toEqual({ intent: 1, release: 1, status: 1, label: 1 });
+            expect(f.counts).toEqual({ intent: 1, release: 1, status: 1, label: 1, complete: 1 });
         } finally {
             rmSync(root, { recursive: true, force: true });
         }
