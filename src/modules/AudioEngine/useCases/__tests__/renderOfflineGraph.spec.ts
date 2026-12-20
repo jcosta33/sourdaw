@@ -1322,7 +1322,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
 
         await renderOffline(4);
 
-        const padLeaf = connectPadOutput.mock.calls[0]?.[1] as FakeGain;
+        const padLeaf = connectPadOutput.mock.calls[0]?.[1] as unknown as FakeGain;
         expect(padLeaf.gain.value).toBe(1);
         expect(connectsThroughGains(padLeaf, stripsByTrack.get(child.id)!.inputNode)).toBe(true);
         expect(setPadDryRouted).toHaveBeenCalledWith(0, true);
@@ -1561,7 +1561,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
         await renderOffline(4);
 
         const senderStrip = stripsByTrack.get('t-send')!;
-        const preFaderSendGain = vi.mocked(senderStrip.preFaderTap.connect).mock.calls[0]![0] as FakeGain;
+        const preFaderSendGain = vi.mocked(senderStrip.preFaderTap.connect).mock.calls[0]![0] as unknown as FakeGain;
         const postFaderSendGain = createdContexts[0]!.gains.filter((gain) => gain.gain.value === 0.4);
         expect(postFaderSendGain).toHaveLength(1);
 

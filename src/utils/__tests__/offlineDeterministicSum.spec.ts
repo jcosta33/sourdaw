@@ -53,6 +53,10 @@ function fakeNode(name: string, numberOfInputs: number, withGain = false): FakeN
     return node;
 }
 
+function asAudioNode(node: FakeNode): AudioNode {
+    return node as unknown as AudioNode;
+}
+
 function fakeContext(): {
     context: BaseAudioContext;
     gains: FakeNode[];
@@ -117,7 +121,7 @@ describe('offlineDeterministicSum', () => {
             const sum = offlineDeterministicSum(context);
 
             for (const source of sources) {
-                sum.connect(source, destination as unknown as AudioNode, 1);
+                sum.connect(asAudioNode(source), destination as unknown as AudioNode, 1);
             }
 
             // Every managed input stays at or below the two-connection sum threshold.
@@ -162,10 +166,10 @@ describe('offlineDeterministicSum', () => {
         const source = fakeNode('source', 0);
         const sum = offlineDeterministicSum(context);
 
-        sum.connect(source, destination as unknown as AudioNode);
+        sum.connect(asAudioNode(source), destination as unknown as AudioNode);
         const afterFirstConnect = gains.length;
-        sum.connect(source, destination as unknown as AudioNode);
-        sum.connect(source, destination as unknown as AudioNode);
+        sum.connect(asAudioNode(source), destination as unknown as AudioNode);
+        sum.connect(asAudioNode(source), destination as unknown as AudioNode);
 
         expect(gains.length).toBe(afterFirstConnect);
         expect(afterFirstConnect).toBe(1);
@@ -180,7 +184,7 @@ describe('offlineDeterministicSum', () => {
         const sources = Array.from({ length: 4 }, (_, index) => fakeNode(`source-${index}`, 0));
         const sum = offlineDeterministicSum(context);
         for (const source of sources) {
-            sum.connect(source, destination as unknown as AudioNode);
+            sum.connect(asAudioNode(source), destination as unknown as AudioNode);
         }
         const gainsAfterConnect = gains.length;
         const removed = sources[1]!;
@@ -189,7 +193,7 @@ describe('offlineDeterministicSum', () => {
         const unrelated = fakeNode('unrelated', 1);
         removed.connect(unrelated);
 
-        sum.disconnect(removed, destination as unknown as AudioNode);
+        sum.disconnect(asAudioNode(removed), destination as unknown as AudioNode);
 
         const reachable = reachableFromDestination(destination);
         expect(reachable.has(removed)).toBe(false);
@@ -208,7 +212,7 @@ describe('offlineDeterministicSum', () => {
         expect(destination.inputs[0]).toHaveLength(1);
 
         // Reconnecting reuses the silent leaf rather than allocating a new one.
-        sum.connect(removed, destination as unknown as AudioNode);
+        sum.connect(asAudioNode(removed), destination as unknown as AudioNode);
         expect(gains.length).toBe(gainsAfterConnect);
         const reconnected = reachableFromDestination(destination);
         for (const source of sources) {
@@ -228,8 +232,8 @@ describe('offlineDeterministicSum', () => {
         const source = fakeNode('source', 0);
         const sum = offlineDeterministicSum(context);
 
-        sum.connect(source, destination as unknown as AudioNode, 0);
-        sum.connect(source, destination as unknown as AudioNode, 1);
+        sum.connect(asAudioNode(source), destination as unknown as AudioNode, 0);
+        sum.connect(asAudioNode(source), destination as unknown as AudioNode, 1);
 
         expect(reachableFromDestination(destination, 0).has(source)).toBe(true);
         expect(reachableFromDestination(destination, 1).has(source)).toBe(true);
@@ -240,13 +244,13 @@ describe('offlineDeterministicSum', () => {
             }
         }
 
-        sum.disconnect(source, destination as unknown as AudioNode, 0);
+        sum.disconnect(asAudioNode(source), destination as unknown as AudioNode, 0);
 
         expect(reachableFromDestination(destination, 0).has(source)).toBe(false);
         expect(reachableFromDestination(destination, 1).has(source)).toBe(true);
         expect(source.outgoing).toHaveLength(1);
 
-        sum.disconnect(source, destination as unknown as AudioNode, 1);
+        sum.disconnect(asAudioNode(source), destination as unknown as AudioNode, 1);
 
         expect(reachableFromDestination(destination, 1).has(source)).toBe(false);
         expect(source.outgoing).toHaveLength(0);
@@ -259,8 +263,8 @@ describe('offlineDeterministicSum', () => {
         const second = fakeNode('second', 0);
         const sum = offlineDeterministicSum(context);
 
-        sum.connect(first, destination as unknown as AudioNode, 0);
-        sum.connect(second, destination as unknown as AudioNode, 1);
+        sum.connect(asAudioNode(first), destination as unknown as AudioNode, 0);
+        sum.connect(asAudioNode(second), destination as unknown as AudioNode, 1);
 
         expect(destination.inputs[0]).toHaveLength(1);
         expect(destination.inputs[1]).toHaveLength(1);
@@ -268,8 +272,10 @@ describe('offlineDeterministicSum', () => {
         expect(reachableFromDestination(destination, 0).has(second)).toBe(false);
         expect(reachableFromDestination(destination, 1).has(second)).toBe(true);
 
-        expect(() => sum.disconnect(first, destination as unknown as AudioNode, 1)).not.toThrow();
-        expect(() => sum.disconnect(fakeNode('unknown', 0), destination as unknown as AudioNode, 0)).not.toThrow();
+        expect(() => sum.disconnect(asAudioNode(first), destination as unknown as AudioNode, 1)).not.toThrow();
+        expect(() =>
+            sum.disconnect(asAudioNode(fakeNode('unknown', 0)), destination as unknown as AudioNode, 0)
+        ).not.toThrow();
         expect(reachableFromDestination(destination, 0).has(first)).toBe(true);
         expect(reachableFromDestination(destination, 1).has(second)).toBe(true);
     });

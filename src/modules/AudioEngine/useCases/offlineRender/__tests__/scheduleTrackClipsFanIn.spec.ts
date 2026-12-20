@@ -145,7 +145,7 @@ async function scheduleTrackFanIn(
         allTracks: [track],
         deviceEntriesByTrack: new Map<string, DeviceNodeEntry[]>([[track.id, []]]),
     });
-    return trackInputNode;
+    return trackInputNode as unknown as FanInNode;
 }
 
 describe('scheduleTrackClips built-in voice fan-in', () => {

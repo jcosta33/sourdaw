@@ -610,7 +610,7 @@ describe('scheduleTrackClips — audio clip scheduling', () => {
             trackPanNode,
             expect.objectContaining({ trackName: track.name })
         );
-        const connectorLeaf = vi.mocked(trackPanNode.connect).mock.calls[0]![0] as FakeGain;
+        const connectorLeaf = vi.mocked(trackPanNode.connect).mock.calls[0]![0] as unknown as FakeGain;
         expect(connectorLeaf.gain.value).toBe(1);
         expect(connectorLeaf.connect).toHaveBeenCalledWith(destination, 0, 0);
     });
