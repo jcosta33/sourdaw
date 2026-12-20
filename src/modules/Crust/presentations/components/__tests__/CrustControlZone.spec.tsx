@@ -58,7 +58,9 @@ describe('CrustControlZone', () => {
         const release = screen.getByRole('slider', { name: 'Release' });
         const attackControl = attack.parentElement;
         const releaseControl = release.parentElement;
-        if (!attackControl || !releaseControl) throw new Error('Timing control container missing');
+        if (!attackControl || !releaseControl) {
+            throw new Error('Timing control container missing');
+        }
 
         expect(attack).toHaveAttribute('aria-valuenow', '0.5');
         expect(within(attackControl).getByText('0.5 ms')).toBeVisible();
