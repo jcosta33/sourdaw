@@ -1002,7 +1002,7 @@ export const trackStore = createStore<TrackStoreState>({
             },
             rebasePending: (input) =>
                 rebasePendingTracks(input, {
-                    encodeTracks: encodeTracksForCrdt,
+                    toDurable: (value) => ({ tracks: encodeTracksForCrdt(value.tracks) }),
                     decodeTracks: (value) => sanitizeTrackSnapshot(value).tracks,
                     identityByField: trackCrdtEntityIdentity,
                 }),

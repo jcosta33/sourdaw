@@ -28,7 +28,7 @@ export type TrackPendingRebaseInput<TState extends { tracks: Track[] }> = {
 export function rebasePendingTracks<TState extends { tracks: Track[] }>(
     input: TrackPendingRebaseInput<TState>,
     dependencies: {
-        encodeTracks: (tracks: Track[]) => Track[];
+        toDurable: (value: TState) => Partial<TState>;
         decodeTracks: (value: TState) => Track[];
         identityByField: CrdtEntityIdentityByField;
     }
@@ -45,7 +45,7 @@ export function rebasePendingTracks<TState extends { tracks: Track[] }>(
         pendingValue: input.hydratedValue,
         authorityValue: input.pendingValue,
         replayable: true,
-        toDurable: ({ tracks }) => ({ tracks: dependencies.encodeTracks(tracks) }),
+        toDurable: dependencies.toDurable,
         identityByField: dependencies.identityByField,
         documentPresence: input.baseDocumentPresence,
     });
