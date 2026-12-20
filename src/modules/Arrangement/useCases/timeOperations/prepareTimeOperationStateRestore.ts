@@ -310,6 +310,39 @@ function collectDeletedSatelliteNextClips(track: Track, nextTrack: Track): Reado
     return nextClipsByClipId;
 }
 
+type DeletedSatelliteOwnerContext = {
+    beforeIds: ReadonlySet<string>;
+    afterIdCounts: ReadonlyMap<string, number>;
+    range: { startBeat: number; endBeat: number };
+    duration: number;
+    owners: Set<string>;
+};
+
+function collectDeletedSatelliteRightSurvivorOwners(
+    input: DeletedSatelliteOwnerContext & { clip: Clip; nextClips: readonly Clip[] }
+): void {
+    const { clip, nextClips, beforeIds, afterIdCounts, range, duration, owners } = input;
+    // Only the exact right survivor produced by Delete Time owns the
+    // source's satellites. A changed local id alone is no authority.
+    const survivors = nextClips.filter(
+        (candidate) =>
+            !beforeIds.has(candidate.id) &&
+            afterIdCounts.get(candidate.id) === 1 &&
+            rightSurvivorMatches(candidate, clip, {
+                ...clip,
+                id: candidate.id,
+                startBeat: range.startBeat,
+                endBeat: clip.endBeat - duration,
+                audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (range.endBeat - clip.startBeat),
+                ...deletedRightContentEntry(clip, range),
+            })
+    );
+    if (survivors.length === 1) {
+        owners.add(clip.id);
+        owners.add(survivors[0]!.id);
+    }
+}
+
 function deletedSatelliteOwners(
     before: TrackState,
     after: TrackState,
@@ -325,6 +358,13 @@ function deletedSatelliteOwners(
         }
     }
     const duration = range.endBeat - range.startBeat;
+    const context: DeletedSatelliteOwnerContext = {
+        beforeIds,
+        afterIdCounts,
+        range,
+        duration,
+        owners,
+    };
     for (const track of before.tracks) {
         const nextTrack = after.tracks.find((candidate) => candidate.id === track.id);
         if (!nextTrack) {
@@ -342,25 +382,11 @@ function deletedSatelliteOwners(
                 owners.add(clip.id);
                 continue;
             }
-            // Only the exact right survivor produced by Delete Time owns the
-            // source's satellites. A changed local id alone is no authority.
-            const survivors = (nextClipsByClipId.get(clip.id) ?? []).filter(
-                (candidate) =>
-                    !beforeIds.has(candidate.id) &&
-                    afterIdCounts.get(candidate.id) === 1 &&
-                    rightSurvivorMatches(candidate, clip, {
-                        ...clip,
-                        id: candidate.id,
-                        startBeat: range.startBeat,
-                        endBeat: clip.endBeat - duration,
-                        audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (range.endBeat - clip.startBeat),
-                        ...deletedRightContentEntry(clip, range),
-                    })
-            );
-            if (survivors.length === 1) {
-                owners.add(clip.id);
-                owners.add(survivors[0]!.id);
-            }
+            collectDeletedSatelliteRightSurvivorOwners({
+                ...context,
+                clip,
+                nextClips: nextClipsByClipId.get(clip.id) ?? [],
+            });
         }
     }
     return owners;
