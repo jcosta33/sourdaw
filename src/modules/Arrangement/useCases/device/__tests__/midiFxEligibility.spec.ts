@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Container } from '#/infra/di/Container';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
-import { spy } from '#/infra/di/testing/spy';
 import { type RuntimeLogger } from '#/infra/logger/runtimeLogger';
 
 import { addMidiFx } from '../addMidiFx';
@@ -23,6 +22,15 @@ type TestTrack = {
     kind: string;
     midiFx: TestMidiFx[];
 };
+
+function makeRuntimeLogger() {
+    return {
+        debug: vi.fn<RuntimeLogger['debug']>(),
+        info: vi.fn<RuntimeLogger['info']>(),
+        warn: vi.fn<RuntimeLogger['warn']>(),
+        error: vi.fn<RuntimeLogger['error']>(),
+    } satisfies RuntimeLogger;
+}
 
 const mocks = vi.hoisted(() => ({
     getTrackById: vi.fn(),
@@ -177,7 +185,7 @@ describe('MIDI-track MIDI FX operations', () => {
     });
 
     it('continues when the engine throws (logged, project truth still updated)', () => {
-        const logger = spy<RuntimeLogger>();
+        const logger = makeRuntimeLogger();
         injectDependencies(addMidiFx, { logger });
         mocks.addMidiFxToStrip.mockImplementationOnce(() => {
             throw new Error('engine down');
@@ -319,7 +327,7 @@ describe('MIDI-track MIDI FX operations', () => {
     });
 
     it('addMidiFx tolerates engine bypass/param throw, rejects non-integer atIndex, and aborts on concurrent track change', () => {
-        const logger = spy<RuntimeLogger>();
+        const logger = makeRuntimeLogger();
         injectDependencies(addMidiFx, { logger });
         mocks.updateTrack.mockImplementation((_trackId: string, updater: (track: TestTrack) => TestTrack) => {
             mocks.updatedTrack = updater({ kind: 'midi', midiFx: [] });
@@ -432,7 +440,7 @@ describe('MIDI-track MIDI FX operations', () => {
 
         // Engine throw is caught, logged, and returns true
         vi.clearAllMocks();
-        const logger = spy<RuntimeLogger>();
+        const logger = makeRuntimeLogger();
         injectDependencies(updateMidiFxParam, { logger });
         mocks.getTrackById.mockReturnValue(midiTrack);
         mocks.updateTrack.mockImplementation((_trackId: string, updater: (track: TestTrack) => TestTrack) => {
@@ -526,7 +534,7 @@ describe('MIDI-track MIDI FX operations', () => {
     });
 
     it('bypassMidiFx and removeMidiFx log engine throws via DI logger and bypassMidiFx aborts on concurrent track change', () => {
-        const logger = spy<RuntimeLogger>();
+        const logger = makeRuntimeLogger();
         injectDependencies(bypassMidiFx, { logger });
         mocks.getTrackById.mockReturnValue(midiTrack);
         mocks.updateTrack.mockImplementation((_trackId: string, updater: (track: TestTrack) => TestTrack) => {
@@ -539,7 +547,7 @@ describe('MIDI-track MIDI FX operations', () => {
         expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Failed to bypass MIDI FX in engine'));
 
         vi.clearAllMocks();
-        const removeLogger = spy<RuntimeLogger>();
+        const removeLogger = makeRuntimeLogger();
         injectDependencies(removeMidiFx, { logger: removeLogger });
         mocks.updateTrack.mockImplementation((_trackId: string, updater: (track: TestTrack) => TestTrack) => {
             mocks.updatedTrack = updater({ kind: 'midi', midiFx: [residue] });

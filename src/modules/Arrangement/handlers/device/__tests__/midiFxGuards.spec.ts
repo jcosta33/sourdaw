@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { type MidiClipDataActionSnapshot } from '#/modules/MIDI/events';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type ClipStateSnapshot } from '../../../events/arrangementClipStateSnapshots';
@@ -58,14 +59,20 @@ function makeClipSnapshot(id: string, trackId = 'track-1'): ClipStateSnapshot {
     };
 }
 
+const emptyMidiData: MidiClipDataActionSnapshot = {
+    notes: { present: false, value: [] },
+    controlChanges: { present: false, value: [] },
+    pitchBends: { present: false, value: [] },
+};
+
 function makeSplitSnapshot(clipId: string, rightClipId: string | null) {
     return {
         trackId: 'track-1',
         leftClip: makeClipSnapshot(clipId),
         rightClip: rightClipId ? makeClipSnapshot(rightClipId) : null,
         rightClipIndex: 1,
-        sourceMidi: { notes: [], cc: [], pitchBend: [] },
-        rightMidi: { notes: [], cc: [], pitchBend: [] },
+        sourceMidi: emptyMidiData,
+        rightMidi: emptyMidiData,
     };
 }
 
@@ -74,7 +81,7 @@ function makeGlueSnapshot(clips: readonly ClipStateSnapshot[]) {
         trackId: 'track-1',
         clips,
         clipOrder: clips.map((clip) => clip.id),
-        midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
+        midi: { clips: [], migratedAbsoluteNoteClipIds: { present: false, value: [] } },
         clipSatellites: [],
         clipAutomationLanes: [],
     };
@@ -225,7 +232,15 @@ describe('midiFxGuards', () => {
                 collisionContext([
                     {
                         type: 'drawClip',
-                        payload: { id: 'drawn-1', trackId: 'track-1', startBeat: 0, endBeat: 4, type: 'midi' },
+                        payload: {
+                            id: 'drawn-1',
+                            trackId: 'track-1',
+                            startBeat: 0,
+                            endBeat: 4,
+                            name: 'Drawn 1',
+                            type: 'midi',
+                            ripple: false,
+                        },
                     },
                     { type: 'discardDrawnClip', payload: { clipId: 'drawn-1', trackId: 'track-1', ripplePlan: null } },
                 ])
@@ -335,7 +350,7 @@ describe('midiFxGuards', () => {
                             {
                                 stemId: 's1',
                                 sourceName: 'Drums',
-                                role: 'drums',
+                                role: 'kick',
                                 sourceTempo: 120,
                                 durationSeconds: 4,
                                 sourceBytes: 100,
