@@ -69,6 +69,7 @@ import { resolveDeliveryTargets } from '../../useCases/resolveDeliveryTargets';
 import { saveExportSettings } from '../../useCases/saveExportSettings';
 
 import { deriveStemFileBaseNames } from './deriveStemFileBaseNames';
+import { ExportFidelityLoudness } from './ExportFidelityLoudness';
 import { resolveExportBitDepths } from './resolveExportBitDepths';
 import { resolveExportDither } from './resolveExportDither';
 
@@ -391,6 +392,11 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     const updateTargetLufs = (value: number) => {
         if (Number.isFinite(value) && value >= MIN_EXPORT_TARGET_LUFS && value <= MAX_EXPORT_TARGET_LUFS) {
             updateDraft({ ...activeDraft.settings, targetLufs: value });
+        }
+    };
+    const updateCeilingDbTp = (value: number) => {
+        if (Number.isFinite(value) && value >= -20 && value <= 0) {
+            updateDraft({ ...activeDraft.settings, ceilingDbTp: value });
         }
     };
     const selectDeliveryPreset = (id: string) => {
@@ -1082,7 +1088,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             }}
         >
             <DialogContent
-                className="max-h-[calc(100vh-2rem)] w-[480px] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-xl border border-orange-900/40 bg-surface-base p-0 shadow-[0_0_40px_rgba(234,88,12,0.1)]"
+                className="max-h-[calc(100vh-2rem)] w-[min(620px,calc(100vw-2rem))] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-xl border border-orange-900/40 bg-surface-base p-0 shadow-[0_0_40px_rgba(234,88,12,0.1)] sm:max-w-[620px]"
                 showCloseButton={!exporting && progress !== 100}
             >
                 <DialogHeader
@@ -1103,7 +1109,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     </p>
                 </DialogHeader>
 
-                <DawDialogBody scrollable className="gap-4 bg-transparent px-6 py-5">
+                <DawDialogBody scrollable className="gap-4 bg-transparent px-6 py-5 scroll-pb-5">
                     <DawDialogSection tone="warm" title="Export type">
                         <Grid cols={3} gap={2}>
                             <Button
@@ -1395,7 +1401,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 tone="warm"
                                 title="Fidelity"
                                 detail="Choose sample rate, bit depth, and compression quality."
-                                bodyClassName={`grid gap-4 ${formats.has('mp3') ? 'grid-cols-3' : 'grid-cols-2'}`}
+                                bodyClassName="grid grid-cols-2 items-start gap-4"
                             >
                                 <div className="rounded-lg border border-border-hairline bg-surface-well/50 p-3">
                                     <label
@@ -1496,73 +1502,6 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                         size="sm"
                                         className="mb-2 block font-bold tracking-widest text-muted-foreground/70"
                                     >
-                                        Loudness
-                                    </DawEyebrowLabel>
-                                    <Row align="stretch" wrap gap={1}>
-                                        {(
-                                            [
-                                                { value: 'off', label: 'As mixed' },
-                                                { value: 'r128', label: `${targetLufs} LUFS` },
-                                            ] as const
-                                        ).map((option) => (
-                                            <Button
-                                                key={option.value}
-                                                variant="ghost"
-                                                size="sm"
-                                                className={`h-6 rounded-md px-2 text-[10px] ${
-                                                    normalization === option.value
-                                                        ? 'bg-surface-raised text-foreground font-medium shadow-sm'
-                                                        : 'text-muted-foreground hover:bg-surface-panel hover:text-foreground'
-                                                }`}
-                                                onClick={() => updateNormalization(option.value)}
-                                                disabled={exporting}
-                                            >
-                                                {option.label}
-                                            </Button>
-                                        ))}
-                                    </Row>
-                                    {normalization === 'r128' ? (
-                                        <Input
-                                            aria-label="Target loudness"
-                                            type="number"
-                                            min={MIN_EXPORT_TARGET_LUFS}
-                                            max={MAX_EXPORT_TARGET_LUFS}
-                                            step={0.1}
-                                            value={targetLufs}
-                                            disabled={exporting}
-                                            onChange={(event) => updateTargetLufs(Number(event.target.value))}
-                                        />
-                                    ) : null}
-                                    <Input
-                                        aria-label="True peak ceiling"
-                                        type="number"
-                                        min={-20}
-                                        max={0}
-                                        step={0.1}
-                                        value={ceilingDbTp}
-                                        disabled={exporting}
-                                        onChange={(event) => {
-                                            // An emptied field is not 0 dBTP; keep the last ceiling.
-                                            if (event.target.value === '') {
-                                                return;
-                                            }
-                                            const value = Number(event.target.value);
-                                            if (Number.isFinite(value) && value >= -20 && value <= 0) {
-                                                updateDraft({ ...activeDraft.settings, ceilingDbTp: value });
-                                            }
-                                        }}
-                                    />
-                                    <p className="mt-1.5 text-dense text-muted-foreground/70">
-                                        Measures programme loudness and inter-sample peaks, then applies one gain to
-                                        reach the target without exceeding {ceilingDbTp} dBTP.
-                                    </p>
-                                </div>
-
-                                <div className="rounded-lg border border-border-hairline bg-surface-well/50 p-3">
-                                    <DawEyebrowLabel
-                                        size="sm"
-                                        className="mb-2 block font-bold tracking-widest text-muted-foreground/70"
-                                    >
                                         Dither
                                     </DawEyebrowLabel>
                                     <Row align="stretch" wrap gap={1}>
@@ -1597,8 +1536,18 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     </p>
                                 </div>
 
+                                <ExportFidelityLoudness
+                                    normalization={normalization}
+                                    targetLufs={targetLufs}
+                                    ceilingDbTp={ceilingDbTp}
+                                    exporting={exporting}
+                                    onNormalizationChange={updateNormalization}
+                                    onTargetLufsChange={updateTargetLufs}
+                                    onCeilingDbTpChange={updateCeilingDbTp}
+                                />
+
                                 {formats.has('mp3') ? (
-                                    <div className="rounded-lg border border-border-hairline bg-surface-well/50 p-3">
+                                    <div className="col-span-2 rounded-lg border border-border-hairline bg-surface-well/50 p-3">
                                         <DawEyebrowLabel
                                             size="sm"
                                             className="mb-2 block font-bold tracking-widest text-muted-foreground/70"

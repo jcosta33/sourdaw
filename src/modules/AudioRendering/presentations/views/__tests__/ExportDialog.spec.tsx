@@ -3784,4 +3784,140 @@ describe('ExportDialog', () => {
             expect(mocks.commit).not.toHaveBeenCalled();
         });
     });
+
+    describe('Fidelity loudness field labels and copy', () => {
+        function describedElements(input: HTMLElement): HTMLElement[] {
+            const ids = (input.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
+            return ids
+                .map((id) => document.getElementById(id))
+                .filter((element): element is HTMLElement => element !== null);
+        }
+
+        function describedText(input: HTMLElement): string {
+            return describedElements(input)
+                .map((element) => element.textContent ?? '')
+                .join(' ')
+                .replaceAll(/\s+/g, ' ')
+                .trim();
+        }
+
+        function describedUnit(input: HTMLElement, unit: string): HTMLElement {
+            const units = describedElements(input).filter((element) => element.textContent?.trim() === unit);
+            expect(units).toHaveLength(1);
+            const described = units[0];
+            expect(described).toBeDefined();
+            if (described === undefined) {
+                throw new Error(`Expected one ${unit} description for the field`);
+            }
+            return described;
+        }
+
+        function visibleLabel(input: HTMLElement): HTMLLabelElement {
+            expect(input.id).not.toBe('');
+            const label = document.querySelector<HTMLLabelElement>(`label[for="${input.id}"]`);
+            expect(label).not.toBeNull();
+            expect(label).toBeVisible();
+            return label!;
+        }
+
+        it('labels the true peak ceiling and explains that As mixed applies no loudness gain', () => {
+            render(<ExportDialog open onClose={vi.fn()} />);
+
+            const ceiling = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
+            expect(ceiling).toHaveAccessibleName('True peak ceiling');
+            expect(ceiling).toHaveAttribute('type', 'number');
+            expect(ceiling).toHaveAttribute('min', '-20');
+            expect(ceiling).toHaveAttribute('max', '0');
+            expect(ceiling).toHaveAttribute('step', '0.1');
+            expect(ceiling).toHaveValue(-1);
+
+            const label = visibleLabel(ceiling);
+            expect(label).toHaveTextContent('True peak ceiling');
+            const unit = describedUnit(ceiling, 'dBTP');
+            expect(unit).toBeVisible();
+            expect(unit.parentElement).toBe(ceiling.parentElement);
+
+            expect(describedText(ceiling)).toContain('dBTP');
+            expect(describedText(ceiling)).toContain(
+                'The true peak ceiling applies only when loudness normalization is selected.'
+            );
+            expect(ceiling).toHaveAccessibleDescription(/dBTP/);
+            expect(ceiling).toHaveAccessibleDescription(/applies only when loudness normalization is selected/);
+
+            expect(screen.getByText(/^No loudness gain is applied in As mixed\./)).toHaveTextContent(
+                'No loudness gain is applied in As mixed. The true peak ceiling applies only when loudness normalization is selected.'
+            );
+            expect(screen.queryByText(/Measures programme loudness/)).not.toBeInTheDocument();
+            expect(screen.queryByRole('spinbutton', { name: 'Target loudness' })).not.toBeInTheDocument();
+        });
+
+        it('labels Target loudness when -14 LUFS is selected and keeps the copy in step with edits', () => {
+            render(<ExportDialog open onClose={vi.fn()} />);
+            fireEvent.click(screen.getByRole('button', { name: '-14 LUFS' }));
+
+            const target = screen.getByRole('spinbutton', { name: 'Target loudness' });
+            const ceiling = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
+            expect(target).toHaveAccessibleName('Target loudness');
+            expect(target).toHaveAttribute('type', 'number');
+            expect(target).toHaveAttribute('min', '-70');
+            expect(target).toHaveAttribute('max', '-1');
+            expect(target).toHaveAttribute('step', '0.1');
+            expect(target).toHaveValue(-14);
+            expect(ceiling).toHaveAccessibleName('True peak ceiling');
+
+            const targetLabel = visibleLabel(target);
+            expect(targetLabel).toHaveTextContent('Target loudness');
+            const targetUnit = describedUnit(target, 'LUFS');
+            expect(targetUnit).toBeVisible();
+            expect(targetUnit.parentElement).toBe(target.parentElement);
+            const ceilingUnit = describedUnit(ceiling, 'dBTP');
+            expect(ceilingUnit).toBeVisible();
+
+            expect(describedText(target)).toContain('LUFS');
+            expect(describedText(target)).toContain('Measures programme loudness and inter-sample peaks');
+            expect(target).toHaveAccessibleDescription(/LUFS/);
+            expect(target).toHaveAccessibleDescription(/reach -14 LUFS without exceeding -1 dBTP/);
+            expect(ceiling).toHaveAccessibleDescription(/dBTP/);
+            expect(ceiling).toHaveAccessibleDescription(/reach -14 LUFS without exceeding -1 dBTP/);
+
+            const copy = screen.getByText(/^Measures programme loudness and inter-sample peaks/);
+            expect(copy).toHaveTextContent(
+                'Measures programme loudness and inter-sample peaks, then applies one gain to reach -14 LUFS without exceeding -1 dBTP.'
+            );
+
+            fireEvent.change(target, { target: { value: '-20' } });
+            expect(target).toHaveValue(-20);
+            expect(copy).toHaveTextContent(
+                'Measures programme loudness and inter-sample peaks, then applies one gain to reach -20 LUFS without exceeding -1 dBTP.'
+            );
+            expect(target).toHaveAccessibleDescription(/reach -20 LUFS without exceeding -1 dBTP/);
+
+            fireEvent.change(ceiling, { target: { value: '-3' } });
+            expect(ceiling).toHaveValue(-3);
+            expect(copy).toHaveTextContent(
+                'Measures programme loudness and inter-sample peaks, then applies one gain to reach -20 LUFS without exceeding -3 dBTP.'
+            );
+            expect(ceiling).toHaveAccessibleDescription(/reach -20 LUFS without exceeding -3 dBTP/);
+        });
+
+        it('removes the target field and restores the As mixed copy when normalization is switched off', () => {
+            render(<ExportDialog open onClose={vi.fn()} />);
+            fireEvent.click(screen.getByRole('button', { name: '-14 LUFS' }));
+            fireEvent.change(screen.getByRole('spinbutton', { name: 'True peak ceiling' }), {
+                target: { value: '-3' },
+            });
+            fireEvent.click(screen.getByRole('button', { name: 'As mixed' }));
+
+            expect(screen.queryByRole('spinbutton', { name: 'Target loudness' })).not.toBeInTheDocument();
+            expect(screen.queryByText('Target loudness')).not.toBeInTheDocument();
+            expect(screen.queryByText(/Measures programme loudness/)).not.toBeInTheDocument();
+            expect(screen.getByText(/^No loudness gain is applied in As mixed\./)).toHaveTextContent(
+                'No loudness gain is applied in As mixed. The true peak ceiling applies only when loudness normalization is selected.'
+            );
+            const ceiling = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
+            expect(ceiling).toHaveValue(-3);
+            expect(ceiling).toHaveAccessibleDescription(/dBTP/);
+            expect(ceiling).toHaveAccessibleDescription(/applies only when loudness normalization is selected/);
+        });
+    });
 });
