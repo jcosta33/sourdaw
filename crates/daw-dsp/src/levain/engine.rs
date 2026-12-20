@@ -3061,6 +3061,240 @@ mod tests {
         }
     }
 
+    /// Render `total` frames as `block`-sized `process_block` calls (the
+    /// unsegmented/native cadence).
+    fn render_frames_in_blocks(engine: &mut LevainEngine, total: usize, block: usize) {
+        let mut left = [0.0_f32; 1024];
+        let mut right = [0.0_f32; 1024];
+        let mut remaining = total;
+        while remaining > 0 {
+            let frames = block.min(remaining);
+            left[..frames].fill(0.0);
+            right[..frames].fill(0.0);
+            engine.process_block(&mut left[..frames], &mut right[..frames], &[]);
+            remaining -= frames;
+        }
+    }
+
+    /// Drive a 512-frame timeline that steps CC1 and CC11 at frame 256, in
+    /// whole `quantum`-sized quanta through the segmented span API. The
+    /// target change lands at the span boundary inside the quantum that
+    /// contains frame 256.
+    fn mid_quantum_timeline_state(quantum: usize) -> (f32, f32) {
+        let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+        engine.handle_cc(1, 127);
+        engine.expression.crossfader.reset_cc1_step(0.0);
+        let mut left = [0.0_f32; 512];
+        let mut right = [0.0_f32; 512];
+        let mut at = 0usize;
+        while at < 512 {
+            assert!(engine.begin_render_quantum(quantum));
+            let end = at + quantum;
+            let split = if at < 256 && 256 < end { 256 } else { end };
+            let first = split - at;
+            if first > 0 {
+                assert!(engine.process_render_span(&mut left[..first], &mut right[..first]));
+            }
+            if split == 256 {
+                engine.handle_cc(1, 0);
+                engine.handle_cc(11, 0);
+                let rest = end - split;
+                if rest > 0 {
+                    assert!(engine.process_render_span(&mut left[..rest], &mut right[..rest]));
+                }
+            }
+            at = end;
+        }
+        (
+            engine.expression.crossfader.current_cc1(),
+            engine.expression.cc11_gain.current,
+        )
+    }
+
+    /// CC11 has a declared 0.02 s one-pole time constant. One tau after a
+    /// 127→0 step the gain is e^-1; 0.1 s (five tau) leaves e^-5. The old
+    /// once-per-quantum tick took 0.1 % per 128-frame quantum instead.
+    #[test]
+    fn cc11_expression_smoothing_follows_its_declared_seconds() {
+        let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+        engine.handle_cc(11, 0);
+        render_frames_in_blocks(&mut engine, 960, 960);
+        let after_one_tau = engine.expression.cc11_gain.current;
+        assert!(
+            (after_one_tau - (-1.0_f32).exp()).abs() < 1e-4,
+            "after one 0.02 s tau the CC11 gain must be e^-1, got {after_one_tau}"
+        );
+
+        let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+        engine.handle_cc(11, 0);
+        render_frames_in_blocks(&mut engine, 4800, 128);
+        let after_five_taus = engine.expression.cc11_gain.current;
+        assert!(
+            (after_five_taus - (-5.0_f32).exp()).abs() < 1e-4,
+            "after 0.1 s (five 0.02 s taus) CC11 127→0 must be e^-5, got {after_five_taus}"
+        );
+    }
+
+    /// CC1 has a declared 0.1 s dynamic-crossfade time constant. One tau
+    /// after a step from the default 0.5 the smoothed position is 63.2 % of
+    /// the way to the S-curved target, and the equal-power layer weights
+    /// must follow that smoothed position.
+    #[test]
+    fn cc1_crossfade_smoothing_follows_its_declared_seconds() {
+        let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+        engine.handle_cc(1, 127);
+        render_frames_in_blocks(&mut engine, 4800, 128);
+        let cc1 = engine.expression.crossfader.current_cc1();
+        let expected = 0.5 + 0.5 * (1.0 - (-1.0_f32).exp());
+        assert!(
+            (cc1 - expected).abs() < 1e-3,
+            "after one 0.1 s tau CC1 must be 63.2 % of its step, expected {expected}, got {cc1}"
+        );
+        let (primary, secondary) =
+            crate::levain::expression::dynamic_layer_gains(cc1, 31.5 / 127.0, 95.5 / 127.0);
+        assert!(
+            (primary * primary + secondary * secondary - 1.0).abs() < 1e-4,
+            "the weights must stay equal-power: {primary}, {secondary}"
+        );
+        assert!(
+            (secondary - (cc1 * std::f32::consts::FRAC_PI_2).sin()).abs() < 1e-4,
+            "the higher layer's weight must follow the smoothed CC1: {secondary} at {cc1}"
+        );
+    }
+
+    /// The same elapsed time must leave the same smoother state whether it
+    /// was rendered as 64-, 128- or 512-frame blocks (or as those segmented
+    /// quantum sizes).
+    #[test]
+    fn smoother_state_is_the_same_for_64_128_and_512_frame_spans() {
+        fn state_after_blocks(block: usize) -> (f32, f32) {
+            let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+            engine.handle_cc(1, 127);
+            engine.handle_cc(11, 0);
+            render_frames_in_blocks(&mut engine, 4608, block);
+            (
+                engine.expression.crossfader.current_cc1(),
+                engine.expression.cc11_gain.current,
+            )
+        }
+        fn state_after_quanta(quantum: usize) -> (f32, f32) {
+            let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+            engine.handle_cc(1, 127);
+            engine.handle_cc(11, 0);
+            let mut left = [0.0_f32; 512];
+            let mut right = [0.0_f32; 512];
+            let mut rendered = 0usize;
+            while rendered < 4608 {
+                assert!(engine.begin_render_quantum(quantum));
+                assert!(engine.process_render_span(&mut left[..quantum], &mut right[..quantum]));
+                rendered += quantum;
+            }
+            (
+                engine.expression.crossfader.current_cc1(),
+                engine.expression.cc11_gain.current,
+            )
+        }
+
+        let expected_cc1 = 0.5 + 0.5 * (1.0 - (-(4608.0_f32) / 4800.0).exp());
+        let expected_cc11 = (-(4608.0_f32) / 960.0).exp();
+        let after_64 = state_after_blocks(64);
+        for span in [64usize, 128, 512] {
+            for (label, state) in [
+                ("process_block", state_after_blocks(span)),
+                ("segmented", state_after_quanta(span)),
+            ] {
+                assert!(
+                    (state.0 - after_64.0).abs() < 1e-4,
+                    "{label} {span}-frame spans: CC1 state {} differs from 64-frame spans {}",
+                    state.0,
+                    after_64.0
+                );
+                assert!(
+                    (state.1 - after_64.1).abs() < 1e-4,
+                    "{label} {span}-frame spans: CC11 state {} differs from 64-frame spans {}",
+                    state.1,
+                    after_64.1
+                );
+                assert!((state.0 - expected_cc1).abs() < 1e-3);
+                assert!((state.1 - expected_cc11).abs() < 1e-4);
+            }
+        }
+        assert!((after_64.0 - expected_cc1).abs() < 1e-3);
+        assert!((after_64.1 - expected_cc11).abs() < 1e-4);
+    }
+
+    /// A target change in the middle of a quantum advances from the state
+    /// the elapsed frames already reached: 256 frames toward the old target,
+    /// then 256 toward the new one. It must not replay the quantum from its
+    /// start, and it must give the same state at every quantum size.
+    #[test]
+    fn mid_quantum_cc_changes_advance_over_elapsed_frames_once() {
+        let quarter = (-(256.0_f32) / 4800.0).exp();
+        let expected_cc1 = (1.0 - quarter) * quarter;
+        let expected_cc11 = (-(256.0_f32) / 960.0).exp();
+
+        let state_512 = mid_quantum_timeline_state(512);
+        assert!(
+            (state_512.0 - expected_cc1).abs() < 1e-4,
+            "mid-quantum CC1 step must continue from the elapsed state: expected \
+             {expected_cc1}, got {}",
+            state_512.0
+        );
+        assert!(
+            (state_512.1 - expected_cc11).abs() < 1e-4,
+            "mid-quantum CC11 step must continue from the elapsed state: expected \
+             {expected_cc11}, got {}",
+            state_512.1
+        );
+        for quantum in [64usize, 128, 256] {
+            let state = mid_quantum_timeline_state(quantum);
+            assert!(
+                (state.0 - state_512.0).abs() < 1e-4,
+                "CC1 after the same mid-timeline change differs between {quantum}-frame and \
+                 512-frame quanta: {} vs {}",
+                state.0,
+                state_512.0
+            );
+            assert!(
+                (state.1 - state_512.1).abs() < 1e-4,
+                "CC11 after the same mid-timeline change differs between {quantum}-frame and \
+                 512-frame quanta: {} vs {}",
+                state.1,
+                state_512.1
+            );
+        }
+    }
+
+    /// The faster smoothing must still drive the #8756 equal-power layer
+    /// blend: a CC1 0→127 step on a held soft note moves its tone from the
+    /// 110 Hz primary layer toward its attached 440 Hz layer at the declared
+    /// 0.1 s rate.
+    #[test]
+    fn cc1_smoothing_step_still_drives_the_equal_power_layer_blend() {
+        let mut engine = two_velocity_layer_engine();
+        settled_cc1(&mut engine, 0);
+        engine.note_on(60, 58);
+        engine.handle_cc(1, 127);
+        render_frames_in_blocks(&mut engine, 4800, 128);
+        let current = engine.expression.crossfader.current_cc1();
+        let (_, high_weight) =
+            crate::levain::expression::dynamic_layer_gains(current, 31.5 / 127.0, 95.5 / 127.0);
+        assert!(
+            (high_weight - (current * std::f32::consts::FRAC_PI_2).sin()).abs() < 1e-4,
+            "the attached higher layer's weight must follow the smoothed CC1 {current}, \
+             got {high_weight}"
+        );
+
+        let blended = render(&mut engine, 30);
+        let low = tone_amplitude(&blended, 110.0);
+        let high = tone_amplitude(&blended, 440.0);
+        assert!(
+            high > 1.5 * low,
+            "after the 0.1 s step the higher layer must carry the blend, got 110 Hz {low} \
+             and 440 Hz {high}"
+        );
+    }
+
     /// A held note at an interior CC1 must carry both attached layer streams.
     /// A switch at the midpoint (all of one layer, none of the other) would
     /// keep the endpoints and every RMS check above green.
