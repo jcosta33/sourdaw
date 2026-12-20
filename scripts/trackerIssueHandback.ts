@@ -34,6 +34,7 @@ export type HandbackPort = {
     writeIntent(intent: HandbackIntent): void;
     readCompletion(): HandbackCompletion | null;
     writeCompletion(completion: HandbackCompletion): void;
+    plainLabelExists(label: string): boolean;
     releaseClaim(claim: HandbackClaim): void;
     setNativeStatus(state: IssueNativeState, destination: WorkflowStatusName): void;
     addPlainLabel(label: string): void;
@@ -150,6 +151,15 @@ function validateRequest(request: HandbackRequest): void {
     }
 }
 
+function requirePlainLabel(request: HandbackRequest, port: HandbackPort): void {
+    const label = HANDBACK_DESTINATIONS[request.disposition].label;
+    if (label !== undefined && !port.plainLabelExists(label)) {
+        stopHandback(
+            `plain label "${label}" does not exist in the repository; create that label, then replay the same handback`
+        );
+    }
+}
+
 function prepareIntent(request: HandbackRequest, port: HandbackPort): HandbackIntent {
     validateRequest(request);
     let intent = port.readIntent();
@@ -186,6 +196,11 @@ function report(request: HandbackRequest, winning: HandbackClaim, port: Handback
 
 export function executeIssueHandback(request: HandbackRequest, port: HandbackPort): void {
     port.withLease(() => {
+        validateRequest(request);
+        const completion = port.readCompletion();
+        if (completion === null) {
+            requirePlainLabel(request, port);
+        }
         const intent = prepareIntent(request, port);
         const winning = validateInitial(intent.initialState, request);
         const inspect = () => {
@@ -193,7 +208,6 @@ export function executeIssueHandback(request: HandbackRequest, port: HandbackPor
             const state = port.readState();
             return { phase: validateState(state, intent, winning), state };
         };
-        const completion = port.readCompletion();
         if (completion !== null) {
             if (
                 !same(completion.request, request) ||

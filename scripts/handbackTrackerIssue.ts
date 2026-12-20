@@ -16,13 +16,14 @@ import {
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { isValidClaimToken, releasedClaimBody, trustedClaimRuntime } from './claimTrackerIssue.ts';
+import { isValidClaimToken, releasedClaimBody, trustedClaimRuntime, type Gh } from './claimTrackerIssue.ts';
 import {
     REQUIRED_REPOSITORY,
     authenticateOrchestratorSession,
     assertTrustedExecutingBlob,
     githubAuthorizationGitEnv,
     originMainBlob,
+    parseJson,
     spawnCapture,
 } from './githubAppIdentity.ts';
 import { assertNoHandbackSuccessor, verifyHandbackDelivery } from './handbackTrackerAdmission.ts';
@@ -61,6 +62,45 @@ export function parseHandbackArgs(args: string[]): HandbackRequest {
         return fail(USAGE);
     }
     return { issue, pullRequest, claim, disposition };
+}
+
+const PLAIN_LABEL_LIST_LIMIT = 200;
+
+/** Resolve the live repository label names, refusing a malformed or possibly truncated read. */
+export function readRepositoryLabelNames(gh: Gh): Set<string> {
+    const rows = parseJson<unknown>(
+        gh([
+            'label',
+            'list',
+            '--repo',
+            REQUIRED_REPOSITORY,
+            '--limit',
+            String(PLAIN_LABEL_LIST_LIMIT),
+            '--json',
+            'name',
+        ]),
+        'repository label list'
+    );
+    if (!Array.isArray(rows)) {
+        return fail('repository label list returned malformed data');
+    }
+    if (rows.length >= PLAIN_LABEL_LIST_LIMIT) {
+        return fail(
+            `repository label list reached its ${PLAIN_LABEL_LIST_LIMIT}-label limit; refusing a possibly truncated label set`
+        );
+    }
+    const names = new Set<string>();
+    for (const row of rows) {
+        if (typeof row !== 'object' || row === null || Array.isArray(row)) {
+            return fail('repository label list returned malformed data');
+        }
+        const name = (row as { name?: unknown }).name;
+        if (typeof name !== 'string' || name.length === 0) {
+            return fail('repository label list returned malformed data');
+        }
+        names.add(name);
+    }
+    return names;
 }
 
 const JOURNAL_DISPOSITIONS = ['ready', 'tracking', 'needs-evidence'];
@@ -321,6 +361,7 @@ function realDependencies(): HandbackCliDependencies {
                 writeIntent: (value) => journal.write(value),
                 readCompletion: () => journal.readCompletion(),
                 writeCompletion: (value) => journal.writeCompletion(value),
+                plainLabelExists: (label) => readRepositoryLabelNames(gh).has(label),
                 releaseClaim: (claim) => {
                     gh(
                         patchClaimCommentArgs(

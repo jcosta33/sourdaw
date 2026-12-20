@@ -60,7 +60,9 @@ function fixture(requestOverrides: Partial<HandbackRequest> = {}) {
     let intent: HandbackIntent | null = null;
     let completion: HandbackCompletion | null = null;
     let successor = false;
+    let plainLabels = ['tracking', 'needs-evidence'];
     const calls: string[] = [];
+    const labelChecks: string[] = [];
     const logs: string[] = [];
     const counts = { intent: 0, release: 0, status: 0, label: 0, complete: 0 };
     const port: HandbackPort = {
@@ -83,6 +85,10 @@ function fixture(requestOverrides: Partial<HandbackRequest> = {}) {
             counts.complete += 1;
             completion = structuredClone(value);
             calls.push('complete');
+        },
+        plainLabelExists: (label) => {
+            labelChecks.push(label);
+            return plainLabels.includes(label);
         },
         releaseClaim: (value) => {
             counts.release += 1;
@@ -112,6 +118,7 @@ function fixture(requestOverrides: Partial<HandbackRequest> = {}) {
         port,
         state,
         calls,
+        labelChecks,
         logs,
         counts,
         get intent() {
@@ -125,6 +132,9 @@ function fixture(requestOverrides: Partial<HandbackRequest> = {}) {
         },
         setSuccessor(value: boolean) {
             successor = value;
+        },
+        setPlainLabels(labels: string[]) {
+            plainLabels = labels;
         },
     };
 }
@@ -146,6 +156,7 @@ describe('issue handback', () => {
         expect(f.state.claims).toEqual([claim({ released: true })]);
         expect(f.state.native.status).toEqual(workflow('Todo'));
         expect(f.state.native.labels).toEqual(['bug']);
+        expect(f.labelChecks).toEqual([]);
         expect(f.logs).toEqual(['Issue #1 OPEN, native status Todo; released claim comment 1234']);
     });
 
@@ -160,9 +171,57 @@ describe('issue handback', () => {
         expect(f.calls).toEqual(['intent', 'release:1234', 'status:Backlog', `label:${label}`, 'complete']);
         expect(f.state.native.status).toEqual(workflow('Backlog'));
         expect(f.state.native.labels).toEqual(['bug', label]);
+        expect(f.labelChecks).toEqual([label]);
         expect(f.logs).toEqual([
             `Issue #1 OPEN, native status Backlog; ${label} label present; released claim comment 1234`,
         ]);
+    });
+
+    it('checks the required plain label exists before writing the intent', () => {
+        const f = fixture({ disposition: 'tracking' });
+        const exists = f.port.plainLabelExists;
+        f.port.plainLabelExists = (label) => {
+            expect(f.calls).toEqual([]);
+            return exists(label);
+        };
+
+        executeIssueHandback(f.request, f.port);
+
+        expect(f.labelChecks).toEqual(['tracking']);
+        expect(f.calls).toEqual(['intent', 'release:1234', 'status:Backlog', 'label:tracking', 'complete']);
+    });
+
+    it.each(['tracking', 'needs-evidence'] as const)(
+        'refuses a missing %s plain label before any write',
+        (disposition) => {
+            const f = fixture({ disposition });
+            f.setPlainLabels([]);
+
+            expect(() => executeIssueHandback(f.request, f.port)).toThrow(
+                new RegExp(`plain label "${disposition}" does not exist in the repository`)
+            );
+            expect(f.calls).toEqual([]);
+            expect(f.labelChecks).toEqual([disposition]);
+            expect(f.intent).toBeNull();
+            expect(f.completion).toBeNull();
+        }
+    );
+
+    it('refuses an incomplete tracking replay when the plain label disappeared', () => {
+        const f = fixture({ disposition: 'tracking' });
+        const release = f.port.releaseClaim;
+        f.port.releaseClaim = (value) => {
+            release(value);
+            throw new Error('interrupted after release');
+        };
+        expect(() => executeIssueHandback(f.request, f.port)).toThrow(/interrupted after release/);
+
+        f.port.releaseClaim = release;
+        const calls = [...f.calls];
+        f.setPlainLabels([]);
+        expect(() => executeIssueHandback(f.request, f.port)).toThrow(/plain label "tracking"/);
+        expect(f.calls).toEqual(calls);
+        expect(f.counts.status).toBe(0);
     });
 
     it('accepts both In progress and In review as the claimed native status', () => {

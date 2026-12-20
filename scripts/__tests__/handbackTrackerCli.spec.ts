@@ -31,6 +31,7 @@ it('binds and authenticates before entering the lease and refuses a closed issue
         writeIntent: write,
         readCompletion: () => null,
         writeCompletion: write,
+        plainLabelExists: () => true,
         releaseClaim: write,
         setNativeStatus: write,
         addPlainLabel: write,
