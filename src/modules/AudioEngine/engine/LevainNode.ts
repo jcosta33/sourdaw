@@ -162,9 +162,9 @@ export async function createLevainNode(
     const readyPromise = handshake.promise;
 
     ctx.addEventListener('statechange', handleContextStateChange);
-    handleContextStateChange();
-    // Initialize only while the live context can answer.
-    if (!portClosed) {
+    if (isContextGone()) {
+        handleContextStateChange();
+    } else {
         node.port.postMessage({ type: 'init' });
     }
 

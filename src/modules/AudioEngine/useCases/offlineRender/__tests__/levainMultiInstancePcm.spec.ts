@@ -272,7 +272,10 @@ describe('two shipped Levain processors through the offline MIDI route', () => {
         const simulated: SimulatedNode[] = [];
         const decodedIdentities: number[] = [];
         class FakeAudioContext {}
-        class FakeOfflineAudioContext {
+        class FakeOfflineAudioContext extends EventTarget {
+            sampleRate = SAMPLE_RATE;
+            currentTime = 0;
+            state = 'running';
             decodeAudioData = vi.fn(async (encoded: ArrayBuffer) => {
                 const sample = new Float32Array(SAMPLE_FRAMES);
                 const identity = new Uint8Array(encoded)[0];
@@ -355,7 +358,7 @@ describe('two shipped Levain processors through the offline MIDI route', () => {
         vi.stubGlobal('AudioContext', FakeAudioContext);
         vi.stubGlobal('OfflineAudioContext', FakeOfflineAudioContext);
         vi.stubGlobal('AudioWorkletNode', SimulatedAudioWorkletNode);
-        const offlineCtx = { sampleRate: SAMPLE_RATE, currentTime: 0, state: 'running' } as OfflineAudioContext;
+        const offlineCtx = new FakeOfflineAudioContext() as unknown as OfflineAudioContext;
         const a = makeTrack('a', true);
         const b = makeTrack('b', false);
         const aCaptured = captureOfflineLevain({ deviceId: a.devices[0]!.id, device: a.devices[0], state: null });

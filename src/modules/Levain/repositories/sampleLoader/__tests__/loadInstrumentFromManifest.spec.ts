@@ -2404,6 +2404,75 @@ describe('loadInstrumentFromManifest', () => {
             expect(types).not.toContain('commitSampleBank');
         });
 
+        it('rejects a sole consumer when its port closes during manifest acquisition', async () => {
+            const response = Promise.withResolvers<Response>();
+            const fetchMock = vi.fn((_input: RequestInfo | URL, _init?: RequestInit) => response.promise);
+            vi.stubGlobal('fetch', fetchMock);
+            const port = makePort();
+            port.close = vi.fn();
+            const pending = loadInstrumentFromManifest({
+                manifestUrl: '/m.json',
+                buildZoneTables,
+                basePath: '/base',
+                expectedInstrumentId: 'violin-1',
+                nodePort: port,
+            });
+            const settled = Promise.allSettled([pending]);
+            try {
+                await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+                const requestSignal = fetchMock.mock.calls[0]?.[1]?.signal;
+                expect(requestSignal).toBeInstanceOf(AbortSignal);
+                closeLevainPort(port);
+                expect(requestSignal?.aborted).toBe(true);
+                await expect(pending).rejects.toThrow('port closed');
+                expect(port.postMessage).not.toHaveBeenCalled();
+            } finally {
+                response.resolve({ ok: true, status: 200, json: () => Promise.resolve(MANIFEST) } as Response);
+                await settled;
+            }
+        });
+
+        it('keeps a shared manifest acquisition alive for the healthy consumer when another port closes', async () => {
+            const response = Promise.withResolvers<Response>();
+            const fetchMock = vi.fn((_input: RequestInfo | URL, _init?: RequestInit) => response.promise);
+            vi.stubGlobal('fetch', fetchMock);
+            const acquire = vi.spyOn(decodedBankResource, 'acquire');
+            const closed = makePort();
+            closed.close = vi.fn();
+            const healthy = makePort();
+            const load = (nodePort: MessagePort): Promise<unknown> =>
+                loadInstrumentFromManifest({
+                    manifestUrl: '/m.json',
+                    buildZoneTables,
+                    basePath: '/base',
+                    expectedInstrumentId: 'violin-1',
+                    nodePort,
+                });
+            const first = load(closed);
+            const firstSettled = Promise.allSettled([first]);
+            const second = load(healthy);
+            const secondSettled = Promise.allSettled([second]);
+            try {
+                await vi.waitFor(() => expect(acquire).toHaveBeenCalledTimes(2));
+                expect(fetchMock).toHaveBeenCalledTimes(1);
+                const requestSignal = fetchMock.mock.calls[0]?.[1]?.signal;
+                expect(requestSignal).toBeInstanceOf(AbortSignal);
+                closeLevainPort(closed);
+                expect(requestSignal?.aborted).toBe(false);
+                await expect(first).rejects.toThrow('port closed');
+                response.resolve({ ok: true, status: 200, json: () => Promise.resolve(MANIFEST) } as Response);
+                await expect(second).resolves.toBeDefined();
+                expect(postedTypes(healthy)).toContain('commitSampleBank');
+                expect(closed.postMessage).not.toHaveBeenCalled();
+            } finally {
+                response.resolve({ ok: true, status: 200, json: () => Promise.resolve(MANIFEST) } as Response);
+                closed.emit({ type: 'disposed' });
+                healthy.emit({ type: 'disposed' });
+                await Promise.all([firstSettled, secondSettled]);
+                acquire.mockRestore();
+            }
+        });
+
         it('does not let one consumer signal abort the shared manifest fetch', async () => {
             const controller = new AbortController();
             const fetchMock = vi.fn((_input: RequestInfo | URL, _init?: RequestInit) =>
