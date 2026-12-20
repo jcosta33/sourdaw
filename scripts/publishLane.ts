@@ -413,6 +413,11 @@ export function canonicalProjectTitle(title: string, knownTitles: string[]): str
     if (canonical === undefined) {
         fail(`--project "${title}" matches no project in gh project list for ${REQUIRED_REPOSITORY}'s owner`);
     }
+    if (/[\r\n]/.test(canonical)) {
+        return fail(
+            `--project ${JSON.stringify(canonical)} contains a CR or LF line break; refusing a title gh cannot round-trip`
+        );
+    }
     return canonical;
 }
 
@@ -545,12 +550,14 @@ export function applyPullRequestMetadataArgs(number: number, plan: MetadataEditP
 }
 
 /**
- * pflag parses one `--add-project` value as a CSV StringSlice record. Quote titles that could
- * split into more than one field, and double embedded quotes so the resolved title round-trips as
- * exactly one project; a raw comma would hand gh two projects.
+ * pflag parses one `--add-project` value as a CSV StringSlice record. Quote titles containing a
+ * comma or quote, and double embedded quotes, so the resolved title round-trips as exactly one
+ * project; a raw comma would hand gh two projects. Titles containing CR or LF never reach this
+ * encoding: resolution refuses them before any metadata write because Go's CSV reader normalizes
+ * CRLF to LF and could not round-trip the live title.
  */
 export function csvStringSliceField(title: string): string {
-    if (title === '' || /[",\r\n]/.test(title)) {
+    if (title === '' || /[",]/.test(title)) {
         return `"${title.replaceAll('"', '""')}"`;
     }
     return title;
@@ -2533,7 +2540,7 @@ export function pullRequestMetadataArgs(number: number): string[] {
     return ['pr', 'view', String(number), '--repo', REQUIRED_REPOSITORY, '--json', 'labels,milestone'];
 }
 
-export const PROJECT_LIST_LIMIT = 100;
+export const PROJECT_LIST_LIMIT = 1000;
 
 export function projectListArgs(owner: string): string[] {
     return ['project', 'list', '--owner', owner, '--format', 'json', '--limit', String(PROJECT_LIST_LIMIT), '--closed'];

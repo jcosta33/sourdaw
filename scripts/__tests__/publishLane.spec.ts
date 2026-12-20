@@ -712,7 +712,8 @@ function refusalMessage(run: () => unknown): string {
 
 /**
  * The single-record pflag StringSlice read: `gh` hands each flag value to Go's CSV reader before
- * appending its fields. This mirrors that read so the test proves a quoted title is one field.
+ * appending its fields. This mirrors that read, including Go's CRLF-to-LF normalization, so the
+ * test proves a quoted title is one field.
  */
 function pflagStringSliceFields(value: string): string[] {
     const fields: string[] = [];
@@ -721,6 +722,10 @@ function pflagStringSliceFields(value: string): string[] {
     for (let index = 0; index < value.length; index += 1) {
         const character = value.charAt(index);
         if (quoted) {
+            if (character === '\r' && value.charAt(index + 1) === '\n') {
+                // Go encoding/csv drops the CR of a CRLF pair even inside a quoted field.
+                continue;
+            }
             if (character === '"') {
                 if (value.charAt(index + 1) === '"') {
                     field += '"';
@@ -4820,6 +4825,25 @@ describe('lane publish', () => {
             expect(pflagStringSliceFields(quoteField)).toEqual([quoteTitle]);
             expect(commaArgs).not.toContain(commaTitle);
             expect(quoteArgs).not.toContain(quoteTitle);
+            // The Go reader's quoted-CRLF normalization is why resolution refuses CR/LF titles.
+            expect(pflagStringSliceFields('"A\r\nB"')).toEqual(['A\nB']);
+        });
+
+        it('refuses a resolved project title containing CRLF before any PR or metadata write', () => {
+            const title = 'A\r\nB';
+            const { port, calls } = fakePort({
+                knownProjects: [title],
+                currentMetadata: { labels: [] },
+            });
+            expect(() =>
+                publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
+                    projects: [title.toLowerCase()],
+                })
+            ).toThrow(/contains a CR or LF line break; refusing a title gh cannot round-trip/);
+            expect(calls).toContain('projectList');
+            expect(calls.some((call) => call.startsWith('push:') || call.startsWith('create:'))).toBe(false);
+            expect(calls.some((call) => call.startsWith('label:'))).toBe(false);
+            expect(calls.some((call) => call.startsWith('metaEdit:') || call.startsWith('projectEdit:'))).toBe(false);
         });
 
         it('never inherits issue membership or derives a project from the subject type', () => {
@@ -4873,7 +4897,7 @@ describe('lane publish', () => {
                 '--format',
                 'json',
                 '--limit',
-                '100',
+                '1000',
                 '--closed',
             ]);
             expect(Number(projectList[projectList.indexOf('--limit') + 1])).toBeGreaterThan(30);
