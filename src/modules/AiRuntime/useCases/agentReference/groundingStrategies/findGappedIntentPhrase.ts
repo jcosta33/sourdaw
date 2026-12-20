@@ -17,6 +17,8 @@ export type GappedIntentPhraseMatch = {
 export type IntentPhraseGaps = {
     /** One masked project reference, optionally after an article, may sit between two words of the phrase. */
     maskedReference: boolean;
+    /** One stated count ("2") may sit between two words of the phrase: "insert 2 bars". */
+    statedCount: boolean;
     /** Names a creation proposes; one of them, as the clause writes it, may sit between two words of the phrase. */
     proposedNames: readonly string[];
 };
@@ -112,6 +114,13 @@ const MASKED_REFERENCE_GAP_PATTERN: GapPattern = {
     words: getWordPatterns(['□']),
 };
 
+const COUNT_PATTERN = '\\d+';
+
+const STATED_COUNT_GAP_PATTERN: GapPattern = {
+    source: `${GAP_SEPARATOR}${COUNT_PATTERN}${GAP_SEPARATOR}`,
+    words: [getCompiledPattern(COUNT_PATTERN)],
+};
+
 function getProposedNameGap(name: string): GapPattern | null {
     const words = normalizePromptText(name).split(' ').filter(Boolean);
     if (words.length === 0) {
@@ -136,6 +145,17 @@ function holdsWordsInOrder(text: string, words: readonly RegExp[]): boolean {
     return true;
 }
 
+function getGapPatterns(text: string, gaps: IntentPhraseGaps): GapPattern[] {
+    const gapPatterns = gaps.proposedNames.flatMap((name) => getProposedNameGap(name) ?? []);
+    if (gaps.maskedReference && text.includes('□')) {
+        gapPatterns.unshift(MASKED_REFERENCE_GAP_PATTERN);
+    }
+    if (gaps.statedCount) {
+        gapPatterns.push(STATED_COUNT_GAP_PATTERN);
+    }
+    return gapPatterns;
+}
+
 /**
  * The earliest place a multi-word intent phrase occurs in a clause with exactly one admitted gap
  * between two of its words: "turn the Bass DI down" for "turn down", or "create a Bass Crush bus"
@@ -146,10 +166,7 @@ export function findGappedIntentPhrase(
     intentPhrase: string,
     gaps: IntentPhraseGaps
 ): GappedIntentPhraseMatch | null {
-    const gapPatterns = gaps.proposedNames.flatMap((name) => getProposedNameGap(name) ?? []);
-    if (gaps.maskedReference && text.includes('□')) {
-        gapPatterns.unshift(MASKED_REFERENCE_GAP_PATTERN);
-    }
+    const gapPatterns = getGapPatterns(text, gaps);
     if (gapPatterns.length === 0) {
         return null;
     }

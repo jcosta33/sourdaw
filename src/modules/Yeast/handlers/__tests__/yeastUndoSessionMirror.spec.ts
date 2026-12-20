@@ -7,6 +7,8 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
 import { executeAppAction, registerProductionCommandHandlers, undo } from '#/modules/Command/useCases';
 
@@ -28,6 +30,22 @@ type HistoryEntry = NonNullable<typeof undoHistoryStore.value>['past'][number];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** The project's one Yeast track: an edit naming the pinned device is only writable while its device is in the project. */
+function yeastProjectTracks(): [ReturnType<typeof createTrack>] {
+    return [
+        {
+            ...createTrack({
+                id: 'midi-track',
+                initialAlternativeId: 'alt-1',
+                name: 'Track 1',
+                kind: 'midi',
+                withoutDefaultDevice: true,
+            }),
+            devices: [{ id: DEVICE_ID, name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+        },
+    ];
 }
 
 function mirroredEntries(entries: unknown): Record<string, unknown>[] {
@@ -87,6 +105,7 @@ describe('Yeast undo session mirror (#2111)', () => {
                 document = doc;
             }
         );
+        trackStore.set({ tracks: yeastProjectTracks(), selectedTrackId: 'midi-track', ghostClips: [] });
         yeastStore.hydrate();
         setActiveYeastDevice(DEVICE_ID);
         yeastStore.set({
@@ -105,19 +124,20 @@ describe('Yeast undo session mirror (#2111)', () => {
         configureAutomergeStoragePort(null);
         setActiveYeastDevice(null);
         clearHandlerRegistry();
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         sessionStorage.removeItem(UNDO_SESSION_KEY);
     });
 
     it('persists a coalesced gesture, rehydrates it in a fresh graph, and re-executes its inverses', async () => {
-        // One gesture: a drag settle plus a follow-up tweak within the window.
+        // One gesture: a drag settle plus a follow-up tweak within the window, each naming the panel's device.
         await executeAppAction({
             type: 'setYeastProcessorParam',
-            payload: { processorId: 'arp-1', paramId: 'gate', value: 1.0, expectedValue: 0.8 },
+            payload: { processorId: 'arp-1', paramId: 'gate', value: 1.0, expectedValue: 0.8, deviceId: DEVICE_ID },
         });
         await executeAppAction(
             {
                 type: 'setYeastProcessorParam',
-                payload: { processorId: 'arp-1', paramId: 'gate', value: 1.2, expectedValue: 1.0 },
+                payload: { processorId: 'arp-1', paramId: 'gate', value: 1.2, expectedValue: 1.0, deviceId: DEVICE_ID },
             },
             { coalesceWithPrevious: true }
         );
@@ -183,6 +203,8 @@ describe('Yeast undo session mirror (#2111)', () => {
             freshPin(null);
             freshClearRegistry();
         };
+        const { trackStore: freshTrackStore } = await import('#/modules/Arrangement/stores');
+        freshTrackStore.set({ tracks: yeastProjectTracks(), selectedTrackId: 'midi-track', ghostClips: [] });
         freshYeastStore.hydrate();
         freshPin(DEVICE_ID);
         // The reopened project carries the post-gesture rack state.
@@ -197,6 +219,9 @@ describe('Yeast undo session mirror (#2111)', () => {
         expect(new Set(rehydrated.map((entry) => entry.groupId)).size).toBe(1);
         for (const entry of rehydrated) {
             expect(entry.kind === 'action' && entry.inverseAction).toBeTruthy();
+            // The device each inverse and redo was stamped with survives the persisted round trip.
+            expect(entry.kind === 'action' && entry.inverseAction?.payload).toMatchObject({ deviceId: DEVICE_ID });
+            expect(entry.kind === 'action' && entry.redoAction?.payload).toMatchObject({ deviceId: DEVICE_ID });
         }
 
         // The registered inverses re-execute: one undo reverts the whole
@@ -214,7 +239,8 @@ describe('Yeast undo session mirror (#2111)', () => {
     it('rehydrates a saved empty Arpeggiator add capture and redoes its exact old shape', async () => {
         await executeAppAction({
             type: 'addYeastProcessor',
-            payload: { processorId: 'old-arp', type: 'arpeggiator', name: 'Old Arp' },
+            // A fresh add names the pinned device, whose track is in the project.
+            payload: { processorId: 'old-arp', type: 'arpeggiator', name: 'Old Arp', deviceId: DEVICE_ID },
         });
         await undo();
         const pending = undoHistoryStore.value?.future.at(-1);
@@ -278,6 +304,8 @@ describe('Yeast undo session mirror (#2111)', () => {
             freshPin(null);
             freshClearRegistry();
         };
+        const { trackStore: freshTrackStore } = await import('#/modules/Arrangement/stores');
+        freshTrackStore.set({ tracks: yeastProjectTracks(), selectedTrackId: 'midi-track', ghostClips: [] });
         freshYeastStore.hydrate();
         freshPin(DEVICE_ID);
         expect(freshYeastStore.value).not.toBeNull();

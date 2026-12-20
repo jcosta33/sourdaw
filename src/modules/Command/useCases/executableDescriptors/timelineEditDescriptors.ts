@@ -1,0 +1,110 @@
+import { type ExecutableAppActionDescriptor, type ExecutableAppActionTimePhraseBinding } from './sharedDescriptorParts';
+
+/**
+ * The one way a request names where a timeline edit lands: a section, the bars before a section, a
+ * run of bars, or a run of beats. The application resolves it to beats through the musical range law,
+ * so the provider never states a beat the request does not.
+ */
+const RANGE_PARAMETER = {
+    type: 'object',
+    additionalProperties: false,
+    description:
+        'Exactly one form: section (barsBefore: bars ending where it starts); startBar with endBar; or startBeat with endBeat. Bars count from 1 through the project meter.',
+    properties: {
+        section: {
+            type: 'string',
+            description:
+                'Existing section name, optionally with an ordinal among sections of that name: "Chorus", "Chorus 2", "the second chorus", "the last verse"',
+        },
+        barsBefore: { type: 'integer', minimum: 1 },
+        startBar: { type: 'integer', minimum: 1, description: 'First bar of the range' },
+        endBar: { type: 'integer', minimum: 1, description: 'Last bar of the range, inclusive' },
+        startBeat: { type: 'number', minimum: 0, description: 'Range start, in beats' },
+        endBeat: { type: 'number', exclusiveMinimum: 0, description: 'Range end, in beats, exclusive' },
+    },
+} as const;
+
+/** A single-point edit lands at one bar or at a section's start. */
+const SINGLE_POINT_TIME_PHRASES = [
+    { argument: 'range', kinds: ['bar-position', 'section'] },
+] as const satisfies readonly ExecutableAppActionTimePhraseBinding[];
+
+/**
+ * Meter changes rewrite the project's meter map from one bar on. The global time edits that insert, delete or
+ * duplicate time have no descriptor: each run draws fresh ids for what it creates, so they stay outside the agent
+ * until those ids are pinned in their arguments (#8054).
+ */
+export const timelineEditDescriptors = [
+    {
+        actionType: 'addTimeSignatureChange',
+        risk: 'authority-sensitive',
+        description:
+            'Change the meter from one bar on, leaving the bars before it alone. The bar must open a bar line; a meter already in force there is refused.',
+        intentPhrases: [
+            'add time signature change',
+            'add a time signature change',
+            'add meter change',
+            'add a meter change',
+            'insert time signature change',
+            'time signature change at',
+            'meter change at',
+        ],
+        targetRules: [],
+        valueRules: [{ argument: 'numerator', denominatorArgument: 'denominator', kind: 'time-signature' }],
+        timePhrases: SINGLE_POINT_TIME_PHRASES,
+        figures: [{ arguments: ['numerator', 'denominator'], form: 'meter' }],
+        parameters: {
+            properties: {
+                range: {
+                    ...RANGE_PARAMETER,
+                    description:
+                        'The one bar the new meter starts at, as startBar equal to endBar, or a section whose start it starts at. Bars count from 1 through the project meter.',
+                },
+                numerator: { type: 'integer', minimum: 1, maximum: 32, description: 'Beats per bar' },
+                denominator: { type: 'integer', enum: [2, 4, 8, 16], description: 'Beat unit' },
+            },
+            required: ['range', 'numerator', 'denominator'],
+        },
+    },
+    {
+        actionType: 'removeTimeSignatureChange',
+        risk: 'authority-sensitive',
+        description:
+            'Remove the meter change that starts at a bar, so the previous meter runs on. The project time signature at the start is not a change and cannot be removed.',
+        intentPhrases: [
+            'remove time signature change',
+            'remove the time signature change',
+            'remove meter change',
+            'remove the meter change',
+            'delete time signature change',
+            'delete the time signature change',
+            'delete the meter change',
+        ],
+        targetRules: [],
+        timePhrases: SINGLE_POINT_TIME_PHRASES,
+        figures: [],
+        parameters: {
+            properties: {
+                range: {
+                    ...RANGE_PARAMETER,
+                    description:
+                        'The one bar the meter change starts at, as startBar equal to endBar. Bars count from 1 through the project meter.',
+                },
+            },
+            required: ['range'],
+        },
+    },
+] as const satisfies readonly ExecutableAppActionDescriptor[];
+
+const PROJECT_MUTATION_IDENTITY = [{ arguments: [] }] as const;
+
+export const timelineEditMutationIdentityRulesByType = {
+    addTimeSignatureChange: PROJECT_MUTATION_IDENTITY,
+    removeTimeSignatureChange: PROJECT_MUTATION_IDENTITY,
+} as const;
+
+/** Whether applying the same command twice leaves the state one application leaves. */
+export const timelineEditMutationIdempotenceByType = {
+    addTimeSignatureChange: true,
+    removeTimeSignatureChange: true,
+} as const;

@@ -621,6 +621,33 @@ describe('command execution outcome vocabulary', () => {
             expect(projectDocument).toEqual({ trackGain: { value: 1 } });
         });
 
+        it('judges a previewed step as a fresh request, not a replay of recorded history', async () => {
+            const isNoop = vi.fn<NonNullable<ActionHandler<SetTrackGainAction>['isNoop']>>(() => false);
+            registerHandlerMap({
+                setTrackGain: {
+                    canReapplyAfterDivergence: () => true,
+                    describe: () => ({ label: 'Set vocal gain', inverseAction: null }),
+                    execute: () => ({ status: 'no-write' }),
+                    isNoop,
+                    previewExecution: 'isolated-project',
+                    undoable: true,
+                    validate: () => true,
+                },
+            });
+            const batch = compileGainBatch('preview');
+
+            await executeApprovedVersionedCommandBatchEnvelope({
+                authority: batch.authority,
+                serialized: batch.serialized,
+            });
+
+            expect(isNoop).toHaveBeenCalled();
+            for (const [, context] of isNoop.mock.calls) {
+                expect(context).toBeDefined();
+                expect(context?.replaysRecordedHistory).not.toBe(true);
+            }
+        });
+
         it('records a partially-committed receipt when a committed batch leaves an external effect pending', async () => {
             const gainStorage = createAutomergeStorage<{ value: number }>('root', 'trackGain');
             expect(gainStorage.hydrate?.()).toBe(true);

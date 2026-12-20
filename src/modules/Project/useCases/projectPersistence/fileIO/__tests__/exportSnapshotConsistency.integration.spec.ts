@@ -408,7 +408,10 @@ describe('project export snapshot consistency integration', () => {
             expect(getProjectFileIoSaveDialogCallCount()).toBe(0);
             expect(getProjectFileIoNativeWrites()).toHaveLength(0);
             expect(notifyUser).toHaveBeenCalledWith('Failed to export project', 'error');
-            expect(notifyUser).not.toHaveBeenCalledWith('Project exported successfully', 'info');
+            expect(notifyUser).not.toHaveBeenCalledWith(
+                expect.stringContaining('Project exported successfully'),
+                'info'
+            );
         }
     );
 

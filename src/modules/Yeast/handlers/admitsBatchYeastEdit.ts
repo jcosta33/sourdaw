@@ -2,6 +2,8 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 
 import { ARP_PATTERN_PARAM_PREFIX } from '../models/ArpPattern';
 
+import { editsSameRack } from './rackState';
+
 type YeastEditType =
     'setYeastProcessorParam' | 'setYeastProcessorBypass' | 'reorderYeastProcessor' | 'setYeastArpPattern';
 
@@ -58,16 +60,23 @@ function writesArpPatternTwoWays(action: YeastEditAction, other: AppAction): boo
     );
 }
 
-/** Whether `other` changes rack state the plan does not replay for `action`. */
-function isUnprojectedNeighbour(action: YeastEditAction, other: AppAction): boolean {
+function isYeastEdit(action: AppAction): action is YeastEditAction {
+    return YEAST_EDIT_TYPES.has(action.type);
+}
+
+/** Whether `other` changes rack state the plan does not replay for `action`. Only a rack-wide action reaches
+ *  across racks; another device's rack holds its own processors and its own order. */
+function isUnprojectedNeighbour(action: YeastEditAction, other: AppAction, context: HandlerValidationContext): boolean {
     if (RACK_WIDE_ACTION_TYPES.has(other.type)) {
         return true;
     }
     if (other.type === 'addYeastProcessor' || other.type === 'removeYeastProcessor') {
         // The order holds every processor, so any addition or removal moves it.
-        return action.type === 'reorderYeastProcessor' || other.payload.processorId === action.payload.processorId;
+        const touchesPlan =
+            action.type === 'reorderYeastProcessor' || other.payload.processorId === action.payload.processorId;
+        return touchesPlan && editsSameRack(action, other, context);
     }
-    return YEAST_EDIT_TYPES.has(other.type) && writesArpPatternTwoWays(action, other);
+    return isYeastEdit(other) && writesArpPatternTwoWays(action, other) && editsSameRack(action, other, context);
 }
 
 /**
@@ -79,7 +88,8 @@ function isUnprojectedNeighbour(action: YeastEditAction, other: AppAction): bool
  * - edits of one field of one processor chain through the plan, which reads each field as the earlier actions leave it;
  * - edits of different fields (a parameter, the bypass flag, the order, the arp pattern) do not touch each other;
  * - an arp pattern key and the whole arp pattern of one processor write the same keys and are not planned together;
- * - a processor the batch adds or removes is not in the rack the plan reads, and the order holds every processor.
+ * - a processor the batch adds or removes is not in the rack the plan reads, and the order holds every processor;
+ * - an edit of another device's rack touches none of this rack's state, even where the racks share processor ids.
  *
  * The recorded replay of a batch passes the same rule, so no exemption exists for it.
  */
@@ -88,6 +98,6 @@ export function admitsBatchYeastEdit(action: YeastEditAction, context?: HandlerV
         return true;
     }
     return context.actions.every(
-        (other, index) => index === context.actionIndex || !isUnprojectedNeighbour(action, other)
+        (other, index) => index === context.actionIndex || !isUnprojectedNeighbour(action, other, context)
     );
 }

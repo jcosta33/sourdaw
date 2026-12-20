@@ -130,8 +130,8 @@ follow [reviewer isolation](README.md#reviewer-isolation). Report unrun checks a
    configuration, drive checkout depth through a real fetch topology, and prove a reload by a changed
    `performance.timeOrigin`. Confirm the run checked the integration that lands.
    For keyboard controls, assert owned effects and that unowned keys during playback cause no state change or
-   default prevention. Follow surviving Tab and focus moves needs a browser case: read the affected end-to-end
-   job that runs it on the head, since a component case cannot show it.
+   default prevention. Follow surviving Tab and focus moves needs a browser case: run it on the head with a guarded `pnpm guard --profile broad -- pnpm test:e2e <spec>` and read the latest nightly `e2e`
+   job, since a component case cannot show it.
    (#5243, #3548, #3170)
 
 8. **The evidence claims more than its scope.**

@@ -1,13 +1,14 @@
 import { type ArpStep, withArpPatternParams } from '../models/ArpPattern';
 import { publishAppliedYeastPreviewRevision, publishPendingYeastPreviewRevision } from '../stores/yeastPreviewRevision';
-import { yeastStore } from '../stores/yeastStore';
+import { nonActiveYeastDeviceId, yeastStore } from '../stores/yeastStore';
 
 import { applyYeastControlProjection } from './applyYeastControlProjection';
-import { commitYeastProjection } from './commitYeastProjection';
+import { commitYeastDeviceRack } from './commitYeastDeviceRack';
 import { createYeastRuntimeProjection } from './createYeastRuntimeProjection';
+import { readYeastDeviceRack } from './readYeastDeviceRack';
 
 /**
- * Commit an arpeggiator's custom step pattern.
+ * Commit an arpeggiator's custom step pattern on `deviceId`'s rack (`null`: the active rack).
  *
  * The pattern is stored as the `pattern_`-prefixed subset of the processor's
  * numeric params (see `models/ArpPattern`), so it rides the same single write
@@ -19,8 +20,12 @@ import { createYeastRuntimeProjection } from './createYeastRuntimeProjection';
  * a cell), not a drag, so nothing here needs the preview-only projection path
  * that `setYeastProcessorParam` uses for continuous knob motion.
  */
-export async function setYeastArpPattern(id: string, steps: readonly ArpStep[]): Promise<boolean> {
-    const state = yeastStore.value;
+export async function setYeastArpPattern(
+    deviceId: string | null,
+    id: string,
+    steps: readonly ArpStep[]
+): Promise<boolean> {
+    const state = readYeastDeviceRack(deviceId);
     if (!state) {
         return false;
     }
@@ -30,13 +35,16 @@ export async function setYeastArpPattern(id: string, steps: readonly ArpStep[]):
         return false;
     }
 
+    const processors = state.processors.map((entry) =>
+        entry.id === id ? { ...entry, params: withArpPatternParams(entry.params, steps) } : entry
+    );
+    // Preview revisions and the runtime push belong to the rack the panel shows.
+    if (nonActiveYeastDeviceId(deviceId) !== null) {
+        return commitYeastDeviceRack(deviceId, processors);
+    }
     const revisionDetails = { processorId: id, parameterName: 'pattern', transient: false };
     const revision = publishPendingYeastPreviewRevision(revisionDetails);
-    const grooveChanged = commitYeastProjection(
-        state.processors.map((entry) =>
-            entry.id === id ? { ...entry, params: withArpPatternParams(entry.params, steps) } : entry
-        )
-    );
+    const grooveChanged = commitYeastDeviceRack(deviceId, processors);
     const currentState = yeastStore.value;
     if (!currentState) {
         return grooveChanged;

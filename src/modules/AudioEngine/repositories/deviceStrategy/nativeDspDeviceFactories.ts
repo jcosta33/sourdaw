@@ -32,6 +32,8 @@ export type NativeDspNode = {
     setParam?: (name: string, value: number) => void;
     acceptsScheduledParam?: (name: string) => boolean;
     scheduleParam?: (name: string, segments: readonly OfflineAutomationSegment[]) => void;
+    /** An AudioParam this node's engine reads from its a-rate parameter array. */
+    offlineAutomationParam?: (name: string) => AudioParam | null;
     setBypass?: (bypassed: boolean) => void;
     noteOn?: (request: DeviceNoteOnRequest) => void;
     noteOff?: (request: DeviceNoteOffRequest) => void;

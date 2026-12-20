@@ -8,7 +8,11 @@ import { INIT_SAB_MESSAGE_TYPE, LATENCY_CHANGED_MESSAGE_TYPE } from '#/infra/aud
 import { logger } from '#/infra/logger/appLogger';
 
 import { STEREO_CHANNEL_COUNT } from '../models/ChannelLaw';
-import { GRINDER_LIVE_PARAMETER_IDS, isGrinderRuntimeParameter } from '../models/GrinderRuntimeControl';
+import {
+    GRINDER_LIVE_PARAMETER_IDS,
+    isGrinderAudioParam,
+    isGrinderRuntimeParameter,
+} from '../models/GrinderRuntimeControl';
 import { GRINDER_PARAMETER_TIME_CONSTANT } from '../models/GrinderTimedParameterControl';
 import { SET_FALLBACK_PARAM_COMMAND, type RuntimeDeviceControlTarget } from '../models/RuntimeDeviceControl';
 import { GRINDER_PRESET_RESULT, type RuntimeGrinderPresetInput } from '../models/RuntimeGrinderPreset';
@@ -46,6 +50,8 @@ export type GrinderNodeResult = {
     /** The engine's latency in frames after every parameter already posted. */
     requestLatencySamples?: () => Promise<number>;
     completeOfflineSetup?: () => Promise<void>;
+    /** The contract's a-rate AudioParam for `name`, or null when it has none. */
+    offlineAutomationParam?: (name: string) => AudioParam | null;
 };
 
 const CONTROL_DEADLINE_FRAMES = 128;
@@ -552,6 +558,7 @@ export async function createGrinderNode(
         },
         ready: readyPromise,
         requestLatencySamples: () => requestLatencyReport(node.port, 'grinder'),
+        offlineAutomationParam: (name) => (isGrinderAudioParam(name) ? (node.parameters.get(name) ?? null) : null),
     };
     if (offline) {
         result.completeOfflineSetup = completeOfflineSetup;

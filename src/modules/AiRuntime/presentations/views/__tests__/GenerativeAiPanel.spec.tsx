@@ -55,7 +55,7 @@ const { useStore } = await import('#/infra/store/useStore');
 type MockAiTaskState = {
     id: string;
     type: 'midi-generation';
-    status: 'success';
+    status: 'processing' | 'success';
     timestamp: number;
 };
 
@@ -177,6 +177,27 @@ describe('GenerativeAiPanel — option grid semantics', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
         expect(loFi).toHaveAttribute('aria-pressed', 'false');
         expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
+    });
+
+    it('uses the primary variant for Generate MIDI and disables it until input', () => {
+        renderAndSwitchToAi();
+        const generateMidi = screen.getByRole('button', { name: /Generate MIDI/ });
+
+        expect(generateMidi).toHaveAttribute('data-variant', 'primary');
+        expect(generateMidi).toBeDisabled();
+
+        fireEvent.click(within(screen.getByTestId('genre-grid')).getByRole('button', { name: 'Lo-Fi' }));
+        expect(generateMidi).toBeEnabled();
+        expect(generateMidi).toHaveAttribute('data-variant', 'primary');
+    });
+
+    it('uses the primary variant for a disabled Generating button while a task is processing', () => {
+        mockAiState.tasks = [{ id: 'task-1', type: 'midi-generation', status: 'processing', timestamp: 1 }];
+        renderAndSwitchToAi();
+
+        const generating = screen.getByRole('button', { name: /Generating/ });
+        expect(generating).toBeDisabled();
+        expect(generating).toHaveAttribute('data-variant', 'primary');
     });
 
     it('Chill and Drum Kit flip their own pressed states independently', () => {

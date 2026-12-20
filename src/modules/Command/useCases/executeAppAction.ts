@@ -132,7 +132,11 @@ function assertHandlerAdmitsForwardDispatch(
     handler: ActionHandler,
     options: ExecuteAppActionOptions | undefined
 ): void {
-    if (options?.replaysRecordedAction === true || !handler.admitForwardDispatch || handler.isNoop?.(action)) {
+    if (
+        options?.replaysRecordedAction === true ||
+        !handler.admitForwardDispatch ||
+        handler.isNoop?.(action, recordedHistoryExecutionContext(options?.undoEntryId))
+    ) {
         return;
     }
     const refusal = handler.admitForwardDispatch(action);
@@ -207,7 +211,7 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
 
                 assertHandlerAdmitsForwardDispatch(action, handler, options);
                 options?.observeMaterializedAction?.(structuredClone(action));
-                if (handler.isNoop?.(action)) {
+                if (handler.isNoop?.(action, recordedHistoryExecutionContext(undoEntryId))) {
                     return;
                 }
 
@@ -299,7 +303,7 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
 
             assertHandlerAdmitsForwardDispatch(action, handler, options);
             options?.observeMaterializedAction?.(structuredClone(action));
-            if (handler.isNoop?.(action)) {
+            if (handler.isNoop?.(action, recordedHistoryExecutionContext(undoEntryId))) {
                 return;
             }
 

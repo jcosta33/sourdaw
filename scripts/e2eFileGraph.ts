@@ -2,7 +2,10 @@ import { isAbsolute, resolve } from 'node:path';
 
 import ts from 'typescript';
 
-import type { SourceNode } from './e2eAffectedGraph.ts';
+type SourceNode = {
+    source: string;
+    dependencies: { resolved: string; module?: string; couldNotResolve?: boolean }[];
+};
 
 export type CruiseScope = { roots: readonly string[]; exclude: string; doNotFollow: string };
 

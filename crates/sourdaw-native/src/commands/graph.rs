@@ -8753,6 +8753,7 @@ pub(crate) async fn render_graph_offline_with(
 mod tests {
     mod channel_messages;
     mod fader_parity;
+    mod render_invariance;
 
     use super::*;
     use crate::block_on_test;

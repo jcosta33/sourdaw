@@ -295,7 +295,7 @@ function readPerceptualGoals(
 /** Eligibility omits only proven protection spans; the planner keeps the untouched request. */
 function maskResolvedProtectionClauses(prompt: string, context: ProjectContext): string | null {
     const protections = readExplicitProtections(prompt, context, { requireUniqueTrackOwners: true });
-    if (protections.unresolved.length > 0) {
+    if (protections.unresolved.length > 0 || protections.unreadHeldClauses.length > 0) {
         return null;
     }
     const masked = prompt.split('');

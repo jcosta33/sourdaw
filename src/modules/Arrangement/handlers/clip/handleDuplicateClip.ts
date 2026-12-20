@@ -11,6 +11,7 @@ import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { prepareCreatedClipRedoGuard } from './prepareCreatedClipRedoGuard';
 import { stampCreatedClipStateGuard } from './stampCreatedClipStateGuard';
+import { admitWriteTargets, findWriteProtectionRefusal } from './writeProtection';
 
 type DuplicateClipAction = { payload: { clipId: string; targetClipId?: string } };
 
@@ -70,6 +71,11 @@ function findOwningTrackId(clipId: string): string | undefined {
     return getTrackStoreState()?.tracks.find((track) => track.clips.some((clip) => clip.id === clipId))?.id;
 }
 
+function findDestinationProtectionRefusal(action: DuplicateClipAction): string | null {
+    const trackId = findOwningTrackId(action.payload.clipId);
+    return trackId === undefined ? null : findWriteProtectionRefusal({ trackIds: [trackId] });
+}
+
 /**
  * The copy and its discard inverse live on the source clip's owning track, so a
  * batch member that removes or restores that track breaks the pair: the member's
@@ -95,11 +101,19 @@ function batchLeavesOwningTrackInPlace(action: DuplicateClipAction, context: Han
 }
 
 export const handleDuplicateClip = createHandler<'duplicateClip'>({
+    admitForwardDispatch: admitWriteTargets((action: DuplicateClipAction) => {
+        const trackId = findOwningTrackId(action.payload.clipId);
+        return trackId === undefined ? {} : { trackIds: [trackId] };
+    }),
     // Batch co-execution preflights the same applicability bar `isNoop` encodes
     // for the single-action route (source and destination eligible, target id
     // fresh) plus the owning-track independence rule above. Single-action
     // dispatch never calls validate.
-    validate: (action, context) => !isDuplicateClipNoop(action) && batchLeavesOwningTrackInPlace(action, context),
+    validate: (action, context) =>
+        !isDuplicateClipNoop(action) &&
+        findDestinationProtectionRefusal(action) === null &&
+        batchLeavesOwningTrackInPlace(action, context),
+    validationRefusalReason: findDestinationProtectionRefusal,
     materializeCommandArguments: (action) => {
         ensureTargetClipId(action);
     },

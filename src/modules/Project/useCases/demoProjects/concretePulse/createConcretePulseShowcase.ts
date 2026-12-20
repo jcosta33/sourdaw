@@ -63,7 +63,7 @@ function createToasterTracks(): Pick<ConcretePulseShowcaseTracks, 'toasterFolder
             params: { masterGain: 1.15, reverbMix: 0.16, delayMix: 0.08, swing: 0.04 },
         }),
     ];
-    const padNames = templateDeviceContent.read('createConcretePulseDemo').defaultPadNames();
+    const padNames = templateDeviceContent.read('createConcretePulseDemo').toasterPadNames();
     const toasterPads = padNames.slice(0, 16).map((padName, index) => {
         const pad = createInstrumentTrack({
             name: `Toaster ${padName}`,

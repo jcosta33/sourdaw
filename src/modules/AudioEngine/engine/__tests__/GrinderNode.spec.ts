@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
 
+import { GRINDER_AUDIO_PARAM_NAMES, isGrinderAudioParam } from '../../models/GrinderRuntimeControl';
 import { getGrinderTimedParameterName } from '../../models/GrinderTimedParameterControl';
 import { type RuntimeGrinderPreset } from '../../models/RuntimeGrinderPreset';
 import { createGrinderNode, isGrinderDevice } from '../GrinderNode';
@@ -551,6 +552,39 @@ describe('createGrinderNode', () => {
 
         expect(setTarget).not.toHaveBeenCalled();
         expect(postMessage).not.toHaveBeenCalled();
+    });
+
+    it('exposes exactly the contract AudioParams to offline automation', async () => {
+        const node = await createGrinderNode(makeCtx());
+        const parameters = node.workletNode.parameters as Map<string, unknown>;
+        const contractParams = GRINDER_AUDIO_PARAM_NAMES.map((name) => {
+            const param = { name } as unknown as AudioParam;
+            parameters.set(name, param);
+            return [name, param] as const;
+        });
+        expect(contractParams).toHaveLength(11);
+
+        const nonContractParam = { name: 'bright' } as unknown as AudioParam;
+        parameters.set('bright', nonContractParam);
+        const timedName = getGrinderTimedParameterName('gain');
+        const timedParam = { name: timedName } as unknown as AudioParam;
+        parameters.set(timedName, timedParam);
+
+        const resolve = node.offlineAutomationParam;
+        if (!resolve) {
+            throw new Error('The Grinder node did not expose its offline AudioParam surface');
+        }
+        for (const [name, param] of contractParams) {
+            expect(resolve(name)).toBe(param);
+            expect(isGrinderAudioParam(name)).toBe(true);
+        }
+        expect(resolve('bright')).toBeNull();
+        expect(resolve(timedName)).toBeNull();
+        expect(isGrinderAudioParam('bright')).toBe(false);
+        expect(isGrinderAudioParam(timedName)).toBe(false);
+
+        parameters.delete('gain');
+        expect(resolve('gain')).toBeNull();
     });
 
     it('drops an unbound fallback parameter instead of posting the legacy raw port message', async () => {

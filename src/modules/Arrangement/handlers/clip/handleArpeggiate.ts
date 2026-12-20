@@ -2,6 +2,8 @@ import { arpeggiate, restoreMidiClipNotes } from '#/modules/MIDI/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { isArpeggiateSessionEntry } from './isArpeggiateSessionEntry';
+
 type ArpPattern = Parameters<typeof arpeggiate>[1];
 type ArpRate = Parameters<typeof arpeggiate>[2];
 
@@ -102,6 +104,7 @@ export const handleArpeggiate = createHandler<'arpeggiate'>({
             },
         };
     },
+    validateSessionEntry: isArpeggiateSessionEntry,
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
     undoable: true,

@@ -1,6 +1,6 @@
 /**
- * The controller and pitch-bend rows of the take being recorded, held in memory
- * until the take commits.
+ * The controller and pitch-bend rows of the take being recorded, and the notes
+ * an overdub pass lands with them, held in memory until the take commits.
  *
  * Singleton module alongside `channelControllerState.ts`. The CRDT-backed
  * `midiStore` reconciles a clip's whole row list on every write, so writing each
@@ -11,13 +11,15 @@
  * the redo snapshot the commit captures before it writes names the very rows the
  * write then lands.
  */
-import { type MidiCC, type MidiPitchBend } from '../../models/MidiNote';
+import { type MidiCC, type MidiNote, type MidiPitchBend } from '../../models/MidiNote';
 
 /** A controller message as the live input reports it, before it is given an id. */
 export type RecordedCcRow = Omit<MidiCC, 'id'>;
 export type RecordedPitchBendRow = Omit<MidiPitchBend, 'id'>;
 
 export type RecordedControllerBuffer = {
+    /** Held notes sealed at Stop for an overdub pass landing; empty for an opened clip's commit. */
+    notes: MidiNote[];
     cc: MidiCC[];
     pitchBend: MidiPitchBend[];
     /**

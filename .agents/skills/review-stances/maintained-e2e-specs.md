@@ -8,10 +8,10 @@ follow [reviewer isolation](README.md#reviewer-isolation). Report unrun checks a
 
 ## Standing probes
 
-Every non-draft head runs the affected end-to-end matrix from `.github/workflows/heavy-gates.yml`, and its
-result decides `Gate`; nightly runs the full suite ([affected E2E](../../../docs/affected-e2e.md)). Browser
-evidence for a head is therefore the `Affected end-to-end <id>` job that ran the spec on that head. First confirm from the head's scope plan that the spec a probe names was selected, since
-an unselected spec carries no evidence for that head, then read its job result and log.
+Pull-request CI runs no end-to-end tests; nightly runs the full suite. Browser evidence for a head is
+therefore a run of the exact spec on that head under the guard (`pnpm guard --profile broad -- pnpm test:e2e <spec>`), reported by the author or reproduced by
+the reviewer. The latest nightly shows the spec's state on `main` only. A spec nobody ran on the head carries no
+evidence for that head: say so rather than infer a pass.
 
 1. **A changed control strands the specs that locate it.**
    Probe: when a diff renames, removes or replaces a control, or changes its enabled, disabled or
@@ -19,8 +19,8 @@ an unselected spec carries no evidence for that head, then read its job result a
    aria-label or accessible name, placeholder, title, rendered text, role), never assertion names. In
    each spec found, recheck every state read (`toBeVisible`, `toHaveCount`, `toBeDisabled`,
    `toBeEnabled`, `toBeHidden`) and every `isDisabled()`, `isEnabled()` or `isVisible()` guard against
-   the new condition. A spec found but not re-homed in the same change is the finding; a found spec the
-   head's scope plan did not select is a selection finding for `validation-scope-selection.md`.
+   the new condition. A spec found but not re-homed in the same change is the finding; a found spec nobody ran on the head is an
+   evidence gap to report.
    (#4464, #4479)
 
 2. **A new sibling makes a text locator ambiguous.**
@@ -40,7 +40,7 @@ an unselected spec carries no evidence for that head, then read its job result a
    (#4568)
 
 4. **A step's precondition is never produced, or its outcome cannot fail.**
-   Read the `Affected end-to-end <id>` job that ran the spec on the head, and trace
+   Run the spec on the head under the guard (`pnpm guard --profile broad -- pnpm test:e2e <spec>`), and trace
    each step's precondition from the fixed commit.
    Probe: name the state each added Playwright step's locator needs and trace it to the helper that
    produces it (`launch_new_project` in `tests/e2e/e2eUtils.ts` yields zero tracks). Create the asserted

@@ -116,15 +116,21 @@ export function isChordTrackSessionEntry(entry: HandlerSessionActionEntry): bool
 
 export const handleMoveChordEvent = createHandler<'moveChordEvent'>({
     execute: (action) => moveChordEvent(action.payload.eventId, action.payload.beat),
-    describe: (action) => describeChordTrackMutation(action, 'Move chord event'),
+    describe: (action, context) => describeChordTrackMutation(action, 'Move chord event', context),
+    validate: (action, context) => findChordTrackRefusal(action, context) === null,
+    validationRefusalReason: findChordTrackRefusal,
     isNoop: isChordTrackMutationNoop,
+    validateSessionEntry: isChordTrackSessionEntry,
     undoable: true,
 });
 
 export const handleUpdateChordEvent = createHandler<'updateChordEvent'>({
     execute: (action) => updateChordEvent(action.payload.eventId, action.payload),
-    describe: (action) => describeChordTrackMutation(action, 'Update chord event'),
+    describe: (action, context) => describeChordTrackMutation(action, 'Update chord event', context),
+    validate: (action, context) => findChordTrackRefusal(action, context) === null,
+    validationRefusalReason: findChordTrackRefusal,
     isNoop: isChordTrackMutationNoop,
+    validateSessionEntry: isChordTrackSessionEntry,
     undoable: true,
 });
 

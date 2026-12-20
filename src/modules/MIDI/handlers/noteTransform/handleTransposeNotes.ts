@@ -1,13 +1,25 @@
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { type MidiNote } from '../../models/MidiNote';
 import { transposeMidiNotes } from '../../transformers/transposeMidiNotes';
 import { transposeNotes } from '../../useCases/midiNoteTransforms/transposeNotes';
 import { getWritableMidiClipReplayGuardForBatch } from '../getWritableMidiClipReplayGuard';
 
+import { isMidiNoteTransformSessionEntry } from './isMidiNoteTransformSessionEntry';
 import { prepareMidiNoteTransformUndo } from './prepareMidiNoteTransformUndo';
 
-function prepareTransposeNotes(action: Extract<AppAction, { type: 'transposeNotes' }>) {
+type TransposeNotesAction = Extract<AppAction, { type: 'transposeNotes' }>;
+
+function transformTransposeNotes(action: TransposeNotesAction, notes: readonly MidiNote[]): MidiNote[] {
+    return transposeMidiNotes({
+        notes,
+        semitones: action.payload.semitones,
+        noteIds: action.payload.noteIds,
+    });
+}
+
+function prepareTransposeNotes(action: TransposeNotesAction) {
     const semitoneLabel = `${action.payload.semitones > 0 ? '+' : ''}${action.payload.semitones}`;
     const isSelected = (action.payload.noteIds?.length ?? 0) > 0;
     const label = isSelected
@@ -16,12 +28,7 @@ function prepareTransposeNotes(action: Extract<AppAction, { type: 'transposeNote
     return prepareMidiNoteTransformUndo({
         clipId: action.payload.clipId,
         label,
-        transform: (notes) =>
-            transposeMidiNotes({
-                notes,
-                semitones: action.payload.semitones,
-                noteIds: action.payload.noteIds,
-            }),
+        transform: (notes) => transformTransposeNotes(action, notes),
     });
 }
 
@@ -38,5 +45,16 @@ export const handleTransposeNotes = createHandler<'transposeNotes'>({
     },
     describe: (action) => prepareTransposeNotes(action).description,
     isNoop: (action) => prepareTransposeNotes(action).isNoop,
+    validateSessionEntry: (entry) => {
+        const { action } = entry;
+        if (action.type !== 'transposeNotes') {
+            return false;
+        }
+        return isMidiNoteTransformSessionEntry({
+            entry,
+            clipId: action.payload.clipId,
+            transform: (notes) => transformTransposeNotes(action, notes),
+        });
+    },
     undoable: true,
 });

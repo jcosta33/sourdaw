@@ -1,7 +1,7 @@
 import { findOpenRecordingMidiAdmission } from './findOpenRecordingMidiAdmission';
 import { recordingCommitGroups } from './recordingCommitGroup';
+import { recordingMidiAdmissionSourceBeatAt } from './recordingMidiAdmissionSourceBeatAt';
 import { recordingMidiBound } from './recordingMidiBound';
-import { recordingMidiSourceBeatAt } from './recordingMidiSourceBeatAt';
 import { takeOwnsRecordingRoot } from './takeOwnsRecordingRoot';
 
 type EventPosition = { beat: number; passIndex: number };
@@ -25,19 +25,25 @@ export function admitRecordingMidiNoteOff(input: {
     }
     const bound = recordingMidiBound.read();
     if (bound.status === 'bounded') {
-        const exclusiveEnd = recordingMidiSourceBeatAt(admitted.clipId, bound.ending.midiPosition);
+        const exclusiveEnd = recordingMidiAdmissionSourceBeatAt(
+            admitted,
+            bound.ending.contextSeconds,
+            bound.ending.midiPosition
+        );
         if (exclusiveEnd !== null) {
             admitted.exclusiveSourceEndBeat = exclusiveEnd;
         }
     }
     const endsAtBound = bound.status === 'bounded' && input.audioTime >= bound.ending.contextSeconds;
-    const releaseSourceBeat = recordingMidiSourceBeatAt(
-        admitted.clipId,
+    const endedAt = endsAtBound ? bound.ending.contextSeconds : input.audioTime;
+    const releaseSourceBeat = recordingMidiAdmissionSourceBeatAt(
+        admitted,
+        endedAt,
         endsAtBound ? bound.ending.midiPosition : input.position
     );
     if (releaseSourceBeat === null) {
         return;
     }
-    admitted.releaseAudioTime = endsAtBound ? bound.ending.contextSeconds : input.audioTime;
+    admitted.releaseAudioTime = endedAt;
     admitted.releaseSourceBeat = releaseSourceBeat;
 }
