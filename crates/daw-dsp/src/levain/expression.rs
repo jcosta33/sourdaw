@@ -255,6 +255,7 @@ mod tests {
 
         for (primary_center, secondary_center) in layer_pairs {
             let mut previous: Option<(f32, f32)> = None;
+            let mut previous_high = 0.0_f32;
             for value in 0..=127u8 {
                 let (primary, secondary) =
                     dynamic_layer_gains(curved_cc1(value), primary_center, secondary_center);
@@ -267,6 +268,16 @@ mod tests {
                     primary > 1e-4 || secondary > 1e-4,
                     "CC1 {value}: both attached layer streams are silent"
                 );
+                let high = if primary_center < secondary_center {
+                    secondary
+                } else {
+                    primary
+                };
+                assert!(
+                    high >= previous_high,
+                    "CC1 {value}: the higher layer moved down from {previous_high} to {high}"
+                );
+                previous_high = high;
                 if let Some((previous_primary, previous_secondary)) = previous {
                     assert!(
                         (primary - previous_primary).abs() < 0.08

@@ -2986,6 +2986,21 @@ mod tests {
                 assert_eq!(voice.velocity, velocity);
 
                 let rendered = render(&mut engine, 24);
+                let crossings = zero_crossings(&rendered);
+                if cc1 == 0 {
+                    assert!(
+                        crossings <= 24,
+                        "velocity {velocity} at CC1 0 must sound the attached lower layer, \
+                         got {crossings} zero crossings (440 Hz is about 56)"
+                    );
+                }
+                if cc1 == 127 {
+                    assert!(
+                        crossings >= 40,
+                        "velocity {velocity} at CC1 127 must reach the attached top layer, \
+                         got {crossings} zero crossings (110 Hz is about 14)"
+                    );
+                }
                 for (window, samples) in rendered.chunks_exact(480).enumerate() {
                     let level = rms(samples);
                     assert!(
