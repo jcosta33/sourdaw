@@ -1,13 +1,4 @@
-import {
-    type ComponentProps,
-    type FocusEvent,
-    type ReactElement,
-    type RefObject,
-    useEffect,
-    useLayoutEffect,
-    useRef,
-    useState,
-} from 'react';
+import { type ComponentProps, type ReactElement, type RefObject, useEffect, useRef, useState } from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
@@ -45,6 +36,7 @@ import {
     dispatchSetYeastProcessorBypass,
 } from '../helpers/rackActions';
 import { useYeastParamActions } from '../hooks/useYeastParamActions';
+import { usePhraseFocusRecovery } from '../hooks/usePhraseFocusRecovery';
 
 import { GrooveDropTarget } from './GrooveDropTarget';
 import { GrooveTemplateLifecycleControls } from './GrooveTemplateLifecycleControls';
@@ -380,9 +372,6 @@ export const YeastPanel = ({ deviceId = null }: { deviceId?: string | null }): R
     const [task, setTask] = useState<RackTask>('Phrase');
     const [soundingNotes, setSoundingNotes] = useState<readonly number[]>([]);
     const viewportRef = useRef<HTMLDivElement>(null);
-    const addArpeggiatorRef = useRef<HTMLButtonElement>(null);
-    const phraseModeRef = useRef<HTMLSelectElement>(null);
-    const focusedPhraseRef = useRef<HTMLElement>(null);
 
     // Racks are per device instance (issue #2422). Pin the store to this
     // panel's device for the panel's lifetime; with no explicit device the
@@ -401,43 +390,10 @@ export const YeastPanel = ({ deviceId = null }: { deviceId?: string | null }): R
     const hasArp = arp !== undefined;
     const enabledCount = state.processors.filter((processor) => !processor.bypassed).length;
 
-    useLayoutEffect(() => {
-        const focused = focusedPhraseRef.current;
-        if (!focused || focused.isConnected) {
-            return;
-        }
-        focusedPhraseRef.current = null;
-        if (
-            task !== 'Phrase' ||
-            (document.activeElement !== document.body && document.activeElement !== document.documentElement)
-        ) {
-            return;
-        }
-        (hasArp ? phraseModeRef.current : addArpeggiatorRef.current)?.focus();
-    }, [hasArp, task]);
-
-    function handlePhraseFocus(event: FocusEvent<HTMLDivElement>): void {
-        if (event.target instanceof HTMLElement) {
-            focusedPhraseRef.current = event.target;
-        }
-    }
-
-    function handlePhraseBlur(event: FocusEvent<HTMLDivElement>): void {
-        const focused = focusedPhraseRef.current;
-        if (!focused) {
-            return;
-        }
-        if (event.relatedTarget !== null) {
-            focusedPhraseRef.current = null;
-            return;
-        }
-        // Chromium may blur with no related target before removing the focused node.
-        queueMicrotask(() => {
-            if (focusedPhraseRef.current === focused && focused.isConnected && document.activeElement !== focused) {
-                focusedPhraseRef.current = null;
-            }
-        });
-    }
+    const { addArpeggiatorRef, phraseModeRef, handlePhraseFocus, handlePhraseBlur } = usePhraseFocusRecovery(
+        hasArp,
+        task === 'Phrase'
+    );
 
     function selectTask(nextTask: RackTask): void {
         if (task === nextTask) {
@@ -576,14 +532,14 @@ const PhraseControls = ({
     arp,
     modeRef,
 }: {
-    arp: YeastProcessorInfo | undefined;
+    arp: YeastProcessorInfo;
     modeRef: RefObject<HTMLSelectElement | null>;
 }): ReactElement => {
     const paramActions = useYeastParamActions();
     // Latch is processor param state, not view state: the guarded param action
     // commits it to yeastStore, and a reload or undo that restores the
     // arpeggiator must restore its latch with it.
-    const latchOn = arp?.params?.latch === 1;
+    const latchOn = arp.params?.latch === 1;
 
     return (
         <Grid gap={2} className="grid-cols-[repeat(auto-fit,minmax(min(100%,4.5rem),1fr))]">
@@ -597,11 +553,9 @@ const PhraseControls = ({
                     className="w-full max-w-32"
                     aria-label="Mode"
                     onChange={(event) => {
-                        if (arp) {
-                            paramActions.applyParam(arp.id, 'mode', parseInt(event.target.value));
-                        }
+                        paramActions.applyParam(arp.id, 'mode', parseInt(event.target.value));
                     }}
-                    value={arp?.params?.mode ?? 0}
+                    value={arp.params?.mode ?? 0}
                 >
                     <option value={0}>Up</option>
                     <option value={1}>Down</option>
@@ -619,14 +573,12 @@ const PhraseControls = ({
                 <YeastKnob
                     aria-label="Rate"
                     value={paramActions.displayValue(
-                        arp?.id ?? '',
+                        arp.id,
                         'rate_denom',
-                        arp?.params?.rate_denom ?? PROCESSOR_PARAM_DEFAULTS.arpeggiator.rate_denom!
+                        arp.params?.rate_denom ?? PROCESSOR_PARAM_DEFAULTS.arpeggiator.rate_denom!
                     )}
                     onChange={(value, isTransient) => {
-                        if (arp) {
-                            paramActions.applyParam(arp.id, 'rate_denom', Math.round(value), isTransient);
-                        }
+                        paramActions.applyParam(arp.id, 'rate_denom', Math.round(value), isTransient);
                     }}
                     min={1}
                     max={32}
@@ -635,7 +587,7 @@ const PhraseControls = ({
                     size="lg"
                 />
                 <span className="text-micro text-muted-foreground font-mono">
-                    1/{arp?.params?.rate_denom ?? PROCESSOR_PARAM_DEFAULTS.arpeggiator.rate_denom!}
+                    1/{arp.params?.rate_denom ?? PROCESSOR_PARAM_DEFAULTS.arpeggiator.rate_denom!}
                 </span>
             </Stack>
             {/* Latch */}
@@ -645,9 +597,7 @@ const PhraseControls = ({
                 className="place-self-center"
                 onClick={() => {
                     const next = !latchOn;
-                    if (arp) {
-                        paramActions.applyParam(arp.id, 'latch', next ? 1 : 0);
-                    }
+                    paramActions.applyParam(arp.id, 'latch', next ? 1 : 0);
                 }}
             >
                 Latch
@@ -655,14 +605,12 @@ const PhraseControls = ({
             <KnobCol
                 label="Gate"
                 value={paramActions.displayValue(
-                    arp?.id ?? '',
+                    arp.id,
                     'gate',
-                    arp?.params?.gate ?? PROCESSOR_PARAM_DEFAULTS.arpeggiator.gate!
+                    arp.params?.gate ?? PROCESSOR_PARAM_DEFAULTS.arpeggiator.gate!
                 )}
                 onChange={(value, isTransient) => {
-                    if (arp) {
-                        paramActions.applyParam(arp.id, 'gate', value, isTransient);
-                    }
+                    paramActions.applyParam(arp.id, 'gate', value, isTransient);
                 }}
                 min={0.01}
                 max={2}
@@ -677,14 +625,12 @@ const PhraseControls = ({
             <KnobCol
                 label="Swing"
                 value={paramActions.displayValue(
-                    arp?.id ?? '',
+                    arp.id,
                     'swing',
-                    arp?.params?.swing ?? PROCESSOR_PARAM_DEFAULTS.arpeggiator.swing!
+                    arp.params?.swing ?? PROCESSOR_PARAM_DEFAULTS.arpeggiator.swing!
                 )}
                 onChange={(value, isTransient) => {
-                    if (arp) {
-                        paramActions.applyParam(arp.id, 'swing', value, isTransient);
-                    }
+                    paramActions.applyParam(arp.id, 'swing', value, isTransient);
                 }}
                 min={0}
                 max={1}
@@ -695,14 +641,12 @@ const PhraseControls = ({
             <KnobCol
                 label="Octaves"
                 value={paramActions.displayValue(
-                    arp?.id ?? '',
+                    arp.id,
                     'octave_range',
-                    arp?.params?.octave_range ?? PROCESSOR_PARAM_DEFAULTS.arpeggiator.octave_range!
+                    arp.params?.octave_range ?? PROCESSOR_PARAM_DEFAULTS.arpeggiator.octave_range!
                 )}
                 onChange={(value, isTransient) => {
-                    if (arp) {
-                        paramActions.applyParam(arp.id, 'octave_range', value, isTransient);
-                    }
+                    paramActions.applyParam(arp.id, 'octave_range', value, isTransient);
                 }}
                 min={1}
                 max={4}
@@ -713,14 +657,12 @@ const PhraseControls = ({
             <KnobCol
                 label="Velocity"
                 value={paramActions.displayValue(
-                    arp?.id ?? '',
+                    arp.id,
                     'fixed_velocity',
-                    arp?.params?.fixed_velocity ?? PROCESSOR_PARAM_DEFAULTS.arpeggiator.fixed_velocity!
+                    arp.params?.fixed_velocity ?? PROCESSOR_PARAM_DEFAULTS.arpeggiator.fixed_velocity!
                 )}
                 onChange={(value, isTransient) => {
-                    if (arp) {
-                        paramActions.applyParam(arp.id, 'fixed_velocity', value, isTransient);
-                    }
+                    paramActions.applyParam(arp.id, 'fixed_velocity', value, isTransient);
                 }}
                 min={1}
                 max={127}

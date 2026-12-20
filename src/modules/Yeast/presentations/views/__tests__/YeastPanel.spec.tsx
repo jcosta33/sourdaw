@@ -724,6 +724,40 @@ describe('YeastPanel', () => {
             expect(screen.getByRole('button', { name: 'Arp On' })).toHaveFocus();
         });
 
+        it('keeps external focus during mocked rack changes on Notes and panel dismissal', () => {
+            storeMock.yeastState = patternState(3);
+            const view = render(
+                <>
+                    <button>Outside</button>
+                    <YeastPanel deviceId="device-1" />
+                </>
+            );
+            screen.getByRole('combobox', { name: 'Mode' }).focus();
+            fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
+            const outside = screen.getByRole('button', { name: 'Outside' });
+            outside.focus();
+            storeMock.yeastState = { processors: [], uiLevel: 1 };
+            view.rerender(
+                <>
+                    <button>Outside</button>
+                    <YeastPanel deviceId="device-2" />
+                </>
+            );
+            expect(outside).toHaveFocus();
+            storeMock.yeastState = patternState(3);
+            view.rerender(
+                <>
+                    <button>Outside</button>
+                    <YeastPanel deviceId="device-2" />
+                </>
+            );
+            expect(outside).toHaveFocus();
+            fireEvent.click(screen.getByRole('button', { name: 'Phrase' }));
+            expect(outside).toHaveFocus();
+            view.rerender(<button>Outside</button>);
+            expect(outside).toHaveFocus();
+        });
+
         it('offers no pattern surface on Phrase without an arpeggiator', () => {
             storeMock.yeastState = { processors: [], uiLevel: 5 };
 
