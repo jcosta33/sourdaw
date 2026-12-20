@@ -3682,7 +3682,7 @@ mod tests {
 
     /// A layered bank whose takes can differ in mic, key range and recording
     /// length. Humanization is off so the recording positions are exact.
-    fn layered_engine(mics: u32, takes: &[(u8, f32, VelRange, KeyRange, u32)]) -> LevainEngine {
+    fn layered_engine(mics: usize, takes: &[(u8, f32, VelRange, KeyRange, u32)]) -> LevainEngine {
         let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
         engine.set_param("humanize", 0.0);
         for (zone_id, &(mic, frequency, velocity, keys, frames)) in takes.iter().enumerate() {
