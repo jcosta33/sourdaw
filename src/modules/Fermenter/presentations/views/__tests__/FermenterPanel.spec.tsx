@@ -195,6 +195,12 @@ describe('FermenterPanel', () => {
             expect(within(panel).getByRole('group', { name: 'Oscillator waveform' })).toBeInTheDocument();
         });
 
+        it('shows the project patch selected layer in the oscillator context', () => {
+            storeState.value = makeState({ activeLayer: 1, numLayers: 1 });
+            renderPanel();
+            expect(screen.getByText('Editing Layer 2 · inactive')).toBeInTheDocument();
+        });
+
         it('shows the filter controls when the Filter tab is clicked', () => {
             renderPanel();
             // The SectionNav "Filter" tab — use getAllByRole since "filter" may match chips too.

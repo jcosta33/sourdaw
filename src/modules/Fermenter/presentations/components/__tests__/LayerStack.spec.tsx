@@ -50,6 +50,12 @@ describe('LayerStack', () => {
     });
 
     describe('layer selection', () => {
+        it('exposes the selected layer as pressed', () => {
+            render(<LayerStack {...defaultProps({ activeLayer: 1 })} />);
+            expect(screen.getByRole('button', { name: /Layer 1/u })).toHaveAttribute('aria-pressed', 'false');
+            expect(screen.getByRole('button', { name: /Layer 2/u })).toHaveAttribute('aria-pressed', 'true');
+        });
+
         it('renders one layer button per layer', () => {
             render(<LayerStack {...defaultProps({ numLayers: 3 })} />);
             expect(screen.getByText('Layer 1')).toBeInTheDocument();

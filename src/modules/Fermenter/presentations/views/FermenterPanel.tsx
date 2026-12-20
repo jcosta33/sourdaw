@@ -218,6 +218,8 @@ function SectionContent({
             <Row align="start" wrap gap={4}>
                 <OscillatorSection
                     rotaryKnob={MidiLearnRotaryKnob}
+                    activeLayer={patch.activeLayer}
+                    numLayers={patch.numLayers}
                     engine={patch.oscEngine}
                     waveform={patch.oscWaveform}
                     level={patch.oscLevel}

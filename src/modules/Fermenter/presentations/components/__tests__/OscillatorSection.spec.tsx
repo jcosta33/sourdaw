@@ -39,6 +39,8 @@ const knob = TestKnob as unknown as RotaryKnobComponent;
 function defaultProps(overrides: Record<string, unknown> = {}) {
     return {
         rotaryKnob: knob,
+        activeLayer: 0,
+        numLayers: 1,
         engine: 0,
         waveform: 1,
         level: 0.8,
@@ -60,6 +62,25 @@ function defaultProps(overrides: Record<string, unknown> = {}) {
 }
 
 describe('OscillatorSection', () => {
+    it('identifies the selected layer and qualifies the waveform model', () => {
+        const { rerender } = render(<OscillatorSection {...defaultProps()} />);
+        expect(screen.getByText('Editing Layer 1')).toBeInTheDocument();
+        expect(screen.getByText('Base waveform shape · model')).toBeInTheDocument();
+        rerender(<OscillatorSection {...defaultProps({ activeLayer: 1, numLayers: 1, engine: 2 })} />);
+        expect(screen.getByText('Editing Layer 2 · inactive')).toBeInTheDocument();
+        expect(screen.getByText('No base waveform model for this engine.')).toBeInTheDocument();
+        expect(screen.getByRole('group', { name: 'Oscillator waveform' })).toBeInTheDocument();
+        expect(screen.queryByRole('img', { name: /oscillator waveform/u })).not.toBeInTheDocument();
+    });
+
+    it('qualifies the fixed square model while retaining the pulse-width control', () => {
+        render(<OscillatorSection {...defaultProps({ engine: 1, waveform: 2, pulseWidth: 0.2 })} />);
+        expect(screen.getByText('Base waveform model · pulse width not shown')).toBeInTheDocument();
+        expect(
+            screen.getAllByTestId('knob').find((candidate) => candidate.dataset.paramid === 'pulseWidth')
+        ).toHaveAttribute('data-value', '0.2');
+    });
+
     describe('engine selection', () => {
         it('routes an engine-chip click to onEngineChange with the clicked index', () => {
             const onEngineChange = vi.fn();

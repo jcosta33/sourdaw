@@ -43,9 +43,10 @@ const LayerButton = ({ index, active, currentEngine, onActiveLayerChange }: Laye
         variant="bare"
         size="bare"
         type="button"
+        aria-pressed={active}
         className={`flex items-center gap-2 px-2 py-1 rounded text-left transition-all ${
             active
-                ? 'bg-surface-raised border border-border/50'
+                ? 'bg-surface-raised border border-border text-foreground'
                 : 'hover:bg-surface-raised/50 border border-transparent'
         }`}
         onClick={() => onActiveLayerChange(index)}
