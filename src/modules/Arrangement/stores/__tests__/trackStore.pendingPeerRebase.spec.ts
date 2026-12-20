@@ -415,4 +415,65 @@ describe('trackStore pending rebase over a peer change', () => {
         });
         transaction.abort();
     });
+
+    it('takes the document freeze state whole when a peer changed it', () => {
+        const baseline = baselineDoc();
+        const drums = baseline.tracks?.tracks.find((track) => track.id === 'track-drums');
+        if (!drums) {
+            throw new Error('Expected the drums track');
+        }
+        drums.freezeState = { status: 'stale', freezeId: 'old-freeze' };
+        const document = createDocumentPort(baseline);
+        configureAutomergeStoragePort(document.port);
+        resetAutomergeStorageProjections('root');
+        trackStore.hydrate();
+
+        const state = readTracks();
+        const tracks = structuredClone(state.tracks);
+        const localDrums = tracks.find((track) => track.id === 'track-drums');
+        if (!localDrums) {
+            throw new Error('Expected the drums track');
+        }
+        localDrums.freezeState = { status: 'freezing', renderProgress: 0 };
+        trackStore.set({ ...state, tracks });
+
+        document.applyPeerChange((draft) => {
+            const peerDrums = draft.tracks?.tracks.find((track) => track.id === 'track-drums');
+            if (!peerDrums) {
+                throw new Error('Expected the drums track');
+            }
+            peerDrums.freezeState = { status: 'unfrozen' };
+        });
+        trackStore.hydrate({ keepLocalRuntimeState: true });
+
+        expect(trackById('track-drums').freezeState).toEqual({ status: 'unfrozen' });
+    });
+
+    it('keeps a pending nested record change the peer did not touch', () => {
+        const document = createDocumentPort(baselineDoc());
+        configureAutomergeStoragePort(document.port);
+        resetAutomergeStorageProjections('root');
+        trackStore.hydrate();
+
+        const state = readTracks();
+        const tracks = structuredClone(state.tracks);
+        const localDrums = tracks.find((track) => track.id === 'track-drums');
+        if (!localDrums) {
+            throw new Error('Expected the drums track');
+        }
+        localDrums.freezeState = { status: 'freezing', renderProgress: 0.25 };
+        trackStore.set({ ...state, tracks });
+
+        document.applyPeerChange((draft) => {
+            const peerDrums = draft.tracks?.tracks.find((track) => track.id === 'track-drums');
+            if (!peerDrums) {
+                throw new Error('Expected the drums track');
+            }
+            peerDrums.name = 'Drums Renamed';
+        });
+        trackStore.hydrate({ keepLocalRuntimeState: true });
+
+        expect(trackById('track-drums').name).toBe('Drums Renamed');
+        expect(trackById('track-drums').freezeState).toEqual({ status: 'freezing', renderProgress: 0.25 });
+    });
 });
