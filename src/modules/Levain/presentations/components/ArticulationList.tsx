@@ -49,7 +49,7 @@ export const ArticulationSelector = ({
         >
             {selected ? null : (
                 <option value="" disabled>
-                    {fallback || 'Unavailable'}
+                    {fallback ? `${fallback} (unavailable)` : 'Unavailable'}
                 </option>
             )}
             {enabled.map((art) => (

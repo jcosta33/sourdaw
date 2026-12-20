@@ -127,7 +127,7 @@ it('shares enabled options and keyswitch labels with the articulation grid', () 
     expect(screen.getByRole('button', { name: /Short/ })).toHaveAttribute('aria-pressed', 'true');
     rerender(<ArticulationSelector articulations={entries} current="tremolo" fallback="Trem" onSelect={onSelect} />);
     expect(screen.getByRole('combobox', { name: 'Selected patch articulation' })).toHaveValue('');
-    expect(screen.getByRole('option', { name: 'Trem' })).toBeDisabled();
+    expect(screen.getByRole('option', { name: 'Trem (unavailable)' })).toBeDisabled();
     rerender(<ArticulationSelector articulations={[]} current="tremolo" fallback="" onSelect={onSelect} />);
     expect(screen.getByRole('combobox', { name: 'Selected patch articulation' })).toBeDisabled();
     expect(screen.getByRole('option', { name: 'Unavailable' })).toBeDisabled();

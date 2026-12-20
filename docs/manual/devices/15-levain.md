@@ -1,6 +1,6 @@
 # Levain — Orchestra
 
-Levain is a sampled orchestra instrument. It sits on a MIDI track, plays a chosen section from
+Levain is a sampled orchestra instrument. It sits on a MIDI track, plays a chosen instrument from
 disk, and mixes the microphone positions available in the loaded bank.
 
 **Type** Instrument · **Category** Orchestra · **Load from** Sidebar → Instruments → Levain
@@ -9,10 +9,10 @@ The Instruments card reads **Sample playback · Legato · Expression · Multi-mi
 
 The header shows the instrument, selected patch articulation, engine status, and sample status.
 The section picker opens **Expression**, **Articulations**, **Humanize**, **Legato**, **Mics**,
-**Output**, and **Instruments**. The articulation selector shows the patch selection; it does not
+**Output**, and **Instruments**. The articulation selector shows the patch selection. It does not
 indicate which articulation is currently sounding.
 
-Each Levain on a track keeps its own section, knobs, and sound. A second Levain is not a second
+Each Levain on a track keeps its own instrument, knobs, and sound. A second Levain is not a second
 view of the first.
 
 <!-- ac: SPEC-levain-multi-instance/AC-005, SPEC-levain-multi-instance/AC-011, SPEC-orchestra-daw-integration/AC-001 -->
@@ -39,8 +39,8 @@ view of the first.
 
 The LED is **Ready** or **Loading**.
 
-Search placeholder **Find an instrument**. Family chips: **All**, **Strings**, **Brass**, **Woodwinds**,
-**Percussion**. Only sections with samples appear.
+Search placeholder **Find an instrument**. Family chips are **All**, **Strings**, **Brass**, **Woodwinds**,
+**Percussion**. Only instruments with samples appear.
 
 | Family         | Sections                                                            |
 | -------------- | ------------------------------------------------------------------- |
@@ -49,16 +49,17 @@ Search placeholder **Find an instrument**. Family chips: **All**, **Strings**, *
 | **Woodwinds**  | **Flutes**, **Piccolo**, **Oboes**, **Clarinets**, **Bassoons**     |
 | **Percussion** | **Timpani**, **Glockenspiel**, **Marimba**                          |
 
-Default section is **Solo Violin**. A fresh Levain has not loaded samples yet; **Samples** shows **No bank** before loading, a percentage while loading, **Ready** when loaded, or **Error** and the failure text.
+The default instrument is **Solo Violin**, and the editor opens on **Expression**. A fresh Levain has not loaded samples yet. **Samples** shows **No bank** before loading, a percentage while loading, **Ready** when loaded, or **Error** and the failure text.
 
 ## Articulations
 
 Choose a technique with **Selected patch articulation** in the header or in the **Articulations**
-section. The note beside a technique is its keyswitch when one is assigned.
+section. Both show enabled patch choices. Playable recordings depend on the loaded bank.
+The note beside a technique is its keyswitch when one is assigned.
 
 <!-- ac: SPEC-orchestra-progressive-disclosure-ux/AC-005 -->
 
-Strings (including **Solo Violin**) start on **Long**, keyswitch **C1**:
+Strings (including **Solo Violin**) start on **Long**, keyswitch **C1**.
 
 | Name             | Keyswitch |
 | ---------------- | --------- |
