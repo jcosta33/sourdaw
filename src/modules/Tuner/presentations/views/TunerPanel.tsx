@@ -21,6 +21,8 @@ import { importTuningScale } from '../../useCases/importTuningScale';
 import { setA4Reference } from '../../useCases/setA4Reference';
 import { setDisplayMode } from '../../useCases/setDisplayMode';
 
+import { presentPitch } from './presentPitch';
+
 const MODES: ReadonlyArray<{ id: DisplayMode; label: string }> = [
     { id: 'needle', label: 'Needle' },
     { id: 'strobe', label: 'Strobe' },
@@ -61,14 +63,24 @@ function selectA4Reference(state: TrackStoreState | null, deviceId: string): num
  * values.
  */
 function useDebouncedAnnouncement(message: string): string {
-    const [announced, setAnnounced] = useState(message);
-
+    const [state, setState] = useState({ message, settled: false });
+    if (state.message !== message) {
+        setState({ message, settled: false });
+    }
     useEffect(() => {
-        const timer = setTimeout(() => setAnnounced(message), ANNOUNCE_DEBOUNCE_MS);
+        const timer = setTimeout(() => setState({ message, settled: true }), ANNOUNCE_DEBOUNCE_MS);
         return () => clearTimeout(timer);
     }, [message]);
+    if (state.message !== message || !state.settled) {
+        return '';
+    }
+    return message;
+}
 
-    return announced;
+function ReliableAnnouncement({ summary, detail }: { summary: string; detail: string }): ReactElement {
+    const settledSummary = useDebouncedAnnouncement(summary);
+    const settledDetail = useDebouncedAnnouncement(detail);
+    return <>{settledDetail || settledSummary}</>;
 }
 
 function SectionCard({
@@ -131,54 +143,34 @@ export const TunerPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
     const fileInputRef = useRef<HTMLInputElement>(null);
     const a4Reference = previewA4Reference ?? storedA4Reference;
 
-    const { noteName, octave, cents, confidence, active, mode, frequency, polyStrings } = state;
-    // The worklet emits confidence in [0,1] by contract, but nothing between the SAB
-    // read and here enforces it. Clamp the displayed percentage and needle alpha.
-    const displayConfidence = Math.max(0, Math.min(1, confidence));
-    const centsText = active ? `${cents >= 0 ? '+' : ''}${cents.toFixed(1)}` : '—';
-    const absoluteCents = Math.abs(cents);
-    let toneColor: string;
-    if (!active) {
-        toneColor = 'text-text-secondary';
-    } else if (absoluteCents <= 2) {
-        toneColor = 'text-[var(--color-accent-mint)]';
-    } else if (absoluteCents <= 10) {
-        toneColor = 'text-[var(--color-state-warning)]';
-    } else {
-        toneColor = 'text-[var(--color-state-danger)]';
-    }
-    let centerGlow: string;
-    if (!active) {
-        centerGlow = 'rgba(255,255,255,0.06)';
-    } else if (absoluteCents <= 2) {
-        centerGlow = 'rgba(52,220,160,0.18)';
-    } else if (absoluteCents <= 10) {
-        centerGlow = 'rgba(255,210,30,0.16)';
-    } else {
-        centerGlow = 'rgba(255,100,100,0.14)';
-    }
+    const { noteName, octave, cents, mode, polyStrings } = state;
+    const pitch = presentPitch(state);
+    const {
+        alpha: displayConfidence,
+        confidenceText,
+        reliable,
+        centsText,
+        frequencyText,
+        toneColor,
+        centerGlow,
+    } = pitch;
 
     let displayComponent = <PolyDisplay strings={polyStrings} />;
     if (mode === 'needle') {
-        displayComponent = <NeedleDisplay cents={cents} active={active} confidence={displayConfidence} />;
+        displayComponent = <NeedleDisplay cents={cents} active={reliable} confidence={displayConfidence} />;
     } else if (mode === 'strobe') {
-        displayComponent = <StrobeDisplay cents={cents} active={active} />;
+        displayComponent = <StrobeDisplay cents={cents} active={reliable} />;
     }
-
-    // Debounced live announcement of the current read. Telemetry ticks at display
-    // rate (~60/s on a 60 Hz display via the producer's requestAnimationFrame poll);
-    // an un-debounced aria-live region would flood assistive tech with note/cents
-    // updates. Settle for ANNOUNCE_DEBOUNCE_MS of quiet before announcing.
-    const liveMessage = active
-        ? `${noteName}${octave}, ${cents >= 0 ? 'sharp' : 'flat'} ${Math.abs(cents).toFixed(0)} cents`
-        : 'Waiting for pitch';
-    const announced = useDebouncedAnnouncement(liveMessage);
 
     return (
         <div className="@container h-full min-h-0">
             <section aria-label="Scoring tuner panel" className="scoring-faceplate flex h-full min-h-0 flex-col">
                 <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-                    {announced}
+                    {pitch.reliable ? (
+                        <ReliableAnnouncement key={pitch.summary} summary={pitch.summary} detail={pitch.detail} />
+                    ) : (
+                        pitch.unavailableMessage
+                    )}
                 </div>
                 <header className="mx-auto grid w-full max-w-5xl shrink-0 grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 px-2 pt-1.5 pb-2 @[570px]:grid-cols-[auto_auto_minmax(0,1fr)] @[570px]:gap-x-5">
                     <div role="group" aria-label="Display mode" className="flex items-center gap-1">
@@ -231,7 +223,7 @@ export const TunerPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                         <div>
                             <dt className="sr-only">Pitch status</dt>
                             <dd className={`font-semibold ${toneColor}`}>
-                                {active ? (
+                                {pitch.reliable ? (
                                     <span className="text-lg @[570px]:text-2xl">
                                         <span>
                                             {noteName}
@@ -240,21 +232,17 @@ export const TunerPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                                         <span className="font-mono @[570px]:text-xl">{centsText}¢</span>
                                     </span>
                                 ) : (
-                                    'Waiting for pitch'
+                                    pitch.unavailableMessage
                                 )}
                             </dd>
                         </div>
                         <div>
                             <dt>Pitch</dt>
-                            <dd className="font-mono text-xs whitespace-nowrap text-text-primary">
-                                {active ? `${frequency.toFixed(1)} Hz` : '—'}
-                            </dd>
+                            <dd className="font-mono text-xs whitespace-nowrap text-text-primary">{frequencyText}</dd>
                         </div>
                         <div>
                             <dt>Confidence</dt>
-                            <dd className="font-mono text-xs text-text-primary">
-                                {Math.round(displayConfidence * 100)}%
-                            </dd>
+                            <dd className="font-mono text-xs text-text-primary">{confidenceText}</dd>
                         </div>
                     </dl>
                 </header>
@@ -279,7 +267,7 @@ export const TunerPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                                 </div>
                             </div>
                             <SectionCard title="Pitch history">
-                                <HistoryGraph cents={cents} active={active} />
+                                <HistoryGraph cents={cents} active={reliable} />
                             </SectionCard>
                         </div>
 
