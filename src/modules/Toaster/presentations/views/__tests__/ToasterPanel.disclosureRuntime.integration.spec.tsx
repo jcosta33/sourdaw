@@ -43,8 +43,13 @@ import {
     updatePad,
 } from '../../../stores/toasterStore';
 import { getToasterHandlers } from '../../../useCases/getToasterHandlers';
+import { getToasterPadCapabilities } from '../../../useCases/getToasterPadCapabilities';
 import { initToasterKitPersistence } from '../../../useCases/initToasterKitPersistence';
 import { activeNoteRepeatSessions } from '../../../useCases/noteRepeatState';
+import { projectToasterKitToEngineMessages } from '../../../useCases/projectToasterKitToEngineMessages';
+import { selectToasterFactoryKit } from '../../../useCases/selectToasterFactoryKit';
+import { startNoteRepeat } from '../../../useCases/startNoteRepeat';
+import { stopNoteRepeat } from '../../../useCases/stopNoteRepeat';
 import { stopSequencer } from '../../../useCases/stopSequencer';
 import { setToasterPadParam } from '../../../useCases/toasterParamBridge/setToasterPadParam';
 import { ToasterPanel } from '../ToasterPanel';
@@ -426,6 +431,128 @@ describe('Toaster sections keep the real performance connected', () => {
             stopReconciliation();
         };
     }
+    it.each(['acoustic-bread', 'jazz-brush'] as const)(
+        '%s closed FM hat keeps 16 Levels decay hits in its audible range',
+        async (presetId) => {
+            const disposeProject = await prepareMasterProject();
+            try {
+                await act(async () => {
+                    await selectToasterFactoryKit(DEVICE_ID, presetId);
+                });
+                const kit = selectedState().kit;
+                const padIndex = kit.pads.findIndex((pad) => pad.engineType === 'hihat-fm-closed');
+                expect(padIndex).toBeGreaterThanOrEqual(0);
+                const base = structuredClone(kit.pads[padIndex]);
+                const chunk = structuredClone(trackStore.value?.tracks[0]?.devices[0]?.deviceState);
+                expect(fromToasterKitState(chunk).pads[padIndex]).toEqual(base);
+                const history = structuredClone(commandUseCases.captureUndoHistory());
+                render(<ToasterPanel deviceId={DEVICE_ID} />);
+                fireEvent.click(screen.getByTestId(`toaster-pad-${padIndex}`));
+                expect(screen.getByTestId(`toaster-pad-${padIndex}`)).toHaveAttribute('aria-pressed', 'true');
+                view('Pattern');
+                fireEvent.click(screen.getByRole('button', { name: '16 Levels mode' }));
+                fireEvent.change(screen.getByRole('combobox', { name: '16 Levels target' }), {
+                    target: { value: 'decay' },
+                });
+                const cap = (0.06 - 0.01) / 0.79;
+                current.noteOn.mockClear();
+                for (const index of [0, 7, 15]) {
+                    current.scheduleHit.mockClear();
+                    const cell = screen.getByTestId(`toaster-pad-${index}`);
+                    fireEvent.mouseDown(cell, { button: 0 });
+                    fireEvent.mouseUp(cell);
+                    expect.soft(current.scheduleHit).toHaveBeenCalledExactlyOnceWith({
+                        pad: padIndex,
+                        velocity: 127,
+                        sampleFrame: 0,
+                        padParams: [{ name: 'decay', value: (cap * (index + 1)) / 16 }],
+                    });
+                }
+                fireEvent.click(screen.getByRole('button', { name: 'Note repeat mode' }));
+                vi.useFakeTimers();
+                let audioTime = 0;
+                engine.getAudioTime.mockImplementation(() => audioTime);
+                for (const index of [0, 7, 15]) {
+                    current.scheduleHit.mockClear();
+                    const cell = screen.getByTestId(`toaster-pad-${index}`);
+                    fireEvent.mouseDown(cell, { button: 0 });
+                    const hit = {
+                        pad: padIndex,
+                        velocity: 127,
+                        sampleFrame: 0,
+                        padParams: [{ name: 'decay', value: (cap * (index + 1)) / 16 }],
+                    };
+                    expect.soft(current.scheduleHit).toHaveBeenCalledExactlyOnceWith(hit);
+                    audioTime += 0.125;
+                    act(() => {
+                        vi.advanceTimersByTime(125);
+                    });
+                    expect.soft(current.scheduleHit).toHaveBeenCalledTimes(2);
+                    expect.soft(current.scheduleHit).toHaveBeenLastCalledWith(hit);
+                    fireEvent.mouseUp(cell);
+                }
+                expect(current.noteOn).not.toHaveBeenCalled();
+                expect(selectedState().kit.pads[padIndex]).toEqual(base);
+                expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual(chunk);
+                expect(commandUseCases.captureUndoHistory()).toEqual(history);
+                fireEvent.click(screen.getByRole('button', { name: '16 Levels mode' }));
+                fireEvent.click(screen.getByRole('button', { name: 'Note repeat mode' }));
+                current.noteOn.mockClear();
+                const ordinary = screen.getByTestId(`toaster-pad-${padIndex}`);
+                fireEvent.mouseDown(ordinary, { button: 0 });
+                fireEvent.mouseUp(ordinary);
+                expect(current.noteOn).toHaveBeenCalledExactlyOnceWith(padIndex, 100);
+                expect(selectedState().kit.pads[padIndex]).toEqual(base);
+                expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual(chunk);
+                expect(commandUseCases.captureUndoHistory()).toEqual(history);
+            } finally {
+                disposeProject();
+            }
+        }
+    );
+
+    it('hypothesis: open FM hat levels 1 and 4 span its physical decay floor', async () => {
+        const disposeProject = await prepareMasterProject();
+        try {
+            await act(async () => {
+                await selectToasterFactoryKit(DEVICE_ID, 'acoustic-bread');
+            });
+            const kit = selectedState().kit;
+            const padIndex = kit.pads.findIndex((pad) => pad.engineType === 'hihat-fm-open');
+            expect(padIndex).toBeGreaterThanOrEqual(0);
+            const base = structuredClone(kit.pads[padIndex]);
+            const chunk = structuredClone(trackStore.value?.tracks[0]?.devices[0]?.deviceState);
+            expect(fromToasterKitState(chunk).pads[padIndex]).toEqual(base);
+            const history = structuredClone(commandUseCases.captureUndoHistory());
+            render(<ToasterPanel deviceId={DEVICE_ID} />);
+            fireEvent.click(screen.getByTestId(`toaster-pad-${padIndex}`));
+            expect(screen.getByTestId(`toaster-pad-${padIndex}`)).toHaveAttribute('aria-pressed', 'true');
+            view('Pattern');
+            fireEvent.click(screen.getByRole('button', { name: '16 Levels mode' }));
+            fireEvent.change(screen.getByRole('combobox', { name: '16 Levels target' }), {
+                target: { value: 'decay' },
+            });
+            const floor = (0.25 - 0.01) / 0.79;
+            for (const index of [0, 3]) {
+                current.scheduleHit.mockClear();
+                const cell = screen.getByTestId(`toaster-pad-${index}`);
+                fireEvent.mouseDown(cell, { button: 0 });
+                fireEvent.mouseUp(cell);
+                expect.soft(current.scheduleHit).toHaveBeenCalledExactlyOnceWith({
+                    pad: padIndex,
+                    velocity: 127,
+                    sampleFrame: 0,
+                    padParams: [{ name: 'decay', value: floor + ((1 - floor) * (index + 1)) / 16 }],
+                });
+            }
+            expect(selectedState().kit.pads[padIndex]).toEqual(base);
+            expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual(chunk);
+            expect(commandUseCases.captureUndoHistory()).toEqual(history);
+        } finally {
+            disposeProject();
+        }
+    });
+
     it('keeps a held 16 Levels repeat temporary while a base edit persists', async () => {
         const disposeProject = await prepareMasterProject();
         try {
@@ -506,6 +633,161 @@ describe('Toaster sections keep the real performance connected', () => {
             disposeProject();
         }
     });
+
+    function effectiveEngine(kit: ReturnType<typeof createDefaultKit>): number | undefined {
+        return projectToasterKitToEngineMessages({ kit })
+            .filter((message) => message.type === 'padParam' && message.pad === 0 && message.name === 'engine_type')
+            .at(-1)?.value;
+    }
+
+    it('drops a held decay lock after a committed factory kit replacement', async () => {
+        const disposeProject = await prepareMasterProject();
+        try {
+            const before = structuredClone(selectedState().kit);
+            const historyBefore = commandUseCases.captureUndoHistory().past.length;
+            render(<ToasterPanel deviceId={DEVICE_ID} />);
+            view('Pattern');
+            fireEvent.click(screen.getByRole('button', { name: '16 Levels mode' }));
+            fireEvent.change(screen.getByRole('combobox', { name: '16 Levels target' }), {
+                target: { value: 'decay' },
+            });
+            fireEvent.click(screen.getByRole('button', { name: 'Note repeat mode' }));
+            vi.useFakeTimers();
+            const pad = screen.getByTestId('toaster-pad-2');
+            fireEvent.mouseDown(pad, { button: 0 });
+            expect(current.scheduleHit).toHaveBeenCalledWith(
+                expect.objectContaining({ pad: 0, velocity: 127, padParams: [{ name: 'decay', value: 3 / 16 }] })
+            );
+            startNoteRepeat(OTHER_ID, 0, 127, 120, '1/16', { name: 'decay', value: 0.5 });
+            other.scheduleHit.mockClear();
+            await act(async () => {
+                await selectToasterFactoryKit(DEVICE_ID, '808-classic');
+            });
+            const replacement = selectedState().kit;
+            expect(replacement.name).not.toBe(before.name);
+            expect(commandUseCases.captureUndoHistory().past.length).toBeGreaterThan(historyBefore);
+            expect(fromToasterKitState(trackStore.value?.tracks[0]?.devices[0]?.deviceState)).toEqual(replacement);
+            expect(effectiveEngine(replacement)).toBe(effectiveEngine(before));
+            expect(effectiveEngine(before)).toBeDefined();
+            current.scheduleHit.mockClear();
+            current.noteOn.mockClear();
+            engine.getAudioTime.mockReturnValue(0.125);
+            act(() => {
+                vi.advanceTimersByTime(125);
+            });
+            expect(current.noteOn).toHaveBeenCalledExactlyOnceWith(0, 127);
+            expect(current.scheduleHit).not.toHaveBeenCalled();
+            expect(other.scheduleHit).toHaveBeenCalledWith(
+                expect.objectContaining({ pad: 0, velocity: 127, padParams: [{ name: 'decay', value: 0.5 }] })
+            );
+            fireEvent.mouseUp(pad);
+        } finally {
+            stopNoteRepeat(OTHER_ID);
+            disposeProject();
+        }
+    });
+
+    it.each(['engine-change', 'hat-closes'] as const)(
+        'keeps a held lock across a scalar publication but drops it after %s',
+        async (change) => {
+            const disposeProject = await prepareMasterProject();
+            try {
+                if (change === 'hat-closes') {
+                    const initial = structuredClone(selectedState().kit);
+                    const initialPad = initial.pads[0];
+                    if (!initialPad) {
+                        throw new Error('Expected pad 0');
+                    }
+                    initialPad.engineParams = { engine_type: 17, open: 1 };
+                    await act(async () => {
+                        await commandUseCases.executeAppAction({
+                            type: 'setDeviceState',
+                            payload: { deviceId: DEVICE_ID, state: toToasterKitState(initial) },
+                        });
+                    });
+                    expect(effectiveEngine(selectedState().kit)).toBe(17);
+                }
+                render(<ToasterPanel deviceId={DEVICE_ID} />);
+                view('Pattern');
+                fireEvent.click(screen.getByRole('button', { name: '16 Levels mode' }));
+                fireEvent.change(screen.getByRole('combobox', { name: '16 Levels target' }), {
+                    target: { value: 'decay' },
+                });
+                fireEvent.click(screen.getByRole('button', { name: 'Note repeat mode' }));
+                vi.useFakeTimers();
+                const pad = screen.getByTestId('toaster-pad-2');
+                fireEvent.mouseDown(pad, { button: 0 });
+                expect(current.scheduleHit).toHaveBeenCalledWith(
+                    expect.objectContaining({ pad: 0, velocity: 127, padParams: [{ name: 'decay', value: 3 / 16 }] })
+                );
+                const scalarKit = structuredClone(selectedState().kit);
+                const scalarPad = scalarKit.pads[0];
+                if (!scalarPad) {
+                    throw new Error('Expected pad 0');
+                }
+                scalarPad.decay = 0.72;
+                await act(async () => {
+                    await commandUseCases.executeAppAction({
+                        type: 'setDeviceState',
+                        payload: { deviceId: DEVICE_ID, state: toToasterKitState(scalarKit) },
+                    });
+                });
+                expect(selectedState().kit.pads[0]?.decay).toBe(0.72);
+                expect(fromToasterKitState(trackStore.value?.tracks[0]?.devices[0]?.deviceState).pads[0]?.decay).toBe(
+                    0.72
+                );
+                current.scheduleHit.mockClear();
+                current.noteOn.mockClear();
+                engine.getAudioTime.mockReturnValue(0.125);
+                act(() => {
+                    vi.advanceTimersByTime(125);
+                });
+                expect(current.noteOn).not.toHaveBeenCalled();
+                expect(current.scheduleHit).toHaveBeenCalledExactlyOnceWith(
+                    expect.objectContaining({ pad: 0, velocity: 127, padParams: [{ name: 'decay', value: 3 / 16 }] })
+                );
+                const changedKit = structuredClone(selectedState().kit);
+                const changedPad = changedKit.pads[0];
+                if (!changedPad) {
+                    throw new Error('Expected pad 0');
+                }
+                expect(getToasterPadCapabilities(changedKit, changedPad).hit).toBe(true);
+                const oldEngine = effectiveEngine(changedKit);
+                if (change === 'engine-change') {
+                    expect(oldEngine).toBe(13);
+                    changedPad.engineParams.engine_type = 14;
+                    expect(effectiveEngine(changedKit)).not.toBe(oldEngine);
+                    expect(getToasterPadCapabilities(changedKit, changedPad).hit).toBe(true);
+                } else {
+                    expect(oldEngine).toBe(17);
+                    changedPad.engineParams.open = 0;
+                    expect(effectiveEngine(changedKit)).toBe(oldEngine);
+                    expect(getToasterPadCapabilities(changedKit, changedPad).hit).toBe(false);
+                }
+                await act(async () => {
+                    await commandUseCases.executeAppAction({
+                        type: 'setDeviceState',
+                        payload: { deviceId: DEVICE_ID, state: toToasterKitState(changedKit) },
+                    });
+                });
+                expect(selectedState().kit.pads[0]?.engineParams).toEqual(changedPad.engineParams);
+                expect(
+                    fromToasterKitState(trackStore.value?.tracks[0]?.devices[0]?.deviceState).pads[0]?.engineParams
+                ).toEqual(changedPad.engineParams);
+                current.noteOn.mockClear();
+                current.scheduleHit.mockClear();
+                engine.getAudioTime.mockReturnValue(0.25);
+                act(() => {
+                    vi.advanceTimersByTime(125);
+                });
+                expect(current.noteOn).toHaveBeenCalledExactlyOnceWith(0, 127);
+                expect(current.scheduleHit).not.toHaveBeenCalled();
+                fireEvent.mouseUp(pad);
+            } finally {
+                disposeProject();
+            }
+        }
+    );
 
     it('keeps Master connected to the real owning action in sections and isolates device identities', async () => {
         const disposeProject = await prepareMasterProject();
