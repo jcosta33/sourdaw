@@ -150,6 +150,11 @@ describe('getCompensationDelay with withheld device types (freeze print fidelity
                 refreshed
             );
             expect(refreshed).toEqual([0, 0, 0.01, 0.01, 0, 0.03]);
+            mockSidechainStore.value = { routes: [{ sourceTrackId: 'bus', targetTrackId: 'target' }] };
+            const rerouted = ids.map((id) => getCompensationDelay(id));
+            const third = {};
+            expect(ids.map((id) => getCompensationDelay(id, undefined, undefined, undefined, third))).toEqual(rerouted);
+            expect(rerouted).toEqual([0, 0, 0.05, 0.03, 0, 0.05]);
         } finally {
             mockSidechainStore.value = null;
         }
