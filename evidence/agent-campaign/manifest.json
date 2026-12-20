@@ -839,7 +839,7 @@
             "fixtures": [
                 {
                     "path": "electron/__tests__/commands.spec.ts",
-                    "digest": "6b247c84b17d684bee030e84e944f1f0301e959e8ac2c3d8af2f43b2d5fdcdeb"
+                    "digest": "c749b5d8813b996c70b84c881fe28018c4112aca21ed71bc4a416516f0bb5c60"
                 },
                 {
                     "path": "electron/__tests__/webviewSecurity.spec.ts",
