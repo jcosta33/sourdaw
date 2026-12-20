@@ -2857,11 +2857,52 @@ mod tests {
         );
     }
 
-    /// F6 — `get_layer_gains` was computed every block and never read, so
-    /// the CC1 mod wheel never crossfaded between a note's velocity-adjacent
-    /// dynamic layers; only CC7/CC11 reached audio.
+    /// A shipped string sustain shape: two velocity layers at 110 Hz (0-63)
+    /// and 440 Hz (64-127) on one note, so which layer is sounding reads from
+    /// the output's zero-crossing rate or its level.
+    fn two_velocity_layer_engine() -> LevainEngine {
+        let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+        engine.set_param("humanize", 0.0);
+        let low_data: Vec<f32> = (0..SAMPLE_FRAMES)
+            .map(|frame| (std::f32::consts::TAU * 110.0 * frame as f32 / SAMPLE_RATE).sin())
+            .collect();
+        let high_data: Vec<f32> = (0..SAMPLE_FRAMES)
+            .map(|frame| (std::f32::consts::TAU * 440.0 * frame as f32 / SAMPLE_RATE).sin())
+            .collect();
+        let low_sample = engine
+            .add_sample(low_data, SAMPLE_FRAMES, 1, SAMPLE_RATE)
+            .expect("low sample should fit the bank");
+        let high_sample = engine
+            .add_sample(high_data, SAMPLE_FRAMES, 1, SAMPLE_RATE)
+            .expect("high sample should fit the bank");
+        engine.add_zone(wide_zone(0, low_sample, VelRange { lo: 0, hi: 63 }, false));
+        engine.add_zone(wide_zone(
+            1,
+            high_sample,
+            VelRange { lo: 64, hi: 127 },
+            false,
+        ));
+        engine.build_zone_map(1, 1).expect("zone map should build");
+        engine
+    }
+
+    /// Drive CC1 to `value` and snap the smoothed position to its S-curved
+    /// target, the settled weighting for that CC1. The smoother advances once
+    /// per render quantum, so waiting blocks for it to settle is not a test of
+    /// the weighting law (and its rate is its own issue).
+    fn settled_cc1(engine: &mut LevainEngine, value: u8) {
+        engine.handle_cc(1, value);
+        let target = engine.expression.crossfader.cc1_target();
+        engine.expression.crossfader.reset_cc1_step(target);
+    }
+
+    /// F6 — the CC1 mod wheel crossfades a note's velocity layer toward its
+    /// adjacent one. The old evidence compared zero-crossing rates only at
+    /// CC1's default midpoint; it never checked an end or a sweep, so the
+    /// hard-coded three-slot window could zero both attached layers outside
+    /// the slots the note happened to own.
     #[test]
-    fn cc1_dynamic_layer_gains_blend_toward_the_velocity_adjacent_zone() {
+    fn cc1_dynamic_layer_sweep_traverses_the_velocity_adjacent_zones() {
         fn single_zone_engine(freq_hz: f32) -> LevainEngine {
             let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
             let data: Vec<f32> = (0..SAMPLE_FRAMES)
@@ -2877,57 +2918,107 @@ mod tests {
 
         let mut low_only = single_zone_engine(110.0);
         low_only.note_on(60, 32);
-        let low_crossings = zero_crossings(&render(&mut low_only, 24)[1024..]);
+        render(&mut low_only, 400);
+        let low_crossings = zero_crossings(&render(&mut low_only, 24));
 
         let mut high_only = single_zone_engine(440.0);
         high_only.note_on(60, 32);
-        let high_crossings = zero_crossings(&render(&mut high_only, 24)[1024..]);
+        render(&mut high_only, 400);
+        let high_crossings = zero_crossings(&render(&mut high_only, 24));
         assert!(
             low_crossings < high_crossings,
             "test fixture sanity: the reference tones must differ in zero-crossing \
              rate, got low {low_crossings} vs high {high_crossings}"
         );
 
-        // Two velocity-layer zones at the same note: 110 Hz below velocity
-        // 64, 440 Hz at or above it. A soft (velocity 32) trigger selects the
-        // low zone alone under the pre-fix behaviour, regardless of CC1.
-        let mut dual = LevainEngine::new(SAMPLE_RATE, 8);
-        let low_data: Vec<f32> = (0..SAMPLE_FRAMES)
-            .map(|frame| (std::f32::consts::TAU * 110.0 * frame as f32 / SAMPLE_RATE).sin())
-            .collect();
-        let high_data: Vec<f32> = (0..SAMPLE_FRAMES)
-            .map(|frame| (std::f32::consts::TAU * 440.0 * frame as f32 / SAMPLE_RATE).sin())
-            .collect();
-        let low_sample = dual
-            .add_sample(low_data, SAMPLE_FRAMES, 1, SAMPLE_RATE)
-            .expect("low sample should fit the bank");
-        let high_sample = dual
-            .add_sample(high_data, SAMPLE_FRAMES, 1, SAMPLE_RATE)
-            .expect("high sample should fit the bank");
-        dual.add_zone(wide_zone(0, low_sample, VelRange { lo: 0, hi: 63 }, false));
-        dual.add_zone(wide_zone(
-            1,
-            high_sample,
-            VelRange { lo: 64, hi: 127 },
-            false,
-        ));
-        dual.build_zone_map(1, 1).expect("zone map should build");
+        let crossings_at = |cc1: u8| {
+            let mut engine = two_velocity_layer_engine();
+            settled_cc1(&mut engine, cc1);
+            engine.note_on(60, 32);
+            zero_crossings(&render(&mut engine, 24))
+        };
+        let at_min = crossings_at(0);
+        let at_max = crossings_at(127);
 
-        dual.note_on(60, 32);
-        let dual_crossings = zero_crossings(&render(&mut dual, 24)[1024..]);
-
-        // CC1 is left at the engine's default (0.5) — dead centre of the mid
-        // dynamic layer with 3 configured layers. That position gives the
-        // low zone's own layer gain 0 and the high zone (its neighbour) a
-        // full gain, so a working fix should render this soft-velocity note
-        // sounding much closer to the high reference than the low one.
-        let midpoint = (low_crossings + high_crossings) / 2;
         assert!(
-            dual_crossings > midpoint,
-            "CC1 left at its default position must blend in audible energy from \
-             the velocity-adjacent dynamic layer: low-only {low_crossings}, \
-             high-only {high_crossings}, dual-zone {dual_crossings}"
+            (at_min as i64 - low_crossings as i64).abs() <= 2,
+            "CC1 0 must leave the soft-velocity note on its lower layer: \
+             low-only {low_crossings}, CC1 0 {at_min}"
         );
+        assert!(
+            (at_max as i64 - high_crossings as i64).abs() <= 2,
+            "CC1 127 must move it to the adjacent higher layer: \
+             high-only {high_crossings}, CC1 127 {at_max}"
+        );
+    }
+
+    /// Every shipped bank's layers are uneven (two 0-63/64-127 string layers,
+    /// three 0-41/42-84/85-127 woodwind layers, four horn layers), and CC1
+    /// must never zero both attached layer streams. The old weight window
+    /// belonged to a hard-coded three-slot partition while the note's pair
+    /// came from velocity: CC1 0 and 127 silenced every layered velocity, and
+    /// 82/94 silenced a soft note (Glass Canopy's CC1 row steps through
+    /// 28, 52, 72, 94, 82, 38, 20).
+    #[test]
+    fn cc1_dynamic_layer_sweep_keeps_a_held_two_layer_note_audible() {
+        const CC1_VALUES: [u8; 10] = [0, 20, 28, 38, 52, 64, 72, 82, 94, 127];
+        // The two zones' velocities, including Glass Canopy's 58/62/66/70.
+        const VELOCITIES: [u8; 6] = [32, 58, 62, 66, 70, 100];
+
+        for velocity in VELOCITIES {
+            for cc1 in CC1_VALUES {
+                let mut engine = two_velocity_layer_engine();
+                settled_cc1(&mut engine, cc1);
+                engine.note_on(60, velocity);
+
+                let voice = engine
+                    .voice_pool
+                    .voices
+                    .iter()
+                    .find(|voice| voice.active)
+                    .expect("the note triggers a voice");
+                assert_eq!(
+                    voice.zone_id,
+                    if velocity < 64 { 0 } else { 1 },
+                    "velocity {velocity} must still select its authored velocity zone"
+                );
+                assert_eq!(voice.velocity, velocity);
+
+                let rendered = render(&mut engine, 24);
+                for (window, samples) in rendered.chunks_exact(480).enumerate() {
+                    let level = rms(samples);
+                    assert!(
+                        level > 1e-3,
+                        "velocity {velocity} at CC1 {cc1} fell silent in window {window} \
+                         (rms {level}); a held note must stay audible across the whole \
+                         CC1 range"
+                    );
+                }
+            }
+        }
+    }
+
+    /// CC1 moving on a held note must crossfade, not gate. Step through Glass
+    /// Canopy's whole CC1 timeline and require every window of the held note
+    /// to stay audible.
+    #[test]
+    fn cc1_steps_on_a_held_two_layer_note_never_drop_to_silence() {
+        let mut engine = two_velocity_layer_engine();
+        settled_cc1(&mut engine, 28);
+        engine.note_on(60, 58);
+
+        for cc1 in [28, 52, 72, 94, 82, 38, 20, 127, 0, 72] {
+            settled_cc1(&mut engine, cc1);
+            let rendered = render(&mut engine, 24);
+            for (window, samples) in rendered.chunks_exact(480).enumerate() {
+                let level = rms(samples);
+                assert!(
+                    level > 1e-3,
+                    "the held note fell silent in window {window} after a CC1 step to \
+                     {cc1} (rms {level})"
+                );
+            }
+        }
     }
 
     #[test]
