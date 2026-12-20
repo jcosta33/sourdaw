@@ -1279,6 +1279,7 @@
                 "scripts/checkLevainUpstreamProof.ts",
                 "scripts/download-levain-samples-direct.ts",
                 "scripts/download-levain-samples.ts",
+                "scripts/levainDownloadFiles.ts",
                 "scripts/levainSource.ts"
             ],
             "sources": [
@@ -1391,13 +1392,13 @@
                 "wasm-pack 0.15.1",
                 "wasm-bindgen 0.2.130",
                 "wasm-opt bundled-by-wasm-pack@0.15.1",
-                "daw-dsp sha256:39d6c2920d81b5b5208c3c4e8df42b82f01963db6475dba56fb70429af156d31",
+                "daw-dsp sha256:d5ac7638171c165046bc1d9f340fd298315a68e3e1e5cfa987826d196aa0c251",
                 "daw-wasm-decoder sha256:8480178847a2baf751289eb5bfefb43097f250958f0f6393d645962ea4620e5b",
-                "proof-chamber sha256:117a4259878c1a4e1c303c0ad32eb1f40b1ec9628da1ec97842534721e26a774",
-                "scoring sha256:7577a63b6d8df799d7f65dedc66e990a6ac27abf59cbeb154483683bf5afe937"
+                "proof-chamber sha256:f877ed630dabc825a53134f49cc80f1851c08d1fcfcda019606353580bd71191",
+                "scoring sha256:fedf970f4aa690659ad00882907071ea7c0aac0ad73869ceb072ad5b61242d9d"
             ],
             "digests": [
-                "sha256:5476b8a23dd4bd5aab35bf1ccb0176ef0593f797ef0338074752751eca901c89:public/wasm/manifest.json"
+                "sha256:3e36d234cc452de56e500e4554f4673a80998a83d41d755600af56385d0c1a1d:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1924,7 +1925,7 @@
     "snapshots": [
         {
             "path": "package.json",
-            "sha256": "6710467329c6c5f55398328ff82d953d8e0af0b44513d0138898c92b856fa8e4",
+            "sha256": "203ec235530cf9486a835aa3a56eb4259f585fb3af5daabf00b4833720acf875",
             "projection": "package-json-packaging"
         },
         {
@@ -1954,7 +1955,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "5476b8a23dd4bd5aab35bf1ccb0176ef0593f797ef0338074752751eca901c89"
+            "sha256": "3e36d234cc452de56e500e4554f4673a80998a83d41d755600af56385d0c1a1d"
         }
     ],
     "externalReferences": [
@@ -2161,12 +2162,6 @@
             "file": "scripts/download-levain-samples-direct.ts",
             "value": "https://github.com/sgossner/VSCO-2-CE/tree/${slot}/${slot}",
             "templateSha256": "0312474d5e44993f94ca1d90679a5a5f67924856de7a333ef8dff4b0d13a8ee4"
-        },
-        {
-            "surface": "levain-sample-bank",
-            "file": "scripts/download-levain-samples-direct.ts",
-            "value": "https://raw.githubusercontent.com/sgossner/VSCO-2-CE/${slot}",
-            "templateSha256": "c1c4dd6ac9e3b00c3d2e0db33c7ebbf5330e1b17263fc32709a93adec824c655"
         },
         {
             "surface": "levain-sample-bank",
@@ -2378,11 +2373,6 @@
             "file": "scripts/dependencyLicenseReport.ts",
             "value": "https://crates.io/api/v1/crates/${slot}/${slot}/download",
             "templateSha256": "76033b3c969dd78f5a5033be69b396efae1e6de3ab36abb07552ce9c721667ae"
-        },
-        {
-            "surface": "project-source",
-            "file": "scripts/fetchE2eCoverageMap.ts",
-            "value": "https://api.github.com"
         },
         {
             "surface": "project-source",

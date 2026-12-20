@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { fermenterStore, getFermenterState, setFermenterParam } from '../../stores/fermenterStore';
-import { fermenterTelemetry, setFermenterTelemetry } from '../../stores/fermenterTelemetryStore';
+import { fermenterTelemetry, acquireFermenterTelemetry } from '../../stores/fermenterTelemetryStore';
 import { resetFermenterForProject } from '../resetFermenterForProject';
 
 describe('resetFermenterForProject', () => {
@@ -19,10 +19,11 @@ describe('resetFermenterForProject', () => {
             callback!(0);
         };
         const oldScope = new Float32Array([0.3, 0.6]);
-        setFermenterTelemetry('reused', 0.5, 0.7, oldScope);
+        const old = acquireFermenterTelemetry('reused');
+        old.publish({ peakL: 0.5, peakR: 0.7, scopeBuffer: oldScope });
         runFrame();
         expect(fermenterTelemetry.value?.reused).toEqual({ peakL: 0.5, peakR: 0.7, scopeBuffer: oldScope });
-        setFermenterTelemetry('reused', 0.9, 0.8, new Float32Array([0.9]));
+        old.publish({ peakL: 0.9, peakR: 0.8, scopeBuffer: new Float32Array([0.9]) });
         setFermenterParam('reused', 'filterCutoff', 1200);
 
         const observed: Array<[unknown, unknown]> = [];
@@ -43,7 +44,7 @@ describe('resetFermenterForProject', () => {
         expect(fermenterTelemetry.value?.reused).toBeUndefined();
 
         const newScope = new Float32Array([0.1, -0.2]);
-        setFermenterTelemetry('reused', 0.2, 0.4, newScope);
+        acquireFermenterTelemetry('reused').publish({ peakL: 0.2, peakR: 0.4, scopeBuffer: newScope });
         runFrame();
         expect(fermenterTelemetry.value?.reused).toEqual({ peakL: 0.2, peakR: 0.4, scopeBuffer: newScope });
         expect(fermenterStore.value?.reused?.patch.filterCutoff).toBe(3300);
@@ -55,10 +56,10 @@ describe('resetFermenterForProject', () => {
             frames.push(callback);
             return frames.length;
         });
-        setFermenterTelemetry('reused', 0.9, 0.8, new Float32Array([1]));
+        acquireFermenterTelemetry('reused').publish({ peakL: 0.9, peakR: 0.8, scopeBuffer: new Float32Array([1]) });
         resetFermenterForProject();
         const fresh = new Float32Array([0.4]);
-        setFermenterTelemetry('reused', 0.2, 0.3, fresh);
+        acquireFermenterTelemetry('reused').publish({ peakL: 0.2, peakR: 0.3, scopeBuffer: fresh });
         expect(frames).toHaveLength(1);
         frames[0]!(0);
         expect(fermenterTelemetry.value?.reused).toEqual({ peakL: 0.2, peakR: 0.3, scopeBuffer: fresh });

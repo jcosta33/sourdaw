@@ -76,12 +76,12 @@
             {
                 "path": "electron-builder.yml",
                 "projection": "whole-file",
-                "sha256": "d077b348061ac1973d78be4d2e195bed727e12e668c1ce48a1b67093487d5cba"
+                "sha256": "72512799dab54c8876adc84e80aae090a54eb7528f1334a7571b88307ec6ef5f"
             },
             {
                 "path": "package.json",
                 "projection": "package-json-packaging",
-                "sha256": "6710467329c6c5f55398328ff82d953d8e0af0b44513d0138898c92b856fa8e4"
+                "sha256": "203ec235530cf9486a835aa3a56eb4259f585fb3af5daabf00b4833720acf875"
             },
             {
                 "path": "rust-toolchain.toml",

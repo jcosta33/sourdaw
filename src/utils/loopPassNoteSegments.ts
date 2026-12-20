@@ -20,6 +20,8 @@
  * seam on the loop grid.
  */
 
+import { positiveLoopModulo } from './clipLoopOrigin';
+
 /**
  * Beats closer than this are one instant: the same tolerance
  * `src/modules/MIDI/models/SameBeatTolerance.ts` gives the loop machinery
@@ -56,12 +58,27 @@ export function loopPassSourceInstanceId(instanceId: string): string {
 }
 
 /**
+ * Place a clip content beat on its timeline pass, relative to `offsetBeat`.
+ *
+ * A window that does not move its content (`passStartBeat === offsetBeat`)
+ * returns `beat` unchanged so stored positions do not pick up subtract-then-add
+ * rounding noise. Note and controller projections share this single order so
+ * equal content beats land on bit-identical timeline beats.
+ */
+export function placeClipContentBeat(beat: number, passStartBeat: number, offsetBeat: number): number {
+    if (passStartBeat === offsetBeat) {
+        return beat;
+    }
+    return passStartBeat + (beat - offsetBeat);
+}
+
+/**
  * Where in the pass a note starting at `startBeat` sounds: re-anchored into `[passStart, passStart + loop)`.
  * The modulo leaves float noise even on a start already inside the pass; see `loopPassProducedNoteStartBeat`.
  */
 export function loopPassNoteStartBeat(startBeat: number, passStartBeat: number, loopLengthBeats: number): number {
     const offsetBeats = startBeat - passStartBeat;
-    const phaseBeats = ((offsetBeats % loopLengthBeats) + loopLengthBeats) % loopLengthBeats;
+    const phaseBeats = positiveLoopModulo(offsetBeats, loopLengthBeats);
     if (loopLengthBeats - phaseBeats <= LOOP_PASS_BEAT_TOLERANCE) {
         return passStartBeat;
     }

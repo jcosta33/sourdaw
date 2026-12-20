@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { DEFAULT_PATCH } from '../../../models/FermenterPatch';
+import { acquireFermenterTelemetry } from '../../../stores/fermenterTelemetryStore';
 import { FermenterPanel, randomizePatch } from '../FermenterPanel';
 
 const presetBrowserMock = vi.hoisted(() =>
@@ -57,9 +58,22 @@ const loadFermenterPatchWithAudioMock = vi.hoisted(() => vi.fn());
 const commitFermenterPatchMock = vi.hoisted(() => vi.fn().mockResolvedValue(true));
 const storeState = vi.hoisted<{ value: unknown }>(() => ({ value: null }));
 
-vi.mock('#/infra/store/useStoreSelector', () => ({
-    useStoreSelector: vi.fn((_store: unknown, selector: (state: unknown) => unknown) => selector(storeState.value)),
-}));
+vi.mock('#/infra/store/useStoreSelector', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/infra/store/useStoreSelector')>();
+    const { fermenterTelemetry } = await import('../../../stores/fermenterTelemetryStore');
+    return {
+        useStoreSelector: (
+            store: unknown,
+            selector: (state: unknown) => unknown,
+            equality?: (a: unknown, b: unknown) => boolean
+        ) =>
+            actual.useStoreSelector(
+                fermenterTelemetry,
+                (state) => selector(store === fermenterTelemetry ? state : storeState.value),
+                equality
+            ),
+    };
+});
 
 vi.mock('../../components/PresetBrowser', () => ({
     PresetBrowser: presetBrowserMock,
@@ -179,6 +193,13 @@ describe('FermenterPanel', () => {
             const panel = screen.getByRole('tabpanel', { name: 'Oscillator' });
             expect(within(panel).getByRole('group', { name: 'Oscillator engine' })).toBeInTheDocument();
             expect(within(panel).getByRole('group', { name: 'Oscillator waveform' })).toBeInTheDocument();
+        });
+
+        it('shows the project patch selected layer in the oscillator context', () => {
+            storeState.value = makeState({ activeLayer: 1, numLayers: 1 });
+            renderPanel();
+            expect(screen.getByText('Layer 2 edit target · inactive')).toBeInTheDocument();
+            expect(screen.getByText('Patch settings may differ from individual layers')).toBeInTheDocument();
         });
 
         it('shows the filter controls when the Filter tab is clicked', () => {
@@ -658,8 +679,27 @@ describe('FermenterPanel', () => {
     });
 
     describe('panel regions', () => {
+        it('shows the measured voice count and returns to unavailable when the device is removed', async () => {
+            storeState.value = makeState({ activeVoices: 4 });
+            const owner = acquireFermenterTelemetry('fermenter-1');
+            renderPanel();
+            expect(screen.getByText('Voices unavailable')).toBeInTheDocument();
+            act(() => owner.publish({ peakL: 0, peakR: 0, scopeBuffer: new Float32Array(), activeVoices: 0 }));
+            await act(async () => {
+                await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+            });
+            expect(screen.getByText('0 voices')).toBeInTheDocument();
+            act(() => owner.publish({ peakL: 0, peakR: 0, scopeBuffer: new Float32Array(), activeVoices: 1 }));
+            await act(async () => {
+                await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+            });
+            expect(screen.getByText('1 voice')).toBeInTheDocument();
+            act(() => owner.release());
+            expect(screen.getByText('Voices unavailable')).toBeInTheDocument();
+        });
+
         it('keeps the editor scroll region, performance controls, and preset jump available', () => {
-            storeState.value = makeState({ activeVoices: 4, oscEngine: 0 });
+            storeState.value = makeState({ oscEngine: 0 });
             renderPanel();
 
             const controls = screen.getByRole('region', { name: 'Fermenter editor controls' });
@@ -669,7 +709,7 @@ describe('FermenterPanel', () => {
 
             expect(within(browser).getByRole('button', { name: 'Load Init' })).toBeInTheDocument();
             expect(within(inspector).getByRole('tabpanel', { name: 'Oscillator' })).toBeInTheDocument();
-            expect(within(inspector).getByText('4 voices')).toBeInTheDocument();
+            expect(within(inspector).getByText('Voices unavailable')).toBeInTheDocument();
             expect(within(performance).getByRole('combobox', { name: 'Macro' })).toBeInTheDocument();
 
             expect(controls.tabIndex).toBe(0);

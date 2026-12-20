@@ -72,7 +72,9 @@ import { type NativeGraphTransport } from '../../repositories/nativeGraph/native
 import { probeNativeGraphTransport } from '../../repositories/nativeGraph/probeNativeGraphTransport';
 import { nativeBuiltinBody } from '../livePlayback/nativeBuiltinBodies';
 
+import { collectDisabledOutputSinks } from './collectDisabledOutputSinks';
 import { NATIVE_OFFLINE_RENDER_MAX_FRAMES } from './constants';
+import { expandRoutingStripIds } from './expandRoutingStripIds';
 import { isOfflineInstrumentDevice } from './isOfflineInstrumentDevice';
 import { classifyNativeOfflineHostedDevice, type NativeOfflineHostedRuntime } from './nativeOfflineHostedDevice';
 import { nativeOfflineInstrumentSink } from './nativeOfflineInstrumentSink';
@@ -134,6 +136,11 @@ export type SelectOfflineRenderEngineInput = Readonly<{
     scheduledTracks: readonly Track[];
     modulators?: readonly OfflineRenderGateModulator[];
     adjustmentLayers?: readonly OfflineRenderGateAdjustmentLayer[];
+    /**
+     * Full project track list (including disabled tracks), used to detect
+     * `bus -> track` edges targeting a disabled sink track.
+     */
+    projectTracks?: readonly Track[];
     /**
      * Every track of the project, in project order — the list live's
      * `resolveAffectedTrackIds` slices for a layer with no explicit targets.
@@ -274,6 +281,27 @@ function clipGateReason(input: {
     return null;
 }
 
+function busTrackOutputGateReason(renderableTracks: readonly Track[], projectTracks: readonly Track[]): string | null {
+    const disabledSinks = collectDisabledOutputSinks(renderableTracks, projectTracks);
+    const busIds = new Set(renderableTracks.filter((track) => track.kind === 'bus').map((track) => track.id));
+    const trackIds = new Set(renderableTracks.filter((track) => track.kind !== 'bus').map((track) => track.id));
+    const { routingBusIds, routingTrackIds } = expandRoutingStripIds(busIds, trackIds, disabledSinks);
+    for (const track of renderableTracks) {
+        if (track.kind !== 'bus') {
+            continue;
+        }
+        const target = resolveOutputTarget({
+            outputId: track.outputId,
+            busStripIds: routingBusIds,
+            trackStripIds: routingTrackIds,
+        });
+        if (target.kind === 'track' && target.trackId !== 'master') {
+            return `bus "${track.name}" routes into a track, which the native engine refuses`;
+        }
+    }
+    return null;
+}
+
 /** The first gate that holds, or `null` when the native engine can take it. */
 function contentGateReason(input: SelectOfflineRenderEngineInput): string | null {
     const { renderableTracks, scheduledTracks } = input;
@@ -299,22 +327,7 @@ function contentGateReason(input: SelectOfflineRenderEngineInput): string | null
             }
         }
     }
-    const busIds = new Set(renderableTracks.filter((track) => track.kind === 'bus').map((track) => track.id));
-    const trackIds = new Set(renderableTracks.filter((track) => track.kind !== 'bus').map((track) => track.id));
-    for (const track of renderableTracks) {
-        if (track.kind !== 'bus') {
-            continue;
-        }
-        const target = resolveOutputTarget({
-            outputId: track.outputId,
-            busStripIds: busIds,
-            trackStripIds: trackIds,
-        });
-        if (target.kind === 'track' && target.trackId !== 'master') {
-            return `bus "${track.name}" routes into a track, which the native engine refuses`;
-        }
-    }
-    return modulationAndLayerGateReason(input);
+    return busTrackOutputGateReason(renderableTracks, input.projectTracks ?? []) ?? modulationAndLayerGateReason(input);
 }
 
 /**

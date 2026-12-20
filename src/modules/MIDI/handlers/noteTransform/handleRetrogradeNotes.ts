@@ -5,6 +5,7 @@ import { retrogradeMidiNotes } from '../../transformers/retrogradeMidiNotes';
 import { retrogradeNotes } from '../../useCases/midiNoteTransforms/retrogradeNotes';
 import { getWritableMidiClipReplayGuardForBatch } from '../getWritableMidiClipReplayGuard';
 
+import { isMidiNoteTransformSessionEntry } from './isMidiNoteTransformSessionEntry';
 import { prepareMidiNoteTransformUndo } from './prepareMidiNoteTransformUndo';
 
 function prepareRetrogradeNotes(action: Extract<AppAction, { type: 'retrogradeNotes' }>) {
@@ -25,5 +26,16 @@ export const handleRetrogradeNotes = createHandler<'retrogradeNotes'>({
     },
     describe: (action) => prepareRetrogradeNotes(action).description,
     isNoop: (action) => prepareRetrogradeNotes(action).isNoop,
+    validateSessionEntry: (entry) => {
+        const { action } = entry;
+        if (action.type !== 'retrogradeNotes') {
+            return false;
+        }
+        return isMidiNoteTransformSessionEntry({
+            entry,
+            clipId: action.payload.clipId,
+            transform: retrogradeMidiNotes,
+        });
+    },
     undoable: true,
 });

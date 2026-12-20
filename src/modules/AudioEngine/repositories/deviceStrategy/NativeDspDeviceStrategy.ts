@@ -93,10 +93,14 @@ export class NativeDspDeviceStrategy implements AudioDeviceStrategy {
 
     resolveOfflineAutomation(parameterId: string): OfflineAutomationBinding | null {
         const schedule = this.scheduleParam;
-        if (!schedule || this.acceptsScheduledParam?.(parameterId) !== true) {
+        if (schedule && this.acceptsScheduledParam?.(parameterId) === true) {
+            return { kind: 'segments', apply: (segments) => schedule(parameterId, segments) };
+        }
+        const audioParam = this.dspNode.offlineAutomationParam?.(parameterId);
+        if (!audioParam) {
             return null;
         }
-        return { kind: 'segments', apply: (segments) => schedule(parameterId, segments) };
+        return { kind: 'audioParam', targets: [{ audioParam, scale: 1, offset: 0 }] };
     }
 
     setBypass(bypassed: boolean): void {

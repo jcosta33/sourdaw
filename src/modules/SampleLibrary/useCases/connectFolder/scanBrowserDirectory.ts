@@ -4,7 +4,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { type LibraryRoot, type SampleRecord } from '../../models/LibraryTypes';
 import { persistLibraryRoots } from '../../repositories/libraryPersistence/persistLibraryRoots';
 import { persistSamples } from '../../repositories/libraryPersistence/persistSamples';
-import { addSamples, setScanProgress, updateLibraryRootStatus } from '../../stores/libraryStore';
+import { addSamples, libraryStore, setScanProgress, updateLibraryRootStatus } from '../../stores/libraryStore';
 import { buildFolderTree } from '../buildFolderTree';
 
 import { classifyScanError } from './classifyScanError';
@@ -18,8 +18,12 @@ export async function scanBrowserDirectory(root: LibraryRoot): Promise<void> {
     if (!root.handle) {
         return;
     }
-    setScanAbortController(new AbortController());
-    const signal = getScanAbortController()!.signal;
+    const controller = new AbortController();
+    setScanAbortController(controller);
+    const { signal } = controller;
+    function connected(): boolean {
+        return libraryStore.value?.roots.some((candidate) => candidate.id === root.id) ?? false;
+    }
 
     setScanProgress(true, 0);
 
@@ -29,6 +33,9 @@ export async function scanBrowserDirectory(root: LibraryRoot): Promise<void> {
 
     try {
         for await (const entry of traverseBrowserDirectory(root.handle, '')) {
+            if (!connected()) {
+                return;
+            }
             if (signal.aborted) {
                 break;
             }
@@ -48,7 +55,10 @@ export async function scanBrowserDirectory(root: LibraryRoot): Promise<void> {
             }
         }
 
-        // Commit remaining
+        // Disconnect may have completed while awaiting the last directory entry.
+        if (!connected()) {
+            return;
+        }
         if (batch.length > 0) {
             addSamples([...batch]);
         }
@@ -64,12 +74,17 @@ export async function scanBrowserDirectory(root: LibraryRoot): Promise<void> {
         await persistLibraryRoots();
         await persistSamples();
     } catch (error) {
+        if (!connected()) {
+            return;
+        }
         logger.error(error instanceof Error ? error : new Error(String(error)));
         const { status, message } = classifyScanError(error, root.name);
         updateLibraryRootStatus(root.id, status);
         notifyUser(message, 'error');
     } finally {
-        setScanProgress(false, 1);
-        setScanAbortController(null);
+        if (getScanAbortController() === controller) {
+            setScanProgress(false, 1);
+            setScanAbortController(null);
+        }
     }
 }

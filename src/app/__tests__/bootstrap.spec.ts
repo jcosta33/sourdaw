@@ -64,8 +64,7 @@ const callbackWiring = vi.hoisted(() => {
         setEngineReady: vi.fn<(deviceId: string, isReady: boolean) => void>(),
         prepareCrumbsEngine: vi.fn(),
         captureOfflineLevain: vi.fn(),
-        setFermenterTelemetry:
-            vi.fn<(deviceId: string, peakL: number, peakR: number, scopeBuffer: Float32Array) => void>(),
+        acquireFermenterTelemetry: vi.fn(() => ({ publish: vi.fn(), release: vi.fn() })),
         updateCrustMeters: vi.fn<(deviceId: string, meters: Record<string, unknown>) => void>(),
         deleteCrustMeters: vi.fn<(deviceId: string) => void>(),
         updateBacteriaMeters: vi.fn(),
@@ -156,10 +155,15 @@ type RuntimeSinkUnderTest = {
         signal?: AbortSignal;
     }) => Promise<void>;
     prepareCrumbsDevice: (input: { deviceId: string; port: MessagePort; signal?: AbortSignal }) => Promise<unknown>;
-    setFermenterTelemetry: (
-        deviceId: string,
-        telemetry: { peakL: number; peakR: number; scopeBuffer: Float32Array }
-    ) => void;
+    acquireFermenterTelemetry: (deviceId: string) => {
+        publish: (telemetry: {
+            peakL: number;
+            peakR: number;
+            scopeBuffer: Float32Array;
+            activeVoices: number | undefined;
+        }) => void;
+        release: () => void;
+    };
     updateCrustMeters: (deviceId: string, meters: Record<string, unknown>) => void;
     deleteCrustMeters: (deviceId: string) => void;
     updateBacteriaMeters: (
@@ -247,6 +251,7 @@ const {
     recoverRetainedSectionRenderEffectsMock,
     flushDeferredStorageNoticeMock,
     getAutomationParameterRangeMock,
+    getAutomationParameterUnavailableReasonMock,
     setAutomationParameterRangeResolverMock,
     setTrackGainMock,
     setTrackPanMock,
@@ -267,8 +272,10 @@ const {
     setArrangementEventBusMock,
     configureRuntimeGraphProjectRevisionValidatorMock,
     configureRuntimeGraphTopologyValidatorMock,
+    ensureSendTargetLiveStripMock,
     initEngineDeviceCollaboratorsMock,
     runtimeGraphTopologyMock,
+    sendTargetStripProjectionConfigureMock,
     setNotificationEventBusMock,
     setProjectIdentityTransitionDependenciesMock,
     commandRuntimeRepairPortMock,
@@ -372,6 +379,7 @@ const {
         recoverRetainedSectionRenderEffectsMock: vi.fn(() => Promise.resolve()),
         flushDeferredStorageNoticeMock: vi.fn(),
         getAutomationParameterRangeMock: vi.fn(),
+        getAutomationParameterUnavailableReasonMock: vi.fn(),
         setAutomationParameterRangeResolverMock: vi.fn(),
         // Distinguishable from the shared noop on purpose: the learned-controls
         // registration assertion pins these by reference, so rewiring bootstrap
@@ -418,10 +426,12 @@ const {
         configureRuntimeGraphProjectRevisionValidatorMock:
             vi.fn<(validator: RuntimeGraphProjectRevisionValidator | null) => void>(),
         configureRuntimeGraphTopologyValidatorMock: vi.fn<(validator: RuntimeGraphTopologyValidator | null) => void>(),
+        ensureSendTargetLiveStripMock: vi.fn(),
         initEngineDeviceCollaboratorsMock: vi.fn<() => void>(),
         runtimeGraphTopologyMock: {
             matchesCurrentProject: vi.fn<RuntimeGraphTopologyValidator>(),
         },
+        sendTargetStripProjectionConfigureMock: vi.fn(),
         setNotificationEventBusMock: vi.fn<(eventBus: NotificationEventBus) => void>(),
         commandRuntimeRepairPortMock: { setProvider: vi.fn() },
         commandProjectRevisionPortMock: { setProvider: vi.fn(), setLiveMatchIgnoringSaveWrites: vi.fn() },
@@ -500,6 +510,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     changesTrackOutsideDevicePlan: () => false,
     getPlannedDevicePatchState: () => null,
     getAutomationParameterRange: getAutomationParameterRangeMock,
+    getAutomationParameterUnavailableReason: getAutomationParameterUnavailableReasonMock,
     getPluginById: callbackWiring.getPluginById,
     persistDevicePatch: noop,
     cleanupUnusedFreezeFiles: callbackWiring.cleanupUnusedFreezeFiles,
@@ -513,6 +524,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     setTimeOperationDependencies: setTimeOperationDependenciesMock,
     setVcaRuntimeProjectionDependencies: setVcaRuntimeProjectionDependenciesMock,
     getSongStructureHandlers: sentinelHandlers('SongStructure'),
+    ensureSendTargetLiveStrip: ensureSendTargetLiveStripMock,
     runtimeGraphTopology: runtimeGraphTopologyMock,
 }));
 
@@ -714,7 +726,7 @@ vi.mock('#/modules/Bacteria/useCases', async (importOriginal) => ({
     getBacteriaHandlers: sentinelHandlers('Bacteria'),
 }));
 
-vi.mock('#/modules/Fermenter/stores', () => ({ setFermenterTelemetry: callbackWiring.setFermenterTelemetry }));
+vi.mock('#/modules/Fermenter/stores', () => ({ acquireFermenterTelemetry: callbackWiring.acquireFermenterTelemetry }));
 
 vi.mock('#/modules/Fermenter/useCases', () => ({
     getFermenterHandlers: sentinelHandlers('Fermenter'),
@@ -850,6 +862,7 @@ vi.mock('#/modules/PunchRecording/useCases', () => ({
 
 vi.mock('#/modules/Routing/useCases', () => ({
     getRoutingHandlers: sentinelHandlers('NodeView'),
+    sendTargetStripProjection: { configure: sendTargetStripProjectionConfigureMock, ensureTargetStrip: noop },
 }));
 
 vi.mock('#/modules/SampleLibrary/useCases', () => ({
@@ -935,6 +948,7 @@ vi.mock('#/modules/Yeast/useCases', () => ({
     configureYeastRuntime: noop,
     copyYeastRack: callbackWiring.copyYeastRack,
     createOfflineYeastMidiProcessor: noop,
+    getYeastCommandDeviceTypes: () => ({}),
     getYeastHandlers: sentinelHandlers('Yeast'),
     processRealtimeMidiInput: noop,
     teardownYeastRuntime: callbackWiring.teardownYeastRuntime,
@@ -1416,6 +1430,10 @@ describe('bootstrap', () => {
         expect(configureRuntimeGraphTopologyValidatorMock).toHaveBeenCalledExactlyOnceWith(
             runtimeGraphTopologyMock.matchesCurrentProject
         );
+        expect(sendTargetStripProjectionConfigureMock).toHaveBeenCalledExactlyOnceWith(ensureSendTargetLiveStripMock);
+        expect(sendTargetStripProjectionConfigureMock.mock.invocationCallOrder[0]).toBeLessThan(
+            registerProductionCommandHandlersMock.mock.invocationCallOrder[0]!
+        );
         expect(initEngineDeviceCollaboratorsMock).toHaveBeenCalledExactlyOnceWith();
         expect(setNotificationEventBusMock).toHaveBeenCalledExactlyOnceWith(eventBusMock);
     });
@@ -1474,10 +1492,12 @@ describe('bootstrap', () => {
         });
     });
 
-    it('wires Automation lane ranges to Arrangement descriptor truth', () => {
+    it('wires Automation lane ranges and unavailable reasons to Arrangement descriptor truth', () => {
         expect(setAutomationParameterRangeResolverMock).toHaveBeenCalledExactlyOnceWith(
-            getAutomationParameterRangeMock
+            getAutomationParameterRangeMock,
+            getAutomationParameterUnavailableReasonMock
         );
+        expect(setAutomationParameterRangeResolverMock).toHaveBeenCalledBefore(registerProductionCommandHandlersMock);
     });
 
     /**
@@ -2145,17 +2165,10 @@ describe('bootstrap', () => {
             });
         });
 
-        it('spreads a Fermenter telemetry frame into the store’s positional arguments', () => {
-            const scopeBuffer = new Float32Array([0.1, -0.2]);
-
-            getSink().setFermenterTelemetry('fermenter-1', { peakL: 0.5, peakR: 0.25, scopeBuffer });
-
-            expect(callbackWiring.setFermenterTelemetry).toHaveBeenCalledExactlyOnceWith(
-                'fermenter-1',
-                0.5,
-                0.25,
-                scopeBuffer
-            );
+        it('acquires a Fermenter telemetry owner for the device', () => {
+            const lease = getSink().acquireFermenterTelemetry('fermenter-1');
+            expect(callbackWiring.acquireFermenterTelemetry).toHaveBeenCalledExactlyOnceWith('fermenter-1');
+            expect(lease).toBe(callbackWiring.acquireFermenterTelemetry.mock.results.at(-1)?.value);
         });
 
         it('scopes a Crust meter frame to its device and forwards only the meter fields', () => {

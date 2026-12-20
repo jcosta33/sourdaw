@@ -12,6 +12,8 @@ const buttonVariants = cva(
             variant: {
                 default:
                     'daw-panel-surface text-text-primary hover:brightness-[1.04] hover:saturate-[1.02] active:daw-inset-surface active:translate-y-px',
+                primary:
+                    'border border-transparent bg-primary text-primary-foreground hover:brightness-[1.04] hover:saturate-[1.02] active:translate-y-px disabled:border-border-soft disabled:bg-surface-inset disabled:text-text-secondary disabled:opacity-100',
                 destructive:
                     'border border-red-900/70 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_1px_2px_rgba(0,0,0,0.5)] hover:brightness-105 active:translate-y-px active:shadow-[inset_0_2px_4px_rgba(0,0,0,0.6)] [background:linear-gradient(180deg,rgba(196,80,64,0.92)_0%,rgba(152,72,72,0.92)_100%)]',
                 outline:

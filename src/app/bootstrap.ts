@@ -21,6 +21,7 @@ import {
     getAllTracks,
     getAutomationParameterRange,
     getPluginById,
+    getAutomationParameterUnavailableReason,
     persistDevicePatch,
     quantiseDeviceParameterValue,
     cleanupUnusedFreezeFiles,
@@ -344,7 +345,7 @@ function configureDeviceControlDependencies(): void {
         });
     });
 
-    setAutomationParameterRangeResolver(getAutomationParameterRange);
+    setAutomationParameterRangeResolver(getAutomationParameterRange, getAutomationParameterUnavailableReason);
 
     setAutomationRecordingDependencies({
         getAudioContext,

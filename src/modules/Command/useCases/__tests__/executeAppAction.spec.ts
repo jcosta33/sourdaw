@@ -1540,4 +1540,117 @@ describe('executeAppAction', () => {
         // …and describe never runs after execute started.
         expect(order.indexOf('describe')).toBeLessThan(order.indexOf('execute:start'));
     });
+
+    type ObserverInvocationSnapshot = {
+        readonly entryId: unknown;
+        readonly hasReplayCapability: boolean;
+        readonly commitUndoEntryCalls: number;
+        readonly afterCommitCalls: number;
+    };
+
+    function captureObserverInvocationSnapshot(afterCommit: ReturnType<typeof vi.fn>): ObserverInvocationSnapshot {
+        const entryId = mocks.recordActionHistoryMetadata.mock.calls[0]?.[0]?.id;
+        return {
+            entryId,
+            hasReplayCapability: typeof entryId === 'string' && hasActionReplayCapability(entryId),
+            commitUndoEntryCalls: mocks.commitUndoEntry.mock.calls.length,
+            afterCommitCalls: afterCommit.mock.calls.length,
+        };
+    }
+
+    function expectUndoPublishedBeforeObserver(snapshot: ObserverInvocationSnapshot | undefined): void {
+        expect(snapshot).toEqual({
+            entryId: expect.any(String),
+            hasReplayCapability: true,
+            commitUndoEntryCalls: 1,
+            afterCommitCalls: 0,
+        });
+    }
+
+    function requireRecordedEntryId(): string {
+        const entryId = mocks.recordActionHistoryMetadata.mock.calls[0]?.[0]?.id;
+        if (typeof entryId !== 'string') {
+            throw new TypeError('Expected recorded history entry id');
+        }
+        return entryId;
+    }
+
+    it('publishes replay authority, undo entry, macro recording, and afterCommit when onCommitted throws', async () => {
+        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const observerError = new Error('committed observer failed');
+        const afterCommit = vi.fn();
+        const handler = create_mock_handler<SetEditingToolAction>({
+            describe: () => ({
+                label: 'Set editing tool',
+                inverseAction: { type: 'setEditingTool', payload: { tool: 'select' } },
+            }),
+            execute: () => ({ status: 'written', afterCommit, afterAmbiguousCommit: afterCommit }),
+        });
+        registerHandlerMap({ [action.type]: handler });
+        let onCommittedSnapshot: ObserverInvocationSnapshot | undefined;
+        let recordActionSnapshot: ObserverInvocationSnapshot | undefined;
+        mocks.recordAction.mockImplementationOnce(() => {
+            recordActionSnapshot = captureObserverInvocationSnapshot(afterCommit);
+        });
+
+        await expect(
+            executeAppAction(action, {
+                onCommitted: () => {
+                    onCommittedSnapshot = captureObserverInvocationSnapshot(afterCommit);
+                    throw observerError;
+                },
+            })
+        ).rejects.toBeInstanceOf(AppActionCommittedError);
+
+        expectUndoPublishedBeforeObserver(onCommittedSnapshot);
+        expectUndoPublishedBeforeObserver(recordActionSnapshot);
+        const entryId = requireRecordedEntryId();
+        expect(hasActionReplayCapability(entryId)).toBe(true);
+        expect(mocks.commitUndoEntry).toHaveBeenCalledOnce();
+        expect(mocks.recordAction).toHaveBeenCalledOnce();
+        expect(mocks.recordAction).toHaveBeenCalledWith(action);
+        expect(afterCommit).toHaveBeenCalledOnce();
+        const reportedError = mocks.logger.error.mock.calls.at(-1)?.[0];
+        expect(reportedError).toBeInstanceOf(AppActionCommittedError);
+        expect(reportedError?.cause).toBe(observerError);
+    });
+
+    it('publishes replay authority, undo entry, and afterCommit when recordAction throws', async () => {
+        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const macroError = new Error('macro recording failed');
+        const afterCommit = vi.fn();
+        const handler = create_mock_handler<SetEditingToolAction>({
+            describe: () => ({
+                label: 'Set editing tool',
+                inverseAction: { type: 'setEditingTool', payload: { tool: 'select' } },
+            }),
+            execute: () => ({ status: 'written', afterCommit, afterAmbiguousCommit: afterCommit }),
+        });
+        registerHandlerMap({ [action.type]: handler });
+        let onCommittedSnapshot: ObserverInvocationSnapshot | undefined;
+        let recordActionSnapshot: ObserverInvocationSnapshot | undefined;
+        mocks.recordAction.mockImplementationOnce(() => {
+            recordActionSnapshot = captureObserverInvocationSnapshot(afterCommit);
+            throw macroError;
+        });
+
+        await expect(
+            executeAppAction(action, {
+                onCommitted: () => {
+                    onCommittedSnapshot = captureObserverInvocationSnapshot(afterCommit);
+                },
+            })
+        ).rejects.toBeInstanceOf(AppActionCommittedError);
+
+        expectUndoPublishedBeforeObserver(onCommittedSnapshot);
+        expectUndoPublishedBeforeObserver(recordActionSnapshot);
+        const entryId = requireRecordedEntryId();
+        expect(hasActionReplayCapability(entryId)).toBe(true);
+        expect(mocks.commitUndoEntry).toHaveBeenCalledOnce();
+        expect(mocks.recordAction).toHaveBeenCalledOnce();
+        expect(afterCommit).toHaveBeenCalledOnce();
+        const reportedError = mocks.logger.error.mock.calls.at(-1)?.[0];
+        expect(reportedError).toBeInstanceOf(AppActionCommittedError);
+        expect(reportedError?.cause).toBe(macroError);
+    });
 });

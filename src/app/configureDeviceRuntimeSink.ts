@@ -2,7 +2,7 @@ import { configureAudioDeviceRuntimeSink, isTunerTelemetryNativelyOwned } from '
 import { updateBacteriaMeters } from '#/modules/Bacteria/stores';
 import { prepareCrumbsEngine } from '#/modules/Crumbs/useCases';
 import { updateCrustMeters, deleteCrustMeters } from '#/modules/Crust/stores';
-import { setFermenterTelemetry } from '#/modules/Fermenter/stores';
+import { acquireFermenterTelemetry } from '#/modules/Fermenter/stores';
 import { updateGlutenMeters, deleteGlutenMeters } from '#/modules/Gluten/stores';
 import { updateGrinderTelemetry } from '#/modules/Grinder/stores';
 import { setEngineReady } from '#/modules/Levain/stores';
@@ -78,9 +78,7 @@ export function configureDeviceRuntimeSink(): void {
         // `OFFLINE_DEVICE_HYDRATION`. One shared call is what stops the two
         // registries from configuring two differently loaded engines.
         prepareCrumbsDevice: (input) => prepareCrumbsEngine(input),
-        setFermenterTelemetry: (deviceId, telemetry) => {
-            setFermenterTelemetry(deviceId, telemetry.peakL, telemetry.peakR, telemetry.scopeBuffer);
-        },
+        acquireFermenterTelemetry,
         updateGlutenMeters,
         deleteGlutenMeters,
         // Crust's patch and meter stores are per-device maps (#3672): the engine

@@ -670,4 +670,49 @@ describe('glueClips MIDI state integration', () => {
             })
         ).toEqual({ status: 'conflict' });
     });
+    it('places glued head note, head CC, carried CC and prior closing lift on exact owner start 0.05 with midiOffsetBeats 0.2', () => {
+        const first = ClipDummy.create({
+            id: 'clip-a',
+            trackId: 'track-midi',
+            type: 'midi',
+            startBeat: 0,
+            endBeat: 0.05,
+            midiOffsetBeats: 0,
+        });
+        const second = ClipDummy.create({
+            id: 'clip-b',
+            trackId: 'track-midi',
+            type: 'midi',
+            startBeat: 0.05,
+            endBeat: 1,
+            midiOffsetBeats: 0.2,
+        });
+        const track = TrackDummy.create({ id: 'track-midi', kind: 'midi', clips: [first, second] });
+        trackStore.set({ tracks: [track], selectedTrackId: track.id, ghostClips: [] });
+        midiStore.set({
+            notesByClipId: {
+                'clip-b': [{ id: 'head-note', pitch: 60, startBeat: 0.2, duration: 0.5, velocity: 100 }],
+            },
+            ccByClipId: {
+                'clip-a': [{ id: 'lift-a', controller: 64, value: 0, beat: 0.05, channel: 0 }],
+                'clip-b': [
+                    { id: 'carried-cc', controller: 64, value: 127, beat: 0.1, channel: 0 },
+                    { id: 'head-cc', controller: 1, value: 64, beat: 0.2, channel: 0 },
+                ],
+            },
+            pitchBendByClipId: {},
+        });
+
+        expect(glueClips(['clip-a', 'clip-b'])).toBe(true);
+
+        const gluedClipId = trackStore.value!.tracks[0]!.clips[0]!.id;
+        expect(midiStore.value!.notesByClipId[gluedClipId]?.map((n) => [n.id, n.startBeat])).toEqual([
+            ['head-note', 0.05],
+        ]);
+        expect(midiStore.value!.ccByClipId[gluedClipId]?.map((cc) => [cc.id, cc.beat])).toEqual([
+            ['lift-a', 0.05],
+            ['carried-cc', 0.05],
+            ['head-cc', 0.05],
+        ]);
+    });
 });

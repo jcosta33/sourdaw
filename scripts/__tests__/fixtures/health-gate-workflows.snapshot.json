@@ -4,7 +4,6 @@
     "desktop-package-smoke.yml",
     "guest-kernel-cache.yml",
     "health-gates.yml",
-    "heavy-gates.yml",
     "ledger-measurement.yml",
     "nightly-evidence-report.yml",
     "nightly.yml",
@@ -39,24 +38,21 @@
         "name": "Plan required checks",
         "if": "github.event.pull_request.draft == false",
         "runs-on": "ubuntu-latest",
-        "timeout-minutes": 10,
-        "permissions": {
-          "contents": "read",
-          "pull-requests": "read",
-          "actions": "read"
-        },
+        "timeout-minutes": 32,
         "outputs": {
           "profile": "${{ steps.plan.outputs.profile }}",
-          "matrix": "${{ steps.plan.outputs.matrix }}",
-          "browser": "${{ steps.plan.outputs.browser }}",
-          "browser-ai": "${{ steps.plan.outputs.browser-ai }}",
           "codeql": "${{ steps.plan.outputs.codeql }}",
           "lint": "${{ steps.plan.outputs.lint }}"
         },
         "steps": [
           {
             "name": "Checkout",
+            "timeout-minutes": 5,
             "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "env": {
+              "GIT_HTTP_LOW_SPEED_LIMIT": "1000",
+              "GIT_HTTP_LOW_SPEED_TIME": "60"
+            },
             "with": {
               "fetch-depth": 0,
               "persist-credentials": false
@@ -64,10 +60,12 @@
           },
           {
             "name": "Enable Corepack",
+            "timeout-minutes": 1,
             "run": "corepack enable"
           },
           {
             "name": "Set up pnpm",
+            "timeout-minutes": 5,
             "uses": "./.github/actions/setup-pnpm",
             "with": {
               "package_json_file": "package.json"
@@ -85,10 +83,12 @@
           },
           {
             "name": "Install dependencies",
+            "timeout-minutes": 5,
             "run": "pnpm install --frozen-lockfile --ignore-scripts"
           },
           {
             "name": "Check changed files early",
+            "timeout-minutes": 2,
             "env": {
               "BASE_SHA": "${{ github.event.pull_request.base.sha }}",
               "HEAD_SHA": "${{ github.event.pull_request.head.sha }}"
@@ -96,28 +96,19 @@
             "run": "node scripts/prChangedFilePreflight.ts"
           },
           {
-            "name": "Fetch coverage map",
-            "id": "coverage_map",
-            "env": {
-              "GH_TOKEN": "${{ github.token }}",
-              "E2E_COVERAGE_MAP": "${{ runner.temp }}/e2e-coverage-map.json"
-            },
-            "run": "node scripts/fetchE2eCoverageMap.ts"
-          },
-          {
             "name": "Plan affected checks",
             "id": "plan",
+            "timeout-minutes": 3,
             "env": {
               "BASE_SHA": "${{ github.event.pull_request.base.sha }}",
-              "HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
-              "E2E_COVERAGE_MAP": "${{ runner.temp }}/e2e-coverage-map.json",
-              "E2E_COVERAGE_MAP_CREATED_AT": "${{ steps.coverage_map.outputs.created-at }}"
+              "HEAD_SHA": "${{ github.event.pull_request.head.sha }}"
             },
             "run": "node scripts/prValidationScope.ts plan"
           },
           {
             "name": "Upload scope manifest",
             "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+            "timeout-minutes": 2,
             "with": {
               "name": "pr-validation-scope",
               "path": "pr-validation-scope.json",
@@ -132,83 +123,8 @@
         "needs": "scope",
         "uses": "./.github/workflows/validation.yml",
         "with": {
-          "browser": "${{ needs.scope.outputs.browser == 'true' }}",
           "profile": "${{ needs.scope.outputs.profile }}",
           "lint": "${{ needs.scope.outputs.lint }}"
-        }
-      },
-      "e2e-build": {
-        "name": "Shared E2E build",
-        "needs": "scope",
-        "if": "${{ github.event.pull_request.draft == false && needs.scope.result == 'success' && fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] != null }}",
-        "runs-on": "ubuntu-latest",
-        "container": {
-          "image": "mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579",
-          "options": "--init --ipc=host"
-        },
-        "defaults": {
-          "run": {
-            "shell": "bash"
-          }
-        },
-        "timeout-minutes": 75,
-        "steps": [
-          {
-            "name": "Checkout",
-            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
-            "with": {
-              "ref": "${{ github.sha }}",
-              "persist-credentials": false
-            }
-          },
-          {
-            "name": "Set up pnpm",
-            "uses": "./.github/actions/setup-pnpm",
-            "with": {
-              "package_json_file": "package.json"
-            }
-          },
-          {
-            "name": "Set up Node",
-            "timeout-minutes": 3,
-            "continue-on-error": true,
-            "uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
-            "with": {
-              "node-version": "26.13.1",
-              "cache": "pnpm"
-            }
-          },
-          {
-            "name": "Install dependencies",
-            "run": "pnpm install --frozen-lockfile"
-          },
-          {
-            "name": "Build shared E2E app",
-            "run": "node scripts/sharedE2eBuild.ts build"
-          },
-          {
-            "name": "Upload shared E2E build",
-            "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
-            "with": {
-              "name": "e2e-build-${{ github.run_id }}-${{ github.run_attempt }}",
-              "path": "dist/",
-              "if-no-files-found": "error",
-              "retention-days": 7
-            }
-          }
-        ]
-      },
-      "affected": {
-        "name": "Affected workflows",
-        "needs": [
-          "scope",
-          "e2e-build"
-        ],
-        "if": "${{ github.event.pull_request.draft == false && !cancelled() && needs.scope.result == 'success' &&\n    ((fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] != null && needs.e2e-build.result == 'success') ||\n     (fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] == null && needs.e2e-build.result == 'skipped')) }}",
-        "uses": "./.github/workflows/heavy-gates.yml",
-        "with": {
-          "matrix": "${{ needs.scope.outputs.matrix }}",
-          "browser-ai": "${{ needs.scope.outputs.browser-ai == 'true' }}"
         }
       },
       "codeql": {
@@ -249,9 +165,7 @@
         "if": "${{ always() }}",
         "needs": [
           "scope",
-          "e2e-build",
           "validation",
-          "affected",
           "codeql"
         ],
         "runs-on": "ubuntu-latest",
@@ -262,301 +176,9 @@
             "if": "${{ always() }}",
             "env": {
               "RESULTS": "${{ toJSON(needs) }}",
-              "MATRIX": "${{ needs.scope.outputs.matrix }}",
               "DRAFT": "${{ github.event.pull_request.draft }}"
             },
-            "run": "set -euo pipefail\nif [ \"$DRAFT\" != \"false\" ]; then\n  printf '%s\\n' '::error title=Gate refused::pull request is a draft'\n  exit 1\nfi\nselected=$(printf '%s' \"$MATRIX\" | jq -er '\n  if type != \"object\" or (.include | type) != \"array\" then error(\"invalid E2E plan\")\n  elif all(.include[]; (.id | type) == \"number\" and (.specs | type) == \"array\" and (.specs | length) > 0) then\n    if (.include | length) > 0 then \"success\" else \"skipped\" end\n  else error(\"invalid E2E group\") end')\nprintf '%s' \"$RESULTS\" | jq -e --arg selected \"$selected\" '\n  (keys | sort) == [\"affected\", \"codeql\", \"e2e-build\", \"scope\", \"validation\"] and\n  .scope.result == \"success\" and .validation.result == \"success\" and .affected.result == \"success\" and\n  .[\"e2e-build\"].result == $selected and\n  (.scope.outputs.browser == \"true\" or .scope.outputs.browser == \"false\") and\n  (.scope.outputs[\"browser-ai\"] == \"true\" or .scope.outputs[\"browser-ai\"] == \"false\") and\n  (if .scope.outputs.codeql == \"true\" then .codeql.result == \"success\"\n   elif .scope.outputs.codeql == \"false\" then .codeql.result == \"skipped\"\n   else false end)'\n"
-          }
-        ]
-      }
-    }
-  },
-  "heavy-gates.yml": {
-    "name": "Heavy gates",
-    "on": {
-      "workflow_call": {
-        "inputs": {
-          "matrix": {
-            "description": "Validated explicit E2E file groups; an empty include list selects none.",
-            "required": true,
-            "type": "string"
-          },
-          "browser-ai": {
-            "description": "Whether affected dependencies require hardware WebGPU proof.",
-            "required": true,
-            "type": "boolean"
-          }
-        }
-      }
-    },
-    "permissions": {
-      "contents": "read",
-      "pull-requests": "read"
-    },
-    "env": {
-      "NODE_VERSION": "26.13.1"
-    },
-    "jobs": {
-      "e2e": {
-        "name": "Affected end-to-end ${{ matrix.id }}",
-        "if": "fromJSON(inputs.matrix).include[0] != null",
-        "runs-on": "ubuntu-latest",
-        "container": {
-          "image": "mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579",
-          "options": "--init --ipc=host"
-        },
-        "defaults": {
-          "run": {
-            "shell": "bash"
-          }
-        },
-        "timeout-minutes": 75,
-        "strategy": {
-          "fail-fast": true,
-          "matrix": "${{ fromJSON(inputs.matrix) }}"
-        },
-        "steps": [
-          {
-            "name": "Checkout",
-            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
-            "with": {
-              "ref": "${{ github.sha }}",
-              "persist-credentials": false
-            }
-          },
-          {
-            "name": "Set up pnpm",
-            "uses": "./.github/actions/setup-pnpm",
-            "with": {
-              "package_json_file": "package.json"
-            }
-          },
-          {
-            "name": "Set up Node",
-            "timeout-minutes": 3,
-            "continue-on-error": true,
-            "uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
-            "with": {
-              "node-version": "${{ env.NODE_VERSION }}",
-              "cache": "pnpm"
-            }
-          },
-          {
-            "name": "Restore Kokoro fixtures",
-            "if": "${{ contains(matrix.specs, 'tests/e2e/kokoroNeuralPipeline.spec.ts') }}",
-            "uses": "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
-            "with": {
-              "path": "${{ runner.temp }}/kokoro-fixtures",
-              "key": "kokoro-fixtures-v1-${{ hashFiles('tests/e2e/kokoroFixtureArtifacts.ts') }}"
-            }
-          },
-          {
-            "name": "Prefetch Kokoro fixtures",
-            "if": "${{ contains(matrix.specs, 'tests/e2e/kokoroNeuralPipeline.spec.ts') }}",
-            "timeout-minutes": 15,
-            "env": {
-              "SOURDAW_KOKORO_FIXTURE_DIR": "${{ runner.temp }}/kokoro-fixtures"
-            },
-            "run": "node scripts/prefetchKokoroFixtures.ts"
-          },
-          {
-            "name": "Install dependencies",
-            "run": "pnpm install --frozen-lockfile"
-          },
-          {
-            "name": "Download shared E2E build",
-            "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
-            "with": {
-              "name": "e2e-build-${{ github.run_id }}-${{ github.run_attempt }}",
-              "path": "dist/"
-            }
-          },
-          {
-            "name": "Verify preinstalled browser runtime",
-            "timeout-minutes": 2,
-            "run": "node scripts/verifyPlaywrightRuntime.ts 1.65.1"
-          },
-          {
-            "name": "Run shard",
-            "id": "run_shard",
-            "env": {
-              "E2E_SPECS": "${{ toJSON(matrix.specs) }}",
-              "SOURDAW_SHARED_E2E_BUILD": "1",
-              "SOURDAW_KOKORO_FIXTURE_DIR": "${{ runner.temp }}/kokoro-fixtures"
-            },
-            "run": "node scripts/prValidationScope.ts run"
-          },
-          {
-            "name": "Report shard failure",
-            "if": "${{ !cancelled() && steps.run_shard.outcome == 'failure' }}",
-            "env": {
-              "SHARD": "${{ matrix.id }}"
-            },
-            "run": "printf '::warning title=End-to-end shard failed::Shard %s failed; inspect the Run shard log.\\n' \"$SHARD\"\nprintf '### End-to-end shard %s failed\\n\\n' \"$SHARD\" >> \"$GITHUB_STEP_SUMMARY\"\nprintf 'Inspect the `Run shard` step log for raw failure output.\\n' >> \"$GITHUB_STEP_SUMMARY\"\n"
-          },
-          {
-            "name": "Upload blob report",
-            "if": "${{ !cancelled() }}",
-            "timeout-minutes": 7,
-            "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
-            "with": {
-              "name": "e2e-blob-${{ matrix.id }}",
-              "path": "blob-report/",
-              "retention-days": 7,
-              "if-no-files-found": "error"
-            }
-          }
-        ]
-      },
-      "e2e-report": {
-        "name": "End-to-end report",
-        "needs": "e2e",
-        "if": "${{ !cancelled() && needs.e2e.result != 'skipped' }}",
-        "runs-on": "ubuntu-latest",
-        "timeout-minutes": 20,
-        "steps": [
-          {
-            "name": "Checkout",
-            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
-          },
-          {
-            "name": "Enable Corepack",
-            "run": "corepack enable"
-          },
-          {
-            "name": "Set up pnpm",
-            "uses": "./.github/actions/setup-pnpm",
-            "with": {
-              "package_json_file": "package.json"
-            }
-          },
-          {
-            "name": "Set up Node",
-            "timeout-minutes": 3,
-            "continue-on-error": true,
-            "uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
-            "with": {
-              "node-version": "${{ env.NODE_VERSION }}",
-              "cache": "pnpm"
-            }
-          },
-          {
-            "name": "Install dependencies",
-            "run": "pnpm install --frozen-lockfile"
-          },
-          {
-            "name": "Download blob reports",
-            "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
-            "with": {
-              "pattern": "e2e-blob-*",
-              "path": "all-blob-reports",
-              "merge-multiple": true
-            }
-          },
-          {
-            "name": "Merge into one report",
-            "run": "pnpm exec playwright merge-reports --reporter=html all-blob-reports"
-          },
-          {
-            "name": "Upload report",
-            "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
-            "with": {
-              "name": "playwright-report",
-              "path": "playwright-report/",
-              "retention-days": 7,
-              "if-no-files-found": "error"
-            }
-          }
-        ]
-      },
-      "browser-ai-webgpu": {
-        "name": "Browser AI WebGPU admission",
-        "if": "inputs.browser-ai",
-        "runs-on": "macos-15",
-        "timeout-minutes": 42,
-        "steps": [
-          {
-            "name": "Checkout",
-            "timeout-minutes": 3,
-            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
-          },
-          {
-            "name": "Enable Corepack",
-            "timeout-minutes": 1,
-            "run": "corepack enable"
-          },
-          {
-            "name": "Set up pnpm",
-            "timeout-minutes": 7,
-            "uses": "./.github/actions/setup-pnpm",
-            "with": {
-              "package_json_file": "package.json"
-            }
-          },
-          {
-            "name": "Set up Node",
-            "timeout-minutes": 3,
-            "continue-on-error": true,
-            "uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
-            "with": {
-              "node-version": "${{ env.NODE_VERSION }}",
-              "cache": "pnpm"
-            }
-          },
-          {
-            "name": "Install dependencies",
-            "timeout-minutes": 2,
-            "run": "pnpm install --frozen-lockfile"
-          },
-          {
-            "name": "Install Chromium",
-            "timeout-minutes": 2,
-            "run": "pnpm exec playwright install chromium"
-          },
-          {
-            "name": "Run Browser AI WebGPU admission",
-            "id": "webgpu-admission",
-            "timeout-minutes": 20,
-            "shell": "bash",
-            "env": {
-              "DEBUG": "pw:api,pw:browser"
-            },
-            "run": "set -o pipefail\nlog=browser-ai-webgpu-admission.log\ncrash_dir=\nif runner_temp=$(cd -P -- \"${RUNNER_TEMP:-}\" 2>/dev/null && pwd -P) &&\n   staging=$(umask 077 && mktemp -d \"$runner_temp/sourdaw-webgpu.XXXXXXXX\" 2>/dev/null); then\n  crash_dir=\"$staging\"\nfi\nprintf '[browser-ai-webgpu] started %s\\n' \"$(date -u '+%Y-%m-%dT%H:%M:%SZ')\" | tee \"$log\"\nset +e\nSOURDAW_BROWSER_AI_CRASH_DIRECTORY=\"$crash_dir\" pnpm test:e2e:browser-ai-webgpu-admission 2>&1 | tee -a \"$log\"\nstatuses=(\"${PIPESTATUS[@]}\")\nset -e\nfooter_status=0\nprintf '[browser-ai-webgpu] completed %s command=%s log=%s\\n' \\\n  \"$(date -u '+%Y-%m-%dT%H:%M:%SZ')\" \"${statuses[0]}\" \"${statuses[1]}\" | tee -a \"$log\" || footer_status=$?\nif [ \"${statuses[0]}\" -ne 0 ]; then\n  if [ -n \"$crash_dir\" ] &&\n     SOURDAW_BROWSER_AI_CRASH_DIRECTORY=\"$crash_dir\" node scripts/browserAiMacCrashSummary.ts 2>/dev/null &&\n     [ -f vite-native-crash.json ] && [ ! -L vite-native-crash.json ]; then\n    # A checkout-relative path preserves the existing upload archive layout.\n    printf 'crash-summary=vite-native-crash.json\\n' 2>/dev/null >> \"${GITHUB_OUTPUT:-}\" || true\n  fi\n  exit \"${statuses[0]}\"\nfi\nif [ \"${statuses[1]}\" -ne 0 ]; then\n  exit \"${statuses[1]}\"\nfi\nexit \"$footer_status\"\n"
-          },
-          {
-            "name": "Upload Browser AI WebGPU diagnostics",
-            "if": "${{ always() }}",
-            "timeout-minutes": 2,
-            "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
-            "with": {
-              "name": "browser-ai-webgpu-diagnostics",
-              "path": "browser-ai-webgpu-admission.log\ntest-results/**/trace.zip\ntest-results/**/error-context.md\ntest-results/.last-run.json\n${{ steps.webgpu-admission.outputs.crash-summary }}\n",
-              "retention-days": 7,
-              "if-no-files-found": "warn"
-            }
-          }
-        ]
-      },
-      "heavy-gate": {
-        "name": "HeavyGate",
-        "if": "${{ !cancelled() }}",
-        "needs": [
-          "e2e",
-          "e2e-report",
-          "browser-ai-webgpu"
-        ],
-        "runs-on": "ubuntu-latest",
-        "timeout-minutes": 5,
-        "steps": [
-          {
-            "name": "Require selected browser jobs to succeed",
-            "if": "${{ !cancelled() }}",
-            "env": {
-              "RESULTS": "${{ toJSON(needs) }}",
-              "MATRIX": "${{ inputs.matrix }}",
-              "BROWSER_AI": "${{ inputs.browser-ai }}"
-            },
-            "run": "set -euo pipefail\nselected=$(printf '%s' \"$MATRIX\" | jq -er '\n  if type != \"object\" or (.include | type) != \"array\" then error(\"invalid E2E plan\")\n  elif all(.include[]; (.id | type) == \"number\" and (.specs | type) == \"array\" and (.specs | length) > 0) then\n    if (.include | length) > 0 then \"success\" else \"skipped\" end\n  else error(\"invalid E2E group\") end')\ncase \"$BROWSER_AI\" in\n  true) hardware=success ;;\n  false) hardware=skipped ;;\n  *) printf 'missing Browser AI scope\\n' >&2; exit 1 ;;\nesac\nprintf '%s' \"$RESULTS\" | jq -e --arg selected \"$selected\" --arg hardware \"$hardware\" '\n  (keys | sort) == [\"browser-ai-webgpu\", \"e2e\", \"e2e-report\"] and\n  .e2e.result == $selected and .[\"e2e-report\"].result == $selected and\n  .[\"browser-ai-webgpu\"].result == $hardware'\n"
+            "run": "set -euo pipefail\nif [ \"$DRAFT\" != \"false\" ]; then\n  printf '%s\\n' '::error title=Gate refused::pull request is a draft'\n  exit 1\nfi\nprintf '%s' \"$RESULTS\" | jq -e '\n  (keys | sort) == [\"codeql\", \"scope\", \"validation\"] and\n  .scope.result == \"success\" and .validation.result == \"success\" and\n  (if .scope.outputs.codeql == \"true\" then .codeql.result == \"success\"\n   elif .scope.outputs.codeql == \"false\" then .codeql.result == \"skipped\"\n   else false end)'\n"
           }
         ]
       }
@@ -567,11 +189,6 @@
     "on": {
       "workflow_call": {
         "inputs": {
-          "browser": {
-            "description": "Whether the affected plan requires browser smoke.",
-            "required": true,
-            "type": "boolean"
-          },
           "profile": {
             "description": "Affected paths are documentation, known review tooling, or broad.",
             "required": false,
@@ -598,7 +215,7 @@
             "value": "${{ jobs.decide.outputs.server }}"
           },
           "e2e": {
-            "description": "Whether the head touches the browser surface.",
+            "description": "Whether the head touches the browser surface. It selects static checks only; no end-to-end test runs here.",
             "value": "${{ jobs.decide.outputs.e2e }}"
           },
           "web": {
@@ -627,7 +244,7 @@
       "decide": {
         "name": "Decide scope",
         "runs-on": "ubuntu-latest",
-        "timeout-minutes": 5,
+        "timeout-minutes": 10,
         "outputs": {
           "heavy": "${{ steps.scope.outputs.heavy }}",
           "rust": "${{ steps.scope.outputs.rust }}",
@@ -641,6 +258,7 @@
           {
             "name": "Filter changed paths",
             "id": "filter",
+            "timeout-minutes": 2,
             "continue-on-error": true,
             "uses": "dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d",
             "with": {
@@ -650,12 +268,14 @@
           },
           {
             "name": "Wait before retrying the changed-paths filter",
+            "timeout-minutes": 2,
             "if": "steps.filter.outcome == 'failure'",
             "run": "sleep 60"
           },
           {
             "name": "Retry changed-paths filter after a transient API failure",
             "id": "filter-retry",
+            "timeout-minutes": 2,
             "if": "steps.filter.outcome == 'failure'",
             "uses": "dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d",
             "with": {
@@ -666,9 +286,9 @@
           {
             "name": "Resolve scope",
             "id": "scope",
+            "timeout-minutes": 1,
             "env": {
               "EVENT": "${{ github.event_name }}",
-              "BROWSER": "${{ inputs.browser }}",
               "PROFILE": "${{ inputs.profile }}",
               "RUST": "${{ steps.filter-retry.outputs.rust || steps.filter.outputs.rust }}",
               "SERVER": "${{ steps.filter-retry.outputs.server || steps.filter.outputs.server }}",
@@ -676,7 +296,7 @@
               "WEB": "${{ steps.filter-retry.outputs.web || steps.filter.outputs.web }}",
               "UNCLASSIFIED": "${{ steps.filter-retry.outputs.unclassified || steps.filter.outputs.unclassified }}"
             },
-            "run": "set -euo pipefail\n# An empty verdict means both filter attempts failed or never ran;\n# letting it read as `false` would skip every lane under a green job.\nfor verdict in \"$RUST\" \"$SERVER\" \"$E2E\" \"$WEB\" \"$UNCLASSIFIED\" \"$BROWSER\"; do\n  if [ \"$verdict\" != \"true\" ] && [ \"$verdict\" != \"false\" ]; then\n    printf 'No scope verdict: both \"Filter changed paths\" and \"Retry changed-paths filter after a transient API failure\" failed or produced no output.\\n' >&2\n    exit 1\n  fi\ndone\ncase \"$PROFILE\" in\n  docs|tooling|broad) ;;\n  *) printf 'Invalid affected profile: %s\\n' \"$PROFILE\" >&2; exit 1 ;;\nesac\nheavy=false\nif [ \"$EVENT\" = \"pull_request_review\" ]; then heavy=true; fi\nrust=$RUST\nserver=$SERVER\ne2e=$E2E\nweb=$WEB\nif [ \"$UNCLASSIFIED\" = \"true\" ]; then\n  rust=true\n  server=true\n  e2e=true\n  web=true\nfi\ne2e=$BROWSER\ntooling=false\nif [ \"$EVENT\" = \"pull_request\" ]; then\n  case \"$PROFILE\" in\n    docs|tooling)\n      if [ \"$BROWSER\" != \"false\" ]; then\n        printf 'Narrow profile conflicts with browser selection\\n' >&2\n        exit 1\n      fi\n      rust=false\n      server=false\n      e2e=false\n      web=false\n      if [ \"$PROFILE\" = \"tooling\" ]; then tooling=true; fi\n      ;;\n  esac\nfi\n# `code` is the one question the scope-independent jobs ask: does this\n# head carry anything but prose? Only a change that claims no scope at\n# all — documentation — answers no.\ncode=false\nif [ \"$rust\" = \"true\" ] || [ \"$server\" = \"true\" ] || [ \"$e2e\" = \"true\" ] || [ \"$web\" = \"true\" ]; then\n  code=true\nfi\nif [ \"$tooling\" = \"true\" ]; then code=true; fi\n{\n  printf 'heavy=%s\\n' \"$heavy\"\n  printf 'rust=%s\\n' \"$rust\"\n  printf 'server=%s\\n' \"$server\"\n  printf 'e2e=%s\\n' \"$e2e\"\n  printf 'web=%s\\n' \"$web\"\n  printf 'code=%s\\n' \"$code\"\n  printf 'tooling=%s\\n' \"$tooling\"\n} >> \"$GITHUB_OUTPUT\"\n"
+            "run": "set -euo pipefail\n# An empty verdict means both filter attempts failed or never ran;\n# letting it read as `false` would skip every lane under a green job.\nfor verdict in \"$RUST\" \"$SERVER\" \"$E2E\" \"$WEB\" \"$UNCLASSIFIED\"; do\n  if [ \"$verdict\" != \"true\" ] && [ \"$verdict\" != \"false\" ]; then\n    printf 'No scope verdict: both \"Filter changed paths\" and \"Retry changed-paths filter after a transient API failure\" failed or produced no output.\\n' >&2\n    exit 1\n  fi\ndone\ncase \"$PROFILE\" in\n  docs|tooling|broad) ;;\n  *) printf 'Invalid affected profile: %s\\n' \"$PROFILE\" >&2; exit 1 ;;\nesac\nheavy=false\nif [ \"$EVENT\" = \"pull_request_review\" ]; then heavy=true; fi\nrust=$RUST\nserver=$SERVER\ne2e=$E2E\nweb=$WEB\nif [ \"$UNCLASSIFIED\" = \"true\" ]; then\n  rust=true\n  server=true\n  e2e=true\n  web=true\nfi\ntooling=false\nif [ \"$EVENT\" = \"pull_request\" ]; then\n  case \"$PROFILE\" in\n    docs|tooling)\n      rust=false\n      server=false\n      e2e=false\n      web=false\n      if [ \"$PROFILE\" = \"tooling\" ]; then tooling=true; fi\n      ;;\n  esac\nfi\n# `code` is the one question the scope-independent jobs ask: does this\n# head carry anything but prose? Only a change that claims no scope at\n# all — documentation — answers no. A broad pull-request profile is the\n# planner's own verdict that the head is not prose, so it answers yes\n# even when no path filter claims the change (a non-Markdown file under\n# docs/, say); lint and boundaries must never skip it.\ncode=false\nif [ \"$rust\" = \"true\" ] || [ \"$server\" = \"true\" ] || [ \"$e2e\" = \"true\" ] || [ \"$web\" = \"true\" ]; then\n  code=true\nfi\nif [ \"$tooling\" = \"true\" ]; then code=true; fi\nif [ \"$EVENT\" = \"pull_request\" ] && [ \"$PROFILE\" = \"broad\" ]; then code=true; fi\n{\n  printf 'heavy=%s\\n' \"$heavy\"\n  printf 'rust=%s\\n' \"$rust\"\n  printf 'server=%s\\n' \"$server\"\n  printf 'e2e=%s\\n' \"$e2e\"\n  printf 'web=%s\\n' \"$web\"\n  printf 'code=%s\\n' \"$code\"\n  printf 'tooling=%s\\n' \"$tooling\"\n} >> \"$GITHUB_OUTPUT\"\n"
           }
         ]
       },
@@ -1093,58 +713,6 @@
           {
             "name": "Run script suite",
             "run": "pnpm test:run scripts --exclude='**/releaseProof.spec.ts' --exclude='**/agentDeliveryScripts.spec.ts' --exclude='**/resourceGuardStorage.spec.ts' --exclude='**/resourceGuard.spec.ts' --exclude='**/resourceGuardShowOutput.spec.ts'"
-          }
-        ]
-      },
-      "smoke": {
-        "name": "Offline browser smoke",
-        "needs": "decide",
-        "if": "github.event.pull_request != null && needs.decide.outputs.e2e == 'true'",
-        "runs-on": "ubuntu-latest",
-        "container": {
-          "image": "mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579",
-          "options": "--init --ipc=host"
-        },
-        "defaults": {
-          "run": {
-            "shell": "bash"
-          }
-        },
-        "timeout-minutes": 45,
-        "steps": [
-          {
-            "name": "Checkout",
-            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
-          },
-          {
-            "name": "Set up pnpm",
-            "uses": "./.github/actions/setup-pnpm",
-            "with": {
-              "package_json_file": "package.json"
-            }
-          },
-          {
-            "name": "Set up Node",
-            "timeout-minutes": 3,
-            "continue-on-error": true,
-            "uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
-            "with": {
-              "node-version": "${{ env.NODE_VERSION }}",
-              "cache": "pnpm"
-            }
-          },
-          {
-            "name": "Install dependencies",
-            "run": "pnpm install --frozen-lockfile"
-          },
-          {
-            "name": "Verify preinstalled browser runtime",
-            "timeout-minutes": 2,
-            "run": "node scripts/verifyPlaywrightRuntime.ts 1.65.1"
-          },
-          {
-            "name": "Run offline smoke set",
-            "run": "pnpm test:e2e tests/e2e/smoke.spec.ts --retries=0"
           }
         ]
       },
@@ -1709,7 +1277,6 @@
           "unit",
           "unit-coverage",
           "tooling-unit",
-          "smoke",
           "build",
           "rust",
           "native-macos",
@@ -1730,7 +1297,7 @@
               "RESULTS": "${{ toJSON(needs) }}",
               "PULL_REQUEST": "${{ github.event.pull_request != null }}"
             },
-            "run": "set -euo pipefail\nprintf '%s' \"$RESULTS\" | jq -e --arg pr \"$PULL_REQUEST\" '\n  def selected($flag):\n    if $flag == \"true\" then \"success\"\n    elif $flag == \"false\" then \"skipped\"\n    else error(\"missing scope verdict\") end;\n  (keys | sort) == ([\"decide\", \"static\", \"lint\", \"boundaries\", \"unit\", \"unit-coverage\", \"tooling-unit\", \"smoke\", \"build\", \"rust\", \"native-macos\", \"native-windows\", \"native-linux\", \"native-windows-crate\", \"native-parity\", \"dependency-review\", \"pr-secrets\"] | sort) and\n  .decide.result == \"success\" and .static.result == \"success\" and\n  (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling] | all(. == \"true\" or . == \"false\")) and\n  .lint.result == selected(.decide.outputs.code) and\n  .boundaries.result == selected(.decide.outputs.code) and\n  .unit.result == selected(.decide.outputs.web) and\n  .[\"unit-coverage\"].result == selected(.decide.outputs.web) and\n  .[\"tooling-unit\"].result == selected(.decide.outputs.tooling) and\n  .build.result == selected(.decide.outputs.web) and\n  .rust.result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.server == \"true\" then \"true\" else \"false\" end) and\n  .[\"native-macos\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows\"].result == selected(.decide.outputs.rust) and\n  .[\"native-linux\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows-crate\"].result == selected(.decide.outputs.rust) and\n  .[\"native-parity\"].result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.web == \"true\" then \"true\" else \"false\" end) and\n  .smoke.result == (if $pr == \"true\" then selected(.decide.outputs.e2e) elif $pr == \"false\" then \"skipped\" else error(\"missing PR verdict\") end) and\n  .[\"dependency-review\"].result == selected($pr) and\n  .[\"pr-secrets\"].result == selected($pr)'\n"
+            "run": "set -euo pipefail\nprintf '%s' \"$RESULTS\" | jq -e --arg pr \"$PULL_REQUEST\" '\n  def selected($flag):\n    if $flag == \"true\" then \"success\"\n    elif $flag == \"false\" then \"skipped\"\n    else error(\"missing scope verdict\") end;\n  (keys | sort) == ([\"decide\", \"static\", \"lint\", \"boundaries\", \"unit\", \"unit-coverage\", \"tooling-unit\", \"build\", \"rust\", \"native-macos\", \"native-windows\", \"native-linux\", \"native-windows-crate\", \"native-parity\", \"dependency-review\", \"pr-secrets\"] | sort) and\n  .decide.result == \"success\" and .static.result == \"success\" and\n  (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling] | all(. == \"true\" or . == \"false\")) and\n  .lint.result == selected(.decide.outputs.code) and\n  .boundaries.result == selected(.decide.outputs.code) and\n  .unit.result == selected(.decide.outputs.web) and\n  .[\"unit-coverage\"].result == selected(.decide.outputs.web) and\n  .[\"tooling-unit\"].result == selected(.decide.outputs.tooling) and\n  .build.result == selected(.decide.outputs.web) and\n  .rust.result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.server == \"true\" then \"true\" else \"false\" end) and\n  .[\"native-macos\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows\"].result == selected(.decide.outputs.rust) and\n  .[\"native-linux\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows-crate\"].result == selected(.decide.outputs.rust) and\n  .[\"native-parity\"].result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.web == \"true\" then \"true\" else \"false\" end) and\n  .[\"dependency-review\"].result == selected($pr) and\n  .[\"pr-secrets\"].result == selected($pr)'\n"
           }
         ]
       }
@@ -1864,6 +1431,14 @@
             "run": "pnpm test:run src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts"
           },
           {
+            "name": "Edit and undo property walks",
+            "timeout-minutes": 10,
+            "env": {
+              "SOURDAW_PROPERTY_WALKS": "1"
+            },
+            "run": "pnpm test:run src/app/__tests__/editUndoPropertyWalk.integration.spec.ts"
+          },
+          {
             "name": "Release proof",
             "run": "pnpm test:run scripts/__tests__/releaseProof.spec.ts"
           },
@@ -1874,6 +1449,13 @@
           {
             "name": "Health gate infrastructure",
             "run": "pnpm test:health-gates"
+          },
+          {
+            "name": "Export conformance",
+            "env": {
+              "SOURDAW_EXPORT_CONFORMANCE": "1"
+            },
+            "run": "pnpm test:run src/modules/AudioRendering/useCases/audioExport/__tests__/exportConformance"
           }
         ]
       },
@@ -2187,6 +1769,10 @@
           {
             "name": "Test the native crate",
             "run": "cargo test --package sourdaw-native --features napi-addon"
+          },
+          {
+            "name": "Native render invariance",
+            "run": "cargo test --package sourdaw-native --features napi-addon render_invariance -- --ignored"
           }
         ]
       },
@@ -2691,171 +2277,6 @@
           }
         ]
       },
-      "e2e-coverage": {
-        "name": "End-to-end coverage ${{ matrix.shard }}/12",
-        "needs": "decide",
-        "if": "needs.decide.outputs.heavy == 'true' && needs.decide.outputs.e2e == 'true'",
-        "runs-on": "ubuntu-latest",
-        "container": {
-          "image": "mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579",
-          "options": "--init --ipc=host"
-        },
-        "defaults": {
-          "run": {
-            "shell": "bash"
-          }
-        },
-        "timeout-minutes": 75,
-        "strategy": {
-          "fail-fast": false,
-          "matrix": {
-            "shard": [
-              1,
-              2,
-              3,
-              4,
-              5,
-              6,
-              7,
-              8,
-              9,
-              10,
-              11,
-              12
-            ]
-          }
-        },
-        "steps": [
-          {
-            "name": "Checkout",
-            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
-          },
-          {
-            "name": "Set up pnpm",
-            "uses": "./.github/actions/setup-pnpm",
-            "with": {
-              "package_json_file": "package.json"
-            }
-          },
-          {
-            "name": "Set up Node",
-            "timeout-minutes": 3,
-            "continue-on-error": true,
-            "uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
-            "with": {
-              "node-version": "${{ env.NODE_VERSION }}",
-              "cache": "pnpm"
-            }
-          },
-          {
-            "name": "Restore Kokoro fixtures",
-            "uses": "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
-            "with": {
-              "path": "${{ runner.temp }}/kokoro-fixtures",
-              "key": "kokoro-fixtures-v1-${{ hashFiles('tests/e2e/kokoroFixtureArtifacts.ts') }}"
-            }
-          },
-          {
-            "name": "Prefetch Kokoro fixtures",
-            "timeout-minutes": 15,
-            "env": {
-              "SOURDAW_KOKORO_FIXTURE_DIR": "${{ runner.temp }}/kokoro-fixtures"
-            },
-            "run": "node scripts/prefetchKokoroFixtures.ts"
-          },
-          {
-            "name": "Install dependencies",
-            "run": "pnpm install --frozen-lockfile"
-          },
-          {
-            "name": "Verify preinstalled browser runtime",
-            "timeout-minutes": 2,
-            "run": "node scripts/verifyPlaywrightRuntime.ts 1.65.1"
-          },
-          {
-            "name": "Run shard with coverage",
-            "env": {
-              "SHARD": "${{ matrix.shard }}",
-              "SOURDAW_KOKORO_FIXTURE_DIR": "${{ runner.temp }}/kokoro-fixtures"
-            },
-            "run": "set -uo pipefail\nexport SOURDAW_E2E_COVERAGE_DIR=\"$PWD/e2e-coverage\"\nstatus=0\npnpm test:e2e --shard=\"$SHARD/12\" --reporter=line || status=$?\nprintf 'Playwright exited with status %s\\n' \"$status\"\nif ! node scripts/e2eCoverageMap.ts --check-records \"$SOURDAW_E2E_COVERAGE_DIR\"; then\n  printf '::error title=Unusable coverage records::Shard %s wrote no complete, passed coverage record.\\n' \"$SHARD\"\n  exit 1\nfi\n"
-          },
-          {
-            "name": "Upload coverage records",
-            "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
-            "with": {
-              "name": "e2e-coverage-${{ matrix.shard }}",
-              "path": "e2e-coverage/",
-              "if-no-files-found": "error",
-              "retention-days": 7
-            }
-          }
-        ]
-      },
-      "e2e-coverage-map": {
-        "name": "End-to-end coverage map",
-        "needs": "e2e-coverage",
-        "if": "${{ !cancelled() && needs.e2e-coverage.result != 'skipped' }}",
-        "runs-on": "ubuntu-latest",
-        "timeout-minutes": 20,
-        "steps": [
-          {
-            "name": "Checkout",
-            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
-          },
-          {
-            "name": "Enable Corepack",
-            "run": "corepack enable"
-          },
-          {
-            "name": "Set up pnpm",
-            "uses": "./.github/actions/setup-pnpm",
-            "with": {
-              "package_json_file": "package.json"
-            }
-          },
-          {
-            "name": "Set up Node",
-            "timeout-minutes": 3,
-            "continue-on-error": true,
-            "uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
-            "with": {
-              "node-version": "${{ env.NODE_VERSION }}",
-              "cache": "pnpm"
-            }
-          },
-          {
-            "name": "Install dependencies",
-            "run": "pnpm install --frozen-lockfile"
-          },
-          {
-            "name": "Download coverage records",
-            "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
-            "with": {
-              "pattern": "e2e-coverage-*",
-              "path": "all-e2e-coverage",
-              "merge-multiple": true
-            }
-          },
-          {
-            "name": "Build the coverage map",
-            "env": {
-              "COMMIT": "${{ github.sha }}"
-            },
-            "run": "node scripts/e2eCoverageMap.ts --records all-e2e-coverage --commit \"$COMMIT\" --out e2e-coverage-map.json"
-          },
-          {
-            "name": "Upload the coverage map",
-            "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
-            "with": {
-              "name": "e2e-coverage-map",
-              "path": "e2e-coverage-map.json",
-              "if-no-files-found": "error",
-              "retention-days": 14
-            }
-          }
-        ]
-      },
       "codeql": {
         "name": "CodeQL",
         "needs": "decide",
@@ -3094,8 +2515,6 @@
           "desktop-measure",
           "e2e",
           "e2e-report",
-          "e2e-coverage",
-          "e2e-coverage-map",
           "browser-ai-webgpu",
           "codeql",
           "secrets",

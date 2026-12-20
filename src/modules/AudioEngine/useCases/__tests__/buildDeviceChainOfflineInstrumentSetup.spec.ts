@@ -110,6 +110,12 @@ function makeChainEnds(): { input: AudioNode; output: AudioNode } {
     };
 }
 
+function offlineContext(): BaseAudioContext {
+    return {
+        createGain: () => ({ gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() }),
+    } as unknown as BaseAudioContext;
+}
+
 describe('buildDeviceChain offline instrument setup', () => {
     let workletNode: FakeAudioWorkletNode;
 
@@ -153,7 +159,7 @@ describe('buildDeviceChain offline instrument setup', () => {
                 },
             ],
         ]);
-        const building = buildDeviceChain({} as BaseAudioContext, [makeDevice('levain-1', 'levain')], input, output, {
+        const building = buildDeviceChain(offlineContext(), [makeDevice('levain-1', 'levain')], input, output, {
             instruments,
         });
         await entered.promise;
@@ -184,7 +190,7 @@ describe('buildDeviceChain offline instrument setup', () => {
         });
         const { input, output } = makeChainEnds();
 
-        await buildDeviceChain({} as BaseAudioContext, [makeDevice('levain-1', 'levain')], input, output);
+        await buildDeviceChain(offlineContext(), [makeDevice('levain-1', 'levain')], input, output);
 
         expect(received).toHaveLength(1);
         expect(received[0]?.deviceId).toBe('levain-1');
@@ -208,7 +214,7 @@ describe('buildDeviceChain offline instrument setup', () => {
         const { input, output } = makeChainEnds();
 
         await buildDeviceChain(
-            {} as BaseAudioContext,
+            offlineContext(),
             [{ ...makeDevice('toaster-1', 'toaster'), deviceState }],
             input,
             output
@@ -231,7 +237,7 @@ describe('buildDeviceChain offline instrument setup', () => {
         });
         const { input, output } = makeChainEnds();
 
-        await buildDeviceChain({} as BaseAudioContext, [makeDevice('gluten-1', 'gluten')], input, output);
+        await buildDeviceChain(offlineContext(), [makeDevice('gluten-1', 'gluten')], input, output);
 
         expect(received.map((entry) => entry.deviceType)).toEqual(['gluten']);
     });
@@ -242,7 +248,7 @@ describe('buildDeviceChain offline instrument setup', () => {
         const { input, output } = makeChainEnds();
 
         const entries = await buildDeviceChain(
-            {} as BaseAudioContext,
+            offlineContext(),
             [makeDevice('nothing-claims-this', 'no-matcher-claims-this')],
             input,
             output
@@ -271,12 +277,7 @@ describe('buildDeviceChain offline instrument setup', () => {
         });
         const { input, output } = makeChainEnds();
 
-        const entries = await buildDeviceChain(
-            {} as BaseAudioContext,
-            [makeDevice('levain-1', 'levain')],
-            input,
-            output
-        );
+        const entries = await buildDeviceChain(offlineContext(), [makeDevice('levain-1', 'levain')], input, output);
 
         expect(entries.map((entry) => entry.deviceId)).toEqual(['levain-1']);
         // Present and routed: the scheduler sends notes here instead of falling
@@ -301,7 +302,7 @@ describe('buildDeviceChain offline instrument setup', () => {
             });
             const { input, output } = makeChainEnds();
 
-            const pending = buildDeviceChain({} as BaseAudioContext, [makeDevice('levain-1', 'levain')], input, output);
+            const pending = buildDeviceChain(offlineContext(), [makeDevice('levain-1', 'levain')], input, output);
 
             await vi.advanceTimersByTimeAsync(30_000);
             const entries = await pending;
@@ -347,7 +348,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
         controller.abort();
 
         await expect(
-            buildDeviceChain({} as BaseAudioContext, [makeDevice('levain-1', 'levain')], input, output, {
+            buildDeviceChain(offlineContext(), [makeDevice('levain-1', 'levain')], input, output, {
                 cancellationSignal: controller.signal,
             })
         ).rejects.toThrow('Export cancelled');
@@ -371,7 +372,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
         const { input, output } = makeChainEnds();
         const controller = new AbortController();
 
-        const pending = buildDeviceChain({} as BaseAudioContext, [makeDevice('levain-1', 'levain')], input, output, {
+        const pending = buildDeviceChain(offlineContext(), [makeDevice('levain-1', 'levain')], input, output, {
             cancellationSignal: controller.signal,
         });
 
@@ -412,7 +413,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
         const { input, output } = makeChainEnds();
         const controller = new AbortController();
 
-        const pending = buildDeviceChain({} as BaseAudioContext, [makeDevice('levain-1', 'levain')], input, output, {
+        const pending = buildDeviceChain(offlineContext(), [makeDevice('levain-1', 'levain')], input, output, {
             cancellationSignal: controller.signal,
         });
 
@@ -440,13 +441,9 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
             const { input, output } = makeChainEnds();
             const controller = new AbortController();
 
-            const pending = buildDeviceChain(
-                {} as BaseAudioContext,
-                [makeDevice('levain-1', 'levain')],
-                input,
-                output,
-                { cancellationSignal: controller.signal }
-            );
+            const pending = buildDeviceChain(offlineContext(), [makeDevice('levain-1', 'levain')], input, output, {
+                cancellationSignal: controller.signal,
+            });
 
             // No cancellation arrives, yet the 30-second backstop still fires:
             // the caller signal must not have replaced the deadline.
@@ -485,7 +482,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
         const { input, output } = makeChainEnds();
         const controller = new AbortController();
 
-        const pending = buildDeviceChain({} as BaseAudioContext, [makeDevice('levain-1', 'levain')], input, output, {
+        const pending = buildDeviceChain(offlineContext(), [makeDevice('levain-1', 'levain')], input, output, {
             cancellationSignal: controller.signal,
         });
 
@@ -510,12 +507,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
         });
         const { input, output } = makeChainEnds();
 
-        const entries = await buildDeviceChain(
-            {} as BaseAudioContext,
-            [makeDevice('levain-1', 'levain')],
-            input,
-            output
-        );
+        const entries = await buildDeviceChain(offlineContext(), [makeDevice('levain-1', 'levain')], input, output);
 
         // The freeze path passes no signal: its degrade-to-silent contract is
         // unchanged by the cancellation wiring.
@@ -613,7 +605,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
         const { input, output } = makeChainEnds();
 
         const entries = await buildDeviceChain(
-            {} as BaseAudioContext,
+            offlineContext(),
             [
                 {
                     id: 'grinder-active',
@@ -692,7 +684,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
         const { input, output } = makeChainEnds();
 
         const entries = await buildDeviceChain(
-            {} as BaseAudioContext,
+            offlineContext(),
             [
                 {
                     id: 'grinder-captured',
@@ -889,7 +881,7 @@ describe('buildDeviceChain offline instrument setup — cancellation (#4440)', (
         const parameterValues = { neuralModelMode: 1, neuralCustomModelDigest0: 0x1234 };
 
         await buildDeviceChain(
-            {} as BaseAudioContext,
+            offlineContext(),
             [
                 {
                     id: 'grinder-uncaptured',

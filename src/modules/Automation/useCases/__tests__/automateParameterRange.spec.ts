@@ -169,7 +169,7 @@ describe('automateParameterRange', () => {
         // Track publishers resolve the bus once per file, so it is in place before the first one runs.
         setArrangementEventBus({ emit: () => Promise.resolve() });
         clearUndoHistory();
-        setAutomationParameterRangeResolver(getAutomationParameterRange);
+        setAutomationParameterRangeResolver(getAutomationParameterRange, () => null);
         timeSignatureMapStore.set({ changes: [] });
         projectStore.set(structuredClone(defaultProjectStoreState));
         seed();

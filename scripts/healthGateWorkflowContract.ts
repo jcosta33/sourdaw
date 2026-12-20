@@ -37,7 +37,6 @@ import { unitCoverageShardCount } from './unitCoveragePaths.ts';
 
 export const HEALTH_GATE_WORKFLOW_FILES = [
     'health-gates.yml',
-    'heavy-gates.yml',
     'validation.yml',
     'nightly.yml',
     'nightly-evidence-report.yml',
@@ -54,7 +53,6 @@ export const WORKFLOW_SNAPSHOT_PATH = 'scripts/__tests__/fixtures/health-gate-wo
 
 export const WORKFLOW_FILE_INVENTORY_KEY = 'workflowFileInventory';
 
-// The pull-request browser matrix is generated from a validated affected plan.
 const PR_UNIT_SHARDS = Array.from({ length: unitCoverageShardCount }, (_, index) => index + 1);
 const NIGHTLY_UNIT_SHARDS = [1, 2, 3, 4, 5, 6] as const;
 export const E2E_SHARDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
@@ -63,7 +61,6 @@ export const SHARD_MATRIX_JOBS: ReadonlyArray<readonly [string, string, readonly
     ['validation.yml', 'unit', PR_UNIT_SHARDS],
     ['nightly.yml', 'unit', NIGHTLY_UNIT_SHARDS],
     ['nightly.yml', 'e2e', E2E_SHARDS],
-    ['nightly.yml', 'e2e-coverage', E2E_SHARDS],
 ];
 
 const NODE_SETUP_ACTIONS = ['Checkout', 'Set up pnpm', 'Set up Node'] as const;
@@ -92,7 +89,6 @@ const ISOLATED_UNIT_STEPS = [
     'Run shard',
     'Report shard failure',
 ] as const;
-const WEBGPU_ADMISSION_STEPS = [...SETUP_PNPM_NODE, 'Install Chromium', 'Run Browser AI WebGPU admission'] as const;
 const NATIVE_MACOS_STEPS = [
     'Checkout',
     'Install the pinned Rust toolchain',
@@ -149,7 +145,16 @@ const VALIDATION_STATIC_SUITE_STEPS = [
     ...STATIC_SUITE_STEPS.slice(1),
     'List surviving processes',
 ] as const;
-const NIGHTLY_STATIC_SUITE_STEPS = STATIC_SUITE_STEPS;
+// The nightly static job also runs the seeded edit/undo property walks, which
+// stay out of PR CI; the step sits right after the census it follows in the YAML.
+// The export conformance suites, also nightly-only, run last.
+const NIGHTLY_PROPERTY_WALK_INDEX = STATIC_SUITE_STEPS.indexOf('Device write boundary census') + 1;
+const NIGHTLY_STATIC_SUITE_STEPS = [
+    ...STATIC_SUITE_STEPS.slice(0, NIGHTLY_PROPERTY_WALK_INDEX),
+    'Edit and undo property walks',
+    ...STATIC_SUITE_STEPS.slice(NIGHTLY_PROPERTY_WALK_INDEX),
+    'Export conformance',
+] as const;
 
 // Every job in every gate workflow, pinned to its exact ordered step names —
 // or `null` for a reusable-workflow caller that must never grow steps. A
@@ -234,16 +239,8 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         ],
     },
     'health-gates.yml': {
-        scope: [
-            ...SETUP_PNPM_NODE,
-            'Check changed files early',
-            'Fetch coverage map',
-            'Plan affected checks',
-            'Upload scope manifest',
-        ],
-        'e2e-build': [...SETUP_NODE, 'Build shared E2E app', 'Upload shared E2E build'],
+        scope: [...SETUP_PNPM_NODE, 'Check changed files early', 'Plan affected checks', 'Upload scope manifest'],
         validation: null,
-        affected: null,
         codeql: ['Checkout', 'Initialise CodeQL', 'Analyse'],
         gate: ['Require selected checks to succeed'],
     },
@@ -265,7 +262,6 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Upload unit coverage report',
         ],
         'tooling-unit': [...SETUP_NODE, 'Run script suite'],
-        smoke: [...SETUP_NODE, 'Verify preinstalled browser runtime', 'Run offline smoke set'],
         build: [...SETUP_NODE, 'Build'],
         rust: [
             ...NODE_SETUP_ACTIONS,
@@ -324,12 +320,6 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         ],
         'validation-gate': ['Require selected validation jobs to succeed'],
     },
-    'heavy-gates.yml': {
-        e2e: [...BROWSER_SETUP, 'Download shared E2E build', ...SHARDED_BROWSER_STEPS.slice(BROWSER_SETUP.length)],
-        'e2e-report': [...SETUP_PNPM_NODE, 'Download blob reports', 'Merge into one report', 'Upload report'],
-        'browser-ai-webgpu': [...WEBGPU_ADMISSION_STEPS, 'Upload Browser AI WebGPU diagnostics'],
-        'heavy-gate': ['Require selected browser jobs to succeed'],
-    },
     'nightly.yml': {
         decide: ['Resolve scope'],
         static: [...SETUP_PNPM_NODE, ...NIGHTLY_STATIC_SUITE_STEPS],
@@ -357,6 +347,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Cache cargo build',
             'Test the audio crates',
             'Test the native crate',
+            'Native render invariance',
         ],
         'native-windows': [
             'Checkout',
@@ -368,18 +359,6 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         'browser-ai-webgpu': [...SETUP_PNPM_NODE, 'Install Chromium', 'Run Browser AI WebGPU admission'],
         'desktop-measure': DESKTOP_MEASURE_STEPS,
         'e2e-report': [...SETUP_PNPM_NODE, 'Download blob reports', 'Merge into one report', 'Upload report'],
-        'e2e-coverage': [
-            ...BROWSER_SETUP,
-            'Verify preinstalled browser runtime',
-            'Run shard with coverage',
-            'Upload coverage records',
-        ],
-        'e2e-coverage-map': [
-            ...SETUP_PNPM_NODE,
-            'Download coverage records',
-            'Build the coverage map',
-            'Upload the coverage map',
-        ],
         codeql: ['Checkout', 'Initialise CodeQL', 'Analyse'],
         secrets: [
             'Checkout trusted scanner',
@@ -420,7 +399,6 @@ export type ConditionalStepPin = Readonly<{
 
 const SHARD_FAIL = "${{ !cancelled() && steps.run_shard.outcome == 'failure' }}";
 const BLOB_UPLOAD = '${{ !cancelled() }}';
-const KOKORO_FIXTURE_CONSUMER = "${{ contains(matrix.specs, 'tests/e2e/kokoroNeuralPipeline.spec.ts') }}";
 const ALWAYS_EXPRESSION = '${{ always() }}';
 const WASM_SELECT = "steps.plan.outputs.selected == 'true'";
 const DEPLOY_CRED = "env.DEPLOY_CREDENTIAL_PRESENT == 'true'";
@@ -477,7 +455,6 @@ export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
     pin('validation.yml', 'static', 'List surviving processes', ALWAYS_EXPRESSION),
     pin('health-gates.yml', 'gate', 'Require selected checks to succeed', ALWAYS_EXPRESSION),
     pin('validation.yml', 'validation-gate', 'Require selected validation jobs to succeed', '${{ !cancelled() }}'),
-    pin('heavy-gates.yml', 'heavy-gate', 'Require selected browser jobs to succeed', '${{ !cancelled() }}'),
     ...['Install pinned generation toolchain', 'Build and qualify complete artifact', 'Upload qualified artifact'].map(
         (step) => pin('wasm-artifacts.yml', 'build-artifacts', step, WASM_SELECT)
     ),
@@ -510,10 +487,6 @@ export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
         'Barrel mock coverage',
         'Device write boundary census',
     ].map((step) => pin('validation.yml', 'static', step, PRODUCT_SCOPE)),
-    ...KOKORO_FIXTURE_STEPS.map((step) => pin('heavy-gates.yml', 'e2e', step, KOKORO_FIXTURE_CONSUMER)),
-    pin('heavy-gates.yml', 'e2e', 'Report shard failure', SHARD_FAIL),
-    pin('heavy-gates.yml', 'e2e', 'Upload blob report', BLOB_UPLOAD),
-    pin('heavy-gates.yml', 'browser-ai-webgpu', 'Upload Browser AI WebGPU diagnostics', ALWAYS_EXPRESSION),
     pin('nightly.yml', 'unit', 'Report shard failure', SHARD_FAIL),
     ...DESKTOP_MEASURE_CONDITIONAL_STEPS.map(([step, condition]) =>
         pin('nightly.yml', 'desktop-measure', step, condition)

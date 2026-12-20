@@ -1900,6 +1900,87 @@ describe('live store edits on the existing writer pass', () => {
         }
     );
 
+    it('keeps disabled tracks muted and solo-gated across disableTrack during solo, clearSolos, and re-arm', async () => {
+        Container.clear();
+        fillAudioEngineToken();
+        installFreshRootDocument();
+        clearHandlerRegistry();
+        registerHandlerMap(getArrangementHandlers());
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        setActionHistoryMetadataPort({
+            record: recordActionHistoryEntry,
+            markReverted: markActionHistoryEntryReverted,
+            clear: clearActionHistory,
+        });
+        const audioEngine = readAudioEngine();
+        const muteOutput = vi.spyOn(audioEngine, 'setTrackMute').mockImplementation(() => undefined);
+        const soloOutput = vi.spyOn(audioEngine, 'setTrackSoloGate').mockImplementation(() => undefined);
+        try {
+            const track = { ...trackHolding([]), gain: 0.8, automationMode: 'off' as const };
+            const soloSource = { ...trackHolding([]), id: 'solo-source', automationMode: 'off' as const };
+            const batches = await playingWith([], async () => applied, [track, soloSource]);
+
+            await executeAppAction({ type: 'soloTrack', payload: { trackId: soloSource.id, soloed: true } });
+            await pump();
+            expect(nativeLiveAutomationWriter.pass?.inputs.strips.get(STRIP_ID)).toEqual({
+                multiplier: 1,
+                gain: 0.8,
+                muted: false,
+                soloGated: true,
+            });
+
+            await executeAppAction({ type: 'disableTrack', payload: { trackId: STRIP_ID, disabled: true } });
+            await executeAppAction({ type: 'clearSolos' });
+            const beforeDisablePump = batches.length;
+            await pump();
+
+            const disableCommands = batches.slice(beforeDisablePump).flatMap((batch) => batch.commands);
+            expect(disableCommands).toContainEqual({
+                kind: 'write-parameter',
+                target: { kind: 'track-mute-gate', trackId: STRIP_ID },
+                write: { shape: 'step', time: 0.02, value: 0 },
+            });
+            expect(disableCommands).not.toContainEqual({
+                kind: 'write-parameter',
+                target: { kind: 'track-solo-gate', trackId: STRIP_ID },
+                write: { shape: 'step', time: 0.02, value: 1 },
+            });
+            expect(nativeLiveAutomationWriter.pass?.inputs.strips.get(STRIP_ID)).toEqual({
+                multiplier: 1,
+                gain: 0.8,
+                muted: true,
+                soloGated: true,
+            });
+
+            rearmNativeLiveAutomationWriterInPlace({ positionSeconds: 0.02, provenAfterBatch: 11 });
+            await vi.waitFor(() => expect(nativeLiveAutomationWriter.inFlightEpoch).toBeNull());
+
+            expect(nativeLiveAutomationWriter.pass?.inputs.strips.get(STRIP_ID)).toEqual({
+                multiplier: 1,
+                gain: 0.8,
+                muted: true,
+                soloGated: true,
+            });
+        } finally {
+            muteOutput.mockRestore();
+            soloOutput.mockRestore();
+            disarmNativeLiveAutomationWriter();
+            setActionHistoryMetadataPort({
+                record: () => [],
+                markReverted: () => ({ status: 'unavailable' }),
+                clear: () => undefined,
+            });
+            clearUndoHistory();
+            resetActionReplayAuthority();
+            clearActionHistory();
+            clearHandlerRegistry();
+            configureAutomergeStoragePort(null);
+            removeCrdtDoc('root');
+            Container.clear();
+        }
+    });
+
     it('replays raw gain after the owning typed VCA action with a gain lane, without one and with automation off', async () => {
         Container.clear();
         fillAudioEngineToken();
