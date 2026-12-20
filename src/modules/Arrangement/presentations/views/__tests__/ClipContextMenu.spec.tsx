@@ -13,6 +13,7 @@ import { removeClip } from '../../../useCases/clip/removeClip';
 import { cutSelectedClip } from '../../../useCases/clipboard/cutSelectedClip';
 import { normalizeClip } from '../../../useCases/clipEditing/normalizeClip';
 import { reverseClip } from '../../../useCases/clipEditing/reverseClip';
+import { exportMidiClip } from '../../../useCases/exportMidiClip';
 import { ClipContextMenu } from '../ClipContextMenu';
 
 type TrackStoreSubscribe = (typeof import('../../../stores/trackStore'))['trackStore']['subscribe'];
@@ -150,6 +151,10 @@ vi.mock('../../../useCases/clipEditing/normalizeClip', () => ({
 
 vi.mock('../../../useCases/clipEditing/reverseClip', () => ({
     reverseClip: vi.fn(),
+}));
+
+vi.mock('../../../useCases/exportMidiClip', () => ({
+    exportMidiClip: vi.fn(),
 }));
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
@@ -367,6 +372,16 @@ describe('ClipContextMenu', () => {
         expect(exportItem).toHaveAccessibleDescription(disclosure);
         expect(disclosureRow).toBeVisible();
         expect(exportItem.previousElementSibling).toBe(disclosureRow);
+    });
+
+    it('exports the menu clip as MIDI and closes the menu', () => {
+        render(<ClipContextMenu x={0} y={0} clipId="midi1" splitBeat={4} onClose={mockOnClose} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Export as MIDI…' }));
+
+        expect(exportMidiClip).toHaveBeenCalledOnce();
+        expect(exportMidiClip).toHaveBeenCalledWith('midi1');
+        expect(mockOnClose).toHaveBeenCalledOnce();
     });
 
     it('should render at correct position', () => {
