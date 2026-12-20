@@ -110,7 +110,33 @@ describe('packaged plugin live diagnostic', () => {
         await vi.advanceTimersByTimeAsync(250);
         const error = await result;
         ok(error instanceof Error);
-        expect(error.message).toContain('engine title "waiting"');
+        expect(error.message).toContain('engine title "waiting" at 1 ms');
+        expect(evaluate).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects a first live read completed at the outer deadline', async () => {
+        vi.useFakeTimers();
+        const base = Date.now();
+        let wallTime = base + 1;
+        let clockReads = 0;
+        vi.spyOn(Date, 'now').mockImplementation(() => (clockReads++ === 0 ? base : wallTime));
+        let resolveTitle!: (title: string) => void;
+        const evaluate = vi.fn(
+            () =>
+                new Promise<string>((resolve) => {
+                    resolveTitle = resolve;
+                })
+        );
+        const result = confirmPluginLive(evaluate, []).catch((error: Error) => error);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(evaluate).toHaveBeenCalledTimes(1);
+
+        wallTime = base + 15_000;
+        resolveTitle(live);
+        await vi.advanceTimersByTimeAsync(0);
+        const error = await result;
+        ok(error instanceof Error);
+        expect(error.message).toContain('no completed engine title sample');
         expect(evaluate).toHaveBeenCalledTimes(1);
     });
 
