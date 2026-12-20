@@ -1,19 +1,8 @@
 import { getLevainPortCloseSignal } from '#/infra/audioWorklet/levainPortLifetime';
 import { logger } from '#/infra/logger/appLogger';
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null;
-}
-
-/** The worklet's own end-of-life messages: `error` after a fault, `disposed` after teardown. */
-export function isProcessorEnd(message: Record<string, unknown>): boolean {
-    return message.type === 'disposed' || message.type === 'error';
-}
-
-export function processorEndedError(message: Record<string, unknown>): Error {
-    const detail = typeof message.message === 'string' ? `: ${message.message}` : '';
-    return new Error(`Levain processor ended during sample-bank loading${detail}`);
-}
+import { getProcessorEndedError } from './getProcessorEndedError';
+import { isRecord } from './isRecord';
 
 /**
  * What a port's loads have in common. `tail` settles when the newest load that
@@ -30,6 +19,7 @@ export function processorEndedError(message: Record<string, unknown>): Error {
 type PortLoads = {
     tail: Promise<void>;
     processorEnded: Error | null;
+    releaseRetiredBank: (loadToken: number, options: { onOver: () => void; canRequest?: boolean }) => void;
 };
 
 const portLoads = new WeakMap<MessagePort, PortLoads>();
@@ -39,12 +29,17 @@ export function portLoadsOf(nodePort: MessagePort): PortLoads {
     if (known) {
         return known;
     }
-    const created: PortLoads = { tail: Promise.resolve(), processorEnded: null };
+    const created: PortLoads = {
+        tail: Promise.resolve(),
+        processorEnded: null,
+        releaseRetiredBank: (loadToken, options) => releaseRetiredBank(nodePort, created, loadToken, options),
+    };
     nodePort.addEventListener('message', (event: MessageEvent<unknown>) => {
         const message = event.data;
-        if (isRecord(message) && isProcessorEnd(message)) {
-            created.processorEnded ??= processorEndedError(message);
+        if (!isRecord(message) || created.processorEnded) {
+            return;
         }
+        created.processorEnded = getProcessorEndedError(message) ?? null;
     });
     portLoads.set(nodePort, created);
     return created;
@@ -62,7 +57,7 @@ export function portLoadsOf(nodePort: MessagePort): PortLoads {
  * `retiredBankReleased`, so no answer would come and every later load on the
  * port would wait for it.
  */
-export function releaseRetiredBank(
+function releaseRetiredBank(
     nodePort: MessagePort,
     loads: PortLoads,
     loadToken: number,
@@ -92,7 +87,7 @@ export function releaseRetiredBank(
         if (!isRecord(message)) {
             return;
         }
-        if (isProcessorEnd(message)) {
+        if (getProcessorEndedError(message)) {
             stop();
             return;
         }

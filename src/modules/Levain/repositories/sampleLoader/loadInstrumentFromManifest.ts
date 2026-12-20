@@ -6,15 +6,11 @@ import { raceAbortSignal } from '#/infra/audioWorklet/raceAbortSignal';
 
 import { decodedBankResource } from './decodedBankResource';
 import { describeZoneDescriptor } from './describeZoneDescriptor';
+import { getProcessorEndedError } from './getProcessorEndedError';
 import { type SampleLodConfig } from './helpers';
+import { isRecord } from './isRecord';
+import { portLoadsOf } from './sampleBankPortLifecycle';
 import { SharedBankOwnerEndedError } from './sharedBankOwnerEnded';
-import {
-    isRecord,
-    isProcessorEnd,
-    processorEndedError,
-    portLoadsOf,
-    releaseRetiredBank,
-} from './sampleBankPortLifecycle';
 
 import type { LevainZoneDescriptor } from '#/infra/audioWorklet/levainZoneDescriptorChunk';
 import type { DecodedBank, DecodedBankLease } from './createDecodedBankResource';
@@ -159,8 +155,9 @@ function createSampleBankHandshake(
         if (!isRecord(message)) {
             return;
         }
-        if (isProcessorEnd(message)) {
-            reject(processorEndedError(message));
+        const processorError = getProcessorEndedError(message);
+        if (processorError) {
+            reject(processorError);
             return;
         }
         if (message.loadToken !== loadToken) {
@@ -407,8 +404,9 @@ function createChunkPacer(
         if (!isRecord(message)) {
             return;
         }
-        if (isProcessorEnd(message)) {
-            fail(processorEndedError(message));
+        const processorError = getProcessorEndedError(message);
+        if (processorError) {
+            fail(processorError);
             passedAllChunks();
             return;
         }
@@ -935,7 +933,7 @@ export async function loadInstrumentFromManifest({
         completed = true;
         releaseStarted = true;
         pacer.allowRetirement();
-        releaseRetiredBank(nodePort, loads, loadToken, { onOver: over.resolve });
+        loads.releaseRetiredBank(loadToken, { onOver: over.resolve });
         return bank;
     } finally {
         lease.setSharedShipmentGroup(undefined);
@@ -957,7 +955,7 @@ export async function loadInstrumentFromManifest({
                 // it, or committed it before the abort arrived. Either way the
                 // load is over only once that bank is freed, and the port
                 // delivers this request after the abort.
-                releaseRetiredBank(nodePort, loads, postedLoadToken, {
+                loads.releaseRetiredBank(postedLoadToken, {
                     onOver: over.resolve,
                     canRequest: canRequestRetirement,
                 });
