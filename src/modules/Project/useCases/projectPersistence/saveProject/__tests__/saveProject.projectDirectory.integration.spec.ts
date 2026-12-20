@@ -826,6 +826,158 @@ describe('project directory save and cold Recent open', () => {
         }
     }, 70_000);
 
+    it('keeps inactive arrangement PCM out of the cold Recent cache', async () => {
+        const mono = Float32Array.from({ length: 131_091 }, (_, frame) => (frame % 113) / 128);
+        const left = Float32Array.from({ length: 196_615 }, (_, frame) => (frame % 59) / 64);
+        const right = Float32Array.from({ length: 196_615 }, (_, frame) => ((frame % 71) - 35) / 64);
+        const runtime = await createSavedDirectoryProject([makeWave(mono), makeWave(left, [right], 44_100)]);
+        const clips = runtime.arrangementStores.trackStore.value?.tracks.flatMap((track) => track.clips) ?? [];
+        expect(clips).toHaveLength(2);
+        const monoId = clips[0]?.audioBufferId;
+        const stereoId = clips[1]?.audioBufferId;
+        const originalId = runtime.projectStores.arrangementStore.value?.activeArrangementId;
+        if (!monoId || !stereoId || !originalId) {
+            throw new Error('Expected both audio identities and the original arrangement');
+        }
+        duplicateArrangement(originalId, 'Active without stereo');
+        flushAutomergeStorageWrites();
+        const activeId = runtime.projectStores.arrangementStore.value?.activeArrangementId;
+        const activeClips = runtime.arrangementStores.trackStore.value?.tracks.flatMap((track) => track.clips) ?? [];
+        const stereoClip = activeClips.find((clip) => clip.audioBufferId === stereoId);
+        if (!activeId || activeId === originalId || !stereoClip) {
+            throw new Error('Expected the duplicated active stereo clip');
+        }
+        await runtime.command.executeAppAction({
+            type: 'removeClip',
+            payload: { clipId: stereoClip.id, ripple: false },
+        });
+        expect(
+            runtime.arrangementStores.trackStore.value?.tracks
+                .flatMap((track) => track.clips)
+                .map((clip) => clip.audioBufferId)
+        ).toEqual([monoId]);
+        expect(await runtime.project.saveProject()).toBe(true);
+        const { projectDirectory } = await import('../../../../repositories/project/projectDirectory');
+        const saved = await projectDirectory.read(runtime.directory, runtime.projectId);
+        expect(saved.manifest.pcm.map((entry) => entry.bufferId).sort()).toEqual([monoId, stereoId].sort());
+        const recentKey = runtime.project.getProjectSnapshotKey(runtime.projectStores.projectStore.value!.createdAt);
+        await runtime.audio.clearRuntimeCachedAudioBuffers();
+        await createOutgoingDirectoryProject(runtime);
+        const context = runtime.audio.readAudioEngine().context;
+        const createBuffer = vi.spyOn(context, 'createBuffer');
+        const pcm = await runtime.directory.getDirectoryHandle('pcm');
+        const ranges = new Map<string, [number, number][]>();
+        pcm.readRange = async (name, start, end) => {
+            const prior = ranges.get(name) ?? [];
+            prior.push([start, end]);
+            ranges.set(name, prior);
+        };
+        expect(await runtime.project.loadRecentProject(recentKey)).toBe('committed');
+        pcm.readRange = undefined;
+        const stereoEntry = saved.manifest.pcm.find((entry) => entry.bufferId === stereoId);
+        if (!stereoEntry) {
+            throw new Error('Expected saved stereo manifest entry');
+        }
+        for (const channel of stereoEntry.channels) {
+            const name = channel.path.slice('pcm/'.length);
+            const windows = Array.from({ length: Math.ceil(channel.byteLength / (256 * 1024)) }, (_, index) => {
+                const start = index * 256 * 1024;
+                return [start, Math.min(start + 256 * 1024, channel.byteLength)];
+            });
+            expect(ranges.get(name)).toEqual([...windows, ...windows]);
+            const savedBytes = pcm.files.get(name);
+            if (!savedBytes) {
+                throw new Error('Expected verified PCM channel bytes');
+            }
+            const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', Uint8Array.from(savedBytes)));
+            expect(`sha256:${Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')}`).toBe(
+                channel.sha256
+            );
+        }
+        const allocations = createBuffer.mock.calls.map(([channels, length]) => ({ channels, length }));
+        expect({
+            monoAllocations: allocations.filter(({ channels, length }) => channels === 1 && length === mono.length)
+                .length,
+            stereoAllocations: allocations.filter(({ channels, length }) => channels === 2 && length === left.length)
+                .length,
+            monoResident: runtime.audio.getCachedAudioBuffer({ bufferId: monoId }) !== null,
+            stereoResident: runtime.audio.getCachedAudioBuffer({ bufferId: stereoId }) !== null,
+        }).toEqual({ monoAllocations: 1, stereoAllocations: 0, monoResident: true, stereoResident: false });
+        const sharedMono = runtime.audio.getCachedAudioBuffer({ bufferId: monoId });
+        expect(await runtime.project.saveProject()).toBe(true);
+        const archiveCapture: { value: Blob | null } = { value: null };
+        Object.defineProperty(window, 'showSaveFilePicker', {
+            configurable: true,
+            value: async () => ({
+                createWritable: async () => ({
+                    write: async (value: Blob) => {
+                        archiveCapture.value = value;
+                    },
+                    close: async () => undefined,
+                    abort: async () => undefined,
+                }),
+            }),
+        });
+        await runtime.project.exportProjectFile();
+        if (!archiveCapture.value) {
+            throw new Error('Expected exported project archive');
+        }
+        const archiveBytes = await fileBytes(archiveCapture.value);
+        const archive: unknown = JSON.parse(new TextDecoder().decode(archiveBytes));
+        if (!isHydratableProjectData(archive)) {
+            throw new Error('Expected a hydratable exported project');
+        }
+        const archivedStereo = archive.audioBuffers?.[stereoId];
+        expect(archivedStereo?.numberOfChannels).toBe(2);
+        const { base64ToBytes } = await import('#/utils/base64');
+        for (const [index, channel] of stereoEntry.channels.entries()) {
+            const encoded = archivedStereo?.channelData[index];
+            const stored = pcm.files.get(channel.path.slice('pcm/'.length));
+            if (!encoded || !stored) {
+                throw new Error('Expected both archived and folder PCM');
+            }
+            expect(base64ToBytes(encoded)).toEqual(stored);
+        }
+        expect(runtime.audio.getCachedAudioBuffer({ bufferId: stereoId })).toBeNull();
+        const stereoAllocationsBeforeSwitch = createBuffer.mock.calls.filter(
+            ([channels, length]) => channels === 2 && length === left.length
+        ).length;
+        let folderReads = 0;
+        pcm.readRange = async () => {
+            folderReads++;
+        };
+        folder.permission = false;
+        const { switchArrangement } = await import('../../../arrangement/switchArrangement');
+        await switchArrangement(originalId);
+        expect(runtime.projectStores.arrangementStore.value?.activeArrangementId).toBe(originalId);
+        expect(folderReads).toBe(0);
+        expect(runtime.audio.getCachedAudioBuffer({ bufferId: monoId })).toBe(sharedMono);
+        const restored = runtime.audio.getCachedAudioBuffer({ bufferId: stereoId });
+        if (!restored) {
+            throw new Error('Expected stereo restored from durable cache');
+        }
+        expect(
+            createBuffer.mock.calls.filter(([channels, length]) => channels === 2 && length === left.length)
+        ).toHaveLength(stereoAllocationsBeforeSwitch + 1);
+        const boundary = (256 * 1024) / Float32Array.BYTES_PER_ELEMENT;
+        for (const [channel, source] of [left, right].entries()) {
+            const expected = Array.from(source.subarray(boundary - 1, boundary + 2), (sample) =>
+                Math.fround(Math.round(sample * 0x7fff) / 0x7fff)
+            );
+            expect(expected[0]).not.toBe(expected[1]);
+            expect(expected[1]).not.toBe(expected[2]);
+            const restoredSamples = restored.getChannelData(channel);
+            expect(Array.from(restoredSamples.subarray(boundary - 1, boundary + 2))).toEqual(expected);
+            const restoredBytes = Uint8Array.from(
+                new Uint8Array(restoredSamples.buffer, restoredSamples.byteOffset, restoredSamples.byteLength)
+            );
+            const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', restoredBytes));
+            const hash = `sha256:${Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+            expect(hash).toBe(stereoEntry.channels[channel]?.sha256);
+        }
+        pcm.readRange = undefined;
+    }, 120_000);
+
     it('reads saved mono and stereo PCM sequentially in bounded windows on cold Recent open', async () => {
         const windowBytes = 256 * 1024;
         const windowFrames = windowBytes / Float32Array.BYTES_PER_ELEMENT;

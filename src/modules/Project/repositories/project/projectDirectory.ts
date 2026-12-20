@@ -415,7 +415,7 @@ async function verifySavedPcm(
 async function readDirectoryGeneration<Pcm>(
     directory: ProjectDirectoryHandle,
     projectId: string,
-    readPcm: (entries: ProjectPcmBuffer[]) => Promise<Pcm>,
+    readPcm: (entries: ProjectPcmBuffer[], snapshot: string) => Promise<Pcm>,
     options: {
         checkCurrent: () => void;
         readMedia?: (entry: ProjectMediaFile) => Promise<Uint8Array | undefined>;
@@ -441,7 +441,7 @@ async function readDirectoryGeneration<Pcm>(
                 }
             }
             checkCurrent();
-            const pcm = await readPcm(manifest.pcm);
+            const pcm = await readPcm(manifest.pcm, snapshot);
             checkCurrent();
             return { manifest, document, snapshot, media, pcm };
         } catch (error) {
@@ -478,7 +478,8 @@ async function readProjectDirectoryForReopen(
     directory: ProjectDirectoryHandle,
     projectId: string,
     shouldContinue: () => boolean,
-    createBuffer: CreateAudioBuffer
+    createBuffer: CreateAudioBuffer,
+    selectDeferred: (snapshot: string) => ReadonlySet<string> = () => new Set()
 ): Promise<ProjectDirectoryGeneration<ReopenedPcm>> {
     function checkCurrent(): void {
         if (!shouldContinue()) {
@@ -489,7 +490,8 @@ async function readProjectDirectoryForReopen(
     return readDirectoryGeneration(
         directory,
         projectId,
-        async (entries): Promise<ReopenedPcm> => {
+        async (entries, snapshot): Promise<ReopenedPcm> => {
+            const deferred = selectDeferred(snapshot);
             const decoded = new Map<string, AudioBuffer>();
             const frozen: ReopenedPcm['frozen'] = new Map();
             const durabilitySources: ReopenedPcm['durabilitySources'] = new Map();
@@ -501,10 +503,13 @@ async function readProjectDirectoryForReopen(
                         checkCurrent,
                         {
                             createBuffer,
+                            defer: deferred.has(entry.bufferId),
                             openChannel: (channel, current) => openStoredFile(directory, channel, current),
                         }
                     );
-                    decoded.set(entry.bufferId, buffer);
+                    if (buffer) {
+                        decoded.set(entry.bufferId, buffer);
+                    }
                     durabilitySources.set(entry.bufferId, durabilitySource);
                 } else {
                     const pcm = await readStoredPcm(directory, entry, checkCurrent);

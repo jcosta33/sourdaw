@@ -3,6 +3,8 @@ import { clearUndoHistory } from '#/modules/Command/useCases';
 import { stopPlayback } from '#/modules/Transport/useCases';
 
 import { type ArrangementSnapshot, arrangementStore } from '../../stores/arrangementStore';
+import { projectLoadFailureStore } from '../../stores/projectLoadFailureStore';
+import { projectStore } from '../../stores/projectStore';
 import { projectLoadEpoch } from '../projectPersistence/helpers/runProjectLoadTransaction';
 import { verifyAudioBufferReferences } from '../projectPersistence/helpers/verifyAudioBufferReferences';
 import { markDirty } from '../projectPersistence/saveProject/markDirty';
@@ -32,7 +34,12 @@ function collectArrangementBufferIds(snapshot: ArrangementSnapshot): string[] {
 export async function switchArrangement(id: string): Promise<void> {
     const request = ++latestSwitchRequest;
     const state = arrangementStore.value;
-    if (!state || state.activeArrangementId === id) {
+    if (
+        !state ||
+        projectStore.value?.loading !== false ||
+        projectLoadFailureStore.value !== null ||
+        state.activeArrangementId === id
+    ) {
         return;
     }
 
@@ -52,6 +59,8 @@ export async function switchArrangement(id: string): Promise<void> {
     const currentTarget = currentState?.arrangements.find((arrangement) => arrangement.id === id);
     if (
         !preparedBuffers ||
+        projectStore.value?.loading !== false ||
+        projectLoadFailureStore.value !== null ||
         request !== latestSwitchRequest ||
         sourceProjectLoadEpoch !== projectLoadEpoch.current ||
         currentState?.activeArrangementId !== sourceArrangementId ||
@@ -73,6 +82,8 @@ export async function switchArrangement(id: string): Promise<void> {
     const currentTargetAfterStop = currentStateAfterStop?.arrangements.find((arrangement) => arrangement.id === id);
     if (
         request !== latestSwitchRequest ||
+        projectStore.value?.loading !== false ||
+        projectLoadFailureStore.value !== null ||
         sourceProjectLoadEpoch !== projectLoadEpoch.current ||
         currentStateAfterStop?.activeArrangementId !== sourceArrangementId ||
         !currentTargetAfterStop

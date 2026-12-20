@@ -4,6 +4,8 @@ import { captureProjectRevision } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { downloadProjectFile } from '../../../repositories/project/downloadProjectFile';
+import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
+import { projectStore } from '../../../stores/projectStore';
 import { captureExternalPluginStates } from '../saveProject/captureExternalPluginStates';
 import { pluginStateEditCount } from '../saveProject/pluginStateEditCount';
 
@@ -26,13 +28,23 @@ async function captureEveryPluginState(): Promise<boolean> {
     }
 }
 
+function projectAvailable(): boolean {
+    return projectStore.value?.loading === false && projectLoadFailureStore.value === null;
+}
+
 export async function exportProjectFile(): Promise<void> {
+    if (!projectAvailable()) {
+        return;
+    }
     const pluginEditsAtCapture = pluginStateEditCount.read();
     const everyPluginCaptured = await captureEveryPluginState();
+    if (!projectAvailable()) {
+        return;
+    }
     // The one sanctioned base64 producer: an explicit, user-initiated export.
     // Every other caller leaves it off — see `BuildProjectDataInput`.
     const built = await buildProjectData({ includeAudioBuffers: true });
-    if (!built) {
+    if (!projectAvailable() || !built) {
         return;
     }
 
@@ -47,11 +59,14 @@ export async function exportProjectFile(): Promise<void> {
     try {
         const archiveData = await buildProjectOriginalMediaArchive(
             data,
-            () => agentProjectRepairStateStore.value === null && captureProjectRevision() === built.snapshotRevision
+            () =>
+                projectAvailable() &&
+                agentProjectRepairStateStore.value === null &&
+                captureProjectRevision() === built.snapshotRevision
         );
         const outcome = await downloadProjectFile({
             data: archiveData,
-            shouldWrite: () => agentProjectRepairStateStore.value === null,
+            shouldWrite: () => projectAvailable() && agentProjectRepairStateStore.value === null,
         });
         if (outcome !== 'written') {
             return;
