@@ -323,6 +323,30 @@ describe('Crust offline Sat Mix automation', () => {
         expect(proc.port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
     });
 
+    it.each(['get_sat_mix_automation_ptr', 'process_with_sat_mix_automation'] as const)(
+        'refuses admission when %s is missing',
+        async (missingMethod) => {
+            vi.spyOn(console, 'error').mockImplementation(() => undefined);
+            const proc = await offline();
+            const fixed = vi.spyOn(CrustInstanceMock.prototype, 'process');
+            const descriptor = Object.getOwnPropertyDescriptor(CrustInstanceMock.prototype, missingMethod);
+            if (!descriptor) {
+                throw new Error(`Missing test fixture method ${missingMethod}`);
+            }
+            Object.defineProperty(CrustInstanceMock.prototype, missingMethod, { ...descriptor, value: undefined });
+            try {
+                send(proc, plan());
+                expect(proc.port.postMessage).not.toHaveBeenCalledWith({ type: 'crust-offline-automation-ready' });
+                expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith(
+                    expect.objectContaining({ type: 'error' })
+                );
+                expect(fixed).not.toHaveBeenCalled();
+            } finally {
+                Object.defineProperty(CrustInstanceMock.prototype, missingMethod, descriptor);
+            }
+        }
+    );
+
     it('refuses a duplicate and a plan after rendering starts', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
         const proc = await offline();
