@@ -116,4 +116,51 @@ describe('getNamedReferenceSpans gives a range to the name that states it most c
 
         expect(getNamedReferenceSpans('mute Snare Drum', objects)).toEqual([]);
     });
+
+    const wideDrum = { id: 'w', name: 'Drum Large Unit Extra' };
+    const tiedKickSnareDrumA = { id: 't1', name: 'Kick Snare Drum' };
+    const tiedKickSnareDrumB = { id: 't2', name: 'Kick Snare Drum' };
+    const shortKickSnare = { id: 's', name: 'Kick Snare' };
+
+    it.each([
+        ['the wide reading listed first', [wideDrum, tiedKickSnareDrumA, tiedKickSnareDrumB, shortKickSnare]],
+        ['the tied readings listed first', [tiedKickSnareDrumA, tiedKickSnareDrumB, wideDrum, shortKickSnare]],
+    ])(
+        'keeps a shorter reading inside a tied range from taking it when a longer overlap shadows it, with %s',
+        (_order, objects) => {
+            expect(getNamedReferenceSpans('mute Kick Snare Drum Large Unit Extra', objects)).toEqual([
+                { start: 16, end: 37, id: wideDrum.id },
+            ]);
+        }
+    );
+
+    const kickDrumA = { id: 'a', name: 'Kick Drum' };
+    const kickDrumB = { id: 'b', name: 'Kick Drum' };
+    const drumCafe = { id: 'c', name: 'Drum Cafe' };
+
+    it.each([
+        ['the tied readings first', [kickDrumA, kickDrumB, drumCafe]],
+        ['the unique reading first', [drumCafe, kickDrumA, kickDrumB]],
+        ['the unique reading between them', [kickDrumA, drumCafe, kickDrumB]],
+    ])('keeps the unique partially overlapping reading beside a tied range, with %s', (_order, objects) => {
+        expect(getNamedReferenceSpans('mute Kick Drum Cafe', objects)).toEqual([
+            { start: 10, end: 19, id: drumCafe.id },
+        ]);
+    });
+
+    const bassObject = { id: 'bass', name: 'Bass' };
+    const drumsObject = { id: 'drums', name: 'Drums' };
+    const bassDrumsObject = { id: 'bass-drums', name: 'Bass Drums' };
+
+    it.each([
+        ['Bass listed first', [bassObject, drumsObject, bassDrumsObject]],
+        ['Bass Drums listed first', [bassDrumsObject, bassObject, drumsObject]],
+    ])('reads the sibling list "mute Bass & Drums" as Bass and Drums, with %s', (_order, objects) => {
+        expect(
+            getNamedReferenceSpans('mute Bass & Drums', objects).toSorted((left, right) => left.start - right.start)
+        ).toEqual([
+            { start: 5, end: 9, id: bassObject.id },
+            { start: 12, end: 17, id: drumsObject.id },
+        ]);
+    });
 });
