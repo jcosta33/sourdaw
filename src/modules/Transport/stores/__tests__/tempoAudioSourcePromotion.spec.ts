@@ -428,6 +428,69 @@ describe('source owner projection boundaries', () => {
         expect(captureTempoSourceOwnerValue(duplicateAlternative, rows[1]!.owner, ['startBeat'])).toBeNull();
     });
 
+    it('rejects ambiguity introduced by an earlier projected rekey', () => {
+        const owner = {
+            kind: 'clip' as const,
+            trackId: 't',
+            collection: 'active' as const,
+            alternativeId: 'a',
+            clipId: 'old',
+        };
+        const occupied = { ...owner, clipId: 'occupied' };
+        const context = {
+            tracks: { tracks: [{ id: 't', activeAlternativeId: 'a', clips: [{ id: 'old' }, { id: 'occupied' }] }] },
+        };
+        const witness = {
+            rows: [
+                {
+                    owner,
+                    fields: ['id'],
+                    before: present({ id: 'old' }),
+                    read: present({ id: 'occupied' }),
+                    after: present({ id: 'old' }),
+                },
+                {
+                    owner: occupied,
+                    fields: ['id'],
+                    before: present({ id: 'occupied' }),
+                    read: present({ id: 'occupied' }),
+                    after: present({ id: 'occupied' }),
+                },
+            ],
+        };
+        expect(normalizeTempoSourceOwnerContext(context, witness)).toBeNull();
+        expect(context.tracks.tracks[0]?.clips).toEqual([{ id: 'old' }, { id: 'occupied' }]);
+    });
+
+    it('matches signed zero range identities but never matches NaN', () => {
+        const owner = {
+            kind: 'region' as const,
+            trackId: 't',
+            laneId: 'l',
+            takeId: 'take',
+            startBeat: -0,
+            endBeat: Infinity,
+        };
+        const context = {
+            takeLanes: {
+                lanes: [
+                    {
+                        id: 'l',
+                        trackId: 't',
+                        activeCompRegions: [
+                            { takeId: 'take', startBeat: 0, endBeat: Infinity, sourceOffsetSeconds: 1 },
+                            { takeId: 'take', startBeat: NaN, endBeat: 2 },
+                        ],
+                    },
+                ],
+            },
+        };
+        expect(captureTempoSourceOwnerValue(context, owner, ['sourceOffsetSeconds'])).toEqual(
+            present({ sourceOffsetSeconds: 1 })
+        );
+        expect(captureTempoSourceOwnerValue(context, { ...owner, startBeat: NaN, endBeat: 2 }, [])).toEqual(absent);
+    });
+
     it('applies rekeys in sequence and reads a fresh draft on each call', () => {
         const owner = {
             kind: 'clip' as const,

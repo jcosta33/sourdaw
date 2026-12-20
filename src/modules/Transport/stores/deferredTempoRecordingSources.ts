@@ -1,7 +1,7 @@
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import {
-    captureTempoSourceOwnerValue,
+    type captureTempoSourceOwnerValue,
     captureTempoSourceOwnerValues,
     normalizeTempoSourceOwnerContext,
 } from './tempoAudioSourcePromotion';
