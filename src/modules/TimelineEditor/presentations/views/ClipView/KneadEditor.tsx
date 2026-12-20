@@ -1,7 +1,5 @@
 import { type ReactElement, useRef, useEffect, useLayoutEffect, useState, type PointerEvent } from 'react';
 
-import { Mic } from 'lucide-react';
-
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { Row, Stack } from '#/components/layout';
@@ -9,127 +7,34 @@ import { Button } from '#/components/ui/button';
 import { Slider } from '#/components/ui/slider';
 import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
-import { executeAddDeviceAction } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { kneadStore } from '#/modules/Knead/stores';
 import { analyzeClipPitch, hostsKnead, updateClipKneadState } from '#/modules/Knead/useCases';
 import { projectStore } from '#/modules/Project/stores';
 import { setProjectKeyRoot, setProjectScaleName } from '#/modules/Project/useCases';
-import {
-    defaultTransportState,
-    playheadPositionRef,
-    readTempoAtBeat,
-    tempoMapStore,
-    transportStore,
-} from '#/modules/Transport/stores';
+import { defaultTransportState, playheadPositionRef, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 import { secondsBetweenBeats } from '#/modules/Transport/useCases';
-import { resolveAudioSourceOffsetSeconds } from '#/utils/audioSourceTime';
-import { getScaleLabel, quantizeCentsToScale, SCALE_NAMES, KEY_NAMES } from '#/utils/Music/MusicalScale';
+import { getScaleLabel, SCALE_NAMES, KEY_NAMES } from '#/utils/Music/MusicalScale';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { type Track } from '../../../models/TrackViewTypes';
 import { useTracks } from '../../hooks/useTracks';
 
-type KneadHotspot = 'BODY' | 'TOP' | 'BOTTOM' | 'LEFT' | 'RIGHT' | 'CENTER_UPPER' | 'CENTER_LOWER';
-
-type KneadDragState = {
-    x: number;
-    y: number;
-    blobId: string;
-    hotspot: KneadHotspot;
-    startCents: number;
-    startTime: number;
-    endTime: number;
-};
+import { KneadEditorOverlay } from './KneadEditorOverlay';
+import { buildPitchCommitAction, correctPitchToScale } from './kneadEdits';
+import {
+    getBackingCanvasWidth,
+    getBlobHandleVisibility,
+    getLogicalCanvasWidth,
+    getVisibleBlobSpan,
+    resolveClipWindow,
+    sourceSecondsToX,
+    type KneadDragState,
+    type KneadHandleVisibility,
+    type KneadHotspot,
+    type SourceWindow,
+} from './kneadWindowGeometry';
 
 const defaultTempoMapState = { changes: [] };
-
-const sourceSecondsToX = (sourceSeconds: number, windowStartSeconds: number, pixelsPerSecond: number): number =>
-    (sourceSeconds - windowStartSeconds) * pixelsPerSecond;
-
-type SourceWindow = {
-    startSeconds: number;
-    endSeconds: number;
-};
-
-const MAX_CANVAS_DIMENSION = 32_767;
-const MAX_CANVAS_AREA = 268_435_456;
-
-const getLogicalCanvasWidth = (windowDurationSeconds: number, zoom: number): number =>
-    Math.max(1, Math.floor(windowDurationSeconds * 300 * zoom));
-
-const getBackingCanvasWidth = (logicalWidth: number, height: number): number =>
-    Math.max(1, Math.min(logicalWidth, MAX_CANVAS_DIMENSION, Math.floor(MAX_CANVAS_AREA / Math.max(1, height))));
-
-type KneadHandleVisibility = {
-    left: boolean;
-    right: boolean;
-    pitch: boolean;
-};
-
-const getBlobHandleVisibility = (
-    blob: { startTime: number; endTime: number },
-    window: SourceWindow
-): KneadHandleVisibility => {
-    const centerSeconds = (blob.startTime + blob.endTime) / 2;
-    return {
-        left: blob.startTime >= window.startSeconds,
-        right: blob.endTime <= window.endSeconds,
-        pitch: centerSeconds >= window.startSeconds && centerSeconds <= window.endSeconds,
-    };
-};
-
-const getVisibleBlobSpan = (
-    blob: { startTime: number; endTime: number },
-    window: SourceWindow,
-    pixelsPerSecond: number
-): { x: number; width: number } | null => {
-    const visibleStart = Math.max(blob.startTime, window.startSeconds);
-    const visibleEnd = Math.min(blob.endTime, window.endSeconds);
-    if (visibleEnd <= visibleStart) {
-        return null;
-    }
-    return {
-        x: sourceSecondsToX(visibleStart, window.startSeconds, pixelsPerSecond),
-        width: (visibleEnd - visibleStart) * pixelsPerSecond,
-    };
-};
-
-type ClipWindow = {
-    clipStartBeat: number;
-    windowStartSeconds: number;
-    windowDurationSeconds: number;
-    windowEndSeconds: number;
-};
-
-const resolveClipWindow = (
-    track: Track | undefined,
-    clipId: string,
-    tempoChanges: Parameters<typeof secondsBetweenBeats>[0],
-    transportTempo: number
-): ClipWindow => {
-    const clip = track?.clips.find((candidate) => candidate.id === clipId);
-    if (!clip) {
-        return { clipStartBeat: 0, windowStartSeconds: 0, windowDurationSeconds: 0, windowEndSeconds: 0 };
-    }
-    const clipStartBeat = clip.startBeat ?? 0;
-    const clipEndBeat = clip.endBeat ?? clipStartBeat;
-    const tempoAtClipStart = readTempoAtBeat({
-        beat: clipStartBeat,
-        clock: { tempo: transportTempo, changes: tempoChanges },
-    });
-    const windowStartSeconds = resolveAudioSourceOffsetSeconds(clip, tempoAtClipStart);
-    const windowDurationSeconds = Math.max(
-        0,
-        secondsBetweenBeats(tempoChanges, clipStartBeat, clipEndBeat, transportTempo)
-    );
-    return {
-        clipStartBeat,
-        windowStartSeconds,
-        windowDurationSeconds,
-        windowEndSeconds: windowStartSeconds + windowDurationSeconds,
-    };
-};
 
 export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: string }): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -172,17 +77,7 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
     };
 
     const handleCorrectPitch = () => {
-        if (!clipId) {
-            return;
-        }
-        updateClipKneadState(clipId, (state) => ({
-            ...state,
-            blobs: state.blobs.map((blob) => ({
-                ...blob,
-                pitchCenterCents: quantizeCentsToScale(blob.pitchCenterCents, keyRoot, scaleName),
-            })),
-        }));
-        notifyUser('Pitch corrected to scale.', 'success');
+        correctPitchToScale(clipId, keyRoot, scaleName);
     };
 
     // Knead is a non-destructive edit until it is baked. `commitPitchEdit` renders
@@ -203,36 +98,8 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
     const canCommitPitchEdit = hasKnead && (contour?.points.length ?? 0) > 0 && (kneadState?.blobs.length ?? 0) > 0;
 
     const handleCommitPitchEdit = () => {
-        if (!contour || !kneadState || !canCommitPitchEdit) {
-            return;
-        }
-        // Each blob carries the pitch the analysis found and the pitch the user
-        // dragged it to; their difference is the shift to render over that span.
-        //
-        // `originalPitchCenterCents` is optional in the persisted blob shape, so it
-        // rehydrates as undefined for anything written before the field existed. A
-        // bare subtraction would yield NaN, `JSON.stringify` would emit null, and
-        // the Rust side's `from_str(...).unwrap_or_default()` fails the WHOLE array
-        // on one bad element — so a single legacy blob would silently discard every
-        // other blob's edit, render a zero shift, repoint the clip and close the
-        // gate. Same fallback the Knead worklet applies: no original, no shift.
-        const segments = kneadState.blobs
-            .map((blob) => {
-                const originalCents = blob.originalPitchCenterCents;
-                const baseCents = Number.isFinite(originalCents) ? originalCents : blob.pitchCenterCents;
-                return {
-                    start_time_ms: blob.startTime * 1000,
-                    end_time_ms: blob.endTime * 1000,
-                    shift_semitones: (blob.pitchCenterCents - baseCents) / 100,
-                };
-            })
-            .filter(
-                (segment) =>
-                    Number.isFinite(segment.start_time_ms) &&
-                    Number.isFinite(segment.end_time_ms) &&
-                    Number.isFinite(segment.shift_semitones)
-            );
-        if (segments.length === 0) {
+        const action = buildPitchCommitAction(clipId, contour, kneadState, canCommitPitchEdit);
+        if (!action) {
             return;
         }
         // Dispatch through the action layer so the commit gets a real undo entry
@@ -244,24 +111,7 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
         // (#2058): the render replaces the clip's audio and the commit clears
         // the analysis, so a live setting the request omits is dropped for
         // good rather than surviving as a live correction.
-        void executeUserAppAction({
-            type: 'commitPitchEdit',
-            payload: {
-                clipId,
-                segments,
-                contour,
-                retuneSpeedMs: kneadState.retuneSpeedMs,
-                formantPreserve: kneadState.formantPreserve,
-            },
-        }).catch(() => {});
-    };
-
-    const handleKeyChange = (root: number) => {
-        setProjectKeyRoot(root);
-    };
-
-    const handleScaleChange = (name: string) => {
-        setProjectScaleName(name);
+        void executeUserAppAction(action).catch(() => {});
     };
 
     // Refs for the animation loop, to avoid dependency-triggered re-runs of the
@@ -902,78 +752,6 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
         dragStart.current = null;
         setIsDragging(false);
     };
-    const renderEditorOverlay = (): ReactElement | null => {
-        if (!hasKnead) {
-            return (
-                <Stack
-                    align="center"
-                    justify="center"
-                    className="absolute inset-0 z-30 bg-surface-base/80 backdrop-blur-sm"
-                >
-                    <Mic className="size-8 text-muted-foreground/50 mb-3" />
-                    <p className="text-sm font-medium mb-1">Pitch Correction Disabled</p>
-                    <p className="text-xs text-muted-foreground mb-4 max-w-xs text-center">
-                        Enable Knead on this track to analyze and edit the pitch of this audio clip in real-time.
-                    </p>
-                    <Button
-                        onClick={() => {
-                            void executeAddDeviceAction(trackId, 'knead');
-                        }}
-                        variant="default"
-                        size="sm"
-                    >
-                        Enable Pitch Editor
-                    </Button>
-                </Stack>
-            );
-        }
-        if (!kneadState || kneadState.blobs.length === 0) {
-            // A contour means analysis already ran. If it produced no blobs the
-            // clip simply has no qualifying voiced pitch — show a terminal
-            // message, not the perpetual "analysing" spinner (which would imply
-            // a run that never ends; the analysis effect no longer re-fires once
-            // a contour exists).
-            if (contour) {
-                return (
-                    <Stack
-                        align="center"
-                        justify="center"
-                        className="absolute inset-0 z-30 bg-surface-base/80 backdrop-blur-sm animate-in fade-in duration-300"
-                    >
-                        <p className="text-xs text-muted-foreground font-medium">No pitch detected in this clip.</p>
-                    </Stack>
-                );
-            }
-            return (
-                <Stack
-                    align="center"
-                    justify="center"
-                    className="absolute inset-0 z-30 bg-surface-base/80 backdrop-blur-sm animate-in fade-in duration-300"
-                >
-                    <Stack align="center" gap={2} className="mb-4">
-                        <div className="size-8 rounded-full border-2 border-primary/20 border-t-primary animate-spin" />
-                        <p className="text-xs text-muted-foreground font-medium">Analyzing pitch tracking data...</p>
-                        {/* The analyser reports progress through `onProgress`; an
-                            indeterminate spinner throws that away and leaves a long
-                            take indistinguishable from a hang. */}
-                        <Row gap={2}>
-                            <div className="w-24 h-1.5 bg-surface-sunken rounded overflow-hidden">
-                                <div
-                                    className="h-full bg-primary transition-all duration-100"
-                                    style={{ width: `${Math.max(5, kneadStoreState.analysisProgress * 100)}%` }}
-                                />
-                            </div>
-                            <span className="text-[10px] font-mono text-muted-foreground tabular-nums">
-                                {Math.round(kneadStoreState.analysisProgress * 100)}%
-                            </span>
-                        </Row>
-                    </Stack>
-                </Stack>
-            );
-        }
-        return null;
-    };
-
     return (
         <Stack grow className="w-full relative bg-surface-sunken overflow-hidden" ref={containerRef}>
             <Row
@@ -1008,7 +786,7 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
                                     size="sm"
                                     tone="overlay"
                                     value={keyRoot}
-                                    onChange={(event) => handleKeyChange(parseInt(event.target.value))}
+                                    onChange={(event) => setProjectKeyRoot(parseInt(event.target.value))}
                                     aria-label="Root note"
                                 >
                                     {KEY_NAMES.map((name, index) => (
@@ -1025,7 +803,7 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
                                     size="sm"
                                     tone="overlay"
                                     value={scaleName}
-                                    onChange={(event) => handleScaleChange(event.target.value)}
+                                    onChange={(event) => setProjectScaleName(event.target.value)}
                                     aria-label="Scale"
                                 >
                                     {SCALE_NAMES.map((name) => (
@@ -1111,7 +889,13 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
                     onPointerUp={handlePointerUp}
                 />
             </div>
-            {renderEditorOverlay()}
+            <KneadEditorOverlay
+                hasKnead={hasKnead}
+                trackId={trackId}
+                kneadState={kneadState}
+                contour={contour}
+                analysisProgress={kneadStoreState.analysisProgress}
+            />
         </Stack>
     );
 };
