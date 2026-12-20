@@ -5,13 +5,50 @@ import { type AppAction } from '#/utils/handlerContract';
 import { insertPolyphonicMidiNotes } from '../insertPolyphonicMidiNotes';
 
 const mocks = vi.hoisted(() => ({
-    getTransportState: vi.fn(),
     getAllTracks: vi.fn(),
     executeAppActionBatch: vi.fn(async (_actions: AppAction[], _options?: unknown) => ({ status: 'committed' })),
+    tempoBaseBpm: 120,
+    tempoChanges: [] as Array<{ beat: number; tempo: number }>,
 }));
 vi.mock('#/modules/Arrangement/useCases', () => ({ getAllTracks: mocks.getAllTracks }));
 vi.mock('#/modules/Command/useCases', () => ({ executeAppActionBatch: mocks.executeAppActionBatch }));
-vi.mock('#/modules/Transport/useCases', () => ({ getTransportState: mocks.getTransportState }));
+vi.mock('#/modules/Transport/stores', async (importOriginal) => {
+    const secondsAtBeat = (beat: number): number => {
+        let seconds = 0;
+        let cursorBeat = 0;
+        let tempo = mocks.tempoBaseBpm;
+        for (const change of mocks.tempoChanges) {
+            if (change.beat >= beat) {
+                break;
+            }
+            seconds += ((change.beat - cursorBeat) * 60) / tempo;
+            cursorBeat = change.beat;
+            tempo = change.tempo;
+        }
+        return seconds + ((beat - cursorBeat) * 60) / tempo;
+    };
+    const beatAtSeconds = (seconds: number): number => {
+        let cursorBeat = 0;
+        let cursorSeconds = 0;
+        let tempo = mocks.tempoBaseBpm;
+        for (const change of mocks.tempoChanges) {
+            const changeSeconds = cursorSeconds + ((change.beat - cursorBeat) * 60) / tempo;
+            if (seconds < changeSeconds) {
+                break;
+            }
+            cursorBeat = change.beat;
+            cursorSeconds = changeSeconds;
+            tempo = change.tempo;
+        }
+        return cursorBeat + ((seconds - cursorSeconds) * tempo) / 60;
+    };
+    return {
+        ...(await importOriginal<Record<string, unknown>>()),
+        readSecondsAtBeat: ({ beat }: { beat: number }) => secondsAtBeat(beat),
+        readBeatAtSamples: ({ samples, sampleRate }: { samples: number; sampleRate: number }) =>
+            beatAtSeconds(samples / sampleRate),
+    };
+});
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
     projectRevisionMatchesLiveIgnoringSaveWrites: (revision: string) => revision === 'source-revision',
 }));
@@ -21,7 +58,8 @@ describe('insertPolyphonicMidiNotes', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.getAllTracks.mockReturnValue([]);
-        mocks.getTransportState.mockReturnValue({ tempo: 120 });
+        mocks.tempoBaseBpm = 120;
+        mocks.tempoChanges = [];
     });
 
     it('keeps empty-note blank-clip creation in one compensated batch', async () => {
@@ -62,7 +100,7 @@ describe('insertPolyphonicMidiNotes', () => {
         expect(chunks.flat()).toEqual(
             notes.map((note) => ({
                 pitch: note.pitchMidi,
-                startBeat: note.startTimeSeconds * 2,
+                startBeat: expect.closeTo(note.startTimeSeconds * 2, 12),
                 duration: 0.0625,
                 velocity: 64,
             }))
@@ -109,5 +147,51 @@ describe('insertPolyphonicMidiNotes', () => {
         expect(options.shouldExecute()).toBe(true);
         controller.abort();
         expect(options.shouldExecute()).toBe(false);
+    });
+
+    function placedNotes(): Array<{ pitch: number; startBeat: number; duration: number; velocity: number }> {
+        return mocks.executeAppActionBatch.mock.calls.flatMap(([actions]) =>
+            actions.flatMap((action) => (action.type === 'addNotes' ? action.payload.notes : []))
+        );
+    }
+
+    it('places a note through the tempo at the clip start', async () => {
+        mocks.tempoChanges = [{ beat: 8, tempo: 60 }];
+
+        const result = await insertPolyphonicMidiNotes(
+            [{ pitchMidi: 60, startTimeSeconds: 1, durationSeconds: 0.5, amplitude: 0.5 }],
+            { startBeat: 8, endBeat: 16, name: 'Vocal', projectRevision: 'source-revision' },
+            'audio'
+        );
+
+        expect(result).not.toBeNull();
+        expect(placedNotes()).toEqual([{ pitch: 60, startBeat: 1, duration: 0.5, velocity: 64 }]);
+    });
+
+    it('maps a duration that crosses later tempo changes', async () => {
+        mocks.tempoChanges = [
+            { beat: 8, tempo: 60 },
+            { beat: 12, tempo: 240 },
+        ];
+
+        await insertPolyphonicMidiNotes(
+            [{ pitchMidi: 64, startTimeSeconds: 1, durationSeconds: 3.5, amplitude: 0.8 }],
+            { startBeat: 8, endBeat: 16, name: 'Vocal', projectRevision: 'source-revision' },
+            'audio'
+        );
+
+        expect(placedNotes()).toEqual([{ pitch: 64, startBeat: 1, duration: 5, velocity: 102 }]);
+    });
+
+    it('maps a note that starts before a later tempo change', async () => {
+        mocks.tempoChanges = [{ beat: 8, tempo: 60 }];
+
+        await insertPolyphonicMidiNotes(
+            [{ pitchMidi: 60, startTimeSeconds: 0, durationSeconds: 3, amplitude: 0.8 }],
+            { startBeat: 4, endBeat: 12, name: 'Vocal', projectRevision: 'source-revision' },
+            'audio'
+        );
+
+        expect(placedNotes()).toEqual([{ pitch: 60, startBeat: 0, duration: 5, velocity: 102 }]);
     });
 });

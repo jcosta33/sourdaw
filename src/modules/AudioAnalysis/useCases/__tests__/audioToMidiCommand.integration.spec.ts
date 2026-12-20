@@ -469,6 +469,27 @@ describe('registered audio-to-MIDI committed creation', () => {
         await expectRoundTrip(before);
     });
 
+    it('maps polyphonic note times through the real tempo map before grouped replay', async () => {
+        tempoMapStore.set({ changes: [{ id: 'slow', beat: 8, tempo: 60, curve: 'instant' }] });
+        const before = projectState();
+        const result = await insertPolyphonicMidiNotes(
+            [{ pitchMidi: 60, startTimeSeconds: 1, durationSeconds: 3.5, amplitude: 0.8 }],
+            {
+                startBeat: 8,
+                endBeat: 16,
+                name: 'Poly',
+                projectRevision: settlePendingProjectWritesAndCaptureRevision(),
+            },
+            'audio'
+        );
+        expect(result).not.toBeNull();
+        const storedNotes = midiStore.value?.notesByClipId[result!.clipId] ?? [];
+        expect(storedNotes).toHaveLength(1);
+        expect(storedNotes[0]?.startBeat).toBeCloseTo(1, 9);
+        expect(storedNotes[0]?.duration).toBeCloseTo(3.5, 9);
+        await expectRoundTrip(before);
+    });
+
     it('records and replays children once without rerunning transcription', async () => {
         const detector = vi.spyOn(onsetDetection, 'detectOnsets');
         macroStore.set({ macros: [], recording: true, currentRecording: [] });
