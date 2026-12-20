@@ -58,16 +58,18 @@ function collectOwnedClips(
     trackId: string,
     usedClipIds: Set<string>
 ): TimeOperationOwner['clips'] | null {
-    if (!Array.isArray(clips)) {
+    const runtimeClips: unknown = clips;
+    if (!Array.isArray(runtimeClips)) {
         return null;
     }
     const owned: { id: string; source: Clip }[] = [];
     for (const candidate of clips) {
-        if (!isRecord(candidate)) {
+        const runtimeCandidate: unknown = candidate;
+        if (!isRecord(runtimeCandidate)) {
             return null;
         }
-        const id: unknown = candidate.id;
-        const clipTrackId: unknown = candidate.trackId;
+        const id: unknown = runtimeCandidate.id;
+        const clipTrackId: unknown = runtimeCandidate.trackId;
         if (typeof id !== 'string' || id.length === 0 || clipTrackId !== trackId || usedClipIds.has(id)) {
             return null;
         }

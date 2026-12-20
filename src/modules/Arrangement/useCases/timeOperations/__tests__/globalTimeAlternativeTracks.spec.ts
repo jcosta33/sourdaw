@@ -253,7 +253,7 @@ describe('global time edits across track alternatives', () => {
             { id: inactiveSpanRight, name: 'Span (R)', startBeat: 4, endBeat: 8 },
             { id: inactiveTailRight, name: 'Test Clip', startBeat: 4, endBeat: 6 },
         ]);
-        expect(result.replayPlan.clips.map((identity) => identity.sourceClipId)).toEqual([
+        expect(applied(result).replayPlan.clips.map((identity) => identity.sourceClipId)).toEqual([
             'active-span',
             'active-tail',
             'inactive-span',
@@ -338,7 +338,7 @@ describe('global time edits across track alternatives', () => {
             { id: 'inactive-cross', name: 'Test Clip', startBeat: 4, endBeat: 10 },
             { id: 'inactive-after', name: 'Test Clip', startBeat: 12, endBeat: 14 },
         ]);
-        expect(result.replayPlan.clips).toEqual([]);
+        expect(applied(result).replayPlan.clips).toEqual([]);
         expect(staleSnapshotOf(transformed)).toEqual([stale]);
 
         const automationInput = dependencies.prepareAutomationTimeOperation.mock.calls[0]?.[0];
@@ -388,7 +388,7 @@ describe('global time edits across track alternatives', () => {
             { id: 'inactive-after', name: 'Test Clip', startBeat: 14, endBeat: 16 },
             { id: inactiveCopy, name: 'Test Clip', startBeat: 9, endBeat: 11 },
         ]);
-        expect(result.replayPlan.clips.map((identity) => identity.sourceClipId)).toEqual([
+        expect(applied(result).replayPlan.clips.map((identity) => identity.sourceClipId)).toEqual([
             'active-inside',
             'inactive-inside',
         ]);
