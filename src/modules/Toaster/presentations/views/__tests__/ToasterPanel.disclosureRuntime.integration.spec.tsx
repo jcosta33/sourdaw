@@ -10,7 +10,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { type Track, trackStore } from '#/modules/Arrangement/stores';
+import { resolveEligibleDeviceWriteTarget, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { leaveSession } from '#/modules/Collaboration/useCases';
@@ -19,6 +19,7 @@ import * as commandUseCases from '#/modules/Command/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
     createCrdtDoc,
+    getCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
@@ -44,6 +45,7 @@ import {
 } from '../../../stores/toasterStore';
 import { getToasterHandlers } from '../../../useCases/getToasterHandlers';
 import { getToasterPadCapabilities } from '../../../useCases/getToasterPadCapabilities';
+import { getToasterPresetKit } from '../../../useCases/getToasterPresetKit';
 import { initToasterKitPersistence } from '../../../useCases/initToasterKitPersistence';
 import { activeNoteRepeatSessions } from '../../../useCases/noteRepeatState';
 import { projectToasterKitToEngineMessages } from '../../../useCases/projectToasterKitToEngineMessages';
@@ -795,6 +797,166 @@ describe('Toaster sections keep the real performance connected', () => {
                 fireEvent.mouseUp(pad);
             } finally {
                 disposeProject();
+            }
+        }
+    );
+
+    it.each(['commit', 'rollback', 'post-commit'] as const)(
+        'handles a new held Repeat across a gated factory batch: %s',
+        async (phase) => {
+            const disposeProject = await prepareMasterProject();
+            const entered = Promise.withResolvers<void>();
+            const release = Promise.withResolvers<void>();
+            let batch: ReturnType<typeof commandUseCases.executeAppActionBatch> | undefined;
+            try {
+                const track = trackStore.value?.tracks[0];
+                const device = track?.devices.find((item) => item.id === DEVICE_ID);
+                const preset = getToasterPresetKit('808-classic');
+                if (!track || !device || !preset) {
+                    throw new Error('Expected Toaster and factory kit');
+                }
+                const before = device.deviceState ?? null;
+                const replacement = toToasterKitState(preset);
+                const after = { ...replacement, data: { ...before?.data, ...replacement.data } };
+                function publishedChunk() {
+                    const root = getCrdtDoc<{ tracks: { tracks: Track[] } }>('root');
+                    const published = root?.tracks?.tracks
+                        .find((item) => item.id === track.id)
+                        ?.devices.find((item) => item.id === DEVICE_ID);
+                    if (!published) {
+                        throw new Error('Expected published Toaster device');
+                    }
+                    return published.deviceState ?? null;
+                }
+                expect(publishedChunk()).toEqual(before);
+                const oldKit = structuredClone(selectedState().kit);
+                expect(effectiveEngine(oldKit)).toBeDefined();
+                expect(effectiveEngine(preset)).toBe(effectiveEngine(oldKit));
+                const oldHistory = structuredClone(commandUseCases.captureUndoHistory());
+                async function gate(): Promise<void> {
+                    entered.resolve();
+                    await release.promise;
+                }
+                registerHandlerMap({
+                    setTempo: {
+                        undoable: false,
+                        requiresAbortCompensation: false,
+                        describe: () => ({ label: 'Diagnostic gate' }),
+                        validate: () => true,
+                        execute: async () => {
+                            if (phase === 'post-commit') {
+                                return { status: 'written', afterCommit: gate, afterAmbiguousCommit: () => {} };
+                            }
+                            await gate();
+                            if (phase === 'rollback') {
+                                return { status: 'conflict' };
+                            }
+                            return { status: 'written' };
+                        },
+                    },
+                });
+                const factory = {
+                    type: 'setToasterFactoryKit',
+                    payload: {
+                        trackId: track.id,
+                        deviceId: DEVICE_ID,
+                        deviceIds: track.devices.map((item) => item.id),
+                        before,
+                        after,
+                        label: 'Load kit',
+                    },
+                } as const;
+                const sibling = { type: 'setTempo', payload: { bpm: 120 } } as const;
+                const actions = phase === 'post-commit' ? [sibling, factory] : [factory, sibling];
+                const pending = commandUseCases.executeAppActionBatch(actions);
+                batch = pending;
+                const reachedGate = await Promise.race([entered.promise.then(() => true), pending.then(() => false)]);
+                expect(reachedGate).toBe(true);
+                const visible = trackStore.value?.tracks[0]?.devices.find((item) => item.id === DEVICE_ID);
+                if (phase === 'post-commit') {
+                    expect(publishedChunk()).toEqual(after);
+                    expect(visible?.deviceState).toEqual(after);
+                    expect(selectedState().kit).toEqual(fromToasterKitState(after));
+                    expect(selectedState().kit.name).toBe(preset.name);
+                } else {
+                    expect(publishedChunk()).toEqual(before);
+                    expect(visible?.deviceState ?? null).toEqual(before);
+                    expect(selectedState().kit).toEqual(oldKit);
+                }
+                expect(visible?.id).toBe(DEVICE_ID);
+                expect(resolveEligibleDeviceWriteTarget(DEVICE_ID)).toMatchObject({
+                    status: 'eligible',
+                    trackId: track.id,
+                    deviceId: DEVICE_ID,
+                });
+                render(<ToasterPanel deviceId={DEVICE_ID} />);
+                view('Pattern');
+                fireEvent.click(screen.getByRole('button', { name: '16 Levels mode' }));
+                fireEvent.change(screen.getByRole('combobox', { name: '16 Levels target' }), {
+                    target: { value: 'decay' },
+                });
+                fireEvent.click(screen.getByRole('button', { name: 'Note repeat mode' }));
+                vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+                const pad = screen.getByTestId('toaster-pad-2');
+                fireEvent.mouseDown(pad, { button: 0 });
+                const lock = { name: 'decay', value: 3 / 16 };
+                expect(current.scheduleHit).toHaveBeenCalledWith(
+                    expect.objectContaining({ pad: 0, velocity: 127, padParams: [lock] })
+                );
+                const held = activeNoteRepeatSessions.get(DEVICE_ID);
+                expect(held).toMatchObject({ padIndex: 0, velocity: 127, lock });
+                release.resolve();
+                await act(async () => {
+                    await pending;
+                });
+                const outcome = await pending;
+                if (phase === 'rollback') {
+                    expect(outcome).toMatchObject({ status: 'conflicted' });
+                    expect(publishedChunk()).toEqual(before);
+                    expect(
+                        trackStore.value?.tracks[0]?.devices.find((item) => item.id === DEVICE_ID)?.deviceState ?? null
+                    ).toEqual(before);
+                    expect(commandUseCases.captureUndoHistory()).toEqual(oldHistory);
+                    expect(held?.lock).toEqual(lock);
+                } else {
+                    expect(outcome).toMatchObject({ status: 'committed' });
+                    expect(publishedChunk()).toEqual(after);
+                    expect(
+                        trackStore.value?.tracks[0]?.devices.find((item) => item.id === DEVICE_ID)?.deviceState
+                    ).toEqual(after);
+                    expect(selectedState().kit).toEqual(fromToasterKitState(after));
+                    expect(selectedState().kit.name).toBe(preset.name);
+                    expect(activeNoteRepeatSessions.get(DEVICE_ID)).toBe(held);
+                    if (phase === 'post-commit') {
+                        expect(held?.lock).toEqual(lock);
+                    } else {
+                        expect.soft(held?.lock).toBeUndefined();
+                    }
+                }
+                current.noteOn.mockClear();
+                current.scheduleHit.mockClear();
+                engine.getAudioTime.mockReturnValue(0.125);
+                act(() => {
+                    vi.advanceTimersByTime(125);
+                });
+                if (phase === 'commit') {
+                    expect.soft(current.noteOn).toHaveBeenCalledExactlyOnceWith(0, 127);
+                    expect.soft(current.scheduleHit).not.toHaveBeenCalled();
+                } else {
+                    expect(current.scheduleHit).toHaveBeenCalledExactlyOnceWith(
+                        expect.objectContaining({ pad: 0, velocity: 127, padParams: [lock] })
+                    );
+                }
+                fireEvent.mouseUp(pad);
+            } finally {
+                release.resolve();
+                try {
+                    if (batch) {
+                        await batch;
+                    }
+                } finally {
+                    disposeProject();
+                }
             }
         }
     );
