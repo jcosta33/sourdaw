@@ -5,8 +5,8 @@ import { type AppAction } from '#/utils/handlerContract';
 import { DEFAULT_TEMPO_BPM } from '#/utils/tempoDefaults';
 
 import { type ClipAutomationLaneSnapshot } from '../../events/arrangementClipStateSnapshots';
-import { getAlternativeClips } from '../../models/TrackAlternativeClips';
 import { type TakeLane } from '../../models/TakeLane';
+import { getAlternativeClips } from '../../models/TrackAlternativeClips';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 import { type Track } from '../../stores/trackStore';
 import { getTrackStoreState } from '../getTrackStoreState';
