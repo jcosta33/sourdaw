@@ -10,6 +10,7 @@ import {
     settleRuntimeOutputNotes,
     recordAcceptedOutputNotes,
     recordWorkerNotesOff,
+    reconcileStaleReleases,
 } from './yeastRuntimeOutputNotes';
 import {
     createYeastRuntimeSession,
@@ -780,6 +781,10 @@ async function processAdmittedYeastTransaction(
             throw new Error('Yeast Worker runtime changed during MIDI processing');
         }
         if (ticket && !ticket.isCurrent()) {
+            reconcileStaleReleases(session, processedEvents, generation, {
+                prepared: preparedRaw !== undefined,
+                fallbackTrackId: input.trackId,
+            });
             retireStalePreparedNode(node, preparedRaw, generation);
             return null;
         }

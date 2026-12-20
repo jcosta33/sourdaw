@@ -17,8 +17,12 @@ type OutputNoteState = Pick<
 
 const MAX_ACTIVE_OUTPUT_VOICES = 4096;
 
-function activeOutputNoteKey(trackId: string, channel: number, note: number): string {
-    return `${trackId}\u0000${channel}\u0000${note}`;
+function activeOutputNoteKey(trackId: string, channel: number, note: number, noteInstanceId?: string): string {
+    const base = `${trackId}\u0000${channel}\u0000${note}`;
+    if (noteInstanceId === undefined) {
+        return base;
+    }
+    return JSON.stringify([trackId, channel, note, noteInstanceId]);
 }
 
 export function emitNotesOff(session: OutputNoteState, notesOff: YeastNotesOffPayload[]): void {
@@ -66,7 +70,7 @@ export function collectActiveOutputNotes(session: OutputNoteState, generation: n
         return [];
     }
 
-    const notesByTrack = new Map<string, Array<{ channel: number; note: number }>>();
+    const notesByTrack = new Map<string, YeastNotesOffPayload['noteOffs']>();
     for (const activeNote of activeOutputNotes.values()) {
         if (activeNote.generation !== generation) {
             continue;
@@ -74,7 +78,14 @@ export function collectActiveOutputNotes(session: OutputNoteState, generation: n
         const notes = notesByTrack.get(activeNote.trackId) ?? [];
         const voiceCount = resolveActiveOutputVoiceCount(activeNote.voiceCount);
         for (let voice = 0; voice < voiceCount; voice++) {
-            notes.push({ channel: activeNote.channel, note: activeNote.note });
+            const identity: YeastNotesOffPayload['noteOffs'][number] = {
+                channel: activeNote.channel,
+                note: activeNote.note,
+            };
+            if (activeNote.noteInstanceId !== undefined) {
+                identity.noteInstanceId = activeNote.noteInstanceId;
+            }
+            notes.push(identity);
         }
         notesByTrack.set(activeNote.trackId, notes);
     }
@@ -125,6 +136,12 @@ function releaseOutputVoice(session: OutputNoteState, key: string, generation: n
     }
 }
 
+function releaseMatchingOutputVoice(session: OutputNoteState, identity: Omit<ActiveOutputNote, 'voiceCount'>): void {
+    const { trackId, channel, note, generation, noteInstanceId } = identity;
+    const exact = activeOutputNoteKey(trackId, channel, note, noteInstanceId);
+    releaseOutputVoice(session, exact, generation);
+}
+
 function attackOutputVoice(session: OutputNoteState, key: string, note: Omit<ActiveOutputNote, 'voiceCount'>): void {
     if (session.activeOutputVoiceCount >= MAX_ACTIVE_OUTPUT_VOICES) {
         throw new Error(`Yeast active output voice capacity exceeded (${MAX_ACTIVE_OUTPUT_VOICES})`);
@@ -153,11 +170,18 @@ export function recordAcceptedOutputNotes(
         }
         const trackId = event.trackId ?? fallbackTrackId;
         const { channel, note } = event.kind;
-        const key = activeOutputNoteKey(trackId, channel, note);
+        const key = activeOutputNoteKey(trackId, channel, note, event.noteInstanceId);
         if (event.kind.type === 'noteOn' && event.kind.velocity > 0) {
-            attackOutputVoice(session, key, { generation, trackId, channel, note });
+            const identity = { generation, trackId, channel, note, noteInstanceId: event.noteInstanceId };
+            attackOutputVoice(session, key, identity);
         } else {
-            releaseOutputVoice(session, key, generation);
+            releaseMatchingOutputVoice(session, {
+                trackId,
+                channel,
+                note,
+                generation,
+                noteInstanceId: event.noteInstanceId,
+            });
         }
     }
 }
@@ -172,8 +196,81 @@ export function recordWorkerNotesOff(
     }
     for (const payload of notesOff) {
         for (const noteOff of payload.noteOffs) {
-            const key = activeOutputNoteKey(payload.trackId, noteOff.channel, noteOff.note);
+            releaseMatchingOutputVoice(session, {
+                trackId: payload.trackId,
+                channel: noteOff.channel,
+                note: noteOff.note,
+                generation,
+                noteInstanceId: noteOff.noteInstanceId,
+            });
+        }
+    }
+}
+
+type StaleReleaseCollection = {
+    session: OutputNoteState;
+    generation: number;
+    fallbackTrackId: string;
+    byTrack: Map<string, YeastNotesOffPayload['noteOffs']>;
+    consumed: Map<string, number>;
+};
+
+function collectStaleRelease(state: StaleReleaseCollection, event: MidiEvent): void {
+    if (event.kind.type !== 'noteOn' && event.kind.type !== 'noteOff') {
+        return;
+    }
+    const trackId = event.trackId ?? state.fallbackTrackId;
+    const key = activeOutputNoteKey(trackId, event.kind.channel, event.kind.note, event.noteInstanceId);
+    if (event.kind.type === 'noteOn' && event.kind.velocity > 0) {
+        return;
+    }
+    const active = state.session.activeOutputNotes.get(key);
+    const count = state.consumed.get(key) ?? 0;
+    if (
+        !active ||
+        active.generation !== state.generation ||
+        count >= resolveActiveOutputVoiceCount(active.voiceCount)
+    ) {
+        return;
+    }
+    const off: YeastNotesOffPayload['noteOffs'][number] = { channel: event.kind.channel, note: event.kind.note };
+    if (event.noteInstanceId !== undefined) {
+        off.noteInstanceId = event.noteInstanceId;
+    }
+    if (Number.isFinite(event.timeSamples)) {
+        off.sampleFrame = event.timeSamples;
+    }
+    const notes = state.byTrack.get(trackId) ?? [];
+    notes.push(off);
+    state.byTrack.set(trackId, notes);
+    state.consumed.set(key, count + 1);
+}
+
+export function reconcileStaleReleases(
+    session: OutputNoteState,
+    events: readonly MidiEvent[],
+    generation: number,
+    options: { prepared: boolean; fallbackTrackId: string }
+): void {
+    const { prepared, fallbackTrackId } = options;
+    if (prepared || session.generation !== generation) {
+        return;
+    }
+    const state: StaleReleaseCollection = {
+        session,
+        generation,
+        fallbackTrackId,
+        byTrack: new Map(),
+        consumed: new Map(),
+    };
+    for (const event of events) {
+        collectStaleRelease(state, event);
+    }
+    const payload = Array.from(state.byTrack, ([trackId, noteOffs]) => ({ trackId, noteOffs }));
+    for (const [key, count] of state.consumed) {
+        for (let index = 0; index < count; index++) {
             releaseOutputVoice(session, key, generation);
         }
     }
+    emitNotesOff(session, payload);
 }

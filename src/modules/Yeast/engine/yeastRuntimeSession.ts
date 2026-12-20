@@ -85,6 +85,7 @@ export type ActiveOutputNote = {
     channel: number;
     note: number;
     voiceCount: number;
+    noteInstanceId?: string;
 };
 
 type PendingAllNotesOff = {

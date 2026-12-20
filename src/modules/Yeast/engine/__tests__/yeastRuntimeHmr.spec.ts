@@ -353,9 +353,9 @@ describe('yeastRuntime HMR migration', () => {
             pendingOutputPanic: true,
             pendingAllNotesOff: null,
             activeOutputNotes: new Map([
-                ['track-new:1:72', { generation: 8, trackId: 'track-new', channel: 1, note: 72, voiceCount: 1 }],
+                ['track-new:1:72', { generation: 8, trackId: 'track-new', channel: 1, note: 72, voiceCount: 2 }],
             ]),
-            activeOutputVoiceCount: 1,
+            activeOutputVoiceCount: 2,
         };
         retainedHmrState.value = retainedSession;
         const runtime = await import('../yeastRuntime');
@@ -368,7 +368,13 @@ describe('yeastRuntime HMR migration', () => {
         expect(releases).toHaveBeenCalledTimes(1);
         expect(releases).toHaveBeenCalledWith([
             ...pending,
-            { trackId: 'track-new', noteOffs: [{ channel: 1, note: 72 }] },
+            {
+                trackId: 'track-new',
+                noteOffs: [
+                    { channel: 1, note: 72 },
+                    { channel: 1, note: 72 },
+                ],
+            },
         ]);
         expect(panic).toHaveBeenCalledTimes(1);
         expect(worker.destroy).toHaveBeenCalledTimes(1);
