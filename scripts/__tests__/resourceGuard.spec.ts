@@ -1510,6 +1510,48 @@ describe('process identity ownership', () => {
         expect(signals).toEqual([]);
     });
 
+    it('treats a readable C-format start mismatch as reused when the inherited reader is unavailable', () => {
+        const { host } = fixture([row(200, 1, 200, 30)], [[200, replacementStart]], undefined, []);
+
+        expect(observeProcessIdentity(200, originalStart, host)).toMatchObject({
+            storedStartedAt: originalStart,
+            currentStartedAt: replacementStart,
+            state: 'reused',
+        });
+        expect(isSameProcess(200, originalStart, host)).toBe(false);
+        expect(storageIdentityState({ pid: 200, startedAt: originalStart }, undefined, host)).toBe('replaced');
+        expect(observeProcessIdentity(200, legacyLocalizedStart, host).state).toBe('unknown');
+        expect(isSameProcess(200, legacyLocalizedStart, host)).toBe(true);
+    });
+
+    it('records a C-format tracked root replacement from the census snapshot without fresh probe evidence', () => {
+        const snapshotMismatchStart = 'Mon Nov  9 10:05:00 2026';
+        const { host, signals } = fixture([row(100, 1, 100, 1, false, snapshotMismatchStart)], [], undefined, []);
+        const tracked = new Map([[100, originalStart]]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBeUndefined();
+        expect(tree.invalidated.get(100)?.has(originalStart)).toBe(true);
+        expect(tree.pending.has(100)).toBe(true);
+        expect(tracked.get(100)).toBe(originalStart);
+        terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
+        expect(signals).toEqual([]);
+    });
+
+    it('withholds the root group signal for a legacy stored start with mismatching snapshot evidence', () => {
+        const snapshotMismatchStart = 'Mon Nov  9 10:05:00 2026';
+        const { host, signals } = fixture([row(100, 1, 100, 1, false, snapshotMismatchStart)], [], undefined, []);
+        const tracked = new Map([[100, legacyLocalizedStart]]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBe(1);
+        expect(tracked.get(100)).toBe(legacyLocalizedStart);
+        expect(tree.invalidated.size).toBe(0);
+        expect(tree.pending.size).toBe(0);
+        terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
+        expect(signals).toEqual([]);
+    });
+
     it.each(['RSS sampling', 'termination', 'liveness'] as const)(
         'rejects replacement readmission from a parent edge observed before its identity change: %s',
         (route) => {

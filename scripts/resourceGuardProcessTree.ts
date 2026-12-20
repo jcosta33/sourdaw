@@ -103,6 +103,13 @@ type StoredStartComparisonResult = {
     inheritedStartedAt?: string;
 };
 
+const cLocaleStartTimePattern =
+    /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?: [1-9]|[12]\d|3[01]) \d{2}:\d{2}:\d{2} \d{4}$/;
+
+function isCLocaleStartTime(value: string): boolean {
+    return cLocaleStartTimePattern.test(value);
+}
+
 // An unreadable legacy probe is not proof of replacement.
 function compareStoredStartResult(
     host: Pick<ProcessTreeHost, 'processStartedAtInherited'>,
@@ -120,8 +127,11 @@ function compareStoredStartResult(
     if (inheritedStartedAt === storedStartedAt) {
         return { state: 'match', inheritedStartedAt };
     }
-    if (currentStartedAt === undefined || inheritedStartedAt === undefined) {
+    if (currentStartedAt === undefined) {
         return { state: 'unavailable', inheritedStartedAt };
+    }
+    if (inheritedStartedAt === undefined) {
+        return { state: isCLocaleStartTime(storedStartedAt) ? 'mismatch' : 'unavailable' };
     }
     return { state: 'mismatch', inheritedStartedAt };
 }
@@ -476,16 +486,24 @@ export function terminateProcessTree(
     const rows = host.processTable(sessionToken);
     const sampled = rows === undefined ? undefined : sampleProcessRows(pid, tree, rows, sessionToken, host);
     const rootStoredStart = tracked.get(pid);
+    const rootRowStartedAt = sampled?.rows.find((row) => row.pid === pid)?.startedAt;
     const rootCurrentStart = rootStoredStart === undefined ? undefined : host.processStartedAt(pid);
     const rootComparisonResult =
         rootStoredStart === undefined
             ? undefined
             : compareStoredStartResult(host, pid, rootStoredStart, rootCurrentStart);
+    const rootRowComparisonResult =
+        rootStoredStart === undefined || rootRowStartedAt === undefined || rootRowStartedAt === rootCurrentStart
+            ? rootComparisonResult
+            : compareStoredStartResult(host, pid, rootStoredStart, rootRowStartedAt);
     const rootComparison = rootComparisonResult?.state;
-    const rootReplaced = tree.invalidated.has(pid) || rootComparison === 'mismatch';
+    const rootRowComparison = rootRowComparisonResult?.state;
+    const rootReplaced = tree.invalidated.has(pid) || rootComparison === 'mismatch' || rootRowComparison === 'mismatch';
     const rootUnreadableWithEvidence =
-        rootComparison === 'unavailable' &&
-        (rootCurrentStart !== undefined || rootComparisonResult?.inheritedStartedAt !== undefined);
+        (rootComparison === 'unavailable' &&
+            (rootCurrentStart !== undefined || rootComparisonResult?.inheritedStartedAt !== undefined)) ||
+        (rootRowComparison === 'unavailable' &&
+            (rootRowStartedAt !== undefined || rootRowComparisonResult?.inheritedStartedAt !== undefined));
     const rootTreeSignalAuthorized = !rootReplaced && !rootUnreadableWithEvidence;
     if (host.platform() === 'win32' && rootTreeSignalAuthorized) {
         host.terminateWindowsTree(pid);
