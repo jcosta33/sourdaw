@@ -21,6 +21,12 @@ async function captureMix(page: Page, info: TestInfo, label: string): Promise<Fl
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
         await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
+        await dialog.getByRole('radio', { name: 'Whole project' }).check();
+        await expect(dialog.getByRole('radio', { name: 'Whole project' })).toBeChecked();
+        const autoTail = dialog.getByLabel('Auto-detect');
+        await autoTail.uncheck();
+        await dialog.getByLabel('Tail seconds').fill('0');
+        await expect(dialog.getByLabel('Tail seconds')).toHaveValue('0');
         await dialog.getByRole('button', { name: '44.1k', exact: true }).click();
         await expect(dialog.getByRole('button', { name: '44.1k', exact: true })).toHaveAttribute(
             'aria-pressed',
@@ -42,6 +48,7 @@ async function captureMix(page: Page, info: TestInfo, label: string): Promise<Fl
             return { sampleRate: buffer.sampleRate, samples: Array.from(buffer.getChannelData(0)) };
         }, bytes.toString('base64'));
         expect(decoded.sampleRate).toBe(44_100);
+        expect(decoded.samples).toHaveLength(352_800);
         await dialog.getByRole('button', { name: 'Close' }).click();
         return Float32Array.from(decoded.samples);
     } finally {
