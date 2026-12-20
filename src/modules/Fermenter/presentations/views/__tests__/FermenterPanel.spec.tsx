@@ -198,7 +198,8 @@ describe('FermenterPanel', () => {
         it('shows the project patch selected layer in the oscillator context', () => {
             storeState.value = makeState({ activeLayer: 1, numLayers: 1 });
             renderPanel();
-            expect(screen.getByText('Editing Layer 2 · inactive')).toBeInTheDocument();
+            expect(screen.getByText('Layer 2 edit target · inactive')).toBeInTheDocument();
+            expect(screen.getByText('Patch settings may differ from individual layers')).toBeInTheDocument();
         });
 
         it('shows the filter controls when the Filter tab is clicked', () => {

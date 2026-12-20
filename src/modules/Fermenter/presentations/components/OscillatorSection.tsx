@@ -61,9 +61,12 @@ export const OscillatorSection = ({
     return (
         <Stack gap={2} role="group" aria-label="Oscillator edit context" className="w-full min-w-0 max-w-[300px]">
             <div className="text-xs font-medium text-foreground">
-                Editing Layer {activeLayer + 1}
+                Layer {activeLayer + 1} edit target
                 {activeLayer >= numLayers ? ' · inactive' : null}
             </div>
+            {numLayers > 1 || activeLayer >= numLayers ? (
+                <div className="text-xs text-muted-foreground">Patch settings may differ from individual layers</div>
+            ) : null}
             <Row role="group" aria-label="Oscillator engine" align="stretch" wrap gap={0.5}>
                 {ENGINE_NAMES.map((name, i) => (
                     <DawPluginChip
@@ -97,7 +100,7 @@ export const OscillatorSection = ({
             {engine === 0 || engine === 1 ? (
                 <div>
                     <div className="text-xs text-muted-foreground">
-                        {showPW ? 'Base waveform model · pulse width not shown' : 'Base waveform shape · model'}
+                        {showPW ? 'Patch waveform model · pulse width not shown' : 'Patch waveform model'}
                     </div>
                     <div className="overflow-clip rounded-md border border-border/20 bg-black/20 [&>canvas]:max-w-full">
                         <OscillatorWaveform
@@ -111,7 +114,9 @@ export const OscillatorSection = ({
                     </div>
                 </div>
             ) : (
-                <div className="text-xs text-muted-foreground">No base waveform model for this engine.</div>
+                <div className="text-xs text-muted-foreground">
+                    Stored patch waveform setting · model available for Wavetable and Analog
+                </div>
             )}
 
             {/* Knob row: Level + Coarse + Fine + (PW) */}
