@@ -161,6 +161,14 @@ async function killAndWait(pid: number | undefined): Promise<void> {
     await waitUntil(() => !isAlive(pid));
 }
 
+function lockOwnerToken(lockPath: string): string {
+    const owner: unknown = JSON.parse(readFileSync(join(lockPath, 'owner.json'), 'utf8'));
+    if (typeof owner !== 'object' || owner === null || !('token' in owner) || typeof owner.token !== 'string') {
+        throw new Error('lock owner token is missing');
+    }
+    return owner.token;
+}
+
 // Each real guarded command ends in a storage file proof that can spend its whole
 // five-second deadline retaking catalogs on a busy host.
 const GUARDED_CASE_TIMEOUT_MS = 20_000;
@@ -897,15 +905,11 @@ process.stdout.write(cp.execFileSync('/bin/ps', process.argv.slice(2), { encodin
             );
 
             expect(() => acquireResourceLock({ root })).toThrow(/validation is busy/);
-            expect((JSON.parse(readFileSync(join(lockPath, 'owner.json'), 'utf8')) as { token: string }).token).toBe(
-                'old-localized-owner'
-            );
+            expect(lockOwnerToken(lockPath)).toBe('old-localized-owner');
 
             restore('PATH');
             expect(() => acquireResourceLock({ root })).toThrow(/validation is busy/);
-            expect((JSON.parse(readFileSync(join(lockPath, 'owner.json'), 'utf8')) as { token: string }).token).toBe(
-                'old-localized-owner'
-            );
+            expect(lockOwnerToken(lockPath)).toBe('old-localized-owner');
         } finally {
             restore('PATH');
             restore('LANG');
@@ -947,11 +951,13 @@ process.stdout.write(cp.execFileSync('/bin/ps', process.argv.slice(2), { encodin
                 throw new Error('localized owner process did not start');
             }
             childPid = pid;
-            const perPidStart = (env?: NodeJS.ProcessEnv) =>
-                spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
-                    encoding: 'utf8',
-                    ...(env === undefined ? {} : { env }),
-                }).stdout.trim();
+            const psArgs = ['-o', 'lstart=', '-p', String(pid)];
+            const perPidStart = (env?: NodeJS.ProcessEnv) => {
+                if (env === undefined) {
+                    return spawnSync('ps', psArgs, { encoding: 'utf8' }).stdout.trim();
+                }
+                return spawnSync('ps', psArgs, { encoding: 'utf8', env }).stdout.trim();
+            };
             await waitUntil(() => perPidStart(psStartTimeEnvironment()) !== '', 5_000);
             const storedStart = perPidStart(psStartTimeEnvironment());
             expect(storedStart).not.toBe('');
@@ -986,9 +992,7 @@ process.exit(result.status ?? 1);
             );
 
             expect(() => acquireResourceLock({ root })).toThrow(/validation is busy/);
-            expect((JSON.parse(readFileSync(join(lockPath, 'owner.json'), 'utf8')) as { token: string }).token).toBe(
-                'c-format-owner'
-            );
+            expect(lockOwnerToken(lockPath)).toBe('c-format-owner');
 
             restore('PATH');
             expect(() => acquireResourceLock({ root })).toThrow(/validation is busy/);
@@ -1240,16 +1244,19 @@ describe('process identity ownership', () => {
         rssBytes: number,
         sessionOwned = false,
         startedAt?: string
-    ) {
-        return {
+    ): ProcessRows[number] {
+        const processRow: ProcessRows[number] = {
             pid,
             parentPid,
             processGroupId,
             rssBytes,
             sessionOwned,
             command: 'fixture',
-            ...(startedAt === undefined ? {} : { startedAt }),
         };
+        if (startedAt !== undefined) {
+            processRow.startedAt = startedAt;
+        }
+        return processRow;
     }
 
     const originalStart = 'Mon Nov  9 10:00:00 2026';

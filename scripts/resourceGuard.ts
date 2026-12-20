@@ -466,11 +466,10 @@ function resourceReservationRoot(root: string): string {
 // inherited timezone and character-set locale. LC_ALL would override LC_TIME, so
 // move its effective character-set value to LC_CTYPE before removing it.
 export function psStartTimeEnvironment(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-    const env = { ...source };
-    if (env.LC_ALL !== undefined && env.LC_ALL !== '') {
-        env.LC_CTYPE = env.LC_ALL;
+    const { LC_ALL: lcAll, ...env } = source;
+    if (lcAll !== undefined && lcAll !== '') {
+        env.LC_CTYPE = lcAll;
     }
-    delete env.LC_ALL;
     env.LC_TIME = 'C';
     return env;
 }

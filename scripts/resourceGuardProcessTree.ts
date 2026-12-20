@@ -1,3 +1,5 @@
+import { compareStoredStart, rootTreeSignalAuthorized } from './resourceGuardProcessStart.ts';
+
 export type ProcessRow = {
     pid: number;
     parentPid: number;
@@ -95,54 +97,6 @@ export function sampleProcessTree(
         return undefined;
     }
     return sampleProcessRows(rootPid, tree, rows, sessionToken, host).rssBytes;
-}
-
-type StoredStartComparison = 'match' | 'mismatch' | 'unavailable';
-type StoredStartComparisonResult = {
-    state: StoredStartComparison;
-    inheritedStartedAt?: string;
-};
-
-const cLocaleStartTimePattern =
-    /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?: [1-9]|[12]\d|3[01]) \d{2}:\d{2}:\d{2} \d{4}$/;
-
-function isCLocaleStartTime(value: string): boolean {
-    return cLocaleStartTimePattern.test(value);
-}
-
-// An unreadable legacy probe is not proof of replacement.
-function compareStoredStartResult(
-    host: Pick<ProcessTreeHost, 'processStartedAtInherited'>,
-    pid: number,
-    storedStartedAt: string,
-    currentStartedAt: string | undefined
-): StoredStartComparisonResult {
-    if (currentStartedAt === storedStartedAt) {
-        return { state: 'match' };
-    }
-    if (host.processStartedAtInherited === undefined) {
-        return { state: currentStartedAt === undefined ? 'unavailable' : 'mismatch' };
-    }
-    const inheritedStartedAt = host.processStartedAtInherited(pid);
-    if (inheritedStartedAt === storedStartedAt) {
-        return { state: 'match', inheritedStartedAt };
-    }
-    if (currentStartedAt === undefined) {
-        return { state: 'unavailable', inheritedStartedAt };
-    }
-    if (inheritedStartedAt === undefined) {
-        return { state: isCLocaleStartTime(storedStartedAt) ? 'mismatch' : 'unavailable' };
-    }
-    return { state: 'mismatch', inheritedStartedAt };
-}
-
-function compareStoredStart(
-    host: Pick<ProcessTreeHost, 'processStartedAtInherited'>,
-    pid: number,
-    storedStartedAt: string,
-    currentStartedAt: string | undefined
-): StoredStartComparison {
-    return compareStoredStartResult(host, pid, storedStartedAt, currentStartedAt).state;
 }
 
 function readTrackedStarts(
@@ -485,31 +439,11 @@ export function terminateProcessTree(
     const tracked = tree.identities;
     const rows = host.processTable(sessionToken);
     const sampled = rows === undefined ? undefined : sampleProcessRows(pid, tree, rows, sessionToken, host);
-    const rootStoredStart = tracked.get(pid);
-    const rootRowStartedAt = sampled?.rows.find((row) => row.pid === pid)?.startedAt;
-    const rootCurrentStart = rootStoredStart === undefined ? undefined : host.processStartedAt(pid);
-    const rootComparisonResult =
-        rootStoredStart === undefined
-            ? undefined
-            : compareStoredStartResult(host, pid, rootStoredStart, rootCurrentStart);
-    const rootRowComparisonResult =
-        rootStoredStart === undefined || rootRowStartedAt === undefined || rootRowStartedAt === rootCurrentStart
-            ? rootComparisonResult
-            : compareStoredStartResult(host, pid, rootStoredStart, rootRowStartedAt);
-    const rootComparison = rootComparisonResult?.state;
-    const rootRowComparison = rootRowComparisonResult?.state;
-    const rootReplaced = tree.invalidated.has(pid) || rootComparison === 'mismatch' || rootRowComparison === 'mismatch';
-    const rootUnreadableWithEvidence =
-        (rootComparison === 'unavailable' &&
-            (rootCurrentStart !== undefined || rootComparisonResult?.inheritedStartedAt !== undefined)) ||
-        (rootRowComparison === 'unavailable' &&
-            (rootRowStartedAt !== undefined || rootRowComparisonResult?.inheritedStartedAt !== undefined));
-    const rootTreeSignalAuthorized = !rootReplaced && !rootUnreadableWithEvidence;
-    if (host.platform() === 'win32' && rootTreeSignalAuthorized) {
-        host.terminateWindowsTree(pid);
-        return;
-    }
-    if (host.platform() !== 'win32' && rootTreeSignalAuthorized) {
+    if (rootTreeSignalAuthorized(pid, tree, sampled?.rows, host)) {
+        if (host.platform() === 'win32') {
+            host.terminateWindowsTree(pid);
+            return;
+        }
         try {
             host.kill(-pid, signal);
         } catch {
