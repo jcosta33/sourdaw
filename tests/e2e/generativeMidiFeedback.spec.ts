@@ -128,14 +128,14 @@ async function readToastGeometry(page: Page) {
         const intersects = (left: DOMRect, right: DOMRect): boolean =>
             Math.min(left.right, right.right) > Math.max(left.left, right.left) &&
             Math.min(left.bottom, right.bottom) > Math.max(left.top, right.top);
-        const tabs = [...document.querySelectorAll<HTMLButtonElement>('button')].filter((button) =>
+        const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).filter((button) =>
             ['Patterns', 'AI'].includes((button.textContent ?? '').trim())
         );
-        const interactive = [
-            ...document.querySelectorAll<HTMLElement>(
+        const interactive = Array.from(
+            document.querySelectorAll<HTMLElement>(
                 'button, a[href], input, textarea, select, [role="button"], [role="radio"], [role="slider"], [role="combobox"], [role="checkbox"], [role="switch"]'
-            ),
-        ].filter((element) => !toast.contains(element));
+            )
+        ).filter((element) => !toast.contains(element));
         const overlaps = interactive.filter((element) => intersects(toastRect, element.getBoundingClientRect()));
         return {
             insideViewport:
