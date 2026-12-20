@@ -260,9 +260,9 @@ function buildBranchGraph({
     }
     const bandY = split ? 112 : 65;
     const bandNodes: Node[] = [];
-    active.slice(0, layout.routedCount).forEach((band, index) => {
+    for (const [index, band] of active.slice(0, layout.routedCount).entries()) {
         bandNodes.push(bandNode(band, index, position(index), bandY));
-    });
+    }
     if (layout.directSide) {
         bandNodes.push(add({ id: 'direct', label: 'Direct Side', x: position(1), y: bandY }));
     }
@@ -281,10 +281,10 @@ function buildBranchGraph({
     const connections = connectBranchNodes({ input, split, bandNodes, sum, output });
     const outputBottom = output.y + output.height;
     if (mode === 'mid-side') {
-        active.slice(2).forEach((band, offset) => {
+        for (const [offset, band] of active.slice(2).entries()) {
             const index = offset + 2;
             bandNode(band, index, ((index - 1.5) * graphWidth) / Math.max(count - 2, 1), outputBottom + 24);
-        });
+        }
     }
     return {
         nodes,
