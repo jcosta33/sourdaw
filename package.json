@@ -73,6 +73,7 @@
         "branch:prune": "node scripts/trustedGithubWriteBootstrap.ts branch:prune",
         "issue:reconcile": "node scripts/trustedGithubWriteBootstrap.ts issue:reconcile",
         "issue:claim": "node scripts/trustedGithubWriteBootstrap.ts issue:claim",
+        "issue:release": "node scripts/trustedGithubWriteBootstrap.ts issue:release",
         "issue:handback": "node scripts/trustedGithubWriteBootstrap.ts issue:handback",
         "issue:file": "node scripts/fileTrackerIssue.ts",
         "audio:deadline": "node scripts/measureRenderDeadline.ts",
