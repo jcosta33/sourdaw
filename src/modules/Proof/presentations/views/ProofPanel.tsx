@@ -523,8 +523,13 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                         className="flex min-w-0 flex-wrap items-center gap-1"
                     >
                         <span className="text-xs text-muted-foreground">Signal order</span>
-                        {/* Restored and edited chain orders are validated as unique module IDs. */}
-                        {patch.chainOrder.map((moduleId) => renderSectionChip(MODULE_LABELS[moduleId]!))}
+                        {patch.chainOrder.map((moduleId) => {
+                            const name = MODULE_LABELS[moduleId];
+                            if (name === undefined) {
+                                throw new Error(`Invalid Proof module index: ${moduleId}`);
+                            }
+                            return renderSectionChip(name);
+                        })}
                     </div>
                     {TRAILING_SECTIONS.map(renderSectionChip)}
                 </div>
