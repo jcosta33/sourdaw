@@ -70,7 +70,7 @@ presentations/  →  useCases/  →  repositories/ | stores/ | services/
 - Business/IO never imports `presentations/` (`business-no-presentations`).
 - Only `useCases/` orchestrate `repositories/` (`usecases-only-write-boundary-to-repositories`).
 - Repositories never import any module's `useCases|handlers|presentations` (`repositories-no-business`), and avoid foreign stores/events; same-module store access stays a thin adapter.
-- Models, events, services, validators, and transformers stay pure (`*-are-pure` / `*-must-stay-pure`).
+- Models, events, services, validators, and transformers stay pure (`*-are-pure` / `*-must-stay-pure`). Keep vendor and library runtime handles out of them and public data payloads; a module may call the library it owns. Type-only references inside that module are allowed, as are React types in presentation.
 - Replay and projection computations use recorded identities, times and seeds; creation boundaries may
   mint values once and carry them in the resulting data. The static guard rejects direct property reads
   of ambient clock and random APIs, `Date()` with any arguments, and `new Date()` with no arguments
@@ -97,7 +97,7 @@ Never `export type` from `useCases/index.ts` (`no-usecase-type-exports-on-index`
 
 ### 7. Repositories touch metal; engine does not import repositories
 
-Use cases reach owner-private repositories for storage. An eager store may compose an existing infrastructure storage adapter with an owner-local codec and cache in its stores layer. Preserve keys, formats, validation, and failure behavior unless deliberately revising the contract; update persisted-state path classification when a durable owner moves.
+Use cases reach owner-private repositories for storage. An eager store may compose a domain-free adapter under `src/infra/store/storage/` with an owner-local codec and cache in its stores layer. Each caller owns its key, data scope, validation and failure policy. Preserve keys, formats, validation, and failure behavior unless deliberately revising the contract; update persisted-state path classification when a durable owner moves.
 
 A completion marker for multiple writes must follow successful commit of every required transaction; request success alone is not a commit.
 

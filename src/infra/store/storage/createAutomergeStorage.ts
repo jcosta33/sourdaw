@@ -21,7 +21,7 @@ import { projectPendingFlush } from './projectPendingFlush';
 import { rebaseDurableFields } from './rebaseDurableFields';
 import { reconcileCrdtSlot, type CrdtEntityIdentityByField, type CrdtSlotPresence } from './reconcileCrdtSlot';
 import { runMetadataMutation, type MetadataMutation } from './runMetadataMutation';
-import { type StorageAdapter, type StorageHydrateOptions } from './types';
+import { type AutomergeStorageRebasePendingInput, type StorageAdapter, type StorageHydrateOptions } from './types';
 
 type AutomergeStorageDocId = string;
 export const AUTOMERGE_STORAGE_PUBLICATION_EVIDENCE_KEY = '_storagePublicationEvidence';
@@ -263,14 +263,9 @@ type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
      */
     crdtEntityIdentity?: CrdtEntityIdentityByField;
     /** Rebase a deferred local value over a newer hydrated value. */
-    rebasePending?: (input: {
-        baseValue: TData | null;
-        pendingValue: TData | null;
-        hydratedValue: TData;
-        metadata: TWriteMetadata | null;
-        /** Read-only authority paired with hydratedValue, including sibling slots. */
-        document: AutomergeStorageReadableDoc | undefined;
-    }) => TData | null;
+    rebasePending?: (
+        input: AutomergeStorageRebasePendingInput<TData, TWriteMetadata, AutomergeStorageReadableDoc>
+    ) => TData | null;
     /** Re-evaluate a pending journal when document heads change but this slot does not. */
     rebasePendingOnDocumentChange?: true;
     /** Opt in to immutable owner-local metadata captured at each actual set or clear. */
@@ -308,6 +303,19 @@ export type AutomergeStorageAdapter<TData, TWriteMetadata = never> = StorageAdap
      * metadata of a write that rolled back or already committed.
      */
     readOwnPendingWriteMetadata(): TWriteMetadata | null;
+    /**
+     * The write metadata of the pending writes the caller may see, with writes that recorded none
+     * omitted. A reader inside a scoped transaction owner sees that owner's journal and the unscoped
+     * write's: it must never author over another open transaction's uncommitted edit, which may still roll
+     * back. A reader outside every owner (a notification during an action's `await`) sees every owner's
+     * journal, because it shows what is pending, even when a later write by another owner is the visible
+     * one. The journals are ordered by each owner's latest write, so an owner's earlier entries can sort
+     * after another owner's newer ones: the order says nothing about when an individual entry was
+     * authored across owners. An entry is gone once its write commits or rolls back; `setProjected`
+     * replaces the visible value but keeps the write, and so its journal. Inside a preview, only that
+     * preview's journal.
+     */
+    readPendingWriteMetadata(): readonly TWriteMetadata[];
     prepareSet?(
         scope: object | undefined,
         value: TData,
@@ -2314,6 +2322,8 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                     hydratedValue: projectedValue,
                     document,
                     metadata: successor.metadata === null ? null : metadataJournal.freeze(successor.metadata),
+                    flushBaseUnknown: successor.flushBaseUnknown,
+                    baseDocumentPresence: successor.baseDocumentPresence,
                 });
             } else if (
                 toCrdt &&
@@ -2695,20 +2705,26 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             return intendedValue;
         }
         settleUnscopedPredecessor(context.commitOwner);
+        // The snapshot must describe the document the rebase will reconcile
+        // over: the settlement may have just added or removed nodes.
+        const intentBaseDocumentPresence = captureBaseDocumentPresence();
         if (!writeMetadata || !rebasePending) {
             return intendedValue;
         }
         if (cachedValue === null) {
             return intendedValue;
         }
+        const rebased = rebasePending({
+            baseValue: intentBase,
+            pendingValue: intendedValue,
+            hydratedValue: cachedValue,
+            document: committedAuthorityDocument,
+            metadata,
+            flushBaseUnknown: false, // the new intent's base is this settled visible value
+            baseDocumentPresence: intentBaseDocumentPresence,
+        });
         return guardInboundValue(
-            rebasePending({
-                baseValue: intentBase,
-                pendingValue: intendedValue,
-                hydratedValue: cachedValue,
-                document: committedAuthorityDocument,
-                metadata,
-            }),
+            keepLocalRuntimeState(rebased, intendedValue, { keepLocalRuntimeState: true }),
             'visible'
         );
     };
@@ -2985,6 +3001,24 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             return pendingWritesByOwner.get(owner)?.metadata ?? null;
         },
 
+        readPendingWriteMetadata(): readonly TWriteMetadata[] {
+            if (activeAutomergeStoragePreview) {
+                const previewJournal = (activeAutomergeStoragePreview.metadata.get(previewIdentity) ??
+                    null) as TWriteMetadata | null;
+                return previewJournal === null ? [] : [previewJournal];
+            }
+            const scopedOwner = getCurrentAutomergeStorageMutationOwner();
+            const visible: AdapterPendingWrite[] = [];
+            for (const [owner, pending] of pendingWritesByOwner) {
+                if (scopedOwner === undefined || owner === scopedOwner || owner === unscopedCommitOwner) {
+                    visible.push(pending);
+                }
+            }
+            return visible
+                .toSorted((left, right) => left.revision - right.revision)
+                .flatMap((pending) => (pending.metadata === null ? [] : [pending.metadata]));
+        },
+
         registerInboundSanitizer(sanitize): void {
             inboundSanitizersBySlot.set(getInboundSanitizerKey(docId, key), {
                 discardsRaw: discardsRaw ?? ((raw) => raw),
@@ -3235,6 +3269,8 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                                 visiblePending.metadata === null
                                     ? null
                                     : metadataJournal.freeze(visiblePending.metadata),
+                            flushBaseUnknown: visiblePending.flushBaseUnknown,
+                            baseDocumentPresence: visiblePending.baseDocumentPresence,
                         });
                     } else if (
                         visiblePending.value !== null &&

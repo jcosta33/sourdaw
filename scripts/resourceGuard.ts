@@ -27,7 +27,7 @@ import {
     SOURDAW_E2E_RUN_TOKEN_ENV,
     originAnswers,
 } from './e2eServerIdentity.ts';
-import { spawnCapture } from './githubAppIdentity.ts';
+import { githubAuthorizationGitEnv, spawnCapture } from './githubAppIdentity.ts';
 import {
     GUARD_FAILURES_DIR,
     guardFailureReceiptPath,
@@ -2694,7 +2694,7 @@ export type DetectedLane = {
 };
 
 const defaultCapture = (command: string, args: string[], cwd?: string): string =>
-    spawnCapture(command, args, { cwd, trim: false });
+    spawnCapture(command, args, { cwd, env: githubAuthorizationGitEnv(), trim: false });
 
 export function detectAuthorLane(
     cwd: string = process.cwd(),

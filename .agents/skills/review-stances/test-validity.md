@@ -17,7 +17,7 @@ release and provenance drift in `release-provenance-drift.md`.
 ## Standing probes
 
 1. **Conditional admission: the case can finish without reaching its subject.**
-   Read the "Affected end-to-end" jobs on the head for a Playwright case. From the fixed
+   Run a Playwright case on the head under the guard (`pnpm guard --profile broad -- pnpm test:e2e <spec>`) and read the latest nightly result for it. From the fixed
    commit check whether any assertion is reachable only through the conditional; a Vitest case takes
    the mutation under the focused guard directly.
    A body inside `if (await locator.isVisible().catch(() => false))`, an optional locator, an early
@@ -232,6 +232,13 @@ src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts` and
    Vitest fixture through the wrapper, hold an import after worker setup, and assert the persisted
    stages on both sides of that boundary. Remove the reporter or setup marker to make the fixture
    fail; process presence alone is not a worker-admission oracle. (#5231)
+10. **A redo-capture test mutates after the capture and reloads before replay (#5282, #8719).** Failure: a
+    recording test checks Undo → Redo immediately and never has a later peer take or comp edit present when the
+    stale redo capture is read, so losing it stays green. Probe: after the real recording commit, add a same-clip
+    peer take with a distinct payload and edit comp regions, confirm raw truth holds them, then Undo → Redo and
+    compare raw Automerge truth and projection for exact identities and payload. Round-trip the entry through
+    session hydration so the paired inverse and redo arrays are independent, and keep a legacy entry control.
+    Removing the undo-time refresh, or making Redo read only the commit-time capture, must fail the case.
 
 ## Retired lessons
 

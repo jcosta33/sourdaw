@@ -98,7 +98,11 @@ function makeAudioNode(): AudioNode {
 }
 
 function makeOfflineCtx(): OfflineAudioContext {
-    return { sampleRate: SAMPLE_RATE, currentTime: 0 } as unknown as OfflineAudioContext;
+    return {
+        sampleRate: SAMPLE_RATE,
+        currentTime: 0,
+        createGain: vi.fn(() => ({ gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() })),
+    } as unknown as OfflineAudioContext;
 }
 
 function makeTrack(): Track {

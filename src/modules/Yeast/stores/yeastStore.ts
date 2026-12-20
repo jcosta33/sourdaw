@@ -13,7 +13,7 @@
  * rack.
  */
 
-import { createStore } from '#/infra/store/createStore';
+import { areStoreNotificationsDeferred, createStore } from '#/infra/store/createStore';
 import { type Store } from '#/infra/store/types';
 import { trackStore } from '#/modules/Arrangement/stores';
 
@@ -133,6 +133,7 @@ const localStateReader: { read: () => YeastState | null } = { read: readInitialY
 const yeastStorageView = createYeastAutomergeStorage({
     getLocalState: (): YeastState | null => localStateReader.read(),
     getActiveDeviceId: activeYeastDeviceId,
+    isActiveDeviceChangeDeferred: areStoreNotificationsDeferred,
     resolveFirstYeastDeviceId: firstYeastDeviceIdInProjectOrder,
 });
 
@@ -177,7 +178,10 @@ export function setActiveYeastDevice(deviceId: string | null): void {
  * One device's rack, independent of the active device — the per-instance read
  * the audio scheduling paths use so each rack processes its own processors.
  * Inside an action transaction it includes the racks that transaction has
- * already written through {@link writeYeastRackForDevice}.
+ * already written through {@link writeYeastRackForDevice}. For a device the
+ * view is not showing it never includes another open transaction's uncommitted
+ * writes; the viewed device reads the store's live value, shared by every
+ * owner, so it can. Outside every transaction it shows every pending write.
  */
 export function readYeastRack(deviceId: string): YeastState {
     return yeastStorageView.readRack(deviceId);
