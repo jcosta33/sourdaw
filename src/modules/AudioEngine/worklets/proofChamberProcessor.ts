@@ -47,6 +47,20 @@ const PROOF_CHAMBER_AUTOMATION_ORDINALS: ReadonlySet<number> = new Set(
     Object.values(PROOF_CHAMBER_AUTOMATION_PARAM_IDS)
 );
 
+function hasInvalidSpan(
+    frames: number,
+    rightIn: Float32Array | undefined,
+    out0: Float32Array,
+    out1: Float32Array
+): boolean {
+    return (
+        frames > 1024 ||
+        (rightIn !== undefined && rightIn.length < frames) ||
+        out0.length < frames ||
+        out1.length < frames
+    );
+}
+
 type ParamAutomationSegment = {
     startFrame: number;
     endFrame: number;
@@ -185,7 +199,10 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
         }
     }
 
-    _passthrough(input: Float32Array[], output: Float32Array[]): void {
+    _passthrough(input: Float32Array[] | undefined, output: Float32Array[] | undefined): void {
+        if (!input || !output) {
+            return;
+        }
         for (let ch = 0; ch < Math.min(input.length, output.length); ch++) {
             const inCh = input[ch];
             const outCh = output[ch];
@@ -244,9 +261,7 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
         const output = outputs[0];
 
         if (!this._ready || this._bypassed || this._faulted) {
-            if (input && output) {
-                this._passthrough(input, output);
-            }
+            this._passthrough(input, output);
             return true;
         }
 
@@ -257,41 +272,44 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
         if ((!leftIn && !disconnected) || !output || output.length < 2) {
             return true;
         }
+        this._processReadyBlock(input, output, leftIn);
+        return true;
+    }
+
+    _processReadyBlock(
+        input: Float32Array[] | undefined,
+        output: Float32Array[],
+        leftIn: Float32Array | undefined
+    ): void {
         const rightIn = input?.[1] ?? leftIn;
         const out0 = output[0];
         const out1 = output[1];
         if (!out0 || !out1) {
-            return true;
+            return;
         }
         const frames = leftIn?.length ?? out0.length;
         if (frames === 0) {
-            return true;
+            return;
         }
 
-        if (frames > 1024 || (rightIn && rightIn.length < frames) || out0.length < frames || out1.length < frames) {
+        if (hasInvalidSpan(frames, rightIn, out0, out1)) {
             this._faulted = true;
-            if (input) {
-                this._passthrough(input, output);
-            }
+            this._passthrough(input, output);
             reportProcessFault(this.port, this._processFault, this._clock.frame, 'invalid-span');
-            return true;
+            return;
         }
 
         try {
             const inst = this._instance;
             if (!inst) {
-                return true;
+                return;
             }
             this._processActiveBlock(inst, leftIn, rightIn, out0, out1, frames);
         } catch {
             this._faulted = true;
             reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
-            if (input) {
-                this._passthrough(input, output);
-            }
+            this._passthrough(input, output);
         }
-
-        return true;
     }
 }
 
