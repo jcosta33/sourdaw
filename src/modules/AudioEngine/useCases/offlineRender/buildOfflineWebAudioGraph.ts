@@ -17,7 +17,7 @@ import { createDisabledSinkStripCommand } from './createDisabledSinkStripCommand
 import { createOfflineAdjustmentBusChain } from './createOfflineAdjustmentBusChain';
 import { type WebAudioOfflineBackend } from './createWebAudioOfflineBackend';
 import { resolveTrackAdjustmentComposition } from './offlineAdjustmentLayers';
-import { offlineDeterministicSum } from './offlineDeterministicSum';
+import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 import { prepareOfflineContext } from './prepareOfflineContext';
 import { projectMixdownRenderEndBeat } from './projectMixdownRenderEndBeat';
 import { readOfflineAdjustmentLayerSnapshot } from './readOfflineAdjustmentLayerSnapshot';

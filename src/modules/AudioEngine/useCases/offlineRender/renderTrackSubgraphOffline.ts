@@ -22,7 +22,7 @@ import { createOfflineTrackStrip } from './createOfflineTrackStrip';
 import { createScheduleTally } from './createScheduleTally';
 import { cropHistoryFromRenderedBuffer } from './cropHistoryFromRenderedBuffer';
 import { destroyOfflineDeviceStrategies } from './destroyOfflineDeviceStrategies';
-import { offlineDeterministicSum } from './offlineDeterministicSum';
+import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 import { resolveTrackAdjustmentComposition } from './offlineAdjustmentLayers';
 import { planSubgraphPrintedLatency } from './planSubgraphPrintedLatency';
 import { prepareOfflineContext } from './prepareOfflineContext';

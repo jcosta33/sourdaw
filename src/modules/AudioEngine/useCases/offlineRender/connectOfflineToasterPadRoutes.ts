@@ -2,7 +2,7 @@ import { type DeviceNodeEntry } from '../buildDeviceChain';
 import { hostsPadOutputs } from '../deviceCapabilities/hostsPadOutputs';
 import { resolveToasterPadBinding } from '../resolveToasterPadBinding';
 
-import { offlineDeterministicSum } from './offlineDeterministicSum';
+import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 import { type OfflineTrackStrip } from './types';
 
 type OfflineToasterTrack = Parameters<typeof resolveToasterPadBinding>[0][number];

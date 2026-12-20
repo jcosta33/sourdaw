@@ -7,6 +7,7 @@ import {
     isFaustInstrumentModule,
     isFaustModule,
 } from '#/modules/PluginHost/useCases';
+import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
 import { getAudioDeviceRuntimeSink, type CapturedOfflineInstrument } from '../engine/audioDeviceRuntimeSink';
 import { isPluginRequiresIsolationError } from '../engine/pluginHostingErrors';
@@ -32,7 +33,6 @@ import { readLoadedExternalInstanceIds } from './livePlayback/readLoadedExternal
 import { assertCompensatedDeviceLatency } from './offlineRender/assertCompensatedDeviceLatency';
 import { compensatedDeviceDropRefusal } from './offlineRender/compensatedDeviceDropRefusal';
 import { isOfflineInstrumentDevice } from './offlineRender/isOfflineInstrumentDevice';
-import { offlineDeterministicSum } from './offlineRender/offlineDeterministicSum';
 import { unrenderableDeviceRefusal } from './offlineRender/unrenderableDeviceRefusal';
 
 export type DeviceNodeEntry = {
@@ -507,8 +507,14 @@ async function assembleChain({
         const isWorklet = typeof AudioWorkletNode !== 'undefined' && dn.inputNode instanceof AudioWorkletNode;
         const isSourceNode = isWorklet && dn.inputNode.numberOfInputs === 0;
         if (isSourceNode) {
-            sum.connect(dn.outputNode, prev);
-            // Don't advance `prev` — subsequent effects chain from trackGain forward
+            // `prev` may be an effect's own wet/dry merger with its two internal
+            // inputs already full. A fresh unity mix keeps both that unmanaged
+            // input count and the connector's leaf from ever exceeding two.
+            const mix = ctx.createGain();
+            mix.gain.value = 1;
+            prev.connect(mix);
+            sum.connect(dn.outputNode, mix);
+            prev = mix;
         } else {
             prev.connect(dn.inputNode);
             prev = dn.outputNode;

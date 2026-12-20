@@ -604,7 +604,8 @@ describe('scheduleTrackClips — legacy instrument parity', () => {
             100,
             synthParams,
             mpe,
-            0.25
+            0.25,
+            expect.any(Function)
         );
     });
 
@@ -627,7 +628,8 @@ describe('scheduleTrackClips — legacy instrument parity', () => {
             0.5,
             100,
             0.35,
-            dbToGain(-6)
+            dbToGain(-6),
+            expect.any(Function)
         );
     });
 
@@ -651,7 +653,8 @@ describe('scheduleTrackClips — legacy instrument parity', () => {
             0.5,
             100,
             0.35,
-            dbToGain(-6)
+            dbToGain(-6),
+            expect.any(Function)
         );
     });
 
@@ -711,7 +714,7 @@ describe('scheduleTrackClips — legacy instrument parity', () => {
                     ? mocks.scheduleDrumKitNote.mock.calls[0]
                     : mocks.scheduleKitNote.mock.calls[0];
             expect(call?.[4]).toBeCloseTo(expectedStart, 10);
-            expect(call?.slice(-2)).toEqual([0.35, dbToGain(-6)]);
+            expect(call?.slice(-3, -1)).toEqual([0.35, dbToGain(-6)]);
             const automationInput = mocks.scheduleTrackAutomation.mock.calls[0]?.[0] as {
                 projectSecondsToBeat: (seconds: number) => number;
             };
@@ -731,7 +734,7 @@ describe('scheduleTrackClips — legacy instrument parity', () => {
                 instrumentParameterValues,
             });
 
-            expect(mocks.scheduleDrumKitNote.mock.calls[0]?.slice(5)).toEqual([100, 1, 1]);
+            expect(mocks.scheduleDrumKitNote.mock.calls[0]?.slice(5, -1)).toEqual([100, 1, 1]);
         }
     );
 
@@ -742,7 +745,7 @@ describe('scheduleTrackClips — legacy instrument parity', () => {
 
         await runSchedule({ useLegacyScheduler: true, withYeast: true, clipGain: 0.25, noteExpression: mpe });
 
-        expect(mocks.scheduleNoteOffline.mock.calls[0]?.slice(7)).toEqual([mpe, 0.25]);
+        expect(mocks.scheduleNoteOffline.mock.calls[0]?.slice(7, -1)).toEqual([mpe, 0.25]);
     });
 
     it('normalizes persisted expression before it reaches oscillator math', async () => {

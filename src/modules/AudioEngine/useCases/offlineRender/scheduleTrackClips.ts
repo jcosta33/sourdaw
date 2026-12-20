@@ -56,7 +56,7 @@ import { type captureOfflineSchedulingInput } from './captureOfflineSchedulingIn
 import { YIELD_EVERY_N_NOTES } from './constants';
 import { drivesTrackMixer } from './drivesTrackMixer';
 import { getSourceOccurrenceOffset } from './getSourceOccurrenceOffset';
-import { offlineDeterministicSum } from './offlineDeterministicSum';
+import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 import { type OfflineRenderSessionSource } from './OfflineRenderSource';
 import { projectOfflineAudioClipPlaybacks } from './projectOfflineAudioClipPlaybacks';
 import { projectOfflineYeastTrackNotes } from './projectOfflineYeastTrackNotes';
@@ -312,6 +312,7 @@ export async function scheduleTrackClips({
     const compensationInput = readCompensationInput(captured, latency);
     const compensationDelay = getCompensationDelay(track.id, undefined, undefined, compensationInput);
     const sum = offlineDeterministicSum(offlineCtx);
+    const connectSum = (source: AudioNode, destination: AudioNode): void => sum.connect(source, destination);
 
     const allAutomationLanes = captured?.automationLanes ?? automationStore.value?.lanes ?? [];
     const buffers = captured?.buffers ?? audioBufferCache;
@@ -821,7 +822,8 @@ export async function scheduleTrackClips({
                         startTime,
                         note.velocity,
                         note.clipGain,
-                        drumKitGain
+                        drumKitGain,
+                        connectSum
                     )
                 );
             } else if (drumKit) {
@@ -835,7 +837,8 @@ export async function scheduleTrackClips({
                         duration,
                         note.velocity,
                         note.clipGain,
-                        drumKitGain
+                        drumKitGain,
+                        connectSum
                     )
                 );
             } else {
@@ -850,7 +853,8 @@ export async function scheduleTrackClips({
                         note.velocity,
                         synthParams!,
                         mpe,
-                        note.clipGain
+                        note.clipGain,
+                        connectSum
                     )
                 );
             }

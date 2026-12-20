@@ -48,7 +48,7 @@ import { type DeviceNodeEntry, type BuildDeviceChainContext } from '../buildDevi
 import { createOfflineBusStrip } from './createOfflineBusStrip';
 import { createOfflineTrackStrip } from './createOfflineTrackStrip';
 import { destroyOfflineDeviceStrategies } from './destroyOfflineDeviceStrategies';
-import { offlineDeterministicSum } from './offlineDeterministicSum';
+import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 import { scheduleOfflineClipSource } from './scheduleOfflineClipSource';
 import { type OfflineBusStrip, type OfflineTrackStrip } from './types';
 

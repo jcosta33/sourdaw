@@ -19,7 +19,7 @@ import {
     type GainCurveAnchor,
 } from '#/utils/clipGainEnvelopeSchedule';
 
-import { offlineDeterministicSum } from './offlineDeterministicSum';
+import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
 export type OfflineClipFadeIn = {
     /**

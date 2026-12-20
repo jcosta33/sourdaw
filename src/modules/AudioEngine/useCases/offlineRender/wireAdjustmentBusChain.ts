@@ -1,5 +1,5 @@
 import { type OfflineAdjustmentBus } from './createOfflineAdjustmentBusChain';
-import { offlineDeterministicSum } from './offlineDeterministicSum';
+import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
 /** Route one chain: source → first bus → … → last bus → destination (live `AdjustmentLayerRuntime.wireChain`). */
 export function wireAdjustmentBusChain(
