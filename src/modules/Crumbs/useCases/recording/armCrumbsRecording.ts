@@ -67,7 +67,13 @@ export async function armCrumbsRecording(
         ) {
             return null;
         }
-        return armRecording(instanceId, safeThreshold, safeTargetPad, safeMaxDuration, expectedIncarnation);
+        return armRecording({
+            instanceId,
+            threshold: safeThreshold,
+            targetPad: safeTargetPad,
+            maxDurationSecs: safeMaxDuration,
+            expectedIncarnation,
+        });
     });
     const request = createCrumbsRecordingRequest(acceptance);
     owner.request = request;

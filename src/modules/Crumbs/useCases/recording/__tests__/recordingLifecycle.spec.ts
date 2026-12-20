@@ -191,7 +191,13 @@ describe('native recording lifecycle', () => {
             await attaching;
             expect(arming).toBeDefined();
             await expect(arming).resolves.toBe(true);
-            expect(bridge.arm).toHaveBeenCalledExactlyOnceWith(DEVICE, 0.1, 0, 60, '1');
+            expect(bridge.arm).toHaveBeenCalledExactlyOnceWith({
+                instanceId: DEVICE,
+                threshold: 0.1,
+                targetPad: 0,
+                maxDurationSecs: 60,
+                expectedIncarnation: '1',
+            });
         } finally {
             unsubscribe();
         }
@@ -208,7 +214,13 @@ describe('native recording lifecycle', () => {
         initial.resolve(snapshot());
         await attaching;
         await expect(armCrumbsRecording(DEVICE, 0.1, 0, 60)).resolves.toBe(true);
-        expect(bridge.arm).toHaveBeenCalledExactlyOnceWith(DEVICE, 0.1, 0, 60, '1');
+        expect(bridge.arm).toHaveBeenCalledExactlyOnceWith({
+            instanceId: DEVICE,
+            threshold: 0.1,
+            targetPad: 0,
+            maxDurationSecs: 60,
+            expectedIncarnation: '1',
+        });
     });
 
     it('does not dispatch after detachment', async () => {
@@ -229,8 +241,12 @@ describe('native recording lifecycle', () => {
         bridge.arm.mockReturnValueOnce(nextAdmission.promise);
         const nextArm = armCrumbsRecording(DEVICE, 0.1, 0, 60);
         await waitFor(() => expect(bridge.arm).toHaveBeenCalledTimes(2));
-        expect(bridge.arm.mock.calls[0]).toEqual([DEVICE, 0.1, 0, 60, '1']);
-        expect(bridge.arm.mock.calls[1]).toEqual([DEVICE, 0.1, 0, 60, '2']);
+        expect(bridge.arm.mock.calls[0]).toEqual([
+            { instanceId: DEVICE, threshold: 0.1, targetPad: 0, maxDurationSecs: 60, expectedIncarnation: '1' },
+        ]);
+        expect(bridge.arm.mock.calls[1]).toEqual([
+            { instanceId: DEVICE, threshold: 0.1, targetPad: 0, maxDurationSecs: 60, expectedIncarnation: '2' },
+        ]);
         oldAdmission.reject(new Error('old refusal'));
         await expect(oldArm).rejects.toThrow('old refusal');
         await expect(armCrumbsRecording(DEVICE, 0.1, 0, 60)).resolves.toBe(false);
