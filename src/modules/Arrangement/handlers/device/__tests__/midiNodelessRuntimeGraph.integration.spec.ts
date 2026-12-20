@@ -462,7 +462,16 @@ describe('Fermenter sparse project controls with a Yeast device', () => {
         if (!strip || !node) {
             throw new Error('Expected the initialized Fermenter runtime node');
         }
-        const initialIds = node.parameterIds;
+        if (!node.parameterIds) {
+            throw new Error('Expected Fermenter runtime parameter IDs');
+        }
+        const initialIds = [...node.parameterIds];
+        const expectPhysicalNode = () => {
+            const nodes = readAudioEngine().getTrackStrip(track.id)?.deviceNodes;
+            expect(nodes).toHaveLength(1);
+            expect(nodes?.[0]).toBe(node);
+            expect(nodes?.[0]?.parameterIds).toEqual(initialIds);
+        };
         expect(initialIds).toEqual(runtimeGraphTopology.createWebAudioNode(track).devices[0]?.parameterIds);
         // The browser receipt exercises the real preset writer. This controlled
         // platform test seeds its resulting sparse project state before the
@@ -474,6 +483,7 @@ describe('Fermenter sparse project controls with a Yeast device', () => {
         });
         flushAutomergeStorageWrites();
         expect(currentTrack().devices[0]?.parameterValues.ampAttack).toBe(0.003);
+        expectPhysicalNode();
         await expect(
             executeAppAction({
                 type: 'addDevice',
@@ -481,19 +491,18 @@ describe('Fermenter sparse project controls with a Yeast device', () => {
             })
         ).resolves.toBeUndefined();
         expect(currentTrack().devices.map((device) => device.id)).toEqual(['fermenter', 'yeast']);
-        expect(readAudioEngine().getTrackStrip(track.id)?.deviceNodes).toHaveLength(1);
-        expect(readAudioEngine().getTrackStrip(track.id)?.deviceNodes[0]).toBe(node);
-        expect(node.parameterIds).toEqual(initialIds);
+        expectPhysicalNode();
         await expect(
             executeAppAction({ type: 'removeDevice', payload: { deviceId: 'yeast' } })
         ).resolves.toBeUndefined();
         expect(currentTrack().devices.map((device) => device.id)).toEqual(['fermenter']);
+        expectPhysicalNode();
         await undo();
         expect(currentTrack().devices.map((device) => device.id)).toEqual(['fermenter', 'yeast']);
+        expectPhysicalNode();
         await redo();
         expect(currentTrack().devices.map((device) => device.id)).toEqual(['fermenter']);
-        expect(readAudioEngine().getTrackStrip(track.id)?.deviceNodes).toHaveLength(1);
-        expect(readAudioEngine().getTrackStrip(track.id)?.deviceNodes[0]).toBe(node);
+        expectPhysicalNode();
     });
 
     it('rejects a genuinely divergent Fermenter physical chain when adding Yeast', async () => {
