@@ -50,7 +50,7 @@ import { type NativeRecordingGeometry, type NativeRecordingRootWitness } from '.
 import { setEngineTransportMaps } from '../../repositories/engineTransport/setEngineTransportMaps';
 import { isMidiTransformDevice } from '../deviceCapabilities/isMidiTransformDevice';
 import { isOfflineInstrumentDevice } from '../offlineRender/isOfflineInstrumentDevice';
-import { applyPreparedNativeLoop } from '../../repositories/nativeGraph/createNativeLiveGraphBackend';
+import { applyPreparedNativeLoop } from '../../repositories/nativeGraph/applyPreparedNativeLoop';
 import { readNativeEngineIncarnation } from '../../repositories/nativeEngineIncarnation';
 
 import { disarmNativeLiveAutomationWriter } from './disarmNativeLiveAutomationWriter';
@@ -63,12 +63,14 @@ import { pendingLiveHoldMasks } from './pendingLiveHoldReleaseState';
 import { readLiveStripTracks } from './readLiveStripTracks';
 import { receivesLiveInput } from './receivesLiveInput';
 import { stripIdsHoldingLiveClips } from './stripIdsHoldingLiveClips';
-import { waitForNativeFence, waitForNativeMonitorFence } from './waitForNativeMonitorFence';
+import { waitForNativeFence } from './waitForNativeFence';
+import { waitForNativeMonitorFence } from './waitForNativeMonitorFence';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { nativeRecordingCaptureClockState } from './nativeRecordingCaptureClock';
 import { rearmNativeLiveAutomationWriterInPlace } from './rearmNativeLiveAutomationWriterInPlace';
 import { rearmNativeLiveMidiWriterInPlace } from './rearmNativeLiveMidiWriterInPlace';
-import { prepareNativeTempoLoopProgramme, replaceNativeLiveClipProgramme } from './replaceNativeLiveClipProgramme';
+import { prepareNativeTempoLoopProgramme } from './prepareNativeTempoLoopProgramme';
+import { replaceNativeLiveClipProgramme } from './replaceNativeLiveClipProgramme';
 
 export type UpdateNativeLiveGraphSessionTransportMapsInput = Readonly<{
     recordingGeometry?: NativeRecordingGeometry;
@@ -156,27 +158,38 @@ function hasPendingAutomationWork(): boolean {
     if (!pass) {
         return false;
     }
-    if (
-        pass.targets.length > 0 ||
-        (pass.loopTargets?.length ?? 0) > 0 ||
-        pass.inputs.inheritedHolds.length > 0 ||
-        (pass.inputs.inheritedStripControls?.length ?? 0) > 0
-    ) {
+    if (hasAutomationTargets(pass)) {
         return true;
     }
     const pending = pass.inputs.pending;
     if (!pending) {
         return false;
     }
-    if (
-        pending.reference.length > 0 ||
-        (pending.loop?.length ?? 0) > 0 ||
-        pending.strips.size !== pass.inputs.strips.size ||
-        pending.sendLevels.size !== pass.inputs.sendLevels.size
-    ) {
+    if (hasPendingAutomationTargets(pass.inputs, pending)) {
         return true;
     }
     return pendingAutomationChanged(pass.inputs, pending);
+}
+
+function hasAutomationTargets(pass: NonNullable<typeof nativeLiveAutomationWriter.pass>): boolean {
+    return (
+        pass.targets.length > 0 ||
+        (pass.loopTargets?.length ?? 0) > 0 ||
+        pass.inputs.inheritedHolds.length > 0 ||
+        (pass.inputs.inheritedStripControls?.length ?? 0) > 0
+    );
+}
+
+function hasPendingAutomationTargets(
+    inputs: NonNullable<typeof nativeLiveAutomationWriter.pass>['inputs'],
+    pending: NonNullable<NonNullable<typeof nativeLiveAutomationWriter.pass>['inputs']['pending']>
+): boolean {
+    return (
+        pending.reference.length > 0 ||
+        (pending.loop?.length ?? 0) > 0 ||
+        pending.strips.size !== inputs.strips.size ||
+        pending.sendLevels.size !== inputs.sendLevels.size
+    );
 }
 
 function pendingAutomationChanged(
@@ -483,6 +496,54 @@ type PreparedLoopOutcome = Readonly<{
     disarmOwnedEmptyWriters: () => void;
 }>;
 
+function preparedFreshness(admission: PreparedLoopContext['admission']): 'current' | 'superseded' {
+    try {
+        if (admission?.() === 'eligible') {
+            return 'current';
+        }
+        return 'superseded';
+    } catch {
+        return 'superseded';
+    }
+}
+
+type FailedPreparedLoop = Omit<PreparedLoopOutcome, 'result'> &
+    Readonly<{
+        result: Extract<PreparedLoopOutcome['result'], { outcome: 'failed' }>;
+    }>;
+
+function settleFailedPreparedLoop({
+    context,
+    result,
+    captureMutation,
+    sameSession,
+    owns,
+    invalidate,
+    disarmOwnedEmptyWriters,
+}: FailedPreparedLoop): PreparedAttempt {
+    const { session, inheritedHold, admission } = context;
+    const unknown =
+        result.graph.application === 'needs-reconcile' ||
+        (result.graph.application === 'not-applied' && result.graph.admissionUnknown === true);
+    if (unknown) {
+        invalidate();
+        if (sameSession()) {
+            disarmOwnedEmptyWriters();
+        }
+    } else if (sameSession()) {
+        session.preparedLoopHold = inheritedHold;
+    }
+    nativeRecordingCaptureClockState.settleMutation(captureMutation, unknown ? 'unknown' : 'rejected');
+    const current = owns() && preparedFreshness(admission) === 'current';
+    if (sameSession() && (unknown || current)) {
+        notifyUser('Stop and play again to refresh native playback for this tempo edit.', 'warning');
+    }
+    return {
+        outcome: 'declined',
+        reason: result.graph.application === 'applied' ? 'unexpected prepared result' : result.graph.reason,
+    };
+}
+
 async function settlePreparedLoop({
     input,
     context,
@@ -493,7 +554,7 @@ async function settlePreparedLoop({
     invalidate,
     disarmOwnedEmptyWriters,
 }: PreparedLoopOutcome): Promise<PreparedAttempt> {
-    const { session, inheritedHold, admission } = context;
+    const { session, inheritedHold } = context;
     if (result.outcome === 'notApplicable') {
         if (sameSession()) {
             session.preparedLoopHold = inheritedHold;
@@ -505,33 +566,16 @@ async function settlePreparedLoop({
         return 'notApplicable';
     }
     if (result.outcome === 'failed') {
-        const unknown =
-            result.graph.application === 'needs-reconcile' ||
-            (result.graph.application === 'not-applied' && result.graph.admissionUnknown === true);
-        if (unknown) {
-            invalidate();
-            if (sameSession()) {
-                disarmOwnedEmptyWriters();
-            }
-        } else if (sameSession()) {
-            session.preparedLoopHold = inheritedHold;
-        }
-        nativeRecordingCaptureClockState.settleMutation(captureMutation, unknown ? 'unknown' : 'rejected');
-        let current = false;
-        if (owns()) {
-            try {
-                current = admission?.() === 'eligible';
-            } catch {
-                // A newer map superseded this no-push refusal.
-            }
-        }
-        if (sameSession() && (unknown || current)) {
-            notifyUser('Stop and play again to refresh native playback for this tempo edit.', 'warning');
-        }
-        return {
-            outcome: 'declined',
-            reason: result.graph.application === 'applied' ? 'unexpected prepared result' : result.graph.reason,
-        };
+        return settleFailedPreparedLoop({
+            input,
+            context,
+            result,
+            captureMutation,
+            sameSession,
+            owns,
+            invalidate,
+            disarmOwnedEmptyWriters,
+        });
     }
     return settleAcceptedLoop({ input, context, result, captureMutation, sameSession, disarmOwnedEmptyWriters });
 }
@@ -544,6 +588,18 @@ type AcceptedPreparedLoop = Readonly<{
     sameSession: () => boolean;
     disarmOwnedEmptyWriters: () => void;
 }>;
+
+async function observeAcceptedLoop(result: AcceptedPreparedLoop['result'], sameSession: () => boolean) {
+    try {
+        const position = await waitForNativeMonitorFence(result.graph, sameSession, () => true);
+        if (position) {
+            return { outcome: 'observed' as const, position };
+        }
+        return { outcome: 'unobserved' as const };
+    } catch {
+        return { outcome: 'unobserved' as const };
+    }
+}
 
 async function settleAcceptedLoop({
     input,
@@ -571,16 +627,11 @@ async function settleAcceptedLoop({
             captureMutation
         );
     }
-    let observed: Awaited<ReturnType<typeof waitForNativeMonitorFence>> = null;
-    try {
-        observed = await waitForNativeMonitorFence(result.graph, sameSession, () => true);
-    } catch {
-        // The fence was accepted; a failed read does not make the admission unknown.
-    }
+    const observed = await observeAcceptedLoop(result, sameSession);
     if (!sameSession()) {
         return { outcome: 'declined', reason: 'the prepared native session was replaced' };
     }
-    if (!observed) {
+    if (observed.outcome === 'unobserved') {
         session.loopProjection = 'acceptedPending';
         disarmOwnedEmptyWriters();
         notifyUser('Stop and play again to refresh native playback for this tempo edit.', 'warning');
@@ -612,7 +663,7 @@ async function settleAcceptedLoop({
         captureMutation,
         sameSession,
         disarmOwnedEmptyWriters,
-        positionSeconds: observed.positionSeconds,
+        positionSeconds: observed.position.positionSeconds,
     });
 }
 
@@ -695,6 +746,19 @@ async function continueHeldLoop({
         notifyUser('Stop and play again to refresh native playback for this tempo edit.', 'warning');
         return { outcome: 'declined', reason: 'native loop clip replacement was not confirmed' };
     }
+    return finishHeldLoop({ input, region, applied, ownsHeldSession, ownsHeldProject, current });
+}
+
+type HeldFenceInput = HeldContinuation & Readonly<{ current: () => boolean }>;
+
+async function finishHeldLoop({
+    input,
+    region,
+    applied,
+    ownsHeldSession,
+    ownsHeldProject,
+    current,
+}: HeldFenceInput): Promise<UpdateNativeLiveGraphSessionTransportMapsResult> {
     if (!current()) {
         return { outcome: 'updated', admittedBatch: applied.admittedBatch };
     }
@@ -835,6 +899,33 @@ type OrdinaryLoopOutcome = OrdinaryLoopInput &
         maps: Awaited<ReturnType<typeof setEngineTransportMaps>>;
     }>;
 
+type DeclinedOrdinaryLoop = Omit<OrdinaryLoopOutcome, 'maps'> &
+    Readonly<{
+        maps: Extract<OrdinaryLoopOutcome['maps'], { outcome: 'declined' }>;
+    }>;
+
+function settleDeclinedOrdinaryLoop({
+    owner,
+    held,
+    ownsHeldSession,
+    loopChanged,
+    captureMutation,
+    maps,
+}: DeclinedOrdinaryLoop): UpdateNativeLiveGraphSessionTransportMapsResult {
+    if (held && !ownsHeldSession()) {
+        return { outcome: 'declined', reason: 'the native session was replaced' };
+    }
+    nativeLiveGraphSession.loopProjection = held ? 'unknown' : 'unqualified';
+    invalidateChangedLoop(owner, loopChanged);
+    nativeRecordingCaptureClockState.settleMutation(captureMutation, held ? 'unknown' : 'rejected');
+    if (held) {
+        notifyUser('Stop and play again to refresh native playback for this tempo edit.', 'warning');
+    }
+    // A declined result leaves the topology and handle untouched;
+    // the clock witness is conservative when IPC was ambiguous.
+    return { outcome: 'declined', reason: maps.reason };
+}
+
 async function settleOrdinaryLoop({
     input,
     owner,
@@ -846,18 +937,16 @@ async function settleOrdinaryLoop({
     maps,
 }: OrdinaryLoopOutcome): Promise<UpdateNativeLiveGraphSessionTransportMapsResult> {
     if (maps.outcome === 'declined') {
-        if (held && !ownsHeldSession()) {
-            return { outcome: 'declined', reason: 'the native session was replaced' };
-        }
-        nativeLiveGraphSession.loopProjection = held ? 'unknown' : 'unqualified';
-        invalidateChangedLoop(owner, loopChanged);
-        nativeRecordingCaptureClockState.settleMutation(captureMutation, held ? 'unknown' : 'rejected');
-        if (held) {
-            notifyUser('Stop and play again to refresh native playback for this tempo edit.', 'warning');
-        }
-        // A declined result leaves the topology and handle untouched;
-        // the clock witness is conservative when IPC was ambiguous.
-        return { outcome: 'declined', reason: maps.reason };
+        return settleDeclinedOrdinaryLoop({
+            input,
+            owner,
+            held,
+            ownsHeldSession,
+            ownsHeldProject,
+            loopChanged,
+            captureMutation,
+            maps,
+        });
     }
     if (held && !ownsHeldSession()) {
         nativeRecordingCaptureClockState.settleMutation(captureMutation, 'applied');

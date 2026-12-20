@@ -29,44 +29,16 @@
 import { logger } from '#/infra/logger/appLogger';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
-
 import { applyNativeClipBatch } from './applyNativeClipBatch';
+import { clipReplacementCommands } from './clipReplacementCommands';
+import { newlyDroppedForCapacity } from './newlyDroppedForCapacity';
 import { capacityExcludedClipIds } from './capacityExcludedClipIds';
 import { installedClipCounts } from './installedClipCounts';
 import { logProgrammeExclusions } from './logProgrammeExclusions';
 import { type LoopSeconds } from './loopSeamFrames';
-import { nativeLiveGraphSession, type NativeClipProgrammeSource } from './nativeLiveGraphSessionState';
-import { type LiveGraphProgramme, type LiveGraphProgrammeExclusion } from './projectLiveGraphProgramme';
+import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
+import { type LiveGraphProgrammeExclusion } from './projectLiveGraphProgramme';
 import { readLiveGraphProgramme } from './readLiveGraphProgramme';
-
-function clipReplacementCommands(
-    source: NativeClipProgrammeSource,
-    programme: LiveGraphProgramme
-): AudioGraphCommand[] {
-    return source.stripTracks
-        .filter((track) => source.scheduledStripIds.has(track.id))
-        .flatMap((track): AudioGraphCommand[] => [
-            { kind: 'clear-clips', trackId: track.id },
-            ...(programme.playbacksByStripId.get(track.id) ?? []).map((playback): AudioGraphCommand => ({
-                kind: 'schedule-clip',
-                playback,
-            })),
-        ]);
-}
-
-/** The clips the installed programme sounds that the new cut has no room for. */
-function newlyDroppedForCapacity(
-    source: NativeClipProgrammeSource,
-    exclusions: readonly LiveGraphProgrammeExclusion[]
-): readonly LiveGraphProgrammeExclusion[] {
-    return exclusions.filter(
-        (exclusion) =>
-            exclusion.cause === 'clip-capacity' &&
-            source.scheduledStripIds.has(exclusion.stripId) &&
-            !source.capacityExcludedClipIds.has(exclusion.subjectId)
-    );
-}
 
 function refuseReplacement(dropped: readonly LiveGraphProgrammeExclusion[]): void {
     for (const exclusion of dropped) {
@@ -77,62 +49,6 @@ function refuseReplacement(dropped: readonly LiveGraphProgrammeExclusion[]): voi
             'across the new loop. Playback keeps the clips placed for the previous loop until you play again.',
         'warning'
     );
-}
-
-/** Prepare one replacement against the current project clock without publishing it. */
-export function prepareNativeTempoLoopProgramme(
-    source: NativeClipProgrammeSource,
-    loopRegion: LoopSeconds
-): Readonly<{ commands: AudioGraphCommand[]; nextSource: NativeClipProgrammeSource }> | null {
-    if (source.tempoReprojectionSafe !== true) {
-        return null;
-    }
-    for (const previous of source.stripTracks) {
-        if (!source.scheduledStripIds.has(previous.id)) {
-            continue;
-        }
-        if (
-            previous.freezeState.status === 'frozen' ||
-            previous.clips.some(
-                (clip) =>
-                    clip.type === 'audio' &&
-                    ((clip.audioOffsetSeconds === undefined && (clip.audioOffsetBeats ?? 0) !== 0) ||
-                        (clip.loopEnabled &&
-                            (clip.audioLoopStartSeconds === undefined ||
-                                clip.audioLoopPassEntrySeconds === undefined ||
-                                clip.audioLoopPassOriginBeat === undefined)))
-            )
-        ) {
-            return null;
-        }
-    }
-    const programme = readLiveGraphProgramme({
-        stripTracks: source.stripTracks,
-        attachedInstanceIds: new Set(),
-        sampleRate: source.sampleRate,
-        compensationDelaysByStripId: nativeLiveGraphSession.compensationDelaysByStripId,
-        loopRegion,
-    });
-    if (newlyDroppedForCapacity(source, programme.exclusions).length > 0) {
-        throw new Error('The new tempo cannot retain the installed native clip programme');
-    }
-    if (programme.webVoicedStripIds.size > 0 || programme.bakedStripIds.size > 0) {
-        return null;
-    }
-    if (programme.exclusions.some((exclusion) => !source.capacityExcludedClipIds.has(exclusion.subjectId))) {
-        throw new Error('The new tempo cannot retain the installed native clip programme');
-    }
-    const commands = clipReplacementCommands(source, programme);
-    return {
-        commands,
-        nextSource: {
-            ...source,
-            flatTempoBpm: programme.flatTempoBpm ?? null,
-            installedClipCounts: installedClipCounts(commands),
-            capacityExcludedClipIds: capacityExcludedClipIds(programme.exclusions),
-            tempoReprojectionSafe: programme.tempoReprojectionSafe === true,
-        },
-    };
 }
 
 export async function replaceNativeLiveClipProgramme(loopRegion: LoopSeconds | null): Promise<boolean> {

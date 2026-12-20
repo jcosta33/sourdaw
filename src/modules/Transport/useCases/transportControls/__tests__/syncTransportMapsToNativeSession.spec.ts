@@ -151,7 +151,7 @@ describe('prepared tempo edit seek ordering', () => {
         unsubscribe = syncTransportMapsToNativeSession();
         setTransport({ tempo: 140 });
         setTransport({ tempo: 120 });
-        await Promise.resolve();
+        await vi.waitFor(() => expect(mocks.hasSession).toHaveBeenCalledTimes(1));
         expect(mocks.updateTransportMaps).not.toHaveBeenCalled();
         playheadSeekRequestRef.current++;
         setTransport({ tempo: 150 });

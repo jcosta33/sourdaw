@@ -12,7 +12,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type AudioGraphCommandBatch } from '../../../models/AudioGraphBackend';
-import { applyPreparedNativeLoop, createNativeLiveGraphBackend } from '../createNativeLiveGraphBackend';
+import { applyPreparedNativeLoop } from '../applyPreparedNativeLoop';
+import { createNativeLiveGraphBackend } from '../createNativeLiveGraphBackend';
 import { type NativeGraphTransport } from '../nativeGraphTransport';
 import {
     claimedNativeSampleBankKeysByBackend,

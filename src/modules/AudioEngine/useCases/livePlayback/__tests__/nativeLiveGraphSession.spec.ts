@@ -3756,7 +3756,9 @@ describe('startNativeLiveGraphSession', () => {
     });
 });
 
-async function setupDenseLoopScenario(followup: 'shrink' | 'undo' | 'unknown' | 'no-echo' | 'retired-root' | 'locate') {
+async function setupDenseLoopScenario(
+    followup: 'shrink' | 'undo' | 'unknown' | 'no-echo' | 'retired-root' | 'locate' | 'freshness-throw' | 'read-throw'
+) {
     const identity = 'dc0f62d1-dc26-4c5c-81db-36130c1466e4:1';
     const bufferRead = vi.spyOn(audioBufferCache, 'get').mockReturnValue(MATERIAL);
     const previousTransport = transportStore.value;
@@ -3854,6 +3856,7 @@ async function setupDenseLoopScenario(followup: 'shrink' | 'undo' | 'unknown' | 
         };
         let superseded = false;
         let rootCurrent = true;
+        const priorSource = nativeLiveGraphSession.clipProgrammeSource;
         let locate: ReturnType<typeof repositionNativeLiveGraphSession> | undefined;
         mocks.applyPreparedLoop.mockImplementationOnce(async () => {
             const edited = promoted.map((track, index) =>
@@ -3862,6 +3865,14 @@ async function setupDenseLoopScenario(followup: 'shrink' | 'undo' | 'unknown' | 
             trackStore.set({ tracks: [...edited, empty, master], selectedTrackId: null, ghostClips: [] });
             if (followup === 'unknown') {
                 throw new Error('prepared IPC response lost');
+            }
+            if (followup === 'freshness-throw') {
+                superseded = true;
+                return {
+                    eligibility: 'eligible',
+                    graph: { acceptance: 'rejected', application: 'not-applied', reason: 'refused' },
+                    maps: null,
+                };
             }
             if (followup === 'retired-root') {
                 rootCurrent = false;
@@ -3878,6 +3889,9 @@ async function setupDenseLoopScenario(followup: 'shrink' | 'undo' | 'unknown' | 
                 engineIncarnation: identity,
                 batchesApplied: followup === 'no-echo' ? 2 : 3,
             });
+            if (followup === 'read-throw') {
+                vi.mocked(getEngineTransportPosition).mockRejectedValue(new Error('position unavailable'));
+            }
             return {
                 eligibility: 'eligible',
                 graph: {
@@ -3920,6 +3934,7 @@ async function setupDenseLoopScenario(followup: 'shrink' | 'undo' | 'unknown' | 
         });
         return {
             result,
+            priorSource,
             next,
             ordinaryBefore,
             graphBefore,
@@ -3948,6 +3963,44 @@ async function setupDenseLoopScenario(followup: 'shrink' | 'undo' | 'unknown' | 
 }
 
 describe('updateNativeLiveGraphSessionTransportMaps', () => {
+    it('keeps the previous source when freshness throws after a confirmed no-push', async () => {
+        const { result, priorSource, next, ordinaryBefore, cleanup } = await setupDenseLoopScenario('freshness-throw');
+        try {
+            expect(result.outcome).toBe('declined');
+            expect(nativeLiveGraphSession.clipProgrammeSource).toBe(priorSource);
+            expect(nativeLiveGraphSession.preparedLoopHold).toBe(false);
+            expect(mocks.notifyUser).not.toHaveBeenCalled();
+            expect(mocks.setEngineTransportMaps).toHaveBeenCalledTimes(ordinaryBefore);
+            expect(mocks.applyPreparedLoop).toHaveBeenCalledTimes(1);
+            const nextResult = await updateNativeLiveGraphSessionTransportMaps({
+                transportMaps: next,
+                preparedAdmission: () => 'notApplicable',
+            });
+            expect(nextResult.outcome).toBe('updated');
+            expect(mocks.setEngineTransportMaps).toHaveBeenCalledTimes(ordinaryBefore + 1);
+        } finally {
+            cleanup();
+        }
+    });
+
+    it('holds the accepted source when callback position reading throws', async () => {
+        const { result, priorSource, next, cleanup } = await setupDenseLoopScenario('read-throw');
+        try {
+            expect(result).toEqual({ outcome: 'updated', admittedBatch: 3 });
+            expect(nativeLiveGraphSession.clipProgrammeSource).not.toBe(priorSource);
+            expect(nativeLiveGraphSession.loopFence).toBe(3);
+            expect(nativeLiveGraphSession.loopProjection).toBe('acceptedPending');
+            expect(nativeLiveGraphSession.preparedLoopHold).toBe(true);
+            expect(nativeLiveAutomationWriter.pass).toBeNull();
+            expect(nativeLiveMidiWriter.pass).toBeNull();
+            expect(mocks.notifyUser).toHaveBeenCalled();
+            const nextResult = await updateNativeLiveGraphSessionTransportMaps({ transportMaps: next });
+            expect(nextResult.outcome).toBe('declined');
+            expect(mocks.applyPreparedLoop).toHaveBeenCalledTimes(1);
+        } finally {
+            cleanup();
+        }
+    });
     it.each(['unknown', 'no-echo', 'retired-root'] as const)(
         'submits the 48-track 64-clip native programme, then %s',
         async (scenario) => {

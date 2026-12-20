@@ -55,7 +55,7 @@ import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineS
 import { clipProgrammeSource } from '../clipProgrammeSource';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { readLiveGraphProgramme } from '../readLiveGraphProgramme';
-import { prepareNativeTempoLoopProgramme } from '../replaceNativeLiveClipProgramme';
+import { prepareNativeTempoLoopProgramme } from '../prepareNativeTempoLoopProgramme';
 import { rearmNativeLiveMidiWriterInPlace } from '../rearmNativeLiveMidiWriterInPlace';
 import { updateNativeLiveGraphSessionTransportMaps } from '../updateNativeLiveGraphSessionTransportMaps';
 
