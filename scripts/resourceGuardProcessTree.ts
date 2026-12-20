@@ -3,6 +3,9 @@ export type ProcessRow = {
     parentPid: number;
     processGroupId: number;
     rssBytes: number;
+    // Start time from the same census observation as pid and parentPid, where the
+    // platform census provides it. Windows rows omit it and fall back per PID.
+    startedAt?: string;
     sessionOwned: boolean;
     command: string;
 };
@@ -96,11 +99,17 @@ function readTrackedStarts(
     rows: ProcessRow[],
     host: ProcessTreeHost
 ): Map<number, string | undefined> {
-    const relevantPids = new Set(rows.flatMap((row) => [row.pid, row.parentPid]));
+    const rowsByPid = new Map<number, ProcessRow>();
+    const relevantPids = new Set<number>();
+    for (const row of rows) {
+        rowsByPid.set(row.pid, row);
+        relevantPids.add(row.pid);
+        relevantPids.add(row.parentPid);
+    }
     const starts = new Map<number, string | undefined>();
     for (const pid of tracked.keys()) {
         if (relevantPids.has(pid)) {
-            starts.set(pid, host.processStartedAt(pid));
+            starts.set(pid, rowsByPid.get(pid)?.startedAt ?? host.processStartedAt(pid));
         }
     }
     return starts;
@@ -315,7 +324,7 @@ function sampleProcessRows(
         if (replacementStart !== undefined) {
             tracked.set(row.pid, replacementStart);
         } else if (!tracked.has(row.pid)) {
-            const startedAt = host.processStartedAt(row.pid);
+            const startedAt = row.startedAt ?? host.processStartedAt(row.pid);
             if (startedAt !== undefined) {
                 tracked.set(row.pid, startedAt);
             }

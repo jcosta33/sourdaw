@@ -1080,7 +1080,9 @@ export function parseMemAvailableBytes(meminfo: string): number | undefined {
     return match?.[1] === undefined ? undefined : Number(match[1]) * 1024;
 }
 
-const psColumns = 'pid=,ppid=,pgid=,rss=,command=';
+// lstart is a fixed 24-character timestamp; keeping it in the same census row
+// makes the process identity and its parent edge one coherent observation.
+const psColumns = 'pid=,ppid=,pgid=,rss=,lstart=,command=';
 
 export function psSamplingArgs(hostPlatform: NodeJS.Platform, sessionToken: string | undefined): string[] {
     // BSD `ps` (macOS) accepts the mixed form `eww -axo`, and that is what Darwin keeps,
@@ -1096,6 +1098,31 @@ export function psSamplingArgs(hostPlatform: NodeJS.Platform, sessionToken: stri
         return ['eww', '-axo', psColumns];
     }
     return ['eww', 'axo', psColumns];
+}
+
+export function parsePsProcessCensus(stdout: string, sessionToken?: string): ProcessRow[] {
+    const rows: ProcessRow[] = [];
+    for (const line of stdout.split('\n')) {
+        const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(.{24})\s+(.*)$/.exec(line);
+        if (match === null) {
+            continue;
+        }
+        const startedAt = match[5];
+        if (startedAt === undefined) {
+            continue;
+        }
+        const command = match[6] ?? '';
+        rows.push({
+            pid: Number(match[1]),
+            parentPid: Number(match[2]),
+            processGroupId: Number(match[3]),
+            rssBytes: Number(match[4]) * 1024,
+            startedAt,
+            sessionOwned: sessionToken !== undefined && command.includes(`${PROCESS_SESSION_ENV}=${sessionToken}`),
+            command,
+        });
+    }
+    return rows;
 }
 
 function processCensus(sessionToken?: string): { rows: ProcessRow[]; rawOutput?: string } | undefined {
@@ -1138,19 +1165,7 @@ function processCensus(sessionToken?: string): { rows: ProcessRow[]; rawOutput?:
     if (result.status !== 0) {
         return undefined;
     }
-    const rows = result.stdout
-        .split('\n')
-        .map((line) => /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/.exec(line))
-        .filter((match): match is RegExpExecArray => match !== null)
-        .map((match) => ({
-            pid: Number(match[1]),
-            parentPid: Number(match[2]),
-            processGroupId: Number(match[3]),
-            rssBytes: Number(match[4]) * 1024,
-            sessionOwned:
-                sessionToken !== undefined && match[5]?.includes(`${PROCESS_SESSION_ENV}=${sessionToken}`) === true,
-            command: match[5] ?? '',
-        }));
+    const rows = parsePsProcessCensus(result.stdout, sessionToken);
     if (!usableProcessRows(rows)) {
         return undefined;
     }

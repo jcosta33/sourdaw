@@ -40,6 +40,7 @@ import {
     parseCgroupAvailableBytes,
     parseCliArgs,
     parseMemAvailableBytes,
+    parsePsProcessCensus,
     pnpmScriptName,
     psSamplingArgs,
     readGuardFailureReceipt,
@@ -847,7 +848,7 @@ describe('linux memory sampling', () => {
 });
 
 describe('process table sampling', () => {
-    const psColumns = 'pid=,ppid=,pgid=,rss=,command=';
+    const psColumns = 'pid=,ppid=,pgid=,rss=,lstart=,command=';
 
     it.each([
         ['darwin session', 'darwin', 'session-token', ['eww', '-axo', psColumns]],
@@ -863,6 +864,34 @@ describe('process table sampling', () => {
         const darwin = psSamplingArgs('darwin', 'session-token');
         const linux = psSamplingArgs('linux', 'session-token');
         expect(darwin).toEqual([linux[0], `-${linux[1]}`, ...linux.slice(2)]);
+    });
+
+    it('parses each row start time from the same ps census line', () => {
+        const output = [
+            '    1     0     1  22080 Thu Dec 17 23:34:00 2026     /sbin/launchd',
+            '  400   100   400     64 Mon Nov  9 10:00:00 2026     SOURDAW_PROCESS_SESSION=session-token node child.mjs --flag 42',
+        ].join('\n');
+
+        expect(parsePsProcessCensus(output, 'session-token')).toEqual([
+            {
+                pid: 1,
+                parentPid: 0,
+                processGroupId: 1,
+                rssBytes: 22080 * 1024,
+                startedAt: 'Thu Dec 17 23:34:00 2026',
+                sessionOwned: false,
+                command: '/sbin/launchd',
+            },
+            {
+                pid: 400,
+                parentPid: 100,
+                processGroupId: 400,
+                rssBytes: 64 * 1024,
+                startedAt: 'Mon Nov  9 10:00:00 2026',
+                sessionOwned: true,
+                command: 'SOURDAW_PROCESS_SESSION=session-token node child.mjs --flag 42',
+            },
+        ]);
     });
 });
 
@@ -903,8 +932,23 @@ describe('process identity ownership', () => {
         return { host, signals, windowsTrees, identityQueries };
     }
 
-    function row(pid: number, parentPid: number, processGroupId: number, rssBytes: number, sessionOwned = false) {
-        return { pid, parentPid, processGroupId, rssBytes, sessionOwned, command: 'fixture' };
+    function row(
+        pid: number,
+        parentPid: number,
+        processGroupId: number,
+        rssBytes: number,
+        sessionOwned = false,
+        startedAt?: string
+    ) {
+        return {
+            pid,
+            parentPid,
+            processGroupId,
+            rssBytes,
+            sessionOwned,
+            command: 'fixture',
+            ...(startedAt === undefined ? {} : { startedAt }),
+        };
     }
 
     const originalStart = 'Mon Nov  9 10:00:00 2026';
@@ -1061,6 +1105,76 @@ describe('process identity ownership', () => {
             expect(tracked.get(200)).toBe(originalStart);
         }
     );
+
+    it('does not bind or signal a PID reused after a census through its stale parent edge', () => {
+        const oldChildStart = 'Mon Nov  9 10:00:05 2026';
+        const rows = [
+            row(100, 1, 100, 1, false, originalStart),
+            row(300, 100, 100, 2, false, originalStart),
+            row(400, 300, 100, 64, false, oldChildStart),
+        ];
+        const { host, signals } = fixture(
+            rows,
+            [
+                [100, originalStart],
+                [400, replacementStart],
+            ],
+            new Map([[300, 'ESRCH']])
+        );
+        const tracked = new Map([
+            [100, originalStart],
+            [300, originalStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBe(67);
+        expect(tracked.get(400)).toBe(oldChildStart);
+        expect(tracked.get(400)).not.toBe(replacementStart);
+
+        terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
+        expect(signals.map(([pid]) => pid).sort((left, right) => left - right)).toEqual([-100, 100]);
+    });
+
+    it('does not treat a later start read as a replacement when the snapshot row matches the tracked identity', () => {
+        const rows = [row(100, 1, 100, 1, false, originalStart), row(200, 100, 200, 2, false, originalStart)];
+        const { host, signals, identityQueries } = fixture(rows, [
+            [100, originalStart],
+            [200, replacementStart],
+        ]);
+        const tracked = new Map([
+            [100, originalStart],
+            [200, originalStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBe(3);
+        expect(tracked.get(200)).toBe(originalStart);
+        expect(tree.invalidated.size).toBe(0);
+        expect(tree.pending.size).toBe(0);
+        expect(identityQueries).toEqual([]);
+
+        terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
+        expect(tracked.get(200)).toBe(originalStart);
+        expect(signals.some(([pid]) => pid === 200)).toBe(false);
+    });
+
+    it('tracks and signals a legitimate new row from its snapshot start', () => {
+        const newStart = 'Mon Nov  9 10:00:05 2026';
+        const rows = [row(100, 1, 100, 1, false, originalStart), row(101, 100, 100, 4, false, newStart)];
+        const { host, signals, identityQueries } = fixture(rows, [
+            [100, originalStart],
+            [101, newStart],
+        ]);
+        const tracked = new Map([[100, originalStart]]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBe(5);
+        expect(identityQueries).toEqual([]);
+        expect(tracked.get(101)).toBe(newStart);
+
+        terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
+        expect(signals.map(([pid]) => pid).sort((left, right) => left - right)).toEqual([-100, 100, 101]);
+    });
 
     it.each(['census', 'identity'] as const)(
         'retains replacement uncertainty across unreadable probes after failed %s revalidation',
