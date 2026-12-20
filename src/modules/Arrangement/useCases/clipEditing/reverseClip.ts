@@ -10,8 +10,9 @@ import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClip
 import { liveTempoTimeline } from '../liveTempoTimeline';
 
 import { findReversedBufferIdRefusal } from './findReversedBufferIdRefusal';
-import { reversedClipAudioOffsetBeats, reversedClipConsumedLengthBeats } from './reversedClipAudioOffsetBeats';
+import { reversedClipAudioOffsetBeats } from './reversedClipAudioOffsetBeats';
 import { reversedClipAudioSource } from './reversedClipAudioSource';
+import { reversedClipConsumedLengthBeats } from './reversedClipConsumedLengthBeats';
 
 function createReversedAudioBuffer(buffer: AudioBuffer): AudioBuffer {
     const reversed = new AudioBuffer({

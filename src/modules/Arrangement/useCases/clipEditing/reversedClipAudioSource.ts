@@ -30,6 +30,15 @@ type ReversibleAudioSource = Pick<
     | 'loopOriginBeat'
 >;
 
+type ReversedLoopPeriod = {
+    clip: ReversibleAudioSource;
+    secondsAtBeat: (beat: number) => number;
+    tempoAtClipStart: number;
+    sourceEntry: number;
+    loopLengthBeats: number;
+    stretchRatio: number;
+};
+
 export type ReversedAudioSourceFields = Pick<
     Clip,
     | 'audioOffsetSeconds'
@@ -38,6 +47,110 @@ export type ReversedAudioSourceFields = Pick<
     | 'audioLoopPassEntrySeconds'
     | 'audioLoopPassOriginBeat'
 >;
+
+function isLinearReversedLoopPeriod(period: ReversedLoopPeriod, startBeat: number): boolean {
+    const segments = projectAudioLoopPassSegments({
+        clip: period.clip,
+        loopLengthBeats: period.loopLengthBeats,
+        iterationStartBeat: startBeat,
+        iterationEndBeat: startBeat + period.loopLengthBeats,
+        stretchRatio: period.stretchRatio,
+        tempoAtClipStart: period.tempoAtClipStart,
+        secondsAtBeat: period.secondsAtBeat,
+    });
+    return (
+        segments.length > 0 &&
+        segments.every(
+            (segment) =>
+                segment.sourceStartSeconds ===
+                getAudioSourcePositionSeconds(
+                    period.sourceEntry,
+                    period.secondsAtBeat(startBeat + segment.startOffsetBeats) - period.secondsAtBeat(startBeat),
+                    period.stretchRatio
+                )
+        )
+    );
+}
+
+function resolveReversedLoopExitSeconds(
+    clip: ReversibleAudioSource,
+    secondsAtBeat: (beat: number) => number,
+    tempoAtClipStart: number
+): number | null {
+    const sourceEntry = resolveAudioSourceOffsetSeconds(clip, tempoAtClipStart);
+    const duration = clip.endBeat - clip.startBeat;
+    const stretchRatio = consumedStretchFactor(clip);
+    const { loopLengthBeats } = projectClipLoopExpansion({
+        clipDurationBeats: duration,
+        configuredLoopLengthBeats: clip.loopLength,
+        loopEnabled: true,
+    });
+    if (!Number.isFinite(duration) || duration <= 0) {
+        return null;
+    }
+    const loopPeriodCount = Math.round(duration / loopLengthBeats);
+    if (
+        !Number.isFinite(loopPeriodCount) ||
+        loopPeriodCount < 1 ||
+        Math.abs(duration - loopLengthBeats * loopPeriodCount) > CLIP_LOOP_WINDOW_BEAT_TOLERANCE
+    ) {
+        return null;
+    }
+    const period: ReversedLoopPeriod = {
+        clip,
+        secondsAtBeat,
+        tempoAtClipStart,
+        sourceEntry,
+        loopLengthBeats,
+        stretchRatio,
+    };
+    // Every pass mirrors about its own loop body, so all visible passes
+    // must enter the source at the same point and read the same seconds.
+    // The next period must repeat that law for the mirrored grid to hold.
+    let loopBodySpanSeconds: number | undefined;
+    for (let periodIndex = 0; periodIndex <= loopPeriodCount; periodIndex++) {
+        const startBeat = clip.startBeat + periodIndex * loopLengthBeats;
+        if (!isLinearReversedLoopPeriod(period, startBeat)) {
+            return null;
+        }
+        if (periodIndex === loopPeriodCount) {
+            continue;
+        }
+        const spanSeconds = stretchRatio * (secondsAtBeat(startBeat + loopLengthBeats) - secondsAtBeat(startBeat));
+        if (!Number.isFinite(spanSeconds)) {
+            return null;
+        }
+        if (loopBodySpanSeconds === undefined) {
+            loopBodySpanSeconds = spanSeconds;
+        } else if (Math.abs(spanSeconds - loopBodySpanSeconds) > SAME_LOOP_BODY_SOURCE_SPAN_SECONDS) {
+            return null;
+        }
+    }
+    if (loopBodySpanSeconds === undefined) {
+        return null;
+    }
+    return sourceEntry + loopBodySpanSeconds;
+}
+
+function restampReversedAudioSourceFields(
+    clip: ReversibleAudioSource,
+    entrySeconds: number
+): ReversedAudioSourceFields {
+    const fields: ReversedAudioSourceFields = { audioOffsetSeconds: entrySeconds };
+    if (clip.audioUnwrappedOffsetSeconds !== undefined) {
+        fields.audioUnwrappedOffsetSeconds = entrySeconds;
+    }
+    if (clip.audioLoopStartSeconds !== undefined) {
+        fields.audioLoopStartSeconds = entrySeconds;
+    }
+    if (clip.audioLoopPassEntrySeconds !== undefined) {
+        fields.audioLoopPassEntrySeconds = entrySeconds;
+    }
+    if (clip.audioLoopPassOriginBeat !== undefined) {
+        fields.audioLoopPassOriginBeat = clip.startBeat;
+    }
+    return fields;
+}
 
 /**
  * The canonical counterpart of `reversedClipAudioOffsetBeats`. The readers
@@ -65,74 +178,11 @@ export function reversedClipAudioSource(
     }
     let exitSeconds: number | undefined;
     if (clip.loopEnabled) {
-        const sourceEntry = resolveAudioSourceOffsetSeconds(clip, tempoAtClipStart);
-        const duration = clip.endBeat - clip.startBeat;
-        const stretchRatio = consumedStretchFactor(clip);
-        const { loopLengthBeats } = projectClipLoopExpansion({
-            clipDurationBeats: duration,
-            configuredLoopLengthBeats: clip.loopLength,
-            loopEnabled: true,
-        });
-        if (!Number.isFinite(duration) || duration <= 0) {
+        const loopExitSeconds = resolveReversedLoopExitSeconds(clip, secondsAtBeat, tempoAtClipStart);
+        if (loopExitSeconds === null) {
             return null;
         }
-        const loopPeriodCount = Math.round(duration / loopLengthBeats);
-        if (
-            !Number.isFinite(loopPeriodCount) ||
-            loopPeriodCount < 1 ||
-            Math.abs(duration - loopLengthBeats * loopPeriodCount) > CLIP_LOOP_WINDOW_BEAT_TOLERANCE
-        ) {
-            return null;
-        }
-        function isLinearPeriod(start: number): boolean {
-            const segments = projectAudioLoopPassSegments({
-                clip,
-                loopLengthBeats,
-                iterationStartBeat: start,
-                iterationEndBeat: start + loopLengthBeats,
-                stretchRatio,
-                tempoAtClipStart,
-                secondsAtBeat,
-            });
-            return (
-                segments.length > 0 &&
-                segments.every(
-                    (segment) =>
-                        segment.sourceStartSeconds ===
-                        getAudioSourcePositionSeconds(
-                            sourceEntry,
-                            secondsAtBeat(start + segment.startOffsetBeats) - secondsAtBeat(start),
-                            stretchRatio
-                        )
-                )
-            );
-        }
-        // Every pass mirrors about its own loop body, so all visible passes
-        // must enter the source at the same point and read the same seconds.
-        // The next period must repeat that law for the mirrored grid to hold.
-        let loopBodySpanSeconds: number | undefined;
-        for (let period = 0; period <= loopPeriodCount; period++) {
-            const start = clip.startBeat + period * loopLengthBeats;
-            if (!isLinearPeriod(start)) {
-                return null;
-            }
-            if (period === loopPeriodCount) {
-                continue;
-            }
-            const spanSeconds = stretchRatio * (secondsAtBeat(start + loopLengthBeats) - secondsAtBeat(start));
-            if (!Number.isFinite(spanSeconds)) {
-                return null;
-            }
-            if (loopBodySpanSeconds === undefined) {
-                loopBodySpanSeconds = spanSeconds;
-            } else if (Math.abs(spanSeconds - loopBodySpanSeconds) > SAME_LOOP_BODY_SOURCE_SPAN_SECONDS) {
-                return null;
-            }
-        }
-        if (loopBodySpanSeconds === undefined) {
-            return null;
-        }
-        exitSeconds = sourceEntry + loopBodySpanSeconds;
+        exitSeconds = loopExitSeconds;
     }
     if (clip.audioOffsetSeconds === undefined) {
         return undefined;
@@ -148,18 +198,5 @@ export function reversedClipAudioSource(
     if (!Number.isFinite(entrySeconds)) {
         return null;
     }
-    const fields: ReversedAudioSourceFields = { audioOffsetSeconds: entrySeconds };
-    if (clip.audioUnwrappedOffsetSeconds !== undefined) {
-        fields.audioUnwrappedOffsetSeconds = entrySeconds;
-    }
-    if (clip.audioLoopStartSeconds !== undefined) {
-        fields.audioLoopStartSeconds = entrySeconds;
-    }
-    if (clip.audioLoopPassEntrySeconds !== undefined) {
-        fields.audioLoopPassEntrySeconds = entrySeconds;
-    }
-    if (clip.audioLoopPassOriginBeat !== undefined) {
-        fields.audioLoopPassOriginBeat = clip.startBeat;
-    }
-    return fields;
+    return restampReversedAudioSourceFields(clip, entrySeconds);
 }

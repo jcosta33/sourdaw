@@ -30,8 +30,8 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { arrangementStore, defaultArrangementId } from '#/modules/Project/stores';
-import { type AppAction } from '#/utils/handlerContract';
 import { projectAudioLoopPassSegments } from '#/utils/audioSourceTime';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
