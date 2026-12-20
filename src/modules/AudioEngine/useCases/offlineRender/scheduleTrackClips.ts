@@ -55,6 +55,7 @@ import { builtinSynthVoice } from '../scheduling/builtinSynthVoice';
 
 import { type captureOfflineSchedulingInput } from './captureOfflineSchedulingInput';
 import { YIELD_EVERY_N_NOTES } from './constants';
+import { createOfflineVoiceLeaf } from './createOfflineVoiceLeaf';
 import { drivesTrackMixer } from './drivesTrackMixer';
 import { getSourceOccurrenceOffset } from './getSourceOccurrenceOffset';
 import { type OfflineRenderSessionSource } from './OfflineRenderSource';
@@ -311,10 +312,6 @@ export async function scheduleTrackClips({
     const regionStartSec = projectBeatToSeconds(regionStartBeat);
     const compensationInput = readCompensationInput(captured, latency);
     const compensationDelay = getCompensationDelay(track.id, undefined, undefined, compensationInput);
-    const sum = offlineDeterministicSum(offlineCtx);
-    function connectSum(source: AudioNode, destination: AudioNode): void {
-        sum.connect(source, destination);
-    }
 
     const allAutomationLanes = captured?.automationLanes ?? automationStore.value?.lanes ?? [];
     const buffers = captured?.buffers ?? audioBufferCache;
@@ -373,7 +370,7 @@ export async function scheduleTrackClips({
             onWarning,
             deviceLatencyMs: compensationInput?.deviceLatencyMs,
         });
-        sum.connect(trackPanNode, destination);
+        offlineDeterministicSum(offlineCtx).connect(trackPanNode, destination);
     }
 
     // Apply the same region/latency corrections clip scheduling gets, so
@@ -723,14 +720,6 @@ export async function scheduleTrackClips({
 
     const channelBend = projectTrackChannelBend();
 
-    /** Run one voice call into its own unity leaf, then sum that leaf into the strip's input. */
-    function scheduleVoiceDestination(schedule: (destination: AudioNode) => void): void {
-        const leaf = offlineCtx.createGain();
-        leaf.gain.value = 1;
-        schedule(leaf);
-        sum.connect(leaf, trackInputNode);
-    }
-
     async function scheduleMidiNoteBatch(notes: readonly ScheduledMidiNote[]): Promise<void> {
         // A bypassed receiver plays nothing, as it does live; no note is handed
         // to an instrument, so none is counted either.
@@ -815,49 +804,43 @@ export async function scheduleTrackClips({
                     });
                 }
             } else if (kitDef) {
-                scheduleVoiceDestination((destination) =>
-                    voice.scheduleDrumKitNote(
-                        offlineCtx,
-                        destination,
-                        kitDef,
-                        note.pitch,
-                        startTime,
-                        note.velocity,
-                        note.clipGain,
-                        drumKitGain,
-                        connectSum
-                    )
+                voice.scheduleDrumKitNote(
+                    offlineCtx,
+                    createOfflineVoiceLeaf(offlineCtx, trackInputNode),
+                    kitDef,
+                    note.pitch,
+                    startTime,
+                    note.velocity,
+                    note.clipGain,
+                    drumKitGain,
+                    offlineDeterministicSum(offlineCtx).connect
                 );
             } else if (drumKit) {
-                scheduleVoiceDestination((destination) =>
-                    voice.scheduleKitNote(
-                        offlineCtx,
-                        destination,
-                        drumKit,
-                        note.pitch,
-                        startTime,
-                        duration,
-                        note.velocity,
-                        note.clipGain,
-                        drumKitGain,
-                        connectSum
-                    )
+                voice.scheduleKitNote(
+                    offlineCtx,
+                    createOfflineVoiceLeaf(offlineCtx, trackInputNode),
+                    drumKit,
+                    note.pitch,
+                    startTime,
+                    duration,
+                    note.velocity,
+                    note.clipGain,
+                    drumKitGain,
+                    offlineDeterministicSum(offlineCtx).connect
                 );
             } else {
                 const mpe = resolveScheduledMpe(note);
-                scheduleVoiceDestination((destination) =>
-                    voice.scheduleNoteOffline(
-                        offlineCtx,
-                        destination,
-                        note.pitch,
-                        startTime,
-                        duration,
-                        note.velocity,
-                        synthParams!,
-                        mpe,
-                        note.clipGain,
-                        connectSum
-                    )
+                voice.scheduleNoteOffline(
+                    offlineCtx,
+                    createOfflineVoiceLeaf(offlineCtx, trackInputNode),
+                    note.pitch,
+                    startTime,
+                    duration,
+                    note.velocity,
+                    synthParams!,
+                    mpe,
+                    note.clipGain,
+                    offlineDeterministicSum(offlineCtx).connect
                 );
             }
 

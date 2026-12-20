@@ -369,10 +369,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                         deviceEntriesByTrack,
                     });
                     for (const pad of groupedPads) {
-                        const padStrip = trackStripsById.get(pad.id);
-                        if (padStrip) {
-                            sum.connect(padStrip.outputNode, strip.inputNode);
-                        }
+                        sum.connect(trackStripsById.get(pad.id)!.outputNode, strip.inputNode);
                     }
                 }
                 sum.connect(strip.outputNode, offlineCtx.destination);

@@ -223,7 +223,6 @@ export async function renderTrackSubgraphOffline({
     // `OfflineAudioContext` comes back from the factory, so this path's Faust
     // devices share it rather than racing a second suspend for the same frame.
     const scheduleFrame = makeOfflineFrameScheduler(offlineCtx);
-    const sum = offlineDeterministicSum(offlineCtx);
 
     const sidechainRoutes = latency.routes;
 
@@ -404,7 +403,7 @@ export async function renderTrackSubgraphOffline({
 
         connectOfflineSidechainRoutes({
             offlineCtx,
-            connector: sum,
+            connector: offlineDeterministicSum(offlineCtx),
             routes: sidechainRoutes,
             trackStripsById,
             deviceEntriesByTrack,
@@ -424,13 +423,11 @@ export async function renderTrackSubgraphOffline({
             if (track.id === targetTrackId || printTrackIds.includes(track.id)) {
                 destination = offlineCtx.destination;
             }
-            if (destination) {
-                const buses = adjustmentBusesByTrackId.get(track.id);
-                if (buses) {
-                    wireAdjustmentBusChain(strip.outputNode, buses, destination, offlineCtx);
-                } else {
-                    sum.connect(strip.outputNode, destination);
-                }
+            const buses = adjustmentBusesByTrackId.get(track.id);
+            if (destination && buses) {
+                wireAdjustmentBusChain(strip.outputNode, buses, destination, offlineCtx);
+            } else if (destination) {
+                offlineDeterministicSum(offlineCtx).connect(strip.outputNode, destination);
             }
 
             const sendsRendered = track.id === targetTrackId ? includeSends : true;
@@ -446,7 +443,7 @@ export async function renderTrackSubgraphOffline({
                 sendGain.gain.value = Math.max(0, Math.min(1, send.level));
                 const tapNode = send.preFader ? strip.preFaderTap : strip.outputNode;
                 tapNode.connect(sendGain);
-                sum.connect(sendGain, busStrip.inputNode);
+                offlineDeterministicSum(offlineCtx).connect(sendGain, busStrip.inputNode);
             }
         }
 
