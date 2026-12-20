@@ -362,8 +362,11 @@ describe('ClipContextMenu', () => {
 
         render(<ClipContextMenu x={0} y={0} clipId="midi1" splitBeat={4} onClose={mockOnClose} />);
 
-        expect(screen.getByRole('button', { name: 'Export as MIDI…' })).toHaveAccessibleDescription(disclosure);
-        expect(screen.getByText(disclosure)).toBeVisible();
+        const exportItem = screen.getByRole('button', { name: 'Export as MIDI…' });
+        const disclosureRow = screen.getByText(disclosure);
+        expect(exportItem).toHaveAccessibleDescription(disclosure);
+        expect(disclosureRow).toBeVisible();
+        expect(exportItem.previousElementSibling).toBe(disclosureRow);
     });
 
     it('should render at correct position', () => {

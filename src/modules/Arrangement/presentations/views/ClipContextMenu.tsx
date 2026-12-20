@@ -271,6 +271,10 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
             >
                 Reverse (Retrograde)
             </DawMenuButton>
+            <DawMenuMutedRow id={midiExportDisclosureId} className="max-w-[260px] whitespace-normal">
+                Exported MIDI uses song positions from beat 0, so a later clip keeps the silence before it. Pitch bends
+                are omitted.
+            </DawMenuMutedRow>
             <DawMenuButton
                 role="menuitem"
                 aria-describedby={midiExportDisclosureId}
@@ -278,10 +282,6 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
             >
                 Export as MIDI…
             </DawMenuButton>
-            <DawMenuMutedRow id={midiExportDisclosureId}>
-                Exported MIDI uses song positions from beat 0, so a later clip keeps the silence before it. Pitch bends
-                are omitted.
-            </DawMenuMutedRow>
             <DawMenuSeparator className="border-border/50" />
             <DawMenuMutedRow className="flex items-center gap-1 font-medium text-muted-foreground/70">
                 <span className="inline-block size-2.5 rounded-full bg-[var(--color-accent-cyan)]/60" />
