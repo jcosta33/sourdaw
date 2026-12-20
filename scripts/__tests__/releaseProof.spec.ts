@@ -1508,6 +1508,30 @@ describe('release proof', { timeout: 30_000 }, () => {
         expect(await validate(fixture)).toContain('sourceRevision does not match');
     });
 
+    it.each(['missing', 'wrong-name', 'extra'] as const)(
+        'rejects a build producing a %s DMG selection',
+        async (selection) => {
+            const fixture = createFixture();
+            const build = fixtureBuildRunner(fixture);
+            const runner: ReleaseBuildRunner = (phase, root) => {
+                build(phase, root);
+                if (phase !== 'desktop') {
+                    return;
+                }
+                const dmg = join(root, 'release/desktop/Sourdaw-1.0.0-arm64.dmg');
+                if (selection === 'missing') {
+                    rmSync(dmg);
+                } else if (selection === 'wrong-name') {
+                    renameSync(dmg, join(root, 'release/desktop/Sourdaw-foreign-arm64.dmg'));
+                } else {
+                    cpSync(dmg, join(root, 'release/desktop/extra.dmg'));
+                }
+            };
+            await expect(assemble(fixture, runner)).rejects.toThrow('canonical DMG paired with its ZIP');
+            expect(existsSync(fixture.candidate)).toBe(false);
+        }
+    );
+
     it('rejects random bytes renamed as a desktop ZIP', async () => {
         const fixture = createFixture();
         const runner: ReleaseBuildRunner = (phase) => {
@@ -1517,6 +1541,7 @@ describe('release proof', { timeout: 30_000 }, () => {
             }
             writeWebBuild(fixture, 'desktop');
             write(join(fixture.root, 'release/desktop/Sourdaw-1.0.0-arm64-mac.zip'), 'not a ZIP');
+            write(join(fixture.root, 'release/desktop/Sourdaw-1.0.0-arm64.dmg'), 'paired fixture input');
         };
         await expect(assemble(fixture, runner)).rejects.toThrow(/zip archive is unreadable|desktop archive/u);
     });

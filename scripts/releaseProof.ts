@@ -52,7 +52,7 @@ import {
     type DesktopTreeEntry,
     type ReleaseProofDmgMount,
 } from './releaseProofDesktopPair.ts';
-import { createMacPayloadVerifier } from './releaseProofMacPayload.ts';
+import { validateMachO, validatePackagedFuses } from './releaseProofMacPayload.ts';
 import { createCorrespondingSourceProof, ELECTRON_FFMPEG_BUILD_INPUTS } from './releaseProofSource.ts';
 import { readGzipTar } from './releaseProofTar.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
@@ -140,11 +140,12 @@ class FileReadLimitError extends Error {
     }
 }
 
-const { validateMachO, validatePackagedFuses } = createMacPayloadVerifier(readZipBuffer, {
+const macPayloadInput = {
+    readBuffer: readZipBuffer,
     machLoadCommandBytes: RELEASE_PROOF_TYPE_LIMITS.machLoadCommandBytes,
     fuseWireBytes: RELEASE_PROOF_TYPE_LIMITS.fuseWireBytes,
     hashChunkBytes: HASH_CHUNK_BYTES,
-});
+};
 
 export type ReleaseProofOptions = {
     dmgMount?: ReleaseProofDmgMount;
@@ -3121,12 +3122,12 @@ function desktopSnapshot(archive: string, root: string, contract: ElectronRuntim
         const nativeAddon = join(temporary, DESKTOP_NATIVE_ADDON);
         const scanHelper = join(temporary, DESKTOP_SCAN_HELPER);
         const ffmpeg = join(temporary, DESKTOP_FFMPEG);
-        validateMachO(executable, MH_EXECUTE, 'desktop application executable', errors);
-        validateMachO(framework, MH_DYLIB, 'desktop Electron framework', errors);
-        validateMachO(nativeAddon, MH_BUNDLE, 'desktop native addon', errors);
-        validateMachO(scanHelper, MH_EXECUTE, 'desktop plugin scan helper', errors);
-        validateMachO(ffmpeg, MH_DYLIB, 'desktop packaged libffmpeg.dylib', errors);
-        validatePackagedFuses(framework, errors);
+        validateMachO(executable, MH_EXECUTE, 'desktop application executable', errors, macPayloadInput);
+        validateMachO(framework, MH_DYLIB, 'desktop Electron framework', errors, macPayloadInput);
+        validateMachO(nativeAddon, MH_BUNDLE, 'desktop native addon', errors, macPayloadInput);
+        validateMachO(scanHelper, MH_EXECUTE, 'desktop plugin scan helper', errors, macPayloadInput);
+        validateMachO(ffmpeg, MH_DYLIB, 'desktop packaged libffmpeg.dylib', errors, macPayloadInput);
+        validatePackagedFuses(framework, errors, macPayloadInput);
         const rendererFiles = asarRendererFiles(join(temporary, DESKTOP_ASAR), errors);
         if (
             !Object.hasOwn(rendererFiles, 'index.html') ||
