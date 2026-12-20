@@ -15,7 +15,7 @@ import { captureDeviceParameterRuntimeWriteAuthority } from '../../useCases/devi
 import { withDeviceParameterRuntimeWriteOwner } from '../../useCases/deviceControls/withDeviceParameterRuntimeWriteOwner';
 import { engineDeviceCollaborators } from '../../useCases/engineDeviceCollaborators';
 import { createDeviceReadinessDiagnostics, type DeviceContentLoadOutcome } from '../deviceReadinessDiagnostics';
-import { RuntimeGraphMutationFailure, TrackNode, type TrackNodeDeps } from '../TrackNode';
+import { RuntimeGraphMutationFailure, RuntimeGraphMutationRejected, TrackNode, type TrackNodeDeps } from '../TrackNode';
 
 import type { RuntimeGraphDeltaDevice, RuntimeGraphDeviceChainDelta } from '../../models/RuntimeGraphDelta';
 
@@ -1097,6 +1097,60 @@ describe('TrackNode — metering, devices, sends, and teardown', () => {
             });
             expect(track.strip.deviceNodes).toHaveLength(0);
             expect(track.getDeviceLoadState('gain-1')).toBe('failed');
+        });
+
+        it('retries a retired Crumbs slot after a reversible refusal and awaits content readiness', async () => {
+            const deferred = installDeferredWasmDevice({
+                deviceId: 'crumbs',
+                deviceType: 'builtin-crumbs',
+                requiresContent: true,
+            });
+            const diagnostics = createDeviceReadinessDiagnostics();
+            const track = new TrackNode('t1', makeDeps(ctx, { readinessDiagnostics: diagnostics }));
+            track.addDevice('crumbs', 'builtin-crumbs');
+            const old = createLoadedDevice('crumbs');
+            old.device.type = 'builtin-crumbs';
+            deferred.resolve(old.device, 0);
+            await Promise.resolve();
+            deferred.settleContent('ready', 0);
+            deferred.settle(0);
+            expect(track.getDeviceLoadState('crumbs')).toBe('ready');
+            const neighbourNode = createMockAudioNode('gain');
+            const neighbour = {
+                deviceId: 'other',
+                type: 'builtin-gain',
+                nodes: [neighbourNode],
+                inputNode: neighbourNode,
+                outputNode: neighbourNode,
+            };
+            track.strip.deviceNodes.push(neighbour);
+            const token = Symbol('root');
+            track.retireCrumbsWorklets(token);
+            const slot = track.strip.deviceNodes[0];
+            const add = vi.spyOn(track, 'addDevice').mockReturnValueOnce(false);
+            expect(() => track.rehydrateRetiredCrumbsWorklets(token)).toThrow(RuntimeGraphMutationRejected);
+            expect(track.strip.deviceNodes).toEqual([slot, neighbour]);
+            expect(old.controller.destroy).toHaveBeenCalledOnce();
+            add.mockRestore();
+            expect(track.rehydrateRetiredCrumbsWorklets(token)).toEqual(['crumbs']);
+            expect(deferred.generationCount).toBe(2);
+            expect(track.strip.deviceNodes[0]).not.toBe(slot);
+            expect(track.strip.deviceNodes[0]?.deviceId).toBe('crumbs');
+            expect(track.strip.deviceNodes[1]).toBe(neighbour);
+            expect(track.getDeviceLoadState('crumbs')).toBe('pending');
+            const replacement = createLoadedDevice('crumbs');
+            replacement.device.type = 'builtin-crumbs';
+            deferred.resolve(replacement.device, 1);
+            await Promise.resolve();
+            expect(track.getDeviceLoadState('crumbs')).toBe('pending');
+            deferred.settleContent('ready', 1);
+            deferred.settle(1);
+            expect(track.strip.deviceNodes[0]).toBe(replacement.device);
+            expect(track.strip.deviceNodes[0]?.outputNode).toBe(replacement.node);
+            expect(track.strip.deviceNodes[1]).toBe(neighbour);
+            expect(track.getDeviceLoadState('crumbs')).toBe('ready');
+            expect(track.rehydrateRetiredCrumbsWorklets(token)).toEqual([]);
+            expect(old.controller.destroy).toHaveBeenCalledOnce();
         });
 
         it('keeps the new same-id Crumbs owner when old content callbacks arrive late', async () => {
