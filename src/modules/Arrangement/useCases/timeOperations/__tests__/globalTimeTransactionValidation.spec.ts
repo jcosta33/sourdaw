@@ -1311,16 +1311,20 @@ describe('executeGlobalTimeOperation marker section geometry (applied paths)', (
                 { id: 'after', startBeat: 10, endBeat: 20, name: 'After', color: '' },
             ],
         });
+        const originalSections = (mocks.markerState.value as { sections: unknown[] }).sections;
         registerDependencies();
         const result = executeGlobalTimeOperation({ operation: { type: 'insert', atBeat: 4, durationBeats: 2 } });
         expect(result.status).toBe('applied');
-        expect((mocks.markerState.value as { sections: unknown[] }).sections).toEqual([
+        const appliedSections = (mocks.markerState.value as { sections: unknown[] }).sections;
+        expect(appliedSections).toEqual([
             { id: 'before', startBeat: 0, endBeat: 3, name: 'Before', color: '' },
             { id: 'ending', startBeat: 3, endBeat: 4, name: 'Ending', color: '' },
             { id: 'starting', startBeat: 6, endBeat: 7, name: 'Starting', color: '' },
             { id: 'spanning', startBeat: 3, endBeat: 8, name: 'Spanning', color: '' },
             { id: 'after', startBeat: 12, endBeat: 22, name: 'After', color: '' },
         ]);
+        expect(appliedSections[0]).toBe(originalSections[0]);
+        expect(appliedSections[1]).toBe(originalSections[1]);
     });
 
     it('duplicate shifts and stretches sections around the duplicated range end', () => {
@@ -1335,16 +1339,34 @@ describe('executeGlobalTimeOperation marker section geometry (applied paths)', (
                 { id: 'after', startBeat: 20, endBeat: 30, name: 'After', color: '' },
             ],
         });
+        const originalSections = (mocks.markerState.value as { sections: unknown[] }).sections;
         registerDependencies();
         const result = executeGlobalTimeOperation({ operation: { type: 'duplicate', startBeat: 4, endBeat: 8 } });
         expect(result.status).toBe('applied');
-        expect((mocks.markerState.value as { sections: unknown[] }).sections).toEqual([
+        const appliedSections = (mocks.markerState.value as { sections: unknown[] }).sections;
+        expect(appliedSections).toEqual([
             { id: 'before', startBeat: 0, endBeat: 2, name: 'Before', color: '' },
             { id: 'inside', startBeat: 5, endBeat: 7, name: 'Inside', color: '' },
             { id: 'ending', startBeat: 7, endBeat: 8, name: 'Ending', color: '' },
             { id: 'starting', startBeat: 12, endBeat: 13, name: 'Starting', color: '' },
             { id: 'spanning', startBeat: 6, endBeat: 16, name: 'Spanning', color: '' },
             { id: 'after', startBeat: 24, endBeat: 34, name: 'After', color: '' },
+        ]);
+        expect(appliedSections[0]).toBe(originalSections[0]);
+        expect(appliedSections[1]).toBe(originalSections[1]);
+        expect(appliedSections[2]).toBe(originalSections[2]);
+    });
+
+    it('insert keeps a zero-length section on the insertion point, following the delete-time boundary order', () => {
+        setStates({
+            tracks: [],
+            sections: [{ id: 'point', startBeat: 4, endBeat: 4, name: 'Point', color: '' }],
+        });
+        registerDependencies();
+        const result = executeGlobalTimeOperation({ operation: { type: 'insert', atBeat: 4, durationBeats: 2 } });
+        expect(result.status).toBe('applied');
+        expect((mocks.markerState.value as { sections: unknown[] }).sections).toEqual([
+            { id: 'point', startBeat: 4, endBeat: 4, name: 'Point', color: '' },
         ]);
     });
 
@@ -1360,7 +1382,8 @@ describe('executeGlobalTimeOperation marker section geometry (applied paths)', (
                 { id: 'after', startBeat: 10, endBeat: 20, name: 'After', color: '' },
             ],
         });
-        const originalSections = (mocks.markerState.value as { sections: unknown[] }).sections;
+        const originalSectionsRef = (mocks.markerState.value as { sections: unknown[] }).sections;
+        const originalSections = structuredClone(originalSectionsRef);
         registerDependencies({
             automation: createHandle('automation', false),
             transport: createHandle('transport', false),
@@ -1380,7 +1403,7 @@ describe('executeGlobalTimeOperation marker section geometry (applied paths)', (
         ];
         const appliedSections = (mocks.markerState.value as { sections: unknown[] }).sections;
         expect(appliedSections).toEqual(expectedAppliedSections);
-        expect(appliedSections[0]).toBe(originalSections[0]);
+        expect(appliedSections[0]).toBe(originalSectionsRef[0]);
 
         const transaction = createUndoableGlobalTimeOperation({ initialResult: result });
         transaction.undo();
@@ -1406,7 +1429,8 @@ describe('executeGlobalTimeOperation marker section geometry (applied paths)', (
                 { id: 'after', startBeat: 20, endBeat: 30, name: 'After', color: '' },
             ],
         });
-        const originalSections = (mocks.markerState.value as { sections: unknown[] }).sections;
+        const originalSectionsRef = (mocks.markerState.value as { sections: unknown[] }).sections;
+        const originalSections = structuredClone(originalSectionsRef);
         registerDependencies({
             automation: createHandle('automation', false),
             transport: createHandle('transport', false),
@@ -1427,7 +1451,7 @@ describe('executeGlobalTimeOperation marker section geometry (applied paths)', (
         ];
         const appliedSections = (mocks.markerState.value as { sections: unknown[] }).sections;
         expect(appliedSections).toEqual(expectedAppliedSections);
-        expect(appliedSections[0]).toBe(originalSections[0]);
+        expect(appliedSections[0]).toBe(originalSectionsRef[0]);
 
         const transaction = createUndoableGlobalTimeOperation({ initialResult: result });
         transaction.undo();
@@ -1445,12 +1469,43 @@ describe('executeGlobalTimeOperation marker section geometry (applied paths)', (
             tracks: [],
             sections: [{ id: 'overflow', startBeat: 1, endBeat: Number.MAX_VALUE, name: 'Overflow', color: '' }],
         });
-        registerDependencies();
+        const dependencies = registerDependencies();
+        const randomUUID = vi.spyOn(crypto, 'randomUUID');
         const result = executeGlobalTimeOperation({
             operation: { type: 'insert', atBeat: 4, durationBeats: Number.MAX_VALUE },
         });
         expect(result).toEqual(REJECTED);
+        expect(randomUUID).not.toHaveBeenCalled();
+        expect(mocks.setTrackState).not.toHaveBeenCalled();
         expect(mocks.setMarkerState).not.toHaveBeenCalled();
+        expect(dependencies.prepareAutomationTimeOperation).not.toHaveBeenCalled();
+        expect(dependencies.prepareTimelineMapTimeOperation).not.toHaveBeenCalled();
+        expect(dependencies.prepareMidiGlobalTimeTransaction).not.toHaveBeenCalled();
+        expect(dependencies.automation.apply).not.toHaveBeenCalled();
+        expect(dependencies.transport.apply).not.toHaveBeenCalled();
+        expect(dependencies.midi.apply).not.toHaveBeenCalled();
+    });
+
+    it('rejects duplicate when a computed section bound is non-finite', () => {
+        setStates({
+            tracks: [],
+            sections: [{ id: 'overflow', startBeat: 1, endBeat: Number.MAX_VALUE, name: 'Overflow', color: '' }],
+        });
+        const dependencies = registerDependencies();
+        const randomUUID = vi.spyOn(crypto, 'randomUUID');
+        const result = executeGlobalTimeOperation({
+            operation: { type: 'duplicate', startBeat: 2, endBeat: Number.MAX_VALUE / 2 },
+        });
+        expect(result).toEqual(REJECTED);
+        expect(randomUUID).not.toHaveBeenCalled();
+        expect(mocks.setTrackState).not.toHaveBeenCalled();
+        expect(mocks.setMarkerState).not.toHaveBeenCalled();
+        expect(dependencies.prepareAutomationTimeOperation).not.toHaveBeenCalled();
+        expect(dependencies.prepareTimelineMapTimeOperation).not.toHaveBeenCalled();
+        expect(dependencies.prepareMidiGlobalTimeTransaction).not.toHaveBeenCalled();
+        expect(dependencies.automation.apply).not.toHaveBeenCalled();
+        expect(dependencies.transport.apply).not.toHaveBeenCalled();
+        expect(dependencies.midi.apply).not.toHaveBeenCalled();
     });
 });
 
