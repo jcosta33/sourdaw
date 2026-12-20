@@ -98,8 +98,8 @@ function scheduleGrinderGain(strategy: NativeDspDeviceStrategy, lane: Automation
     scheduleTrackAutomationFixture({
         lanes: [lane],
         trackId: 'track-1',
-        trackGainNode: { gain: makeRecordedParam(1).param as unknown as AudioParam } as unknown as GainNode,
-        trackPanNode: { pan: makeRecordedParam(0).param as unknown as AudioParam } as unknown as StereoPannerNode,
+        trackGainNode: { gain: makeRecordedParam(1).param as unknown as AudioParam },
+        trackPanNode: { pan: makeRecordedParam(0).param as unknown as AudioParam },
         deviceEntries: [
             {
                 deviceId: 'device-1',

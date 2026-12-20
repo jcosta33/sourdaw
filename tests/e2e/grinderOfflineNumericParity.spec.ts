@@ -559,12 +559,7 @@ test('public Web Audio mixdown binds a Grinder gain lane to the exported PCM', a
                         tailSeconds: 0,
                         onWarning: (message: string) => warnings.push(message),
                     });
-                    if (
-                        !buffer ||
-                        warnings.length > 0 ||
-                        buffer.numberOfChannels !== 2 ||
-                        buffer.sampleRate !== sampleRate
-                    ) {
+                    if (warnings.length > 0 || buffer.numberOfChannels !== 2 || buffer.sampleRate !== sampleRate) {
                         throw new Error(`The real Grinder automation render was degraded: ${warnings.join('; ')}`);
                     }
                     return Array.from({ length: buffer.numberOfChannels }, (_, channel) =>
@@ -589,10 +584,10 @@ test('public Web Audio mixdown binds a Grinder gain lane to the exported PCM', a
                 function maxDifference(a: Float32Array[], b: Float32Array[]): number {
                     let difference = 0;
                     for (let channel = 0; channel < a.length; channel++) {
-                        const left = a[channel]!;
-                        const right = b[channel]!;
+                        const left = a[channel];
+                        const right = b[channel];
                         for (let frame = 0; frame < left.length; frame++) {
-                            difference = Math.max(difference, Math.abs(left[frame]! - right[frame]!));
+                            difference = Math.max(difference, Math.abs(left[frame] - right[frame]));
                         }
                     }
                     return difference;
@@ -606,10 +601,10 @@ test('public Web Audio mixdown binds a Grinder gain lane to the exported PCM', a
                 ): number {
                     let difference = 0;
                     for (let channel = 0; channel < a.length; channel++) {
-                        const left = a[channel]!;
-                        const right = b[channel]!;
+                        const left = a[channel];
+                        const right = b[channel];
                         for (let frame = startFrame; frame < endFrame; frame++) {
-                            difference = Math.max(difference, Math.abs(left[frame]! - right[frame]!));
+                            difference = Math.max(difference, Math.abs(left[frame] - right[frame]));
                         }
                     }
                     return difference;
@@ -678,11 +673,11 @@ test('public Web Audio mixdown binds a Grinder gain lane to the exported PCM', a
                     let differenceEnergy = 0;
                     let count = 0;
                     for (let channel = 0; channel < movingRender.length; channel++) {
-                        const moving = movingRender[channel]!;
-                        const stored = storedRender[channel]!;
+                        const moving = movingRender[channel];
+                        const stored = storedRender[channel];
                         for (let frame = start; frame < end; frame++) {
-                            const m = moving[frame]!;
-                            const s = stored[frame]!;
+                            const m = moving[frame];
+                            const s = stored[frame];
                             movingEnergy += m * m;
                             storedEnergy += s * s;
                             differenceEnergy += (m - s) * (m - s);
