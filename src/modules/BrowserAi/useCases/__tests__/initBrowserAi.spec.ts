@@ -417,8 +417,9 @@ describe('initBrowserAi', () => {
 
     it('continues initialization when storage is present but unavailable', async () => {
         Object.defineProperty(globalThis.navigator, 'storage', { configurable: true, value: undefined });
+        const request_persistent_storage = vi.fn(requestPersistentStorage);
         injectDependencies(initBrowserAi, {
-            requestPersistentStorage,
+            requestPersistentStorage: request_persistent_storage,
             logger: create_logger_mock(),
             detectCapabilitiesRepo: vi.fn().mockResolvedValue(fresh_capability_report),
             checkVerifiedModel: vi.fn().mockResolvedValue(false),
@@ -428,13 +429,15 @@ describe('initBrowserAi', () => {
         });
 
         await expect(initBrowserAi()).resolves.toBeUndefined();
+        expect(request_persistent_storage).toHaveBeenCalledOnce();
         expect(modelRegistryStore.value?.kokoroModel?.status).toBe('not-downloaded');
         expect(subscribe_to_midi_store).toHaveBeenCalledOnce();
     });
 
     it('continues when the persistence repository rejects', async () => {
+        const request_persistent_storage = vi.fn().mockRejectedValue(new Error('unavailable'));
         injectDependencies(initBrowserAi, {
-            requestPersistentStorage: vi.fn().mockRejectedValue(new Error('unavailable')),
+            requestPersistentStorage: request_persistent_storage,
             logger: create_logger_mock(),
             detectCapabilitiesRepo: vi.fn().mockResolvedValue(fresh_capability_report),
             checkVerifiedModel: vi.fn().mockResolvedValue(false),
@@ -444,6 +447,7 @@ describe('initBrowserAi', () => {
         });
 
         await expect(initBrowserAi()).resolves.toBeUndefined();
+        expect(request_persistent_storage).toHaveBeenCalledOnce();
         expect(modelRegistryStore.value?.kokoroModel?.status).toBe('not-downloaded');
         expect(subscribe_to_midi_store).toHaveBeenCalledOnce();
     });

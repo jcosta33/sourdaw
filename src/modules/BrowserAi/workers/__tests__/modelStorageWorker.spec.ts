@@ -35,7 +35,7 @@ describe('modelStorageWorker entry', () => {
         });
 
         await vi.waitFor(() =>
-            expect(postMessage).toHaveBeenCalledWith({
+            expect(postMessage).toHaveBeenCalledExactlyOnceWith({
                 type: 'error',
                 requestId: 'denied',
                 name: 'SecurityError',
