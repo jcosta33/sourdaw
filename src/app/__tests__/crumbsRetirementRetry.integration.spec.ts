@@ -138,6 +138,7 @@ it('retries a blocked Crumbs slot after an actual same-root change without rebui
     projectCrdtToStores({ resetProjections: true });
     expect(inspectCurrentAgentProjectRepairState()).toBeNull();
     expect(getCrdtDoc<Root>('root')?.tracks.tracks.map((track) => track.id)).toEqual(['master', 'healthy', 'blocked']);
+    expect(trackStore.value?.tracks.map((track) => track.id)).toEqual(['master', 'healthy', 'blocked']);
     expect(trackStore.value?.tracks.find((track) => track.id === 'healthy')?.name).toBe('Healthy');
     flushAutomergeStorageWrites();
     stop = initDeviceStateReconciliation();
@@ -168,6 +169,7 @@ it('retries a blocked Crumbs slot after an actual same-root change without rebui
     replaceCrdtDoc({ id: 'root', doc: clone(root) });
     const newRoot = captureProjectRootIdentity();
     expect(newRoot).not.toBe(oldRoot);
+    expect(inspectCurrentAgentProjectRepairState()).toBeNull();
     await waitFor(() => expect(engine?.getTrackStrip('healthy')?.deviceNodes[0]).not.toBe(oldHealthy));
     await waitFor(() => expect(engine?.getTrackStrip('healthy')?.deviceNodes[0]?.crumbsControls?.ready).toBe(true));
     await waitFor(() => expect(decisions).toContainEqual({ trackId: 'blocked', allowed: false }));
