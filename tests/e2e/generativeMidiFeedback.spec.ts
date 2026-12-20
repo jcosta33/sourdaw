@@ -20,14 +20,11 @@ function parseCssColor(value: string): Rgba {
     if (match === null) {
         throw new Error(`Unreadable computed color: ${value}`);
     }
-    const channels = match[1]!
+    const channels = match[1]
         .split(/[\s,/]+/)
         .filter(Boolean)
         .map(Number);
     const [red, green, blue] = channels;
-    if (red === undefined || green === undefined || blue === undefined) {
-        throw new Error(`Unreadable computed color: ${value}`);
-    }
     return { red, green, blue, alpha: channels[3] ?? 1 };
 }
 
@@ -102,11 +99,11 @@ async function minimumButtonLabelContrast(button: Locator): Promise<number> {
     const alpha = color.alpha * state.opacity;
     let minimum = Infinity;
     for (let index = 0; index < pixels.length; index += 4) {
-        const backdrop = relativeLuminance(pixels[index]!, pixels[index + 1]!, pixels[index + 2]!);
+        const backdrop = relativeLuminance(pixels[index], pixels[index + 1], pixels[index + 2]);
         const ink = relativeLuminance(
-            color.red * alpha + pixels[index]! * (1 - alpha),
-            color.green * alpha + pixels[index + 1]! * (1 - alpha),
-            color.blue * alpha + pixels[index + 2]! * (1 - alpha)
+            color.red * alpha + pixels[index] * (1 - alpha),
+            color.green * alpha + pixels[index + 1] * (1 - alpha),
+            color.blue * alpha + pixels[index + 2] * (1 - alpha)
         );
         minimum = Math.min(minimum, contrastRatio(ink, backdrop));
     }
@@ -119,7 +116,7 @@ async function readToastGeometry(page: Page) {
         const header = document.querySelector<HTMLElement>('header[role="toolbar"]');
         const footer = document.querySelector<HTMLElement>('footer[aria-label="Application status"]');
         const heading = [...document.querySelectorAll('span')].find(
-            (element) => element.textContent?.trim() === 'Generate'
+            (element) => element.textContent.trim() === 'Generate'
         );
         if (toast === null || header === null || footer === null || heading === undefined) {
             return null;
@@ -129,7 +126,7 @@ async function readToastGeometry(page: Page) {
             Math.min(left.right, right.right) > Math.max(left.left, right.left) &&
             Math.min(left.bottom, right.bottom) > Math.max(left.top, right.top);
         const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).filter((button) =>
-            ['Patterns', 'AI'].includes((button.textContent ?? '').trim())
+            ['Patterns', 'AI'].includes(button.textContent.trim())
         );
         const interactive = Array.from(
             document.querySelectorAll<HTMLElement>(
@@ -149,7 +146,7 @@ async function readToastGeometry(page: Page) {
             overlapsHeading: intersects(toastRect, heading.getBoundingClientRect()),
             overlapsTabs: tabs.some((tab) => intersects(toastRect, tab.getBoundingClientRect())),
             interactiveOverlaps: overlaps.map((element) => ({
-                text: (element.textContent ?? '').trim().slice(0, 60),
+                text: element.textContent.trim().slice(0, 60),
                 ariaLabel: element.getAttribute('aria-label'),
             })),
             pointerEvents: getComputedStyle(toast).pointerEvents,
