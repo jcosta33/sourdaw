@@ -189,6 +189,28 @@ function failureReason(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
+/** Runs a post-commit observer in isolation, logging and returning any failure as an observer warning. */
+function runBatchPostCommitObserver(
+    label: string,
+    run: () => void,
+    batchLogger: Pick<typeof logger, 'error'>
+): BatchWarningDetail | null {
+    try {
+        run();
+        return null;
+    } catch (error) {
+        const warning = `${label}: ${failureReason(error)}`;
+        batchLogger.error(new Error(warning, { cause: error }));
+        return { kind: 'observer', message: warning };
+    }
+}
+
+function appendBatchWarning(warningDetails: BatchWarningDetail[], warning: BatchWarningDetail | null): void {
+    if (warning !== null) {
+        warningDetails.push(warning);
+    }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -315,11 +337,12 @@ async function executeRuntimeAction(
     authorizeFirstHandler: (() => string | null) | undefined,
     signal: AbortSignal | undefined,
     onDeferredEffectAttempt: ExecuteOptions['onDeferredEffectAttempt'] | undefined,
-    workOwner: ExecuteOptions['workOwner'] | undefined
+    workOwner: ExecuteOptions['workOwner'] | undefined,
+    undoEntryIds: readonly string[] | undefined
 ): Promise<ExecuteAppActionBatchResult> {
     try {
         assertExecutionAuthorized(shouldExecute);
-        if (prepared.handler.isNoop?.(prepared.action)) {
+        if (prepared.handler.isNoop?.(prepared.action, recordedHistoryExecutionContext(undoEntryIds))) {
             return { status: 'no-op', actions: [] };
         }
         const approvalFailure = authorizeFirstHandler?.() ?? null;
@@ -404,7 +427,7 @@ async function executePreparedBatch(
     try {
         for (const [actionIndex, prepared] of preparedActions.entries()) {
             assertExecutionAuthorized(shouldExecute);
-            if (prepared.handler.isNoop?.(prepared.action)) {
+            if (prepared.handler.isNoop?.(prepared.action, replayContext)) {
                 continue;
             }
             if (!approvalConsumed) {
@@ -519,11 +542,6 @@ function recordCommittedBatch(
     metadataByCommandId: ReadonlyMap<string, ActionHistoryMetadata>,
     evictedEntryIds: readonly string[]
 ): void {
-    if (!options?.skipMacroRecording) {
-        for (const { action } of preparedActions) {
-            recordAction(action);
-        }
-    }
     const historyActions = preparedActions.filter(
         ({ description, handler }) => !options?.skipUndo && handler.undoable && description !== null
     );
@@ -825,18 +843,18 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                 const { applicationAssignedIds, handler, suppliedEnvelope } = canonicalized;
                 const action = canonicalized.action;
                 let description: HandlerDescribeResult | null;
+                let context: HandlerValidationContext = {
+                    actions: canonicalActions,
+                    actionIndex: index,
+                    signal,
+                };
+                const recordedRedo = recordedRedos.get(canonicalized.requestedAction);
+                if (recordedRedo) {
+                    context = { ...context, recordedRedo };
+                }
                 try {
                     description = null;
                     if (handler.undoable || handler.executionKind === 'runtime') {
-                        let context: HandlerValidationContext = {
-                            actions: canonicalActions,
-                            actionIndex: index,
-                            signal,
-                        };
-                        const recordedRedo = recordedRedos.get(canonicalized.requestedAction);
-                        if (recordedRedo) {
-                            context = { ...context, recordedRedo };
-                        }
                         description = handler.describe(action, context);
                     }
                 } catch (error) {
@@ -850,13 +868,14 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                     options?.requireCompensation &&
                     handler.executionKind !== 'runtime' &&
                     !description?.inverseAction &&
-                    !handler.isNoop?.(action)
+                    !handler.isNoop?.(action, recordedHistoryExecutionContext(undoEntryIds))
                 ) {
-                    return {
-                        status: 'rejected',
-                        reason: `Action is not compensable inside an atomic batch: ${action.type}`,
-                        actions: [],
-                    };
+                    const refusal = handler.compensationRefusalReason?.(action, context);
+                    let reason = `Action is not compensable inside an atomic batch: ${action.type}`;
+                    if (refusal) {
+                        reason = describeCommandConflict(action.type, refusal);
+                    }
+                    return { status: 'rejected', reason, actions: [] };
                 }
                 if (options?.requireCompensation && description?.inverseAction) {
                     const inverseHandler = getCommandHandler(description.inverseAction);
@@ -949,7 +968,8 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                     options?.authorizeFirstHandler,
                     options?.signal,
                     options?.onDeferredEffectAttempt,
-                    options?.workOwner
+                    options?.workOwner,
+                    options?.undoEntryIds
                 );
             }
 
@@ -1185,14 +1205,6 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
             const warningDetails: BatchWarningDetail[] = [];
 
             try {
-                options?.onCommitted?.(committedActions);
-            } catch (error) {
-                const warning = `Committed observer failed: ${failureReason(error)}`;
-                logger.error(new Error(warning, { cause: error }));
-                warningDetails.push({ kind: 'observer', message: warning });
-            }
-
-            try {
                 for (const executed of executedActions) {
                     executed.commitValidation?.afterPublication?.();
                 }
@@ -1201,6 +1213,32 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                 const warning = failureReason(error);
                 logger.error(new Error('Action batch history recording failed after commit', { cause: error }));
                 warningDetails.push({ kind: 'history', message: warning });
+            }
+
+            appendBatchWarning(
+                warningDetails,
+                runBatchPostCommitObserver(
+                    'Committed observer failed',
+                    () => {
+                        options?.onCommitted?.(committedActions);
+                    },
+                    logger
+                )
+            );
+
+            if (!options?.skipMacroRecording) {
+                appendBatchWarning(
+                    warningDetails,
+                    runBatchPostCommitObserver(
+                        'Macro recording failed',
+                        () => {
+                            for (const { action } of executedActions) {
+                                recordAction(action);
+                            }
+                        },
+                        logger
+                    )
+                );
             }
 
             for (const executed of executedActions) {

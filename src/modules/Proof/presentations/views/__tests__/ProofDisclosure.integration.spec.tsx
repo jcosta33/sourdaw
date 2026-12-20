@@ -642,6 +642,47 @@ describe('Proof cumulative disclosure in project truth', () => {
         }
     });
 
+    it('groups macro controls and taps in the saved signal order', () => {
+        seedProofParameters({
+            chain_order_0: 3,
+            chain_order_1: 1,
+            chain_order_2: 2,
+            chain_order_3: 0,
+            chain_order_4: 4,
+        });
+        render(<ProofPanel deviceId="a" />);
+        const macros = screen.getByRole('region', { name: 'Macros controls' });
+        const groups = within(macros)
+            .getAllByRole('group')
+            .filter((group) => group.getAttribute('aria-label')?.endsWith(' stage'));
+        expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual([
+            'Exciter stage',
+            'Dynamics stage',
+            'Imager stage',
+            'EQ stage',
+            'Limiter stage',
+        ]);
+        for (const stage of ['Exciter', 'Dynamics', 'Imager', 'EQ', 'Limiter']) {
+            const group = within(macros).getByRole('group', { name: `${stage} stage` });
+            expect(within(group).getByLabelText(`After ${stage} peak left`)).toBeVisible();
+            expect(within(group).getByLabelText(`After ${stage} peak right`)).toBeVisible();
+        }
+        for (const [stage, slider] of [
+            ['Exciter', 'Exciter Drive'],
+            ['Dynamics', 'Dynamics Threshold'],
+            ['Imager', 'Imager Width'],
+        ] as const) {
+            const group = within(macros).getByRole('group', { name: `${stage} stage` });
+            expect(within(group).getByRole('button', { name: `${stage} module` })).toHaveAttribute(
+                'aria-pressed',
+                String(stage !== 'Exciter')
+            );
+            expect(within(group).getByRole('slider', { name: slider })).toBeVisible();
+        }
+        expect(screen.getByText('Output true peak')).toBeVisible();
+        expect(screen.getByRole('slider', { name: 'Master limiter ceiling' })).toBeVisible();
+    });
+
     it('offers named sections without writing history and replays legacy depth independently', async () => {
         seedProofParameters({});
         render(<ProofPanel deviceId="a" />);

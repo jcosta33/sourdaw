@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { TrackDummy } from '../../__tests__/TrackDummy';
 import { deriveEffectiveAudibility, hasActiveSolo } from '../effectiveAudibility';
 
-const audible = (tracks: Parameters<typeof deriveEffectiveAudibility>[0]['tracks'], soloMode: 'sip' | 'afl' | 'pfl') =>
+const audible = (tracks: Parameters<typeof deriveEffectiveAudibility>[0]['tracks'], soloMode: 'sip' | 'pfl') =>
     deriveEffectiveAudibility({
         tracks,
         soloMode,

@@ -3,6 +3,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { AppActionBlockedError } from '../errors/AppActionExecutionError';
 import { type UndoEntry } from '../models/UndoEntry';
+import { undoStore } from '../stores/undoStore';
 
 /**
  * What one preparation produced: readied resources and the release to run
@@ -53,6 +54,33 @@ type UndoReplaySubjects = {
     readonly actions?: readonly AppAction[];
 };
 
+async function runWithSiblingReplayObservers<Result>(
+    entries: readonly UndoEntry[],
+    replay: () => Promise<Result>
+): Promise<Result> {
+    const live = undoStore.value;
+    if (!live) {
+        return replay();
+    }
+    const replayingIds = new Set(entries.map((entry) => entry.id));
+    const afterReplays: (() => void)[] = [];
+    for (const entry of [...live.past, ...live.future]) {
+        if (entry.kind === 'callback' && !replayingIds.has(entry.id) && entry.prepareSiblingReplay) {
+            const afterReplay = entry.prepareSiblingReplay();
+            if (afterReplay) {
+                afterReplays.push(afterReplay);
+            }
+        }
+    }
+    try {
+        return await replay();
+    } finally {
+        for (const afterReplay of afterReplays) {
+            afterReplay();
+        }
+    }
+}
+
 /**
  * Runs `replay` once what it applies is ready, releasing what was readied when
  * it settles. A refused preparation runs nothing: the user is told why, and
@@ -70,7 +98,7 @@ export async function runPreparedUndoReplay<Result>(
     }
     const preparation = provider(entries, actions);
     if (preparation === null) {
-        return replay();
+        return runWithSiblingReplayObservers(entries, replay);
     }
     const prepared = await preparation;
     if (prepared.status === 'refused') {
@@ -78,7 +106,7 @@ export async function runPreparedUndoReplay<Result>(
         throw new AppActionBlockedError('undoReplay', prepared.reason);
     }
     try {
-        return await replay();
+        return await runWithSiblingReplayObservers(entries, replay);
     } finally {
         prepared.release();
     }

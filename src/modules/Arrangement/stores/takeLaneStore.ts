@@ -16,6 +16,7 @@ import {
 import { type CompRegion, type Take, type TakeLane } from '../models/TakeLane';
 
 import { isValidTakePlacement } from './isValidTakePlacement';
+import { isValidTakeRange } from './isValidTakeRange';
 import {
     appendTakeLaneWriteJournal,
     captureTakeLaneWriteJournal,
@@ -105,11 +106,7 @@ function is_valid_take(value: unknown): value is Take {
         typeof value.clipId === 'string' &&
         'name' in value &&
         typeof value.name === 'string' &&
-        'startBeat' in value &&
-        is_finite_non_negative_number(value.startBeat) &&
-        'endBeat' in value &&
-        is_finite_non_negative_number(value.endBeat) &&
-        value.endBeat >= value.startBeat &&
+        isValidTakeRange(value) &&
         'selected' in value &&
         typeof value.selected === 'boolean' &&
         isValidTakePlacement(value) &&

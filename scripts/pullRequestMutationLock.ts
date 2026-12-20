@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 
-import { fail, TRUSTED_POWERSHELL_PATH_ENV, TRUSTED_PS_PATH_ENV } from './prContract.ts';
+import { fail, isReviewPublicationDigest, TRUSTED_POWERSHELL_PATH_ENV, TRUSTED_PS_PATH_ENV } from './prContract.ts';
 
 export type PullRequestMutationLockOwnerFence =
     | {
@@ -329,8 +329,7 @@ function parseMutationLockOwner(contents: string, number: number): PullRequestMu
         owner.number === number &&
         typeof owner.expectedHead === 'string' &&
         /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/iu.test(owner.expectedHead) &&
-        typeof owner.payloadDigest === 'string' &&
-        /^[0-9a-f]{64}$/iu.test(owner.payloadDigest) &&
+        isReviewPublicationDigest(owner.payloadDigest, true) &&
         typeof owner.reviewerActorNodeId === 'string' &&
         owner.reviewerActorNodeId !== '' &&
         isExecutionFence(owner.ownerFence) &&
@@ -944,7 +943,7 @@ function reviewPublicationLockOwner(
 ): Extract<PullRequestMutationLockOwner, { version: 3 }> {
     if (
         !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/iu.test(publication.expectedHead) ||
-        !/^[0-9a-f]{64}$/iu.test(publication.payloadDigest) ||
+        !isReviewPublicationDigest(publication.payloadDigest, true) ||
         publication.reviewerActorNodeId.trim() === '' ||
         (publication.afterApprovalId !== undefined &&
             (!Number.isSafeInteger(publication.afterApprovalId) || publication.afterApprovalId <= 0))

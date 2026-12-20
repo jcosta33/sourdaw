@@ -164,11 +164,14 @@ vi.mock('#/modules/MIDI/useCases', async () => {
         addChordEvent: vi.fn(),
         appendMidiNotes: vi.fn(),
         arpeggiate: vi.fn(),
+        isValidMidiNoteSnapshot: actual.isValidMidiNoteSnapshot,
+        projectSyncopatedArpeggio: actual.projectSyncopatedArpeggio,
         assignGrooveTemplate: vi.fn(),
         canPrepareMidiClipGlueState: vi.fn(),
         createGrooveTemplate: vi.fn(),
         downloadMidiFile: vi.fn(),
         commitRecordedControllers: vi.fn(),
+        endRecordedControllerTake: vi.fn(() => Promise.resolve()),
         discardRecordedControllers: vi.fn(),
         planRecordedControllers: vi.fn(),
         isOverdubLanding: () => false,
@@ -273,6 +276,8 @@ vi.mock('#/modules/Knead/useCases', async () => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        isNativeProgrammeOutputOwned: () => false,
+        requestNativeLiveClipMove: vi.fn(),
         ensureAudioEngineInitialized: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         engineSampleRateOf: vi.fn((): number | null => null),
         acceptsSidechainInput: actual.acceptsSidechainInput,

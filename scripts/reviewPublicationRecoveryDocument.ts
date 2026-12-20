@@ -1,9 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ORCHESTRATOR_USER_NODE_ID } from './githubAppIdentity.ts';
 import { fail } from './prContract.ts';
-import { reviewBundlePath } from './prepareReview.ts';
+import { readReviewBundleContext, reviewBundlePath } from './prepareReview.ts';
 import {
     parseReviewDocument,
     parseAcceptanceDocument,
@@ -14,6 +14,7 @@ import {
 } from './publishReview.ts';
 import { afterApprovalDocument, afterApprovalRoundPath } from './reviewAfterApproval.ts';
 import { assertReviewCommentLinesInBundleDiff } from './reviewCommentDiffPreflight.ts';
+import { parseNativeReviewDossier } from './reviewGeneralDossier.ts';
 
 import type { AttestedRecoveryOwner } from './recoverPublishReviewLock.ts';
 
@@ -46,17 +47,48 @@ export function readRecoveryBundleDocument(
 }
 
 export function requireMatchingRecoveryDigest(
+    primaryRoot: string,
     number: number,
     attestation: AttestedRecoveryOwner,
     document: ReviewDocument
 ): string {
+    const bundle = reviewBundlePath(primaryRoot, number, attestation.expectedHead);
+    let round = bundle;
+    if (attestation.journaledOwner?.afterApprovalId !== undefined) {
+        round = afterApprovalRoundPath(bundle, attestation.journaledOwner.afterApprovalId);
+    }
+    const path = join(round, 'dossier.json');
+    let generalBase: string | undefined;
+    if (existsSync(path)) {
+        const raw = JSON.parse(readFileSync(path, 'utf8')) as unknown;
+        if (
+            typeof raw === 'object' &&
+            raw !== null &&
+            !Array.isArray(raw) &&
+            (raw as { format?: unknown }).format === 'dossier-v2'
+        ) {
+            const dossier = parseNativeReviewDossier(raw);
+            const manifest = readReviewBundleContext(bundle);
+            if (
+                dossier.pr !== number ||
+                dossier.headSha !== attestation.expectedHead ||
+                manifest.pr !== number ||
+                manifest.headSha !== dossier.headSha ||
+                manifest.baseSha !== dossier.baseSha
+            ) {
+                fail('general recovery dossier does not bind the retained journal and manifest');
+            }
+            generalBase = dossier.baseSha;
+        }
+    }
     const payloadDigest = reviewPublicationPayloadDigest(
         reviewPublicationPayload({
             commitId: attestation.expectedHead,
             event: document.event,
             body: document.body,
             comments: document.comments,
-        })
+        }),
+        generalBase
     );
     let expectedDigest: string;
     if (attestation.legacyIncident === undefined) {

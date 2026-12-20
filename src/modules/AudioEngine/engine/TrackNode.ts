@@ -1367,6 +1367,11 @@ export class TrackNode {
         return this.detachDevice(deviceId, true);
     }
 
+    /** Detaches a device during runtime rollback without announcing `audioDevice.removed`. */
+    public detachTransientDevice(deviceId: string): boolean {
+        return this.detachDevice(deviceId, false);
+    }
+
     // `audioDevice.removed` tells the owning modules a device left the project,
     // so they drop its sessions and the edits queued while it loaded. Only the
     // callers that know the device is leaving announce it: a removal, a chain

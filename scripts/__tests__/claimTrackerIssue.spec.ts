@@ -1000,6 +1000,14 @@ describe('claim cli wiring', () => {
         const authSession: ClaimSession = { env: {}, dispose: () => order.push('dispose') };
         const deps: ClaimCliDeps = {
             bindLauncher: () => order.push('bind'),
+            withLease: (operation) => {
+                order.push('lease acquired');
+                try {
+                    operation();
+                } finally {
+                    order.push('lease released');
+                }
+            },
             authenticate: () => {
                 order.push('authenticate');
                 return { session: authSession };
@@ -1045,7 +1053,20 @@ describe('claim cli wiring', () => {
 
         await expect(runClaimTrackerIssueCli(['9'], deps)).resolves.toBe(0);
 
-        expect(order).toEqual(['bind', 'authenticate', 'gh', 'gh', 'gh', 'gh', 'gh', 'gh', 'gh', 'dispose']);
+        expect(order).toEqual([
+            'bind',
+            'authenticate',
+            'lease acquired',
+            'gh',
+            'gh',
+            'gh',
+            'gh',
+            'gh',
+            'gh',
+            'gh',
+            'lease released',
+            'dispose',
+        ]);
         expect(createGhSessions).toHaveLength(1);
         expect(createGhSessions[0]).toBe(authSession);
     });
@@ -1061,7 +1082,7 @@ describe('claim cli wiring', () => {
 
         await expect(runClaimTrackerIssueCli(['7'], deps)).rejects.toThrow(/already carries status:active/);
 
-        expect(order).toEqual(['bind', 'authenticate', 'gh', 'dispose']);
+        expect(order).toEqual(['bind', 'authenticate', 'lease acquired', 'gh', 'lease released', 'dispose']);
     });
 
     it('refuses before binding or authentication when the argument is not one issue number', async () => {

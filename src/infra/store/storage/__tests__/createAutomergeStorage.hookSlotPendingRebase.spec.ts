@@ -89,6 +89,37 @@ afterEach(() => {
     configureAutomergeStoragePort(null);
 });
 
+describe('metadata mutation without decoded authority', () => {
+    it('validates before the hook, skips its pre-decode, and still decodes committed state', () => {
+        const document = createDocumentPort({ slot: { rows: [row('a')], mode: 'a' } });
+        configureAutomergeStoragePort(document.port);
+        const calls: string[] = [];
+        const storage = createAutomergeStorage<RowSlot>('root', 'slot', {
+            fromCrdt: (value) => {
+                calls.push('decode');
+                return value;
+            },
+            validateBeforeMutation: () => calls.push('validate'),
+            mutateCrdtWithMetadata: {
+                withoutDecodedAuthority: (input) => {
+                    calls.push('mutate');
+                    expect(input).not.toHaveProperty('authorityValue');
+                    input.reconcile(input.value, input.baseValue);
+                },
+            },
+        });
+        expect(storage.hydrate?.()).toBe(true);
+        calls.length = 0;
+        storage.set({ rows: [row('a', 'edited')], mode: 'a' });
+        flushAutomergeStorageWrites();
+        const validation = calls.indexOf('validate');
+        expect(validation).toBeGreaterThanOrEqual(0);
+        expect(calls.slice(validation, validation + 2)).toEqual(['validate', 'mutate']);
+        expect(calls.slice(validation + 2)).toContain('decode');
+        expect(document.readRows()).toEqual([row('a', 'edited')]);
+    });
+});
+
 describe('createAutomergeStorage rebasing a pending write in a slot whose mutation hook owns its write', () => {
     it('keeps a pending edit of one row when a peer changes another row', () => {
         const { document, storage } = openPendingWrite((current) => ({

@@ -74,7 +74,7 @@ function createToasterFolder(buses: AmberCrumbBuses): Pick<AmberCrumbTracks, 'to
     ];
     addSend({ from: toasterFolder, to: buses.springBus, level: 0.14 });
     addSend({ from: toasterFolder, to: buses.dustBus, level: 0.22 });
-    const padNames = templateDeviceContent.read('createAmberCrumbDemo').defaultPadNames();
+    const padNames = templateDeviceContent.read('createAmberCrumbDemo').toasterPadNames();
     const toasterPads = padNames.slice(0, 16).map((padName, padIndex) => {
         const pad = createInstrumentTrack({
             name: `Toaster ${padName}`,

@@ -101,15 +101,18 @@ vi.mock('electron', () => ({
     powerSaveBlocker: { start: vi.fn(() => 0), stop: vi.fn(), isStarted: vi.fn(() => false) },
 }));
 
-vi.mock('../native.js', () => ({
-    NATIVE_ADDON_PATH_ENV: 'SOURDAW_NATIVE_ADDON',
-    loadNativeAddon: () => {
-        state.nativeLoads();
-        return state.addon;
-    },
-    resolveNativeAddonPath: () => '/native-addon.node',
-    resolveScanHelperPath: () => '/scan-helper',
-}));
+vi.mock('../native.js', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../native.js')>();
+    return {
+        ...actual,
+        loadNativeAddon: () => {
+            state.nativeLoads();
+            return state.addon;
+        },
+        resolveNativeAddonPath: () => '/native-addon.node',
+        resolveScanHelperPath: () => '/scan-helper',
+    };
+});
 
 // Execute the production fork adapter once and stop before any simulated renderer.
 vi.mock('../scan.js', () => ({

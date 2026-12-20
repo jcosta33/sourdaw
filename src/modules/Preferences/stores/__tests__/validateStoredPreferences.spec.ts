@@ -172,8 +172,22 @@ describe('validateStoredPreferences — per-field schema guards', () => {
     });
 
     it('preserves each valid soloMode value', () => {
-        expect(validateStoredPreferences({ ...defaultPreferences, soloMode: 'afl' }).soloMode).toBe('afl');
+        expect(validateStoredPreferences({ ...defaultPreferences, soloMode: 'sip' }).soloMode).toBe('sip');
         expect(validateStoredPreferences({ ...defaultPreferences, soloMode: 'pfl' }).soloMode).toBe('pfl');
+    });
+
+    it.each([
+        { label: 'current schema', blob: { ...defaultPreferences, soloMode: 'afl' } },
+        { label: 'older schema', blob: { ...defaultPreferences, preferencesSchemaVersion: 2, soloMode: 'afl' } },
+        { label: 'version-less blob', blob: { soloMode: 'afl' } },
+    ])('migrates persisted soloMode "afl" to "sip" cleanly ($label)', ({ blob }) => {
+        const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+        warnSpy.mockClear();
+
+        const result = validateStoredPreferences(blob);
+
+        expect(result.soloMode).toBe(defaultPreferences.soloMode);
+        expect(warnSpy).not.toHaveBeenCalled();
     });
 
     it('replaces an invalid panel placement with its default, per panel', () => {
