@@ -105,13 +105,13 @@ export function createDeEsser(ctx: BaseAudioContext): OfflineDeviceNode {
     listen.gain.value = 0;
     const output = ctx.createGain();
     const offlineSum = isOfflineAudioContext(ctx) ? offlineDeterministicSum(ctx) : null;
-    const connectToOutput = (source: AudioNode): void => {
+    function connectToOutput(source: AudioNode): void {
         if (offlineSum) {
             offlineSum.connect(source, output);
         } else {
             source.connect(output);
         }
-    };
+    }
 
     // Control sidechain: |band| → smoothed envelope → (envelope − threshold)
     // → reduction curve → the control gain's AudioParam. `threshLin` carries

@@ -199,10 +199,9 @@ describe('offlineDeterministicSum', () => {
         expect(reachable.has(removed)).toBe(false);
         expect(removed.outgoing).toEqual([{ destination: unrelated, outputIndex: 0, inputIndex: 0 }]);
         expect(unrelated.inputs[0]).toContain(removed);
-        for (const [index, source] of sources.entries()) {
-            if (index !== 1) {
-                expect(reachable.has(source)).toBe(true);
-            }
+        const stillConnected = sources.filter((_, index) => index !== 1);
+        for (const source of stillConnected) {
+            expect(reachable.has(source)).toBe(true);
         }
         for (const node of [...gains, destination]) {
             for (const incoming of node.inputs) {

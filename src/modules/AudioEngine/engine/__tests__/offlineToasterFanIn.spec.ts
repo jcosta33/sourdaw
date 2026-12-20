@@ -38,7 +38,7 @@ describe('offline Toaster internal fan-in', () => {
         toaster.connect(destination);
         const connectPadOutput = toaster.connectPadOutput;
         if (typeof connectPadOutput !== 'function') {
-            throw new Error('ToasterNode must expose connectPadOutput');
+            throw new TypeError('ToasterNode must expose connectPadOutput');
         }
         for (let pad = 0; pad < 16; pad++) {
             const leaf = context.createGain() as unknown as FanInNode;

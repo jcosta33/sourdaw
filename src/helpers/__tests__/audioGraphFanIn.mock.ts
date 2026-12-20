@@ -268,13 +268,11 @@ export function createFanInAudioContext(): FanInGraph {
         return node;
     }
 
-    let WorkletClass: any;
     class AudioWorkletNodeFake {
         constructor(_context: BaseAudioContext, _name: string, options?: { numberOfInputs?: number }) {
             return createAudioWorkletNode(options);
         }
     }
-    WorkletClass = AudioWorkletNodeFake;
 
     const graph: FanInGraph = {
         ctx,
@@ -299,7 +297,7 @@ export function createFanInAudioContext(): FanInGraph {
             }
             vi.stubGlobal('AudioBuffer', FakeAudioBuffer);
             vi.stubGlobal('StereoPannerNode', StereoPannerNodeFake);
-            vi.stubGlobal('AudioWorkletNode', WorkletClass);
+            vi.stubGlobal('AudioWorkletNode', AudioWorkletNodeFake);
         },
     };
     return graph;

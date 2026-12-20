@@ -6,7 +6,6 @@ import { type AdjustmentEffectType } from '#/modules/Arrangement/stores';
 import { AdjustmentBusNode } from '../../../engine/AdjustmentBusNode';
 import { applyParams } from '../../../repositories/applyParams';
 import { createOfflineDeviceNode } from '../../../repositories/deviceNodeFactory';
-
 import { wireAdjustmentBusChain } from '../wireAdjustmentBusChain';
 
 const adjustmentEffectTypes: readonly AdjustmentEffectType[] = [

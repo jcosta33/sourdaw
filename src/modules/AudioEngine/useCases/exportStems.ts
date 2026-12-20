@@ -5,6 +5,7 @@ import {
     type getTrackEligibility,
 } from '#/modules/Arrangement/stores';
 import { sidechainStore } from '#/modules/Routing/stores';
+import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
 import { createExportError } from '../errors/ExportError';
 import { isFaustDeviceExportError } from '../errors/FaustDeviceExportError';
@@ -35,7 +36,6 @@ import { cropHistoryFromRenderedBuffer } from './offlineRender/cropHistoryFromRe
 import { destroyOfflineDeviceStrategies } from './offlineRender/destroyOfflineDeviceStrategies';
 import { endExportCancellationScope } from './offlineRender/endExportCancellationScope';
 import { isCancelRequested } from './offlineRender/isCancelRequested';
-import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 import { planPrintedLatencyFrames } from './offlineRender/planPrintedLatencyFrames';
 import { prepareOfflineContext } from './offlineRender/prepareOfflineContext';
 import { refuseUnsupportedClapAuxReturn } from './offlineRender/refuseUnsupportedClapAuxReturn';

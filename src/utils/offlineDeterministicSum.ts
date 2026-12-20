@@ -50,9 +50,14 @@ function connectTree(port: InputPort, context: BaseAudioContext): void {
     while (layer.length > 1) {
         const next: GainNode[] = [];
         for (let index = 0; index < layer.length; index += 2) {
+            const left = layer[index];
+            const right = layer[index + 1];
+            if (left === undefined || right === undefined) {
+                throw new Error('offlineDeterministicSum: the leaf tree width must be even');
+            }
             const parent = createUnityGain(context);
-            layer[index]!.connect(parent);
-            layer[index + 1]!.connect(parent);
+            left.connect(parent);
+            right.connect(parent);
             next.push(parent);
         }
         levels.push(next);
@@ -60,9 +65,18 @@ function connectTree(port: InputPort, context: BaseAudioContext): void {
     }
 
     port.levels = levels;
-    port.root = layer[0]!;
-    for (let index = 0; index < port.slots.length; index++) {
-        port.slots[index]!.host = levels.length === 0 ? port.destination : levels[0]![index >> 1]!;
+    const root = layer[0];
+    if (root === undefined) {
+        throw new Error('offlineDeterministicSum: the leaf tree must have a root');
+    }
+    port.root = root;
+    const bottom = levels[0];
+    for (const [index, slot] of port.slots.entries()) {
+        const host = levels.length === 0 ? port.destination : bottom?.[index >> 1];
+        if (host === undefined) {
+            throw new Error('offlineDeterministicSum: every leaf slot must have a host');
+        }
+        slot.host = host;
     }
     port.root.connect(port.destination, 0, port.inputIndex);
 }
@@ -138,7 +152,10 @@ export function offlineDeterministicSum(context: BaseAudioContext): OfflineDeter
             let slot = port.slots.find((candidate) => candidate.source === null);
             if (!slot) {
                 grow(port, context);
-                slot = port.slots.find((candidate) => candidate.source === null)!;
+                slot = port.slots.find((candidate) => candidate.source === null);
+                if (!slot) {
+                    throw new Error('offlineDeterministicSum: growing the leaf tree left no free slot');
+                }
             }
             slot.source = source;
             port.bySource.set(source, slot);

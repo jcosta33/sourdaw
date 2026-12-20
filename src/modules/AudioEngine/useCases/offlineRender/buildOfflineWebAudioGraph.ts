@@ -1,5 +1,6 @@
 import { type Track } from '#/modules/Arrangement/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
+import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
 import { createExportError } from '../../errors/ExportError';
 import { type AudioGraphApplyResult, type AudioGraphCommand } from '../../models/AudioGraphBackend';
@@ -17,7 +18,6 @@ import { createDisabledSinkStripCommand } from './createDisabledSinkStripCommand
 import { createOfflineAdjustmentBusChain } from './createOfflineAdjustmentBusChain';
 import { type WebAudioOfflineBackend } from './createWebAudioOfflineBackend';
 import { resolveTrackAdjustmentComposition } from './offlineAdjustmentLayers';
-import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 import { prepareOfflineContext } from './prepareOfflineContext';
 import { projectMixdownRenderEndBeat } from './projectMixdownRenderEndBeat';
 import { readOfflineAdjustmentLayerSnapshot } from './readOfflineAdjustmentLayerSnapshot';

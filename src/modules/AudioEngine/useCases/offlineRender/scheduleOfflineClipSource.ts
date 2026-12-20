@@ -18,7 +18,6 @@ import {
     foldGainCurveAnchorsToAudibleStart,
     type GainCurveAnchor,
 } from '#/utils/clipGainEnvelopeSchedule';
-
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
 export type OfflineClipFadeIn = {
