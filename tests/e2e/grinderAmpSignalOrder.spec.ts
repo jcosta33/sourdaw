@@ -23,8 +23,7 @@ test('Grinder exposes signal order and selected preset and amp', async ({ page }
     await expect(clean).toHaveAttribute('aria-pressed', 'true');
     await expect(clean.locator('svg.lucide-check[aria-hidden="true"]')).toBeVisible();
     const gain = controls.getByRole('slider', { name: 'Gain', exact: true });
-    const initialGain = await gain.getAttribute('aria-valuenow');
-    expect(initialGain).toBe('3');
+    await expect(gain).toHaveAttribute('aria-valuenow', '3');
     await gain.focus();
     await page.keyboard.press('ArrowDown');
     await expect(gain).toBeFocused();
