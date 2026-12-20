@@ -28,6 +28,12 @@ impl DcBlocker {
             return input;
         }
         let output = input - self.previous_input + self.coefficient * self.previous_output;
+        if !output.is_finite() {
+            // A finite sample can still overflow the recurrence. Drop the poisoned
+            // history and pass the finite input through instead of storing infinity.
+            self.reset();
+            return input;
+        }
         self.previous_input = input;
         self.previous_output = flush_denormal(output);
         self.previous_output
@@ -86,6 +92,33 @@ mod tests {
             late_mean.abs() < 1.0e-4,
             "a constant DC input must be removed after settling, got mean {late_mean}"
         );
+    }
+
+    #[test]
+    fn finite_overload_resets_state_and_recovers_finite_output() {
+        let mut blocker = DcBlocker::new(SAMPLE_RATE);
+        for input in [f32::MAX, -f32::MAX, f32::MAX, -f32::MAX] {
+            let output = blocker.process_sample(input);
+            assert!(
+                output.is_finite(),
+                "finite overload must not produce a non-finite output, got {output}"
+            );
+            assert_eq!(
+                output.to_bits(),
+                input.to_bits(),
+                "the overload sample must be returned unchanged"
+            );
+        }
+        let mut fresh = DcBlocker::new(SAMPLE_RATE);
+        for index in 0..1_024 {
+            let input = 0.2 + 0.1 * ((index as f32) * 0.31).sin();
+            let output = blocker.process_sample(input);
+            assert_eq!(
+                output.to_bits(),
+                fresh.process_sample(input).to_bits(),
+                "finite samples after the overload must match a fresh blocker at sample {index}"
+            );
+        }
     }
 
     #[test]

@@ -1712,6 +1712,13 @@ mod tests {
         engine
     }
 
+    fn dc_block_test_demo_mix_engine() -> GrinderEngine {
+        let mut engine = dc_block_test_engine();
+        engine.set_param("outputMix", 0.85);
+        engine.set_param("cleanBlend", 0.15);
+        engine
+    }
+
     fn dc_block_test_twelve_partial_sample(index: usize, offset: f32) -> f32 {
         let rms = 10.0_f32.powf(-18.0 / 20.0);
         let amplitude = rms * (2.0 / DC_BLOCK_TEST_PARTIAL_COUNT as f32).sqrt();
@@ -1736,7 +1743,7 @@ mod tests {
         const SETTLE_SAMPLES: usize = 96_000; // 2 s
         const WINDOW_SAMPLES: usize = 12_000; // 250 ms: 110 exact 440 Hz cycles
         const BLOCK: usize = 256;
-        let mut engine = dc_block_test_engine();
+        let mut engine = dc_block_test_demo_mix_engine();
         let mut left = vec![0.0_f32; BLOCK];
         let mut right = vec![0.0_f32; BLOCK];
         let mut index = 0_usize;
@@ -1782,6 +1789,7 @@ mod tests {
         let mut offset_left = vec![0.0_f32; BLOCK];
         let mut offset_right = vec![0.0_f32; BLOCK];
         let mut index = 0_usize;
+        let mut early_difference_sum = 0.0_f64;
         let mut late_difference_sum = 0.0_f64;
         let mut late_difference_energy = 0.0_f64;
 
@@ -1797,6 +1805,12 @@ mod tests {
             }
             clean_engine.process_block(&mut clean_left[..frames], &mut clean_right[..frames]);
             offset_engine.process_block(&mut offset_left[..frames], &mut offset_right[..frames]);
+            let early_end = (index + frames).min(480);
+            if index < early_end {
+                for i in 0..early_end - index {
+                    early_difference_sum += (offset_left[i] - clean_left[i]) as f64;
+                }
+            }
             if index + frames > SETTLE_SAMPLES {
                 let start = SETTLE_SAMPLES.saturating_sub(index);
                 for i in start..frames {
@@ -1808,9 +1822,17 @@ mod tests {
             index += frames;
         }
 
+        let early_mean = early_difference_sum / 480.0;
         let late_mean = late_difference_sum / WINDOW_SAMPLES as f64;
         let late_rms = (late_difference_energy / WINDOW_SAMPLES as f64).sqrt();
-        eprintln!("offset Grinder difference: late mean {late_mean}, late RMS {late_rms}");
+        eprintln!(
+            "offset Grinder difference: early mean {early_mean}, late mean {late_mean}, late RMS {late_rms}"
+        );
+        // The fixture measures -0.0117 for the +0.1 offset; dropping the offset gives 0.
+        assert!(
+            early_mean.abs() > 0.005,
+            "the +0.1 offset must produce an audible difference before settling, got early mean {early_mean}"
+        );
         assert!(
             late_mean.abs() < 1.0e-4,
             "offset and offset-free fully-wet outputs must converge: late mean difference {late_mean} is not below 1e-4"
