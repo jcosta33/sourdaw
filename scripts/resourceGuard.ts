@@ -892,15 +892,16 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
     let recoveryStartedAt: number | undefined;
 
     while (true) {
+        const previousRecoveryStartedAt = recoveryStartedAt;
+        recoveryStartedAt = undefined;
         let lock: ResourceLock;
         try {
             lock = acquireResourceLock({ root, command: 'validation admission' });
-            recoveryStartedAt = undefined;
         } catch (error) {
             if (error instanceof RecoveryContention) {
                 const now = performance.now();
-                if (recoveryStartedAt === undefined) {
-                    recoveryStartedAt = now;
+                recoveryStartedAt = previousRecoveryStartedAt ?? now;
+                if (previousRecoveryStartedAt === undefined) {
                     input.onWait?.(`waiting for validation lock recovery: ${error.message}`);
                 }
                 if (now - recoveryStartedAt >= 30_000) {
@@ -911,9 +912,7 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
                         }
                     );
                 }
-            } else if (error instanceof Error && error.message.startsWith('validation is busy:')) {
-                recoveryStartedAt = undefined;
-            } else {
+            } else if (!(error instanceof Error) || !error.message.startsWith('validation is busy:')) {
                 throw error;
             }
             await new Promise((resolve) => setTimeout(resolve, waitIntervalMs));

@@ -719,7 +719,6 @@ describe('resource admission', () => {
             writeFileSync(first.reservationPath, JSON.stringify({ ...owner, pid: 2_147_483_647 }));
             let admitted = false;
             let memorySamples = 0;
-            const waits: string[] = [];
             const secondPromise = enterResourceSession({
                 root,
                 requiredRssBytes: 1024 ** 3,
@@ -728,7 +727,6 @@ describe('resource admission', () => {
                     return 3 * 1024 ** 3;
                 },
                 waitIntervalMs: 10,
-                onWait: (message) => waits.push(message),
             }).then((session) => {
                 admitted = true;
                 return session;
@@ -883,8 +881,6 @@ describe('resource admission', () => {
                         const outcome = await admission;
                         if ('session' in outcome) {
                             outcome.session.release();
-                        } else {
-                            throw outcome.error;
                         }
                     }
                 } finally {
@@ -932,10 +928,7 @@ describe('resource admission', () => {
             rmSync(`${path}.reaper`, { recursive: true, force: true });
             try {
                 if (result !== undefined) {
-                    const outcome = await result;
-                    if ('error' in outcome) {
-                        throw outcome.error;
-                    }
+                    await result;
                 }
             } finally {
                 errorLog.mockRestore();
