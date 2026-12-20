@@ -87,11 +87,3 @@ export function resolveAutomationParameterTarget({
         )?.parameters.find((candidate) => candidate.id === parameterId) ?? null;
     return parameter ? { device, parameter } : null;
 }
-
-/**
- * The descriptor parameter an automation target addresses, resolved through
- * the same canonical, legacy and ambiguity rules for every caller.
- */
-export function resolveAutomationParameter(input: AutomationParameterTarget): DeviceParameter | null {
-    return resolveAutomationParameterTarget(input)?.parameter ?? null;
-}
