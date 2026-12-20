@@ -378,6 +378,19 @@ function announceApplied(
     return result;
 }
 
+function validatePreparedRejection(value: unknown): void {
+    if (typeof value !== 'object' || value === null) {
+        return;
+    }
+    const graph = value as Record<string, unknown>;
+    if (
+        graph.acceptance === 'rejected' &&
+        (graph.application !== 'not-applied' || 'admittedBatch' in graph || 'engineIncarnation' in graph)
+    ) {
+        throw new Error('Native prepared loop returned contradictory rejection evidence');
+    }
+}
+
 function readPreparedReply(
     raw: unknown,
     batch: AudioGraphCommandBatch
@@ -395,15 +408,7 @@ function readPreparedReply(
     if (payload.eligibility !== 'eligible') {
         throw new Error('Native prepared loop returned unknown eligibility');
     }
-    if (typeof payload.graph === 'object' && payload.graph !== null) {
-        const graph = payload.graph as Record<string, unknown>;
-        if (
-            graph.acceptance === 'rejected' &&
-            (graph.application !== 'not-applied' || 'admittedBatch' in graph || 'engineIncarnation' in graph)
-        ) {
-            throw new Error('Native prepared loop returned contradictory rejection evidence');
-        }
-    }
+    validatePreparedRejection(payload.graph);
     return { eligibility: 'eligible', graph: readAppliedResult(payload.graph, batch), maps: payload.maps };
 }
 
