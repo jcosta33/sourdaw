@@ -83,9 +83,9 @@ test.describe('Grinder preset search — filtering narrows the preset list', () 
         }
         expect(Math.abs(first.y - second.y)).toBeLessThan(2);
         const categoryGap = await cards.first().evaluate((card) => {
-            const spans = card.querySelectorAll('div > span');
-            const name = spans[0]?.getBoundingClientRect();
-            const category = spans[1]?.getBoundingClientRect();
+            const spans = Array.from(card.querySelectorAll('div > span'));
+            const name = spans.at(0)?.getBoundingClientRect();
+            const category = spans.at(1)?.getBoundingClientRect();
             if (!name || !category) {
                 throw new Error('Preset name or category missing');
             }
