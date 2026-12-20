@@ -10,6 +10,18 @@ vi.mock('../../../repositories/crumbsBridge/armRecording', () => ({
     armRecording,
 }));
 
+vi.mock('../../../repositories/crumbsBridge/getCrumbsRecordingState', () => ({
+    getCrumbsRecordingState: async (instanceId: string) => ({
+        instance_id: instanceId,
+        instance_incarnation: '9007199254740993',
+        take_id: '0',
+        revision: '0',
+        phase: 'idle',
+        first_input: null,
+        failure: null,
+    }),
+}));
+
 import { padStore, ensurePadInstance } from '../../../stores/padStore';
 import { armCrumbsRecording } from '../armCrumbsRecording';
 import { syncCrumbsRecordingState } from '../syncCrumbsRecordingState';
@@ -72,7 +84,7 @@ describe('armCrumbsRecording parameter validation', () => {
 
     it('caps the duration at the native preallocated sixty seconds', async () => {
         await armCrumbsRecording(INSTANCE, 0.5, 0, 999);
-        expect(armRecording).toHaveBeenCalledWith(INSTANCE, 0.5, 0, 60);
+        expect(armRecording).toHaveBeenCalledWith(INSTANCE, 0.5, 0, 60, '9007199254740993');
     });
 
     it('does not arm when the instance has no pads', async () => {
@@ -99,6 +111,6 @@ describe('armCrumbsRecording parameter validation', () => {
     it('forwards valid parameters unchanged', async () => {
         await armCrumbsRecording(INSTANCE, 0.25, 2, 45);
 
-        expect(armRecording).toHaveBeenCalledWith(INSTANCE, 0.25, 2, 45);
+        expect(armRecording).toHaveBeenCalledWith(INSTANCE, 0.25, 2, 45, '9007199254740993');
     });
 });

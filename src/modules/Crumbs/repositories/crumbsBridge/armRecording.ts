@@ -7,12 +7,19 @@ export async function armRecording(
     instanceId: string,
     threshold: number,
     targetPad: number,
-    maxDurationSecs: number
+    maxDurationSecs: number,
+    expectedIncarnation: string
 ): Promise<AcceptedCrumbsTake | null> {
     if (!isDesktopRuntime()) {
         return null;
     }
-    const result = await desktopInvoke('arm_recording', { instanceId, threshold, targetPad, maxDurationSecs });
+    const result = await desktopInvoke('arm_recording', {
+        instanceId,
+        threshold,
+        targetPad,
+        maxDurationSecs,
+        expectedIncarnation,
+    });
     if (
         typeof result !== 'object' ||
         result === null ||
