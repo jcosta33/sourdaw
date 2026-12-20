@@ -125,7 +125,7 @@ export function createYeastRuntimeSession(version: number): YeastRuntimeSession 
 function cloneProjection(projection: readonly YeastProcessorProjectionItem[]): YeastProcessorProjection {
     return projection.map((processor) => ({
         ...processor,
-        params: { ...processor.params },
+        params: structuredClone(processor.params),
     }));
 }
 

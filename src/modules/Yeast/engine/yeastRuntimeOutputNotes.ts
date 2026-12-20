@@ -80,7 +80,7 @@ export function collectActiveOutputNotes(session: OutputNoteState, generation: n
     }
     session.activeOutputNotes = new Map();
     session.activeOutputVoiceCount = 0;
-    return [...notesByTrack].map(([trackId, noteOffs]) => ({ trackId, noteOffs }));
+    return Array.from(notesByTrack, ([trackId, noteOffs]) => ({ trackId, noteOffs }));
 }
 
 function settleActiveOutputNotes(session: OutputNoteState, generation: number): boolean {

@@ -478,7 +478,7 @@ export async function processLiveYeastTrackBlock({
             }
         }
 
-        const blockOutput = await processor.processBlock({
+        const blockInput: Parameters<typeof processor.processBlock>[0] = {
             context,
             rackId,
             routeId: trackId,
@@ -502,8 +502,11 @@ export async function processLiveYeastTrackBlock({
                 tempoMap,
             },
             preserveInputTrackIds: true,
-            ...(browserPlayStartup ? { browserPlayStartup } : {}),
-        });
+        };
+        if (browserPlayStartup) {
+            blockInput.browserPlayStartup = browserPlayStartup;
+        }
+        const blockOutput = await processor.processBlock(blockInput);
         if (!isCurrent()) {
             return null;
         }

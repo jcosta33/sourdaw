@@ -395,7 +395,7 @@ export async function sendYeastRuntimeCommand(command: YeastProcessorCommand): P
 
 async function settleInitialYeastPanic(node: YeastWorkerResult, state: InitialYeastProjection): Promise<boolean> {
     const { context, generation, preparedRaw, initializationCurrent } = state;
-    if (session.node !== node || session.generation !== generation || session.context !== context) {
+    if (!isLiveRuntime(node, generation) || session.context !== context) {
         try {
             node.destroy();
         } catch (error: unknown) {
@@ -663,19 +663,18 @@ async function prepareRawWorker(
     session.preparedWorker = stage;
     session.status = 'initializing';
     session.error = undefined;
+    const isStageCurrent = () =>
+        session.preparedWorker === stage &&
+        ticket.isCurrent() &&
+        session.generation === generation &&
+        session.context === context;
     try {
-        const raw = await createYeastWorker(context, {
-            ...(ticket.allowExtendedStartup && projection.some((processor) => !processor.bypassed)
-                ? { timeoutMs: BROWSER_PLAY_STARTUP_TIMEOUT_MS }
-                : {}),
-            signal: controller.signal,
-        });
-        if (
-            session.preparedWorker !== stage ||
-            !ticket.isCurrent() ||
-            session.generation !== generation ||
-            session.context !== context
-        ) {
+        const options: NonNullable<Parameters<typeof createYeastWorker>[1]> = { signal: controller.signal };
+        if (ticket.allowExtendedStartup && projection.some((processor) => !processor.bypassed)) {
+            options.timeoutMs = BROWSER_PLAY_STARTUP_TIMEOUT_MS;
+        }
+        const raw = await createYeastWorker(context, options);
+        if (!isStageCurrent()) {
             raw.destroy();
             if (session.preparedWorker === stage) {
                 retirePreparedWorker();
@@ -686,7 +685,7 @@ async function prepareRawWorker(
         return raw;
     } catch (error: unknown) {
         if (session.preparedWorker === stage) {
-            const current = ticket.isCurrent() && session.generation === generation && session.context === context;
+            const current = isStageCurrent();
             retirePreparedWorker();
             if (current) {
                 setRuntimeUnavailable(error);
