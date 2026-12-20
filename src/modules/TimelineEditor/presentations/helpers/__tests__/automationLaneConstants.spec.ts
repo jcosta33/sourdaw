@@ -64,6 +64,8 @@ describe('formatParameterValue — descriptor units', () => {
         expect(formatParameterValue(50, 'device-comp:mix', '%')).toBe('50%');
         expect(formatParameterValue(0, 'device-comp:mix', '%')).toBe('0%');
         expect(formatParameterValue(100, 'device-comp:mix', '%')).toBe('100%');
+        expect(formatParameterValue(50.4, 'device-comp:mix', '%')).toBe('50.4%');
+        expect(formatParameterValue(0.6, 'device-comp:mix', '%')).toBe('0.6%');
     });
 
     it('formats dB values in one decimal without converting linear gain', () => {
@@ -89,6 +91,9 @@ describe('formatParameterValue — descriptor units', () => {
     it("keeps today's percent fallback when the descriptor declares no unit", () => {
         expect(formatParameterValue(0.5, 'device-filter:filter-resonance', '')).toBe('50%');
         expect(formatParameterValue(0.5, 'device-filter:filter-resonance', undefined)).toBe('50%');
+        expect(formatParameterValue(0.004, 'device-filter:filter-resonance', '')).toBe('0.4%');
+        expect(formatParameterValue(0.126, 'device-filter:filter-resonance', '')).toBe('12.6%');
+        expect(formatParameterValue(0.003, 'device-filter:filter-resonance', undefined)).toBe('0.3%');
     });
 
     it('keeps gain and pan formatting even when a descriptor unit is supplied', () => {
@@ -104,6 +109,8 @@ describe('formatParameterValue — small values keep precision', () => {
         expect(formatParameterValue(1.2, 'device-bacteria:chorusRate', 'Hz')).toBe('1.2 Hz');
         expect(formatParameterValue(1.5, 'device-bacteria:chorusRate', 'Hz')).toBe('1.5 Hz');
         expect(formatParameterValue(0.01, 'device-bacteria:chorusRate', 'Hz')).toBe('0.01 Hz');
+        expect(formatParameterValue(123.456, 'device-bacteria:chorusRate', 'Hz')).toBe('123.5 Hz');
+        expect(formatParameterValue(562.9347826086959, 'device-bacteria:chorusRate', 'Hz')).toBe('562.9 Hz');
     });
 
     it('keeps fractional milliseconds and small seconds visible', () => {
@@ -124,7 +131,7 @@ describe('formatParameterValue — builtin descriptor precision', () => {
         let checked = 0;
         for (const plugin of getPlatformPlugins()) {
             for (const parameter of plugin.parameters) {
-                if (!['Hz', 'ms', 's', 'dB', '%'].includes(parameter.unit)) {
+                if (!['Hz', 'ms', 's', 'dB', '%', ''].includes(parameter.unit)) {
                     continue;
                 }
                 for (const [label, value] of [
@@ -153,6 +160,11 @@ describe('formatParameterRange', () => {
     it('formats both range endpoints in a declared unit', () => {
         expect(formatParameterRange(20, 20000, 'device-filter:filter-cutoff', 'Hz')).toBe('20 Hz–20.0 kHz');
         expect(formatParameterRange(20, 80, 'device-comp:mix', '%')).toBe('20%–80%');
+    });
+
+    it('keeps fractional percent precision in the unitless and declared-percent range fallbacks', () => {
+        expect(formatParameterRange(0.004, 0.126, 'volume')).toBe('0.4–12.6%');
+        expect(formatParameterRange(0.6, 50.4, 'device-comp:mix', '%')).toBe('0.6%–50.4%');
     });
 
     it('formats gain and pan ranges through their own units even when no descriptor unit is supplied', () => {

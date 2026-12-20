@@ -1,4 +1,5 @@
 import { defaultPluginScanState, pluginScanStore, type PluginScanState } from '#/modules/PluginHost/stores';
+import { isSupportedPluginFormat } from '#/modules/PluginHost/useCases';
 
 import { type Device } from '../models/Track';
 
@@ -13,17 +14,16 @@ function isTrackOwnedParameterTarget(parameterTargetId: string): boolean {
     return parameterTargetId === 'gain' || parameterTargetId === 'pan' || parameterTargetId.startsWith('send:');
 }
 
-function isNormalizedExternalPluginParameter(
+function findSupportedExternalPluginScanRecord(
     device: Device,
     scannedPlugins: PluginScanState['scannedPlugins']
-): boolean {
+): PluginScanState['scannedPlugins'][number] | undefined {
     if (device.externalPluginId === undefined) {
-        return false;
+        return undefined;
     }
-    const scanned = scannedPlugins.find(
-        (plugin) => plugin.id === device.externalPluginId || plugin.descriptor_id === device.externalPluginId
-    );
-    return scanned?.format.toLowerCase() === 'vst3';
+    return scannedPlugins
+        .filter((plugin) => isSupportedPluginFormat(plugin.format))
+        .find((plugin) => plugin.id === device.externalPluginId || plugin.descriptor_id === device.externalPluginId);
 }
 
 /**
@@ -51,10 +51,11 @@ export function getAutomationParameterUnit({
         return null;
     }
 
-    if (resolved.device.externalPluginId !== undefined) {
+    if (resolved.device.externalInstanceId !== undefined) {
         const scanned =
             scannedPlugins ?? pluginScanStore.value?.scannedPlugins ?? defaultPluginScanState.scannedPlugins;
-        if (isNormalizedExternalPluginParameter(resolved.device, scanned)) {
+        const scanRecord = findSupportedExternalPluginScanRecord(resolved.device, scanned);
+        if (scanRecord === undefined || scanRecord.format.toLowerCase() === 'vst3') {
             return '';
         }
     }

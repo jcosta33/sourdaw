@@ -296,6 +296,10 @@ describe('getAutomationParameterUnit', () => {
             externalPluginParameterStore.set({
                 byInstanceId: { 'inst-1': { engineAttached: true, parameters: [DRIVE] } },
             });
+            pluginScanStore.set({
+                ...defaultPluginScanState,
+                scannedPlugins: [scannedPlugin('clap')],
+            });
 
             expect(
                 getAutomationParameterUnit({
@@ -387,29 +391,112 @@ describe('getAutomationParameterUnit', () => {
             ).toBe('');
         });
 
-        it('keeps the plain-domain unit for CLAP and AU scan records', () => {
+        it('keeps the plain-domain unit for a supported CLAP scan record', () => {
             seedPluginTrack();
             externalPluginParameterStore.set({
                 byInstanceId: { 'inst-1': { engineAttached: true, parameters: [{ ...DRIVE, unit: 'Hz' }] } },
             });
+            pluginScanStore.set({
+                ...defaultPluginScanState,
+                scannedPlugins: [scannedPlugin('clap')],
+            });
 
-            for (const format of ['clap', 'au']) {
-                pluginScanStore.set({
-                    ...defaultPluginScanState,
-                    scannedPlugins: [scannedPlugin(format)],
-                });
-                expect(
-                    getAutomationParameterUnit({
-                        trackId: 'track-1',
-                        parameterTargetId: 'device-plugin:3',
-                    }),
-                    format
-                ).toBe('Hz');
-            }
+            expect(
+                getAutomationParameterUnit({
+                    trackId: 'track-1',
+                    parameterTargetId: 'device-plugin:3',
+                })
+            ).toBe('Hz');
+        });
+
+        it('fails closed for an unsupported AU scan record', () => {
+            seedPluginTrack();
+            externalPluginParameterStore.set({
+                byInstanceId: { 'inst-1': { engineAttached: true, parameters: [{ ...DRIVE, unit: 'Hz' }] } },
+            });
+            pluginScanStore.set({
+                ...defaultPluginScanState,
+                scannedPlugins: [scannedPlugin('au')],
+            });
+
+            expect(
+                getAutomationParameterUnit({
+                    trackId: 'track-1',
+                    parameterTargetId: 'device-plugin:3',
+                })
+            ).toBe('');
+        });
+
+        it('fails closed when no supported scan record matches the external plugin', () => {
+            seedPluginTrack();
+            externalPluginParameterStore.set({
+                byInstanceId: { 'inst-1': { engineAttached: true, parameters: [{ ...DRIVE, unit: 'Hz' }] } },
+            });
+            pluginScanStore.set(defaultPluginScanState);
+
+            expect(
+                getAutomationParameterUnit({
+                    trackId: 'track-1',
+                    parameterTargetId: 'device-plugin:3',
+                })
+            ).toBe('');
+        });
+
+        it('fails closed for a normalized VST3 snapshot with unit Hz when the scan record is missing', () => {
+            seedPluginTrack();
+            externalPluginParameterStore.set({
+                byInstanceId: {
+                    'inst-1': {
+                        engineAttached: true,
+                        parameters: [
+                            { ...DRIVE, value: 0.25, defaultValue: 0.25, minValue: 0, maxValue: 1, unit: 'Hz' },
+                        ],
+                    },
+                },
+            });
+            pluginScanStore.set(defaultPluginScanState);
+
+            expect(
+                getAutomationParameterUnit({
+                    trackId: 'track-1',
+                    parameterTargetId: 'device-plugin:3',
+                })
+            ).toBe('');
+        });
+
+        it('treats a device identified by externalInstanceId as an unverified external plugin when no scan matches', () => {
+            const track = createTrack({ id: 'track-1', name: 'Track', kind: 'audio' });
+            track.devices.push({
+                id: 'device-plugin',
+                name: 'Airwindows Console',
+                type: 'external-plugin',
+                bypassed: false,
+                parameterValues: {},
+                externalInstanceId: 'inst-1',
+            });
+            vi.mocked(getTrackById).mockReturnValue(track);
+            externalPluginParameterStore.set({
+                byInstanceId: { 'inst-1': { engineAttached: true, parameters: [DRIVE] } },
+            });
+            pluginScanStore.set({
+                ...defaultPluginScanState,
+                scannedPlugins: [scannedPlugin('clap')],
+            });
+
+            expect(
+                getAutomationParameterUnit({
+                    trackId: 'track-1',
+                    parameterTargetId: 'device-plugin:3',
+                })
+            ).toBe('');
         });
 
         it('uses a provided plugin parameter snapshot instead of reading the live store', () => {
             seedPluginTrack();
+            pluginScanStore.set({
+                ...defaultPluginScanState,
+                scannedPlugins: [scannedPlugin('clap')],
+            });
             externalPluginParameterStore.set(defaultExternalPluginParameterState);
             const snapshot = { byInstanceId: { 'inst-1': { engineAttached: true, parameters: [DRIVE] } } };
 
@@ -448,13 +535,32 @@ describe('getAutomationParameterUnit', () => {
 
             pluginScanStore.set({
                 ...defaultPluginScanState,
-                scannedPlugins: [scannedPlugin('vst3')],
+                scannedPlugins: [scannedPlugin('clap')],
             });
             expect(
                 getAutomationParameterUnit({
                     trackId: 'track-1',
                     parameterTargetId: 'device-plugin:3',
                     scannedPlugins: [],
+                })
+            ).toBe('');
+            expect(
+                getAutomationParameterUnit({
+                    trackId: 'track-1',
+                    parameterTargetId: 'device-plugin:3',
+                    scannedPlugins: [scannedPlugin('clap')],
+                })
+            ).toBe('dB');
+
+            pluginScanStore.set({
+                ...defaultPluginScanState,
+                scannedPlugins: [scannedPlugin('vst3')],
+            });
+            expect(
+                getAutomationParameterUnit({
+                    trackId: 'track-1',
+                    parameterTargetId: 'device-plugin:3',
+                    scannedPlugins: [scannedPlugin('clap')],
                 })
             ).toBe('dB');
         });

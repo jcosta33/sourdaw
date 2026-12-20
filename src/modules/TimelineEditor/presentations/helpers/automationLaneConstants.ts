@@ -83,7 +83,7 @@ function formatDeclaredUnitValue(value: number, unit: string): string {
         case 's':
             return `${formatFixedPrecision(value, 2)} s`;
         case '%':
-            return `${formatFixedPrecision(value, 0)}%`;
+            return `${formatSignificantValue(value)}%`;
         default: {
             const separator = unit === ':1' ? '' : ' ';
             return `${formatSignificantValue(value)}${separator}${unit}`;
@@ -103,7 +103,7 @@ export const formatParameterValue = (value: number, parameterId: string, unit?: 
         return value > 0 ? `${(value * 100).toFixed(0)}R` : `${(-value * 100).toFixed(0)}L`;
     }
     if (unit === undefined || unit === '') {
-        return `${(value * 100).toFixed(0)}%`;
+        return `${formatSignificantValue(value * 100)}%`;
     }
     return formatDeclaredUnitValue(value, unit);
 };
@@ -111,7 +111,7 @@ export const formatParameterValue = (value: number, parameterId: string, unit?: 
 /** Format a Y-axis view range in the parameter's unit, preserving the unitless percentage fallback. */
 export const formatParameterRange = (min: number, max: number, parameterId: string, unit?: string): string => {
     if (parameterId !== 'gain' && parameterId !== 'pan' && (unit === undefined || unit === '')) {
-        return `${(min * 100).toFixed(0)}–${(max * 100).toFixed(0)}%`;
+        return `${formatSignificantValue(min * 100)}–${formatSignificantValue(max * 100)}%`;
     }
     return `${formatParameterValue(min, parameterId, unit)}–${formatParameterValue(max, parameterId, unit)}`;
 };

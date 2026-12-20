@@ -399,8 +399,58 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
         expect(screen.queryByText('0.5 Hz')).not.toBeInTheDocument();
     });
 
+    it('keeps tiny unitless values visible as fractions of a percent', () => {
+        const tinyLane: AutomationLane = {
+            ...cutoffLane,
+            id: 'lane-filter-resonance-tiny',
+            parameterId: 'device-filter:filter-resonance',
+            parameterName: 'Filter → Resonance',
+            minValue: 0.1,
+            maxValue: 20,
+            points: [
+                { beat: 0, value: 0.004, curve: 'linear', tension: 0 },
+                { beat: 4, value: 0.126, curve: 'linear', tension: 0 },
+            ],
+        };
+
+        const { container } = render(<AutomationLaneRow {...laneProps} lane={tinyLane} />);
+
+        expect(screen.getByText('0.4%')).toBeInTheDocument();
+        const secondPointHitTarget = container.querySelectorAll('[data-auto-point="true"]')[1]?.querySelector('circle');
+        expect(secondPointHitTarget).not.toBeNull();
+        fireEvent.mouseEnter(secondPointHitTarget!);
+        expect(screen.getByText('12.6%')).toBeInTheDocument();
+    });
+
+    it('keeps small normalized VST3 values visible as fractions of a percent', () => {
+        seedExternalPluginTrack();
+        seedExternalSnapshot([
+            externalParameter({ value: 0.004, defaultValue: 0.004, minValue: 0, maxValue: 1, unit: 'Hz' }),
+        ]);
+        pluginScanStore.set({ ...defaultPluginScanState, scannedPlugins: [scannedPlugin('vst3')] });
+        const tinyVst3Lane: AutomationLane = {
+            ...externalLane,
+            id: 'lane-vst3-tiny',
+            minValue: 0,
+            maxValue: 1,
+            points: [
+                { beat: 0, value: 0.004, curve: 'linear', tension: 0 },
+                { beat: 4, value: 0.126, curve: 'linear', tension: 0 },
+            ],
+        };
+
+        const { container } = render(<AutomationLaneRow {...laneProps} lane={tinyVst3Lane} />);
+
+        expect(screen.getByText('0.4%')).toBeInTheDocument();
+        const secondPointHitTarget = container.querySelectorAll('[data-auto-point="true"]')[1]?.querySelector('circle');
+        expect(secondPointHitTarget).not.toBeNull();
+        fireEvent.mouseEnter(secondPointHitTarget!);
+        expect(screen.getByText('12.6%')).toBeInTheDocument();
+    });
+
     it('updates readout, hover, and Y range when an external plugin snapshot arrives after mount', () => {
         seedExternalPluginTrack();
+        pluginScanStore.set({ ...defaultPluginScanState, scannedPlugins: [scannedPlugin('clap')] });
         const { container } = render(
             <AutomationLaneRow {...laneProps} lane={{ ...externalLane, viewMinValue: 20, viewMaxValue: 20000 }} />
         );
@@ -448,6 +498,7 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
     it('rewrites a plain-domain unit to the percent fallback when scan metadata identifies VST3', () => {
         seedExternalPluginTrack();
         seedExternalSnapshot([externalParameter()]);
+        pluginScanStore.set({ ...defaultPluginScanState, scannedPlugins: [scannedPlugin('clap')] });
         render(<AutomationLaneRow {...laneProps} lane={externalLane} />);
         expect(screen.getByText('440 Hz')).toBeInTheDocument();
 
@@ -465,6 +516,7 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
 
     it('keeps painting the live unit after metadata arrives while the playhead is running', () => {
         seedExternalPluginTrack();
+        pluginScanStore.set({ ...defaultPluginScanState, scannedPlugins: [scannedPlugin('clap')] });
         mockTransportState.isPlaying = true;
         playheadPositionRef.current = 0;
 
