@@ -265,6 +265,59 @@ describe('global time operations retire take-lane state (#4520)', () => {
         expect(resolveClipsWithComping('track-1', [keeper]).map((fragment) => fragment.id)).toEqual(['keeper']);
     });
 
+    it('retires and restores a take whose clip lives in an inactive alternative', () => {
+        const inactiveClip = createClip({ id: 'inactive-comped', startBeat: 2, endBeat: 6 });
+        mocks.trackState.value = {
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'audio',
+                    activeAlternativeId: 'alt-active',
+                    clips: [],
+                    alternatives: [
+                        { id: 'alt-active', name: 'Active', clips: [] },
+                        { id: 'alt-inactive', name: 'Inactive', clips: [inactiveClip] },
+                    ],
+                }),
+            ],
+            selectedTrackId: 'track-1',
+        };
+        mocks.markerState.value = { markers: [], sections: [] };
+        const take = createTake('inactive-comped', 'Inactive take', 2, 6);
+        const lane: TakeLane = {
+            ...createTakeLane('track-1'),
+            takes: [take],
+            activeCompRegions: [{ startBeat: 2, endBeat: 6, takeId: take.id }],
+        };
+        takeLaneStore.set({ lanes: [lane] });
+        registerIdleDependencies();
+
+        const initialResult = executeGlobalTimeOperation({
+            operation: { type: 'delete', startBeat: 2, endBeat: 6 },
+        });
+        const applied = requireApplied(initialResult);
+        expect(takeLaneStore.value?.lanes).toEqual([]);
+
+        const transaction = createUndoableGlobalTimeOperation({ initialResult: applied });
+        transaction.undo();
+        expect(takeLaneStore.value?.lanes[0]?.takes.map((entry) => entry.id)).toEqual([take.id]);
+        const restoredState = mocks.trackState.value as {
+            tracks: Array<{ alternatives: Array<{ id: string; clips: Clip[] }> }>;
+        };
+        expect(
+            restoredState.tracks[0]?.alternatives.find((alternative) => alternative.id === 'alt-inactive')?.clips
+        ).toEqual([inactiveClip]);
+
+        transaction.redo();
+        expect(takeLaneStore.value?.lanes).toEqual([]);
+        const redoneState = mocks.trackState.value as {
+            tracks: Array<{ alternatives: Array<{ id: string; clips: Clip[] }> }>;
+        };
+        expect(
+            redoneState.tracks[0]?.alternatives.find((alternative) => alternative.id === 'alt-inactive')?.clips
+        ).toEqual([]);
+    });
+
     it('carries the captured lanes in the inverse plan and flips them in the reversed plan', () => {
         const { compedTake, lane } = setCompedArrangement();
         registerIdleDependencies();

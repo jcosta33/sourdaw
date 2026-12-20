@@ -303,7 +303,7 @@ function deletedSatelliteOwners(
     const afterIds = collectLiveClipIds(after.tracks);
     const afterIdCounts = new Map<string, number>();
     for (const track of after.tracks) {
-        for (const clip of track.clips) {
+        for (const clip of getHeldClips(track)) {
             afterIdCounts.set(clip.id, (afterIdCounts.get(clip.id) ?? 0) + 1);
         }
     }
@@ -313,7 +313,7 @@ function deletedSatelliteOwners(
         if (!nextTrack) {
             continue;
         }
-        for (const clip of track.clips) {
+        for (const clip of getHeldClips(track)) {
             if (afterIds.has(clip.id) || clip.startBeat < range.startBeat || clip.startBeat >= range.endBeat) {
                 continue;
             }
@@ -326,7 +326,7 @@ function deletedSatelliteOwners(
             }
             // Only the exact right survivor produced by Delete Time owns the
             // source's satellites. A changed local id alone is no authority.
-            const survivors = nextTrack.clips.filter(
+            const survivors = getHeldClips(nextTrack).filter(
                 (candidate) =>
                     !beforeIds.has(candidate.id) &&
                     afterIdCounts.get(candidate.id) === 1 &&
@@ -909,7 +909,9 @@ function prepareDisappearingClipTakeRetirement(
 ): PreparedHandle | null {
     const replacementClipIds = collectLiveClipIds(local.replacementTrackState.tracks);
     const disappearingClipIds = local.capturedTrackState.tracks.flatMap((track) =>
-        track.clips.filter((clip) => !replacementClipIds.has(clip.id)).map((clip) => clip.id)
+        getHeldClips(track)
+            .filter((clip) => !replacementClipIds.has(clip.id))
+            .map((clip) => clip.id)
     );
     const capturedState = takeLaneStore.value;
     // Captured identities must reach their own transition: removing them first
