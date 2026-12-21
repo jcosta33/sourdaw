@@ -275,9 +275,9 @@ pub struct LevainEngine {
     render_quantum: RenderQuantum,
 
     /// Pedal-release note-offs waiting for their staggered delay to elapse:
-    /// (note, cc1_at_noteoff, remaining_samples). Fixed-size so staggering
-    /// costs no audio-thread allocation.
-    pending_staggered_releases: [(u8, f32, u32); MAX_STAGGERED_RELEASES],
+    /// (note, cc1_at_noteoff, articulation, velocity, remaining_samples).
+    /// Fixed-size so staggering costs no audio-thread allocation.
+    pending_staggered_releases: [(u8, f32, ArticulationId, u8, u32); MAX_STAGGERED_RELEASES],
     pending_staggered_count: usize,
 
     /// Samples rendered since construction — the engine's clock, feeding the
@@ -316,7 +316,7 @@ impl LevainEngine {
             num_articulations: 1,
             num_mics: 1,
             render_quantum: RenderQuantum::default(),
-            pending_staggered_releases: [(0, 0.0, 0); MAX_STAGGERED_RELEASES],
+            pending_staggered_releases: [(0, 0.0, 0, 0, 0); MAX_STAGGERED_RELEASES],
             pending_staggered_count: 0,
             elapsed_samples: 0,
         }
@@ -1109,10 +1109,22 @@ impl LevainEngine {
         });
         let mut has_pending_attack = false;
         let mut has_started_attack = false;
+        let mut first_matching_voice = None;
+        let mut started_voice = None;
         for voice in matching_voices {
-            has_pending_attack |= voice.attack_is_pending();
-            has_started_attack |= !voice.attack_is_pending();
+            let started = !voice.attack_is_pending();
+            if first_matching_voice.is_none() {
+                first_matching_voice = Some((voice.articulation, voice.velocity));
+            }
+            has_pending_attack |= !started;
+            has_started_attack |= started;
+            if started && started_voice.is_none() {
+                started_voice = Some((voice.articulation, voice.velocity));
+            }
         }
+        let (release_articulation, release_velocity) = started_voice
+            .or(first_matching_voice)
+            .unwrap_or((self.articulation.current, 100));
         let has_fallback_attack = self.fallback.has_started_note(note);
         let owns_attack = has_pending_attack || has_started_attack || has_fallback_attack;
         let sounds_release = has_started_attack || has_fallback_attack;
@@ -1134,7 +1146,12 @@ impl LevainEngine {
         let cc1 = self.expression.crossfader.current_cc1();
         if self.expression.sustain_pedal {
             if owns_attack {
-                self.pedal_deferred.defer_note_off(note, cc1);
+                self.pedal_deferred.defer_note_off(
+                    note,
+                    cc1,
+                    release_articulation,
+                    release_velocity,
+                );
             }
             return;
         }
@@ -1145,7 +1162,7 @@ impl LevainEngine {
         // Fire release trigger if available (audit F5), after releasing sounding voices
         // so the new release-trigger voice is not immediately silenced by this note-off.
         if sounds_release {
-            self.trigger_release_if_available(note, cc1, 0);
+            self.trigger_release_if_available(note, cc1, 0, release_articulation, release_velocity);
         } else if !self
             .voice_pool
             .voices
@@ -1220,24 +1237,29 @@ impl LevainEngine {
         // with staggered timing to avoid coordinated stop.
         if cc == 64 && was_pedal_held && !self.expression.sustain_pedal {
             // Collect notes to release (can't borrow self mutably in the closure).
-            let mut notes_to_release = [(0u8, 0.0f32, 0u32); 128];
+            let mut notes_to_release = [(0u8, 0.0f32, 0u16, 0u8, 0u32); 128];
             let mut release_count = 0usize;
-            self.pedal_deferred
-                .release_pedal(self.sample_rate, |note, cc1, stagger| {
+            self.pedal_deferred.release_pedal(
+                self.sample_rate,
+                |note, cc1, articulation, velocity, stagger| {
                     if release_count < 128 {
-                        notes_to_release[release_count] = (note, cc1, stagger);
+                        notes_to_release[release_count] =
+                            (note, cc1, articulation, velocity, stagger);
                         release_count += 1;
                     }
-                });
+                },
+            );
             // Audit F14: `stagger` used to be discarded (`_stagger`), so
             // every deferred note released in the same instant the pedal
             // lifted regardless of the timing `PedalDeferredRelease`
             // computed. A zero stagger (always the first note) still fires
             // synchronously; the rest queue into `pending_staggered_releases`
             // and fire from `process_block` once their delay elapses.
-            for &(note, cc1, stagger) in notes_to_release.iter().take(release_count) {
+            for &(note, cc1, articulation, velocity, stagger) in
+                notes_to_release.iter().take(release_count)
+            {
                 if stagger == 0 {
-                    self.fire_deferred_release(note, cc1, 0);
+                    self.fire_deferred_release(note, cc1, 0, articulation, velocity);
                 } else if self.pending_staggered_count < MAX_STAGGERED_RELEASES {
                     let delay = if self.render_quantum.prepared {
                         // The queue already counts from the quantum end.
@@ -1249,7 +1271,7 @@ impl LevainEngine {
                         stagger
                     };
                     self.pending_staggered_releases[self.pending_staggered_count] =
-                        (note, cc1, delay);
+                        (note, cc1, articulation, velocity, delay);
                     self.pending_staggered_count += 1;
                 }
             }
@@ -1584,14 +1606,15 @@ impl LevainEngine {
         // whose end reaches it. It measures release-layer gain at that end.
         let mut index = 0;
         while index < self.pending_staggered_count {
-            let (note, cc1, remaining) = self.pending_staggered_releases[index];
+            let (note, cc1, articulation, velocity, remaining) =
+                self.pending_staggered_releases[index];
             if remaining as usize <= frames {
-                self.fire_deferred_release(note, cc1, release_lookahead);
+                self.fire_deferred_release(note, cc1, release_lookahead, articulation, velocity);
                 self.pending_staggered_count -= 1;
                 self.pending_staggered_releases[index] =
                     self.pending_staggered_releases[self.pending_staggered_count];
             } else {
-                self.pending_staggered_releases[index].2 = remaining - frames as u32;
+                self.pending_staggered_releases[index].4 = remaining - frames as u32;
                 index += 1;
             }
         }
@@ -1733,23 +1756,22 @@ impl LevainEngine {
     /// discarded; this looks up the matching `is_release` zone on every
     /// loaded mic position through the same lookup/trigger path `note_on`
     /// uses and plays them at
-    /// `release_vol`, narrowed to this note's own current articulation and
-    /// trigger velocity so the release layer matches what was sounding.
-    fn trigger_release_if_available(&mut self, note: u8, cc1: f32, lookahead: usize) {
+    /// `release_vol`, using the articulation and velocity of the voice that
+    /// played the note so the release layer matches what was sounding.
+    fn trigger_release_if_available(
+        &mut self,
+        note: u8,
+        cc1: f32,
+        lookahead: usize,
+        articulation: ArticulationId,
+        velocity: u8,
+    ) {
         let (should_trigger, release_vol) = self
             .release_tracker
             .note_off_with_lookahead(note, cc1, lookahead);
         if !should_trigger {
             return;
         }
-
-        let articulation = self.articulation.current;
-        let velocity = self
-            .voice_pool
-            .voices
-            .iter()
-            .find(|voice| voice.active && voice.note == note)
-            .map_or(100, |voice| voice.velocity);
 
         let Some(zones) = self.resolve_release_zones(articulation, note, velocity) else {
             return;
@@ -1796,12 +1818,19 @@ impl LevainEngine {
     /// Run the note-off steps a pedal release defers, once fired — either
     /// immediately (zero stagger) or from `process_block` once a staggered
     /// entry's delay elapses (audit F14).
-    fn fire_deferred_release(&mut self, note: u8, cc1: f32, lookahead: usize) {
+    fn fire_deferred_release(
+        &mut self,
+        note: u8,
+        cc1: f32,
+        lookahead: usize,
+        articulation: ArticulationId,
+        velocity: u8,
+    ) {
         self.auto_divisi.note_off(note);
         self.fallback.note_off(note);
         self.voice_pool.release_note(note);
         self.legato.note_off(note);
-        self.trigger_release_if_available(note, cc1, lookahead);
+        self.trigger_release_if_available(note, cc1, lookahead, articulation, velocity);
     }
 
     /// Look up the authored zone beside a note's own velocity layer for the
@@ -3180,6 +3209,60 @@ mod tests {
             release_trigger_voices(&engine, 60),
             vec![(2, 1, 100)],
             "the deferred release must use the articulation and velocity stored at note-off"
+        );
+    }
+
+    /// #8772 — a note released under the sustain pedal before its attack has
+    /// started still carries that held voice's velocity to the deferred release.
+    #[test]
+    fn pedal_release_trigger_uses_the_voice_velocity_for_a_pending_attack() {
+        let mut engine = two_articulation_engine(|engine, sample_id| {
+            engine.add_zone(articulated_wide_zone(
+                0,
+                sample_id,
+                1,
+                VelRange { lo: 0, hi: 127 },
+                false,
+            ));
+            engine.add_zone(articulated_wide_zone(
+                1,
+                sample_id,
+                1,
+                VelRange { lo: 0, hi: 63 },
+                true,
+            ));
+            engine.add_zone(articulated_wide_zone(
+                2,
+                sample_id,
+                1,
+                VelRange { lo: 64, hi: 127 },
+                true,
+            ));
+        });
+        engine.set_param("current_articulation", 1.0);
+        engine.handle_cc(64, 127);
+        engine.note_on_with_channel_and_articulation(60, 30, 0, 1);
+
+        let pending_attack = engine
+            .voice_pool
+            .voices
+            .iter()
+            .find(|voice| voice.active && voice.held && voice.note == 60)
+            .expect("the note-on must allocate a held voice");
+        assert!(
+            pending_attack.attack_is_pending(),
+            "the note-on's attack must still be pending before any render"
+        );
+
+        engine.note_off(60);
+        render(&mut engine, 400);
+        engine.handle_cc(64, 0);
+
+        assert_eq!(
+            release_trigger_voices(&engine, 60),
+            vec![(1, 1, 30)],
+            "the pending voice's own velocity must select the low release layer, \
+             not the default velocity 100"
         );
     }
 
