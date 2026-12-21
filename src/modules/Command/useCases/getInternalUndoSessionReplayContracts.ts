@@ -74,6 +74,7 @@ function createCapturedDeviceReplayContract(
 function createOwnerEntryReplayContract(
     actionType:
         | 'addChordEvent'
+        | 'appendOverdubControllers'
         | 'clearChordTrack'
         | 'commitRecording'
         | 'createPatternInstance'
@@ -171,6 +172,7 @@ function createLoopAndSoloSafeReplayContracts(): readonly SessionActionContract[
 export function getInternalUndoSessionReplayContracts(): readonly SessionActionContract[] {
     return [
         createOwnerEntryReplayContract('commitRecording'),
+        createOwnerEntryReplayContract('appendOverdubControllers'),
         {
             actionType: 'insertAutomationLanePoints',
             operationVersion: 1,
@@ -256,5 +258,6 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createInternalReplayContract('restoreTrackDisabled'),
         // The guarded inverse and redo of unfreezeTrack; each names the freeze state it expects, so a newer edit conflicts.
         createInternalReplayContract('restoreFreezeState'),
+        createInternalReplayContract('removeOverdubControllers'),
     ];
 }

@@ -4,6 +4,7 @@ import { isOverdubControllerRowsPayload } from '../../transformers/isOverdubCont
 import { appendRecordedMidiControllers } from '../../useCases/recordedControllerTake/appendRecordedMidiControllers';
 import { readControllerListPresence } from '../../useCases/recordedControllerTake/readControllerListPresence';
 import { readOverdubRowsToAppend } from '../../useCases/recordedControllerTake/readOverdubRowsToAppend';
+import { isOverdubControllerSessionEntry } from './isOverdubControllerSessionEntry';
 
 /**
  * Land one overdub pass's controller and pitch-bend rows as a single history
@@ -13,6 +14,7 @@ import { readOverdubRowsToAppend } from '../../useCases/recordedControllerTake/r
  */
 export const handleAppendOverdubControllers = createHandler<'appendOverdubControllers'>({
     validate: (action) => isOverdubControllerRowsPayload(action.payload),
+    validateSessionEntry: isOverdubControllerSessionEntry,
     execute: (action) => {
         const toAppend = readOverdubRowsToAppend(action.payload.clips);
         for (const clip of toAppend) {
