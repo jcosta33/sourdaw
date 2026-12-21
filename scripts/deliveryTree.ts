@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
     closeSync,
     existsSync,
@@ -399,6 +399,22 @@ export function replacePendingBlindBundle(dispatch: Dispatch, verifiedBundle: st
     }
     dispatch.bundle = verifiedBundle;
     return true;
+}
+
+export function nextBlindTicketId(tree: Tree, natural: unknown[]): { id: string; existing: Dispatch | undefined } {
+    const base = createHash('sha256').update(JSON.stringify(natural)).digest('hex');
+    const existing = tree.dispatches[base];
+    if (existing?.retired !== true) {
+        return { id: base, existing };
+    }
+    for (let generation = 1; ; generation += 1) {
+        const id = createHash('sha256')
+            .update(JSON.stringify([...natural, generation]))
+            .digest('hex');
+        if (tree.dispatches[id] === undefined) {
+            return { id, existing: undefined };
+        }
+    }
 }
 
 export function parseInput(text: string) {

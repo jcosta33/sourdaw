@@ -12,7 +12,12 @@ import { type GitRunner, withIsolatedGitTransport } from './isolatedGitTransport
 import { fail, PR_STATE } from './prContract.ts';
 import { readReviewBundleContext, reviewBundlePath, type ReviewBundleContext } from './prepareReview.ts';
 import { assertReviewerModelDiversity, type AuthorshipLabel } from './reviewerModelDiversity.ts';
-import { reviewDiffGitArgs, reviewNumstatGitArgs } from './reviewGitDiff.ts';
+import {
+    REVIEW_DIFF_MAX_BYTES,
+    reviewDiffGitArgs,
+    reviewNumstatGitArgs,
+    verifyReviewRangeObjects,
+} from './reviewGitDiff.ts';
 import { readReviewPolicyMarker } from './reviewPolicyMarker.ts';
 import { prepareReviewDossierPublication } from './reviewPublicationBinding.ts';
 import {
@@ -233,6 +238,14 @@ export function readLiveReviewComparison(
 ): LiveReviewComparison {
     const { gitUntrimmed } = liveCommands(primaryRoot, session, capture);
     const mergeBase = readLiveReviewMergeBase(primaryRoot, number, head, session, capture);
+    verifyReviewRangeObjects(mergeBase, head, (args, input) =>
+        spawnCaptureBytes('git', args, {
+            cwd: primaryRoot,
+            env: session.env,
+            maxBufferBytes: REVIEW_DIFF_MAX_BYTES,
+            input,
+        })
+    );
     return {
         mergeBase,
         patch: captureBytes('git', reviewDiffGitArgs(mergeBase, head), {

@@ -307,22 +307,14 @@ describe('real shell live review comparison', () => {
             );
             expect(live.patch.toString()).toContain('+++ b/child');
             expect(live.numstat.toString('utf8')).toBe('1\t0\tchild\0');
-            expect(captureBytes).toHaveBeenCalledExactlyOnceWith(
-                'git',
-                [
-                    'diff',
-                    '--no-ext-diff',
-                    '--no-textconv',
-                    '--text',
-                    '--ignore-submodules=none',
-                    `${f.base}...${f.head}`,
-                ],
-                {
-                    cwd: f.root,
-                    env: { GH_TOKEN: FIXTURE_TOKEN },
-                    maxBufferBytes: 512 * 1024 * 1024,
-                }
-            );
+            expect(captureBytes).toHaveBeenCalledWith('git', reviewDiffGitArgs(f.base, f.head), {
+                cwd: f.root,
+                env: { GH_TOKEN: FIXTURE_TOKEN },
+                maxBufferBytes: 512 * 1024 * 1024,
+            });
+            expect(
+                captureBytes.mock.calls.filter(([, args]) => args[0] === 'diff' && !args.includes('--raw'))
+            ).toHaveLength(1);
         } finally {
             captureBytes.mockRestore();
             removeFixture(f.root);
@@ -392,11 +384,14 @@ describe('real shell live review comparison', () => {
                 expect(comparison.patch.toString('utf8')).toContain(`Subproject commit ${gitlink}`);
                 expect(comparison.numstat.toString('utf8')).toContain('binary.bin');
                 expect(comparison.numstat.toString('utf8')).toContain('submodule');
-                expect(captureBytes).toHaveBeenCalledExactlyOnceWith('git', reviewDiffGitArgs(base, head), {
+                expect(captureBytes).toHaveBeenCalledWith('git', reviewDiffGitArgs(base, head), {
                     cwd: root,
                     env: { GH_TOKEN: FIXTURE_TOKEN },
                     maxBufferBytes: 512 * 1024 * 1024,
                 });
+                expect(
+                    captureBytes.mock.calls.filter(([, args]) => args[0] === 'diff' && !args.includes('--raw'))
+                ).toHaveLength(1);
                 expect(gitCalls).toContainEqual(reviewNumstatGitArgs(base, head));
                 const prepared = prepareShellPort(session, root);
                 expect(prepared.diff(base, head)).toEqual(comparison.patch);

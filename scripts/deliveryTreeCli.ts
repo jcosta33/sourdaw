@@ -8,6 +8,7 @@ import {
     create,
     distinctRoleIdentities,
     load,
+    nextBlindTicketId,
     parseInput,
     pathWithinWorktree,
     replacePendingBlindBundle,
@@ -425,8 +426,7 @@ try {
                 bound = { handoffId: input.handoffId, coder: s.coder };
                 natural = [tree.projectId, input.sliceId, kind, input.handoffId];
             }
-            const ticketId = createHash('sha256').update(JSON.stringify(natural)).digest('hex');
-            const existing = own(tree.dispatches, ticketId);
+            const { id: ticketId, existing } = nextBlindTicketId(tree, natural);
             if (existing) {
                 if (replacePendingBlindBundle(existing, verifiedBundle)) {
                     return { tree, result: { granted: false, ticket: existing }, changed: true };
@@ -448,6 +448,10 @@ try {
             if (d.kind !== 'blind') {
                 return;
             }
+            const signoff = s.signoff;
+            if (!signoff || !same(signoff, current(s))) {
+                fail('fresh exact-head worker signoff required');
+            }
             if (!d.headSha) {
                 fail('blind ticket missing head');
             }
@@ -457,9 +461,7 @@ try {
             if (!s.pr) {
                 fail('blind dispatch requires a bound PR');
             }
-            const signoff = s.signoff;
             if (
-                !signoff ||
                 signoff.baseSha !== d.baseSha ||
                 signoff.headSha !== d.headSha ||
                 signoff.digest !== d.digest ||

@@ -21,7 +21,12 @@ import {
 } from './reconstructReviewRounds.ts';
 import { reviewBundlePath } from './reviewBundleLocator.ts';
 import { changedReviewPaths, formatReviewDiffSummary, summarizeReviewDiff } from './reviewDiffSummary.ts';
-import { REVIEW_DIFF_MAX_BYTES, reviewDiffGitArgs, reviewNumstatGitArgs } from './reviewGitDiff.ts';
+import {
+    REVIEW_DIFF_MAX_BYTES,
+    reviewDiffGitArgs,
+    reviewNumstatGitArgs,
+    verifyReviewRangeObjects,
+} from './reviewGitDiff.ts';
 import { readGeneralReviewPolicy } from './reviewPolicyMarker.ts';
 import { planReviewRisk } from './reviewRiskPolicy.ts';
 import {
@@ -47,6 +52,7 @@ export type PrepareReviewPort = {
     pullRequest: (number: number) => ReviewPullRequest;
     fetchShas: (baseSha: string, headSha: string) => void;
     mergeBase: (baseSha: string, headSha: string) => string;
+    verifyRange?: (baseSha: string, headSha: string) => void;
     generalReviewPolicy?: (baseSha: string) => boolean;
     diff: (baseSha: string, headSha: string) => string | Buffer;
     numstat: (baseSha: string, headSha: string) => Buffer;
@@ -167,6 +173,7 @@ export function prepareReview(number: number, port: PrepareReviewPort): string {
     const pullRequest = port.pullRequest(number);
     port.fetchShas(pullRequest.baseRefOid, pullRequest.headRefOid);
     const baseSha = port.mergeBase(pullRequest.baseRefOid, pullRequest.headRefOid);
+    port.verifyRange?.(baseSha, pullRequest.headRefOid);
     // One numstat read feeds both the size summary and the risk plan, so the sizes the plan reasons
     // about are the exact sizes the bundle reports, and git is not spawned twice for the same diff.
     const numstat = port.numstat(baseSha, pullRequest.headRefOid);
@@ -419,6 +426,15 @@ export function shellPort(session: GhSession, cwd: string = process.cwd()): Prep
                 cwd: primaryRoot,
                 env: session.env,
             }),
+        verifyRange: (baseSha, headSha) =>
+            verifyReviewRangeObjects(baseSha, headSha, (args, input) =>
+                spawnCaptureBytes('git', args, {
+                    cwd: primaryRoot,
+                    env: session.env,
+                    maxBufferBytes: REVIEW_DIFF_MAX_BYTES,
+                    input,
+                })
+            ),
         generalReviewPolicy: (baseSha) => {
             const pin = spawnCapture('git', ['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}'], {
                 cwd: primaryRoot,

@@ -20,13 +20,15 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { deflateSync } from 'node:zlib';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { pathWithinWorktree, storeOnRepositoryVolume } from '../deliveryTree.ts';
 import { verifyBundle } from '../deliveryTreeBundle.ts';
-import { githubAuthorizationGitEnv } from '../githubAppIdentity.ts';
+import { githubAuthorizationGitEnv, spawnCapture } from '../githubAppIdentity.ts';
 import { shellPort } from '../prepareReview.ts';
+import { readLiveReviewComparison } from '../reviewApprovalContext.ts';
 import { reviewDiffGitArgs } from '../reviewGitDiff.ts';
 
 const root = process.cwd();
@@ -145,9 +147,11 @@ async function scanLargeReviewDiff(path: string): Promise<{
     hasBegin: boolean;
     hasEnd: boolean;
     hasBase64: boolean;
+    base64Digest: string;
 }> {
     const stream = createReadStream(path, { highWaterMark: 1024 * 1024 });
     const header = /^\{"baseSha":"([0-9a-f]{40})","headSha":"([0-9a-f]{40})","digest":"([0-9a-f]{64})"/u;
+    const base64Marker = '"patchBase64":"';
     let tail = '';
     let baseSha = '';
     let headSha = '';
@@ -155,8 +159,14 @@ async function scanLargeReviewDiff(path: string): Promise<{
     let hasBegin = false;
     let hasEnd = false;
     let hasBase64 = false;
+    let markerProbe = '';
+    let base64Pending = '';
+    let readingBase64 = false;
+    let base64Ended = false;
+    const base64Hash = createHash('sha256');
     for await (const chunk of stream) {
-        const text = tail + chunk.toString('latin1');
+        const chunkText = chunk.toString('latin1');
+        const text = tail + chunkText;
         if (baseSha === '') {
             const match = header.exec(text);
             if (match) {
@@ -174,9 +184,45 @@ async function scanLargeReviewDiff(path: string): Promise<{
         if (text.includes('"patchBase64":"')) {
             hasBase64 = true;
         }
+        let markerStart = 0;
+        if (!readingBase64 && !base64Ended) {
+            const probe = markerProbe + chunkText;
+            const marker = probe.indexOf(base64Marker);
+            if (marker < 0) {
+                markerProbe = probe.slice(-(base64Marker.length - 1));
+            } else {
+                readingBase64 = true;
+                markerStart = marker + base64Marker.length - markerProbe.length;
+            }
+        }
+        if (readingBase64) {
+            const end = chunkText.indexOf('"', markerStart);
+            base64Pending += chunkText.slice(markerStart, end < 0 ? undefined : end);
+            const aligned = base64Pending.length - (base64Pending.length % 4);
+            if (aligned > 0) {
+                base64Hash.update(Buffer.from(base64Pending.slice(0, aligned), 'base64'));
+                base64Pending = base64Pending.slice(aligned);
+            }
+            if (end >= 0) {
+                if (base64Pending !== '') {
+                    base64Hash.update(Buffer.from(base64Pending, 'base64'));
+                    base64Pending = '';
+                }
+                readingBase64 = false;
+                base64Ended = true;
+            }
+        }
         tail = text.slice(-256);
     }
-    return { baseSha, headSha, digest, hasBegin, hasEnd, hasBase64 };
+    return {
+        baseSha,
+        headSha,
+        digest,
+        hasBegin,
+        hasEnd,
+        hasBase64,
+        base64Digest: base64Ended ? base64Hash.digest('hex') : '',
+    };
 }
 function streamedDiffDigest(cwd: string, args: string[]): Promise<string> {
     return new Promise((resolve, reject) => {
@@ -227,6 +273,13 @@ function writeBundle(
         Object.assign(manifest, options.manifest);
     }
     writeFileSync(join(directory, 'manifest.json'), JSON.stringify(manifest));
+}
+function plantForgedBlob(objectsDirectory: string, oid: string, content: Buffer): void {
+    const object = Buffer.concat([Buffer.from(`blob ${String(content.length)}\0`, 'latin1'), content]);
+    const objectPath = join(objectsDirectory, oid.slice(0, 2), oid.slice(2));
+    mkdirSync(dirname(objectPath), { recursive: true });
+    rmSync(objectPath, { force: true });
+    writeFileSync(objectPath, deflateSync(object));
 }
 function concurrent(input: object): Promise<any> {
     return new Promise((resolve, reject) => {
@@ -2930,6 +2983,8 @@ describe('delivery entry points', () => {
         git(lanePath, 'commit', '-m', 'driver-safe change');
         const baseline = call('worker', 'review-diff', 'worker', { sliceId });
         expectRawDiff(lanePath, baseline);
+        mkdirSync(join(repository, '.git', 'info'), { recursive: true });
+        writeFileSync(join(repository, '.git', 'info', 'attributes'), 'example diff=deliverytext\n');
         const textconvMarker = join(temp, 'diff-textconv-ran');
         const externalMarker = join(temp, 'diff-external-ran');
         const textconv = join(temp, 'diff-textconv.sh');
@@ -2958,6 +3013,99 @@ describe('delivery entry points', () => {
         expect(existsSync(textconvMarker)).toBe(false);
         expect(existsSync(externalMarker)).toBe(false);
         expect(call('worker', 'resume', 'worker', {}).slices[0].signoff.digest).toBe(baseline.digest);
+    }, 60000);
+    it('refuses a forged review blob in signoff, blind, attach-pr and the live comparison', () => {
+        const fixture = createFixtureRepository('forged-review-blob');
+        const repository = fixture.repository;
+        const lanePath = fixture.worktree;
+        const forgedStore = join(temp, 'forged-review-blob-store');
+        const call = (role: string, action: string, actor: string, input: object): any =>
+            cli(role, action, actor, input, forgedStore, undefined, repository);
+        const sliceId = 'forged-blob-slice';
+        call('manager', 'init', 'manager', { projectId: 'forged-blob-project' });
+        call('manager', 'register', 'manager', {
+            sliceId,
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: lanePath,
+            branch: 'feat/forged-review-blob',
+            priority: 'high',
+            budget: 'small',
+        });
+        writeFileSync(join(lanePath, 'example'), 'real hidden change\n');
+        git(lanePath, 'add', 'example');
+        git(lanePath, 'commit', '-m', 'real review change');
+        const range = call('worker', 'review-diff', 'worker', { sliceId });
+        expectRawDiff(lanePath, range);
+        call('worker', 'signoff', 'worker', {
+            sliceId,
+            baseSha: range.baseSha,
+            headSha: range.headSha,
+            digest: range.digest,
+            reviewedFullDiff: true,
+            evidence: 'read full diff',
+        });
+        const ticket = call('worker', 'blind', 'worker', {
+            sliceId,
+            headSha: range.headSha,
+            stance: 'correctness',
+            bundle: temp,
+        }).ticket;
+        expect(ticket.status).toBe('pending');
+        const blob = git(lanePath, 'rev-parse', `${String(range.headSha)}:example`);
+        const forgedContent = Buffer.from('forged review content');
+        git(repository, 'repack', '-ad');
+        const alternateObjects = join(temp, 'forged-review-blob-alternate');
+        cpSync(join(repository, '.git', 'objects'), alternateObjects, { recursive: true });
+        for (const entry of readdirSync(join(repository, '.git', 'objects'))) {
+            if (entry !== 'info') {
+                rmSync(join(repository, '.git', 'objects', entry), { recursive: true, force: true });
+            }
+        }
+        writeFileSync(join(repository, '.git', 'objects', 'info', 'alternates'), `${alternateObjects}\n`);
+        plantForgedBlob(alternateObjects, blob, forgedContent);
+        expect(git(repository, 'cat-file', 'blob', blob)).toBe(forgedContent.toString('utf8'));
+        expect(rawDiff(lanePath, range).toString('utf8')).toContain('+forged review content');
+        const before = readLatestStore(forgedStore).revision;
+        const refused = /hashes to/u;
+        expect(() =>
+            call('worker', 'signoff', 'worker', {
+                sliceId,
+                baseSha: range.baseSha,
+                headSha: range.headSha,
+                digest: range.digest,
+                reviewedFullDiff: true,
+                evidence: 'resign the forged range',
+            })
+        ).toThrow(refused);
+        expect(readLatestStore(forgedStore).revision).toBe(before);
+        expect(() =>
+            call('worker', 'blind', 'worker', {
+                sliceId,
+                headSha: range.headSha,
+                stance: 'security',
+                bundle: temp,
+            })
+        ).toThrow(refused);
+        expect(readLatestStore(forgedStore).revision).toBe(before);
+        expect(() => call('manager', 'attach-pr', 'manager', { sliceId, pr: 512 })).toThrow(refused);
+        expect(readLatestStore(forgedStore).revision).toBe(before);
+        const session = {
+            configDir: temp,
+            env: { ...githubAuthorizationGitEnv(process.env), GH_TOKEN: ['ghs', 'fixture'].join('_') },
+            dispose: () => undefined,
+        };
+        const capture: typeof spawnCapture = (command, args, options) => {
+            if (command === 'gh' && args[0] === 'pr') {
+                return JSON.stringify({ headRefOid: range.headSha, baseRefOid: range.baseSha });
+            }
+            if (args.includes('fetch')) {
+                return '';
+            }
+            return spawnCapture(command, args, options);
+        };
+        expect(() => readLiveReviewComparison(repository, 512, range.headSha, session, capture)).toThrow(refused);
     }, 60000);
     it('retains same-range blind tickets and retires them on a base-only range change', () => {
         const fixture = createFixtureRepository('retirement-predicate');
@@ -3231,6 +3379,59 @@ describe('delivery entry points', () => {
             model: 'fixture-model',
         });
         expect(call('worker', 'resume', 'worker', {}).dispatches).toHaveLength(1);
+        git(repository, 'config', '--unset', 'diff.context');
+        const restored = call('worker', 'review-diff', 'worker', { sliceId });
+        expect(restored.digest).toBe(first.digest);
+        expect(restored.baseSha).toBe(first.baseSha);
+        expect(restored.headSha).toBe(first.headSha);
+        call('worker', 'signoff', 'worker', {
+            sliceId,
+            baseSha: restored.baseSha,
+            headSha: restored.headSha,
+            digest: restored.digest,
+            reviewedFullDiff: true,
+            evidence: 'read the restored original configured full diff',
+        });
+        writeBundle(canonical, pr, first, firstPatch);
+        const reissued = blind('correctness');
+        expect(reissued.granted).toBe(true);
+        expect(reissued.ticket.id).not.toBe(oldTicket.id);
+        expect(reissued.ticket.id).not.toBe(newTicket.id);
+        expect(reissued.ticket.status).toBe('pending');
+        expect(reissued.ticket.digest).toBe(first.digest);
+        expect(reissued.ticket.retired).toBeUndefined();
+        const guardedRevision = readLatestStore(digestStore).revision;
+        expect(() =>
+            call('worker', 'record-dispatch', 'worker', {
+                sliceId,
+                id: reissued.ticket.id,
+                outcome: 'session',
+                sessionId: 'digest-session',
+                model: 'fixture-model',
+            })
+        ).toThrow('session reused');
+        expect(readLatestStore(digestStore).revision).toBe(guardedRevision);
+        call('worker', 'record-dispatch', 'worker', {
+            sliceId,
+            id: reissued.ticket.id,
+            outcome: 'session',
+            sessionId: 'digest-cycle-session',
+            model: 'fixture-model',
+        });
+        state = readLatestStore(digestStore);
+        expect(state.dispatches[oldTicket.id]).toMatchObject({
+            retired: true,
+            status: 'session',
+            session: { id: 'digest-session', headSha: first.headSha },
+        });
+        expect(state.dispatches[newTicket.id].retired).toBe(true);
+        expect(state.dispatches[reissued.ticket.id]).toMatchObject({
+            status: 'session',
+            session: { id: 'digest-cycle-session', headSha: first.headSha },
+        });
+        expect(call('worker', 'resume', 'worker', {}).dispatches.map((dispatch: any) => dispatch.id)).toEqual([
+            reissued.ticket.id,
+        ]);
     }, 60000);
     it('requires a fresh stored signoff when origin/main moves the merge base', () => {
         const fixture = createFixtureRepository('fresh-base-signoff');
@@ -3275,6 +3476,42 @@ describe('delivery entry points', () => {
             stance: 'correctness',
             bundle: temp,
         }).ticket;
+        const dispatchSlice = 'fresh-base-dispatch-slice';
+        call('manager', 'register', 'manager', {
+            sliceId: dispatchSlice,
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: lanePath,
+            branch: 'feat/fresh-base-signoff',
+            priority: 'high',
+            budget: 'small',
+        });
+        const dispatchRange = call('worker', 'review-diff', 'worker', { sliceId: dispatchSlice });
+        const dispatchPatch = expectRawDiff(lanePath, dispatchRange);
+        call('worker', 'signoff', 'worker', {
+            sliceId: dispatchSlice,
+            baseSha: dispatchRange.baseSha,
+            headSha: dispatchRange.headSha,
+            digest: dispatchRange.digest,
+            reviewedFullDiff: true,
+            evidence: 'read full diff',
+        });
+        const dispatchPr = 711;
+        const dispatchBundle = join(
+            repository,
+            '.agents',
+            'review-bundles',
+            `${dispatchPr}-${String(dispatchRange.headSha)}`
+        );
+        writeBundle(dispatchBundle, dispatchPr, dispatchRange, dispatchPatch);
+        call('manager', 'attach-pr', 'manager', { sliceId: dispatchSlice, pr: dispatchPr });
+        const dispatchTicket = call('worker', 'blind', 'worker', {
+            sliceId: dispatchSlice,
+            headSha: dispatchRange.headSha,
+            stance: 'correctness',
+            bundle: dispatchBundle,
+        }).ticket;
         const before = readLatestStore(freshStore).revision;
         git(repository, 'update-ref', 'refs/remotes/origin/main', intermediateHead);
         expect(() =>
@@ -3290,11 +3527,23 @@ describe('delivery entry points', () => {
             'fresh exact-head worker signoff required'
         );
         expect(readLatestStore(freshStore).revision).toBe(before);
+        expect(() =>
+            call('worker', 'record-dispatch', 'worker', {
+                sliceId: dispatchSlice,
+                id: dispatchTicket.id,
+                outcome: 'session',
+                sessionId: 'stale-base-session',
+                model: 'fixture-model',
+            })
+        ).toThrow('fresh exact-head worker signoff required');
+        expect(readLatestStore(freshStore).revision).toBe(before);
         const state = readLatestStore(freshStore);
         expect(state.slices[sliceId].signoff.baseSha).toBe(range.baseSha);
         expect(state.slices[sliceId].pr).toBeUndefined();
         expect(state.dispatches[ticket.id]).toMatchObject({ status: 'pending' });
         expect(state.dispatches[ticket.id].retired).toBeUndefined();
+        expect(state.dispatches[dispatchTicket.id]).toMatchObject({ status: 'pending' });
+        expect(state.dispatches[dispatchTicket.id].session).toBeUndefined();
     }, 60000);
     it('requires a fresh stored signoff when the diff digest changes at the same range', () => {
         const fixture = createFixtureRepository('fresh-digest-signoff');
@@ -3342,6 +3591,42 @@ describe('delivery entry points', () => {
             stance: 'correctness',
             bundle: temp,
         }).ticket;
+        const dispatchSlice = 'fresh-digest-dispatch-slice';
+        call('manager', 'register', 'manager', {
+            sliceId: dispatchSlice,
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: lanePath,
+            branch: 'feat/fresh-digest-signoff',
+            priority: 'high',
+            budget: 'small',
+        });
+        const dispatchRange = call('worker', 'review-diff', 'worker', { sliceId: dispatchSlice });
+        const dispatchPatch = expectRawDiff(lanePath, dispatchRange);
+        call('worker', 'signoff', 'worker', {
+            sliceId: dispatchSlice,
+            baseSha: dispatchRange.baseSha,
+            headSha: dispatchRange.headSha,
+            digest: dispatchRange.digest,
+            reviewedFullDiff: true,
+            evidence: 'read full diff',
+        });
+        const dispatchPr = 712;
+        const dispatchBundle = join(
+            repository,
+            '.agents',
+            'review-bundles',
+            `${dispatchPr}-${String(dispatchRange.headSha)}`
+        );
+        writeBundle(dispatchBundle, dispatchPr, dispatchRange, dispatchPatch);
+        call('manager', 'attach-pr', 'manager', { sliceId: dispatchSlice, pr: dispatchPr });
+        const dispatchTicket = call('worker', 'blind', 'worker', {
+            sliceId: dispatchSlice,
+            headSha: dispatchRange.headSha,
+            stance: 'correctness',
+            bundle: dispatchBundle,
+        }).ticket;
         git(repository, 'config', 'diff.context', '1');
         const changed = call('worker', 'review-diff', 'worker', { sliceId });
         expect(changed.baseSha).toBe(range.baseSha);
@@ -3361,11 +3646,23 @@ describe('delivery entry points', () => {
             'fresh exact-head worker signoff required'
         );
         expect(readLatestStore(freshStore).revision).toBe(before);
+        expect(() =>
+            call('worker', 'record-dispatch', 'worker', {
+                sliceId: dispatchSlice,
+                id: dispatchTicket.id,
+                outcome: 'session',
+                sessionId: 'stale-digest-session',
+                model: 'fixture-model',
+            })
+        ).toThrow('fresh exact-head worker signoff required');
+        expect(readLatestStore(freshStore).revision).toBe(before);
         const state = readLatestStore(freshStore);
         expect(state.slices[sliceId].signoff.digest).toBe(range.digest);
         expect(state.slices[sliceId].pr).toBeUndefined();
         expect(state.dispatches[ticket.id]).toMatchObject({ status: 'pending' });
         expect(state.dispatches[ticket.id].retired).toBeUndefined();
+        expect(state.dispatches[dispatchTicket.id]).toMatchObject({ status: 'pending' });
+        expect(state.dispatches[dispatchTicket.id].session).toBeUndefined();
     }, 60000);
     it('aligns the signed diff to the primary attributes used by the review bundle', () => {
         const fixture = createFixtureRepository('aligned-attributes');
@@ -3556,6 +3853,7 @@ describe('delivery entry points', () => {
             expect(summary.hasBegin).toBe(true);
             expect(summary.hasEnd).toBe(true);
             expect(summary.hasBase64).toBe(true);
+            expect(summary.base64Digest).toBe(summary.digest);
             expect(summary.digest).toBe(await streamedDiffDigest(repository, reviewDiffGitArgs(baseSha, headSha)));
             call('worker', 'signoff', 'worker', {
                 sliceId,

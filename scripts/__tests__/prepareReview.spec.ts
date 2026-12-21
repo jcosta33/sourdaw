@@ -10,7 +10,8 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { deflateSync } from 'node:zlib';
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -253,6 +254,40 @@ describe('review prepare', () => {
             expect(corrupted.toString('utf8')).toBe(expected.toString('utf8'));
             writeFileSync(join(destination, 'diff.patch'), corrupted);
             expect(bind).toThrow('bundle diff.patch differs from git diff');
+        } finally {
+            removeTempRoot(root);
+        }
+    });
+    it('refuses to prepare a bundle from a forged blob object', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-forged-'));
+        try {
+            git(root, 'init', '-b', 'main');
+            git(root, 'config', 'user.email', 'review-test@example.com');
+            git(root, 'config', 'user.name', 'Review Test');
+            writeFileSync(join(root, 'source.txt'), 'base\n');
+            const base = commitAll(root, 'base');
+            writeFileSync(join(root, 'source.txt'), 'real change\n');
+            const head = commitAll(root, 'change');
+            const blob = git(root, 'rev-parse', `${head}:source.txt`);
+            const forged = Buffer.from('forged\n');
+            const object = Buffer.concat([Buffer.from(`blob ${String(forged.length)}\0`, 'latin1'), forged]);
+            const objectPath = join(root, '.git', 'objects', blob.slice(0, 2), blob.slice(2));
+            mkdirSync(dirname(objectPath), { recursive: true });
+            rmSync(objectPath, { force: true });
+            writeFileSync(objectPath, deflateSync(object));
+            expect(git(root, 'cat-file', 'blob', blob)).toBe('forged');
+            const actual = shellPort(
+                { configDir: join(root, '.gh'), env: githubChildEnv('fixture-token', root), dispose: () => undefined },
+                root
+            );
+            const { port, calls } = fakePort(root);
+            port.pullRequest = () => pullRequest({ baseRefOid: base, headRefOid: head });
+            port.mergeBase = actual.mergeBase;
+            port.verifyRange = actual.verifyRange;
+            port.diff = actual.diff;
+            port.numstat = actual.numstat;
+            expect(() => prepareReview(42, port)).toThrow(/hashes to/u);
+            expect(calls.some((entry) => entry.startsWith('install:'))).toBe(false);
         } finally {
             removeTempRoot(root);
         }
