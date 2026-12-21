@@ -123,7 +123,6 @@ import {
     type SyncopatedArpeggioRequestScope,
 } from './getSyncopatedArpeggioPromptScope';
 import { getUnresolvedClipProtectionMembers } from './getUnresolvedClipProtectionMembers';
-import { appliesOneScopeToCompilerExpansion } from './groundingStrategies/appliesOneScopeToCompilerExpansion';
 import { bindDecibelFiguresToReferences } from './groundingStrategies/bindDecibelFiguresToReferences';
 import {
     classifyPromptDecibelFigures,
@@ -1861,6 +1860,7 @@ function resolveActionPromptScope({
         }
         takesContinuation = retainsCourtesyLevelContinuation(continuesScope, clause.masked, decibelLevelForms);
     }
+    const appliesOneExplicitScopeToCompilerExpansion = compilerExpandedTargets && matchingScopes.length === 1;
     const referenceSlotCount = matchingScopes.reduce((count, scope) => count + (scope.referenceSlots ?? 1), 0);
     if (
         refusesPurePercentList({
@@ -1874,13 +1874,6 @@ function resolveActionPromptScope({
     ) {
         return null;
     }
-    const appliesOneExplicitScopeToCompilerExpansion = appliesOneScopeToCompilerExpansion({
-        callCount: sameActionCallCount,
-        compilerExpandedTargets,
-        inPurePercentList,
-        referenceSlotCount,
-        scopeCount: matchingScopes.length,
-    });
     const compiledGroup =
         compilerExpandedTargets &&
         compilerSameActionCalls &&
