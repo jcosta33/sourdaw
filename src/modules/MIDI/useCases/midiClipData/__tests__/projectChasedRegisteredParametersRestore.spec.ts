@@ -17,10 +17,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import {
-    createMidiChannelControllerState,
-    type MidiChannelControllerState,
-} from '../../../models/MidiControllerState';
+import { createMidiChannelControllerState, type MidiChannelControllerState } from '../../../models/MidiControllerState';
 import { applyRegisteredParameterChange } from '../../../services/applyRegisteredParameterChange';
 import { decodeRegisteredParameterState } from '../decodeRegisteredParameterState';
 import { projectChasedRegisteredParameters } from '../projectChasedRegisteredParameters';
@@ -307,10 +304,7 @@ function decoderStateAfter(messages: readonly Message[]): MidiChannelControllerS
 }
 
 /** Decoding a played sequence continues from the state its prior state leaves, as folding the whole sequence would. */
-function decoderStateAfterPrior(
-    prior: readonly Message[],
-    played: readonly Message[]
-): MidiChannelControllerState {
+function decoderStateAfterPrior(prior: readonly Message[], played: readonly Message[]): MidiChannelControllerState {
     return applyMessages({ ...decoderStateAfter(prior) }, played, prior.length);
 }
 
@@ -372,11 +366,7 @@ function freshReceiverOracle(history: readonly Message[], played: readonly Messa
  * selected anything, and the bend range only when the history wrote RPN 0:0
  * data, because no restore owes a range it never wrote.
  */
-function decoderOracle(
-    history: readonly Message[],
-    played: readonly Message[],
-    prior?: readonly Message[]
-): string[] {
+function decoderOracle(history: readonly Message[], played: readonly Message[], prior?: readonly Message[]): string[] {
     const owed = decoderStateAfter(history);
     if (owed.selectedParameterKind === null) {
         return [];
@@ -393,9 +383,7 @@ function decoderOracle(
     if (!selectionDiffers && !rangeDiffers) {
         return [];
     }
-    return [
-        `decoder held ${JSON.stringify(decoderSummary(held))} owed ${JSON.stringify(decoderSummary(owed))}`,
-    ];
+    return [`decoder held ${JSON.stringify(decoderSummary(held))} owed ${JSON.stringify(decoderSummary(owed))}`];
 }
 
 /** The fields of the decoder state the oracle compares, in the shape `decodeRegisteredParameterState` returns. */
