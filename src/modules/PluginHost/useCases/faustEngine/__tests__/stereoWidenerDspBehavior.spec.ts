@@ -306,7 +306,7 @@ describe('stereo-widener.dsp behavior (offline render)', () => {
         expect(maxDiff).toBeLessThan(1e-5);
     });
 
-    it.each([
+    it.each<{ name: string; from: 0 | 1; to: 0 | 1 }>([
         { name: 'on to off', from: 1, to: 0 },
         { name: 'off to on', from: 0, to: 1 },
     ])('toggling mono_bass_steep $name crossfades instead of clicking (#7693)', async ({ from, to }) => {
