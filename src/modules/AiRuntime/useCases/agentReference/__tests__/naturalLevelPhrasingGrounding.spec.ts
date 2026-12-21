@@ -440,6 +440,98 @@ describe('natural level phrasing grounds the call its words ask for', () => {
     });
 });
 
+describe('a hedged decibel landing reads as the level it names', () => {
+    const vocalsContext: ProjectContext = {
+        ...projectContext,
+        tracks: [...projectContext.tracks, { ...createTrack({ id: 'track-vocals', name: 'Vocals' }), gain: 0.8 }],
+    };
+
+    function bridgeVocals(calls: ProviderCalls, prompt: string) {
+        return bridge(calls, prompt, vocalsContext);
+    }
+
+    it.each([
+        ['raise Vocals to about 3 dB', 3],
+        ['raise Vocals to roughly 3 dB', 3],
+        ['raise Vocals to around 3 dB', 3],
+        ['raise Vocals to approximately 3 dB', 3],
+        ['raise Vocals to exactly 3 dB', 3],
+        ['raise Vocals to just 3 dB', 3],
+        ['raise Vocals to a full 3 dB', 3],
+        ['raise Vocals to an additional 3 dB', 3],
+        ['raise Vocals to 3 dB', 3],
+        ['put Vocals at about 3 dB', 3],
+        ['set Vocals volume to about 3 dB', 3],
+        ['lower Vocals to about -3 dB', -3],
+        ['turn Vocals down to about -3 dB', -3],
+    ])('grounds "%s" as the absolute level %s dB', (prompt, gainDb) => {
+        const result = bridgeVocals([{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', gainDb } }], prompt);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: 'track-vocals', gainDb } }]);
+    });
+
+    it.each([
+        ['raise Vocals to about 3 dB', 3],
+        ['raise Vocals to roughly 3 dB', 3],
+        ['raise Vocals to 3 dB', 3],
+        ['lower Vocals to about -3 dB', -3],
+    ])('refuses "%s" as a decibel change of %s dB', (prompt, deltaDb) => {
+        const result = bridgeVocals(
+            [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb } }],
+            prompt
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([
+            { index: 0, name: 'setTrackGain', reason: 'Provider value deltaDb does not match the user request' },
+        ]);
+    });
+
+    it.each([
+        ['raise Vocals by about 3 dB', 3],
+        ['raise Vocals by exactly 3 dB', 3],
+        ['raise Vocals about 3 dB', 3],
+        ['raise Vocals 3 dB', 3],
+        ['lower Vocals by about 3 dB', -3],
+        ['lower Vocals about 3 dB', -3],
+        ['lower Vocals 3 dB', -3],
+    ])('still grounds "%s" as a relative change of %s dB', (prompt, deltaDb) => {
+        const result = bridgeVocals(
+            [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb } }],
+            prompt
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: 'track-vocals', deltaDb } }]);
+    });
+
+    it.each([
+        'Lower the Snare send to the Drum Bus about 4 dB.',
+        'Lower the Snare send to the Drum Bus roughly 4 dB.',
+        'lower the Snare send to the Drum Bus just 4 dB',
+    ])('keeps the relative send change behind a destination reference in "%s"', (prompt) => {
+        const result = bridge(
+            [{ name: 'setSend', arguments: { trackId: 'track-snare', busId: 'track-drum-bus', deltaDb: -4 } }],
+            prompt
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([
+            {
+                type: 'setSend',
+                payload: {
+                    trackId: 'track-snare',
+                    busId: 'track-drum-bus',
+                    deltaDb: -4,
+                    expectedLevel: 1,
+                    expectedPreFader: false,
+                },
+            },
+        ]);
+    });
+});
+
 describe('natural level phrasing refuses what its words do not reach', () => {
     it('refuses a track level change when the split verb is completed by another word', () => {
         const result = bridge(
