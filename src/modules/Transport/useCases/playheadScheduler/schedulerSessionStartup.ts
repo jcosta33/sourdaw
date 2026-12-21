@@ -19,6 +19,7 @@ import { advanceSchedulerDiscontinuityEpoch } from './advanceSchedulerDiscontinu
 import { createLoopAudioSchedule } from './createLoopAudioSchedule';
 import { createNativeRecordingPassClock } from './createNativeRecordingPassClock';
 import { initialEmissionRetirements } from './initialEmissionRetirements';
+import { loopSignatureOf } from './loopSignatureOf';
 import { type PreparedInitialBrowserPlayback } from './prepareInitialBrowserPlayback';
 import { INITIAL_HIGH_WATER_OFFSET_BEATS } from './projectLoopSeamWindow';
 import { schedulerSession, stopActiveSources } from './schedulerSession';
@@ -28,10 +29,6 @@ import { createSchedulerWorkerLifecycle } from './schedulerWorkerLifecycle';
 
 import type { LiveYeastIteration } from '../scheduling/processLiveYeastTrackBlock';
 import type { SchedulerCancellation } from '../scheduling/schedulerCancellation';
-
-function loopSignatureOf(state: { isLooping: boolean; loopStart: number; loopEnd: number }): string {
-    return `${state.isLooping ? 1 : 0}:${state.loopStart}:${state.loopEnd}`;
-}
 
 function createSchedulerRuntime(input: {
     state: TransportState;

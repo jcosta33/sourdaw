@@ -16,6 +16,7 @@ import { recordingLifecycle } from '../transportControls/recordingLifecycle';
 import { advancePreviewRelocationEpoch } from './advancePreviewRelocationEpoch';
 import { advanceSchedulerDiscontinuityEpoch } from './advanceSchedulerDiscontinuityEpoch';
 import { beatAtSecondsFromAnchor } from './beatAtSecondsFromAnchor';
+import { loopSignatureOf } from './loopSignatureOf';
 import { projectLoopSeamWindow, SCHEDULE_AHEAD_SECONDS } from './projectLoopSeamWindow';
 import { readNativeEngineCursorBeats } from './readNativeEngineCursorBeats';
 import { schedulerLookAheadBeats } from './schedulerLookAheadBeats';
@@ -25,10 +26,6 @@ import {
     type SchedulerTickContext,
     type SchedulerTickPlanningState as PlanningState,
 } from './schedulerSessionContext';
-
-function loopSignatureOf(state: { isLooping: boolean; loopStart: number; loopEnd: number }): string {
-    return `${state.isLooping ? 1 : 0}:${state.loopStart}:${state.loopEnd}`;
-}
 
 function positiveModulo(value: number, divisor: number): number {
     return ((value % divisor) + divisor) % divisor;

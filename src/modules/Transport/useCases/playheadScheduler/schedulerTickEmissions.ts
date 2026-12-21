@@ -291,9 +291,9 @@ export async function emitSchedulerTick(runtime: SchedulerRuntime, tick: Schedul
     await emitSchedulerWindows(runtime, tick, browserCaptureKinds, initialMidiWatch);
     if (tick.initial) {
         await initialMidiWatch.settle();
-        if (!runtime.cancellation.isCurrent()) {
-            return;
-        }
+    }
+    if (!runtime.cancellation.isCurrent()) {
+        return;
     }
     applySchedulerAutomation(tick);
 }
