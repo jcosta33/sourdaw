@@ -1392,13 +1392,13 @@
                 "wasm-pack 0.15.1",
                 "wasm-bindgen 0.2.130",
                 "wasm-opt bundled-by-wasm-pack@0.15.1",
-                "daw-dsp sha256:b583d15fb88ddbe4436e20988e128d88d9260cee8aa85759ea8ceedeb3604dfa",
+                "daw-dsp sha256:7b6347d4175b4bd824b16ef8cbd82332a6512439af3112e6ca87e1f487ab735e",
                 "daw-wasm-decoder sha256:8480178847a2baf751289eb5bfefb43097f250958f0f6393d645962ea4620e5b",
                 "proof-chamber sha256:827f4f077aa14c8714e1122540b264503dbd4ba29b041b6675224023d85703c4",
-                "scoring sha256:caef57cdcb3e99edd2e105fdf77929c6a19b725ae14ba6a22198bf38a358afe9"
+                "scoring sha256:56b8c5dc2b1b664dc8a6c2069362578ef4dce1fa1bc69311b4b8404a8917bd9f"
             ],
             "digests": [
-                "sha256:26af0863db430cc10bee8a13abe58758abf1d0885c6ae144c61d7fcf5f1d63c2:public/wasm/manifest.json"
+                "sha256:e41e3f4285e0b72e48df9f03c2e3918a1fd9831c20975df160aed8216d358de9:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1955,7 +1955,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "26af0863db430cc10bee8a13abe58758abf1d0885c6ae144c61d7fcf5f1d63c2"
+            "sha256": "e41e3f4285e0b72e48df9f03c2e3918a1fd9831c20975df160aed8216d358de9"
         }
     ],
     "externalReferences": [
@@ -2635,6 +2635,17 @@
             "surface": "project-source",
             "file": "scripts/trustedGithubWriteBootstrap.ts",
             "value": "https://github.com/jcosta33/sourdaw.git"
+        },
+        {
+            "surface": "project-source",
+            "file": "scripts/fileTrackerIssue.ts",
+            "value": "https://github.com/${slot}/issues/",
+            "templateSha256": "4dac8c716f67ea8c5bf1c01a68e562332081ee1bf826480b03b68752e0a8b836"
+        },
+        {
+            "surface": "project-source",
+            "file": "scripts/test-health-gate-scripts.sh",
+            "value": "https://github.com/%s/issues/43"
         }
     ],
     "marks": [

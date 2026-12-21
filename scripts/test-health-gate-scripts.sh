@@ -155,7 +155,12 @@ for argument in "$@"; do
         expect_repo=true
     fi
 done
-if [ "$repo" != "$GITHUB_REPOSITORY" ]; then
+if [ "${1:-}" = api ]; then
+    case "$*" in
+        *"repos/$GITHUB_REPOSITORY/issues/"*) ;;
+        *) printf 'gh api command must name repos/%s\n' "$GITHUB_REPOSITORY" >&2; exit 24 ;;
+    esac
+elif [ "$repo" != "$GITHUB_REPOSITORY" ]; then
     printf 'gh issue command must pass --repo %s\n' "$GITHUB_REPOSITORY" >&2
     exit 24
 fi
@@ -164,7 +169,10 @@ case "${GH_ISSUE_MODE}:${1:-}:${2:-}" in
     existing:issue:list) printf '42\n' ;;
     existing:issue:comment) ;;
     none:issue:list) ;;
-    none:issue:create) ;;
+    none:issue:create) printf 'https://github.com/%s/issues/43\n' "$GITHUB_REPOSITORY" ;;
+    none:api:--method)
+        if [ -n "${FAKE_NATIVE_STATUS_FAIL:-}" ]; then exit 22; fi
+        ;;
     *) exit 23 ;;
 esac
 SH
@@ -213,7 +221,6 @@ const { assertLedgerMeasurementOutsideGate, assertLedgerMeasurementWorkflow, ass
 const workflow = parse(readFileSync(process.env.WORKFLOW_PATH, 'utf8'));
 const validationWorkflow = parse(readFileSync(process.env.VALIDATION_WORKFLOW_PATH, 'utf8'));
 const nightly = parse(readFileSync(process.env.NIGHTLY_PATH, 'utf8'));
-const projectFields = parse(readFileSync(`${process.env.REPO_ROOT}/.github/workflows/project-fields.yml`, 'utf8'));
 const hostedQuantumMeasurement = parse(
     readFileSync(`${process.env.REPO_ROOT}/.github/workflows/quantum-measurements.yml`, 'utf8')
 );
@@ -490,7 +497,6 @@ try {
         'health-gates.yml': workflow,
         'validation.yml': validationWorkflow,
         'nightly.yml': nightly,
-        'project-fields.yml': projectFields,
         'quantum-measurements.yml': hostedQuantumMeasurement,
         'wasm-artifacts.yml': hostedWasm,
         'desktop-package-smoke.yml': desktopPackageSmoke,
@@ -523,7 +529,6 @@ function gateNameViolations(file, jobs) {
 for (const [file, parsed] of [
     ['validation.yml', validationWorkflow],
     ['nightly.yml', nightly],
-    ['project-fields.yml', projectFields],
     ['quantum-measurements.yml', hostedQuantumMeasurement],
     ['wasm-artifacts.yml', hostedWasm],
     ['desktop-package-smoke.yml', desktopPackageSmoke],
@@ -1167,7 +1172,6 @@ for (const [file, parsed] of [
     ['health-gates.yml', workflow],
     ['validation.yml', validationWorkflow],
     ['nightly.yml', nightly],
-    ['project-fields.yml', projectFields],
     ['quantum-measurements.yml', hostedQuantumMeasurement],
     ['wasm-artifacts.yml', hostedWasm],
     ['desktop-package-smoke.yml', desktopPackageSmoke],
@@ -1226,7 +1230,6 @@ const workflowsByFile = {
     'health-gates.yml': workflow,
     'validation.yml': validationWorkflow,
     'nightly.yml': nightly,
-    'project-fields.yml': projectFields,
     'quantum-measurements.yml': hostedQuantumMeasurement,
     'wasm-artifacts.yml': hostedWasm,
     'desktop-package-smoke.yml': desktopPackageSmoke,
@@ -1668,7 +1671,6 @@ for (const [file, parsed] of [
     ['health-gates.yml', workflow],
     ['validation.yml', validationWorkflow],
     ['nightly.yml', nightly],
-    ['project-fields.yml', projectFields],
     ['quantum-measurements.yml', hostedQuantumMeasurement],
     ['wasm-artifacts.yml', hostedWasm],
     ['desktop-package-smoke.yml', desktopPackageSmoke],
@@ -1758,7 +1760,18 @@ runWorkflowShell('nightly report missing issue', nightlyReportRun, { ...nightlyR
 const missingIssueCommands = readFileSync(nightlyIssueLog, 'utf8').trim().split('\n');
 expect(missingIssueCommands.some((command) => command.startsWith('issue list ') && command.includes(`--repo ${fixtureRepository}`)), 'missing path must list issues in the repository');
 expect(missingIssueCommands.some((command) => command.startsWith('issue create ') && command.includes(`--repo ${fixtureRepository}`)), 'missing path must create an issue in the repository');
+expect(!missingIssueCommands.some((command) => command.includes('status:ready')), 'nightly reporter must not use the retired status:ready label');
+expect(
+    missingIssueCommands.some((command) => command === `api --method PATCH repos/${fixtureRepository}/issues/43 -f status=Todo`),
+    'missing path must set the new issue native status to Todo'
+);
 expect(!missingIssueCommands.some((command) => command.startsWith('issue comment ')), 'missing path must not comment on an issue');
+const failedNativeStatus = workflowShellStatus(nightlyReportRun, {
+    ...nightlyReportEnv,
+    GH_ISSUE_MODE: 'none',
+    FAKE_NATIVE_STATUS_FAIL: '1',
+});
+expect(failedNativeStatus !== 0, 'nightly reporter must fail when the native status write fails');
 const workflowShellEnv = {
     GITHUB_WORKSPACE: process.env.TEST_TEMP_ROOT,
     RUNNER_TEMP: `${process.env.TEST_TEMP_ROOT}/workflow-runner`,

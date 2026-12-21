@@ -3,7 +3,7 @@ import {
     captureProjectOriginalMedia,
     restoreProjectOriginalMedia,
 } from '#/modules/Collaboration/useCases';
-import { projectOriginalMediaPort } from '#/modules/Project/useCases';
+import { projectOriginalMediaPort } from '#/modules/Project/ports';
 
 /**
  * Project owns the original-media port and Collaboration owns the durable store

@@ -2825,6 +2825,89 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             expect((await undo()).headConsumed).toBe(true);
             expect(meterChanges()).toBe('[]');
         });
+
+        it('replays duplicateTimeRange with tempo and meter events inside [8, 16) and after 16 across binary save/reload, undo and redo', async () => {
+            const initialTempo = [
+                { id: 't-0', beat: 0, tempo: 120, curve: 'instant' as const },
+                { id: 't-8', beat: 8, tempo: 90, curve: 'instant' as const },
+                { id: 't-12', beat: 12, tempo: 140, curve: 'instant' as const },
+                { id: 't-24', beat: 24, tempo: 110, curve: 'instant' as const },
+            ];
+            const initialMeters = [
+                { id: 'm-0', beat: 0, numerator: 4, denominator: 4 },
+                { id: 'm-8', beat: 8, numerator: 3, denominator: 4 },
+                { id: 'm-12', beat: 12, numerator: 6, denominator: 8 },
+                { id: 'm-24', beat: 24, numerator: 4, denominator: 4 },
+            ];
+            tempoMapStore.set({ changes: structuredClone(initialTempo) });
+            timeSignatureMapStore.set({ changes: structuredClone(initialMeters) });
+            trackStore.set({
+                tracks: [
+                    TrackDummy.create({
+                        id: TRACK_ID,
+                        kind: 'midi',
+                        clips: [
+                            { ...createClipFixture('clip-in', 8, 16), type: 'midi' as const },
+                            { ...createClipFixture('clip-after', 24, 28), type: 'midi' as const },
+                        ],
+                    }),
+                ],
+                selectedTrackId: TRACK_ID,
+                ghostClips: [],
+            });
+            flushAutomergeStorageWrites();
+            const originalSpans = clipSpans();
+
+            expect(
+                await executeAppActionBatch([{ type: 'duplicateTimeRange', payload: { startBeat: 8, endBeat: 16 } }], {
+                    groupId: 'agent-duplicate-maps',
+                    requireCompensation: true,
+                })
+            ).toMatchObject({ status: 'committed' });
+
+            const writtenTempo = structuredClone(tempoMapStore.value?.changes ?? []);
+            const writtenMeters = structuredClone(timeSignatureMapStore.value?.changes ?? []);
+            const writtenSpans = clipSpans();
+            expect(writtenTempo.map(({ beat, tempo, curve }) => [beat, tempo, curve])).toEqual([
+                [0, 120, 'instant'],
+                [8, 90, 'instant'],
+                [12, 140, 'instant'],
+                [16, 90, 'instant'],
+                [20, 140, 'instant'],
+                [32, 110, 'instant'],
+            ]);
+            expect(writtenMeters.map(({ beat, numerator, denominator }) => [beat, numerator, denominator])).toEqual([
+                [0, 4, 4],
+                [8, 3, 4],
+                [12, 6, 8],
+                [16, 3, 4],
+                [20, 6, 8],
+                [32, 4, 4],
+            ]);
+            await vi.waitFor(() =>
+                expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(1)
+            );
+
+            reloadSavedProject();
+            expect(tempoMapStore.value?.changes).toEqual(writtenTempo);
+            expect(timeSignatureMapStore.value?.changes).toEqual(writtenMeters);
+            expect(clipSpans()).toBe(writtenSpans);
+
+            expect((await undo()).headConsumed).toBe(true);
+            expect(tempoMapStore.value?.changes).toEqual(initialTempo);
+            expect(timeSignatureMapStore.value?.changes).toEqual(initialMeters);
+            expect(clipSpans()).toBe(originalSpans);
+
+            reloadSavedProject();
+            expect(tempoMapStore.value?.changes).toEqual(initialTempo);
+            expect(timeSignatureMapStore.value?.changes).toEqual(initialMeters);
+            expect(clipSpans()).toBe(originalSpans);
+
+            await redo();
+            expect(tempoMapStore.value?.changes).toEqual(writtenTempo);
+            expect(timeSignatureMapStore.value?.changes).toEqual(writtenMeters);
+            expect(clipSpans()).toBe(writtenSpans);
+        });
     });
 
     describe('track display edit replay', () => {

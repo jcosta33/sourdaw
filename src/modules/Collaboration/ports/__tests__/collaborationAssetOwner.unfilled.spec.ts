@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { collaborationAssetOwnership } from '../getCollaborationAssetOwnerId';
+import { collaborationAssetOwnership } from '../collaborationAssetOwner';
 
 // Vitest gives this file a fresh module graph, so the port has not been filled.
 it('throws naming the port and its registrar when no asset owner provider is registered', () => {
