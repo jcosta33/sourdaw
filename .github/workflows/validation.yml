@@ -464,8 +464,8 @@ jobs:
       - name: Lint
         timeout-minutes: 20
         # ESLint auto concurrency starts worker threads that each build their own
-        # full type-aware program. One process keeps one program; the heap
-        # ceiling for it is set in scripts/runLint.ts (#8927).
+        # full type-aware program. One process keeps one program per tsconfig; the heap
+        # ceiling is set in scripts/runLint.ts (#8927).
         env:
           SOURDAW_LINT_CONCURRENCY: 'off'
           SOURDAW_LINT_THREADS: '0'
