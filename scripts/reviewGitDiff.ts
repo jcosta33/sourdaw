@@ -12,6 +12,9 @@ const REVIEW_DIFF_OPTIONS = [
     '--no-relative',
 ] as const;
 
+/** Every review range read ignores the owner-writable shared commit-graph, whatever the caller's env. */
+const REVIEW_GIT_CONFIG = ['-c', 'core.commitGraph=false'] as const;
+
 /**
  * Git arguments shared by the signed worker diff and the canonical review bundle diff.
  *
@@ -231,6 +234,7 @@ export function verifyReviewRangeObjects(
     read: ReviewObjectReader,
     options: ReviewRangeVerification = {}
 ): ReadonlySet<string> {
+    const readRange: ReviewObjectReader = (args, input) => read([...REVIEW_GIT_CONFIG, ...args], input);
     const { algorithm, width } = objectFormat(baseSha, headSha);
     const expected = new Map<string, GitObjectType>();
     const expectObject = (id: string, type: GitObjectType): void => {
@@ -242,7 +246,7 @@ export function verifyReviewRangeObjects(
     };
     const isOid = (value: string): boolean => value.length === width && /^[0-9a-f]+$/u.test(value);
     const commits = new Set<string>();
-    for (const commit of read(['rev-list', baseSha, headSha]).toString('ascii').split('\n')) {
+    for (const commit of readRange(['rev-list', baseSha, headSha]).toString('ascii').split('\n')) {
         if (commit === '') {
             continue;
         }
@@ -254,7 +258,7 @@ export function verifyReviewRangeObjects(
     }
     let mergeBase: string;
     try {
-        mergeBase = read(['merge-base', baseSha, headSha]).toString('ascii').trim();
+        mergeBase = readRange(['merge-base', baseSha, headSha]).toString('ascii').trim();
     } catch {
         return fail('review range has no merge base');
     }
@@ -264,7 +268,7 @@ export function verifyReviewRangeObjects(
     const endpoints = new Set<string>([baseSha, headSha, mergeBase]);
     const policyPin = options.policyPin;
     if (policyPin !== undefined && isOid(policyPin)) {
-        const policyAncestor = policyAncestorCommit(baseSha, policyPin, read);
+        const policyAncestor = policyAncestorCommit(baseSha, policyPin, readRange);
         if (policyAncestor !== '' && isOid(policyAncestor)) {
             if (!commits.has(policyAncestor)) {
                 fail('review policy ancestor is not a verified commit');
@@ -273,7 +277,7 @@ export function verifyReviewRangeObjects(
         }
     }
     for (const endpoint of endpoints) {
-        const listed = reviewedTreeObjects(read(['ls-tree', '-r', '-t', '-z', '--full-tree', endpoint]), width);
+        const listed = reviewedTreeObjects(readRange(['ls-tree', '-r', '-t', '-z', '--full-tree', endpoint]), width);
         for (const tree of listed.trees) {
             expectObject(tree, 'tree');
         }
@@ -281,7 +285,7 @@ export function verifyReviewRangeObjects(
             expectObject(blob, 'blob');
         }
     }
-    for (const root of read(['rev-parse', ...Array.from(endpoints, (endpoint) => `${endpoint}^{tree}`)])
+    for (const root of readRange(['rev-parse', ...Array.from(endpoints, (endpoint) => `${endpoint}^{tree}`)])
         .toString('ascii')
         .split('\n')) {
         if (root === '') {
@@ -292,7 +296,7 @@ export function verifyReviewRangeObjects(
         }
         expectObject(root, 'tree');
     }
-    const raw = read(['diff', '--raw', '-z', '--no-abbrev', ...REVIEW_DIFF_OPTIONS, `${baseSha}...${headSha}`]);
+    const raw = readRange(['diff', '--raw', '-z', '--no-abbrev', ...REVIEW_DIFF_OPTIONS, `${baseSha}...${headSha}`]);
     for (const blob of changedBlobIds(raw, width)) {
         expectObject(blob, 'blob');
     }
@@ -302,7 +306,7 @@ export function verifyReviewRangeObjects(
 
 function reviewObjectReader(primaryRoot: string, env: NodeJS.ProcessEnv): ReviewObjectReader {
     return (args, input) =>
-        execFileSync('git', args, {
+        execFileSync('git', [...REVIEW_GIT_CONFIG, ...args], {
             cwd: primaryRoot,
             env,
             maxBuffer: REVIEW_DIFF_MAX_BYTES,
@@ -311,7 +315,7 @@ function reviewObjectReader(primaryRoot: string, env: NodeJS.ProcessEnv): Review
 }
 
 function readReviewDiff(primaryRoot: string, baseSha: string, headSha: string, env: NodeJS.ProcessEnv): Buffer {
-    return execFileSync('git', reviewDiffGitArgs(baseSha, headSha), {
+    return execFileSync('git', [...REVIEW_GIT_CONFIG, ...reviewDiffGitArgs(baseSha, headSha)], {
         cwd: primaryRoot,
         env,
         maxBuffer: REVIEW_DIFF_MAX_BYTES,
@@ -339,7 +343,7 @@ export function captureReviewDiffFromTip(
     env: NodeJS.ProcessEnv
 ): { baseSha: string; patch: Buffer } {
     const verifiedCommits = verifyReviewRangeObjects(baseTipSha, headSha, reviewObjectReader(primaryRoot, env));
-    const baseSha = execFileSync('git', ['merge-base', baseTipSha, headSha], {
+    const baseSha = execFileSync('git', [...REVIEW_GIT_CONFIG, 'merge-base', baseTipSha, headSha], {
         cwd: primaryRoot,
         env,
     })

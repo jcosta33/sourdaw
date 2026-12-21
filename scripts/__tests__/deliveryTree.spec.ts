@@ -1,6 +1,7 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+    chmodSync,
     closeSync,
     cpSync,
     createReadStream,
@@ -280,6 +281,46 @@ function plantForgedBlob(objectsDirectory: string, oid: string, content: Buffer)
     mkdirSync(dirname(objectPath), { recursive: true });
     rmSync(objectPath, { force: true });
     writeFileSync(objectPath, deflateSync(object));
+}
+function forgeCommitGraphParent(repository: string, commitSha: string, parentSha: string): void {
+    const graphPath = join(repository, '.git', 'objects', 'info', 'commit-graph');
+    const graph = readFileSync(graphPath);
+    expect(graph.subarray(0, 4).toString('latin1')).toBe('CGPH');
+    expect(graph.readUInt8(5)).toBe(1);
+    const chunks = new Map<string, number>();
+    for (let index = 0; index <= graph.readUInt8(6); index += 1) {
+        const entry = 8 + index * 12;
+        chunks.set(graph.subarray(entry, entry + 4).toString('latin1'), Number(graph.readBigUInt64BE(entry + 4)));
+    }
+    const chunk = (name: string): number => {
+        const offset = chunks.get(name);
+        if (offset === undefined) {
+            throw new Error(`commit-graph chunk ${name} missing`);
+        }
+        return offset;
+    };
+    const count = graph.readUInt32BE(chunk('OIDF') + 255 * 4);
+    const oids = chunk('OIDL');
+    const indexOf = (sha: string): number => {
+        const target = Buffer.from(sha, 'hex');
+        for (let index = 0; index < count; index += 1) {
+            if (graph.subarray(oids + index * 20, oids + index * 20 + 20).equals(target)) {
+                return index;
+            }
+        }
+        throw new Error(`commit ${sha} missing from the commit-graph`);
+    };
+    const data = chunk('CDAT');
+    const entry = data + indexOf(commitSha) * 36;
+    graph.writeUInt32BE(indexOf(parentSha), entry + 20);
+    const generationTime = graph.readUInt32BE(entry + 28);
+    graph.writeUInt32BE((Math.floor(generationTime / 4) + 1) * 4 + (generationTime % 4), entry + 28);
+    createHash('sha1')
+        .update(graph.subarray(0, graph.length - 20))
+        .digest()
+        .copy(graph, graph.length - 20);
+    chmodSync(graphPath, 0o644);
+    writeFileSync(graphPath, graph);
 }
 function concurrent(input: object): Promise<any> {
     return new Promise((resolve, reject) => {
@@ -4059,23 +4100,32 @@ describe('delivery entry points', () => {
             priority: 'high',
             budget: 'small',
         });
+        const trueMergeBase = git(lanePath, 'rev-parse', 'HEAD');
         writeFileSync(join(lanePath, 'example'), 'real grafted change\n');
         git(lanePath, 'add', 'example');
         git(lanePath, 'commit', '-m', 'real grafted change');
-        const baseSha = git(lanePath, 'rev-parse', 'refs/remotes/origin/main');
         const headSha = git(lanePath, 'rev-parse', 'HEAD');
-        writeFileSync(join(repository, '.git', 'info', 'grafts'), `${baseSha} ${headSha}\n`);
+        writeFileSync(join(repository, 'main-only.txt'), 'main-only content\n');
+        git(repository, 'add', 'main-only.txt');
+        git(repository, 'commit', '-m', 'main-only change');
+        const baseTipSha = git(repository, 'rev-parse', 'HEAD');
+        git(repository, 'update-ref', 'refs/remotes/origin/main', baseTipSha);
+        expect(git(lanePath, 'merge-base', 'refs/remotes/origin/main', headSha)).toBe(trueMergeBase);
+        writeFileSync(join(repository, '.git', 'info', 'grafts'), `${baseTipSha} ${headSha}\n`);
+        expect(git(lanePath, 'merge-base', 'refs/remotes/origin/main', headSha)).toBe(headSha);
+        expect(git(lanePath, 'diff', `${baseTipSha}...${headSha}`)).toBe('');
         const range = call('worker', 'review-diff', 'worker', { sliceId });
-        expect(range.baseSha).toBe(baseSha);
+        expect(range.baseSha).toBe(trueMergeBase);
         expect(range.headSha).toBe(headSha);
         expect(range.patch).toContain('+real grafted change');
+        expect(range.patch).not.toContain('main-only');
         expect(range.digest).not.toBe(createHash('sha256').update('').digest('hex'));
         const session = {
             configDir: join(temp, 'grafted-range-gh'),
             env: githubAuthorizationGitEnv(process.env),
             dispose: () => undefined,
         };
-        expect(shellPort(session, repository).mergeBase(baseSha, headSha)).toBe(baseSha);
+        expect(shellPort(session, repository).mergeBase(baseTipSha, headSha)).toBe(trueMergeBase);
         const bundle = bundleDiff(repository, range.baseSha, range.headSha);
         expect(Buffer.from(range.patch, 'utf8').equals(bundle)).toBe(true);
         expect(Buffer.from(range.patchBase64, 'base64').equals(bundle)).toBe(true);
@@ -4089,6 +4139,100 @@ describe('delivery entry points', () => {
             evidence: 'read the real full diff',
         });
         expect(call('worker', 'resume', 'worker', {}).slices[0].signoff.digest).toBe(range.digest);
+    }, 60000);
+    it('ignores a forged commit-graph parent while deriving the range for verifyRange, signoff, blind, attach-pr and the live comparison', () => {
+        const fixture = createFixtureRepository('forged-commit-graph');
+        const repository = fixture.repository;
+        const lanePath = fixture.worktree;
+        const graphStore = join(temp, 'forged-commit-graph-store');
+        const call = (role: string, action: string, actor: string, input: object): any =>
+            cli(role, action, actor, input, graphStore, undefined, repository);
+        const sliceId = 'forged-commit-graph-slice';
+        call('manager', 'init', 'manager', { projectId: 'forged-commit-graph-project' });
+        call('manager', 'register', 'manager', {
+            sliceId,
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: lanePath,
+            branch: 'feat/forged-commit-graph',
+            priority: 'high',
+            budget: 'small',
+        });
+        const trueMergeBase = git(lanePath, 'rev-parse', 'HEAD');
+        writeFileSync(join(lanePath, 'example'), 'visible commit-graph change\n');
+        git(lanePath, 'add', 'example');
+        git(lanePath, 'commit', '-m', 'visible commit-graph change');
+        const headSha = git(lanePath, 'rev-parse', 'HEAD');
+        writeFileSync(join(repository, 'main-only.txt'), 'main-only content\n');
+        git(repository, 'add', 'main-only.txt');
+        git(repository, 'commit', '-m', 'main-only change');
+        const baseTipSha = git(repository, 'rev-parse', 'HEAD');
+        git(repository, 'update-ref', 'refs/remotes/origin/main', baseTipSha);
+        expect(git(lanePath, 'merge-base', 'refs/remotes/origin/main', headSha)).toBe(trueMergeBase);
+        git(repository, 'config', 'core.commitGraph', 'true');
+        git(repository, 'commit-graph', 'write', '--reachable', '--no-progress');
+        forgeCommitGraphParent(repository, baseTipSha, headSha);
+        expect(git(repository, 'merge-base', baseTipSha, headSha)).toBe(headSha);
+        expect(git(repository, 'diff', `${headSha}...${headSha}`)).toBe('');
+
+        const session = {
+            configDir: join(temp, 'forged-commit-graph-gh'),
+            env: githubAuthorizationGitEnv(process.env),
+            dispose: () => undefined,
+        };
+        const prepared = shellPort(session, repository);
+        expect(prepared.mergeBase(baseTipSha, headSha)).toBe(trueMergeBase);
+        expect(() => prepared.verifyRange?.(baseTipSha, headSha)).not.toThrow();
+        expect(prepared.diff(trueMergeBase, headSha).toString('utf8')).toContain('+visible commit-graph change');
+
+        const range = call('worker', 'review-diff', 'worker', { sliceId });
+        expect(range.baseSha).toBe(trueMergeBase);
+        expect(range.headSha).toBe(headSha);
+        expect(range.patch).toContain('+visible commit-graph change');
+        expect(range.patch).not.toContain('main-only');
+        expect(range.digest).not.toBe(createHash('sha256').update('').digest('hex'));
+        const patch = expectRawDiff(lanePath, range);
+        call('worker', 'signoff', 'worker', {
+            sliceId,
+            baseSha: range.baseSha,
+            headSha: range.headSha,
+            digest: range.digest,
+            reviewedFullDiff: true,
+            evidence: 'read the real full diff',
+        });
+        expect(call('worker', 'resume', 'worker', {}).slices[0].signoff.digest).toBe(range.digest);
+        const blind = call('worker', 'blind', 'worker', {
+            sliceId,
+            headSha: range.headSha,
+            stance: 'correctness',
+            bundle: temp,
+        }).ticket;
+        expect(blind.status).toBe('pending');
+        const pr = 513;
+        const canonical = join(repository, '.agents', 'review-bundles', `${pr}-${String(range.headSha)}`);
+        writeBundle(canonical, pr, range, patch);
+        call('manager', 'attach-pr', 'manager', { sliceId, pr });
+        expect(call('worker', 'resume', 'worker', {}).slices[0].pr).toBe(pr);
+
+        const liveSession = {
+            configDir: temp,
+            env: { ...githubAuthorizationGitEnv(process.env), GH_TOKEN: ['ghs', 'fixture'].join('_') },
+            dispose: () => undefined,
+        };
+        const capture: typeof spawnCapture = (command, args, options) => {
+            if (command === 'gh' && args[0] === 'pr') {
+                return JSON.stringify({ headRefOid: range.headSha, baseRefOid: baseTipSha });
+            }
+            if (args.includes('fetch')) {
+                return '';
+            }
+            return spawnCapture(command, args, options);
+        };
+        const live = readLiveReviewComparison(repository, pr, range.headSha, liveSession, capture);
+        expect(live.mergeBase).toBe(trueMergeBase);
+        expect(Buffer.from(live.patch).toString('utf8')).toContain('+visible commit-graph change');
+        expect(live.numstat.toString('utf8')).toContain('example');
     }, 60000);
     it('keeps the signed diff and numstat real under shared diff.relative and a main-worktree core.worktree redirect', () => {
         const fixture = createFixtureRepository('relative-diff-root');
