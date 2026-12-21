@@ -1029,11 +1029,25 @@ describe('scheduleAudioClips — comp parts', () => {
             expectStart(restarted[0], { when: 5.975, offset: 1.975, duration: 0.025 });
         });
 
+        it('rejoins an adjacent new clip-id replacement that starts at the retired span end', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0)];
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4, offset: 0, duration: 2 });
+            sources[0]!.onended?.();
+
+            resolvedParts.value = [compPart(12, 12.09, 0, { id: 'clip-2' })];
+            const restarted = steadyWindow(playback, 12);
+
+            expect(restarted).toHaveLength(1);
+            expectStart(restarted[0], { when: 6, offset: 0, duration: 0.045 });
+        });
+
         it('selects the loop iteration from the integrated inverse under a non-flat tempo map', () => {
             tempoMapStore.value = {
                 changes: [
-                    { id: 'a', beat: 0, tempo: 120, curve: 'instant' },
-                    { id: 'b', beat: 9, tempo: 480, curve: 'instant' },
+                    { id: 'a', beat: 0, tempo: 480, curve: 'instant' },
+                    { id: 'b', beat: 9.5, tempo: 120, curve: 'instant' },
                 ],
             };
             vi.mocked(getCompensationDelay).mockReturnValue(0.25);
@@ -1042,7 +1056,7 @@ describe('scheduleAudioClips — comp parts', () => {
                 compPart(8, 12, 0, { loopEnabled: true, loopLength: 1, stretchMode: 'timestretch', stretchRatio: 1 }),
             ];
             runWindow(playback, 8, 8.2, 8);
-            expectStart(sources[0], { when: 4.25, offset: 0, duration: 0.5 });
+            expectStart(sources[0], { when: 4.25, offset: 0, duration: 0.125 });
             sources[0]!.onended?.();
 
             resolvedParts.value = [
@@ -1051,9 +1065,9 @@ describe('scheduleAudioClips — comp parts', () => {
             const restarted = steadyWindow(playback, 9.6);
 
             expect(restarted).toHaveLength(2);
-            expectStart(restarted[0], { when: 4.8, offset: 0.65, duration: 0.35 });
+            expectStart(restarted[0], { when: 4.8125, offset: 0, duration: 0.25 });
             expect(restarted[0]!.playbackRate.value).toBe(2);
-            expectStart(restarted[1], { when: 4.975, offset: 0, duration: 0.25 });
+            expectStart(restarted[1], { when: 4.9375, offset: 0, duration: 0.625 });
             expect(restarted[1]!.playbackRate.value).toBe(2);
         });
 
@@ -1074,6 +1088,60 @@ describe('scheduleAudioClips — comp parts', () => {
 
             expect(restarted).toHaveLength(1);
             expectStart(restarted[0], { when: 2.25, offset: 0, duration: 2 });
+        });
+
+        it('keeps the incoming pass start after a compensated seam instead of shifting into the pre-loop tail', () => {
+            vi.mocked(getCompensationDelay).mockReturnValue(0.25);
+            const playback = newPlayback({ ...defaultTransportState, isLooping: true, loopStart: 4, loopEnd: 12 });
+            const looping = (gain: number) => compPart(0, 16, 0, { loopEnabled: true, loopLength: 4, gain });
+            resolvedParts.value = [looping(1)];
+            runWindow(playback, 4, 12, 3.8, 10);
+            expect(sources).toHaveLength(2);
+            expectStart(sources[0], { when: 10.35, offset: 0, duration: 2 });
+            expectStart(sources[1], { when: 12.35, offset: 0, duration: 2 });
+
+            schedulerSession.lastLoopSeamAudioTime = 10;
+            audioClock.seconds = 10.1;
+            resolvedParts.value = [looping(0.5)];
+            const before = sources.length;
+            scheduleAudioClips(4.4, 4.6, 4.2, playback.scheduled, new Set(), playback.active, playback.transport);
+
+            const restarted = sources.slice(before);
+            expect(restarted).toHaveLength(1);
+            expectStart(restarted[0], { when: 10.25, offset: 0, duration: 2 });
+        });
+
+        it('keeps the accumulated-position loop gate when the window straddles loopEnd', () => {
+            vi.mocked(getCompensationDelay).mockReturnValue(0.25);
+            const playback = newPlayback({
+                ...defaultTransportState,
+                isLooping: true,
+                loopStart: 0,
+                loopEnd: 4,
+            });
+            resolvedParts.value = [compPart(3.5, 3.9, 0)];
+            runWindow(playback, 3.5, 3.9, 3.5);
+            expectStart(sources[0], { when: 2, offset: 0, duration: 0.2 });
+
+            resolvedParts.value = [compPart(4, 8, 0, { id: 'clip-2' })];
+            const restarted = steadyWindow(playback, 3.9);
+
+            expect(restarted).toEqual([]);
+        });
+
+        it('reads track compensation once per scheduling pass when scanning loop-iteration metadata', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0, { loopEnabled: true, loopLength: 1 })];
+            runWindow(playback, 8, 12, 8);
+            expect(sources).toHaveLength(4);
+            for (const source of sources) {
+                source.onended?.();
+            }
+            expect(playback.active).toEqual([]);
+            vi.mocked(getCompensationDelay).mockClear();
+
+            expect(steadyWindow(playback, 8.4)).toEqual([]);
+            expect(getCompensationDelay).toHaveBeenCalledTimes(1);
         });
     });
 
@@ -1103,6 +1171,68 @@ describe('scheduleAudioClips — comp parts', () => {
             expect(started).toHaveLength(1);
             expectStart(started[0], { when: 5.975, offset: 1.975, duration: 0.025 });
             expect(steadyWindow(playback, 11.98)).toEqual([]);
+        });
+    });
+
+    describe('an ended clip moved off an unavailable old track rejoins on its new track', () => {
+        const trackOf = (id: string, overrides: Record<string, unknown> = {}) => ({
+            id,
+            kind: 'audio',
+            muted: false,
+            sends: [],
+            clips: [],
+            freezeState: { status: 'active', frozenBufferId: null },
+            ...overrides,
+        });
+
+        it.each(['muted', 'frozen', 'deleted'] as const)(
+            'rejoins the identical clip after its old track is %s',
+            (unavailable) => {
+                const playback = newPlayback();
+                trackStoreState.value = { tracks: [trackOf('track-a'), trackOf('track-b')] };
+                resolvedParts.byTrack = { 'track-a': [compPart(8, 12, 0)], 'track-b': [] };
+                runWindow(playback, 8, 8.2, 8);
+                expectStart(sources[0], { when: 4, offset: 0, duration: 2 });
+                sources[0]!.onended?.();
+
+                if (unavailable === 'muted') {
+                    trackStoreState.value = { tracks: [trackOf('track-a', { muted: true }), trackOf('track-b')] };
+                } else if (unavailable === 'frozen') {
+                    trackStoreState.value = {
+                        tracks: [
+                            trackOf('track-a', {
+                                freezeState: { status: 'frozen', frozenBufferId: 'frozen-a' },
+                            }),
+                            trackOf('track-b'),
+                        ],
+                    };
+                } else {
+                    trackStoreState.value = { tracks: [trackOf('track-b')] };
+                }
+                resolvedParts.byTrack = { 'track-a': [], 'track-b': [compPart(8, 12, 0)] };
+
+                const restarted = steadyWindow(playback, 9.9);
+
+                expect(restarted).toHaveLength(1);
+                expectStart(restarted[0], { when: 4.95, offset: 0.95, duration: 1.05 });
+            }
+        );
+
+        it('rejoins a short identical clip after its old track is muted', () => {
+            const playback = newPlayback();
+            trackStoreState.value = { tracks: [trackOf('track-a'), trackOf('track-b')] };
+            resolvedParts.byTrack = { 'track-a': [compPart(8, 9.95, 0)], 'track-b': [] };
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4, offset: 0, duration: 0.975 });
+            sources[0]!.onended?.();
+
+            trackStoreState.value = { tracks: [trackOf('track-a', { muted: true }), trackOf('track-b')] };
+            resolvedParts.byTrack = { 'track-a': [], 'track-b': [compPart(8, 9.95, 0)] };
+
+            const restarted = steadyWindow(playback, 9.9);
+
+            expect(restarted).toHaveLength(1);
+            expectStart(restarted[0], { when: 4.95, offset: 0.95, duration: 0.025 });
         });
     });
 

@@ -213,7 +213,9 @@ type ScheduledPartMeta = ScheduledPartSpan & {
     compensation: number;
 };
 
-const scheduledPartMetadataBySet = new WeakMap<Set<string>, Map<string, ScheduledPartMeta>>();
+type ScheduledPartRecord = ScheduledPartMeta & { scheduledKeys: Set<string> };
+
+const scheduledPartMetadataBySet = new WeakMap<Set<string>, Map<string, ScheduledPartRecord>>();
 
 function recordScheduledPartKey(
     scheduledAudioClipsSet: Set<string>,
@@ -225,7 +227,46 @@ function recordScheduledPartKey(
         metadata = new Map();
         scheduledPartMetadataBySet.set(scheduledAudioClipsSet, metadata);
     }
-    metadata.set(scheduledKey, meta);
+    let record = metadata.get(meta.partKey);
+    if (!record) {
+        record = { ...meta, scheduledKeys: new Set<string>() };
+        metadata.set(meta.partKey, record);
+    } else {
+        Object.assign(record, meta);
+    }
+    record.scheduledKeys.add(scheduledKey);
+}
+
+function compensationAt(compensationByTrack: Map<string, number>, trackId: string): number {
+    let compensation = compensationByTrack.get(trackId);
+    if (compensation === undefined) {
+        compensation = getCompensationDelay(trackId);
+        compensationByTrack.set(trackId, compensation);
+    }
+    return compensation;
+}
+
+function forgetMissingScheduledKeys(record: ScheduledPartRecord, scheduledAudioClipsSet: Set<string>): void {
+    for (const scheduledKey of record.scheduledKeys) {
+        if (!scheduledAudioClipsSet.has(scheduledKey)) {
+            record.scheduledKeys.delete(scheduledKey);
+        }
+    }
+}
+
+function recordStillScheduled(
+    record: ScheduledPartRecord,
+    trackKeys: Map<string, AudioBuffer | null>,
+    compensationByTrack: Map<string, number>
+): boolean {
+    return (
+        trackKeys.get(record.partKey) === record.buffer &&
+        compensationAt(compensationByTrack, record.trackId) === record.compensation
+    );
+}
+
+function replacesPlayableSpan(record: ScheduledPartRecord, playableParts: readonly ScheduledPartSpan[]): boolean {
+    return playableParts.some((part) => part.startBeat <= record.endBeat && part.endBeat > record.startBeat);
 }
 
 function collectTrackAudioKeys(
@@ -258,13 +299,19 @@ function collectTrackAudioKeys(
  * Retire dedup keys recorded for an earlier or faster source that already
  * ended (`onended` emptied `activeAudioSources`) once the track's current
  * resolution no longer holds that `partKey` with the same cached AudioBuffer.
- * Returns true when a current playable part on any track overlaps a retired
- * part's span so its replacement rejoins at the playhead; never-emitted parts
- * have no recorded key and stay unaffected.
+ * One record spans every scheduled key a part's loop iterations hold. A full
+ * pass also retires records whose track is no longer scheduled (muted, frozen
+ * or deleted); an onlyTrackId pass leaves those records alone. Returns true
+ * when a current playable part on any track overlaps or abuts a retired part's
+ * span so its replacement rejoins at the playhead; never-emitted parts have no
+ * recorded key and stay unaffected. Compensation is read once per track per
+ * pass and compared with the amount recorded when the keys were emitted.
  */
 function retireSupersededKeys(
     audioTracks: readonly { track: { id: string }; parts: readonly ResolvedAudioPart[] }[],
-    scheduledAudioClipsSet: Set<string>
+    scheduledAudioClipsSet: Set<string>,
+    retireAbsentTracks: boolean,
+    compensationByTrack: Map<string, number>
 ): boolean {
     const metadata = scheduledPartMetadataBySet.get(scheduledAudioClipsSet);
     if (!metadata || metadata.size === 0) {
@@ -272,21 +319,25 @@ function retireSupersededKeys(
     }
     const { activeTrackKeys, playableParts } = collectTrackAudioKeys(audioTracks);
     let supersededPlayable = false;
-    for (const [scheduledKey, meta] of metadata) {
-        if (!scheduledAudioClipsSet.has(scheduledKey)) {
-            metadata.delete(scheduledKey);
+    for (const [partKey, record] of metadata) {
+        forgetMissingScheduledKeys(record, scheduledAudioClipsSet);
+        if (record.scheduledKeys.size === 0) {
+            metadata.delete(partKey);
             continue;
         }
-        const trackKeys = activeTrackKeys.get(meta.trackId);
+        const trackKeys = activeTrackKeys.get(record.trackId);
         if (!trackKeys) {
+            if (!retireAbsentTracks) {
+                continue;
+            }
+        } else if (recordStillScheduled(record, trackKeys, compensationByTrack)) {
             continue;
         }
-        if (trackKeys.get(meta.partKey) === meta.buffer && getCompensationDelay(meta.trackId) === meta.compensation) {
-            continue;
+        for (const scheduledKey of record.scheduledKeys) {
+            scheduledAudioClipsSet.delete(scheduledKey);
         }
-        scheduledAudioClipsSet.delete(scheduledKey);
-        metadata.delete(scheduledKey);
-        if (playableParts.some((part) => part.startBeat < meta.endBeat && part.endBeat > meta.startBeat)) {
+        metadata.delete(partKey);
+        if (replacesPlayableSpan(record, playableParts)) {
             supersededPlayable = true;
         }
     }
@@ -305,6 +356,8 @@ type RejoinAtPlayheadInput = {
     floorsToWindowStart: boolean;
     accumulatedPosition: number;
     fromBeat: number;
+    retireAbsentTracks: boolean;
+    compensationByTrack: Map<string, number>;
 };
 
 function shouldRejoinAtPlayhead(input: RejoinAtPlayheadInput): boolean {
@@ -316,7 +369,12 @@ function shouldRejoinAtPlayhead(input: RejoinAtPlayheadInput): boolean {
         input.activeAudioSources,
         'detect'
     );
-    const retiredSuperseded = retireSupersededKeys(input.audioTracks, input.scheduledAudioClipsSet);
+    const retiredSuperseded = retireSupersededKeys(
+        input.audioTracks,
+        input.scheduledAudioClipsSet,
+        input.retireAbsentTracks,
+        input.compensationByTrack
+    );
     if (input.floorsToWindowStart || input.accumulatedPosition >= input.fromBeat) {
         return false;
     }
@@ -847,6 +905,7 @@ export function scheduleAudioClips(
     // report that transition here; direct callers still have their superseded
     // owner here, so detect it without changing the replacement-onset
     // retirement below.
+    const compensationByTrack = new Map<string, number>();
     const rejoinsAtPlayhead = shouldRejoinAtPlayhead({
         cutAny,
         audioTracks,
@@ -859,10 +918,12 @@ export function scheduleAudioClips(
         floorsToWindowStart,
         accumulatedPosition,
         fromBeat,
+        retireAbsentTracks: options.onlyTrackId === undefined,
+        compensationByTrack,
     });
 
     for (const { track, parts: resolvedAudioClips } of audioTracks) {
-        const compensation = getCompensationDelay(track.id);
+        const compensation = compensationAt(compensationByTrack, track.id);
 
         // Single source of truth for beat → audio-context time on the timeline.
         // Every timeline quantity — iteration start, iteration length, fade
@@ -888,12 +949,27 @@ export function scheduleAudioClips(
         // begin a loop pass after its still-audible tail already ends.
         let emissionFromBeat = fromBeat;
         if (rejoinsAtPlayhead) {
-            emissionFromBeat = beatAtSecondsFromAnchor(
+            const now = getCurrentTime();
+            const audibleBeat = beatAtSecondsFromAnchor(
                 changes,
                 accumulatedPosition,
-                getCurrentTime() - beatToAudioTime(accumulatedPosition),
+                now - beatToAudioTime(accumulatedPosition),
                 transport.tempo
             );
+            // The seam fence feeds the dying pass's tail for one compensation
+            // window after the wrap. Shifting the rejoin beat back into that
+            // window would re-emit the pre-loop pass beside the incoming one.
+            const seamAudioTime = schedulerSession.lastLoopSeamAudioTime;
+            const seamFenceHolds =
+                transport.isLooping === true &&
+                seamAudioTime !== null &&
+                now >= seamAudioTime &&
+                now - seamAudioTime < compensation &&
+                accumulatedPosition >= transport.loopStart &&
+                audibleBeat < transport.loopStart;
+            if (!seamFenceHolds) {
+                emissionFromBeat = audibleBeat;
+            }
         }
         const emission: TrackAudioEmission = {
             trackId: track.id,
