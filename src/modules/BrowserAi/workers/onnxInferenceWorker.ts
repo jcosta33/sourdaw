@@ -101,10 +101,9 @@ async function handleRunInference(request: RunInferenceRequest): Promise<void> {
     try {
         const ort = await getOrt();
         entry.lastUsedAt = Date.now();
-        const feeds: Record<string, OrtTensor> = {};
-        for (const [key, td] of Object.entries(request.feeds)) {
-            feeds[key] = tensorDataToOrt(ort, td);
-        }
+        const feeds: Record<string, OrtTensor> = Object.fromEntries(
+            Object.entries(request.feeds).map(([key, td]) => [key, tensorDataToOrt(ort, td)] as const)
+        );
         const outputs = await entry.session.run(feeds);
         const resultOutputs = mapOrtOutputsToTensorData(outputs);
         const response: WorkerResponse = {
