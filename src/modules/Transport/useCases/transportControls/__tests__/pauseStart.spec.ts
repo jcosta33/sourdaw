@@ -8,6 +8,7 @@ import { schedulerSession } from '../../playheadScheduler/schedulerSession';
 import { pausePlayback } from '../pausePlayback';
 import { startPlayback } from '../startPlayback';
 
+import type { EnsureTrackStripsResult } from '../../ensureTrackStrips';
 import type { startPlayheadScheduler } from '../../playheadScheduler/startPlayheadScheduler';
 
 registerDeviceEnginePorts();
@@ -20,7 +21,7 @@ const mocks = vi.hoisted(() => ({
     stopAllScheduled: vi.fn<() => void>(),
     resetMidiState: vi.fn<() => void>(),
     resumeEngine: vi.fn<() => void>(),
-    ensureTrackStrips: vi.fn<() => void>(),
+    ensureTrackStrips: vi.fn<() => EnsureTrackStripsResult>(() => ({ status: 'ready', externalPluginActivations: [] })),
     playheadPositionRef: { current: 0 },
 }));
 
