@@ -225,3 +225,21 @@ export const existingTrackTargetRules = [
 
 export const SINGLETON_MUTATION_IDENTITY = [{ arguments: [] }] as const;
 export const TRACK_MUTATION_IDENTITY = [{ arguments: [{ argument: 'trackId' }], resourceFamily: 'track' }] as const;
+
+export const NO_MUTATION_IDENTITY = [] as const;
+export const TRACK_RESOURCE_REFERENCE_IDENTITY = [
+    { arguments: [{ argument: 'trackId' }], resourceFamily: 'track', resourceReferenceOnly: true },
+] as const;
+
+export function createParentTrackResourceReferenceIdentity(
+    targetCapabilities: readonly ExecutableAppActionParentTrackTargetCapability[]
+) {
+    return [
+        {
+            arguments: [{ argument: 'parentTrackIds', cardinality: 'many', source: 'app-derived', targetCapabilities }],
+            destructive: false,
+            resourceFamily: 'track',
+            resourceReferenceOnly: true,
+        },
+    ] as const;
+}
