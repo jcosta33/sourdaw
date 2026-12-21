@@ -1187,7 +1187,17 @@ const ENGINE_SPLITS: Readonly<Record<string, DeviceEngineSplit>> = {
         root: CHAMBER,
         selectorParamId: 'algorithm',
         alternatives: [
-            { engineId: 'plate', sources: [`${CHAMBER}/proof_chamber.rs`] },
+            {
+                engineId: 'plate',
+                sources: [
+                    `${CHAMBER}/proof_chamber/chamber.rs`,
+                    `${CHAMBER}/proof_chamber/mod.rs`,
+                    `${CHAMBER}/proof_chamber/primitives.rs`,
+                    `${CHAMBER}/proof_chamber/process.rs`,
+                    `${CHAMBER}/proof_chamber/shimmer.rs`,
+                    `${CHAMBER}/proof_chamber/tests.rs`,
+                ],
+            },
             { engineId: 'fdn', sources: [`${CHAMBER}/fdn.rs`] },
             { engineId: 'spring', sources: [`${CHAMBER}/spring.rs`] },
             { engineId: 'reverse', sources: [`${CHAMBER}/reverse.rs`] },

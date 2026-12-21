@@ -29,7 +29,7 @@ import { DEFAULT_PARAMS, PARAM_MAP, expandSpacePreset, type SpaceType } from '..
  */
 
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../../../../../../');
-const PLATE_SOURCE = join(REPO_ROOT, 'crates/proof-chamber/src/proof_chamber.rs');
+const PLATE_SOURCE = join(REPO_ROOT, 'crates/proof-chamber/src/proof_chamber/chamber.rs');
 const INSTANCE_SOURCE = join(REPO_ROOT, 'crates/proof-chamber/src/lib.rs');
 
 /**
