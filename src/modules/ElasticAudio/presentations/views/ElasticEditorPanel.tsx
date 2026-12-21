@@ -115,7 +115,7 @@ export const ElasticEditorPanel = (): ReactElement => {
         globalPitchShift: 0,
     });
 
-    const { clipId, clip } = resolveElasticEditorTarget(elasticState, clipSelection, trackState);
+    const { clipId, trackName, clip } = resolveElasticEditorTarget(elasticState, clipSelection, trackState);
     const snapValue = timelineEditing.snapValue;
     const transientSensitivity = preferences.elasticTransientSensitivity;
     const isAudioClip = clip !== null && clip.type === 'audio';
@@ -219,7 +219,7 @@ export const ElasticEditorPanel = (): ReactElement => {
         };
     }, [clipId, zoom, warpState, beatWidth, viewScrollLeft, clip, tempo, tempoMapChanges, sourceFrameKey]);
 
-    if (clipId === null || !isAudioClip) {
+    if (clipId === null || trackName === null || !isAudioClip) {
         return (
             <Row justify="center" className="h-full p-6 text-center">
                 <div>
@@ -389,6 +389,18 @@ export const ElasticEditorPanel = (): ReactElement => {
     return (
         <Stack className="h-full overflow-hidden" data-testid="elastic-editor-panel">
             <DawControlStrip className="px-3 py-1.5 gap-2">
+                <Row
+                    gap={1.5}
+                    className="max-w-64 min-w-24 shrink-[100] text-[10px]"
+                    role="group"
+                    aria-label={`Editing ${clip.name} on ${trackName}`}
+                    title={`${clip.name} on ${trackName}`}
+                    data-testid="elastic-editor-target"
+                >
+                    <span className="truncate text-foreground">{clip.name}</span>
+                    <span className="truncate text-muted-foreground">{trackName}</span>
+                </Row>
+
                 <Row
                     gap={0.5}
                     className="rounded-md border border-border/40 p-0.5"
