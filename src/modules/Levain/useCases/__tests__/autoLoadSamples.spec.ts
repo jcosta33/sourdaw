@@ -23,11 +23,11 @@ vi.mock('../../repositories/sampleLoader/resolveSampleBasePath', () => ({
 
 import { logger } from '#/infra/logger/appLogger';
 
+import { configureLevainZoneTableBuilder } from '../../ports/configureLevainZoneTableBuilder';
 import { loadInstrumentFromManifest } from '../../repositories/sampleLoader/loadInstrumentFromManifest';
 import { SharedBankOwnerEndedError } from '../../repositories/sampleLoader/sharedBankOwnerEnded';
 import { setSampleLoadError, setSampleLoadProgress } from '../../stores/levainStore';
 import { autoLoadLevainSamples } from '../autoLoadSamples';
-import { configureLevainZoneTableBuilder } from '../configureLevainZoneTableBuilder';
 
 describe('autoLoadLevainSamples', () => {
     beforeEach(() => {

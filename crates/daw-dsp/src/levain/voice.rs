@@ -56,17 +56,20 @@ pub struct OnePoleSmoother {
 
 impl OnePoleSmoother {
     pub fn new(initial: f32, tau: f32, sample_rate: f32) -> Self {
-        Self {
+        let mut smoother = Self {
             current: initial,
             target: initial,
-            alpha: if tau > 0.0 {
-                1.0 - (-1.0 / (tau * sample_rate)).exp()
-            } else {
-                1.0
-            },
+            alpha: 1.0,
             tau_seconds: tau,
             sample_rate,
-        }
+        };
+        smoother.set_time_constant(tau);
+        smoother
+    }
+
+    pub(super) fn set_time_constant(&mut self, tau: f32) {
+        self.tau_seconds = tau;
+        self.alpha = self.frame_alpha(1);
     }
 
     #[inline]

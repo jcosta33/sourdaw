@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { projectOriginalMediaPort } from '../projectOriginalMediaPort';
+import { projectOriginalMediaPort } from '../../../ports/projectOriginalMediaPort';
 import { readProjectIdentityTransitionDependencies } from '../readProjectIdentityTransitionDependencies';
 
 // Vitest gives this file a fresh module graph, so neither port has been filled.
