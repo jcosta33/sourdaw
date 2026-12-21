@@ -25,13 +25,13 @@ import {
     clearUndoHistory,
     executeAppAction,
     getExecutableCommandRegistrations,
+    getInternalUndoSessionReplayContracts,
     redo,
     registerProductionCommandHandlers,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
     undo,
 } from '#/modules/Command/useCases';
-import { getInternalUndoSessionReplayContracts } from '#/modules/Command/useCases/getInternalUndoSessionReplayContracts';
 import {
     createCrdtDoc,
     registerCrdtStorageRuntime,
