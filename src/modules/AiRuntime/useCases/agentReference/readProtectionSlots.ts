@@ -109,7 +109,7 @@ export const MEMBER_SEPARATOR = /\s*,\s*|\s+(?:and|or|as\s+well\s+as|along\s+wit
  * change pan, solo, and fader of Vocals").
  */
 const stateInstructionPattern = new RegExp(
-    String.raw`\b(?:${[...new Set([...CONTROL_WORDS, ...STATE_TOGGLE_VERBS])]
+    String.raw`\b(?:${Array.from(new Set([...CONTROL_WORDS, ...STATE_TOGGLE_VERBS]))
         .map((verb) => `${verb}s?`)
         .join('|')})\b(?!\s*(?:$|[,;:.!?&]|(?:and|or|nor|plus|of|on|${CLOSER_WORDS})\b))`,
     'giu'

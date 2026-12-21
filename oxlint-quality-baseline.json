@@ -3687,7 +3687,7 @@
     },
     "src/modules/AiRuntime/useCases/agentReference/readExplicitProtections.ts": {
         "eslint/complexity": {
-            "count": 4
+            "count": 3
         },
         "eslint/max-params": {
             "count": 1

@@ -23,6 +23,7 @@ import { PROTECTION_VERB, protectionSlots, type Range, type Slot } from './readP
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
 import { readRoleFamilyProtection, type RoleTrackIds } from './readRoleFamilyProtection';
 import { slotReferences, type NamedRange } from './readSlotReferences';
+import { stateProtectionReading } from './readStateProtection';
 import { trackPositions } from './readTrackPosition';
 import { unreadHeldClauses } from './readUnreadHeldClauses';
 import { resolveWorkflowTrackIds } from './resolveWorkflowTrackIds';
@@ -75,8 +76,7 @@ export type ProtectionReading = {
 };
 
 const { isControl, readObjectForm, readTokens } = protectionObjectForms;
-const { createAccumulator, exemptControls, protectBoundMembers, protectControls, readControlActions } =
-    protectionAccumulator;
+const { createAccumulator, exemptControls, protectControls, readControlActions } = protectionAccumulator;
 
 const PROTECTION_VERB_WORD = new RegExp(String.raw`^${PROTECTION_VERB}$`, 'u');
 
@@ -463,7 +463,7 @@ function readSlotMembers(input: {
     // Controls listed before their owner ("the fader and pan of Vocals") wait for it; ones after an owner that
     // names a control ("the Vocals pan and fader") join it. An owner protected whole never narrows to them. A
     // negated state verb waits first, as a control listed before the first owner ("don't mute and solo Keys").
-    const stateControls = readStateControls(slot);
+    const stateControls = stateProtectionReading.readStateControls(slot);
     const state: SlotMemberState = {
         reading,
         namedBefore: false,
@@ -503,28 +503,8 @@ function readSlotMembers(input: {
         reading.complete = false;
     }
     reading.controls.push(...unclaimed);
-    keepOnlyStateVerb(reading, slot.stateVerb);
+    stateProtectionReading.keepOnlyStateVerb(reading, slot.stateVerb);
     return reading;
-}
-
-/**
- * A negated state verb ("don't mute Keys or Drums") keeps that state of each owner a member names bare, never the whole
- * owner; a member stating its own state or control ("or solo Drums") keeps only its own.
- */
-function keepOnlyStateVerb(reading: SlotReading, stateVerb: string | null): void {
-    if (stateVerb === null) {
-        return;
-    }
-    for (const owner of [...reading.bound, ...reading.selection]) {
-        if (owner.controls.length === 0) {
-            owner.controls.push(stateVerb);
-        }
-    }
-}
-
-/** The controls a slot keeps of a member it does not list controls for: its negated state verb, or none (the whole). */
-function readStateControls(slot: Slot): string[] {
-    return slot.stateVerb === null ? [] : [slot.stateVerb];
 }
 
 /** Gives an owner naming a control the controls listed before it, and returns it when later controls may join it. */
@@ -672,21 +652,14 @@ function readProtectionClauses(
         if (slot.exempts) {
             exemptControls(found, wholeBeforeCarveOut, reading.controls);
         }
-        wholeBeforeCarveOut = [];
-        if (!slot.exempts && slot.strict) {
-            // "Leave the Drums alone otherwise" keeps everything but the request's own targets.
-            protectBoundMembers(reading.bound, found, targetTrackIds, slot.otherwise);
-            const stateControls = readStateControls(slot);
-            for (const trackId of slotReferences.readVcaMemberTracks(
-                references,
-                slot,
-                vcaGroups,
-                reading.unreadContinuations
-            )) {
-                protectControls(found, trackId, stateControls);
-            }
-            wholeBeforeCarveOut = [...found.wholeTrackIds];
-        }
+        wholeBeforeCarveOut = stateProtectionReading.protectStrictSlot({
+            slot,
+            reading,
+            found,
+            targetTrackIds,
+            references,
+            vcaGroups,
+        });
         const resolvesOwner = found.wholeTrackIds.size > 0 || found.controls.size > 0 || carvesOutTrack;
         if (
             slot.completeRange !== null &&
@@ -696,17 +669,12 @@ function readProtectionClauses(
         ) {
             resolvedTrackClauses.push(slot.completeRange);
         }
-        resolvedStateClauses.push(...readResolvedStateClause(slot, reading));
+        resolvedStateClauses.push(...stateProtectionReading.readResolvedStateClause(slot, reading));
         if (slotProtectsNothing) {
             inertClauses.push(slot.clause);
         }
     }
-    const heldClauses = unreadHeldClauses.read(
-        prompt,
-        masked,
-        closerReads.flatMap((read) => read.consumed),
-        closerReads.flatMap((read) => read.withheld)
-    );
+    const heldClauses = readHeldClauses(prompt, masked, closerReads);
     const stateClauses = slots.filter((slot) => slot.stateVerb !== null).map((slot) => slot.clause);
     return {
         reading: composeProtectionReading(readings, resolvedTrackClauses, heldClauses),
@@ -716,11 +684,18 @@ function readProtectionClauses(
     };
 }
 
-/** The clause of a negated state verb whose every member binds an owner, leaving none unread or handed off. */
-function readResolvedStateClause(slot: Slot, reading: SlotReading): Range[] {
-    const owners = reading.bound.length + reading.selection.length;
-    const resolves = reading.everyOwnerBinds && reading.unreadContinuations.length === 0 && owners > 0;
-    return slot.stateVerb !== null && resolves ? [slot.clause] : [];
+/** The held-state clauses no closer read consumed and none withheld for an unread member. */
+function readHeldClauses(
+    prompt: string,
+    masked: string,
+    closerReads: readonly { consumed: Range[]; withheld: Range[] }[]
+): string[] {
+    return unreadHeldClauses.read(
+        prompt,
+        masked,
+        closerReads.flatMap((read) => read.consumed),
+        closerReads.flatMap((read) => read.withheld)
+    );
 }
 
 /** The protection reading every clause's accumulated protections add up to. */
