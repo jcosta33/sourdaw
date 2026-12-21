@@ -128,6 +128,14 @@ describe('handleRemoveDevice', () => {
                         removedOwner: owner,
                     },
                 },
+                redoAction: {
+                    type: 'removeDevice',
+                    payload: {
+                        deviceId: 'd1',
+                        expectedTrackId: 't1',
+                        expectedDeviceIds: [],
+                    },
+                },
             } as const;
         }
 
