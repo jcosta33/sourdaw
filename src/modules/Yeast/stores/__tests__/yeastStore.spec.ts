@@ -111,6 +111,16 @@ describe('yeastStore', () => {
         });
     }
 
+    function setPeerRate(deviceId: string, id: string, rate: number): void {
+        document = change(document, (draft) => {
+            const slot = draft.yeast as {
+                racks: Record<string, { processors: Record<string, { value: { params: Record<string, number> } }> }>;
+            };
+            const processor = slot.racks[deviceId]!.processors[id]!;
+            processor.value.params.rate_denom = rate;
+        });
+    }
+
     function alivePersistedIds(deviceId: string): string[] {
         return Object.entries(persistedRack(deviceId))
             .filter(([, entry]) => !entry.deleted)
@@ -1020,9 +1030,8 @@ describe('yeastStore', () => {
         flushAutomergeStorageWrites();
         setActiveYeastDevice(DEVICE_ID);
 
-        const older = runWithAutomergeStorageTransaction(undefined, () => {
-            yeastStore.set({ processors: [ratedProcessor('chord-a', 10)], uiLevel: 1 });
-        });
+        // An unscoped pending edit is visible to the action-scoped switch; another owner's is not.
+        yeastStore.set({ processors: [ratedProcessor('chord-a', 10)], uiLevel: 1 });
         expect(yeastStore.value?.processors).toEqual([ratedProcessor('chord-a', 10)]);
 
         setActiveYeastDevice(SECOND_DEVICE_ID);
@@ -1041,7 +1050,7 @@ describe('yeastStore', () => {
         newer.commit();
         expect(yeastStore.value?.processors).toEqual([ratedProcessor('chord-a', 10)]);
 
-        older.abort();
+        flushAutomergeStorageWrites();
     });
 
     it('reads a peer processor from a non-viewed rack after an abort re-decode', () => {
@@ -1286,5 +1295,139 @@ describe('yeastStore', () => {
 
         expect(yeastStore.value?.processors.map((entry) => entry.id).toSorted()).toEqual(['chord-a']);
         expect(alivePersistedIds(DEVICE_ID)).toEqual(['chord-a']);
+    });
+
+    it('keeps a later peer rate update across a switch and commit', () => {
+        seedYeastDevices(DEVICE_ID, SECOND_DEVICE_ID);
+        setActiveYeastDevice(DEVICE_ID);
+        yeastStore.set({ processors: [ratedProcessor('chord-a', 8)], uiLevel: 1 });
+        flushAutomergeStorageWrites();
+        setActiveYeastDevice(SECOND_DEVICE_ID);
+        yeastStore.set({ processors: [ratedProcessor('arp-b', 8)], uiLevel: 1 });
+        flushAutomergeStorageWrites();
+        setActiveYeastDevice(DEVICE_ID);
+
+        const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+            yeastStore.set({ processors: [ratedProcessor('chord-a', 10)], uiLevel: 1 });
+        });
+        addPeerProcessor(DEVICE_ID, 'peer-a', 3);
+        yeastStore.hydrate();
+        transaction.scope(() => {
+            yeastStore.set({
+                processors: [ratedProcessor('chord-a', 12), ratedProcessor('peer-a', 3)],
+                uiLevel: 1,
+            });
+        });
+        setPeerRate(DEVICE_ID, 'peer-a', 99);
+        yeastStore.hydrate();
+
+        setActiveYeastDevice(SECOND_DEVICE_ID);
+        setActiveYeastDevice(DEVICE_ID);
+        expect(yeastStore.value?.processors.find((entry) => entry.id === 'peer-a')?.params?.rate_denom).toBe(99);
+
+        transaction.commit();
+        flushAutomergeStorageWrites();
+        expect(persistedRack(DEVICE_ID)['peer-a']?.value.params?.rate_denom).toBe(99);
+    });
+
+    it('keeps a later peer deletion across a switch and commit', () => {
+        seedYeastDevices(DEVICE_ID, SECOND_DEVICE_ID);
+        setActiveYeastDevice(DEVICE_ID);
+        yeastStore.set({ processors: [ratedProcessor('chord-a', 8)], uiLevel: 1 });
+        flushAutomergeStorageWrites();
+        setActiveYeastDevice(SECOND_DEVICE_ID);
+        yeastStore.set({ processors: [ratedProcessor('arp-b', 8)], uiLevel: 1 });
+        flushAutomergeStorageWrites();
+        setActiveYeastDevice(DEVICE_ID);
+
+        const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+            yeastStore.set({
+                processors: [ratedProcessor('chord-a', 10), ratedProcessor('peer-a', 3)],
+                uiLevel: 1,
+            });
+        });
+        addPeerProcessor(DEVICE_ID, 'peer-a', 3);
+        yeastStore.hydrate();
+        transaction.scope(() => {
+            yeastStore.set({
+                processors: [ratedProcessor('chord-a', 12), ratedProcessor('peer-a', 3)],
+                uiLevel: 1,
+            });
+        });
+        setPeerRate(DEVICE_ID, 'peer-a', 99);
+        yeastStore.hydrate();
+        removePeerProcessor(DEVICE_ID, 'peer-a');
+        yeastStore.hydrate();
+
+        setActiveYeastDevice(SECOND_DEVICE_ID);
+        setActiveYeastDevice(DEVICE_ID);
+        expect(yeastStore.value?.processors.map((entry) => entry.id).toSorted()).toEqual(['chord-a']);
+
+        transaction.commit();
+        flushAutomergeStorageWrites();
+        expect(alivePersistedIds(DEVICE_ID)).toEqual(['chord-a']);
+    });
+
+    it('shows both owners pending additions after switching to their non-active device', () => {
+        seedYeastDevices(DEVICE_ID, SECOND_DEVICE_ID);
+        setActiveYeastDevice(DEVICE_ID);
+        yeastStore.set({ processors: [processor('chord-a')], uiLevel: 1 });
+        flushAutomergeStorageWrites();
+        setActiveYeastDevice(SECOND_DEVICE_ID);
+        yeastStore.set({ processors: [processor('base')], uiLevel: 1 });
+        flushAutomergeStorageWrites();
+        setActiveYeastDevice(DEVICE_ID);
+
+        const first = runWithAutomergeStorageTransaction(undefined, () => {
+            writeYeastRackForDevice(SECOND_DEVICE_ID, [processor('base'), processor('first')]);
+        });
+        const second = runWithAutomergeStorageTransaction(undefined, () => {
+            writeYeastRackForDevice(SECOND_DEVICE_ID, [processor('base'), processor('second')]);
+        });
+
+        setActiveYeastDevice(SECOND_DEVICE_ID);
+        expect(yeastStore.value?.processors.map((entry) => entry.id).toSorted()).toEqual(['base', 'first', 'second']);
+
+        first.commit();
+        second.commit();
+        flushAutomergeStorageWrites();
+        expect(alivePersistedIds(SECOND_DEVICE_ID)).toEqual(['base', 'first', 'second']);
+    });
+
+    it('does not show another owner pending rack edit after a switch inside a transaction', () => {
+        seedYeastDevices(DEVICE_ID, SECOND_DEVICE_ID);
+        setActiveYeastDevice(DEVICE_ID);
+        yeastStore.set({ processors: [processor('chord-a')], uiLevel: 1 });
+        flushAutomergeStorageWrites();
+        setActiveYeastDevice(SECOND_DEVICE_ID);
+        yeastStore.set({ processors: [processor('arp-b')], uiLevel: 1 });
+        flushAutomergeStorageWrites();
+        setActiveYeastDevice(DEVICE_ID);
+
+        const first = runWithAutomergeStorageTransaction(undefined, () => {
+            writeYeastRackForDevice(SECOND_DEVICE_ID, [processor('arp-b'), processor('first-uncommitted')]);
+        });
+        let seenAfterSwitch: string[] = [];
+        let readSingleRack: string[] = [];
+        const second = runWithAutomergeStorageTransaction(undefined, () => {
+            setActiveYeastDevice(SECOND_DEVICE_ID);
+            seenAfterSwitch = yeastStore.value?.processors.map((entry) => entry.id) ?? [];
+            readSingleRack = readYeastRack(SECOND_DEVICE_ID).processors.map((entry) => entry.id);
+        });
+
+        second.scope(() => {
+            const current = yeastStore.value?.processors ?? [];
+            yeastStore.set({
+                processors: [...current, processor('second-owned')],
+                uiLevel: 1,
+            });
+        });
+        first.abort();
+        second.commit();
+        flushAutomergeStorageWrites();
+
+        expect(seenAfterSwitch.toSorted()).toEqual(['arp-b']);
+        expect(readSingleRack.toSorted()).toEqual(['arp-b']);
+        expect(alivePersistedIds(SECOND_DEVICE_ID)).toEqual(['arp-b', 'second-owned']);
     });
 });

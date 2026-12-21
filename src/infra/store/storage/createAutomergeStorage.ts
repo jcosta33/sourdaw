@@ -281,8 +281,10 @@ type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
     }) => TData;
     /** Re-decode the committed document on abort for view-dependent decodes (e.g. the viewed device's rack). */
     reprojectCommittedOnAbort?: boolean;
-    /** Rebuild surviving pending values from the current view after a release, with the released journal. */
+    /** Project the current view after a release, with the released journal. */
     reprojectPendingView?: (releasedMetadata: TWriteMetadata | null) => TData | null;
+    /** Whether hydration should refresh the switch projection from the current view. */
+    refreshProjectedViewOnHydrate?: () => boolean;
     /** Classify a same-authority update whose changes belong only to the adapter's local read projection. */
     isLocalRuntimeStateUpdate?: (input: { currentValue: TData; nextValue: TData }) => boolean;
     /** Keep declared local fields when a pending owner settles and the visible authority is recomputed. */
@@ -311,22 +313,13 @@ export type AutomergeStorageAdapter<TData, TWriteMetadata = never> = StorageAdap
      */
     readOwnPendingWriteMetadata(): TWriteMetadata | null;
     /**
-     * The write metadata of the pending writes the caller may see, with writes that recorded none
-     * omitted. A reader inside a scoped transaction owner sees that owner's journal and the unscoped
-     * write's: it must never author over another open transaction's uncommitted edit, which may still roll
-     * back. A reader outside every owner (a notification during an action's `await`) sees every owner's
-     * journal, because it shows what is pending, even when a later write by another owner is the visible
-     * one. The journals are ordered by each owner's latest write, so an owner's earlier entries can sort
-     * after another owner's newer ones: the order says nothing about when an individual entry was
-     * authored across owners. An entry is gone once its write commits or rolls back; `setProjected`
-     * replaces the visible value but keeps the write, and so its journal. Inside a preview, only that
-     * preview's journal.
+     * Journals of pending writes the caller may see (metadata-less omitted): own plus unscoped in a scope, all outside;
+     * ordered by owner's latest write, gone once committed/aborted (`setProjected` keeps the write). Preview: its own.
      */
     readPendingWriteMetadata(): readonly TWriteMetadata[];
-    /**
-     * Every pending write's metadata regardless of the caller's transaction owner, oldest revision first.
-     * View builders use this to see other owners' uncommitted edits; it never authorizes a write.
-     */
+    /** Each visible pending write's current post-hydrate value, paired with its journal, in the same order. */
+    readPendingWriteViews(): readonly { metadata: TWriteMetadata | null; value: TData | null }[];
+    /** Every pending write's metadata regardless of owner, oldest revision first; a view builder never authorizes a write. */
     readAllPendingWriteMetadata(): readonly TWriteMetadata[];
     prepareSet?(
         scope: object | undefined,
@@ -1650,6 +1643,8 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
      */
     let committedCacheIsDeferred = false;
     let committedCacheRevision = 0;
+    let projectedViewValue: TData | null = null;
+    let projectedViewRevision = 0;
     let absencePresentation: 'null' | 'default' = 'null';
     let committedSlotPresent = false;
     let projectionGeneration = 0;
@@ -2094,17 +2089,6 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         return true;
     };
 
-    const setPendingView = (value: TData | null, documentView: TData | undefined): void => {
-        for (const pending of pendingWritesByOwner.values()) {
-            pending.value = value;
-            if (documentView !== undefined) {
-                pending.baseValue = documentView;
-                pending.baseDocumentPresence = captureBaseDocumentPresence();
-                pending.flushBaseUnknown = false;
-            }
-        }
-    };
-
     const reprojectCommittedValue = (): TData | undefined => {
         if (!options?.reprojectCommittedOnAbort || committedCacheIsDeferred || committedCacheValue === null) {
             return undefined;
@@ -2154,7 +2138,8 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         const visibleBefore = cachedValue;
         const documentView = reprojectCommittedValue();
         if (documentView !== undefined && pendingWritesByOwner.size > 0 && options?.reprojectPendingView) {
-            setPendingView(options.reprojectPendingView(pending.metadata), documentView);
+            projectedViewValue = options.reprojectPendingView(pending.metadata);
+            projectedViewRevision = ++nextRevision;
         }
         recomputeAndNotify(visibleBefore);
     };
@@ -2183,8 +2168,9 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     };
 
     const recomputeCachedValue = (localValue: TData | null = null): void => {
-        let visibleValue = committedCacheValue;
-        let visibleRevision = committedCacheRevision;
+        const useProjectedView = projectedViewRevision > committedCacheRevision;
+        let visibleValue = useProjectedView ? projectedViewValue : committedCacheValue;
+        let visibleRevision = useProjectedView ? projectedViewRevision : committedCacheRevision;
         for (const remaining of pendingWritesByOwner.values()) {
             if (remaining.revision > visibleRevision) {
                 visibleValue = remaining.value;
@@ -2220,36 +2206,21 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     };
 
     type ProjectCachedValueOptions = { readonly retireDeferredBaseline?: boolean; readonly reprojectPending?: boolean };
-    const reprojectPendingValues = (value: TData | null, projectionOptions?: ProjectCachedValueOptions): void => {
-        if (!projectionOptions?.reprojectPending || pendingWritesByOwner.size === 0) {
-            return;
-        }
-        try {
-            const document = getAutomergeStoragePort()?.getDoc(docId);
-            setPendingView(value, document === undefined ? undefined : decodeDocumentValue(document));
-        } catch (error) {
-            logger.warn('[AutomergeStorage] pending view base decode failed:', error);
-            setPendingView(value, undefined);
-        }
-        // Promote older pending revisions above the view: a later commit must not eclipse this projection.
-        for (const pending of pendingWritesByOwner.values()) {
-            if (pending.revision < cachedRevision) {
-                pending.revision = ++nextRevision;
-            }
-        }
-    };
     const projectCachedValue = (value: TData | null, notify: boolean, options?: ProjectCachedValueOptions): void => {
         const visibleBefore = cachedValue;
         const visiblePending = [...pendingWritesByOwner.values()].find(
             (pending) => pending.revision === cachedRevision
         );
-        if (visiblePending) {
+        projectedViewRevision = 0;
+        if (options?.reprojectPending === true && pendingWritesByOwner.size > 0) {
+            projectedViewValue = value;
+            projectedViewRevision = ++nextRevision;
+        } else if (visiblePending) {
             visiblePending.value = value;
         } else {
             committedCacheValue = value;
             absencePresentation = value === null ? 'null' : 'default';
         }
-        reprojectPendingValues(value, options);
         if (options?.retireDeferredBaseline === true && committedCacheIsDeferred) {
             committedCacheValue = value;
             committedCacheIsDeferred = false;
@@ -2258,6 +2229,13 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         recomputeCachedValue(value);
         if (notify && !Object.is(visibleBefore, cachedValue)) {
             notifyDeferredChange();
+        }
+    };
+
+    const refreshProjectedView = (): void => {
+        if (projectedViewRevision > 0 && options?.refreshProjectedViewOnHydrate?.() === true) {
+            projectedViewValue = options.reprojectPendingView?.(null) ?? null;
+            projectedViewRevision = ++nextRevision;
         }
     };
 
@@ -2823,6 +2801,8 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         committedSlotPresent = false;
         committedCacheRevision = ++nextRevision;
         committedSetRevision = committedCacheRevision;
+        projectedViewRevision = 0;
+        projectedViewValue = null;
         absencePresentation = 'default';
         cachedValue = defaultValue;
         cachedRevision = committedCacheRevision;
@@ -3106,6 +3086,24 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 .flatMap((pending) => (pending.metadata === null ? [] : [pending.metadata]));
         },
 
+        readPendingWriteViews(): readonly { metadata: TWriteMetadata | null; value: TData | null }[] {
+            if (activeAutomergeStoragePreview) {
+                const previewJournal = (activeAutomergeStoragePreview.metadata.get(previewIdentity) ??
+                    null) as TWriteMetadata | null;
+                return previewJournal === null ? [] : [{ metadata: previewJournal, value: cachedValue }];
+            }
+            const scopedOwner = getCurrentAutomergeStorageMutationOwner();
+            const visible: AdapterPendingWrite[] = [];
+            for (const [owner, pending] of pendingWritesByOwner) {
+                if (scopedOwner === undefined || owner === scopedOwner || owner === unscopedCommitOwner) {
+                    visible.push(pending);
+                }
+            }
+            return visible
+                .toSorted((left, right) => left.revision - right.revision)
+                .map((pending) => ({ metadata: pending.metadata, value: pending.value }));
+        },
+
         readAllPendingWriteMetadata(): readonly TWriteMetadata[] {
             if (activeAutomergeStoragePreview) {
                 const previewJournal = (activeAutomergeStoragePreview.metadata.get(previewIdentity) ??
@@ -3322,6 +3320,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                     return false;
                 }
                 releaseUnclaimedSupersededPendings(committedSetRevision);
+                refreshProjectedView();
                 recomputeCachedValue();
                 lastHydratedJson = incomingJson;
                 lastHydratedHeads = headsKey;
@@ -3401,6 +3400,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 ) {
                     return false;
                 }
+                refreshProjectedView();
                 recomputeCachedValue();
                 return !visibleUnchanged || JSON.stringify(cachedValue) !== visibleBeforeJson;
             }

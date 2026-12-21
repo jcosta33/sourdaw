@@ -16,40 +16,19 @@ import {
 
 // ── Wire format ───────────────────────────────────────────────────────────────
 //
-// The `yeast` slot is keyed by device instance: one rack per Yeast device, the
-// same one-slot/id-keyed-map shape `gainEnvelopes` (clip id) and `vcaGroups`
-// use. Before v2 the slot held a single project-wide rack, so every Yeast
-// device shared one rack (issue #2422: adding, reordering, or bypassing on one
-// track did the same to every other track's Yeast).
-//
-// Slot schema history:
-// - pre-v1: `{ processors: YeastProcessorInfo[] }` (array of processors)
-// - v1: `{ schemaVersion: 1, processors: Record<processorId, Entity> }`
-// - v2 (current): `{ schemaVersion: 2, racks: Record<deviceId, RackCrdtState> }`,
-//   where each rack keeps the v1 shape byte-for-byte.
-//
-// Unlike the additive `order` backfill documented on the rack codec below, the
-// v1 → v2 change is NOT additive — a v1 build cannot read a v2 slot — so the
-// slot version IS bumped: an older build hitting a v2 slot fails loudly on
-// hydrate with `Unsupported Yeast CRDT schema version` rather than silently
-// writing a flat rack back over the device-keyed one and destroying every
-// other device's rack for every peer. The migration direction is the opposite
-// one: THIS build still reads a v1 slot (every project saved before #2422)
-// and parks its single rack for the first device to adopt — see
-// {@link LEGACY_SHARED_RACK_DEVICE_ID}.
+// The `yeast` slot is keyed by device instance, like `gainEnvelopes` and `vcaGroups`. Before v2 it held a
+// single project-wide rack (issue #2422). Schema history: pre-v1 `{ processors: YeastProcessorInfo[] }`;
+// v1 `{ schemaVersion: 1, processors: Record<processorId, Entity> }`; v2 (current)
+// `{ schemaVersion: 2, racks: Record<deviceId, RackCrdtState> }`, each rack the v1 shape byte-for-byte.
+// v1 → v2 is not additive: a v1 build fails loudly on a v2 slot instead of flattening its racks. This
+// build still reads v1 and parks its rack for the first device to adopt — see {@link LEGACY_SHARED_RACK_DEVICE_ID}.
 const YEAST_SLOT_SCHEMA_VERSION = 2;
 /** Per-rack shape — unchanged from the slot this module shipped as v1. */
 const YEAST_RACK_SCHEMA_VERSION = 1;
 /** The root-document key every Yeast rack is stored under. */
 const YEAST_SLOT_KEY = 'yeast';
 
-/**
- * Home for the rack of a legacy single-rack slot until a Yeast device claims
- * it. A v1/pre-v1 slot decodes to this key because decode cannot know device
- * ids; reads and writes adopt it for the FIRST Yeast device (see
- * {@link resolveRackFor}) and a write materializes it under that device's id,
- * so the legacy rack is attached to exactly one instance, never shared.
- */
+/** Home for a legacy single-rack slot until the FIRST device adopts it (see {@link resolveRackFor}). */
 export const LEGACY_SHARED_RACK_DEVICE_ID = '__legacy_shared_rack__';
 
 /** Empty Yeast rack — the store's seed value and its projection default. */
@@ -624,6 +603,8 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         // Re-decode on abort and rebuild pending views from the current racks and remaining journals.
         reprojectCommittedOnAbort: true,
         reprojectPendingView: (releasedMetadata) => buildView(projectedDeviceId ?? null, true, releasedMetadata ?? []),
+        refreshProjectedViewOnHydrate: () =>
+            !pendingRackWrites().some((intent) => intent.deviceId === projectedDeviceId),
         // Audit CC-2 — projection default for a document without this slot, so
         // hydrate never writes the previous project's cache back into truth.
         hydrateMissing: () => {
@@ -675,7 +656,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             },
             reduce: ({ current, captured }) => (current === null ? captured : [...current, ...captured]),
         },
-        mutateCrdtWithMetadata: ({ doc, key, value, metadata, baseValue }) => {
+        mutateCrdtWithMetadata: ({ doc, key, value, metadata }) => {
             if (value === null) {
                 delete doc[key];
                 return;
@@ -684,7 +665,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             // it belongs to the device the view reflects and writes the pending value.
             // Its base is the rack the document holds, so the rebase below writes it verbatim.
             const unrecordedDeviceId = authoringDeviceId();
-            let authored: readonly RackWriteIntent[] = metadata ?? [
+            const authored: readonly RackWriteIntent[] = metadata ?? [
                 {
                     kind: 'active',
                     sequence: nextWriteSequence(),
@@ -694,30 +675,30 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
                         unrecordedDeviceId === null ? [] : hydratedProcessorsFromDoc(doc, key, unrecordedDeviceId),
                 },
             ];
-            const commitDeviceId = authoringDeviceId();
-            const commitBase = baseValue?.processors;
-            // A release or hydrate re-anchors these; collapse stale intermediate intents into the viewed rack.
-            if (metadata && commitDeviceId !== null && commitBase) {
-                const lastIndex = authored.findLastIndex((intent) => intent.deviceId === commitDeviceId);
-                const last = authored.at(lastIndex);
-                if (lastIndex >= 0 && last) {
-                    authored = [
-                        ...authored.filter((intent, index) => index < lastIndex && intent.deviceId !== commitDeviceId),
-                        { ...last, baseProcessors: commitBase, processors: value.processors },
-                        ...authored.slice(lastIndex + 1),
-                    ];
-                }
-            }
             // A write is a delta over the rack the document holds now, so owners that wrote the same
             // rack concurrently, or a peer's merged edit, survive the commit.
-            const intents = rebaseRackWriteIntents(authored, (deviceId) =>
+            const commitDeviceId = authoringDeviceId();
+            const last = authored.at(-1);
+            let commitIntents = authored;
+            if (last?.kind === 'active' && last.deviceId === commitDeviceId) {
+                commitIntents = authored.map((intent, index) =>
+                    index === authored.length - 1 ? { ...intent, processors: value.processors } : intent
+                );
+            }
+            const intents = rebaseRackWriteIntents(commitIntents, (deviceId) =>
                 hydratedProcessorsFromDoc(doc, key, deviceId)
             );
             applyRackWriteIntents(intents, (deviceId, processors) => {
                 mutateRackSlot({ doc, key, deviceId, processors });
             });
         },
-        rebasePending: rebasePendingYeastState,
+        rebasePending: (input) => {
+            const last = input.metadata?.at(-1);
+            if (last && last.deviceId !== projectedDeviceId) {
+                return input.pendingValue;
+            }
+            return rebasePendingYeastState(input);
+        },
     });
 
     /**
@@ -734,17 +715,17 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
 
     /**
      * Pending rack writes the caller may see, oldest first: its own and the unscoped journal in a scope, all
-     * owners' outside one. `allOwners` widens only the switch/abort view projection.
+     * owners' outside one.
      */
-    function pendingRackWrites(allOwners = false): readonly RackWriteIntent[] {
+    function pendingRackWrites(): readonly RackWriteIntent[] {
         // Journals sort by each owner's revision; the authoring sequence restores the order writes happened in.
-        const metadata = allOwners ? storage.readAllPendingWriteMetadata() : storage.readPendingWriteMetadata();
+        const metadata = storage.readPendingWriteMetadata();
         return metadata.flat().toSorted((left, right) => left.sequence - right.sequence);
     }
 
     /** A device's stored rack: the visible pending chain rebased from its oldest base to its newest value. */
-    function buildView(id: string | null, allOwners = false, released: readonly RackWriteIntent[] = []): YeastState {
-        const intents = pendingRackWrites(allOwners).filter((intent) => id !== null && intent.deviceId === id);
+    function buildView(id: string | null, replay = false, released: readonly RackWriteIntent[] = []): YeastState {
+        const intents = pendingRackWrites().filter((intent) => id !== null && intent.deviceId === id);
         const last = intents.at(-1);
         if (!last) {
             return buildViewState(resolveRackFor(id));
@@ -754,6 +735,25 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
                 .filter((intent) => intent.deviceId === id)
                 .toSorted((left, right) => left.sequence - right.sequence)[0] ?? last;
         const hydrated = decodeProcessors(resolveRackFor(id));
+        if (replay) {
+            const activeView = storage.readPendingWriteViews().findLast(({ metadata, value }) => {
+                const lastIntent = metadata?.at(-1);
+                return value !== null && lastIntent?.kind === 'active' && lastIntent.deviceId === id;
+            });
+            if (activeView?.value) {
+                const processors = rebaseProcessors({
+                    base: earliest.baseProcessors,
+                    pending: activeView.value.processors,
+                    hydrated,
+                });
+                return buildViewState(encodeRack(processors));
+            }
+            const chained = intents.map((intent, index) =>
+                index === 0 ? { ...intent, baseProcessors: earliest.baseProcessors } : intent
+            );
+            const processors = rebaseRackWriteIntents(chained, () => hydrated).at(-1)?.processors;
+            return buildViewState(processors ? encodeRack(processors) : resolveRackFor(id));
+        }
         const processors = rebaseProcessors({ base: earliest.baseProcessors, pending: last.processors, hydrated });
         return buildViewState(encodeRack(processors));
     }
