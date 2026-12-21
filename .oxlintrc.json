@@ -548,7 +548,6 @@
                 "src/modules/AiRuntime/useCases/__tests__/perceptualGoalAdmission.spec.ts",
                 "src/modules/AiRuntime/useCases/__tests__/planPromptActionsAfterSave.spec.ts",
                 "src/modules/AiRuntime/useCases/__tests__/planPromptActionsCorrectionEvidence.spec.ts",
-                "src/modules/AiRuntime/useCases/__tests__/planWithMeasurements.spec.ts",
                 "src/modules/AiRuntime/useCases/__tests__/previewMeasurement.spec.ts",
                 "src/modules/AiRuntime/useCases/__tests__/promptInterpretationRouting.spec.ts",
                 "src/modules/AiRuntime/useCases/__tests__/protectedTargetCollaboratorDrift.spec.ts",
