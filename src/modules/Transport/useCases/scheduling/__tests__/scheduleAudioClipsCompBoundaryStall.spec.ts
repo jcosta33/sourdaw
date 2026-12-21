@@ -19,10 +19,11 @@ const { tempoMapStore } = vi.hoisted((): { tempoMapStore: { value: { changes: un
 }));
 const { audioClock, resolvedParts, gainEnvelopeReads } = vi.hoisted(() => {
     const byTrack: Record<string, unknown[]> = {};
+    const gainEnvelopeReads: { count: number; value: unknown } = { count: 0, value: null };
     return {
         audioClock: { seconds: 0 },
         resolvedParts: { value: [] as unknown[], byTrack },
-        gainEnvelopeReads: { count: 0, value: null },
+        gainEnvelopeReads,
     };
 });
 vi.mock('#/modules/Arrangement/stores', () => ({
@@ -1567,6 +1568,45 @@ describe('scheduleAudioClips — comp parts', () => {
             expect(restarted).toHaveLength(1);
             expectStart(restarted[0], { when: 4.2, offset: 0.2, duration: 5.8 });
             expect(playback.active).toHaveLength(1);
+        });
+    });
+
+    describe('a muted track rejoins on unmute under the steady window shape', () => {
+        it('rejoins the current looping pass at the unmute playhead', () => {
+            const playback = newPlayback();
+            trackStoreState.value = { tracks: [trackFixture('track-a')] };
+            resolvedParts.value = [compPart(8, 20, 0, { loopEnabled: true, loopLength: 1 })];
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4, offset: 0, duration: 0.5 });
+
+            trackStoreState.value = { tracks: [trackFixture('track-a', { muted: true })] };
+            expect(steadyWindow(playback, 8.8)).toEqual([]);
+            expect(playback.active).toEqual([]);
+
+            trackStoreState.value = { tracks: [trackFixture('track-a')] };
+            const restarted = steadyWindow(playback, 8.9);
+
+            expect(restarted).toHaveLength(2);
+            expectStart(restarted[0], { when: 4.45, offset: 0.45, duration: 0.05 });
+            expectStart(restarted[1], { when: 4.5, offset: 0, duration: 0.5 });
+        });
+
+        it('rejoins an unlooped clip whose tail ends inside the look-ahead', () => {
+            const playback = newPlayback();
+            trackStoreState.value = { tracks: [trackFixture('track-a')] };
+            resolvedParts.value = [compPart(8, 9.05, 0)];
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4, offset: 0, duration: 0.525 });
+
+            trackStoreState.value = { tracks: [trackFixture('track-a', { muted: true })] };
+            expect(steadyWindow(playback, 8.8)).toEqual([]);
+            expect(playback.active).toEqual([]);
+
+            trackStoreState.value = { tracks: [trackFixture('track-a')] };
+            const restarted = steadyWindow(playback, 8.9);
+
+            expect(restarted).toHaveLength(1);
+            expectStart(restarted[0], { when: 4.45, offset: 0.45, duration: 0.075 });
         });
     });
 

@@ -108,6 +108,14 @@ type RejoinAtPlayheadInput = {
     compensationByTrack: Map<string, number>;
 };
 
+function rejoinsTrackAtPlayhead(
+    rejoinsAtPlayhead: boolean,
+    reenteredTrackIds: ReadonlySet<string>,
+    trackId: string
+): boolean {
+    return rejoinsAtPlayhead || reenteredTrackIds.has(trackId);
+}
+
 function shouldRejoinAtPlayhead(input: RejoinAtPlayheadInput): boolean {
     const supersededOwnerPresent = retireSupersededMidiMedia(
         input.unfrozenTracks,
@@ -727,7 +735,9 @@ export function scheduleAudioClips(
         compensationByTrack,
     });
 
+    const reenteredTrackIds = scheduledAudioPartKeys.takeReenteredTrackIds(scheduledAudioClipsSet, audioTracks);
     for (const { track, parts: resolvedAudioClips } of audioTracks) {
+        const rejoinsThisTrack = rejoinsTrackAtPlayhead(rejoinsAtPlayhead, reenteredTrackIds, track.id);
         const compensation = compensationAt(compensationByTrack, track.id);
 
         // Single source of truth for beat → audio-context time on the timeline.
@@ -750,7 +760,7 @@ export function scheduleAudioClips(
         }
         const windowTiming: EmissionTiming = { beatToAudioTime, now: null };
         const emissionFromBeat = rejoinEmissionFromBeat({
-            rejoinsAtPlayhead,
+            rejoinsAtPlayhead: rejoinsThisTrack,
             transport,
             changes,
             accumulatedPosition,
@@ -763,7 +773,7 @@ export function scheduleAudioClips(
             ctx,
             changes,
             transport,
-            loopGateFromBeat: rejoinsAtPlayhead ? accumulatedPosition : fromBeat,
+            loopGateFromBeat: rejoinsThisTrack ? accumulatedPosition : fromBeat,
             fromBeat: emissionFromBeat,
             toBeat,
             floorsToWindowStart,

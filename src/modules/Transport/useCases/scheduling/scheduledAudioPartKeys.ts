@@ -181,9 +181,13 @@ type ScheduledPartMeta = ScheduledPartSpan & {
 };
 
 type ScheduledPartRecord = ScheduledPartMeta & { scheduledKeys: Set<string> };
-export type ScheduledPartMetadataSnapshot = Map<string, ScheduledPartRecord>;
+export type ScheduledPartMetadataSnapshot = {
+    records: Map<string, ScheduledPartRecord>;
+    trackReturns: Set<string>;
+};
 
 let scheduledPartMetadataBySet = new WeakMap<Set<string>, Map<string, ScheduledPartRecord>>();
+let scheduledTrackReturnsBySet = new WeakMap<Set<string>, Set<string>>();
 
 function recordScheduledPartKey(
     scheduledAudioClipsSet: Set<string>,
@@ -207,10 +211,21 @@ function recordScheduledPartKey(
 
 function clearScheduledPartMetadata(scheduledAudioClipsSet: Set<string>): void {
     scheduledPartMetadataBySet.delete(scheduledAudioClipsSet);
+    scheduledTrackReturnsBySet.delete(scheduledAudioClipsSet);
 }
 
 function resetScheduledPartMetadata(): void {
     scheduledPartMetadataBySet = new WeakMap();
+    scheduledTrackReturnsBySet = new WeakMap();
+}
+
+function rememberScheduledTrackReturn(scheduledAudioClipsSet: Set<string>, trackId: string): void {
+    let trackReturns = scheduledTrackReturnsBySet.get(scheduledAudioClipsSet);
+    if (!trackReturns) {
+        trackReturns = new Set();
+        scheduledTrackReturnsBySet.set(scheduledAudioClipsSet, trackReturns);
+    }
+    trackReturns.add(trackId);
 }
 
 function snapshotScheduledPartMetadata(
@@ -220,14 +235,17 @@ function snapshotScheduledPartMetadata(
         return undefined;
     }
     const metadata = scheduledPartMetadataBySet.get(scheduledAudioClipsSet);
-    if (!metadata || metadata.size === 0) {
+    const trackReturns = scheduledTrackReturnsBySet.get(scheduledAudioClipsSet);
+    if ((!metadata || metadata.size === 0) && (!trackReturns || trackReturns.size === 0)) {
         return undefined;
     }
-    const snapshot: ScheduledPartMetadataSnapshot = new Map();
-    for (const [partKey, record] of metadata) {
-        snapshot.set(partKey, { ...record, scheduledKeys: new Set(record.scheduledKeys) });
+    const records: Map<string, ScheduledPartRecord> = new Map();
+    if (metadata) {
+        for (const [partKey, record] of metadata) {
+            records.set(partKey, { ...record, scheduledKeys: new Set(record.scheduledKeys) });
+        }
     }
-    return snapshot;
+    return { records, trackReturns: new Set(trackReturns) };
 }
 
 function restoreScheduledPartMetadata(
@@ -239,9 +257,19 @@ function restoreScheduledPartMetadata(
     }
     if (!snapshot) {
         scheduledPartMetadataBySet.delete(scheduledAudioClipsSet);
+        scheduledTrackReturnsBySet.delete(scheduledAudioClipsSet);
         return;
     }
-    scheduledPartMetadataBySet.set(scheduledAudioClipsSet, snapshot);
+    if (snapshot.records.size > 0) {
+        scheduledPartMetadataBySet.set(scheduledAudioClipsSet, snapshot.records);
+    } else {
+        scheduledPartMetadataBySet.delete(scheduledAudioClipsSet);
+    }
+    if (snapshot.trackReturns.size > 0) {
+        scheduledTrackReturnsBySet.set(scheduledAudioClipsSet, new Set(snapshot.trackReturns));
+    } else {
+        scheduledTrackReturnsBySet.delete(scheduledAudioClipsSet);
+    }
 }
 
 function scheduledPartMetadataCount(scheduledAudioClipsSet: Set<string>): number {
@@ -300,6 +328,32 @@ function overlapsOrAbutsRecord(part: ScheduledPartSpan, record: ScheduledPartSpa
 }
 type CandidatePart = { trackId: string; part: ResolvedAudioPart };
 type SchedulableAudioTrack = { track: { id: string }; parts: readonly ResolvedAudioPart[] };
+
+const NO_REENTERED_TRACKS: ReadonlySet<string> = new Set();
+
+function takeReenteredTrackIds(
+    scheduledAudioClipsSet: Set<string>,
+    audioTracks: readonly SchedulableAudioTrack[]
+): ReadonlySet<string> {
+    const trackReturns = scheduledTrackReturnsBySet.get(scheduledAudioClipsSet);
+    if (!trackReturns || trackReturns.size === 0) {
+        return NO_REENTERED_TRACKS;
+    }
+    const scheduledTrackIds = new Set(audioTracks.map(({ track }) => track.id));
+    const reenteredTrackIds = new Set<string>();
+    for (const trackId of trackReturns) {
+        if (scheduledTrackIds.has(trackId)) {
+            reenteredTrackIds.add(trackId);
+        }
+    }
+    for (const trackId of reenteredTrackIds) {
+        trackReturns.delete(trackId);
+    }
+    if (trackReturns.size === 0) {
+        scheduledTrackReturnsBySet.delete(scheduledAudioClipsSet);
+    }
+    return reenteredTrackIds;
+}
 
 function indexCandidatePartsByClipId(
     audioTracks: readonly SchedulableAudioTrack[],
@@ -581,6 +635,7 @@ function retireSupersededKeys(input: RetireSupersededKeysInput): {
             if (!retireAbsentTracks) {
                 continue;
             }
+            rememberScheduledTrackReturn(scheduledAudioClipsSet, record.trackId);
             cutAny = cutAbsentTrackSources(record.trackId, activeAudioSources, scheduledAudioClipsSet, ctx) || cutAny;
             ownedScheduledKeys = scheduledKeysOwnedBy(activeAudioSources);
         } else if (recordStillScheduled(record, candidates, validation)) {
@@ -616,4 +671,5 @@ export const scheduledAudioPartKeys = {
     snapshotScheduledPartMetadata,
     restoreScheduledPartMetadata,
     scheduledPartMetadataCount,
+    takeReenteredTrackIds,
 };
