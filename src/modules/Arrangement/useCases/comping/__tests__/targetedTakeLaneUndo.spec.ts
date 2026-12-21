@@ -59,6 +59,12 @@ function makeLane(trackId: string, withCompRegion = false): TakeLane {
     return lane;
 }
 
+/** A lane with no comp selection: its removal takes the lane-only route. */
+function makeUnselectedLane(trackId: string): TakeLane {
+    const lane = makeLane(trackId);
+    return { ...lane, takes: lane.takes.map((take) => ({ ...take, selected: false })) };
+}
+
 function seedLanes(lanes: readonly TakeLane[]): void {
     mocks.takeLaneStoreValue.value = { lanes: [...lanes] };
 }
@@ -210,7 +216,8 @@ describe('targeted take-lane undo entries (#4081)', () => {
     });
 
     it('flattenComp redo keeps a take authored after the undo on the lane it placed (#4556)', () => {
-        seedLanes([makeLane('t1')]);
+        // An unselected take leaves no comp programme, so flatten removes only the lane.
+        seedLanes([makeUnselectedLane('t1')]);
 
         expect(flattenComp('t1')).toBe(true);
         expect(laneOrder()).toEqual([]);
