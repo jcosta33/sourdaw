@@ -164,6 +164,14 @@ function createLoopAndSoloSafeReplayContracts(): readonly SessionActionContract[
     ];
 }
 
+function createRecordingReplayContracts(): readonly SessionActionContract[] {
+    return [
+        createOwnerEntryReplayContract('commitRecording'),
+        createOwnerEntryReplayContract('appendOverdubControllers'),
+        createInternalReplayContract('removeOverdubControllers'),
+    ];
+}
+
 /**
  * Local actions and internal inverse actions are replayable session state, not
  * provider operations. Keep these contracts separate from executable discovery
@@ -171,8 +179,7 @@ function createLoopAndSoloSafeReplayContracts(): readonly SessionActionContract[
  */
 export function getInternalUndoSessionReplayContracts(): readonly SessionActionContract[] {
     return [
-        createOwnerEntryReplayContract('commitRecording'),
-        createOwnerEntryReplayContract('appendOverdubControllers'),
+        ...createRecordingReplayContracts(),
         {
             actionType: 'insertAutomationLanePoints',
             operationVersion: 1,
@@ -258,6 +265,5 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createInternalReplayContract('restoreTrackDisabled'),
         // The guarded inverse and redo of unfreezeTrack; each names the freeze state it expects, so a newer edit conflicts.
         createInternalReplayContract('restoreFreezeState'),
-        createInternalReplayContract('removeOverdubControllers'),
     ];
 }
