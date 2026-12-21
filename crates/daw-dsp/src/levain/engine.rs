@@ -1913,7 +1913,7 @@ impl LevainEngine {
         primary: &NoteZones,
         velocity: u8,
     ) {
-        self.attach_dynamic_layer_at(voice_idx, articulation, note, primary, velocity, false);
+        self.attach_dynamic_layer_at(voice_idx, articulation, note, primary, velocity);
     }
 
     /// Re-attach the incoming note's velocity-adjacent zones after a legato
@@ -1928,7 +1928,7 @@ impl LevainEngine {
         primary: &NoteZones,
         velocity: u8,
     ) {
-        self.attach_dynamic_layer_at(voice_idx, articulation, note, primary, velocity, true);
+        self.attach_dynamic_layer_at(voice_idx, articulation, note, primary, velocity);
     }
 
     fn attach_dynamic_layer_at(
@@ -1938,7 +1938,6 @@ impl LevainEngine {
         note: u8,
         primary: &NoteZones,
         velocity: u8,
-        follow_primary_elapsed: bool,
     ) {
         self.voice_pool.voices[voice_idx].clear_dynamic_layer();
         let Some(adjacent) = self.find_adjacent_layer_zones(articulation, note, primary, velocity)
@@ -1948,17 +1947,13 @@ impl LevainEngine {
         let voice = &mut self.voice_pool.voices[voice_idx];
         for (mic, zone) in adjacent.iter().enumerate() {
             if let (Some(zone), Some(primary_zone)) = (zone, primary.zone(mic)) {
-                if follow_primary_elapsed {
-                    voice.set_dynamic_layer_following_primary(
-                        mic,
-                        zone,
-                        primary_zone,
-                        note,
-                        &self.sample_pool,
-                    );
-                } else {
-                    voice.set_dynamic_layer(mic, zone, primary_zone, note, &self.sample_pool);
-                }
+                voice.set_dynamic_layer_following_primary(
+                    mic,
+                    zone,
+                    primary_zone,
+                    note,
+                    &self.sample_pool,
+                );
             }
         }
     }
