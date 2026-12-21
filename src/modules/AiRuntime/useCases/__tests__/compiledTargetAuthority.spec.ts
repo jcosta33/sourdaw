@@ -5155,6 +5155,33 @@ describe('a negated state verb ends once it names its owner by the selection or 
     });
 });
 
+describe('a negated state verb ends at a rest-of-mix, quantified or role-family owner', () => {
+    it.each([
+        ["Don't mute everything, solo Keys.", mixKeys, trackItem('soloTrack', mixKeys, { soloed: true })],
+        ["Don't mute the rest, solo Keys.", mixKeys, trackItem('soloTrack', mixKeys, { soloed: true })],
+        ["Don't mute the others, solo Keys.", mixKeys, trackItem('soloTrack', mixKeys, { soloed: true })],
+        ["Don't mute all tracks, arm Keys.", mixKeys, trackItem('armTrack', mixKeys, { armed: true })],
+        ["Don't mute Keys, pan Drums.", mixDrums, trackItem('setTrackPan', mixDrums, { pan: -20 })],
+    ])('admits the later instruction in "%s"', (prompt, track, item) => {
+        const result = compileMix(prompt, [item]);
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([track.id]);
+    });
+
+    it('admits the Bass DI mute after the family owner in "Don\'t mute the guitars, mute Bass DI."', () => {
+        const result = compileAndBridge(
+            "Don't mute the guitars, mute Bass DI.",
+            [trackItem('muteTrack', bassDi, { muted: true })],
+            [],
+            roleContext
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([bassDi.id]);
+    });
+});
+
 describe('a whole name is stated only where the request writes it whole (#5351)', () => {
     it('grounds only Bass DI for "set Bass DI volume to 50%" beside Bass', () => {
         const { context, track } = namedTracksContext(['Bass', 'Bass DI']);

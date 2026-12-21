@@ -37,7 +37,7 @@ import { readInstructionExclusions } from './readInstructionExclusions';
 import { readNumericTrackPositionIds } from './readNumericTrackPositionIds';
 import { readOnce } from './readOnce';
 import { readStatedNaming, STATED_NAME_FORMS } from './readStatedNaming';
-import { readTrackPosition } from './readTrackPosition';
+import { trackPositions } from './readTrackPosition';
 import { resolveAgentReference, type ResolveAgentReferenceInput } from './resolveAgentReference';
 import { scopeToInstruction } from './scopeToInstruction';
 
@@ -359,7 +359,7 @@ function namesTrack(text: string, context: ProjectContext): boolean {
     const masked = maskNumericTrackNonPositions(text, context);
     return (
         namesObjectByName(text, 'track', context) ||
-        readTrackPosition(masked) !== undefined ||
+        trackPositions.read(masked) !== undefined ||
         hasNumericTrackPositionSyntax(masked)
     );
 }
@@ -636,7 +636,7 @@ function statesTrack(text: string, trackId: string, context: ProjectContext): bo
  */
 function readOwnerTexts(texts: EvidenceTexts, context: ProjectContext): string[] {
     const maskedScoped = maskNumericTrackNonPositions(texts.scoped, context);
-    if (readTrackPosition(maskedScoped) === undefined || hasNumericTrackPositionSyntax(maskedScoped)) {
+    if (trackPositions.read(maskedScoped) === undefined || hasNumericTrackPositionSyntax(maskedScoped)) {
         return [texts.scoped];
     }
     return [texts.scoped, texts.whole];

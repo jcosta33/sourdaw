@@ -1,8 +1,15 @@
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
-import { protectionObjectForms, SKIP_VERBS, STATE_TOGGLE_VERBS } from './protectionObjectForms';
+import {
+    CONTROL_WORDS,
+    protectionObjectForms,
+    REST_OF_MIX,
+    SKIP_VERBS,
+    STATE_TOGGLE_VERBS,
+} from './protectionObjectForms';
 import { statesSelectionPhrase } from './protectionSelectionPhrases';
 import { protectionSlotContext } from './readProtectionSlotContext';
-import { statesTrackPosition } from './readTrackPosition';
+import { readRoleFamilyProtection } from './readRoleFamilyProtection';
+import { trackPositions } from './readTrackPosition';
 import { refinementProtectionForms } from './refinementProtectionForms';
 
 /** Where an explicit protection clause sits in a request: the references it protects and how it was closed. */
@@ -102,7 +109,9 @@ export const MEMBER_SEPARATOR = /\s*,\s*|\s+(?:and|or|as\s+well\s+as|along\s+wit
  * change pan, solo, and fader of Vocals").
  */
 const stateInstructionPattern = new RegExp(
-    String.raw`\b(?:${STATE_TOGGLE_VERBS.join('|')})\b(?!\s*(?:$|[,;:.!?&]|(?:and|or|nor|plus|of|on|${CLOSER_WORDS})\b))`,
+    String.raw`\b(?:${[...new Set([...CONTROL_WORDS, ...STATE_TOGGLE_VERBS])]
+        .map((verb) => `${verb}s?`)
+        .join('|')})\b(?!\s*(?:$|[,;:.!?&]|(?:and|or|nor|plus|of|on|${CLOSER_WORDS})\b))`,
     'giu'
 );
 const headlessCloserPattern = new RegExp(
@@ -350,11 +359,49 @@ function namesOwnerBefore(
     names: readonly Range[]
 ): boolean {
     const stated = masked.slice(lead.end, index);
-    return (
+    if (
         stated.includes(PROJECT_REFERENCE_MASK_GLYPH) ||
-        statesTrackPosition(stated) ||
+        trackPositions.states(stated) ||
         statesSelectionPhrase(stated) ||
         names.some((name) => name.start >= lead.end && name.end <= index)
+    ) {
+        return true;
+    }
+    return statedMembers(masked, lead.end, index).some((range) => statesMemberOwner(masked, range));
+}
+
+/** The members of the text between a protection's opening words and the index, split where a list separates. */
+function statedMembers(masked: string, start: number, end: number): Range[] {
+    const ranges: Range[] = [];
+    let cursor = start;
+    for (const separator of masked.slice(start, end).matchAll(MEMBER_SEPARATOR)) {
+        const separatorStart = start + separator.index;
+        ranges.push({ start: cursor, end: separatorStart });
+        cursor = separatorStart + separator[0].length;
+    }
+    ranges.push({ start: cursor, end });
+    return ranges;
+}
+
+/** Whether one member names a protection owner by an object, role-family or rest-of-mix form. */
+function statesMemberOwner(masked: string, range: Range): boolean {
+    const text = masked.slice(range.start, range.end).trim();
+    if (text.length === 0) {
+        return false;
+    }
+    if (REST_OF_MIX.test(text)) {
+        return true;
+    }
+    const raw = protectionObjectForms.readTokens(masked, masked, range);
+    const isPossessiveS = (token: { lower: string }, index: number) => token.lower === 's' && index > 0;
+    const tokens = raw.filter((token, index) => !isPossessiveS(token, index));
+    if (tokens.length === 0) {
+        return false;
+    }
+    const possessive = raw.some(isPossessiveS);
+    return (
+        readRoleFamilyProtection(tokens, () => ['owner']) !== null ||
+        protectionObjectForms.readObjectForm(tokens, possessive, []) !== null
     );
 }
 

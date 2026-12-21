@@ -1059,7 +1059,10 @@ describe('readExplicitProtections', () => {
             ],
             ["don't change pan and mute for Keys", [{ trackId: keys.id, actionTypes: ['setTrackPan', 'muteTrack'] }]],
             ["don't mute and solo Keys", [{ trackId: keys.id, actionTypes: ['muteTrack', 'soloTrack'] }]],
-            ['do not mute, solo and arm Keys', [{ trackId: keys.id, actionTypes: ['muteTrack', 'soloTrack', 'armTrack'] }]],
+            [
+                'do not mute, solo and arm Keys',
+                [{ trackId: keys.id, actionTypes: ['muteTrack', 'soloTrack', 'armTrack'] }],
+            ],
             [
                 "Mute Drums, don't mute Keys or solo Drums",
                 [
@@ -1092,6 +1095,21 @@ describe('readExplicitProtections', () => {
             ["don't mute Keys, change the Bass volume to -6 dB", [{ trackId: keys.id, actionTypes: ['muteTrack'] }]],
         ])('reads where the prohibition ends in "%s"', (prompt, protectedControls) => {
             expect(readExplicitProtections(prompt, context)).toEqual({ ...NOTHING, protectedControls });
+        });
+
+        it.each([
+            "Don't mute everything, solo Keys.",
+            "Don't mute the rest, solo Keys.",
+            "Don't mute the others, solo Keys.",
+            "Don't mute all tracks, solo Keys.",
+            "Don't mute all tracks, arm Keys.",
+            "Don't mute Keys, pan Drums.",
+        ])('ends the prohibition at the owner or control instruction in "%s"', (prompt) => {
+            expect(readExplicitProtections(prompt, context)).toEqual({
+                ...NOTHING,
+                protectedControls:
+                    prompt === "Don't mute Keys, pan Drums." ? [{ trackId: keys.id, actionTypes: ['muteTrack'] }] : [],
+            });
         });
 
         it('ends a prohibition at a member that states its own instruction: "do not change Keys, mute Drums"', () => {

@@ -453,3 +453,12 @@ describe('readExplicitProtections leaves "not including" to the track-control re
         );
     });
 });
+
+describe('readExplicitProtections over a role family named by a negated state verb', () => {
+    it('ends the prohibition at the family owner: "Don\'t mute the guitars, mute Bass."', () => {
+        expect(readExplicitProtections("Don't mute the guitars, mute Bass.", context)).toEqual({
+            ...NOTHING,
+            protectedControls: [{ trackId: guitar.id, actionTypes: ['muteTrack'] }],
+        });
+    });
+});

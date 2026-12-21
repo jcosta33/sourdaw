@@ -23,7 +23,7 @@ import { PROTECTION_VERB, protectionSlots, type Range, type Slot } from './readP
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
 import { readRoleFamilyProtection, type RoleTrackIds } from './readRoleFamilyProtection';
 import { slotReferences, type NamedRange } from './readSlotReferences';
-import { blankTrackPositions, readTrackPosition, statesTrackPosition } from './readTrackPosition';
+import { trackPositions } from './readTrackPosition';
 import { unreadHeldClauses } from './readUnreadHeldClauses';
 import { resolveWorkflowTrackIds } from './resolveWorkflowTrackIds';
 import { type BoundMember, type SelectionMember, type SlotReading } from './SlotReading';
@@ -116,11 +116,27 @@ type MemberInput = {
  */
 function handsOffTrackPosition(input: MemberInput): boolean {
     const { phrase, slot, tokens } = input;
-    if (slot.stateVerb === null || tokens.some(isBoundToken) || !statesTrackPosition(phrase)) {
+    if (slot.stateVerb === null || tokens.some(isBoundToken) || !trackPositions.states(phrase)) {
         return false;
     }
-    const leftover = blankTrackPositions(phrase.toLocaleLowerCase()).match(/[\p{L}\p{N}]+/gu) ?? [];
+    const leftover = trackPositions.blank(phrase.toLocaleLowerCase()).match(/[\p{L}\p{N}]+/gu) ?? [];
     return leftover.every((word) => CONNECTIVE_WORDS.has(word) || KIND_NOUNS.has(word) || isMemberControl(word, slot));
+}
+
+/** A member that names only a track position, in a closed protection, when nothing beside the position states a control. */
+function readPositionMember(lowered: string, slot: Slot): MemberReading | null {
+    if (!slot.strict) {
+        return null;
+    }
+    const position = trackPositions.read(lowered);
+    if (position === undefined) {
+        return null;
+    }
+    const leftover = lowered
+        .replace(position, ' ')
+        .split(/\s+/u)
+        .filter((word) => word.length > 0 && !CONNECTIVE_WORDS.has(word) && !isControl(word) && !KIND_NOUNS.has(word));
+    return leftover.length === 0 ? { kind: 'position', text: position.replace(/^the\s+/u, '') } : null;
 }
 
 /** What one member of a protection's list names: a position, a selection, a bound object, or an unbound object form. */
@@ -136,17 +152,9 @@ function readMember(input: MemberInput): MemberReading {
     }
     const content = tokens.filter((token) => !CONNECTIVE_WORDS.has(token.lower));
     const controls = content.filter((token) => isMemberControl(token.lower, slot)).map((token) => token.lower);
-    const position = slot.strict ? readTrackPosition(lowered) : undefined;
-    if (position !== undefined) {
-        const leftover = lowered
-            .replace(position, ' ')
-            .split(/\s+/u)
-            .filter(
-                (word) => word.length > 0 && !CONNECTIVE_WORDS.has(word) && !isControl(word) && !KIND_NOUNS.has(word)
-            );
-        if (leftover.length === 0) {
-            return { kind: 'position', text: position.replace(/^the\s+/u, '') };
-        }
+    const position = readPositionMember(lowered, slot);
+    if (position !== null) {
+        return position;
     }
     const selectionPhrase = content
         .filter((token) => !isMemberControl(token.lower, slot))
@@ -278,6 +286,23 @@ function readFamilyMember(tokens: readonly Token[], familyTrackIds: RoleTrackIds
     return { kind: 'family', ...family };
 }
 
+/** Keep a member parked after `then` out of track-only evidence when it reads nothing complete. */
+function applyUnreadContinuation(
+    state: SlotMemberState,
+    range: MemberRange,
+    parsed: ReturnType<typeof parseSlotMember>
+): boolean {
+    const { member, complete } = parsed;
+    if (!range.afterThen || complete || member.kind === 'variant' || member.kind === 'family') {
+        return false;
+    }
+    state.reading.unreadContinuations.push({ start: range.start, end: range.end });
+    if (member.kind === 'unbound' || member.kind === 'position') {
+        state.reading.unresolved.push(member.text);
+    }
+    return true;
+}
+
 /** Attach one member to its owner, keeping unresolved continuation spans out of track-only evidence. */
 function applySlotMember(
     state: SlotMemberState,
@@ -292,11 +317,7 @@ function applySlotMember(
     if (tokens.length === 0) {
         return;
     }
-    if (range.afterThen && !complete && member.kind !== 'variant' && member.kind !== 'family') {
-        state.reading.unreadContinuations.push({ start: range.start, end: range.end });
-        if (member.kind === 'unbound' || member.kind === 'position') {
-            state.reading.unresolved.push(member.text);
-        }
+    if (applyUnreadContinuation(state, range, parsed)) {
         return;
     }
     if (member.kind === 'controls') {
