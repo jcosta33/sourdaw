@@ -607,13 +607,16 @@ vi.mock('#/modules/Collaboration/useCases', () => ({
     activateProjectOriginalMedia: originalMediaMocks.activate,
     canExecuteCommandBatch: canExecuteCommandBatchMock,
     canMutateBranchMetadata: () => true,
-    configureCollaborationAssetOwner: configureCollaborationAssetOwnerMock,
     captureProjectOriginalMedia: originalMediaMocks.capture,
     configureDurableAssetCommitProof: configureDurableAssetCommitProofMock,
     getCollaborationHandlers: sentinelHandlers('Collaboration'),
     getAssetTransfer: getAssetTransferMock,
     leaveSession: noop,
     restoreProjectOriginalMedia: originalMediaMocks.restore,
+}));
+
+vi.mock('#/modules/Collaboration/ports', () => ({
+    configureCollaborationAssetOwner: configureCollaborationAssetOwnerMock,
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
@@ -777,8 +780,11 @@ vi.mock('#/modules/Knead/useCases', () => ({
 
 vi.mock('#/modules/Levain/stores', () => ({ setEngineReady: callbackWiring.setEngineReady }));
 
-vi.mock('#/modules/Levain/useCases', () => ({
+vi.mock('#/modules/Levain/ports', () => ({
     configureLevainZoneTableBuilder: configureLevainZoneTableBuilderMock,
+}));
+
+vi.mock('#/modules/Levain/useCases', () => ({
     getLevainHandlers: sentinelHandlers('Levain'),
     reconcileLevainDeviceStatesFromProject: noop,
     registerLevainDevice: callbackWiring.registerLevainDevice,
@@ -819,6 +825,10 @@ vi.mock('#/modules/PluginHost/useCases', () => ({
     registerReleasedStripReportSink: registerReleasedStripReportSinkMock,
 }));
 
+vi.mock('#/modules/Project/ports', () => ({
+    projectOriginalMediaPort: { configure: configureProjectOriginalMediaMock },
+}));
+
 vi.mock('#/modules/Project/useCases', () => ({
     agentCapabilityDiscoveryPort: { setProvider: noop },
     captureProjectTransitionAuthority: vi.fn(() => {
@@ -829,7 +839,6 @@ vi.mock('#/modules/Project/useCases', () => ({
     subscribeToProductionBriefChanges: briefAdmissionWiring.subscribeToProductionBriefChanges,
     getProjectHandlers: sentinelHandlers('Project'),
     initGrooveTemplateDirtyTracking: noop,
-    projectOriginalMediaPort: { configure: configureProjectOriginalMediaMock },
     initPluginStateDirtyTracking: noop,
     initProjectDirtyTracking: noop,
     getDurableProjectOwnerId: getDurableProjectOwnerIdMock,
