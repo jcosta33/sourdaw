@@ -1486,6 +1486,503 @@ describe('prepareTimelineMapTimeOperation', () => {
         });
     });
 
+    describe('duplicate repeats tempo and meter transitions inside the range and shifts later ones', () => {
+        function duplicateTime(startBeat: number, endBeat: number): void {
+            const transaction = prepareTimelineMapTimeOperation({
+                operation: { type: 'duplicate', startBeat, endBeat },
+            });
+            expect(transaction.status).toBe('ready');
+            expect(transaction.apply()).toBe(true);
+        }
+
+        function meterEvents(): Array<[number, number, number]> {
+            return (timeSignatureMapStore.value?.changes ?? []).map(({ beat, numerator, denominator }) => [
+                beat,
+                numerator,
+                denominator,
+            ]);
+        }
+
+        function tempoCurveEvents(): Array<[number, number, TempoChange['curve']]> {
+            return (tempoMapStore.value?.changes ?? []).map(({ beat, tempo, curve }) => [beat, tempo, curve]);
+        }
+
+        it('duplicates tempo and meter events inside [8, 16) to [16, 24) with unique ids and shifts later events', () => {
+            const t0 = tempoChange('t-0', 0, 120);
+            const t8 = tempoChange('t-8', 8, 90);
+            const t12 = tempoChange('t-12', 12, 140);
+            const t32 = tempoChange('t-32', 32, 110);
+            const m0 = { id: 'm-0', beat: 0, numerator: 4, denominator: 4 };
+            const m8 = { id: 'm-8', beat: 8, numerator: 3, denominator: 4 };
+            const m12 = { id: 'm-12', beat: 12, numerator: 6, denominator: 8 };
+            const m32 = { id: 'm-32', beat: 32, numerator: 4, denominator: 4 };
+            setStoreStates(tempoState([t0, t8, t12, t32]), timeSignatureState([m0, m8, m12, m32]));
+
+            const transaction = prepareTimelineMapTimeOperation({
+                operation: { type: 'duplicate', startBeat: 8, endBeat: 16 },
+            });
+
+            expect(transaction.status).toBe('ready');
+            expect(transaction.hasChanges).toBe(true);
+            expect(transaction.apply()).toBe(true);
+
+            const afterTempos = tempoMapStore.value?.changes ?? [];
+            expect(afterTempos.map(({ beat, tempo, curve }) => [beat, tempo, curve])).toEqual([
+                [0, 120, 'instant'],
+                [8, 90, 'instant'],
+                [12, 140, 'instant'],
+                [16, 90, 'instant'],
+                [20, 140, 'instant'],
+                [40, 110, 'instant'],
+            ]);
+            expect(afterTempos.map(({ id }) => id).slice(0, 3)).toEqual(['t-0', 't-8', 't-12']);
+            expect(afterTempos[5]?.id).toBe('t-32');
+            expect(afterTempos[0]).toBe(t0);
+            expect(afterTempos[1]).toBe(t8);
+            expect(afterTempos[2]).toBe(t12);
+            expect(afterTempos[5]).not.toBe(t32);
+            expect(new Set(afterTempos.map(({ id }) => id)).size).toBe(6);
+
+            const afterMeters = timeSignatureMapStore.value?.changes ?? [];
+            expect(afterMeters.map(({ beat, numerator, denominator }) => [beat, numerator, denominator])).toEqual([
+                [0, 4, 4],
+                [8, 3, 4],
+                [12, 6, 8],
+                [16, 3, 4],
+                [20, 6, 8],
+                [40, 4, 4],
+            ]);
+            expect(afterMeters.map(({ id }) => id).slice(0, 3)).toEqual(['m-0', 'm-8', 'm-12']);
+            expect(afterMeters[5]?.id).toBe('m-32');
+            expect(afterMeters[0]).toBe(m0);
+            expect(afterMeters[1]).toBe(m8);
+            expect(afterMeters[2]).toBe(m12);
+            expect(afterMeters[5]).not.toBe(m32);
+            expect(new Set(afterMeters.map(({ id }) => id)).size).toBe(6);
+        });
+
+        it('resets the copy opening boundary to an earlier governing tempo and meter before copying interior changes', () => {
+            setStoreStates(
+                tempoState([tempoChange('t-0', 0, 120), tempoChange('t-12', 12, 90), tempoChange('t-16', 16, 120)]),
+                timeSignatureState([
+                    timeSignatureChange('m-0', 0, 4),
+                    timeSignatureChange('m-12', 12, 2),
+                    timeSignatureChange('m-16', 16, 4),
+                ])
+            );
+
+            duplicateTime(8, 16);
+
+            expect(tempoCurveEvents()).toEqual([
+                [0, 120, 'instant'],
+                [12, 90, 'instant'],
+                [16, 120, 'instant'],
+                [20, 90, 'instant'],
+                [24, 120, 'instant'],
+            ]);
+            expect(meterEvents()).toEqual([
+                [0, 4, 4],
+                [12, 2, 4],
+                [16, 4, 4],
+                [20, 2, 4],
+                [24, 4, 4],
+            ]);
+        });
+
+        it('handles off-grid and partial-bar meter transitions inside [8, 16) without a spurious bar-carry', () => {
+            setStoreStates(
+                tempoState([]),
+                timeSignatureState([
+                    timeSignatureChange('m-0', 0, 4),
+                    timeSignatureChange('m-12', 12, 3),
+                    timeSignatureChange('m-24', 24, 4),
+                ])
+            );
+
+            duplicateTime(8, 16);
+
+            expect(meterEvents()).toEqual([
+                [0, 4, 4],
+                [12, 3, 4],
+                [16, 4, 4],
+                [20, 3, 4],
+                [32, 4, 4],
+            ]);
+            const after = timeSignatureMapStore.value?.changes ?? [];
+            expect(getBarBeatAtPosition(after, 16, 4, 4)).toEqual({ bar: 5, beat: 1, tick: 0 });
+            expect(getBarBeatAtPosition(after, 17, 4, 4)).toEqual({ bar: 5, beat: 2, tick: 0 });
+            expect(getBarBeatAtPosition(after, 20, 4, 4)).toEqual({ bar: 6, beat: 1, tick: 0 });
+            expect(getBarBeatAtPosition(after, 23, 4, 4)).toEqual({ bar: 7, beat: 1, tick: 0 });
+            expect(getBarBeatAtPosition(after, 32, 4, 4)).toEqual({ bar: 10, beat: 1, tick: 0 });
+        });
+
+        it('handles off-grid startBeat and endBeat with a meter change inside the range', () => {
+            setStoreStates(
+                tempoState([]),
+                timeSignatureState([timeSignatureChange('m-0', 0, 4), timeSignatureChange('m-10', 10, 3)])
+            );
+
+            duplicateTime(9, 15);
+
+            expect(meterEvents()).toEqual([
+                [0, 4, 4],
+                [10, 3, 4],
+                [15, 4, 4],
+                [16, 3, 4],
+            ]);
+            const after = timeSignatureMapStore.value?.changes ?? [];
+            expect(getBarBeatAtPosition(after, 15, 4, 4)).toEqual({ bar: 4, beat: 1, tick: 0 });
+            expect(getBarBeatAtPosition(after, 16, 4, 4)).toEqual({ bar: 4, beat: 1, tick: 0 });
+            expect(getBarBeatAtPosition(after, 19, 4, 4)).toEqual({ bar: 5, beat: 1, tick: 0 });
+        });
+
+        it('writes no redundant meter change at endBeat when a change on startBeat spans whole bars', () => {
+            setStoreStates(tempoState([]), timeSignatureState([timeSignatureChange('m-8', 8, 3)]));
+
+            const noChange = expectClosedWithoutWrite({ type: 'duplicate', startBeat: 8, endBeat: 14 });
+            expect(noChange.status).toBe('ready');
+            expect(meterEvents()).toEqual([[8, 3, 4]]);
+
+            duplicateTime(8, 16);
+            expect(meterEvents()).toEqual([
+                [8, 3, 4],
+                [16, 3, 4],
+            ]);
+        });
+
+        it('preserves bar phase via insert carry when no meter change lies inside [startBeat, endBeat)', () => {
+            setStoreStates(
+                tempoState([]),
+                timeSignatureState([timeSignatureChange('m-0', 0, 4), timeSignatureChange('m-16', 16, 3)])
+            );
+
+            duplicateTime(5, 7);
+
+            expect(meterEvents()).toEqual([
+                [0, 4, 4],
+                [10, 4, 4],
+                [18, 3, 4],
+            ]);
+
+            setStoreStates(
+                tempoState([]),
+                timeSignatureState([timeSignatureChange('m-0', 0, 4), timeSignatureChange('m-16', 16, 3)])
+            );
+
+            duplicateTime(4, 7);
+
+            expect(meterEvents()).toEqual([
+                [0, 4, 4],
+                [7, 4, 4],
+                [19, 3, 4],
+            ]);
+        });
+
+        it('duplicates a linear tempo ramp contained inside [S, E)', () => {
+            setStoreStates(
+                tempoState([
+                    tempoChange('t-0', 0, 120),
+                    { id: 't-10', beat: 10, tempo: 100, curve: 'linear' },
+                    tempoChange('t-14', 14, 180),
+                ]),
+                timeSignatureState([])
+            );
+
+            duplicateTime(8, 16);
+
+            expect(tempoCurveEvents()).toEqual([
+                [0, 120, 'instant'],
+                [10, 100, 'linear'],
+                [14, 180, 'instant'],
+                [16, 120, 'instant'],
+                [18, 100, 'linear'],
+                [22, 180, 'instant'],
+            ]);
+            const after = tempoMapStore.value?.changes ?? [];
+            expect(getTempoAtBeat(after, 16, 120)).toBe(120);
+            expect(getTempoAtBeat(after, 20, 120)).toBe(140);
+            expect(getTempoAtBeat(after, 22, 120)).toBe(180);
+        });
+
+        it('duplicates a linear tempo ramp crossing startBeat and ending inside [S, E)', () => {
+            setStoreStates(
+                tempoState([{ id: 't-0', beat: 0, tempo: 100, curve: 'linear' }, tempoChange('t-12', 12, 220)]),
+                timeSignatureState([])
+            );
+
+            duplicateTime(8, 16);
+
+            expect(tempoCurveEvents()).toEqual([
+                [0, 100, 'linear'],
+                [12, 220, 'instant'],
+                [16, 180, 'linear'],
+                [20, 220, 'instant'],
+            ]);
+            const after = tempoMapStore.value?.changes ?? [];
+            expect(getTempoAtBeat(after, 8, 120)).toBe(180);
+            expect(getTempoAtBeat(after, 16, 120)).toBe(180);
+            expect(getTempoAtBeat(after, 18, 120)).toBe(200);
+            expect(getTempoAtBeat(after, 20, 120)).toBe(220);
+        });
+
+        it('resets the copied tempo to a linear ramp value at endBeat', () => {
+            setStoreStates(
+                tempoState([
+                    tempoChange('t-0', 0, 120),
+                    { id: 't-2', beat: 2, tempo: 100, curve: 'linear' },
+                    tempoChange('t-8', 8, 160),
+                    tempoChange('t-10', 10, 120),
+                    tempoChange('t-20', 20, 200),
+                ]),
+                timeSignatureState([])
+            );
+
+            duplicateTime(4, 12);
+
+            expect(tempoCurveEvents()).toEqual([
+                [0, 120, 'instant'],
+                [2, 100, 'linear'],
+                [8, 160, 'instant'],
+                [10, 120, 'instant'],
+                [12, 120, 'linear'],
+                [16, 160, 'instant'],
+                [18, 120, 'instant'],
+                [28, 200, 'instant'],
+            ]);
+            const after = tempoMapStore.value?.changes ?? [];
+            expect(getTempoAtBeat(after, 14, 120)).toBe(140);
+        });
+
+        it('duplicates a linear tempo ramp starting inside [S, E) and crossing endBeat', () => {
+            setStoreStates(
+                tempoState([
+                    tempoChange('t-0', 0, 120),
+                    { id: 't-10', beat: 10, tempo: 100, curve: 'linear' },
+                    tempoChange('t-20', 20, 200),
+                ]),
+                timeSignatureState([])
+            );
+
+            duplicateTime(8, 16);
+
+            expect(tempoCurveEvents()).toEqual([
+                [0, 120, 'instant'],
+                [10, 100, 'linear'],
+                [16, 160, 'instant'],
+                [16, 120, 'instant'],
+                [18, 100, 'linear'],
+                [24, 160, 'linear'],
+                [28, 200, 'instant'],
+            ]);
+            const after = tempoMapStore.value?.changes ?? [];
+            expect(getTempoAtBeat(after, 13, 120)).toBe(130);
+            expect(getTempoAtBeat(after, 16, 120)).toBe(120);
+            expect(getTempoAtBeat(after, 21, 120)).toBe(130);
+            expect(getTempoAtBeat(after, 26, 120)).toBe(180);
+        });
+
+        it('duplicates a linear tempo ramp crossing both startBeat and endBeat', () => {
+            setStoreStates(
+                tempoState([{ id: 't-0', beat: 0, tempo: 100, curve: 'linear' }, tempoChange('t-24', 24, 220)]),
+                timeSignatureState([])
+            );
+
+            duplicateTime(8, 16);
+
+            expect(tempoCurveEvents()).toEqual([
+                [0, 100, 'linear'],
+                [16, 180, 'instant'],
+                [16, 140, 'linear'],
+                [24, 180, 'linear'],
+                [32, 220, 'instant'],
+            ]);
+            const after = tempoMapStore.value?.changes ?? [];
+            expect(getTempoAtBeat(after, 12, 120)).toBe(160);
+            expect(getTempoAtBeat(after, 20, 120)).toBe(160);
+            expect(getTempoAtBeat(after, 28, 120)).toBe(200);
+        });
+
+        it('respects shared-beat arrival and governing changes at startBeat and inside (startBeat, endBeat)', () => {
+            setStoreStates(
+                tempoState([
+                    { id: 't-0', beat: 0, tempo: 100, curve: 'linear' },
+                    tempoChange('t-8-arr', 8, 140),
+                    { id: 't-8-gov', beat: 8, tempo: 80, curve: 'linear' },
+                    tempoChange('t-12-arr', 12, 160),
+                    { id: 't-12-gov', beat: 12, tempo: 90, curve: 'linear' },
+                    tempoChange('t-20', 20, 170),
+                ]),
+                timeSignatureState([])
+            );
+
+            duplicateTime(8, 16);
+
+            expect(tempoCurveEvents()).toEqual([
+                [0, 100, 'linear'],
+                [8, 140, 'instant'],
+                [8, 80, 'linear'],
+                [12, 160, 'instant'],
+                [12, 90, 'linear'],
+                [16, 130, 'instant'],
+                [16, 80, 'linear'],
+                [20, 160, 'instant'],
+                [20, 90, 'linear'],
+                [24, 130, 'linear'],
+                [28, 170, 'instant'],
+            ]);
+        });
+
+        it('duplicates a map whose first tempo change lies inside (startBeat, endBeat)', () => {
+            setStoreStates(
+                tempoState([{ id: 't-10', beat: 10, tempo: 140, curve: 'linear' }, tempoChange('t-20', 20, 90)]),
+                timeSignatureState([])
+            );
+
+            duplicateTime(8, 16);
+
+            expect(tempoCurveEvents()).toEqual([
+                [10, 140, 'linear'],
+                [16, 110, 'instant'],
+                [16, 140, 'instant'],
+                [18, 140, 'linear'],
+                [24, 110, 'linear'],
+                [28, 90, 'instant'],
+            ]);
+            const after = tempoMapStore.value?.changes ?? [];
+            expect(getTempoAtBeat(after, 9, 120)).toBe(140);
+            expect(getTempoAtBeat(after, 17, 120)).toBe(140);
+            expect(getTempoAtBeat(after, 21, 120)).toBe(125);
+        });
+
+        it('closes a trailing linear tempo change inside [startBeat, endBeat) with an arrival at endBeat before resetting to startTempo', () => {
+            setStoreStates(
+                tempoState([tempoChange('t-0', 0, 120), { id: 't-10', beat: 10, tempo: 100, curve: 'linear' }]),
+                timeSignatureState([])
+            );
+
+            duplicateTime(8, 16);
+
+            expect(tempoCurveEvents()).toEqual([
+                [0, 120, 'instant'],
+                [10, 100, 'linear'],
+                [16, 100, 'instant'],
+                [16, 120, 'instant'],
+                [18, 100, 'linear'],
+            ]);
+            const after = tempoMapStore.value?.changes ?? [];
+            expect(getTempoAtBeat(after, 13, 120)).toBe(100);
+            expect(getTempoAtBeat(after, 16, 120)).toBe(120);
+            expect(getTempoAtBeat(after, 21, 120)).toBe(100);
+        });
+
+        it('closes a flat linear tempo segment crossing endBeat with an arrival at endBeat before resetting to startTempo', () => {
+            setStoreStates(
+                tempoState([
+                    tempoChange('t-0', 0, 120),
+                    { id: 't-10', beat: 10, tempo: 100, curve: 'linear' },
+                    tempoChange('t-20', 20, 100),
+                ]),
+                timeSignatureState([])
+            );
+
+            duplicateTime(8, 16);
+
+            expect(tempoCurveEvents()).toEqual([
+                [0, 120, 'instant'],
+                [10, 100, 'linear'],
+                [16, 100, 'instant'],
+                [16, 120, 'instant'],
+                [18, 100, 'linear'],
+                [28, 100, 'instant'],
+            ]);
+            const after = tempoMapStore.value?.changes ?? [];
+            expect(getTempoAtBeat(after, 13, 120)).toBe(100);
+            expect(getTempoAtBeat(after, 22, 120)).toBe(100);
+        });
+
+        it('caps a kept trailing linear tempo at endBeat before a copied interior change', () => {
+            setStoreStates(
+                tempoState([
+                    tempoChange('t-0', 0, 90),
+                    { id: 't-4', beat: 4, tempo: 120, curve: 'linear' },
+                    { id: 't-16', beat: 16, tempo: 90, curve: 'linear' },
+                ]),
+                timeSignatureState([])
+            );
+
+            duplicateTime(3, 17);
+
+            expect(tempoCurveEvents()).toEqual([
+                [0, 90, 'instant'],
+                [4, 120, 'linear'],
+                [16, 90, 'linear'],
+                [17, 90, 'instant'],
+                [18, 120, 'linear'],
+                [30, 90, 'linear'],
+            ]);
+            const after = tempoMapStore.value?.changes ?? [];
+            expect(getTempoAtBeat(after, 16.5, 90)).toBe(90);
+            expect(getTempoAtBeat(after, 17.5, 90)).toBe(90);
+        });
+
+        it('reverts and restores exact state identities through undo and redo', () => {
+            const capturedTempo = tempoState([
+                tempoChange('t-0', 0, 120),
+                { id: 't-10', beat: 10, tempo: 100, curve: 'linear' },
+                tempoChange('t-20', 20, 200),
+            ]);
+            const capturedTimeSignature = timeSignatureState([
+                timeSignatureChange('m-0', 0, 4),
+                timeSignatureChange('m-12', 12, 3),
+                timeSignatureChange('m-24', 24, 4),
+            ]);
+            setStoreStates(capturedTempo, capturedTimeSignature);
+
+            const transaction = prepareTimelineMapTimeOperation({
+                operation: { type: 'duplicate', startBeat: 8, endBeat: 16 },
+            });
+            expect(transaction.inversePlan).not.toBeNull();
+
+            expect(transaction.apply()).toBe(true);
+            const appliedTempo = tempoMapStore.value;
+            const appliedTimeSignature = timeSignatureMapStore.value;
+
+            expect(transaction.revert()).toBe(true);
+            expect(tempoMapStore.value).toBe(capturedTempo);
+            expect(timeSignatureMapStore.value).toBe(capturedTimeSignature);
+
+            const reapplied = prepareTimelineMapTimeOperation({
+                operation: { type: 'duplicate', startBeat: 8, endBeat: 16 },
+            });
+            expect(reapplied.apply()).toBe(true);
+            const reappliedPlan = reapplied.inversePlan;
+            if (!reappliedPlan) {
+                throw new Error('Expected a changed duplicate to produce an inverse plan');
+            }
+            const appliedTempo2 = tempoMapStore.value;
+            const appliedTimeSignature2 = timeSignatureMapStore.value;
+            expect(appliedTempo2?.changes.map(({ beat, tempo, curve }) => [beat, tempo, curve])).toEqual(
+                appliedTempo?.changes.map(({ beat, tempo, curve }) => [beat, tempo, curve])
+            );
+            expect(appliedTimeSignature2?.changes.map(({ beat, numerator }) => [beat, numerator])).toEqual(
+                appliedTimeSignature?.changes.map(({ beat, numerator }) => [beat, numerator])
+            );
+
+            expect(prepareTimelineMapStateRestore(reappliedPlan).apply()).toBe(true);
+            expect(tempoMapStore.value).toEqual(capturedTempo);
+            expect(timeSignatureMapStore.value).toEqual(capturedTimeSignature);
+
+            const redo = prepareTimelineMapStateRestore({
+                version: 1,
+                expected: reappliedPlan.replacement,
+                replacement: reappliedPlan.expected,
+            });
+            expect(redo.apply()).toBe(true);
+            expect(tempoMapStore.value).toEqual(appliedTempo2);
+            expect(timeSignatureMapStore.value).toEqual(appliedTimeSignature2);
+        });
+    });
+
     it.each([
         { type: 'insert' as const, atBeat: Number.NaN, durationBeats: 1 },
         { type: 'insert' as const, atBeat: -1, durationBeats: 1 },
@@ -1496,6 +1993,12 @@ describe('prepareTimelineMapTimeOperation', () => {
         { type: 'delete' as const, startBeat: 4, endBeat: 4 },
         { type: 'delete' as const, startBeat: 5, endBeat: 4 },
         { type: 'delete' as const, startBeat: 0, endBeat: Number.POSITIVE_INFINITY },
+        { type: 'duplicate' as const, startBeat: Number.NaN, endBeat: 4 },
+        { type: 'duplicate' as const, startBeat: -1, endBeat: 4 },
+        { type: 'duplicate' as const, startBeat: 4, endBeat: 4 },
+        { type: 'duplicate' as const, startBeat: 5, endBeat: 4 },
+        { type: 'duplicate' as const, startBeat: 0, endBeat: Number.POSITIVE_INFINITY },
+        { type: 'duplicate' as const, startBeat: 0, endBeat: Number.MAX_VALUE },
     ])('rejects an invalid $type operation before either owner write', (operation) => {
         setStoreStates(
             tempoState([tempoChange('tempo', 4)]),

@@ -57,6 +57,57 @@ describe('createOfflineYeastMidiProcessor', () => {
         trackStore.set(defaultTrackState);
     });
 
+    it('renders the short On Note phrase at its source frames in the offline route', () => {
+        const process = createOfflineYeastMidiProcessor({
+            resolvePpqPosition: ppqOf,
+            resolveMusicalPosition: musicalPosition,
+            projectionsByTrack: {
+                'track-a': [
+                    {
+                        id: 'arp',
+                        type: 'arpeggiator',
+                        bypassed: false,
+                        params: { gate: 0.52, swing: 0.07, rate_denom: 8 },
+                    },
+                ],
+            },
+        });
+        const events = [];
+        for (let i = 0; i < 16; i++) {
+            const at = 24_300 + i * 6000;
+            const note = [58, 61, 65, 70][i % 4];
+            if (note === undefined) {
+                throw new Error('missing fixture pitch');
+            }
+            events.push({
+                timeSamples: at,
+                timePpq: at / 24000,
+                trackId: 'track-a',
+                noteInstanceId: `source-${i}`,
+                kind: { type: 'noteOn' as const, channel: 0, note, velocity: 100 },
+            });
+            events.push({
+                timeSamples: at + 6000,
+                timePpq: (at + 6000) / 24000,
+                trackId: 'track-a',
+                noteInstanceId: `source-${i}`,
+                kind: { type: 'noteOff' as const, channel: 0, note },
+            });
+        }
+        const output = process({
+            trackId: 'track-a',
+            sampleRate: 48_000,
+            blockStartSamples: 24_000,
+            blockEndSamples: 126_000,
+            events,
+        });
+        const ons = output.filter((event) => event.kind.type === 'noteOn');
+        const offs = output.filter((event) => event.kind.type === 'noteOff');
+        expect(ons.map((event) => event.timeSamples)).toEqual(Array.from({ length: 16 }, (_, i) => 24_300 + i * 6000));
+        expect(offs.map((event) => event.timeSamples)).toEqual(ons.map((event) => event.timeSamples + 6240));
+        expect(offs.map((event) => event.noteInstanceId)).toEqual(ons.map((event) => event.noteInstanceId));
+    });
+
     it('captures the track rack before the first processing call can observe a replacement', () => {
         const process = createOfflineYeastMidiProcessor({
             resolvePpqPosition: ppqOf,

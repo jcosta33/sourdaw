@@ -1,7 +1,7 @@
 name: Feature
 description: Small enhancement that does not change a public contract. Consequential behavior is a Spec.
 title: "feat(scope): "
-labels: ["enhancement", "status:ready", "project:features"]
+labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
@@ -9,6 +9,7 @@ body:
         Consequential behavior is a Spec. Secrets stay in the artifact workspace (`AGENTS.md`, Artifacts).
 
         After create, add `priority:P*`.
+        The native issue status is Todo (`issue:file` sets it; choose Todo when filing in GitHub, whose UI defaults to Backlog).
 
   - type: dropdown
     id: scope

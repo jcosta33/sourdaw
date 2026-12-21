@@ -5,9 +5,9 @@ import { getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import type { trackStore } from '../../stores/trackStore';
 
 export function readRecordingClipOwner(clipId: string) {
-    const document = getCrdtDoc<{ tracks: NonNullable<typeof trackStore.value> }>('root');
+    const document = getCrdtDoc<{ tracks?: NonNullable<typeof trackStore.value> }>('root');
     const matches =
-        document?.tracks.tracks.flatMap((track) =>
+        document?.tracks?.tracks.flatMap((track) =>
             track.clips.filter((clip) => clip.id === clipId).map((clip) => ({ track, clip }))
         ) ?? [];
     if (matches.length !== 1) {

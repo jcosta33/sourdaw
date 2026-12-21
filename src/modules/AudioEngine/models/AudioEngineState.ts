@@ -138,7 +138,7 @@ export type AudioEngineDiagnostics = {
         latencyProfile: 'lowLatency' | 'highCapacity' | null;
         latencyHint: 'interactive' | 'playback' | null;
     };
-    /** Null only when the engine has no live AudioContext and is running its fallback shim. */
+    /** Null when the engine runs its fallback shim or the live context lacks playback statistics. */
     playback: AudioEnginePlaybackStats | null;
     graph: {
         trackStrips: number;
@@ -524,7 +524,7 @@ export type AudioEngine = {
      * a live one and reports silence as a measurement.
      */
     isAudioAvailable(): boolean;
-    /** Start a new Chrome latency min/average/max measurement window. */
+    /** Start a new latency min/average/max measurement window when playback statistics are available. */
     resetPlaybackLatencyStats(): void;
     dispose(): Promise<void>;
     resetGraph(): void;

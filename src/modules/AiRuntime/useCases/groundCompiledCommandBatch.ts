@@ -40,8 +40,11 @@ import { listRejectedActions } from './listRejectedActions';
 import { materializeActionStateGuards } from './materializeActionStateGuards';
 import { findExcludedDimensionEdit } from './perceptualConstraints/findExcludedDimensionEdit';
 import { readRequestPerceptualConstraints } from './perceptualConstraints/readRequestPerceptualConstraints';
+import { promptPlanningResults } from './promptPlanning/promptPlanningResults';
 import { readPlanningMarkerSignatures } from './readPlanningMarkerSignatures';
 import { validateActions } from './validateActions';
+
+const { boundedProviderFragment } = promptPlanningResults;
 
 type GroundCompiledCommandBatchInput = {
     toolCalls: readonly ToolCallResult[];
@@ -102,21 +105,6 @@ type GroundCompiledCommandBatchResult =
 
 type Bridged = ReturnType<typeof bridgeGroundedLlmToolCalls>;
 type Guarded = Extract<ReturnType<typeof materializeActionStateGuards>, { status: 'accepted' }>;
-
-/**
- * The rejected fragment a correction attempt gets to see. Provider-authored content stays bounded
- * here; the context labels it untrusted where it is serialized.
- */
-const MAX_REJECTED_FRAGMENT_LENGTH = 512;
-
-function boundedProviderFragment(value: unknown): string | undefined {
-    try {
-        const serialized = JSON.stringify(value);
-        return serialized === undefined ? undefined : serialized.slice(0, MAX_REJECTED_FRAGMENT_LENGTH);
-    } catch {
-        return undefined;
-    }
-}
 
 /** What the adopted compilations were compiled against, which the bridge checks against this batch. */
 function buildTransformProof(input: GroundCompiledCommandBatchInput) {

@@ -18,11 +18,16 @@ import {
     publicSoundUi,
     renderSoundProfile,
     soundHash,
+    withoutPostCaptureControls,
     type CompiledSoundDevice,
     type SoundRender,
-    type SoundUi,
 } from '../../../__tests__/faustSoundOracle';
-import { faustSoundProfiles, type SoundProfile } from '../../../__tests__/faustSoundProfiles';
+import {
+    faustSoundProfiles,
+    POST_CAPTURE_CONTROLS,
+    type SoundProfile,
+    type SoundUi,
+} from '../../../__tests__/faustSoundProfiles';
 import { type FaustModule } from '../../../models/FaustEngineTypes';
 import { loadFaustCompilerForSpec } from '../../../testing/loadFaustCompilerForSpec';
 import { registerBuiltinFaustDSP } from '../builtinDSP';
@@ -144,6 +149,9 @@ describe('shipped Faust PCM against immutable pre-upgrade sound', () => {
         if (process.env.SOURDAW_CAPTURE_FAUST_0185 && !capture) {
             throw new Error('Invalid one-shot old Faust capture token');
         }
+        if (capture && POST_CAPTURE_CONTROLS.length > 0) {
+            throw new Error('Faust old-sound capture cannot run while POST_CAPTURE_CONTROLS is non-empty');
+        }
         compiler = await loadFaustCompilerForSpec();
         if (!capture) {
             manifest = JSON.parse(readFileSync(join(FIXTURE_DIR, 'manifest.json'), 'utf8')) as Manifest;
@@ -221,7 +229,8 @@ describe('shipped Faust PCM against immutable pre-upgrade sound', () => {
         async (profile) => {
             const source = sourceOf(profile);
             const device = await deviceFor(source.module);
-            const actual = await renderSoundProfile(device, profile);
+            const declared = POST_CAPTURE_CONTROLS.filter((control) => control.file === profile.file);
+            const actual = await renderSoundProfile(device, profile, declared);
             firstRender ??= actual;
             const bytes = encodeSoundStreams(actual);
             if (capture) {
@@ -245,7 +254,7 @@ describe('shipped Faust PCM against immutable pre-upgrade sound', () => {
             const baseline = gunzipSync(zipped);
             expect(soundHash(baseline)).toBe(frozen.pcmSha256);
             const difference = compareSoundStreams(baseline, actual, manifest.tolerance);
-            expect(publicSoundUi(device.ui)).toEqual(publicSoundUi(frozen.ui));
+            expect(publicSoundUi(withoutPostCaptureControls(device.ui, declared))).toEqual(publicSoundUi(frozen.ui));
             expect(actual.appliedControls).toEqual(frozen.appliedControls);
             expect(actual.inputSha256).toBe(frozen.inputSha256);
             expect(
@@ -292,6 +301,65 @@ describe('shipped Faust PCM against immutable pre-upgrade sound', () => {
         }
         expect(ui[0]!.items[0]!.index).toBe(8);
         expect(publicSoundUi(ui)[0]!.items?.[0]).toMatchObject({ meta: [{ index: 'public metadata is retained' }] });
+    });
+
+    it('removes only a declared post-capture control and only when it is present as declared', () => {
+        const declared = POST_CAPTURE_CONTROLS.filter((control) => control.file === 'stereo-widener.dsp');
+        const [control] = declared;
+        if (!control) {
+            throw new Error('The stereo widener post-capture control must be declared');
+        }
+        const leaf = (address: string, changes: Partial<SoundUi> = {}): SoundUi => ({
+            type: 'hslider',
+            address,
+            init: 1,
+            min: 0,
+            max: 1,
+            step: 1,
+            ...changes,
+        });
+        const width = leaf('/Stereo_Widener/width');
+        const declaredLeaf = (changes: Partial<SoundUi> = {}): SoundUi => ({
+            ...structuredClone(control.expected),
+            ...changes,
+        });
+        const frozen = [{ type: 'vgroup', items: [width] }];
+        const current = [{ type: 'vgroup', items: [width, declaredLeaf()] }];
+        expect(withoutPostCaptureControls(current, declared)).toEqual(frozen);
+        const address = control.expected.address;
+        expect(() => withoutPostCaptureControls(frozen, declared)).toThrow(
+            `Declared post-capture control is absent: ${address}`
+        );
+        const differs = `Post-capture control differs from its declaration: ${address}`;
+        for (const change of [
+            { init: control.expected.init === 0 ? 1 : 0 },
+            { min: control.expected.min - 1 },
+            { max: control.expected.max + 1 },
+            { step: control.expected.step + 1 },
+            { type: 'vslider' },
+            { label: `${control.expected.label}_drift` },
+            { shortname: `${control.expected.shortname}_drift` },
+            { meta: [{ unit: 'Hz' }] },
+        ]) {
+            const changed = [{ type: 'vgroup', items: [width, declaredLeaf(change)] }];
+            expect(() => withoutPostCaptureControls(changed, declared)).toThrow(differs);
+        }
+        const nested = [
+            {
+                type: 'vgroup',
+                items: [width, declaredLeaf({ items: [leaf('/Stereo_Widener/nested')] })],
+            },
+        ];
+        expect(() => withoutPostCaptureControls(nested, declared)).toThrow(differs);
+        const duplicated = [{ type: 'vgroup', items: [width, declaredLeaf(), declaredLeaf()] }];
+        expect(() => withoutPostCaptureControls(duplicated, declared)).toThrow(
+            `Declared post-capture control is duplicated: ${address}`
+        );
+        const extra = leaf('/Stereo_Widener/x', { init: 0 });
+        const undeclared = [{ type: 'vgroup', items: [width, declaredLeaf(), extra] }];
+        const result = withoutPostCaptureControls(undeclared, declared);
+        expect(result).toEqual([{ type: 'vgroup', items: [width, extra] }]);
+        expect(result).not.toEqual(frozen);
     });
 
     it('rejects an output-sample perturbation without changing the frozen fixture', () => {

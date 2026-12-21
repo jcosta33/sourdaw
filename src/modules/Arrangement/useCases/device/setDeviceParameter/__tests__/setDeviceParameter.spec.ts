@@ -248,6 +248,19 @@ describe('setDeviceParameter', () => {
         expect(mocks.recordAutomationValue).not.toHaveBeenCalled();
     });
 
+    it.each(['write', 'touch', 'latch'] as const)('keeps Crust True Peak manual in %s mode', (automationMode) => {
+        const track = createTrack({ id: 't1', name: 't1', kind: 'audio' });
+        track.devices = [
+            { id: 'crust-1', name: 'Crust', type: 'crust', bypassed: false, parameterValues: { truePeak: 0 } },
+        ];
+        track.automationMode = automationMode;
+        setTrackState([track]);
+        mocks.transportStoreValue = { isPlaying: true };
+        expect(setDeviceParameter('crust-1', 'truePeak', 1)).toBe(true);
+        expect(mocks.updateDeviceParam).toHaveBeenCalledWith('t1', 'crust-1', 'truePeak', 1);
+        expect(mocks.recordAutomationValue).not.toHaveBeenCalled();
+    });
+
     it.each(['write', 'touch', 'latch'] as const)('still records Grinder Gain in %s mode', (automationMode) => {
         const track = makeGrinderTrack('t1');
         track.automationMode = automationMode;

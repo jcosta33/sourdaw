@@ -4,6 +4,7 @@ import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import * as synthVoices from '#/modules/Synth/useCases';
 import { gainToDb } from '#/utils/audioLevelLaw';
 
+import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { builtinSynthVoice } from '../../scheduling/builtinSynthVoice';
 import { renderTrackSubgraphOffline } from '../renderTrackSubgraphOffline';
 
@@ -383,6 +384,7 @@ describe('frozen print / replay mixer parity', () => {
                 };
             },
         });
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
