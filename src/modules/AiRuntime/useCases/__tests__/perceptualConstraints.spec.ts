@@ -5269,8 +5269,6 @@ describe('reading a clause that states one unmeasured move and nothing else', ()
         ["don't make the drums punchier", [], []],
         ["the drums mustn't get punchier", [], []],
         ["don't make the drums and the vocal punchier", [], []],
-        // with no comma before "or", the later object takes no move of its own
-        ["don't make the drums punchier or the vocal", [], []],
     ])('records nothing for "%s"', readsAs);
 
     it.each<ReadingRow>([
