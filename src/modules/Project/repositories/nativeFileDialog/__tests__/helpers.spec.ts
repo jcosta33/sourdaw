@@ -161,4 +161,38 @@ describe('openViaBrowser', () => {
             child.remove();
         }
     });
+
+    it('settles a dismissed pick on the next key press', async () => {
+        vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
+
+        const pending = openViaBrowser({});
+        window.dispatchEvent(new Event('focus'));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+        await expect(pending).resolves.toBeNull();
+    });
+
+    it('keeps waiting for a late change instead of settling on a focus timer', async () => {
+        vi.useFakeTimers();
+        let input: HTMLInputElement | undefined;
+        const file = new File(['content'], 'song.sourdaw');
+        vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+            input = this;
+        });
+
+        const pending = openViaBrowser({});
+        let settled = false;
+        void pending.then(() => {
+            settled = true;
+        });
+        window.dispatchEvent(new Event('focus'));
+        await vi.advanceTimersByTimeAsync(1000);
+        if (input === undefined) {
+            throw new Error('openViaBrowser did not create its file input');
+        }
+        expect(settled).toBe(false);
+        dispatchFileSelection(input, [file]);
+
+        await expect(pending).resolves.toEqual([file]);
+    });
 });
