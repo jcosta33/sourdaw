@@ -1956,7 +1956,7 @@ describe('superseded branches', () => {
 
         const namedArgs = parsePruneRemoteBranchesArgs(['--apply', '--branch', NAME]);
 
-        it('keeps both when a second named run overlaps the first', () => {
+        it('keeps both when each is named by its own run', () => {
             const remote = remoteHolders();
             function runNamed(name: string, beforeDelete: () => void): void {
                 const { port } = holderWorld(remote, {
@@ -1976,7 +1976,9 @@ describe('superseded branches', () => {
                 );
             }
 
+            // The nested start is the overlap a regressed guard loses to; a kept branch never starts it.
             runNamed(NAME, () => runNamed('fix/other', () => undefined));
+            runNamed('fix/other', () => undefined);
 
             expect(remote.map((candidate) => candidate.name)).toEqual(['main', NAME, 'fix/other']);
         });
@@ -1999,7 +2001,7 @@ describe('superseded branches', () => {
             expect(deleteCalls).toEqual([NAME]);
         });
 
-        it('keeps every named holder whichever revision is judged first', () => {
+        it('does not count a branch already kept for one revision as a survivor for the next', () => {
             const secondRevision = '2222222222222222222222222222222222222222';
             const tipA = 'a'.repeat(40);
             const tipB = 'b'.repeat(40);
@@ -2041,6 +2043,15 @@ describe('superseded branches', () => {
 
             expect(pruneRemoteBranches(args, port, collectingLog().log)).toBe(0);
             expect(asked.filter((number) => number === 8051)).toHaveLength(1);
+        });
+
+        it('deletes the named branch when an open pull request is based on the unnamed superseded holder', () => {
+            const { port, deleteCalls } = holderWorld(remoteHolders(), {
+                baseDependentsFor: () => new Map([['fix/other', [openPr(9, 'tip-child')]]]),
+            });
+
+            expect(pruneRemoteBranches(namedArgs, port, collectingLog().log)).toBe(0);
+            expect(deleteCalls).toEqual([NAME]);
         });
 
         it('refuses the run when only the unnamed branch cannot be compared', () => {

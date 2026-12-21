@@ -517,7 +517,15 @@ export function pruneRemoteBranches(
         if (planned !== 'unmerged' || isSelected(holder.name)) {
             return planned;
         }
-        return classifyWithSupersession(holder, requireListing(prMap, holder.name), port, log).branchClass;
+        // The class a run naming this holder would plan.
+        const { branchClass } = classifyWithSupersession(holder, requireListing(prMap, holder.name), port, log);
+        if (
+            branchClass === 'superseded' &&
+            dependentBlockReason(requireListing(dependents, holder.name)) !== undefined
+        ) {
+            return 'open';
+        }
+        return branchClass;
     };
     retainMeasurementRevisionHolders(branches, selectedBranches, classes, holderClass, port, log);
     const selectedClasses = new Map(Array.from(classes).filter(([name]) => isSelected(name)));

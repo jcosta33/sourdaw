@@ -105,8 +105,8 @@ branch that merely cannot be compared holds nothing and is passed over, while
 any comparison that cannot be answered still refuses and deletes nothing.
 Other branches are compared with a recorded revision only when a branch the run
 could delete holds it or cannot be compared with it. Another branch holding the
-revision counts as a survivor only when this prune could not delete it, and its
-supersession evidence is read at that point.
+revision counts as a survivor only when no `branch:prune` run could delete it,
+and its supersession evidence is read at that point.
 Ledger-measurement pair branches (`ledger-measurement/<head>/<main>`, exactly two full commit ids)
 belong to no pull request, so the merged-PR rule never reaches them. A pair branch is deleted once
 no run of it is queued or in progress and either its head is no open pull request's head (closed,
