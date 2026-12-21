@@ -331,12 +331,18 @@ mod nonfinite_recovery_tests {
         let in_l = instance.get_input_left_ptr();
         let in_r = instance.get_input_right_ptr();
         for i in 0..len {
-            // SAFETY: `in_l` and `in_r` point to `MAX_GRINDER_BLOCK_SIZE` (2048) samples
-            // allocated in `GrinderInstance::new`, and `i < len <= 2048` with no aliasing refs.
-            unsafe {
-                *in_l.add(i) = left_vals[i];
-                *in_r.add(i) = right_vals[i];
-            }
+            // SAFETY: `in_l` points to `MAX_GRINDER_BLOCK_SIZE` (2048) samples allocated in
+            // `GrinderInstance::new`, and `i < len <= 2048` with no aliasing refs.
+            let left_offset = unsafe { in_l.add(i) };
+            // SAFETY: `in_r` points to `MAX_GRINDER_BLOCK_SIZE` (2048) samples allocated in
+            // `GrinderInstance::new`, and `i < len <= 2048` with no aliasing refs.
+            let right_offset = unsafe { in_r.add(i) };
+            // SAFETY: `left_offset` is in bounds of the input buffer allocated in
+            // `GrinderInstance::new`, with no aliasing refs.
+            unsafe { *left_offset = left_vals[i] };
+            // SAFETY: `right_offset` is in bounds of the input buffer allocated in
+            // `GrinderInstance::new`, with no aliasing refs.
+            unsafe { *right_offset = right_vals[i] };
         }
     }
 
@@ -380,15 +386,13 @@ mod nonfinite_recovery_tests {
     ) -> (Vec<f32>, Vec<f32>) {
         assert!(!out_l.is_null());
         let out_r = instance.get_right_ptr();
-        // SAFETY: `out_l` and `out_r` point to `output_left` / `output_right` of length
-        // `MAX_GRINDER_BLOCK_SIZE` (2048) samples, `frames <= 2048`, and `instance` is not mutated
-        // while these slices are copied out.
-        unsafe {
-            (
-                std::slice::from_raw_parts(out_l, frames).to_vec(),
-                std::slice::from_raw_parts(out_r, frames).to_vec(),
-            )
-        }
+        // SAFETY: `out_l` points to `output_left` of length `MAX_GRINDER_BLOCK_SIZE` (2048)
+        // samples, `frames <= 2048`, and `instance` is not mutated while the slice is copied out.
+        let left = unsafe { std::slice::from_raw_parts(out_l, frames).to_vec() };
+        // SAFETY: `out_r` points to `output_right` of length `MAX_GRINDER_BLOCK_SIZE` (2048)
+        // samples, `frames <= 2048`, and `instance` is not mutated while the slice is copied out.
+        let right = unsafe { std::slice::from_raw_parts(out_r, frames).to_vec() };
+        (left, right)
     }
 
     fn fill_sine(left: &mut [f32], right: &mut [f32], start_sample: usize) {

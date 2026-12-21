@@ -952,7 +952,8 @@ mod tests {
         }
 
         let mut last_silence = 0.0_f32;
-        for n in 0..4_096 {
+        // The 15 Hz DC blocker's tail decays slower than the filter states it replaces.
+        for n in 0..8_192 {
             let actual = cond.process_sample(0.0);
             let expected = reference.process_sample(0.0);
             assert!(actual.is_finite());
