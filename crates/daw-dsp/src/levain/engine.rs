@@ -1306,13 +1306,9 @@ impl LevainEngine {
                 self.expression.vibrato.onset_delay = value.clamp(0.0, 2.0)
             }
             "expression_dynamic_crossfade_time" => {
-                // Reconfigure the crossfader alpha — rebuild it at the new time.
-                let curve = self.expression.crossfader.curve;
-                self.expression.crossfader = super::expression::DynamicCrossfader::new(
-                    self.sample_rate,
-                    value.clamp(0.001, 2.0),
-                );
-                self.expression.crossfader.curve = curve;
+                self.expression
+                    .crossfader
+                    .set_crossfade_time(value.clamp(0.001, 2.0));
             }
 
             // ── Performance intelligence ─────────────────────────────
