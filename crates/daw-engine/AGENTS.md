@@ -170,10 +170,13 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   wheel claim; a refusal is counted, not retried. A stop, a locate or a wrap later in the
   drain drops every chase banked before it, because the position it was folded for is gone. A
   live message queued later in the drain supersedes the banked chases it outdates: the same
-  channel and controller, bend or pressure; Reset All Controllers drops the chases of the state
-  it resets (bend, channel pressure and every controller outside the RP-015 exemptions: 0, 32,
-  7, 10, 70 to 79, 91 to 95); a registered-parameter or Data Entry message (6, 38, 96 to 101)
-  drops the channel's whole banked registered-parameter block. A release of the player's live holds
+  channel and controller, bend or pressure; Reset All Controllers drops the chased bend, channel
+  pressure and controller state other than the RP-015 exemptions (0, 32, 7, 10, 70 to 79, 91 to 95) and the registered-parameter family, and keeps the channel's banked registered-parameter
+  block: RP-015 nulls the RPN/NRPN selection while the parameter data stays, so the reset
+  transforms that block to restore its data and end on the null selection (101 then 100 at 127,
+  banked through the fixed-size bank when a registered message was kept). A registered-parameter
+  or Data Entry message (6, 38, 96 to 101) drops the channel's whole banked registered-parameter
+  block. A release of the player's live holds
   speaks for the player but states no position, so its lift or centred bend
   outdates no banked chase: the chase lands behind it and the instrument ends on
   the stored state. A chase presses pedals only, except the lift a stored

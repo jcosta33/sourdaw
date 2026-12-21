@@ -2271,13 +2271,23 @@ const MIDI_SWITCH_THRESHOLD: u8 = 64;
 /// Decrement (96, 97).
 const REGISTERED_PARAMETER_CONTROLLERS: [u8; 8] = [99, 98, 101, 100, 6, 38, 96, 97];
 
+/// The RPN select controllers, in the order MIDI RP-015 nulls the selection.
+const RPN_SELECT_CONTROLLERS: [u8; 2] = [101, 100];
+
+/// The value RP-015 writes to both RPN selects to null the selection.
+const RPN_NULL_SELECT_VALUE: u8 = 127;
+
 /// Whether a live channel message makes a chase banked earlier in the drain on
 /// its channel stale.
 ///
 /// Reset All Controllers returns every controller, bend and pressure the chase
 /// restored, except the controllers MIDI RP-015 leaves as they were
-/// ([`reset_all_controllers_leaves_unchanged`]); the chase of an exempted
-/// controller still restores state the reset did not touch. A
+/// ([`reset_all_controllers_leaves_unchanged`]) and the registered-parameter
+/// family, whose data restore stays: RP-015 nulls the RPN/NRPN selection and
+/// keeps the parameter data, so
+/// [`AudioScheduler::supersede_banked_chases`] keeps the channel's banked
+/// registered-parameter block and ends it on the null selection. The chase of
+/// an exempted controller still restores state the reset did not touch. A
 /// registered-parameter message changes which parameter the channel's Data
 /// Entry means, so it outdates the whole banked registered-parameter block: a
 /// fragment of it delivered behind the player's message would write the chased
@@ -2285,7 +2295,7 @@ const REGISTERED_PARAMETER_CONTROLLERS: [u8; 8] = [99, 98, 101, 100, 6, 38, 96, 
 /// of the same state.
 fn live_message_supersedes_chase(live: MidiChannelMessage, banked: MidiChannelMessage) -> bool {
     if is_control_change(live, CC_RESET_ALL_CONTROLLERS) {
-        return reset_all_controllers_changes(banked);
+        return reset_all_controllers_changes(banked) && !is_registered_parameter_message(banked);
     }
     if is_registered_parameter_message(live) {
         return is_registered_parameter_message(banked);
@@ -2293,12 +2303,15 @@ fn live_message_supersedes_chase(live: MidiChannelMessage, banked: MidiChannelMe
     same_message_key(banked, live)
 }
 
-/// Whether a Reset All Controllers changes the state `message` restored.
+/// Whether a Reset All Controllers resets the state `message` restored.
 ///
 /// MIDI RP-015 leaves bank select (0, 32), volume (7), pan (10), sound
 /// controllers (70 to 79) and effect depths (91 to 95) as they were, and
 /// channel mode messages (120 to 127) are never banked as a chase. Everything
-/// else is reset.
+/// else is reset. The registered-parameter family is reset in its selection
+/// alone: RP-015 nulls the RPN/NRPN selection while the parameter data stays,
+/// so its chase is transformed to end on the null selection rather than
+/// dropped ([`live_message_supersedes_chase`]).
 fn reset_all_controllers_changes(message: MidiChannelMessage) -> bool {
     match message {
         MidiChannelMessage::ControlChange { controller, .. } => {
@@ -6271,7 +6284,7 @@ impl ActiveEffect {
     ) -> bool {
         // The player's word is newer than a chase this drain banked earlier,
         // whether the device took it or owes it.
-        self.supersede_banked_chases(&event);
+        self.supersede_banked_chases(&event, diagnostics);
         self.send_live_message_keeping_chases(event, diagnostics)
     }
 
@@ -6313,16 +6326,50 @@ impl ActiveEffect {
     /// A live channel message queued now is newer than a chase banked earlier
     /// in the drain on its channel, so every chase it outdates
     /// ([`live_message_supersedes_chase`]) is dropped rather than delivered
-    /// behind it and overriding the player. A chase banked after it, by an
+    /// behind it and overriding the player. A Reset All Controllers leaves the
+    /// channel's banked registered-parameter messages to restore their data
+    /// (RP-015 nulls the selection and keeps the parameter data) and appends
+    /// the null RPN selection after them, through this device's fixed-size
+    /// bank, when a registered message was kept. A chase banked after it, by an
     /// edge later in the drain, is the newer word and is kept.
-    fn supersede_banked_chases(&mut self, live: &MidiNoteEvent) {
+    fn supersede_banked_chases(
+        &mut self,
+        live: &MidiNoteEvent,
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+    ) {
         if live.is_note() {
             return;
         }
+        let reset_all_controllers = is_control_change(live.message, CC_RESET_ALL_CONTROLLERS);
+        let mut kept_registered_parameter = false;
         self.deferred_chases.retain_mut(|banked| {
-            !(banked.channel == live.channel
-                && live_message_supersedes_chase(live.message, banked.message))
+            let on_live_channel = banked.channel == live.channel;
+            let superseded =
+                on_live_channel && live_message_supersedes_chase(live.message, banked.message);
+            if !superseded
+                && reset_all_controllers
+                && on_live_channel
+                && is_registered_parameter_message(banked.message)
+            {
+                kept_registered_parameter = true;
+            }
+            !superseded
         });
+        if !kept_registered_parameter {
+            return;
+        }
+        for controller in RPN_SELECT_CONTROLLERS {
+            let null_selection = MidiNoteEvent::channel_message(
+                live.channel,
+                MidiChannelMessage::ControlChange {
+                    controller,
+                    value: RPN_NULL_SELECT_VALUE,
+                },
+            );
+            if !self.deferred_chases.try_push(null_selection) {
+                diagnostics.record_scheduler_event_buffer_overflow(1);
+            }
+        }
     }
 
     /// Queue one banked chase behind the drain's debts and track what reached

@@ -168,6 +168,37 @@ fn a_live_message_supersedes_a_banked_chase_without_allocating() {
 }
 
 #[test]
+fn a_live_reset_all_controllers_keeps_the_registered_data_without_allocating() {
+    let (mut harness, received) = playing_harness();
+    let (mut left, mut right) = (vec![0.0; BLOCK], vec![0.0; BLOCK]);
+    harness.queue_in_one_drain([
+        chase(101, 0),
+        chase(100, 0),
+        chase(6, 12),
+        live_control(121, 0),
+    ]);
+    assert_no_alloc::assert_no_alloc(|| {
+        harness.scheduler.update_graph();
+        harness
+            .scheduler
+            .process_block(&mut left, &mut right, BLOCK);
+    });
+
+    assert_eq!(
+        delivered(&received),
+        vec![
+            Delivered::Control(121, 0),
+            Delivered::Control(101, 0),
+            Delivered::Control(100, 0),
+            Delivered::Control(6, 12),
+            Delivered::Control(101, 127),
+            Delivered::Control(100, 127)
+        ],
+        "the reset keeps the registered data and appends the null selection without allocating"
+    );
+}
+
+#[test]
 fn a_chase_for_a_device_bypassed_later_in_the_drain_is_dropped_untracked() {
     let (mut harness, received) = playing_harness();
     harness.send_in_one_drain([chase(64, 127), GraphCommand::SetBypass(7, true)]);
@@ -363,6 +394,167 @@ fn a_live_reset_all_controllers_drops_every_chase_on_its_channel() {
         delivered(&received),
         vec![Delivered::Control(121, 0), Delivered::Control(1, 70)],
         "channel 0's chases are dropped and channel 1's survive"
+    );
+}
+
+#[test]
+fn a_live_reset_all_controllers_keeps_the_registered_data_and_nulls_the_selection() {
+    let (mut harness, received) = playing_harness();
+    harness.send_in_one_drain([
+        chase(101, 0),
+        chase(100, 0),
+        chase(6, 12),
+        live_control(121, 0),
+    ]);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![
+            Delivered::Control(121, 0),
+            Delivered::Control(101, 0),
+            Delivered::Control(100, 0),
+            Delivered::Control(6, 12),
+            Delivered::Control(101, 127),
+            Delivered::Control(100, 127)
+        ],
+        "RP-015 nulls the selection while the chase still restores the parameter data"
+    );
+}
+
+#[test]
+fn a_live_reset_all_controllers_drops_the_other_chased_state_and_keeps_the_registered_block() {
+    let (mut harness, received) = playing_harness();
+    harness.send_in_one_drain([
+        chase(1, 100),
+        chase(101, 0),
+        chase(100, 0),
+        chase(6, 12),
+        chased(MidiChannelMessage::PitchBend { value: 9_000 }),
+        chased(MidiChannelMessage::ChannelPressure { value: 40 }),
+        live_control(121, 0),
+    ]);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        handed(&received),
+        vec![
+            control(121, 0),
+            control(101, 0),
+            control(100, 0),
+            control(6, 12),
+            control(101, 127),
+            control(100, 127)
+        ],
+        "CC1, the bend and the pressure are dropped; the registered block is kept and ends null"
+    );
+}
+
+#[test]
+fn a_live_reset_all_controllers_leaves_another_channels_registered_block_alone() {
+    let (mut harness, received) = playing_harness();
+    harness.send_in_one_drain([
+        chase(101, 0),
+        chase(100, 0),
+        chase(6, 12),
+        GraphCommand::ChaseMidi(7, MidiNoteEvent::channel_message(1, control(101, 5))),
+        GraphCommand::ChaseMidi(7, MidiNoteEvent::channel_message(1, control(100, 9))),
+        GraphCommand::ChaseMidi(7, MidiNoteEvent::channel_message(1, control(6, 3))),
+        live_control(121, 0),
+    ]);
+    harness.render(BLOCK);
+
+    let channels_and_messages: Vec<(i16, MidiChannelMessage)> = messages(&received)
+        .into_iter()
+        .map(|(_, channel, message)| (channel, message))
+        .collect();
+    assert_eq!(
+        channels_and_messages,
+        vec![
+            (0, control(121, 0)),
+            (0, control(101, 0)),
+            (0, control(100, 0)),
+            (0, control(6, 12)),
+            (1, control(101, 5)),
+            (1, control(100, 9)),
+            (1, control(6, 3)),
+            (0, control(101, 127)),
+            (0, control(100, 127))
+        ],
+        "the reset transforms only its own channel's registered block"
+    );
+}
+
+#[test]
+fn a_full_bank_counts_the_null_selection_it_cannot_append() {
+    let mut harness = Harness::new(256);
+    let _received = track_with_message_recorder(&mut harness, 1, 7);
+    harness.playing();
+    harness.render(BLOCK);
+    harness.send(GraphCommand::SetBypass(7, true));
+    let mut chases: Vec<GraphCommand> = (0..126)
+        .map(|index| {
+            GraphCommand::ChaseMidi(
+                7,
+                MidiNoteEvent::channel_message(1, control((index % 120) as u8, 1)),
+            )
+        })
+        .collect();
+    chases.push(chase(101, 0));
+    chases.push(live_control(121, 0));
+    harness.send_in_one_drain(chases);
+
+    let overflows = harness
+        .scheduler
+        .midi_rt_diagnostics
+        .snapshot()
+        .scheduler_event_buffer_overflows;
+    assert_eq!(
+        overflows, 1,
+        "the null RPN LSB the full bank refused is counted"
+    );
+}
+
+#[test]
+fn a_live_registered_parameter_message_after_a_reset_drops_the_transformed_block() {
+    let (mut harness, received) = playing_harness();
+    harness.send_in_one_drain([
+        chase(101, 0),
+        chase(100, 0),
+        chase(6, 12),
+        chase(7, 100),
+        live_control(121, 0),
+        live_control(101, 0),
+    ]);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![
+            Delivered::Control(121, 0),
+            Delivered::Control(101, 0),
+            Delivered::Control(7, 100)
+        ],
+        "the later live select drops every registered message the reset kept and appended"
+    );
+}
+
+#[test]
+fn a_locate_after_a_reset_drops_the_transformed_registered_block_and_its_nulls() {
+    let (mut harness, received) = playing_harness();
+    harness.send_in_one_drain([
+        chase(101, 0),
+        chase(100, 0),
+        chase(6, 12),
+        live_control(121, 0),
+        GraphCommand::SeekFrames(LOCATE_FRAME),
+    ]);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![Delivered::Control(121, 0)],
+        "the edge drops the whole bank, the appended null selection included"
     );
 }
 
