@@ -9,10 +9,10 @@ import { resolveFrozenMidiControllerPasses, type MidiStoreState } from '#/module
 import { PITCH_BEND_CENTER } from '#/utils/midiData';
 
 import { type AudioGraphMidiChannelEvent } from '../../models/AudioGraphBackend';
+import { type OfflineRegisteredParameterChaseProjector } from '../../models/RegisteredParameterChase';
 import {
     type OfflineChannelBendProjector,
     type OfflineClipControllerProjector,
-    type OfflineRegisteredParameterChaseProjector,
 } from '../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { type ResolvedClip } from '../offlineRender/resolveTrackClipsWithComping';
 

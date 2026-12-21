@@ -11,7 +11,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { configureOfflineMidiEventProjection } from '../configureOfflineMidiEventProjection';
-import { registeredParameterChase } from '../registeredParameterChase';
+import { registeredParameterChase } from '../../ports/registeredParameterChase';
 
 describe('configureOfflineMidiEventProjection', () => {
     it('hands the registered-parameter fold to the port the live producer reads', () => {

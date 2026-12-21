@@ -27,13 +27,13 @@ import {
     type AudioGraphCommandBatch,
     type AudioGraphScheduledMidiEvent,
 } from '../../../models/AudioGraphBackend';
+import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import {
     type OfflineClipControllerProjector,
     type OfflineMidiEventProjector,
 } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { offlineMidiEventProjectorState } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
-import { registeredParameterChase } from '../../registeredParameterChase';
 import { armNativeLiveMidiWriter } from '../armNativeLiveMidiWriter';
 import { disarmNativeLiveMidiWriter } from '../disarmNativeLiveMidiWriter';
 import { isMidiNoteEvent } from '../isMidiNoteEvent';

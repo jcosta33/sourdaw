@@ -1,4 +1,4 @@
-import { type OfflineRegisteredParameterChaseProjector } from '../repositories/offlineScheduler/offlineMidiEventProjectorState';
+import { type OfflineRegisteredParameterChaseProjector } from '../models/RegisteredParameterChase';
 
 let registeredFold: OfflineRegisteredParameterChaseProjector | null = null;
 

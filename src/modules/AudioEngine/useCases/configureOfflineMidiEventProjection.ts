@@ -1,8 +1,8 @@
-import { type OfflineRegisteredParameterChaseProjector } from '../repositories/offlineScheduler/offlineMidiEventProjectorState';
+import { type OfflineRegisteredParameterChaseProjector } from '../models/RegisteredParameterChase';
+import { registeredParameterChase } from '../ports/registeredParameterChase';
 import { setOfflineMidiEventProjector } from '../repositories/offlineScheduler/setOfflineMidiEventProjector';
 
 import { offlineRenderCapturePorts } from './offlineRender/offlineRenderCapturePorts';
-import { registeredParameterChase } from './registeredParameterChase';
 
 type ConfigureOfflineMidiEventProjectionInput = Omit<
     Parameters<typeof setOfflineMidiEventProjector>[0],
