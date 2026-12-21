@@ -1,6 +1,6 @@
 import type { Scenario } from '../scenarioTypes';
 import type { OutputWatch } from './outputGuard';
-import type { RunRecord } from './runRecord';
+import type { RunProgress, RunRecord } from './runRecord';
 import type { CalibrationRecord } from './transportDriver';
 import type { ElectronApplication, Page } from 'playwright';
 
@@ -19,5 +19,7 @@ export type RunContext = {
     page: Page;
     app: ElectronApplication;
     record: RunRecord;
+    /** Prints step boundaries and notes, and rewrites run.json at each boundary. */
+    progress: RunProgress;
     state: RunState;
 };
