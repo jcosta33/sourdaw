@@ -267,6 +267,8 @@ describe('a collective protection the closed forms do not read', () => {
         ['keep the other buses unchanged', 'the other buses'],
         ['keep the other stuff unchanged', 'the other stuff'],
         ['keep the other faders unchanged', 'the other faders'],
+        ['and the other tracks stay as they are', 'and the other tracks'],
+        ['keep the rest of the Bass track unchanged', 'the rest of the Bass track'],
     ])('reports "%s" unresolved', (protection, phrase) => {
         expect(readCore(`${CUT}${protection}`)).toEqual({ ...NOTHING, unresolved: [phrase] });
     });
@@ -280,13 +282,6 @@ describe('a collective protection the closed forms do not read', () => {
         'everything besides Vocals stays unchanged',
     ])('reports the excepted clause "%s" unresolved', (protection) => {
         expect(readCore(`${CUT}${protection}`)).toEqual({ ...NOTHING, unresolved: [protection] });
-    });
-
-    it('protects the rest in "and the other tracks stay as they are"', () => {
-        expect(readCore(`${CUT}and the other tracks stay as they are`)).toEqual({
-            ...NOTHING,
-            protectedTrackIds: REST_IDS,
-        });
     });
 
     it('keeps the Bass protected and reports the excepted clause beside it unresolved', () => {
@@ -323,9 +318,16 @@ describe('a collective protection the closed forms do not read', () => {
         'keep everything balanced',
         'keep any reverb unchanged',
         'keep all the drums unchanged',
-        'leave everything but make the vocals the same',
     ])('reads nothing from "%s"', (protection) => {
         expect(readCore(`${CUT}${protection}`)).toEqual(NOTHING);
+    });
+
+    // "make the vocals the same" is its own closed clause, as on main; the excepted form must not swallow it.
+    it('reads only the Vocals clause in "leave everything but make the vocals the same"', () => {
+        expect(readCore(`${CUT}leave everything but make the vocals the same`)).toEqual({
+            ...NOTHING,
+            protectedTrackIds: [vocals.id],
+        });
     });
 
     it('keeps a refinement reading of the rest of the mix inert', () => {

@@ -252,7 +252,13 @@ function parseSlotMember(input: {
         }
     }
     const member = unboundOwner ?? readMember({ tokens, phrase, slot, possessive: raw.some(isPossessiveS), objects });
-    const refused = refuseUnreadCollectiveMember(member, slot, raw.slice(countLeadingVerbs(raw)), restTrackIds);
+    const refused = refuseUnreadCollectiveMember(
+        member,
+        slot,
+        raw.slice(countLeadingVerbs(raw)),
+        original.slice(countLeadingVerbs(original)),
+        restTrackIds
+    );
     return { member: refused, tokens, complete: fullyStatesTrackMember(tokens) };
 }
 
