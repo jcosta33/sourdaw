@@ -1,7 +1,8 @@
-import type { Locator } from 'playwright';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { EXPORT_NO_PROGRESS_MS, judgeExportText, waitForExportOutcome } from '../listening/runner/exportDriver.ts';
+
+import type { Locator } from 'playwright';
 
 const START = { text: 'Rendering 0%', changedAtMs: 0 };
 
