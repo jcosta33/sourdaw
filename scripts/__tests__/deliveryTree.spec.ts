@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
     existsSync,
@@ -40,7 +40,7 @@ function run(cmd: string, args: string[], cwd = root, env?: NodeJS.ProcessEnv): 
         cwd,
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
-        ...(env === undefined ? {} : { env }),
+        env,
     }).trim();
 }
 function git(cwd: string, ...args: string[]): string {
@@ -191,19 +191,24 @@ function filesystemIdentity(path: string): string | undefined {
     try {
         const info = statSync(path);
         return `${String(info.dev)}:${String(info.ino)}`;
-    } catch {
-        return undefined;
+    } catch (error) {
+        if (
+            error instanceof Error &&
+            'code' in error &&
+            (error.code === 'ENOENT' || error.code === 'ENOTDIR' || error.code === 'ENAMETOOLONG')
+        ) {
+            return undefined;
+        }
+        throw error;
     }
 }
 function findOffDeviceMount(): string | undefined {
-    let listing: string;
-    try {
-        listing = run('df', ['-Pk']);
-    } catch {
+    const probe = spawnSync('df', ['-Pk'], { encoding: 'utf8' });
+    if (probe.status !== 0) {
         return undefined;
     }
     const device = statSync(temp).dev;
-    for (const line of listing.split('\n').slice(1)) {
+    for (const line of probe.stdout.trim().split('\n').slice(1)) {
         const columns = line.trim().split(/\s+/u);
         if (columns.length < 6) {
             continue;
@@ -332,11 +337,9 @@ describe('store location predicates', () => {
 });
 describe('delivery entry points', () => {
     it('publishes the repository delivery entry point for every role', () => {
-        const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
-            scripts?: Record<string, string>;
-        };
+        const manifest: unknown = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
         for (const role of ['manager', 'lead', 'worker', 'coder']) {
-            expect(manifest.scripts?.[`delivery:${role}`]).toBe(`node scripts/deliveryTreeCli.ts ${role}`);
+            expect(manifest).toHaveProperty(`scripts.delivery:${role}`, `node scripts/deliveryTreeCli.ts ${role}`);
         }
     });
     it('resumes and claims once, and fences the exact signed diff', async () => {
@@ -504,7 +507,7 @@ describe('delivery entry points', () => {
                 evidence: 'read patch',
             })
         ).toThrow();
-        const tamperedDigest = `${diff.digest.slice(0, -1)}${diff.digest.endsWith('0') ? '1' : '0'}`;
+        const tamperedDigest = `${String(diff.digest.slice(0, -1))}${diff.digest.endsWith('0') ? '1' : '0'}`;
         const signoffAttempt = (changes: object) =>
             cli('worker', 'signoff', 'worker', {
                 sliceId: 'slice',
@@ -1101,7 +1104,7 @@ describe('delivery entry points', () => {
             },
             boundStore
         );
-        const boundBundle = join(primary, '.agents', 'review-bundles', `44-${boundDiff.headSha}`);
+        const boundBundle = join(primary, '.agents', 'review-bundles', `44-${String(boundDiff.headSha)}`);
         writeBundle(boundBundle, 44, boundDiff, boundPatch);
         expect(
             cli(
@@ -1344,7 +1347,7 @@ describe('delivery entry points', () => {
             cli('manager', 'attach-pr', 'manager', { sliceId, pr }, revalidationStore, undefined, repository);
         const workerView = (): any => cli('worker', 'resume', 'worker', {}, revalidationStore, undefined, repository);
 
-        const canonicalBundle = join(repository, '.agents', 'review-bundles', `201-${first.headSha}`);
+        const canonicalBundle = join(repository, '.agents', 'review-bundles', `201-${String(first.headSha)}`);
         writeBundle(canonicalBundle, 201, first, firstPatch);
         signoff('alias-pending', first, 'read full diff');
         const aliasTicket = blind('alias-pending', first.headSha, canonicalBundle).ticket;
