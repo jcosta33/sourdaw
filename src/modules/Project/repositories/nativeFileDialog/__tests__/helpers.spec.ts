@@ -126,4 +126,39 @@ describe('openViaBrowser', () => {
 
         await expect(pending).resolves.toEqual([file]);
     });
+
+    it('keeps a selection whose dialog took focus before its change event lands', async () => {
+        let input: HTMLInputElement | undefined;
+        const file = new File(['content'], 'song.sourdaw');
+        vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+            input = this;
+        });
+
+        const pending = openViaBrowser({});
+        window.dispatchEvent(new Event('blur'));
+        if (input === undefined) {
+            throw new Error('openViaBrowser did not create its file input');
+        }
+        dispatchFileSelection(input, [file]);
+
+        await expect(pending).resolves.toEqual([file]);
+    });
+
+    it('settles a dismissed pick when a child stops the pointer event from bubbling', async () => {
+        vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
+
+        const pending = openViaBrowser({});
+        window.dispatchEvent(new Event('focus'));
+        const child = document.createElement('div');
+        child.addEventListener('pointerdown', (event) => {
+            event.stopPropagation();
+        });
+        document.body.append(child);
+        try {
+            child.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+            await expect(pending).resolves.toBeNull();
+        } finally {
+            child.remove();
+        }
+    });
 });
