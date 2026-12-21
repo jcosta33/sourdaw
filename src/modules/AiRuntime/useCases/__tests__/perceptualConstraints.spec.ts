@@ -5265,7 +5265,8 @@ describe('reading make-sure subjects, stressed adverbs, wishes and level verbs',
 });
 
 describe('reading an object list a negation follows as the subject of a clause of its own', () => {
-    // a list member, a shared member or a continuation never takes an object list that a negation follows
+    // after "and" or "&", an object list that a negation follows is left to its own clause; after another joiner
+    // the object joined still shares the move before it
     it.each<ReadingRow>([
         // main reads it so: the list before the later subject stops at the unmeasured word, so only the later clause is
         // bound and the drums' width is lost with no entry (#8702)
@@ -5397,6 +5398,48 @@ describe('reading an object list a negation follows as the subject of a clause o
             "the vocal mustn't get harsher, nor the bass, and the drums mustn't get louder",
             [measured('loudness-not-raised-v1', "the drums mustn't get louder", onTracks('drums'))],
             [unread("the vocal mustn't get harsher, nor the bass", unmeasured('harsher'))],
+        ],
+        // main reads it so: the later member names its own verb, so the vocal is that verb's object
+        [
+            "don't raise the drums and lower the vocal and the bass mustn't get wider",
+            [
+                measured('loudness-not-raised-v1', "don't raise the drums and lower the vocal", onTracks('drums')),
+                measured('loudness-not-lowered-v1', "don't raise the drums and lower the vocal", onTracks('vocal')),
+                measured('stereo-width-not-widened-v1', "the bass mustn't get wider", onTracks('bass')),
+            ],
+            [],
+        ],
+        // main reads it so: "or" shares the move before it with the object it joins, as "nor" and "plus" do
+        [
+            "I don't want the drums wider, or the vocal and the bass cannot get wider",
+            [
+                measured('stereo-width-not-widened-v1', "don't want the drums wider, or the vocal", onTracks('drums')),
+                measured('stereo-width-not-widened-v1', "don't want the drums wider, or the vocal", onTracks('vocal')),
+                measured('stereo-width-not-widened-v1', 'the bass cannot get wider', onTracks('bass')),
+            ],
+            [],
+        ],
+        // main reads it so: no reader takes a subject from a plain "don't", so the list before it still shares the move
+        [
+            "so the drums don't get brighter, and the vocal and the bass don't get brighter",
+            [
+                measured('brightness-not-raised-v1', "don't get brighter, and the vocal", MIX),
+                measured('brightness-not-raised-v1', "don't get brighter, and the vocal", onTracks('vocal')),
+            ],
+            [],
+        ],
+        // improves on main, which bounds the vocal through the drums' clause and records the bass unsupported
+        [
+            "don't make the drums wider, and the vocal and the bass can't get wider",
+            [
+                measured('stereo-width-not-widened-v1', "don't make the drums wider", onTracks('drums')),
+                measured(
+                    'stereo-width-not-widened-v1',
+                    "the vocal and the bass can't get wider",
+                    onTracks('vocal', 'bass')
+                ),
+            ],
+            [],
         ],
     ])('reads "%s"', readsAs);
 

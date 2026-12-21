@@ -27,8 +27,7 @@ import {
     MODAL_NEGATION,
     MOVE_LEAD_VERB,
     NEGATION,
-    NOT_A_SUBJECT,
-    NOT_A_SUBJECT_UNLESS_SHARED,
+    NOT_A_SUBJECT_AFTER_AND,
     NOT_PERMITTED,
     OBJECT_LIST,
     OBJECT_MEMBERS,
@@ -155,7 +154,7 @@ const DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}(?:${DIRECTION_LIST}|${UNME
  * vocal quieter", "I don't want the drums to get louder or the vocal to get wider".
  */
 const DIRECTION_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)(?:${AFTER_NON_AND_JOINER}${CAUSING_VERB}\s+)?${NOT_A_SUBJECT}${OBJECT_LIST}(?:\s+${TO})?\s+${MEASURED_DIRECTION_CLAUSE}`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)(?:${AFTER_NON_AND_JOINER}${CAUSING_VERB}\s+)?${OBJECT_LIST}(?:\s+${TO})?\s+${MEASURED_DIRECTION_CLAUSE}`,
     'dyiu'
 );
 /**
@@ -168,28 +167,27 @@ const RESTATED_CONTINUATION = new RegExp(
 );
 /** A later move under the same negation that names its own level verb: "don't raise the vocal and lower the bass". */
 const VERB_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}${QUALITY_VERB}(?:\s+(?!${ANY}\b)${NOT_A_SUBJECT}${OBJECT_LIST})?${MOVE_CLAUSE_END}`,
+    String.raw`${LIST_JOIN}${QUALITY_VERB}(?:\s+(?!${ANY}\b)${OBJECT_LIST})?${MOVE_CLAUSE_END}`,
     'dyiu'
 );
 /**
  * A later object with no move of its own, which takes the move before it: "don't make the drums louder,
- * nor the vocal", "don't make the vocal louder, plus the drums". After "nor" or "plus" the object stands
- * whatever follows it, so "the vocal mustn't get louder, nor the bass and the drums mustn't get harsher"
- * shares the move with the bass and leaves "the drums mustn't get harsher" a clause of its own; after "and",
- * "or" and "&" a list a negation follows is that clause's subject and no member here.
+ * nor the vocal", "don't make the vocal louder, plus the drums". Only after "and" or "&" is a list a
+ * negation follows left to its own clause; after any other joiner the object stands whatever follows it, so
+ * "nor the bass and the drums mustn't get harsher" shares the move with the bass.
  */
 const SHARED_CONTINUATION = new RegExp(
-    String.raw`${COMMA_LISTED_JOIN}(?!${ANY}\b)${NOT_A_SUBJECT_UNLESS_SHARED}${OBJECT_LIST}(?<shared>)${MOVE_CLAUSE_END}`,
+    String.raw`${COMMA_LISTED_JOIN}(?!${ANY}\b)${NOT_A_SUBJECT_AFTER_AND}${OBJECT_LIST}(?<shared>)${MOVE_CLAUSE_END}`,
     'dyiu'
 );
 /** A later object whose level verb is gapped, its particle its own: "don't turn the vocal up and the drums down". */
 const GAPPED_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?!${ANY}\b)${NOT_A_SUBJECT}${OBJECT_LIST}\s+${SPLIT_VERB_PARTICLE}${MOVE_CLAUSE_END}`,
+    String.raw`${LIST_JOIN}(?!${ANY}\b)${OBJECT_LIST}\s+${SPLIT_VERB_PARTICLE}${MOVE_CLAUSE_END}`,
     'dyiu'
 );
 /** A later move under the same negation that names its own split level verb: "and turn the drums down". */
 const SPLIT_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}${SPLIT_VERB_HEAD}\s+(?!${ANY}\b)${NOT_A_SUBJECT}${OBJECT_LIST}\s+${SPLIT_VERB_PARTICLE}${MOVE_CLAUSE_END}`,
+    String.raw`${LIST_JOIN}${SPLIT_VERB_HEAD}\s+(?!${ANY}\b)${OBJECT_LIST}\s+${SPLIT_VERB_PARTICLE}${MOVE_CLAUSE_END}`,
     'dyiu'
 );
 /**
