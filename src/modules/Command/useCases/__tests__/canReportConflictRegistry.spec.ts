@@ -1513,6 +1513,14 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
         },
     },
     {
+        title: 'restoreSoloSafe refuses to write against a diverged solo-safe state',
+        actionType: 'restoreSoloSafe',
+        divergedAction: {
+            type: 'restoreSoloSafe',
+            payload: { trackId: 'track-live', expected: true, replacement: false },
+        },
+    },
+    {
         // Live selection is take-a in [2,4); the captured forward guard expects take-b.
         title: 'setCompRegion refuses to write against a diverged interval',
         actionType: 'setCompRegion',

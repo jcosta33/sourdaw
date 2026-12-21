@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => {
         transportStoreValue,
         stageRecordingTake: vi.fn(),
         getTakeLaneForTrack: vi.fn(),
-        activeRecordingRef: { current: [] },
+        activeRecordingRef: { current: [] as string[], overdubTargets: [] as unknown[] },
     };
 });
 

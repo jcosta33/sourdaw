@@ -110,6 +110,8 @@ vi.mock('#/infra/store/createStore', async (importOriginal) => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        isNativeProgrammeOutputOwned: () => false,
+        requestNativeLiveClipMove: vi.fn(),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         engineSampleRateOf: vi.fn((): number | null => null),
@@ -238,6 +240,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     executeAppAction: vi.fn(),
     executeAppActionBatch: vi.fn(),
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
     isAppActionCommittedError: vi.fn(() => false),
     pushUndoEntry: vi.fn(),
     resetActionReplayAuthority: vi.fn(),
@@ -296,6 +299,7 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     return {
         refreshExternalPluginTails: vi.fn(async () => {}),
         isFaustModule: actual.isFaustModule,
+        isSupportedPluginFormat: actual.isSupportedPluginFormat,
         compileFaustDSP: actual.compileFaustDSP,
         createFaustNode: actual.createFaustNode,
         forgetRetiredPluginInstances: actual.forgetRetiredPluginInstances,

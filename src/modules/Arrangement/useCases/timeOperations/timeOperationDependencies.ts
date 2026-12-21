@@ -12,6 +12,12 @@ type DeleteTimeOperation = {
     endBeat: number;
 };
 
+type DuplicateTimeOperation = {
+    type: 'duplicate';
+    startBeat: number;
+    endBeat: number;
+};
+
 type PreparedTimeOperation = {
     status: 'ready' | 'rejected';
     hasChanges: boolean;
@@ -97,6 +103,8 @@ export type TimeOperationDependencies = {
         owners: readonly AutomationOwnerSnapshot[];
         /** Clip ids this operation removes; their clip-scoped lanes go with them. */
         removedClipIds: readonly string[];
+        /** Clip ids whose surviving clip-scoped lanes keep unshifted point beats. */
+        preservedClipIds?: readonly string[];
         /** Clip ids this operation re-keys; their clip-scoped lanes follow. */
         clipIdMigrations?: readonly { sourceClipId: string; targetClipId: string }[];
         /** Whole clip-scoped lanes this operation adds for clips it mints in the
@@ -111,7 +119,7 @@ export type TimeOperationDependencies = {
     }) => PreparedMidiTimeOperation;
     prepareMidiTimeStateRestore: (plan: unknown) => PreparedTimeOperation;
     prepareTimelineMapTimeOperation: (input: {
-        operation: InsertTimeOperation | DeleteTimeOperation;
+        operation: InsertTimeOperation | DeleteTimeOperation | DuplicateTimeOperation;
     }) => PreparedTimeOperationWithInversePlan;
     prepareTimelineMapStateRestore: (plan: unknown) => PreparedTimeOperation;
 };

@@ -1898,6 +1898,15 @@ export class LevainInstance {
         return ret !== 0;
     }
     /**
+     * @param {number} num_articulations
+     * @param {number} num_mics
+     * @returns {boolean}
+     */
+    build_zone_map_with_velocity_fallback(num_articulations, num_mics) {
+        const ret = wasm.levaininstance_build_zone_map_with_velocity_fallback(this.__wbg_ptr, num_articulations, num_mics);
+        return ret !== 0;
+    }
+    /**
      * Clear all loaded zones and samples from the engine.
      */
     clear_zones() {
@@ -2288,6 +2297,15 @@ export class LevainZoneTableBuilder {
         return ret !== 0;
     }
     /**
+     * @param {number} num_articulations
+     * @param {number} num_mics
+     * @returns {boolean}
+     */
+    build_with_velocity_fallback(num_articulations, num_mics) {
+        const ret = wasm.levainzonetablebuilder_build_with_velocity_fallback(this.__wbg_ptr, num_articulations, num_mics);
+        return ret !== 0;
+    }
+    /**
      * The built LUT as interleaved (offset, count) words, the layout a LUT
      * chunk travels in. Empty before a successful `build`.
      * @returns {Uint32Array}
@@ -2297,6 +2315,9 @@ export class LevainZoneTableBuilder {
         var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
         return v1;
+    }
+    mark_last_zone_release() {
+        wasm.levainzonetablebuilder_mark_last_zone_release(this.__wbg_ptr);
     }
     constructor() {
         const ret = wasm.levainzonetablebuilder_new();

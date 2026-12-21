@@ -19,14 +19,9 @@ import {
 } from './prepareReview.ts';
 import { renderReviewDocumentBody } from './reviewApprovalFormat.ts';
 import { changedReviewPaths } from './reviewDiffSummary.ts';
-import {
-    REVIEW_DOSSIER_FORMAT,
-    appendReviewDossierEvents,
-    authorizedEvidenceDigest,
-    parseReviewDossier,
-} from './reviewDossier.ts';
+import { REVIEW_DOSSIER_FORMAT, appendReviewDossierEvents, parseReviewDossier } from './reviewDossier.ts';
 import { serializeReviewDossier } from './reviewDossierChain.ts';
-import { buildReviewDossier, persistedReviewDossier, recoverReviewDossier } from './reviewDossierPublication.ts';
+import { buildReviewDossier, persistedReviewDossier } from './reviewDossierPublication.ts';
 import {
     acceptedFindings,
     completedStances,
@@ -34,6 +29,13 @@ import {
     publishedFindings,
     publishedReviewId,
 } from './reviewDossierViews.ts';
+import {
+    appendNativeReviewDossierEvents,
+    nativeAuthorizedEvidenceDigest,
+    parseNativeReviewDossier,
+    serializeNativeReviewDossier,
+} from './reviewGeneralDossier.ts';
+import { prepareGeneralDossierPublication } from './reviewGeneralPublication.ts';
 import { recordedReviewStands } from './reviewPublicationRemoteInspection.ts';
 import { parseReviewRiskPlan, planReviewRisk, type ReviewRiskPlan } from './reviewRiskPolicy.ts';
 import { assertReviewDrawFloor, assertReviewEvidenceClaimsSafe } from './reviewStructuralAdmission.ts';
@@ -59,7 +61,7 @@ type BundleFileRead = { present: true; value: unknown } | { present: false };
  * arrives the same way. The port's own existence probe tells the two apart, so a file that is
  * present but unparseable is refused here instead of being mistaken for an absent legacy artifact.
  */
-function readBundleFile(port: PublishReviewPort, path: string): BundleFileRead {
+export function readBundleFile(port: PublishReviewPort, path: string): BundleFileRead {
     try {
         return { present: true, value: port.readReviewJson(path) };
     } catch {
@@ -135,7 +137,7 @@ function assertReviewRiskPlanMatchesLiveDiff(
     }
 }
 
-function persistCanonicalReviewDossier(
+export function persistCanonicalReviewDossier(
     publication: ReturnType<typeof buildReviewDossier>,
     bundle: string,
     port: PublishReviewPort
@@ -159,7 +161,10 @@ export function bundleReplaysRecordedPublication(
     port: PublishReviewPort,
     roundBundle = bundle
 ): boolean {
-    return hasRiskPlan(bundle, port) && bundleRecordsPublication(roundBundle, port);
+    return (
+        (hasRiskPlan(bundle, port) || isGeneralDossier(bundle, roundBundle, port)) &&
+        bundleRecordsPublication(roundBundle, port)
+    );
 }
 
 /**
@@ -186,7 +191,7 @@ function logIgnoredCallerDocuments(
  * distinguishes a bundle prepared under the current contract from a legacy one, whose dossier the
  * escalation warning must not read on its behalf (#4754).
  */
-function hasRiskPlan(bundle: string, port: PublishReviewPort): boolean {
+export function hasRiskPlan(bundle: string, port: PublishReviewPort): boolean {
     return readBundleFile(port, join(bundle, REVIEW_RISK_PLAN_NAME)).present;
 }
 
@@ -201,7 +206,7 @@ function bundleRecordsPublication(bundle: string, port: PublishReviewPort): bool
     return bundleRecordedPublicationId(bundle, port) !== undefined;
 }
 
-function bundleRecordedPublicationId(bundle: string, port: PublishReviewPort): number | undefined {
+export function bundleRecordedPublicationId(bundle: string, port: PublishReviewPort): number | undefined {
     const dossierRead = readBundleFile(port, join(bundle, REVIEW_DOSSIER_NAME));
     if (!dossierRead.present) {
         return undefined;
@@ -210,10 +215,13 @@ function bundleRecordedPublicationId(bundle: string, port: PublishReviewPort): n
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
         return undefined;
     }
-    if ((value as { format?: unknown }).format !== REVIEW_DOSSIER_FORMAT) {
+    if (
+        (value as { format?: unknown }).format !== REVIEW_DOSSIER_FORMAT &&
+        (value as { format?: unknown }).format !== 'dossier-v2'
+    ) {
         return undefined;
     }
-    return publishedReviewId(parseReviewDossier(value));
+    return publishedReviewId(parseNativeReviewDossier(value));
 }
 
 type DossierPublicationContext = {
@@ -226,6 +234,9 @@ type DossierPublicationContext = {
     port: PublishReviewPort;
     freshAdmission?: (base: string | undefined) => void;
     roundBundle?: string;
+    general?: boolean;
+    generalBase?: string;
+    generalBaseRefName?: string;
 };
 
 /** Milliseconds since the epoch for a GitHub UTC timestamp, or `undefined` when it is absent or not one. */
@@ -252,7 +263,7 @@ function assertPlanlessBundlePredatesRiskPlans(number: number, planPath: string,
     }
 }
 
-function readReviewDossierBuildInput(
+export function readReviewDossierBuildInput(
     input: DossierPublicationContext
 ): Parameters<typeof buildReviewDossier>[0] | undefined {
     const planPath = join(input.bundle, REVIEW_RISK_PLAN_NAME);
@@ -284,6 +295,10 @@ function readReviewDossierBuildInput(
 
 /** Fresh plan-carrying publications derive their record and meet the draw floor before any POST. */
 export function prepareReviewDossierPublication(input: DossierPublicationContext): void {
+    if (input.general === true) {
+        prepareGeneralDossierPublication(input);
+        return;
+    }
     const buildInput = readReviewDossierBuildInput(input);
     if (buildInput === undefined) {
         input.freshAdmission?.(undefined);
@@ -296,6 +311,42 @@ export function prepareReviewDossierPublication(input: DossierPublicationContext
         assertReviewDrawFloor(buildInput.plan, completedStances(publication.dossier));
     }
     persistCanonicalReviewDossier(publication, input.roundBundle ?? input.bundle, input.port);
+}
+
+export function isGeneralDossier(bundle: string, roundBundle: string | undefined, port: PublishReviewPort): boolean {
+    const path = join(roundBundle ?? bundle, REVIEW_DOSSIER_NAME);
+    if (!port.bundleFileExists(path)) {
+        return false;
+    }
+    const read = readBundleFile(port, path);
+    return (
+        read.present &&
+        typeof read.value === 'object' &&
+        read.value !== null &&
+        !Array.isArray(read.value) &&
+        (read.value as { format?: unknown }).format === 'dossier-v2'
+    );
+}
+
+export function assertGeneralDossierContext(
+    dossier: ReturnType<typeof parseNativeReviewDossier>,
+    number: number,
+    head: string,
+    bundle: string
+): void {
+    if (dossier.format !== 'dossier-v2') {
+        return;
+    }
+    const manifest = readReviewBundleContext(bundle);
+    if (
+        dossier.pr !== number ||
+        dossier.headSha !== head ||
+        manifest.pr !== number ||
+        manifest.headSha !== head ||
+        manifest.baseSha !== dossier.baseSha
+    ) {
+        fail('general review dossier does not bind the journal and original manifest');
+    }
 }
 
 /**
@@ -315,10 +366,15 @@ export function recordedPublicationReplay(
     actorNodeId: string,
     port: PublishReviewPort,
     recoveryLiveHead?: string,
-    roundBundle?: string
+    roundBundle?: string,
+    expectedGeneral = false
 ): number | undefined {
     const bundle = reviewBundlePath(port.primaryRoot(), number, head);
-    if (readBundleFile(port, join(bundle, REVIEW_RISK_PLAN_NAME)).present !== true) {
+    if (
+        !expectedGeneral &&
+        readBundleFile(port, join(bundle, REVIEW_RISK_PLAN_NAME)).present !== true &&
+        !isGeneralDossier(bundle, roundBundle, port)
+    ) {
         // A manifest that records the plan while the file is absent is a refusal, exactly as at
         // dossier assembly; a bundle with neither is the legacy path and records no publication.
         if (readBundleGeneratedSet(bundle)?.has(REVIEW_RISK_PLAN_NAME) === true) {
@@ -331,9 +387,16 @@ export function recordedPublicationReplay(
     const dossierPath = join(roundBundle ?? bundle, REVIEW_DOSSIER_NAME);
     const dossierRead = readBundleFile(port, dossierPath);
     if (!dossierRead.present) {
+        if (expectedGeneral) {
+            fail('general replay requires the original dossier');
+        }
         return undefined;
     }
-    const dossier = parseReviewDossier(dossierRead.value);
+    const dossier = parseNativeReviewDossier(dossierRead.value);
+    if (expectedGeneral && dossier.format !== 'dossier-v2') {
+        fail('general replay requires the original v2 dossier');
+    }
+    assertGeneralDossierContext(dossier, number, head, bundle);
     const recorded = publishedReviewId(dossier);
     if (recorded === undefined) {
         return undefined;
@@ -375,6 +438,38 @@ function assertCompleteReviewerIdentityForBinding(state: ReviewState, reviewId: 
     }
 }
 
+function assertExpectedGeneralFormat(
+    dossier: ReturnType<typeof parseNativeReviewDossier>,
+    expectedGeneral: boolean
+): void {
+    if (expectedGeneral && dossier.format !== 'dossier-v2') {
+        fail('general review requires the original v2 dossier after publication');
+    }
+}
+
+function requiresPublicationBinding(
+    bundle: string,
+    roundBundle: string | undefined,
+    port: PublishReviewPort,
+    expectedGeneral: boolean
+): boolean {
+    if (expectedGeneral) {
+        return true;
+    }
+    if (
+        readBundleFile(port, join(bundle, REVIEW_RISK_PLAN_NAME)).present !== true &&
+        !isGeneralDossier(bundle, roundBundle, port)
+    ) {
+        if (readBundleGeneratedSet(bundle)?.has(REVIEW_RISK_PLAN_NAME) === true) {
+            fail(
+                `missing review risk plan at ${join(bundle, REVIEW_RISK_PLAN_NAME)}; the bundle manifest records generating it`
+            );
+        }
+        return false;
+    }
+    return true;
+}
+
 /**
  * Appends the landed publication's public ids to the head's dossier (#3375, spec #3367 AC-004):
  * one `review-published` and one `finding-published` per posted comment, matched to the review
@@ -393,23 +488,23 @@ export function recordPublicationBindings(
     reviewId: number,
     port: PublishReviewPort,
     authorizeDelivery = true,
-    roundBundle?: string
+    roundBundle?: string,
+    expectedGeneral = false
 ): void {
     const bundle = reviewBundlePath(port.primaryRoot(), number, head);
-    if (readBundleFile(port, join(bundle, REVIEW_RISK_PLAN_NAME)).present !== true) {
-        if (readBundleGeneratedSet(bundle)?.has(REVIEW_RISK_PLAN_NAME) === true) {
-            fail(
-                `missing review risk plan at ${join(bundle, REVIEW_RISK_PLAN_NAME)}; the bundle manifest records generating it`
-            );
-        }
+    if (!requiresPublicationBinding(bundle, roundBundle, port, expectedGeneral)) {
         return;
     }
     const dossierPath = join(roundBundle ?? bundle, REVIEW_DOSSIER_NAME);
     const dossierRead = readBundleFile(port, dossierPath);
     if (!dossierRead.present) {
-        fail(`missing review dossier at ${dossierPath} after review ${reviewId} posted`);
+        fail(
+            `missing ${expectedGeneral ? 'general ' : ''}review dossier at ${dossierPath} after review ${reviewId} posted`
+        );
     }
-    const dossier = parseReviewDossier(dossierRead.value);
+    const dossier = parseNativeReviewDossier(dossierRead.value);
+    assertExpectedGeneralFormat(dossier, expectedGeneral);
+    assertGeneralDossierContext(dossier, number, head, bundle);
     if (publishedReviewId(dossier) !== undefined) {
         fail(
             `review dossier already binds publication ${publishedReviewId(dossier)}; refusing to rebind to ${reviewId}`
@@ -438,7 +533,7 @@ export function recordPublicationBindings(
         }
         return { kind: 'finding-published' as const, findingId: `comment-${index}`, reviewId, commentId: comment.id };
     });
-    let bound = appendReviewDossierEvents(dossier, [{ kind: 'review-published', reviewId }, ...bindings]);
+    let bound = appendNativeReviewDossierEvents(dossier, [{ kind: 'review-published', reviewId }, ...bindings]);
     if (document.event === 'APPROVE' && authorizeDelivery) {
         if (port.reviewState === undefined) {
             fail(
@@ -455,13 +550,13 @@ export function recordPublicationBindings(
             state.latestReviewerReviewDatabaseId === reviewId &&
             state.unresolvedThreads === 0
         ) {
-            bound = appendReviewDossierEvents(bound, [
+            bound = appendNativeReviewDossierEvents(bound, [
                 {
                     kind: 'delivery-authorized',
                     reviewId,
                     approvalReviewId: reviewId,
                     unresolvedThreads: 0,
-                    evidenceManifestDigest: authorizedEvidenceDigest(bound),
+                    evidenceManifestDigest: nativeAuthorizedEvidenceDigest(bound),
                     intent: 'deliver',
                 },
             ]);
@@ -470,81 +565,7 @@ export function recordPublicationBindings(
     if (port.writeBundleText === undefined) {
         fail(`review publication cannot write ${dossierPath}: the port has no bundle writer`);
     }
-    port.writeBundleText(dossierPath, serializeReviewDossier(bound));
-}
-
-/**
- * Binds a publication that review:publish:recover found landed exactly after the posting run died
- * before binding it (#5008), so a later review:publish on the head replays it instead of posting a
- * duplicate. The events are the ones review:publish writes; the escalation warning and the draw floor
- * apply only to fresh posts, so neither re-runs for a review that already landed. A dossier already
- * binding this review is left unchanged.
- * An approval recovered after the pull request's head moved or merged binds no delivery
- * authorization. An open current approval binds authority only while it remains the latest
- * independent reviewer approval on that head with zero unresolved threads.
- * Every other step reads only the bundle and the review's own public record.
- */
-export function recordRecoveredPublicationBindings(
-    publication: {
-        number: number;
-        head: string;
-        liveHead: string;
-        state: string;
-        reviewId: number;
-        actorNodeId: string;
-        roundBundle?: string;
-    },
-    document: ReviewDocument,
-    port: PublishReviewPort
-): void {
-    const { number, head, reviewId } = publication;
-    const bundle = reviewBundlePath(port.primaryRoot(), number, head);
-    const recorded = bundleRecordedPublicationId(publication.roundBundle ?? bundle, port);
-    if (recorded !== undefined && recorded !== reviewId) {
-        fail(`review dossier binds publication ${recorded}, not the recovered landed review ${reviewId}`);
-    }
-    if (
-        recordedPublicationReplay(
-            number,
-            head,
-            document,
-            publication.actorNodeId,
-            port,
-            publication.liveHead,
-            publication.roundBundle
-        ) !== undefined
-    ) {
-        return;
-    }
-    if (!hasRiskPlan(bundle, port)) {
-        // A legacy bundle binds nothing; the binding itself refuses a plan its manifest records.
-        recordPublicationBindings(number, head, document, reviewId, port);
-        return;
-    }
-    // Both recovery callers arrive only after journal binding and two stable exact reviewer reads.
-    // Keep historical unknown attribution here; fresh publication never selects this path.
-    const buildInput = readReviewDossierBuildInput({
-        number,
-        head,
-        bundle,
-        document,
-        port,
-        roundBundle: publication.roundBundle,
-    });
-    if (buildInput === undefined) {
-        fail(`review risk plan disappeared while binding recovered review ${reviewId}`);
-    }
-    const recovered = recoverReviewDossier(buildInput);
-    persistCanonicalReviewDossier(recovered, publication.roundBundle ?? bundle, port);
-    recordPublicationBindings(
-        number,
-        head,
-        document,
-        reviewId,
-        port,
-        publication.state === 'OPEN' && publication.liveHead === head,
-        publication.roundBundle
-    );
+    port.writeBundleText(dossierPath, serializeNativeReviewDossier(bound));
 }
 
 /**

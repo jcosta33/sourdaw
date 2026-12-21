@@ -136,11 +136,7 @@ function declaredKneadState(value: DeclaredKneadState | undefined): DeclaredKnea
  * 2. Nothing recomputes a clip field on a schedule, a render pass or a subscription.
  *    `buildTimelineRenderModel` reads these fields into a view model and writes none
  *    of them back — including `isLinkedInstance`, which it derives from
- *    `parentClipId` for display only. The one derived store write is
- *    `propagateParentChanges`, pushing a parent's `midiOffsetBeats` onto a linked
- *    instance: a real change to project truth that the restore would undo, so
- *    conflicting on it is correct, and it is gated behind an inequality test so it
- *    cannot churn.
+ *    `parentClipId` for display only.
  * 3. The writes that land asynchronously still carry an authored change. A recording
  *    buffer resolving onto `audioBufferId`, and a Knead pitch analysis resolving onto
  *    `kneadState`, both arrive on a later tick — but each follows from the musician

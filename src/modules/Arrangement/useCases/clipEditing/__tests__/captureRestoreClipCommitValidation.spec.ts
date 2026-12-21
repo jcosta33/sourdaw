@@ -193,7 +193,7 @@ describe('restore clip commit observation provenance', () => {
                     })),
                 });
             });
-            expect(trackStore.value?.tracks[0]?.clips.map((clip) => clip.id)).toEqual(['peer']);
+            expect(trackStore.value?.tracks[0]?.clips.map((clip) => clip.id)).toEqual(['peer', 'source']);
             expect(proof.validation.beforeCommit()).toBeNull();
             expect(proof.validation.validateDocument(getCrdtDoc<Readonly<Record<string, unknown>>>('root')!)).toBe(
                 'Clip restore did not reach the committed owners'

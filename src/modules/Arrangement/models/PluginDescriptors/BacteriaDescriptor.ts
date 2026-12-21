@@ -6,7 +6,7 @@
  * module. Models must not cross module boundaries; duplication is intentional.
  */
 
-import { type PluginDescriptor, type PluginParamDef } from '../DeviceParameterTypes';
+import { type DeviceParameter, type PluginDescriptor, type PluginParamDef } from '../DeviceParameterTypes';
 
 import { BACTERIA_BANDS_PARAMETER_GUIDANCE } from './BacteriaDescriptorGuidanceBands';
 import { BACTERIA_EFFECTS_PARAMETER_GUIDANCE } from './BacteriaDescriptorGuidanceEffects';
@@ -136,20 +136,28 @@ const BACTERIA_DESCRIPTOR_DATA: PluginDescriptor = {
     format: 'builtin',
     category: 'effect',
     hasCustomUI: true,
-    parameters: BACTERIA_PARAMS.map((param) => ({
-        id: param.id,
-        deviceId: 'bacteria',
-        name: param.label,
-        type: param.step === 1 ? 'int' : 'float',
-        value: param.default,
-        defaultValue: param.default,
-        minValue: param.min,
-        maxValue: param.max,
-        unit: param.unit,
-        scaling: param.scaling,
-        automatable: true,
-        hasAutomation: false,
-    })),
+    parameters: BACTERIA_PARAMS.map((param) => {
+        const changesLatency = param.id === 'crossoverMode' || param.id === 'bandCount';
+        const parameter: DeviceParameter = {
+            id: param.id,
+            deviceId: 'bacteria',
+            name: param.label,
+            type: param.step === 1 ? 'int' : 'float',
+            value: param.default,
+            defaultValue: param.default,
+            minValue: param.min,
+            maxValue: param.max,
+            unit: param.unit,
+            scaling: param.scaling,
+            automatable: !changesLatency,
+            hasAutomation: false,
+        };
+        if (changesLatency) {
+            parameter.automationUnavailableReason =
+                'Changing Bacteria crossover mode or band count can change its processing latency, and Sourdaw cannot align this automation yet.';
+        }
+        return parameter;
+    }),
     // Each band's body (`bandN_convolutionIr`, one per possible band — see
     // `bandCount`) is a panel choice rather than a declared parameter. A band
     // that has never had one plays no body, -1, so undoing its first choice

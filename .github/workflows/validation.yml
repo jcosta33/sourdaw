@@ -1,16 +1,11 @@
 name: Validation
 
-# Validation called by health-gates.yml for the required Gate. Browser smoke
-# uses the same deterministic affected plan as the browser matrix. Nightly owns
-# full-load validation.
+# Validation called by health-gates.yml for the required Gate. It runs no
+# end-to-end tests: nightly.yml owns the browser suites and full-load validation.
 
 on:
   workflow_call:
     inputs:
-      browser:
-        description: Whether the affected plan requires browser smoke.
-        required: true
-        type: boolean
       profile:
         description: Affected paths are documentation, known review tooling, or broad.
         required: false
@@ -31,7 +26,7 @@ on:
         description: Whether the head touches the collaboration server.
         value: ${{ jobs.decide.outputs.server }}
       e2e:
-        description: Whether the head touches the browser surface.
+        description: Whether the head touches the browser surface. It selects static checks only; no end-to-end test runs here.
         value: ${{ jobs.decide.outputs.e2e }}
       web:
         description: Whether the head touches the web application.
@@ -239,7 +234,6 @@ jobs:
         timeout-minutes: 1
         env:
           EVENT: ${{ github.event_name }}
-          BROWSER: ${{ inputs.browser }}
           PROFILE: ${{ inputs.profile }}
           # The retry attempt's verdict wins; its empty outputs (it never ran,
           # or it failed too) fall through to the first attempt's, and both
@@ -253,7 +247,7 @@ jobs:
           set -euo pipefail
           # An empty verdict means both filter attempts failed or never ran;
           # letting it read as `false` would skip every lane under a green job.
-          for verdict in "$RUST" "$SERVER" "$E2E" "$WEB" "$UNCLASSIFIED" "$BROWSER"; do
+          for verdict in "$RUST" "$SERVER" "$E2E" "$WEB" "$UNCLASSIFIED"; do
             if [ "$verdict" != "true" ] && [ "$verdict" != "false" ]; then
               printf 'No scope verdict: both "Filter changed paths" and "Retry changed-paths filter after a transient API failure" failed or produced no output.\n' >&2
               exit 1
@@ -275,15 +269,10 @@ jobs:
             e2e=true
             web=true
           fi
-          e2e=$BROWSER
           tooling=false
           if [ "$EVENT" = "pull_request" ]; then
             case "$PROFILE" in
               docs|tooling)
-                if [ "$BROWSER" != "false" ]; then
-                  printf 'Narrow profile conflicts with browser selection\n' >&2
-                  exit 1
-                fi
                 rust=false
                 server=false
                 e2e=false
@@ -294,12 +283,16 @@ jobs:
           fi
           # `code` is the one question the scope-independent jobs ask: does this
           # head carry anything but prose? Only a change that claims no scope at
-          # all — documentation — answers no.
+          # all — documentation — answers no. A broad pull-request profile is the
+          # planner's own verdict that the head is not prose, so it answers yes
+          # even when no path filter claims the change (a non-Markdown file under
+          # docs/, say); lint and boundaries must never skip it.
           code=false
           if [ "$rust" = "true" ] || [ "$server" = "true" ] || [ "$e2e" = "true" ] || [ "$web" = "true" ]; then
             code=true
           fi
           if [ "$tooling" = "true" ]; then code=true; fi
+          if [ "$EVENT" = "pull_request" ] && [ "$PROFILE" = "broad" ]; then code=true; fi
           {
             printf 'heavy=%s\n' "$heavy"
             printf 'rust=%s\n' "$rust"
@@ -682,54 +675,6 @@ jobs:
       # profile, whose unit shards run them isolated.
       - name: Run script suite
         run: pnpm test:run scripts --exclude='**/releaseProof.spec.ts' --exclude='**/agentDeliveryScripts.spec.ts' --exclude='**/resourceGuardStorage.spec.ts' --exclude='**/resourceGuard.spec.ts' --exclude='**/resourceGuardShowOutput.spec.ts'
-
-  smoke:
-    name: Offline browser smoke
-    needs: decide
-    # Every product PR runs the offline startup, save/reopen, playback and undo
-    # proof. The affected browser matrix runs separately in heavy-gates.yml.
-    if: github.event.pull_request != null && needs.decide.outputs.e2e == 'true'
-    runs-on: ubuntu-latest
-    container:
-      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
-      options: --init --ipc=host
-    defaults:
-      run:
-        shell: bash
-    timeout-minutes: 45
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # Verify the selected native pnpm before exposing its executable.
-      # Keep setup ahead of Node's pnpm store cache; use npm/pnpm acquisition
-      # rather than the Corepack download path that failed in #3851.
-      - name: Set up pnpm
-        uses: ./.github/actions/setup-pnpm
-        with:
-          package_json_file: package.json
-
-      - name: Set up Node
-        timeout-minutes: 3
-        continue-on-error: true
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      # The immutable image contains browsers and their OS libraries. Verify the
-      # resolved package can launch them without per-job apt or binary downloads.
-      - name: Verify preinstalled browser runtime
-        timeout-minutes: 2
-        run: node scripts/verifyPlaywrightRuntime.ts 1.65.1
-
-      # No retries: a smoke set that needs a second attempt is not the fast
-      # deterministic signal this job exists to give.
-      - name: Run offline smoke set
-        run: pnpm test:e2e tests/e2e/smoke.spec.ts --retries=0
 
   build:
     name: Production build
@@ -1522,7 +1467,6 @@ jobs:
       - unit
       - unit-coverage
       - tooling-unit
-      - smoke
       - build
       - rust
       - native-macos
@@ -1547,7 +1491,7 @@ jobs:
               if $flag == "true" then "success"
               elif $flag == "false" then "skipped"
               else error("missing scope verdict") end;
-            (keys | sort) == (["decide", "static", "lint", "boundaries", "unit", "unit-coverage", "tooling-unit", "smoke", "build", "rust", "native-macos", "native-windows", "native-linux", "native-windows-crate", "native-parity", "dependency-review", "pr-secrets"] | sort) and
+            (keys | sort) == (["decide", "static", "lint", "boundaries", "unit", "unit-coverage", "tooling-unit", "build", "rust", "native-macos", "native-windows", "native-linux", "native-windows-crate", "native-parity", "dependency-review", "pr-secrets"] | sort) and
             .decide.result == "success" and .static.result == "success" and
             (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling] | all(. == "true" or . == "false")) and
             .lint.result == selected(.decide.outputs.code) and
@@ -1562,6 +1506,5 @@ jobs:
             .["native-linux"].result == selected(.decide.outputs.rust) and
             .["native-windows-crate"].result == selected(.decide.outputs.rust) and
             .["native-parity"].result == selected(if .decide.outputs.rust == "true" or .decide.outputs.web == "true" then "true" else "false" end) and
-            .smoke.result == (if $pr == "true" then selected(.decide.outputs.e2e) elif $pr == "false" then "skipped" else error("missing PR verdict") end) and
             .["dependency-review"].result == selected($pr) and
             .["pr-secrets"].result == selected($pr)'

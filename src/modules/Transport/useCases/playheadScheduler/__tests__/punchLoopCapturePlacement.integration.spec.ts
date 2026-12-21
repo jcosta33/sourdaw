@@ -914,6 +914,126 @@ describe('punch audio capture loop placement', () => {
         expectProjectProjection();
     });
 
+    async function withHeldAutomaticPunch(
+        run: (
+            gate: PromiseWithResolvers<void>,
+            waiting: Promise<{
+                clips: ReturnType<typeof recordedClips>;
+                takes: ReturnType<typeof lane>['takes'];
+                buffer: AudioBuffer | null;
+                cached: AudioBuffer | undefined;
+                history: string[] | undefined;
+            }>
+        ) => Promise<void>
+    ): Promise<void> {
+        transportStore.set({
+            ...transportStore.value!,
+            isLooping: false,
+            isPlaying: true,
+            punchInEnabled: true,
+            punchInBeat: 8,
+            punchOutBeat: 9,
+        });
+        startPlayheadScheduler();
+        await advanceUntil(() => hardware.starts === 1);
+        const gate = Promise.withResolvers<void>();
+        hardware.flushGate = gate.promise;
+        let ticking: Promise<void> | undefined;
+        try {
+            for (let count = 0; count < 128; count++) {
+                ticking = tick();
+                await new Promise<void>((resolve) => setImmediate(resolve));
+                if (hardware.flushes > 0) {
+                    break;
+                }
+                await ticking;
+            }
+            expect(hardware.flushes).toBe(1);
+            expect(hardware.finalizedAtFlush).toEqual({ active: [], endBeat: 9 });
+            let closed = false;
+            const waiting = recordingLifecycle.waitUntilRecordingClosed().then(() => {
+                closed = true;
+                const clips = structuredClone(recordedClips());
+                return {
+                    clips,
+                    takes: structuredClone(lane().takes),
+                    buffer: hardware.buffer,
+                    cached: clips[0]?.audioBufferId ? audioBufferCache.get(clips[0].audioBufferId) : undefined,
+                    history: undoHistoryStore.value?.past.map((entry) =>
+                        entry.kind === 'action' ? entry.action.type : entry.kind
+                    ),
+                };
+            });
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            expect(hardware.buffer).toBeNull();
+            expect(closed).toBe(false);
+            await run(gate, waiting);
+        } finally {
+            gate.resolve();
+            await ticking;
+        }
+    }
+
+    it('keeps automatic punch closure pending through completed audio settlement', async () => {
+        await withHeldAutomaticPunch(async (gate, waiting) => {
+            gate.resolve();
+            const atWake = await waiting;
+            expect(atWake.clips).toHaveLength(1);
+            expect(atWake.clips[0]!.endBeat).toBeCloseTo(9, 6);
+            expect(atWake.takes).toHaveLength(1);
+            expect(atWake.takes[0]!.clipId).toBe(atWake.clips[0]!.id);
+            expect(atWake.buffer).not.toBeNull();
+            expect(atWake.cached).toBe(atWake.buffer);
+            expect(atWake.history).toEqual(['commitRecording']);
+            expect(recordedClips()).toHaveLength(1);
+            expect(recordedClips()[0]!.endBeat).toBeCloseTo(9, 6);
+            expect(lane().takes).toHaveLength(1);
+            expect(lane().takes[0]!.clipId).toBe(recordedClips()[0]!.id);
+            expect(
+                undoHistoryStore.value?.past.map((entry) => (entry.kind === 'action' ? entry.action.type : entry.kind))
+            ).toEqual(['commitRecording']);
+            expect(transportStore.value?.isRecording).toBe(false);
+            expect(recordingLifecycle.isClosingRecording()).toBe(false);
+            expect(transportStore.value?.isPlaying).toBe(true);
+        });
+    });
+
+    it('releases automatic punch closure after a rejected audio flush', async () => {
+        await withHeldAutomaticPunch(async (gate, waiting) => {
+            gate.reject(new Error('capture flush failed'));
+            const atWake = await waiting;
+            expect(atWake.buffer).toBeNull();
+            expect(atWake.history).toHaveLength(0);
+            expect(hardware.buffer).toBeNull();
+            expect(undoHistoryStore.value?.past).toHaveLength(0);
+            expect(transportStore.value?.isRecording).toBe(false);
+            expect(recordingLifecycle.isClosingRecording()).toBe(false);
+            expect(transportStore.value?.isPlaying).toBe(true);
+        });
+    });
+
+    it('does not let a retired punch close its successor after audio settlement', async () => {
+        await withHeldAutomaticPunch(async (gate, waiting) => {
+            disposePlayheadScheduler();
+            transportStore.set({ ...transportStore.value!, playheadPosition: 8, isPlaying: true, isRecording: false });
+            playheadPositionRef.current = 8;
+            startPlayheadScheduler();
+            await advanceUntil(() => hardware.starts === 2);
+            const successorPunch = schedulerSession.automaticPunch;
+            const successorWorker = schedulerSession.worker;
+            expect(successorPunch).not.toBeNull();
+            expect(schedulerSession.punchRecordingActive).toBe(true);
+            gate.resolve();
+            await waiting;
+            expect(schedulerSession.automaticPunch).toBe(successorPunch);
+            expect(schedulerSession.worker).toBe(successorWorker);
+            expect(schedulerSession.punchRecordingActive).toBe(true);
+            expect(transportStore.value?.isRecording).toBe(true);
+            expect(recordingLifecycle.isClosingRecording()).toBe(false);
+            expect(transportStore.value?.isPlaying).toBe(true);
+        });
+    });
+
     it('places automatic punch first media on its sounded traversal and retains completed-pass PCM', async () => {
         hardware.deferFirstFrame = true;
         await executeAppAction({ type: 'setPunchIn', payload: { beat: 10 } }, { skipUndo: true });
@@ -1024,6 +1144,198 @@ describe('punch audio capture loop placement', () => {
         expect(hardware.sourceStarts[0]!.sourceSeconds).toBeCloseTo(0.1, 10);
         expectProjectProjection();
         expect(undoHistoryStore.value?.past).toHaveLength(1);
+    });
+
+    // A punch that never wraps keeps its clip on its punch-anchored start beat
+    // and aligns the captured content inside it through audioOffsetBeats. The
+    // seek is the punch-in boundary on the capture clock minus the first
+    // captured frame time plus the established latency advance, converted at
+    // the flat tempo governing the clip's start beat — the unit the readers
+    // seek in. The first frame can arrive on either side of that boundary: a
+    // late frame opens silence before source sample 0; an early frame (or the
+    // latency advance) skips the printed lead. The clip's end follows the
+    // established latency-compensated last captured frame, never past the
+    // punch-out marker.
+    it.each([
+        {
+            caseName: 'a first frame early by the latency advance',
+            zeroFrameSeconds: 50,
+            latency: { base: 0.02, output: 0.03, track: 0.05 },
+            expectedOffsetBeats: 0.2,
+            expectedEndBeat: 13.8,
+            expectedSourceSeconds: 0.1,
+            expectedLeadingSilenceSeconds: 0,
+            expectedDurationSeconds: 1.9,
+        },
+        {
+            caseName: 'a first frame late beyond the latency advance',
+            zeroFrameSeconds: 50.2,
+            latency: { base: 0.02, output: 0.03, track: 0.05 },
+            expectedOffsetBeats: -0.2,
+            expectedEndBeat: 13.8,
+            expectedSourceSeconds: 0,
+            expectedLeadingSilenceSeconds: 0.1,
+            expectedDurationSeconds: 1.8,
+        },
+        {
+            caseName: 'a first frame late with zero latency advance',
+            zeroFrameSeconds: 50.2,
+            latency: { base: 0, output: 0, track: 0 },
+            expectedOffsetBeats: -0.4,
+            expectedEndBeat: 14,
+            expectedSourceSeconds: 0,
+            expectedLeadingSilenceSeconds: 0.2,
+            expectedDurationSeconds: 1.8,
+        },
+        {
+            caseName: 'a first frame before the boundary beyond the latency advance',
+            zeroFrameSeconds: 49.9,
+            latency: { base: 0.02, output: 0.03, track: 0.05 },
+            expectedOffsetBeats: 0.4,
+            expectedEndBeat: 13.8,
+            expectedSourceSeconds: 0.2,
+            expectedLeadingSilenceSeconds: 0,
+            expectedDurationSeconds: 1.9,
+        },
+    ])('latency-aligns a non-wrapping punch with $caseName through the completion receipt', async (scenario) => {
+        hardware.latencySeconds = scenario.latency.base;
+        hardware.outputLatency = scenario.latency.output;
+        hardware.trackLatency = scenario.latency.track;
+        transportStore.set({ ...transportStore.value!, isLooping: false, playheadPosition: 10 });
+        await executeAppAction({ type: 'setPunchIn', payload: { beat: 10 } }, { skipUndo: true });
+        await executeAppAction({ type: 'setPunchOut', payload: { beat: 14 } }, { skipUndo: true });
+        await executeAppAction({ type: 'togglePunch' }, { skipUndo: true });
+        transportStore.set({ ...transportStore.value!, isPlaying: true });
+        hardware.deferFirstFrame = true;
+        startPlayheadScheduler();
+        await tick(0);
+        await vi.waitFor(() => expect(hardware.starts).toBe(1), { interval: 1 });
+        // The completed session's receipt — not promise resolution — carries
+        // the first captured frame's audio-context time.
+        expect(hardware.zeroFrame).toBe(0);
+        hardware.zeroFrame = Math.round(scenario.zeroFrameSeconds * hardware.sampleRate);
+        await advanceUntil(() => hardware.now >= 52);
+        await stopPlayback();
+
+        const clip = recordedClips()[0]!;
+        expect(clip.startBeat).toBeCloseTo(10, 10);
+        expect(clip.endBeat).toBeCloseTo(scenario.expectedEndBeat, 10);
+        expect(clip.audioOffsetBeats).toBeCloseTo(scenario.expectedOffsetBeats, 10);
+        expect(transportStore.value?.punchInBeat).toBe(10);
+        expect(transportStore.value?.punchOutBeat).toBe(14);
+
+        const { scheduleAudioClips } = await vi.importActual<typeof import('../../scheduling/scheduleAudioClips')>(
+            '../../scheduling/scheduleAudioClips'
+        );
+        hardware.sourceStarts = [];
+        scheduleAudioClips(clip.startBeat, clip.endBeat, clip.startBeat, new Set(), new Set(), [], {
+            ...transportStore.value!,
+            isLooping: false,
+        });
+        expect(hardware.sourceStarts).toHaveLength(1);
+        const source = hardware.sourceStarts[0]!;
+        expect(source.sourceSeconds).toBeCloseTo(scenario.expectedSourceSeconds, 10);
+        expect(source.contextSeconds).toBeCloseTo(
+            hardware.now + scenario.latency.track + scenario.expectedLeadingSilenceSeconds,
+            10
+        );
+        expect(source.durationSeconds).toBeCloseTo(scenario.expectedDurationSeconds, 10);
+        expectProjectProjection();
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+    });
+
+    it('converts a punched take offset at the flat tempo governing its start beat', async () => {
+        tempoMapStore.set({
+            changes: [
+                { id: 'initial', beat: 0, tempo: 120, curve: 'instant' },
+                { id: 'slower', beat: 8, tempo: 60, curve: 'instant' },
+            ],
+        });
+        hardware.latencySeconds = 0.1;
+        hardware.deferFirstFrame = true;
+        transportStore.set({ ...transportStore.value!, isLooping: false, playheadPosition: 10 });
+        await executeAppAction({ type: 'setPunchIn', payload: { beat: 10 } }, { skipUndo: true });
+        await executeAppAction({ type: 'setPunchOut', payload: { beat: 14 } }, { skipUndo: true });
+        await executeAppAction({ type: 'togglePunch' }, { skipUndo: true });
+        transportStore.set({ ...transportStore.value!, isPlaying: true });
+        startPlayheadScheduler();
+        await tick(0);
+        await vi.waitFor(() => expect(hardware.starts).toBe(1), { interval: 1 });
+        hardware.zeroFrame = Math.round(50.2 * hardware.sampleRate);
+        await advanceUntil(() => hardware.now >= 54);
+        await stopPlayback();
+
+        const clip = recordedClips()[0]!;
+        expect(clip.startBeat).toBeCloseTo(10, 10);
+        expect(clip.endBeat).toBeCloseTo(13.9, 10);
+        // −0.2 s of boundary-minus-capture displacement plus the 0.1 s latency
+        // advance leaves a −0.1 beat seek: the flat 60 BPM at beat 10, not the
+        // 120 BPM base or an integral across the map.
+        expect(clip.audioOffsetBeats).toBeCloseTo(-0.1, 10);
+        expect(transportStore.value?.punchInBeat).toBe(10);
+        expect(transportStore.value?.punchOutBeat).toBe(14);
+
+        const { scheduleAudioClips } = await vi.importActual<typeof import('../../scheduling/scheduleAudioClips')>(
+            '../../scheduling/scheduleAudioClips'
+        );
+        hardware.sourceStarts = [];
+        scheduleAudioClips(clip.startBeat, clip.endBeat, clip.startBeat, new Set(), new Set(), [], {
+            ...transportStore.value!,
+            isLooping: false,
+        });
+        expect(hardware.sourceStarts).toHaveLength(1);
+        expect(hardware.sourceStarts[0]!.sourceSeconds).toBeCloseTo(0, 10);
+        expect(hardware.sourceStarts[0]!.contextSeconds).toBeCloseTo(hardware.now + 0.1, 10);
+        expect(hardware.sourceStarts[0]!.durationSeconds).toBeCloseTo(3.8, 10);
+        expectProjectProjection();
+    });
+
+    it.each([
+        { route: 'manual' as const, startBeat: 9.8, offsetBeats: 0, offsetStored: false },
+        { route: 'punch' as const, startBeat: 10, offsetBeats: 0.2, offsetStored: true },
+    ])('$route records the same mocked capture timing with the same content alignment', async (scenario) => {
+        hardware.latencySeconds = 0.1;
+        transportStore.set({ ...transportStore.value!, isLooping: false, isPlaying: true, playheadPosition: 10 });
+        playheadClockRef.beat = 10;
+        playheadClockRef.audioTimeSeconds = 50;
+        playheadPositionRef.current = 10;
+        if (scenario.route === 'punch') {
+            transportStore.set({ ...transportStore.value!, isPlaying: false });
+            await executeAppAction({ type: 'setPunchIn', payload: { beat: 10 } }, { skipUndo: true });
+            await executeAppAction({ type: 'setPunchOut', payload: { beat: 14 } }, { skipUndo: true });
+            await executeAppAction({ type: 'togglePunch' }, { skipUndo: true });
+            transportStore.set({ ...transportStore.value!, isPlaying: true });
+        } else {
+            toggleRecording();
+        }
+        startPlayheadScheduler();
+        await tick(0);
+        await vi.waitFor(() => expect(hardware.starts).toBe(1), { interval: 1 });
+        await vi.waitFor(() => expect(activeRecordingRef.current).toHaveLength(1), { interval: 1 });
+        await advanceUntil(() => hardware.now >= 52);
+        await stopPlayback();
+
+        const clip = recordedClips()[0]!;
+        expect(clip.startBeat).toBeCloseTo(scenario.startBeat, 10);
+        expect(clip.audioOffsetBeats === undefined).toBe(!scenario.offsetStored);
+        expect(clip.audioOffsetBeats ?? 0).toBeCloseTo(scenario.offsetBeats, 10);
+        // The same capture timing enters its media at the same beat and
+        // ends on the same last captured frame: the punch route keeps the
+        // clip on its punch-in anchor and expresses the lead as a source
+        // offset, the manual route opens the clip at the media origin.
+        expect(clip.startBeat - (clip.audioOffsetBeats ?? 0)).toBeCloseTo(9.8, 10);
+        expect(clip.endBeat).toBeCloseTo(13.8, 10);
+        expectProjectProjection();
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+        const clips = structuredClone(recordedClips());
+        const takes = structuredClone(lane().takes);
+        await undo();
+        expect(recordedClips()).toEqual([]);
+        expectProjectProjection();
+        await redo();
+        expect(recordedClips()).toEqual(clips);
+        expect(lane().takes).toEqual(takes);
+        expectProjectProjection();
     });
 
     it.each([

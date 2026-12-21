@@ -17,14 +17,18 @@ describe('runProjectLoadTransaction', () => {
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
     });
 
-    it('should revoke replay authority and leave collaboration before activation', async () => {
+    it('should leave replay authority intact and leave collaboration before activation', async () => {
+        const leaveCollaborationSession = vi.fn(() => Promise.resolve());
+        setProjectIdentityTransitionDependencies({ leaveCollaborationSession });
         const transaction = runProjectLoadTransaction();
 
         expect(transaction.activate()).toBe(false);
         await expect(transaction.prepare()).resolves.toBe(true);
-        expect(resetActionReplayAuthority).toHaveBeenCalledTimes(1);
+        expect(leaveCollaborationSession).toHaveBeenCalledOnce();
+        expect(resetActionReplayAuthority).not.toHaveBeenCalled();
         expect(transaction.activate()).toBe(true);
         expect(transaction.isCurrent()).toBe(true);
+        expect(resetActionReplayAuthority).not.toHaveBeenCalled();
     });
 
     it('should make an older prepared transition stale when a newer transition prepares', async () => {
@@ -286,7 +290,7 @@ describe('runProjectLoadTransaction', () => {
 
         await expect(preparing).resolves.toBe(true);
         expect(leaveCollaborationSession).toHaveBeenCalledOnce();
-        expect(resetActionReplayAuthority).toHaveBeenCalledOnce();
+        expect(resetActionReplayAuthority).not.toHaveBeenCalled();
     });
 
     it('should reject activation when collaboration shutdown fails', async () => {

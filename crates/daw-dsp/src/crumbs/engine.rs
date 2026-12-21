@@ -86,6 +86,14 @@ const _: () = assert!(
      it to its full range outside the voice, or size it as a fixed-length array."
 );
 
+/// A committed take handed off from the audio thread with its armed target pad.
+#[derive(Debug, PartialEq)]
+pub struct PendingRecordCommit {
+    pub left: Vec<f32>,
+    pub right: Vec<f32>,
+    pub target_pad: u8,
+}
+
 pub struct CrumbsEngine {
     // Voice management
     voices: Vec<CrumbsVoice>,
@@ -154,10 +162,10 @@ pub struct CrumbsEngine {
     // `pending_commit` in O(1) — no clone, no pool insertion on the audio
     // thread. The host slot forwards them over an SPSC ring to the command
     // side, which clones/builds the SampleData off-thread and mirrors it
-    // back through CrumbsCommand::AddSample/SetActiveSample; the emptied
+    // back through CrumbsCommand::AddSample/AssignRecordedSample; the emptied
     // buffers are recycled via return_record_buffers.
     commit_handoff: bool,
-    pending_commit: Option<(Vec<f32>, Vec<f32>)>,
+    pending_commit: Option<PendingRecordCommit>,
 
     // Metering (shared with UI thread)
     metering: Arc<CrumbsMetering>,
@@ -237,7 +245,7 @@ impl CrumbsEngine {
     /// Retrieve a committed take awaiting off-thread processing. The host
     /// slot drains this after every process call and forwards the buffers
     /// over its SPSC ring. O(1), allocation-free.
-    pub fn take_pending_commit(&mut self) -> Option<(Vec<f32>, Vec<f32>)> {
+    pub fn take_pending_commit(&mut self) -> Option<PendingRecordCommit> {
         self.pending_commit.take()
     }
 
@@ -310,7 +318,7 @@ impl CrumbsEngine {
     ///
     /// Runs on the audio thread (`CrumbsCommand::SetActiveSample`): a pool
     /// lookup is a `Vec` index and the rest are field writes.
-    fn select_sample(&mut self, sample_id: SampleId) {
+    fn select_sample_preserving_drum_default(&mut self, sample_id: SampleId) {
         self.active_sample_id = Some(sample_id);
         self.quick.sample_id = sample_id;
 
@@ -319,6 +327,10 @@ impl CrumbsEngine {
             None => 0,
         };
         self.slice.set_sample(sample_id, frame_count);
+    }
+
+    fn select_sample(&mut self, sample_id: SampleId) {
+        self.select_sample_preserving_drum_default(sample_id);
         self.drum.set_default_sample(sample_id);
     }
 
@@ -355,6 +367,13 @@ impl CrumbsEngine {
             }
             CrumbsCommand::SetActiveSample(sample_id) => {
                 self.select_sample(sample_id);
+            }
+            CrumbsCommand::AssignRecordedSample {
+                pad_index,
+                sample_id,
+            } => {
+                self.drum.set_pad_sample(pad_index as usize, sample_id);
+                self.select_sample_preserving_drum_default(sample_id);
             }
             CrumbsCommand::AllNotesOff => {
                 self.all_notes_off();
@@ -1011,9 +1030,12 @@ impl CrumbsEngine {
             // buffers empty, exactly like the clear-after-clone below.
             let left = std::mem::take(&mut self.record_buffer_left);
             let right = std::mem::take(&mut self.record_buffer_right);
-            self.pending_commit = Some((left, right));
+            self.pending_commit = Some(PendingRecordCommit {
+                left,
+                right,
+                target_pad: self.record_target_pad,
+            });
             self.record_state = RecordState::Idle;
-            let _ = self.record_target_pad;
             return;
         }
 
@@ -1040,12 +1062,10 @@ impl CrumbsEngine {
             super::sample::SampleData::from_stereo(left, right, self.sample_rate as u32);
 
         let sample_id = self.sample_pool.add(std::sync::Arc::new(sample_data));
-        self.select_sample(sample_id);
+        self.drum
+            .set_pad_sample(self.record_target_pad as usize, sample_id);
+        self.select_sample_preserving_drum_default(sample_id);
         self.record_state = RecordState::Idle;
-
-        // The target_pad is stored for integration code to pick up,
-        // but in-engine we just add to the pool and set as active.
-        let _ = self.record_target_pad;
     }
 
     /// Get the current recording state.
@@ -1496,9 +1516,13 @@ mod commit_handoff_tests {
     use assert_no_alloc::assert_no_alloc;
 
     fn arm(engine: &mut CrumbsEngine) {
+        arm_pad(engine, 0);
+    }
+
+    fn arm_pad(engine: &mut CrumbsEngine, target_pad: u8) {
         engine.handle_command(CrumbsCommand::ArmRecording {
             threshold: 0.01,
-            target_pad: 0,
+            target_pad,
             max_duration_secs: 10.0,
         });
     }
@@ -1518,7 +1542,7 @@ mod commit_handoff_tests {
         let mut pending = None;
 
         assert_no_alloc(|| {
-            arm(&mut engine);
+            arm_pad(&mut engine, 3);
             engine.process_record_input(&left, &right);
             engine.handle_command(CrumbsCommand::StopRecording);
             pending = engine.take_pending_commit();
@@ -1532,10 +1556,33 @@ mod commit_handoff_tests {
         );
         assert_eq!(engine.active_sample_id(), None);
 
-        let (take_left, take_right) = pending.expect("take handed off in O(1)");
+        let PendingRecordCommit {
+            left: take_left,
+            right: take_right,
+            target_pad,
+        } = pending.expect("take handed off in O(1)");
+        assert_eq!(target_pad, 3);
         assert_eq!(take_left.len(), 256);
         assert_eq!(take_right.len(), 256);
         assert!(take_left.iter().all(|&s| (s - 0.5).abs() < 1.0e-6));
+
+        let sample = std::sync::Arc::new(super::super::sample::SampleData::from_stereo(
+            take_left, take_right, 44100,
+        ));
+        assert_no_alloc(|| {
+            engine.handle_command(CrumbsCommand::AddSample {
+                id: 1,
+                data: sample,
+            });
+            engine.handle_command(CrumbsCommand::AssignRecordedSample {
+                pad_index: target_pad,
+                sample_id: 1,
+            });
+        });
+        assert_eq!(
+            engine.drum_mode_mut().get_pad(3).unwrap().sample_id,
+            Some(1)
+        );
     }
 
     /// Once-per-take across cycles: the command side returns the emptied
@@ -1562,7 +1609,11 @@ mod commit_handoff_tests {
             engine.process_record_input(&left[..frames], &right[..frames]);
             engine.handle_command(CrumbsCommand::StopRecording);
 
-            let (mut take_left, mut take_right) = engine
+            let PendingRecordCommit {
+                left: mut take_left,
+                right: mut take_right,
+                target_pad,
+            } = engine
                 .take_pending_commit()
                 .unwrap_or_else(|| panic!("take {take} handed off"));
             assert_eq!(take_left.len(), frames, "take {take} frame count");
@@ -1576,7 +1627,10 @@ mod commit_handoff_tests {
             ));
             let id = take as u32;
             engine.handle_command(CrumbsCommand::AddSample { id, data: sample });
-            engine.handle_command(CrumbsCommand::SetActiveSample(id));
+            engine.handle_command(CrumbsCommand::AssignRecordedSample {
+                pad_index: target_pad,
+                sample_id: id,
+            });
             take_left.clear();
             take_right.clear();
             engine.return_record_buffers(take_left, take_right);
@@ -1936,6 +1990,160 @@ mod steal_tier_tests {
             engine.playable_voice_count(),
             85,
             "voices at +24 semitones (73 units each) must be bounded by MAX_RESAMPLING_WORK_UNITS (6272 / 73 = 85)"
+        );
+    }
+}
+
+#[cfg(test)]
+mod armed_pad_commit_tests {
+    use super::*;
+
+    fn render_pad_second_block(engine: &mut CrumbsEngine, pad: u8) -> Vec<f32> {
+        engine.handle_command(CrumbsCommand::NoteOn {
+            note: 36 + pad,
+            velocity: 100,
+        });
+        let mut left = vec![0.0f32; 128];
+        let mut right = vec![0.0f32; 128];
+        engine.process_block(&mut left, &mut right);
+        left.fill(0.0);
+        right.fill(0.0);
+        engine.process_block(&mut left, &mut right);
+        engine.handle_command(CrumbsCommand::AllSoundOff);
+        let mut drain_l = [0.0f32; 64];
+        let mut drain_r = [0.0f32; 64];
+        engine.process_block(&mut drain_l, &mut drain_r);
+        left
+    }
+
+    fn peak(samples: &[f32]) -> f32 {
+        samples.iter().fold(0.0f32, |acc, &s| acc.max(s.abs()))
+    }
+
+    #[test]
+    fn manual_stop_assigns_take_to_armed_pad_while_preserving_other_pads() {
+        let mut engine = CrumbsEngine::new(48_000.0);
+        let pad1_sample = Arc::new(super::super::sample::SampleData::from_mono(
+            vec![0.2f32; 4_800],
+            48_000,
+        ));
+        let pad1_id = engine.add_sample(pad1_sample);
+        engine.drum_mode_mut().set_pad_sample(1, pad1_id);
+
+        engine.handle_command(CrumbsCommand::SetMode(CrumbsMode::Record));
+        engine.handle_command(CrumbsCommand::ArmRecording {
+            threshold: 0.01,
+            target_pad: 3,
+            max_duration_secs: 10.0,
+        });
+        let take_left = vec![0.75f32; 1_024];
+        let take_right = vec![0.75f32; 1_024];
+        engine.process_record_input(&take_left, &take_right);
+        engine.handle_command(CrumbsCommand::StopRecording);
+
+        engine.handle_command(CrumbsCommand::SetMode(CrumbsMode::Drum));
+
+        let pad3_out = render_pad_second_block(&mut engine, 3);
+        assert!(
+            peak(&pad3_out) > 0.35,
+            "committed take must play from armed pad 3 in Drum mode (peak={})",
+            peak(&pad3_out)
+        );
+
+        let pad1_out = render_pad_second_block(&mut engine, 1);
+        let pad1_peak = peak(&pad1_out);
+        assert!(
+            pad1_peak > 0.1 && pad1_peak < 0.3,
+            "pad 1 must keep its prior sample (peak={pad1_peak})"
+        );
+
+        let pad0_out = render_pad_second_block(&mut engine, 0);
+        assert_eq!(
+            peak(&pad0_out),
+            0.0,
+            "unassigned pad 0 must stay silent when recording commits to pad 3"
+        );
+    }
+
+    #[test]
+    fn auto_commit_at_max_duration_assigns_take_to_armed_pad_while_preserving_other_pads() {
+        let mut engine = CrumbsEngine::new(48_000.0);
+        let default_sample = Arc::new(super::super::sample::SampleData::from_mono(
+            vec![0.15f32; 4_800],
+            48_000,
+        ));
+        let default_id = engine.add_sample(default_sample);
+        engine.set_active_sample(default_id);
+
+        let pad1_sample = Arc::new(super::super::sample::SampleData::from_mono(
+            vec![0.25f32; 4_800],
+            48_000,
+        ));
+        let pad1_id = engine.add_sample(pad1_sample);
+        engine.drum_mode_mut().set_pad_sample(1, pad1_id);
+
+        engine.handle_command(CrumbsCommand::SetMode(CrumbsMode::Record));
+        engine.handle_command(CrumbsCommand::ArmRecording {
+            threshold: 0.01,
+            target_pad: 2,
+            max_duration_secs: 0.02, // 960 frames at 48 kHz
+        });
+        let take_left = vec![0.8f32; 2_048];
+        let take_right = vec![0.8f32; 2_048];
+        engine.process_record_input(&take_left, &take_right);
+        assert_eq!(engine.record_state(), RecordState::Idle);
+
+        engine.handle_command(CrumbsCommand::SetMode(CrumbsMode::Drum));
+
+        let pad2_out = render_pad_second_block(&mut engine, 2);
+        assert!(
+            peak(&pad2_out) > 0.35,
+            "auto-committed take must play from armed pad 2 in Drum mode (peak={})",
+            peak(&pad2_out)
+        );
+
+        let pad0_out = render_pad_second_block(&mut engine, 0);
+        let pad0_peak = peak(&pad0_out);
+        assert!(
+            pad0_peak > 0.05 && pad0_peak < 0.25,
+            "pad 0 default sample must not be clobbered by commit to pad 2 (peak={pad0_peak})"
+        );
+
+        let pad1_out = render_pad_second_block(&mut engine, 1);
+        let pad1_peak = peak(&pad1_out);
+        assert!(
+            pad1_peak > 0.1 && pad1_peak < 0.35,
+            "pad 1 must keep its prior sample (peak={pad1_peak})"
+        );
+    }
+
+    #[test]
+    fn empty_stop_preserves_prior_sample_on_armed_pad() {
+        let mut engine = CrumbsEngine::new(48_000.0);
+        let prior_sample = Arc::new(super::super::sample::SampleData::from_mono(
+            vec![0.3f32; 4_800],
+            48_000,
+        ));
+        let prior_id = engine.add_sample(prior_sample);
+        engine.drum_mode_mut().set_pad_sample(3, prior_id);
+
+        engine.handle_command(CrumbsCommand::SetMode(CrumbsMode::Record));
+        engine.handle_command(CrumbsCommand::ArmRecording {
+            threshold: 0.5,
+            target_pad: 3,
+            max_duration_secs: 10.0,
+        });
+        let quiet = vec![0.05f32; 512];
+        engine.process_record_input(&quiet, &quiet);
+        engine.handle_command(CrumbsCommand::StopRecording);
+        assert_eq!(engine.record_state(), RecordState::Idle);
+
+        engine.handle_command(CrumbsCommand::SetMode(CrumbsMode::Drum));
+        let pad3_out = render_pad_second_block(&mut engine, 3);
+        let pad3_peak = peak(&pad3_out);
+        assert!(
+            pad3_peak > 0.15 && pad3_peak < 0.4,
+            "empty stop must preserve pad 3's prior sample (peak={pad3_peak})"
         );
     }
 }
