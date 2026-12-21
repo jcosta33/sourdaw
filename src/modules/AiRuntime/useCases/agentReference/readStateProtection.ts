@@ -46,15 +46,39 @@ function recordVcaMember(
     member: { kind: string; controls?: readonly string[] },
     pending: readonly string[],
     vcaTrackIds: readonly string[]
-): void {
+): SlotReading['vcaMembers'][number] | null {
     if (member.kind !== 'bound' || vcaTrackIds.length === 0) {
-        return;
+        return null;
     }
     const memberControls = member.controls ?? [];
-    reading.vcaMembers.push({
+    const entry = {
         trackIds: [...new Set(vcaTrackIds)],
         controls: [...new Set([...pending, ...memberControls])],
-    });
+    };
+    reading.vcaMembers.push(entry);
+    return entry;
+}
+
+/** Whether a bound member owns its tracks directly or through the VCA group it names. */
+function boundMemberOwns(
+    owner: object | null,
+    member: { kind: string; onlyNames?: boolean },
+    ids: readonly string[]
+): boolean {
+    return owner !== null || (member.kind === 'bound' && member.onlyNames === true && ids.length > 0);
+}
+
+function bindVcaMemberToOwner(
+    vcaMember: SlotReading['vcaMembers'][number] | null,
+    owner: { controls: string[] }
+): void {
+    if (vcaMember !== null) {
+        vcaMember.controls = owner.controls;
+    }
+}
+
+function vcaMemberOwner(vcaMember: SlotReading['vcaMembers'][number] | null): SlotReading['vcaMembers'][number] | null {
+    return vcaMember !== null && vcaMember.controls.length > 0 ? vcaMember : null;
 }
 
 /** A member that names only a track position, in a closed protection, when nothing beside the position states a control. */
@@ -75,7 +99,7 @@ function readPositionMember(lowered: string, slot: Slot): { kind: 'position'; te
 
 /** The clause of a negated state verb whose every member binds an owner, leaving none unread or handed off. */
 function readResolvedStateClause(slot: Slot, reading: SlotReading): Range[] {
-    const owners = reading.bound.length + reading.selection.length;
+    const owners = reading.bound.length + reading.selection.length + reading.vcaMembers.length;
     const resolves = reading.everyOwnerBinds && reading.unreadContinuations.length === 0 && owners > 0;
     return slot.stateVerb !== null && resolves ? [slot.clause] : [];
 }
@@ -125,6 +149,9 @@ export const stateProtectionReading = {
     readPositionMember,
     readVcaMemberTracks,
     recordVcaMember,
+    boundMemberOwns,
+    bindVcaMemberToOwner,
+    vcaMemberOwner,
     readResolvedStateClause,
     protectStrictSlot,
 } as const;

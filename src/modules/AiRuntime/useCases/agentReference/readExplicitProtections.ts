@@ -350,7 +350,6 @@ function takePendingControls(state: SlotMemberState): string[] {
 function readUnclaimedControls(state: SlotMemberState): string[] {
     return state.stateVerbWaits ? state.pendingControls.slice(1) : state.pendingControls;
 }
-
 /** Attach a member naming an owner, or one it cannot bind, giving it the controls listed before it. */
 function applyOwnerMember(
     state: SlotMemberState,
@@ -376,13 +375,15 @@ function applyOwnerMember(
     } else {
         const owner = readBound(member);
         state.reading.complete &&= owner !== null && owner.complete;
-        state.reading.everyOwnerBinds &&= owner !== null;
+        state.reading.everyOwnerBinds &&= stateProtectionReading.boundMemberOwns(owner, member, vcaTrackIds);
+        const vcaMember = stateProtectionReading.recordVcaMember(state.reading, member, pending, vcaTrackIds);
         if (owner !== null) {
             state.reading.uniqueTrackOwners &&= owner.uniqueOwner;
             state.reading.bound.push(owner.member);
             state.lastOwner = adoptControls(owner.member, pending);
+            stateProtectionReading.bindVcaMemberToOwner(vcaMember, owner.member);
         }
-        stateProtectionReading.recordVcaMember(state.reading, member, pending, vcaTrackIds);
+        state.lastOwner ??= stateProtectionReading.vcaMemberOwner(vcaMember);
     }
 }
 

@@ -5914,4 +5914,14 @@ describe('a VCA member states its own control in a state-verb prohibition', () =
         expect(result.actions).toEqual([]);
         expect(result.rejections).not.toEqual([]);
     });
+
+    it.each([
+        ["don't mute Keys or Strings or solo Bass, solo Keys", trackItem('soloTrack', mixKeys, { soloed: true })],
+        ["don't mute Keys or Strings or arm Bass, arm Keys", trackItem('armTrack', mixKeys, { armed: true })],
+    ])('admits a control that only the VCA-bound clause leaves allowed in "%s"', (prompt, item) => {
+        const result = compileAndBridge(prompt, [item], [], vcaStateContext);
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([mixKeys.id]);
+    });
 });

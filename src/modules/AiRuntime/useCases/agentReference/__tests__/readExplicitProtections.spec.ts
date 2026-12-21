@@ -928,6 +928,45 @@ describe('readExplicitProtections', () => {
             expect(whole.protectedTrackIds).toHaveLength(3);
             expect(new Set(whole.protectedTrackIds)).toEqual(new Set([stringsTrack.id, keys.id, bass.id]));
         });
+
+        it.each([
+            "don't mute and solo Strings, pan",
+            "don't mute or solo Strings, pan",
+            "don't mute Strings or solo Strings, pan",
+        ])('keeps controls appended after a VCA owner in "%s"', (prompt) => {
+            expect(readExplicitProtections(prompt, context)).toEqual({
+                ...NOTHING,
+                protectedControls: [
+                    { trackId: keys.id, actionTypes: ['muteTrack', 'soloTrack', 'setTrackPan'] },
+                    { trackId: bass.id, actionTypes: ['muteTrack', 'soloTrack', 'setTrackPan'] },
+                ],
+            });
+        });
+
+        it('keeps appended controls on a VCA whose name is also a track', () => {
+            const stringsTrack = createTrack('track-strings', 'Strings');
+            const collision = { ...context, tracks: [...context.tracks, stringsTrack] };
+
+            expect(readExplicitProtections("don't mute and solo Strings, pan", collision)).toEqual({
+                ...NOTHING,
+                protectedControls: [
+                    { trackId: stringsTrack.id, actionTypes: ['muteTrack', 'soloTrack', 'setTrackPan'] },
+                    { trackId: keys.id, actionTypes: ['muteTrack', 'soloTrack', 'setTrackPan'] },
+                    { trackId: bass.id, actionTypes: ['muteTrack', 'soloTrack', 'setTrackPan'] },
+                ],
+            });
+        });
+
+        it.each([
+            "don't mute Strings",
+            "don't mute Keys or solo Strings",
+            "don't mute Strings or solo Strings",
+            "don't mute Keys or the Strings VCA",
+            "don't mute Keys or Strings",
+            "don't mute and solo Strings",
+        ])('reads a VCA-bound state clause as resolved in "%s"', (prompt) => {
+            expect(stateProtectionClauses.readResolved(prompt, context)).toHaveLength(1);
+        });
     });
 
     describe('intact exempts only a quality', () => {
