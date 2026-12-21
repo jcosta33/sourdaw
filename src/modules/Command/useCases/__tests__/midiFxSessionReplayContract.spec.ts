@@ -457,6 +457,127 @@ describe('MIDI FX session replay contracts', () => {
         ).toBe(false);
     });
 
+    it('rejects updateMidiFxParam entries whose presence guard disagrees with the inverse precondition', () => {
+        const contract = getContract('updateMidiFxParam');
+        const existingAction = {
+            type: 'updateMidiFxParam' as const,
+            payload: { trackId: 't1', fxId: 'fx1', paramId: 'rate', value: 0.5 },
+        };
+        const existingInverse = {
+            type: 'updateMidiFxParam' as const,
+            payload: {
+                trackId: 't1',
+                fxId: 'fx1',
+                paramId: 'rate',
+                value: 0.25,
+                expectedValue: 0.5,
+                expectedValuePresent: true,
+            },
+        };
+        const existingRedo = {
+            type: 'updateMidiFxParam' as const,
+            payload: {
+                trackId: 't1',
+                fxId: 'fx1',
+                paramId: 'rate',
+                value: 0.5,
+                expectedValue: 0.25,
+                expectedValuePresent: true,
+            },
+        };
+        const validateExisting = (inverseAction: AppAction | null, redoAction?: AppAction): boolean =>
+            contract.validateEntry?.({ action: existingAction, inverseAction, redoAction }) === true;
+
+        expect(validateExisting(existingInverse, existingRedo)).toBe(true);
+        expect(
+            validateExisting(
+                {
+                    type: 'updateMidiFxParam',
+                    payload: {
+                        trackId: 't1',
+                        fxId: 'fx1',
+                        paramId: 'rate',
+                        value: 0.25,
+                        expectedValuePresent: false,
+                    },
+                },
+                existingRedo
+            )
+        ).toBe(false);
+        expect(
+            validateExisting(existingInverse, {
+                type: 'updateMidiFxParam',
+                payload: {
+                    trackId: 't1',
+                    fxId: 'fx1',
+                    paramId: 'rate',
+                    value: 0.5,
+                    expectedValuePresent: false,
+                },
+            })
+        ).toBe(false);
+
+        const newAction = {
+            type: 'updateMidiFxParam' as const,
+            payload: { trackId: 't1', fxId: 'fx1', paramId: 'depth', value: 0.5 },
+        };
+        const deleteInverse = {
+            type: 'updateMidiFxParam' as const,
+            payload: {
+                trackId: 't1',
+                fxId: 'fx1',
+                paramId: 'depth',
+                value: 0.5,
+                deleteParameter: true,
+                expectedValue: 0.5,
+                expectedValuePresent: true,
+            },
+        };
+        const absentRedo = {
+            type: 'updateMidiFxParam' as const,
+            payload: {
+                trackId: 't1',
+                fxId: 'fx1',
+                paramId: 'depth',
+                value: 0.5,
+                expectedValuePresent: false,
+            },
+        };
+        const validateNew = (inverseAction: AppAction | null, redoAction?: AppAction): boolean =>
+            contract.validateEntry?.({ action: newAction, inverseAction, redoAction }) === true;
+
+        expect(validateNew(deleteInverse, absentRedo)).toBe(true);
+        expect(
+            validateNew(
+                {
+                    type: 'updateMidiFxParam',
+                    payload: {
+                        trackId: 't1',
+                        fxId: 'fx1',
+                        paramId: 'depth',
+                        value: 0.5,
+                        deleteParameter: true,
+                        expectedValuePresent: false,
+                    },
+                },
+                absentRedo
+            )
+        ).toBe(false);
+        expect(
+            validateNew(deleteInverse, {
+                type: 'updateMidiFxParam',
+                payload: {
+                    trackId: 't1',
+                    fxId: 'fx1',
+                    paramId: 'depth',
+                    value: 0.5,
+                    expectedValue: 0.5,
+                    expectedValuePresent: true,
+                },
+            })
+        ).toBe(false);
+    });
+
     it('rejects addMidiFx entries whose inverse snapshot or redo list guards are omitted or wrong', () => {
         const contract = getContract('addMidiFx');
         const action = {

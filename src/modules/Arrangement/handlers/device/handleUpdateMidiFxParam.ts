@@ -42,9 +42,10 @@ function hasValidParamGuards(
         expectedValuePresent?: unknown;
         expectedMidiFxIds?: unknown;
     },
-    expectedHeldValue: number
+    expectedHeldValue: number,
+    expectedPresence: boolean
 ): boolean {
-    if (typeof payload.expectedValuePresent !== 'boolean') {
+    if (typeof payload.expectedValuePresent !== 'boolean' || payload.expectedValuePresent !== expectedPresence) {
         return false;
     }
     if (payload.expectedValuePresent) {
@@ -75,7 +76,7 @@ function validateParamInverse(action: UpdateMidiFxParamAction, inverseAction: Ap
     } else if (Object.is(inverseAction.payload.value, action.payload.value)) {
         return false;
     }
-    return hasValidParamGuards(inverseAction.payload, action.payload.value);
+    return hasValidParamGuards(inverseAction.payload, action.payload.value, true);
 }
 
 function validateParamRedo(
@@ -97,7 +98,11 @@ function validateParamRedo(
     ) {
         return false;
     }
-    return hasValidParamGuards(redoAction.payload, inverseAction.payload.value);
+    return hasValidParamGuards(
+        redoAction.payload,
+        inverseAction.payload.value,
+        inverseAction.payload.deleteParameter !== true
+    );
 }
 
 function describeDeleteParameter(

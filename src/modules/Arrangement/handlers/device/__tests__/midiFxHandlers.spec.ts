@@ -683,7 +683,7 @@ describe('midiFxHandlers', () => {
         ).toBe(false);
     });
 
-    it('accepts describe-shaped updateMidiFxParam entries for existing, new, and absent parameter states', () => {
+    it('accepts describe-shaped updateMidiFxParam entries for existing and new states while refusing forward deleteParameter entries', () => {
         const existingAction = {
             type: 'updateMidiFxParam' as const,
             payload: { trackId: 'track-1', fxId: 'fx1', paramId: 'rate', value: 0.5 },
