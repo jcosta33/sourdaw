@@ -56,7 +56,6 @@ async function startImport(phase: 'header' | 'audio'): Promise<{ outcome: Promis
             },
         } as MessageEvent);
         await vi.advanceTimersByTimeAsync(0);
-        expect(ControlledWorker.instances).toHaveLength(2);
     }
     return { outcome };
 }
@@ -75,6 +74,7 @@ async function expectWithdrawal(outcome: Promise<boolean>): Promise<void> {
 describe('import worker authority', () => {
     it.each(['header', 'audio'] as const)('withdraws an active %s worker', async (phase) => {
         const { outcome } = await startImport(phase);
+        expect(ControlledWorker.instances).toHaveLength(phase === 'audio' ? 2 : 1);
         shouldProceed = false;
         await expectWithdrawal(outcome);
     });
@@ -83,6 +83,7 @@ describe('import worker authority', () => {
         'withdraws an active %s worker when the transaction cannot activate',
         async (phase) => {
             const { outcome } = await startImport(phase);
+            expect(ControlledWorker.instances).toHaveLength(phase === 'audio' ? 2 : 1);
             transactionCurrent = false;
             await expectWithdrawal(outcome);
         }
