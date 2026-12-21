@@ -1,6 +1,6 @@
 import { frozenMidiTakeRepeats, projectFrozenMidiTakeWindow } from '#/modules/MIDI/stores';
 
-import type { ResolvedClip } from './resolveTrackClipsWithComping';
+import { type ResolvedClip } from './resolveTrackClipsWithComping';
 
 export function selectedMidiWindows(clip: ResolvedClip) {
     const source = clip.midiTakeSource;

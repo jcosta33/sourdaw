@@ -57,6 +57,7 @@ import { type captureOfflineSchedulingInput } from './captureOfflineSchedulingIn
 import { collectOfflineRoutedTrackClips } from './collectOfflineRoutedTrackClips';
 import { YIELD_EVERY_N_NOTES } from './constants';
 import { createOfflineVoiceLeaf } from './createOfflineVoiceLeaf';
+import { deferOfflineVoiceCreation } from './deferOfflineVoiceCreation';
 import { drivesTrackMixer } from './drivesTrackMixer';
 import { getSourceOccurrenceOffset } from './getSourceOccurrenceOffset';
 import { type OfflineRenderSessionSource } from './OfflineRenderSource';
@@ -677,6 +678,11 @@ export async function scheduleTrackClips({
 
     const channelBend = projectTrackChannelBend();
 
+    // Built-in voices are whole Web Audio graphs, and the context processes every connected one on every
+    // render quantum, started or not. They are built just ahead of their start, at their original absolute
+    // times, rather than all at once before the render.
+    const createVoiceNear = deferOfflineVoiceCreation(scheduleFrame, offlineCtx.sampleRate);
+
     async function scheduleMidiNoteBatch(notes: readonly ScheduledMidiNote[]): Promise<void> {
         // A bypassed receiver plays nothing, as it does live; no note is handed
         // to an instrument, so none is counted either.
@@ -761,43 +767,49 @@ export async function scheduleTrackClips({
                     });
                 }
             } else if (kitDef) {
-                voice.scheduleDrumKitNote(
-                    offlineCtx,
-                    createOfflineVoiceLeaf(offlineCtx, trackInputNode),
-                    kitDef,
-                    note.pitch,
-                    startTime,
-                    note.velocity,
-                    note.clipGain,
-                    drumKitGain,
-                    offlineDeterministicSum(offlineCtx).connect
+                createVoiceNear(startTime, () =>
+                    voice.scheduleDrumKitNote(
+                        offlineCtx,
+                        createOfflineVoiceLeaf(offlineCtx, trackInputNode),
+                        kitDef,
+                        note.pitch,
+                        startTime,
+                        note.velocity,
+                        note.clipGain,
+                        drumKitGain,
+                        offlineDeterministicSum(offlineCtx).connect
+                    )
                 );
             } else if (drumKit) {
-                voice.scheduleKitNote(
-                    offlineCtx,
-                    createOfflineVoiceLeaf(offlineCtx, trackInputNode),
-                    drumKit,
-                    note.pitch,
-                    startTime,
-                    duration,
-                    note.velocity,
-                    note.clipGain,
-                    drumKitGain,
-                    offlineDeterministicSum(offlineCtx).connect
+                createVoiceNear(startTime, () =>
+                    voice.scheduleKitNote(
+                        offlineCtx,
+                        createOfflineVoiceLeaf(offlineCtx, trackInputNode),
+                        drumKit,
+                        note.pitch,
+                        startTime,
+                        duration,
+                        note.velocity,
+                        note.clipGain,
+                        drumKitGain,
+                        offlineDeterministicSum(offlineCtx).connect
+                    )
                 );
             } else {
                 const mpe = resolveScheduledMpe(note);
-                voice.scheduleNoteOffline(
-                    offlineCtx,
-                    createOfflineVoiceLeaf(offlineCtx, trackInputNode),
-                    note.pitch,
-                    startTime,
-                    duration,
-                    note.velocity,
-                    synthParams!,
-                    mpe,
-                    note.clipGain,
-                    offlineDeterministicSum(offlineCtx).connect
+                createVoiceNear(startTime, () =>
+                    voice.scheduleNoteOffline(
+                        offlineCtx,
+                        createOfflineVoiceLeaf(offlineCtx, trackInputNode),
+                        note.pitch,
+                        startTime,
+                        duration,
+                        note.velocity,
+                        synthParams!,
+                        mpe,
+                        note.clipGain,
+                        offlineDeterministicSum(offlineCtx).connect
+                    )
                 );
             }
 

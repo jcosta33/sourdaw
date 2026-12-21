@@ -1,6 +1,5 @@
+import { type ResolvedClip } from './resolveTrackClipsWithComping';
 import { selectedMidiWindows } from './selectedMidiWindows';
-
-import type { ResolvedClip } from './resolveTrackClipsWithComping';
 
 export function selectedFrozenControllerRows(clip: ResolvedClip, regionStartBeat: number) {
     const projected = selectedMidiWindows(clip).flatMap(({ value }) => [
