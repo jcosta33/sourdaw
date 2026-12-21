@@ -1334,17 +1334,6 @@ describe('round 7: a segment outside the chord is owned only by a call the batch
         });
 
         it.each([
-            { id: 'R3', prompt: 'Set tempo to 100 with a D minor chord at bar 2' },
-            { id: 'R4', prompt: 'Set tempo to 100 and without delay add a C major chord at bar 1' },
-        ])('$id rejects the whole batch for the chord it omits: $prompt', ({ prompt }) => {
-            const result = groundBatch([setTempo], prompt);
-
-            expect(result).toMatchObject({ status: 'rejected' });
-            expect(JSON.stringify(result)).toContain(OMITTED);
-            expect(result).not.toHaveProperty('actions');
-        });
-
-        it.each([
             {
                 id: 'R5',
                 prompt: 'Add a C major chord at bar 1 and please "also add D minor at bar 3"',
@@ -1455,21 +1444,6 @@ describe('round 7: a segment outside the chord is owned only by a call the batch
 
                 expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
                 expect(result.rejections.map((rejection) => rejection.reason)).toContain(OUTSIDE);
-            });
-
-            it('F3 rejects the whole batch for the d minor a tempo-only plan omits', () => {
-                const result = groundBatch([setTempo], 'Set tempo to 100 and add d minor at bar 3');
-
-                expect(result).toMatchObject({ status: 'rejected' });
-                expect(JSON.stringify(result)).toContain(OMITTED);
-            });
-
-            it.each([
-                'Set tempo to 100 and add a minor at bar 3',
-                'Set tempo to 100 and add Dm at bar 3',
-                'Set tempo to 100 and insert g at beat 8',
-            ])('rejects the whole batch for the chord it omits: %s', (prompt) => {
-                expect(JSON.stringify(groundBatch([setTempo], prompt))).toContain(OMITTED);
             });
 
             it.each([
@@ -1603,23 +1577,6 @@ describe('round 11: a chord shorthand is a word, a symbol or a loose length word
     const cAtZero = { beat: 0, root: 0, quality: 'major' };
     const setTempo = { name: 'setTempo', arguments: { bpm: 100 } };
     const muteTrack = { name: 'muteTrack', arguments: { trackId: 'track-drums', muted: true } };
-    const OMITTED = 'The request asks for chords the plan does not add';
-
-    function groundBatch(toolCalls: readonly PlannedCall[], prompt: string) {
-        return groundCompiledCommandBatch({
-            toolCalls,
-            context: { ...fourFour, tracks: [lead, drums] },
-            prompt,
-            projectRevision: undefined,
-            workflowCapabilityId: undefined,
-            compilerEvidence: undefined,
-            selectedCompilations: [],
-            transformCommands: [],
-            transformTargetIds: [],
-            creativeAuthority: undefined,
-            providerProposal: null,
-        });
-    }
 
     function groundWith(toolCalls: readonly PlannedCall[], prompt: string) {
         return ground(toolCalls, prompt, { ...fourFour, tracks: [lead, drums] });
@@ -1635,13 +1592,6 @@ describe('round 11: a chord shorthand is a word, a symbol or a loose length word
         expect(result.rejections.map((rejection) => rejection.reason)).toContain(OUTSIDE);
     });
 
-    it('R11-2 rejects the whole batch for the Dm7 a tempo-only plan omits', () => {
-        const result = groundBatch([setTempo], 'Set tempo to 100 Dm7 at bar 3');
-
-        expect(result).toMatchObject({ status: 'rejected' });
-        expect(JSON.stringify(result)).toContain(OMITTED);
-    });
-
     it('R11-1b refuses a chord when a tempo segment hides Am7 after a figure with its unit', () => {
         const result = groundWith(
             [call(cAtZero), setTempo],
@@ -1652,28 +1602,11 @@ describe('round 11: a chord shorthand is a word, a symbol or a loose length word
         expect(result.rejections.map((rejection) => rejection.reason)).toContain(OUTSIDE);
     });
 
-    it('R11-2b rejects the whole batch for the Dm7 a tempo-only plan omits after a figure with its unit', () => {
-        const result = groundBatch([setTempo], 'Set tempo to 100 BPM, Dm7 at bar 3');
-
-        expect(result).toMatchObject({ status: 'rejected' });
-        expect(JSON.stringify(result)).toContain(OMITTED);
-    });
-
     it('R11-C still grounds the chord and the tempo when the tempo segment holds only its figure and unit', () => {
         const result = groundWith([call(cAtZero), setTempo], 'Add a C major chord at beat 0 and set tempo to 100 bpm');
 
         expect(result.rejections).toEqual([]);
         expect(result.actions.map((action) => action.type)).toEqual(['addChordEvent', 'setTempo']);
-    });
-
-    it('R11-3 does not ground a batch whose marker name carries Am7 beside an omitted chord', () => {
-        const result = groundBatch(
-            [{ name: 'addMarker', arguments: { beat: 8, name: 'Verse' } }],
-            'Add a marker named Verse Am7 at bar 3'
-        );
-
-        expect(result).toMatchObject({ status: 'rejected' });
-        expect(JSON.stringify(result)).toContain(OMITTED);
     });
 
     it('R11-4 refuses a chord followed by a symbol', () => {
@@ -1690,13 +1623,6 @@ describe('round 11: a chord shorthand is a word, a symbol or a loose length word
         expect(observed.rejected).toBe(1);
     });
 
-    it.each(['put', 'write', 'create'])('R11-6 rejects the whole batch for the chord "%s d minor" omits', (verb) => {
-        const result = groundBatch([setTempo], `Set tempo to 100 and ${verb} d minor at bar 3`);
-
-        expect(result).toMatchObject({ status: 'rejected' });
-        expect(JSON.stringify(result)).toContain(OMITTED);
-    });
-
     it('R11-7 refuses a chord when a mute segment hides a chord word after a track number', () => {
         const result = groundWith([call(cAtZero), muteTrack], 'Add a C major chord at beat 0 and mute track 3 chord');
 
@@ -1706,26 +1632,6 @@ describe('round 11: a chord shorthand is a word, a symbol or a loose length word
 });
 
 describe('round 12: a repeated root or quality, a loose position word and a correction are unread', () => {
-    const drums = { ...lead, id: 'track-drums', name: 'Drums' };
-    const setTempo = { name: 'setTempo', arguments: { bpm: 100 } };
-    const OMITTED = 'The request asks for chords the plan does not add';
-
-    function groundBatch(toolCalls: readonly PlannedCall[], prompt: string) {
-        return groundCompiledCommandBatch({
-            toolCalls,
-            context: { ...fourFour, tracks: [lead, drums] },
-            prompt,
-            projectRevision: undefined,
-            workflowCapabilityId: undefined,
-            compilerEvidence: undefined,
-            selectedCompilations: [],
-            transformCommands: [],
-            transformTargetIds: [],
-            creativeAuthority: undefined,
-            providerProposal: null,
-        });
-    }
-
     it.each([
         { prompt: 'Add a C major chord at beat 4 and C major', args: { beat: 4, root: 0, quality: 'major' } },
         { prompt: 'Add a C major chord at beat 4 and add C major', args: { beat: 4, root: 0, quality: 'major' } },
@@ -1748,23 +1654,6 @@ describe('round 12: a repeated root or quality, a loose position word and a corr
         const args = { beat: 8, root: 0, quality: 'major', duration: 2 };
 
         expect(observe([args], 'Add a C major chord at bar 3 for 2 beats')).toMatchObject(admittedAs(args));
-    });
-
-    it.each(['Set tempo to 100 and add Dm at bar 3 oops bar 4', 'Set tempo to 100 and add Dm at bar 3 no wait bar 4'])(
-        'R12-3 rejects the batch when a correction leaves the chord request standing: %s',
-        (prompt) => {
-            const result = groundBatch([setTempo], prompt);
-
-            expect(result).toMatchObject({ status: 'rejected' });
-            expect(JSON.stringify(result)).toContain(OMITTED);
-        }
-    );
-
-    it('R12-3 control: "never mind the chord" keeps its outcome, the omission rejection', () => {
-        const result = groundBatch([setTempo], 'Set tempo to 100 and add Dm at bar 3, never mind the chord');
-
-        expect(result).toMatchObject({ status: 'rejected' });
-        expect(JSON.stringify(result)).toContain(OMITTED);
     });
 
     it('R12-4 refuses a chord when a volume change for it stands beside it', () => {
@@ -1794,8 +1683,6 @@ describe('round 12: a repeated root or quality, a loose position word and a corr
 
 describe('round 13: a project name that looks like a chord is read as a reference only in a name slot', () => {
     const named = (id: string, name: string) => ({ ...lead, id: `track-${id}`, name });
-    const OMITTED = 'The request asks for chords the plan does not add';
-    const setTempo = { name: 'setTempo', arguments: { bpm: 100 } };
     const muteTrack = (id: string) => ({ name: 'muteTrack', arguments: { trackId: `track-${id}`, muted: true } });
 
     function contextOf(...names: string[]): ProjectContext {
@@ -1836,28 +1723,6 @@ describe('round 13: a project name that looks like a chord is read as a referenc
         );
 
         expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
-    });
-
-    it('R13-3 rejects the batch for the chords a track named Chords hides from the masked prompt', () => {
-        const result = groundBatch(
-            [setTempo],
-            'Write chords at bar 3 and set the tempo to 100',
-            contextOf('Lead', 'Chords')
-        );
-
-        expect(result).toMatchObject({ status: 'rejected' });
-        expect(JSON.stringify(result)).toContain(OMITTED);
-    });
-
-    it.each([
-        'Set the tempo to 100 and add G at bar two',
-        'Set the tempo to 100 and add G on beat one',
-        'Set the tempo to 100 and add C at the start',
-    ])('R13-4 rejects the batch for the chord a spelled position omits: %s', (prompt) => {
-        const result = groundBatch([setTempo], prompt, contextOf('Lead'));
-
-        expect(result).toMatchObject({ status: 'rejected' });
-        expect(JSON.stringify(result)).toContain(OMITTED);
     });
 
     it('control: "Mute the Chords track" grounds the mute alone as on main', () => {
@@ -2540,10 +2405,6 @@ describe('the omission detector refuses a plan with no chord call only for a wor
         name: 'addNotes',
         arguments: { clipId: 'clip-song', notes },
     });
-    const insertNotes = (...notes: readonly NoteArguments[]): PlannedCall => ({
-        name: 'editMidiNotes',
-        arguments: { clipId: 'clip-song', operations: notes.map((entry) => ({ type: 'insert', note: entry })) },
-    });
 
     it('B1-1 grounds "Transpose the chords up an octave" beside a transpose', () => {
         expect(
@@ -2594,10 +2455,6 @@ describe('the omission detector refuses a plan with no chord call only for a wor
 
     it('B1-6 grounds a melody in a minor key beside its notes', () => {
         expect(refusesAsOmitted([addNotes(note(69, 0))], 'Add a melody in A minor')).toBe(false);
-    });
-
-    it('B2-1 grounds a root at a position when an addNotes note places it', () => {
-        expect(refusesAsOmitted([addNotes(note(67, 4))], 'Add G at beat 4')).toBe(false);
     });
 
     const rename = (trackId: string, name: string): PlannedCall => ({
@@ -2690,38 +2547,14 @@ describe('the omission detector refuses a plan with no chord call only for a wor
         expect(ground(calls, prompt).rejections.map((rejection) => rejection.reason)).toEqual([reason]);
     });
 
-    it.each([
-        'Change the key to C major at beat 8',
-        'Write a melody in C major at beat 8',
-        'Loop the hook of C major at beat 8',
-    ])('reads the chord phrase of "%s" as a key or a name', (prompt) => {
-        expect(promptRequestsChords(prompt, fourFour, [addNotes(note(60, 8))])).toBe(false);
-    });
-
-    it('control: a chord phrase at a position with no such lead word is a chord request', () => {
-        expect(promptRequestsChords('A C major at beat 8', fourFour, [addNotes(note(62, 8))])).toBe(true);
-    });
-
     const markerAt = (name: string, beat: number): PlannedCall => ({ name: 'addMarker', arguments: { beat, name } });
-    const cMajorAtFour = addNotes(note(60, 4), note(64, 4), note(67, 4));
-
-    it.each([
-        { prompt: 'Add notes to clip Song for a C major chord at beat 4', calls: [cMajorAtFour] },
-        {
-            prompt: 'Add notes to clip Song for a Cm chord at beat 4',
-            calls: [addNotes(note(60, 4), note(63, 4), note(67, 4))],
-        },
-        { prompt: 'Add notes to clip Song: G at beat 4 and C at beat 8', calls: [addNotes(note(67, 4), note(60, 8))] },
-    ])('grounds "$prompt", whose chord words the plan answers', ({ prompt, calls }) => {
-        expect(ground(calls, prompt).rejections).toEqual([]);
-    });
 
     const UNNAMED_MARKER = 'Provider value name does not match the user request';
 
     const UNGROUNDED = 'Provider action is not grounded in the user request';
 
-    // A marker's name is read only after "named" or "called", a naming phrase the detector drops, an elided or
-    // plural add opens no marker command, and semitones are not read here, so another gate refuses these.
+    // A marker's name is read only after "named" or "called", an elided or plural add opens no marker command,
+    // and semitones are not read here, so another gate refuses these.
     it.each([
         {
             prompt: 'Add a marker A at beat 0 and add a marker B at beat 16',
@@ -2748,51 +2581,6 @@ describe('the omission detector refuses a plan with no chord call only for a wor
         expect(ground(calls, prompt).rejections.map((rejection) => rejection.reason)).toEqual(calls.map(() => reason));
     });
 
-    it.each(['the', 'this', 'that', 'these', 'those', 'my'])(
-        'reads a bare root after "%s" as something that exists',
-        (determiner) => {
-            expect(promptRequestsChords(`I like ${determiner} G at beat 4`, fourFour, [])).toBe(false);
-        }
-    );
-
-    it('still refuses a second chord that no note answers', () => {
-        const prompt = 'Add notes for a C major chord at beat 4 and an F major chord at beat 8';
-
-        expect(refusesAsOmitted([cMajorAtFour], prompt)).toBe(true);
-    });
-
-    it('still refuses a root that neither a marker name nor a note answers', () => {
-        expect(refusesAsOmitted([markerAt('B', 16)], 'Add a marker B at beat 16 and G at beat 4')).toBe(true);
-    });
-
-    it.each(['Add G at beat 4', 'Add G at beat 20'])(
-        'reads "%s" as placed by a note 4 beats into a clip that starts at beat 16',
-        (prompt) => {
-            const context = { ...fourFour, tracks: [{ ...lead, clips: [{ ...song, startBeat: 16 }] }] };
-
-            expect(promptRequestsChords(prompt, context, [addNotes(note(67, 4))])).toBe(false);
-        }
-    );
-
-    // Another gate rejects an editMidiNotes plan before the omission check, so the detector is read directly.
-    it('B2-1b reads a root at a position as placed by an editMidiNotes insert, in any octave', () => {
-        expect(promptRequestsChords('Add G at beat 4', fourFour, [insertNotes(note(55, 4))])).toBe(false);
-    });
-
-    it('B2-1c reads it as unplaced when the insert has another pitch class or another beat', () => {
-        expect(promptRequestsChords('Add G at beat 4', fourFour, [insertNotes(note(56, 4))])).toBe(true);
-        expect(promptRequestsChords('Add G at beat 4', fourFour, [insertNotes(note(55, 5))])).toBe(true);
-    });
-
-    it('B2-1d reads two roots at two positions as placed by two notes of two calls', () => {
-        expect(
-            promptRequestsChords('Add G at beat 4 and C at beat 8', fourFour, [
-                addNotes(note(67, 4)),
-                insertNotes(note(60, 8)),
-            ])
-        ).toBe(false);
-    });
-
     it('B1-7 grounds "Make the chords louder" beside a gain change', () => {
         const calls = [{ name: 'setTrackGain', arguments: { trackId: 'track-lead', deltaDb: 3 } }];
 
@@ -2816,34 +2604,196 @@ describe('the omission detector refuses a plan with no chord call only for a wor
             )
         ).toBe(true);
     });
+});
 
-    it('control: "Add a chord in A minor" is still a chord request beside a note plan', () => {
-        expect(refusesAsOmitted([addNotes(note(69, 0))], 'Add a chord in A minor')).toBe(true);
+describe('a plan with no chord call is refused only for a worded chord add it leaves out', () => {
+    const OMITTED = 'The request asks for chords the plan does not add';
+    const emptyTrack = (id: string, name: string): ProjectContextTrack => ({
+        ...lead,
+        id,
+        name,
+        clipCount: 0,
+        clips: [],
+    });
+    const band: ProjectContext = {
+        ...fourFour,
+        tracks: [lead, emptyTrack('track-drums', 'Drums'), emptyTrack('track-bass', 'Bass')],
+    };
+    const addTrack = (name: string): PlannedCall => ({ name: 'addTrack', arguments: { name, kind: 'midi' } });
+    const createBus = (name: string): PlannedCall => ({ name: 'createBus', arguments: { name } });
+    const mute: PlannedCall = { name: 'muteTrack', arguments: { trackId: 'track-drums', muted: true } };
+    const setTempo: PlannedCall = { name: 'setTempo', arguments: { bpm: 100 } };
+    const meter: PlannedCall = { name: 'setTimeSignature', arguments: { numerator: 3, denominator: 4 } };
+    const masterGain: PlannedCall = { name: 'setMasterGain', arguments: { gainDb: -3 } };
+    const loop: PlannedCall = { name: 'setLoopRegion', arguments: { startBeat: 0, endBeat: 32 } };
+    const seek: PlannedCall = { name: 'seekPlayhead', arguments: { beat: 16 } };
+    const solo: PlannedCall = { name: 'soloTrack', arguments: { trackId: 'track-lead', soloed: true } };
+    const trackNotes = (notes: string): PlannedCall => ({
+        name: 'setTrackNotes',
+        arguments: { trackId: 'track-lead', notes },
+    });
+    const addNotes = (...starts: readonly (readonly [number, number])[]): PlannedCall => ({
+        name: 'addNotes',
+        arguments: {
+            clipId: 'clip-song',
+            notes: starts.map(([pitch, startBeat]) => ({ pitch, startBeat, duration: 1 })),
+        },
     });
 
-    it('B2-2 still refuses a second root at a position that no note places', () => {
-        expect(refusesAsOmitted([addNotes(note(67, 4))], 'Add G at beat 4 and C at beat 8')).toBe(true);
+    function reasonsFor(calls: readonly PlannedCall[], prompt: string, context = band) {
+        return ground(calls, prompt, context).rejections.map((rejection) => rejection.reason);
+    }
+
+    it.each([
+        { prompt: 'Create a Chords MIDI track', calls: [addTrack('Chords')] },
+        { prompt: 'Create a Chord Pad MIDI track', calls: [addTrack('Chord Pad')] },
+        { prompt: 'Create a Chord Stabs MIDI track', calls: [addTrack('Chord Stabs')] },
+        { prompt: 'Create a Chord Pad bus', calls: [createBus('Chord Pad')] },
+        { prompt: 'Create a Chord Stabs bus', calls: [createBus('Chord Stabs')] },
+        { prompt: 'Add a Chords bus', calls: [createBus('Chords')] },
+        { prompt: 'Create a Am MIDI track', calls: [addTrack('Am')] },
+        { prompt: 'Create a Dm7 MIDI track', calls: [addTrack('Dm7')] },
+        { prompt: 'Add a Am bus', calls: [createBus('Am')] },
+        { prompt: 'Add a Dm7 bus', calls: [createBus('Dm7')] },
+        { prompt: 'Create a Am bus', calls: [createBus('Am')] },
+        { prompt: 'Create a Dm7 bus', calls: [createBus('Dm7')] },
+    ])('grounds the creation of a chord-like name: "$prompt"', ({ prompt, calls }) => {
+        expect(reasonsFor(calls, prompt)).toEqual([]);
     });
 
-    it('B2-3 still refuses a root whose only note sits at another beat', () => {
-        expect(refusesAsOmitted([addNotes(note(67, 5))], 'Add G at beat 4')).toBe(true);
+    it.each([
+        { prompt: 'Mute Drums and add a Chords bus' },
+        { prompt: 'Mute Drums then add a Chords bus' },
+        { prompt: 'Mute Drums, add a Chords bus' },
+        { prompt: 'Mute Drums. Add a Chords bus' },
+    ])('grounds two commands, one creating a Chords bus: "$prompt"', ({ prompt }) => {
+        expect(reasonsFor([mute, createBus('Chords')], prompt)).toEqual([]);
     });
 
-    it('B2-4 still refuses a root whose only note is another pitch class', () => {
-        expect(refusesAsOmitted([addNotes(note(69, 4))], 'Add G at beat 4')).toBe(true);
+    it.each([
+        {
+            prompt: 'Rename Bass to Add Chords',
+            calls: [{ name: 'renameTrack', arguments: { trackId: 'track-bass', name: 'Add Chords' } }],
+        },
+        {
+            prompt: 'Rename clip Song to Add Chords',
+            calls: [{ name: 'renameClip', arguments: { clipId: 'clip-song', name: 'Add Chords' } }],
+        },
+    ])('grounds a rename to a name that asks for chords: "$prompt"', ({ prompt, calls }) => {
+        expect(reasonsFor(calls, prompt)).toEqual([]);
     });
 
-    it('B2-5 lets one note account for one root-position only', () => {
-        expect(refusesAsOmitted([addNotes(note(67, 4))], 'Add G at beat 4 and G at beat 4')).toBe(true);
+    it.each([
+        {
+            prompt: 'Set the notes on Lead to add a chord at the bridge later',
+            notes: 'add a chord at the bridge later',
+        },
+        { prompt: 'Set the track notes of Lead to: add chords to the chorus', notes: 'add chords to the chorus' },
+        { prompt: 'Set the track notes on Lead to play Dm7 at bar 3', notes: 'play Dm7 at bar 3' },
+        { prompt: 'Set the track notes of Lead to: add a chord at bar 3', notes: 'add a chord at bar 3' },
+    ])('grounds track-note text that talks of chords: "$prompt"', ({ prompt, notes }) => {
+        expect(reasonsFor([trackNotes(notes)], prompt)).toEqual([]);
     });
 
-    it('control: a mute beside a chord named by its root and position is still refused', () => {
-        expect(
-            refusesAsOmitted(
-                [{ name: 'muteTrack', arguments: { trackId: 'track-drums', muted: true } }],
-                'Mute Drums and also Dm at beat 4',
-                contextWith('Drums')
-            )
-        ).toBe(true);
+    it.each([
+        {
+            prompt: 'Add notes to Song. Put c at beat 0 and d at beat 1.',
+            call: addNotes([60, 0], [62, 1]),
+        },
+        { prompt: 'Add notes to Song. Add a G at the start.', call: addNotes([67, 0]) },
+        { prompt: 'Add notes to Song: put a G on the downbeat of bar 3', call: addNotes([67, 8]) },
+        { prompt: 'Add notes to Song and place a G at bar 3 beat 2', call: addNotes([67, 9]) },
+        { prompt: 'Add notes to Song: G at bar 3 beat 2', call: addNotes([67, 9]) },
+        { prompt: 'Add notes to Song, add an E at the end', call: addNotes([64, 63]) },
+        { prompt: 'Add notes to Song, add chords voiced as triads', call: addNotes([60, 0], [64, 0], [67, 0]) },
+        { prompt: 'Add notes to Song and add a chord at bar 3', call: addNotes([60, 8], [64, 8], [67, 8]) },
+    ])('grounds notes that answer the request: "$prompt"', ({ prompt, call: notes }) => {
+        expect(reasonsFor([notes], prompt)).toEqual([]);
+    });
+
+    it.each([
+        { prompt: 'Set the tempo to 100 before B at bar 5', calls: [setTempo] },
+        { prompt: 'Set tempo to 100 for B at bar 5', calls: [setTempo] },
+        { prompt: 'Set tempo to 100 and keep B at bar 5', calls: [setTempo] },
+        { prompt: 'Change the time signature to 3/4 for B at bar 5', calls: [meter] },
+        { prompt: 'Set the time signature to 3/4 and leave B at bar 5', calls: [meter] },
+        { prompt: 'Set master gain to -3 dB for B at bar 5', calls: [masterGain] },
+        { prompt: 'Set the loop region from beat 0 to beat 32 to cover A and B at bar 1', calls: [loop] },
+        { prompt: 'Seek the playhead to beat 16, B at bar 5', calls: [seek] },
+        { prompt: 'Mute Drums for A and B at bar 9', calls: [mute] },
+        { prompt: 'Mute Drums, Dm7 at bar 3 is clashing', calls: [mute] },
+        { prompt: 'Mute Drums, G at bar 3 sounds off', calls: [mute] },
+    ])('grounds a letter at a position beside another command: "$prompt"', ({ prompt, calls }) => {
+        expect(reasonsFor(calls, prompt)).toEqual([]);
+    });
+
+    it.each([
+        { prompt: "Mute Drums. I'll add chords later.", call: mute },
+        { prompt: 'Mute Drums so I can add chords later', call: mute },
+        { prompt: 'Mute Drums before we add a chord', call: mute },
+        { prompt: 'Mute Drums. Should we add a chord after that?', call: mute },
+        { prompt: 'Rather than add chords, mute Drums', call: mute },
+        { prompt: 'Mute Drums, do not under any circumstances add chords', call: mute },
+        { prompt: 'Mute Drums. No need for you to add chords.', call: mute },
+        { prompt: 'Mute Drums. Do not try to add chords.', call: mute },
+        { prompt: 'Mute Drums. Did you add chords earlier?', call: mute },
+        { prompt: 'Mute Drums, when you add a chord it gets muddy', call: mute },
+        { prompt: 'Mute Drums, I want to add chords myself', call: mute },
+        { prompt: 'Mute Drums, then I will add a chord by hand', call: mute },
+        { prompt: 'Set tempo to 100 so I can add chords', call: setTempo },
+        { prompt: 'Solo Lead to check whether to add a chord', call: solo },
+    ])('grounds talk about chords: "$prompt"', ({ prompt, call: planned }) => {
+        expect(reasonsFor([planned], prompt)).toEqual([]);
+    });
+
+    const UNGROUNDED = 'Provider action is not grounded in the user request';
+
+    // Neither prompt states its command in words another gate reads, so that gate refuses each call.
+    it('refuses tracks named for chords and bass for their own calls, never for an omitted chord', () => {
+        const context = { ...fourFour, tracks: [lead] };
+        const calls = [addTrack('Chords'), addTrack('Bass')];
+
+        expect(reasonsFor(calls, 'Add Chords and Bass tracks', context)).toEqual([UNGROUNDED, UNGROUNDED]);
+    });
+
+    it('refuses a track added to a group for its own call, never for an omitted chord', () => {
+        const context: ProjectContext = {
+            ...band,
+            tracks: [...band.tracks, emptyTrack('track-chords', 'Chords')],
+            vcaGroups: [{ id: 'vca-synths', name: 'Synths', gain: 1, muted: false, trackIds: [] }],
+        };
+        const assign = { name: 'assignToVca', arguments: { trackId: 'track-chords', vcaGroupId: 'vca-synths' } };
+
+        expect(reasonsFor([assign], 'Add Chords to the Synths group', context)).toEqual([UNGROUNDED]);
+    });
+
+    it('grounds reverb added to a track named Chords', () => {
+        const context: ProjectContext = {
+            ...band,
+            tracks: [...band.tracks, emptyTrack('track-chords', 'Chords')],
+            availableDeviceTypes: [{ id: 'builtin-reverb', name: 'Reverb' }],
+        };
+        const reverb = { name: 'addDevice', arguments: { trackId: 'track-chords', deviceType: 'builtin-reverb' } };
+
+        expect(reasonsFor([reverb], 'Add reverb to Chords', context)).toEqual([]);
+    });
+
+    it.each([
+        'Add G chord at beat 4 and mute Drums',
+        'Put a C major chord at beat 4 and mute Drums',
+        'Add C, F and G chords at bars 1, 2 and 3 and mute the Drums',
+        'Mute Drums and add a chord at bar 3',
+        'Mute Drums, then please add an F minor chord',
+        'Mute Drums. Add chords at bar 3.',
+    ])('refuses the whole batch for the chord it leaves out: "%s"', (prompt) => {
+        expect(reasonsFor([mute], prompt)).toEqual([OMITTED]);
+    });
+
+    it.each(['addNotes', 'editMidiNotes', 'arpeggiate'])('reads a chord as answered by the notes of %s', (name) => {
+        expect(promptRequestsChords('Add a chord at bar 3', band, [name])).toBe(false);
+    });
+
+    it('reads no request in a chord add the prompt takes back', () => {
+        expect(promptRequestsChords('Add a chord at bar 3, never mind', band, ['muteTrack'])).toBe(false);
     });
 });

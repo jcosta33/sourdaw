@@ -8174,7 +8174,11 @@ function bridgeUnrefinedLlmToolCalls(
     const promptRequestsLoopEnabled = hasExplicitPromptIntent(prompt, catalog, 'setLoopEnabled');
     const requiresCompoundLoop = promptRequestsLoopRegion && promptRequestsLoopEnabled;
     const omittedCommandReason = getOmittedRequestedCommandReason(effectiveCalls, requiresCompoundLoop, () =>
-        promptRequestsChords(prompt, context, effectiveCalls)
+        promptRequestsChords(
+            prompt,
+            context,
+            effectiveCalls.map((call) => call.name)
+        )
     );
     if (omittedCommandReason !== null) {
         return { actions: [], rejections: [rejection(0, '<batch>', omittedCommandReason)] };

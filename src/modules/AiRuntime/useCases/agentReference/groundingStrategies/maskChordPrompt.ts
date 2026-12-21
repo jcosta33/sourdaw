@@ -1,10 +1,16 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
 
-import { assertSameLength } from './assertSameLength';
 import { MASKED_REFERENCE_PATTERN, maskProjectReferences, PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { maskQuotedLabels } from './maskQuotedLabels';
 
 const CLIP_PREFIX = 'clip';
+
+/** Masking keeps every character in place, so the readers' offsets into the masked text match the prompt's. */
+function assertSameLength(prompt: string, masked: string): void {
+    if (prompt.length !== masked.length) {
+        throw new Error(`Chord prompt masking changed the prompt length from ${prompt.length} to ${masked.length}`);
+    }
+}
 
 /**
  * The masking writes a clip name as the word `clip` followed by one glyph for each further character, so a
