@@ -25,7 +25,18 @@ import { retireSupersededMidiMedia } from '../playheadScheduler/retireSuperseded
 import { schedulerSession } from '../playheadScheduler/schedulerSession';
 
 import { gainNodePool } from './audioClipSchedulingState';
+import { disposeAudioClipScheduling } from './disposeAudioClipScheduling';
+import { type AudioSegmentPlan, prepareAudioPassSegments } from './prepareAudioPassSegments';
+import { projectAudioClipFadeSchedule } from './projectAudioClipFadeSchedule';
 import {
+    scheduledAudioPartKeys,
+    type ResolvedAudioPart,
+    type ScheduledPartSource,
+    type ScheduledPartTag,
+} from './scheduledAudioPartKeys';
+import { scheduleFrozenTrack } from './scheduleFrozenTrack';
+
+const {
     audioPartKey,
     compensationAt,
     cutSupersededParts,
@@ -34,14 +45,7 @@ import {
     playableAudioBufferId,
     recordScheduledPartKey,
     retireSupersededKeys,
-    type ResolvedAudioPart,
-    type ScheduledPartSource,
-    type ScheduledPartTag,
-} from './scheduledAudioPartKeys';
-import { disposeAudioClipScheduling } from './disposeAudioClipScheduling';
-import { type AudioSegmentPlan, prepareAudioPassSegments } from './prepareAudioPassSegments';
-import { projectAudioClipFadeSchedule } from './projectAudioClipFadeSchedule';
-import { scheduleFrozenTrack } from './scheduleFrozenTrack';
+} = scheduledAudioPartKeys;
 
 function acquireGainNode(ctx: BaseAudioContext): GainNode {
     const node = gainNodePool.pop();

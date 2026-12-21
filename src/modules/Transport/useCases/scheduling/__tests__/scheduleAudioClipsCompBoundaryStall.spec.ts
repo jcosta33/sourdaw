@@ -8,12 +8,14 @@ import {
 } from '#/modules/AudioEngine/useCases';
 
 import { type TransportState, defaultTransportState } from '../../../models/TransportState';
-import { tempoMapStore } from '../../../stores/tempoMapStore';
 import { schedulerSession, stopActiveSources } from '../../playheadScheduler/schedulerSession';
 import { disposeAudioClipScheduling } from '../disposeAudioClipScheduling';
 import { scheduleAudioClips } from '../scheduleAudioClips';
 
 const trackStoreState: { value: { tracks: unknown[] } } = { value: { tracks: [] } };
+const { tempoMapStore } = vi.hoisted((): { tempoMapStore: { value: { changes: unknown[] } | null } } => ({
+    tempoMapStore: { value: { changes: [] } },
+}));
 const { audioClock, resolvedParts, gainEnvelopeReads } = vi.hoisted(() => {
     const byTrack: Record<string, unknown[]> = {};
     return {
@@ -39,7 +41,7 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     },
     getGainEnvelopeSeries: vi.fn(() => undefined),
 }));
-vi.mock('../../../stores/tempoMapStore', () => ({ tempoMapStore: { value: { changes: [] } } }));
+vi.mock('../../../stores/tempoMapStore', () => ({ tempoMapStore }));
 vi.mock('#/modules/AudioEngine/useCases', () => {
     const context = {
         get currentTime() {

@@ -1,10 +1,11 @@
 import { gainEnvelopeStore } from '#/modules/Arrangement/stores';
-import type { resolveClipsWithComping } from '#/modules/Arrangement/useCases';
 import { getCachedAudioBuffer, getCompensationDelay } from '#/modules/AudioEngine/useCases';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type SourceWithFade } from '../../models/SourceWithFade';
 import { cutSource } from '../playheadScheduler/cutSource';
+
+import type { resolveClipsWithComping } from '#/modules/Arrangement/useCases';
 
 export type ResolvedAudioPart = ReturnType<typeof resolveClipsWithComping>[number];
 
@@ -19,14 +20,14 @@ export type ScheduledPartTag = {
 
 export type ScheduledPartSource = SourceWithFade & { scheduledPart?: ScheduledPartTag };
 
-export function playableAudioBufferId(part: ResolvedAudioPart): string | null {
+function playableAudioBufferId(part: ResolvedAudioPart): string | null {
     if (part.muted || part.type !== 'audio' || !part.audioBufferId) {
         return null;
     }
     return part.audioBufferId;
 }
 
-export function partProgramme(part: ResolvedAudioPart) {
+function partProgramme(part: ResolvedAudioPart) {
     const envelope = gainEnvelopeStore.value?.envelopes[part.id];
     const source = [
         part.startBeat,
@@ -76,7 +77,7 @@ function serializePartProgrammeKey(programme: ReturnType<typeof partProgramme>):
  * those fields must produce a distinct key rather than colliding with a retired
  * dedup entry.
  */
-export function audioPartKey(
+function audioPartKey(
     part: ResolvedAudioPart,
     bufferId: string,
     programme: ReturnType<typeof partProgramme> = partProgramme(part)
@@ -116,7 +117,7 @@ type CutSupersededPartsInput = {
     ctx: BaseAudioContext;
 };
 
-export function cutSupersededParts(input: CutSupersededPartsInput): boolean {
+function cutSupersededParts(input: CutSupersededPartsInput): boolean {
     const { trackId, parts, scheduledAudioClipsSet, activeAudioSources, ctx } = input;
     let cutAny = false;
     for (let index = activeAudioSources.length - 1; index >= 0; index--) {
@@ -169,7 +170,7 @@ type PlayablePartSpan = ScheduledPartSpan & { trackId: string; clipId: string };
 
 const scheduledPartMetadataBySet = new WeakMap<Set<string>, Map<string, ScheduledPartRecord>>();
 
-export function recordScheduledPartKey(
+function recordScheduledPartKey(
     scheduledAudioClipsSet: Set<string>,
     scheduledKey: string,
     meta: ScheduledPartMeta
@@ -189,7 +190,7 @@ export function recordScheduledPartKey(
     record.scheduledKeys.add(scheduledKey);
 }
 
-export function compensationAt(compensationByTrack: Map<string, number>, trackId: string): number {
+function compensationAt(compensationByTrack: Map<string, number>, trackId: string): number {
     let compensation = compensationByTrack.get(trackId);
     if (compensation === undefined) {
         compensation = getCompensationDelay(trackId);
@@ -198,7 +199,7 @@ export function compensationAt(compensationByTrack: Map<string, number>, trackId
     return compensation;
 }
 
-export function partKeyForPass(
+function partKeyForPass(
     part: ResolvedAudioPart,
     bufferId: string,
     partKeysByPart: WeakMap<ResolvedAudioPart, string>
@@ -303,7 +304,7 @@ type RetireSupersededKeysInput = {
     ctx: BaseAudioContext;
 };
 
-export function retireSupersededKeys(input: RetireSupersededKeysInput): {
+function retireSupersededKeys(input: RetireSupersededKeysInput): {
     cutAny: boolean;
     supersededPlayable: boolean;
 } {
@@ -356,3 +357,14 @@ export function retireSupersededKeys(input: RetireSupersededKeysInput): {
     }
     return { cutAny, supersededPlayable };
 }
+
+export const scheduledAudioPartKeys = {
+    playableAudioBufferId,
+    partProgramme,
+    audioPartKey,
+    cutSupersededParts,
+    recordScheduledPartKey,
+    compensationAt,
+    partKeyForPass,
+    retireSupersededKeys,
+};
