@@ -313,6 +313,24 @@ mod nonfinite_recovery_tests {
     const WARMUP_BLOCKS: usize = 4;
     const RECOVERY_BLOCKS: usize = 4;
     const SILENCE_BLOCKS: usize = 200;
+    const REOPEN_BLOCKS: usize = 8;
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    enum PoisonedChannels {
+        Both,
+        Left,
+        Right,
+    }
+
+    impl PoisonedChannels {
+        fn poisons_left(self) -> bool {
+            matches!(self, Self::Both | Self::Left)
+        }
+
+        fn poisons_right(self) -> bool {
+            matches!(self, Self::Both | Self::Right)
+        }
+    }
 
     fn configure_instance(input_mode: f32) -> GrinderInstance {
         let mut instance = GrinderInstance::new(48_000.0);
@@ -395,6 +413,34 @@ mod nonfinite_recovery_tests {
         (left, right)
     }
 
+    fn assert_instances_match(
+        actual: &mut GrinderInstance,
+        reference: &mut GrinderInstance,
+        left: &[f32],
+        right: &[f32],
+        context: &str,
+    ) {
+        write_inputs(actual, left, right);
+        write_inputs(reference, left, right);
+        let actual_out = actual.process(left.len() as u32);
+        let actual_pair = read_outputs(actual, actual_out, left.len());
+        let reference_out = reference.process(left.len() as u32);
+        let reference_pair = read_outputs(reference, reference_out, left.len());
+        assert_all_meters_finite(actual, context);
+        for i in 0..left.len() {
+            assert_eq!(
+                actual_pair.0[i].to_bits(),
+                reference_pair.0[i].to_bits(),
+                "{context}: left mismatch at frame {i}"
+            );
+            assert_eq!(
+                actual_pair.1[i].to_bits(),
+                reference_pair.1[i].to_bits(),
+                "{context}: right mismatch at frame {i}"
+            );
+        }
+    }
+
     fn fill_sine(left: &mut [f32], right: &mut [f32], start_sample: usize) {
         for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
             let phase = ((start_sample + i) as f32 * 2.0 * std::f32::consts::PI * 220.0) / 48_000.0;
@@ -421,7 +467,12 @@ mod nonfinite_recovery_tests {
         }
     }
 
-    fn run_instance_nonfinite_recovery(input_mode: f32, invalid: f32, automated: bool) {
+    fn run_instance_nonfinite_recovery(
+        input_mode: f32,
+        invalid: f32,
+        automated: bool,
+        poisoned_channels: PoisonedChannels,
+    ) {
         let mut instance = configure_instance(input_mode);
         let mut reference = configure_instance(input_mode);
 
@@ -458,13 +509,17 @@ mod nonfinite_recovery_tests {
             "gate should be open after warmup"
         );
 
-        // 2. Inject one stereo poisoned frame; reference omits that frame
+        // 2. Inject one poisoned frame on the selected channel(s); reference omits that frame
         let poison_base = WARMUP_BLOCKS * BLOCK;
         fill_sine(&mut in_l, &mut in_r, poison_base);
         let ref_l = in_l;
         let ref_r = in_r;
-        in_l[POISON_FRAME] = invalid;
-        in_r[POISON_FRAME] = invalid;
+        if poisoned_channels.poisons_left() {
+            in_l[POISON_FRAME] = invalid;
+        }
+        if poisoned_channels.poisons_right() {
+            in_r[POISON_FRAME] = invalid;
+        }
 
         run_block(&mut instance, &in_l, &in_r, poison_base, 0);
         run_block(
@@ -536,6 +591,39 @@ mod nonfinite_recovery_tests {
             "gate did not close cleanly on silence (mode={input_mode}, invalid={invalid}, automated={automated}): {}",
             instance.get_gate_open()
         );
+
+        // 5. Finite audio after the closed-gate silence reopens the gate and matches
+        //    the healthy reference.
+        for b in 0..REOPEN_BLOCKS {
+            let base = (WARMUP_BLOCKS + 1 + RECOVERY_BLOCKS + SILENCE_BLOCKS + b) * BLOCK;
+            fill_sine(&mut in_l, &mut in_r, base);
+            let (act_l, act_r) = run_block(&mut instance, &in_l, &in_r, base, 0);
+            let (exp_l, exp_r) = run_block(&mut reference, &in_l, &in_r, base, 0);
+            assert_eq!(instance.get_nan_flush_count(), 2.0);
+            assert_all_meters_finite(
+                &instance,
+                &format!(
+                    "reopen block {b} (mode={input_mode}, invalid={invalid}, automated={automated})"
+                ),
+            );
+            for i in 0..BLOCK {
+                assert_eq!(
+                    act_l[i].to_bits(),
+                    exp_l[i].to_bits(),
+                    "reopen left mismatch at block {b} frame {i} (mode={input_mode}, invalid={invalid}, automated={automated})"
+                );
+                assert_eq!(
+                    act_r[i].to_bits(),
+                    exp_r[i].to_bits(),
+                    "reopen right mismatch at block {b} frame {i} (mode={input_mode}, invalid={invalid}, automated={automated})"
+                );
+            }
+        }
+        assert!(
+            instance.get_gate_open() > 0.99,
+            "gate did not reopen after closed-gate silence (mode={input_mode}, invalid={invalid}, automated={automated}): {}",
+            instance.get_gate_open()
+        );
     }
 
     #[test]
@@ -543,9 +631,129 @@ mod nonfinite_recovery_tests {
         for input_mode in [0.0_f32, 1.0, 2.0] {
             for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
                 for automated in [false, true] {
-                    run_instance_nonfinite_recovery(input_mode, invalid, automated);
+                    run_instance_nonfinite_recovery(
+                        input_mode,
+                        invalid,
+                        automated,
+                        PoisonedChannels::Both,
+                    );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn grinder_instance_recovers_after_one_sided_non_finite_input_frames() {
+        for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            for automated in [false, true] {
+                for poisoned_channels in [PoisonedChannels::Left, PoisonedChannels::Right] {
+                    run_instance_nonfinite_recovery(0.0, invalid, automated, poisoned_channels);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn grinder_instance_set_param_ignores_non_finite_values() {
+        let cases = [
+            ("outputMix", 0.85_f32),
+            ("cleanBlend", 0.15),
+            ("tubeBias", 0.58),
+            ("limiterThreshold", -6.0),
+            ("cabIrSlot", 1.0),
+        ];
+
+        for (name, finite_value) in cases {
+            for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+                if name == "cabIrSlot" && invalid != f32::INFINITY {
+                    continue;
+                }
+                let mut instance = configure_instance(0.0);
+                let mut reference = configure_instance(0.0);
+                instance.set_param(name, finite_value);
+                reference.set_param(name, finite_value);
+
+                let mut in_l = [0.0_f32; BLOCK];
+                let mut in_r = [0.0_f32; BLOCK];
+                for b in 0..WARMUP_BLOCKS {
+                    fill_sine(&mut in_l, &mut in_r, b * BLOCK);
+                    assert_instances_match(
+                        &mut instance,
+                        &mut reference,
+                        &in_l,
+                        &in_r,
+                        "non-finite set_param warmup",
+                    );
+                }
+
+                instance.set_param(name, invalid);
+                for b in 0..RECOVERY_BLOCKS {
+                    fill_sine(&mut in_l, &mut in_r, (WARMUP_BLOCKS + b) * BLOCK);
+                    assert_instances_match(
+                        &mut instance,
+                        &mut reference,
+                        &in_l,
+                        &in_r,
+                        &format!("set_param {name}={invalid} recovery block {b}"),
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn grinder_instance_closed_gate_threshold_ignores_non_finite_values() {
+        for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut instance = configure_instance(0.0);
+            let mut reference = configure_instance(0.0);
+            let mut in_l = [0.0_f32; BLOCK];
+            let mut in_r = [0.0_f32; BLOCK];
+
+            for b in 0..WARMUP_BLOCKS {
+                fill_sine(&mut in_l, &mut in_r, b * BLOCK);
+                assert_instances_match(
+                    &mut instance,
+                    &mut reference,
+                    &in_l,
+                    &in_r,
+                    "closed-gate warmup",
+                );
+            }
+            assert!(instance.get_gate_open() > 0.99);
+
+            let silence = [0.0_f32; BLOCK];
+            for b in 0..SILENCE_BLOCKS {
+                assert_instances_match(
+                    &mut instance,
+                    &mut reference,
+                    &silence,
+                    &silence,
+                    &format!("closed-gate silence block {b}"),
+                );
+            }
+            assert!(instance.get_gate_open() < 0.001);
+
+            instance.set_param("gateThreshold", invalid);
+
+            for b in 0..REOPEN_BLOCKS {
+                fill_sine(
+                    &mut in_l,
+                    &mut in_r,
+                    (WARMUP_BLOCKS + SILENCE_BLOCKS + b) * BLOCK,
+                );
+                assert_instances_match(
+                    &mut instance,
+                    &mut reference,
+                    &in_l,
+                    &in_r,
+                    &format!("gateThreshold={invalid} reopen block {b}"),
+                );
+            }
+            assert!(
+                instance.get_gate_open() > 0.99,
+                "gate did not reopen after gateThreshold={invalid}: {}",
+                instance.get_gate_open()
+            );
         }
     }
 }

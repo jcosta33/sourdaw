@@ -13,6 +13,7 @@ const POISON_FRAME = 37;
 const WARMUP_BLOCKS = 4;
 const RECOVERY_BLOCKS = 4;
 const SILENCE_BLOCKS = 200;
+const REOPEN_BLOCKS = 8;
 
 const AUTOMATABLE_PARAM_COUNT = grinderAudioParamContract.length;
 const AUTOMATABLE_PARAM_INDEX = new Map(grinderAudioParamContract.map((param, index) => [param.name, index]));
@@ -106,96 +107,214 @@ function expectMetersFinite(instance: GrinderInstance): void {
     expect(Number.isFinite(instance.get_sag_voltage())).toBe(true);
 }
 
+type PoisonedChannels = 'both' | 'left' | 'right';
+
+interface RecoveryCase {
+    label: string;
+    invalid: number;
+    automated: boolean;
+    inputMode: number;
+    poisonedChannels: PoisonedChannels;
+}
+
+function runNonfiniteRecoveryCase({ invalid, automated, inputMode, poisonedChannels }: RecoveryCase): void {
+    const instance = configureInstance(inputMode);
+    const reference = configureInstance(inputMode);
+
+    try {
+        // 1. Warm up with finite audio
+        for (let b = 0; b < WARMUP_BLOCKS; b++) {
+            const base = b * BLOCK_FRAMES;
+            const sine = makeSineBlock(base);
+            runBlock(instance, sine, sine, automated, base, 0);
+            runBlock(reference, sine, sine, automated, base, 0);
+        }
+        expect(instance.get_nan_flush_count()).toBe(0);
+        expect(instance.get_gate_open()).toBeGreaterThan(0.99);
+
+        // 2. Inject one poisoned frame on the selected channel(s); reference omits that frame
+        const poisonBase = WARMUP_BLOCKS * BLOCK_FRAMES;
+        const refSamples = makeSineBlock(poisonBase);
+        const poisonedLeft = refSamples.slice();
+        const poisonedRight = refSamples.slice();
+        if (poisonedChannels !== 'right') {
+            poisonedLeft[POISON_FRAME] = invalid;
+        }
+        if (poisonedChannels !== 'left') {
+            poisonedRight[POISON_FRAME] = invalid;
+        }
+
+        runBlock(instance, poisonedLeft, poisonedRight, automated, poisonBase, 0);
+        runBlock(
+            reference,
+            refSamples.subarray(0, POISON_FRAME),
+            refSamples.subarray(0, POISON_FRAME),
+            automated,
+            poisonBase,
+            0
+        );
+        runBlock(
+            reference,
+            refSamples.subarray(POISON_FRAME + 1),
+            refSamples.subarray(POISON_FRAME + 1),
+            automated,
+            poisonBase,
+            POISON_FRAME + 1
+        );
+
+        expect(instance.get_nan_flush_count()).toBeGreaterThan(0);
+        expect(instance.get_nan_flush_count()).toBe(2);
+        expect(reference.get_nan_flush_count()).toBe(0);
+        expectMetersFinite(instance);
+
+        // 3. Subsequent finite blocks recover cleanly and match healthy reference
+        for (let b = 0; b < RECOVERY_BLOCKS; b++) {
+            const base = (WARMUP_BLOCKS + 1 + b) * BLOCK_FRAMES;
+            const sine = makeSineBlock(base);
+            const actual = runBlock(instance, sine, sine, automated, base, 0);
+            const expected = runBlock(reference, sine, sine, automated, base, 0);
+            expect(instance.get_nan_flush_count()).toBe(2);
+            expectMetersFinite(instance);
+            expect(actual.left).toEqual(expected.left);
+            expect(actual.right).toEqual(expected.right);
+        }
+
+        // 4. Subsequent silence closes the gate cleanly and matches reference
+        const silence = new Float32Array(BLOCK_FRAMES);
+        for (let b = 0; b < SILENCE_BLOCKS; b++) {
+            const base = (WARMUP_BLOCKS + 1 + RECOVERY_BLOCKS + b) * BLOCK_FRAMES;
+            const actual = runBlock(instance, silence, silence, automated, base, 0);
+            const expected = runBlock(reference, silence, silence, automated, base, 0);
+            expect(actual.left).toEqual(expected.left);
+            expect(actual.right).toEqual(expected.right);
+        }
+        expectMetersFinite(instance);
+        expect(instance.get_gate_open()).toBeLessThan(0.001);
+
+        // 5. Finite audio after closed-gate silence reopens the gate and matches reference
+        for (let b = 0; b < REOPEN_BLOCKS; b++) {
+            const base = (WARMUP_BLOCKS + 1 + RECOVERY_BLOCKS + SILENCE_BLOCKS + b) * BLOCK_FRAMES;
+            const sine = makeSineBlock(base);
+            const actual = runBlock(instance, sine, sine, automated, base, 0);
+            const expected = runBlock(reference, sine, sine, automated, base, 0);
+            expect(instance.get_nan_flush_count()).toBe(2);
+            expectMetersFinite(instance);
+            expect(actual.left).toEqual(expected.left);
+            expect(actual.right).toEqual(expected.right);
+        }
+        expect(instance.get_gate_open()).toBeGreaterThan(0.99);
+    } finally {
+        instance.free();
+        reference.free();
+    }
+}
+
 describe('compiled Grinder WASM non-finite recovery', () => {
-    it.each([
-        { label: 'NaN (process, Instrument)', invalid: Number.NaN, automated: false, inputMode: 0 },
-        { label: 'Infinity (process, Line)', invalid: Number.POSITIVE_INFINITY, automated: false, inputMode: 1 },
-        { label: '-Infinity (process, Reamp)', invalid: Number.NEGATIVE_INFINITY, automated: false, inputMode: 2 },
-        { label: 'NaN (process_automated, Instrument)', invalid: Number.NaN, automated: true, inputMode: 0 },
+    const bothChannelCases: RecoveryCase[] = [
+        {
+            label: 'NaN (process, Instrument)',
+            invalid: Number.NaN,
+            automated: false,
+            inputMode: 0,
+            poisonedChannels: 'both',
+        },
+        {
+            label: 'Infinity (process, Line)',
+            invalid: Number.POSITIVE_INFINITY,
+            automated: false,
+            inputMode: 1,
+            poisonedChannels: 'both',
+        },
+        {
+            label: '-Infinity (process, Reamp)',
+            invalid: Number.NEGATIVE_INFINITY,
+            automated: false,
+            inputMode: 2,
+            poisonedChannels: 'both',
+        },
+        {
+            label: 'NaN (process_automated, Instrument)',
+            invalid: Number.NaN,
+            automated: true,
+            inputMode: 0,
+            poisonedChannels: 'both',
+        },
         {
             label: 'Infinity (process_automated, Line)',
             invalid: Number.POSITIVE_INFINITY,
             automated: true,
             inputMode: 1,
+            poisonedChannels: 'both',
         },
         {
             label: '-Infinity (process_automated, Reamp)',
             invalid: Number.NEGATIVE_INFINITY,
             automated: true,
             inputMode: 2,
+            poisonedChannels: 'both',
         },
-    ])('recovers cleanly to healthy reference and closes gate after $label', ({ invalid, automated, inputMode }) => {
-        const instance = configureInstance(inputMode);
-        const reference = configureInstance(inputMode);
+    ];
 
-        try {
-            // 1. Warm up with finite audio
-            for (let b = 0; b < WARMUP_BLOCKS; b++) {
-                const base = b * BLOCK_FRAMES;
-                const sine = makeSineBlock(base);
-                runBlock(instance, sine, sine, automated, base, 0);
-                runBlock(reference, sine, sine, automated, base, 0);
-            }
-            expect(instance.get_nan_flush_count()).toBe(0);
-            expect(instance.get_gate_open()).toBeGreaterThan(0.99);
-
-            // 2. Inject one stereo poisoned frame; reference omits that frame
-            const poisonBase = WARMUP_BLOCKS * BLOCK_FRAMES;
-            const refSamples = makeSineBlock(poisonBase);
-            const poisonedLeft = refSamples.slice();
-            const poisonedRight = refSamples.slice();
-            poisonedLeft[POISON_FRAME] = invalid;
-            poisonedRight[POISON_FRAME] = invalid;
-
-            runBlock(instance, poisonedLeft, poisonedRight, automated, poisonBase, 0);
-            runBlock(
-                reference,
-                refSamples.subarray(0, POISON_FRAME),
-                refSamples.subarray(0, POISON_FRAME),
+    const oneSidedCases: RecoveryCase[] = (['left', 'right'] as const).flatMap((poisonedChannels) =>
+        [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY].flatMap((invalid) =>
+            [false, true].map((automated) => ({
+                label: `${invalid} (${automated ? 'process_automated' : 'process'}, ${poisonedChannels}-only)`,
+                invalid,
                 automated,
-                poisonBase,
-                0
-            );
-            runBlock(
-                reference,
-                refSamples.subarray(POISON_FRAME + 1),
-                refSamples.subarray(POISON_FRAME + 1),
-                automated,
-                poisonBase,
-                POISON_FRAME + 1
-            );
+                inputMode: 0,
+                poisonedChannels,
+            }))
+        )
+    );
 
-            expect(instance.get_nan_flush_count()).toBeGreaterThan(0);
-            expect(instance.get_nan_flush_count()).toBe(2);
-            expect(reference.get_nan_flush_count()).toBe(0);
-            expectMetersFinite(instance);
+    it.each(bothChannelCases)(
+        'recovers cleanly to healthy reference and closes and reopens the gate after $label',
+        (testCase) => runNonfiniteRecoveryCase(testCase)
+    );
 
-            // 3. Subsequent finite blocks recover cleanly and match healthy reference
-            for (let b = 0; b < RECOVERY_BLOCKS; b++) {
-                const base = (WARMUP_BLOCKS + 1 + b) * BLOCK_FRAMES;
-                const sine = makeSineBlock(base);
-                const actual = runBlock(instance, sine, sine, automated, base, 0);
-                const expected = runBlock(reference, sine, sine, automated, base, 0);
-                expect(instance.get_nan_flush_count()).toBe(2);
-                expectMetersFinite(instance);
-                expect(actual.left).toEqual(expected.left);
-                expect(actual.right).toEqual(expected.right);
+    it.each(oneSidedCases)(
+        'recovers cleanly to healthy reference and closes and reopens the gate after $label',
+        (testCase) => runNonfiniteRecoveryCase(testCase)
+    );
+
+    it('ignores non-finite parameter writes through the public GrinderInstance set_param path', () => {
+        const cases: Array<[string, number, number]> = [
+            ['outputMix', 0.85, Number.NaN],
+            ['cleanBlend', 0.15, Number.NaN],
+            ['tubeBias', 0.58, Number.NaN],
+            ['limiterThreshold', -6, Number.NaN],
+            ['cabIrSlot', 1, Number.POSITIVE_INFINITY],
+        ];
+
+        for (const [name, finiteValue, invalidValue] of cases) {
+            const instance = configureInstance(0);
+            const reference = configureInstance(0);
+            try {
+                instance.set_param(name, finiteValue);
+                reference.set_param(name, finiteValue);
+
+                for (let b = 0; b < WARMUP_BLOCKS; b++) {
+                    const base = b * BLOCK_FRAMES;
+                    const sine = makeSineBlock(base);
+                    runBlock(instance, sine, sine, false, base, 0);
+                    runBlock(reference, sine, sine, false, base, 0);
+                }
+
+                instance.set_param(name, invalidValue);
+
+                for (let b = 0; b < RECOVERY_BLOCKS; b++) {
+                    const base = (WARMUP_BLOCKS + b) * BLOCK_FRAMES;
+                    const sine = makeSineBlock(base);
+                    const actual = runBlock(instance, sine, sine, false, base, 0);
+                    const expected = runBlock(reference, sine, sine, false, base, 0);
+                    expectMetersFinite(instance);
+                    expect(actual.left).toEqual(expected.left);
+                    expect(actual.right).toEqual(expected.right);
+                }
+            } finally {
+                instance.free();
+                reference.free();
             }
-
-            // 4. Subsequent silence closes the gate cleanly and matches reference
-            const silence = new Float32Array(BLOCK_FRAMES);
-            for (let b = 0; b < SILENCE_BLOCKS; b++) {
-                const base = (WARMUP_BLOCKS + 1 + RECOVERY_BLOCKS + b) * BLOCK_FRAMES;
-                const actual = runBlock(instance, silence, silence, automated, base, 0);
-                const expected = runBlock(reference, silence, silence, automated, base, 0);
-                expect(actual.left).toEqual(expected.left);
-                expect(actual.right).toEqual(expected.right);
-            }
-            expectMetersFinite(instance);
-            expect(instance.get_gate_open()).toBeLessThan(0.001);
-        } finally {
-            instance.free();
-            reference.free();
         }
     });
 });

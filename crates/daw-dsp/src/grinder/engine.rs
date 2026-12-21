@@ -212,6 +212,9 @@ impl GrinderEngine {
     }
 
     pub fn set_param(&mut self, name: &str, value: f32) {
+        if !value.is_finite() {
+            return;
+        }
         if let Some(index) = get_automatable_param_index(name) {
             self.set_automatable_param(index, value);
             return;
@@ -1729,6 +1732,23 @@ mod tests {
         }
     }
 
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    enum PoisonedChannels {
+        Both,
+        Left,
+        Right,
+    }
+
+    impl PoisonedChannels {
+        fn poisons_left(self) -> bool {
+            matches!(self, Self::Both | Self::Left)
+        }
+
+        fn poisons_right(self) -> bool {
+            matches!(self, Self::Both | Self::Right)
+        }
+    }
+
     fn write_engine_automation_frame(
         automation: &mut [f32],
         stride: usize,
@@ -1754,12 +1774,18 @@ mod tests {
             5.0 + phase;
     }
 
-    fn run_engine_nonfinite_recovery(input_mode: f32, invalid: f32, automated: bool) {
+    fn run_engine_nonfinite_recovery(
+        input_mode: f32,
+        invalid: f32,
+        automated: bool,
+        poisoned_channels: PoisonedChannels,
+    ) {
         const BLOCK: usize = 128;
         const POISON_FRAME: usize = 37;
         const WARMUP_BLOCKS: usize = 4;
         const RECOVERY_BLOCKS: usize = 4;
         const SILENCE_BLOCKS: usize = 200;
+        const REOPEN_BLOCKS: usize = 8;
 
         let mut engine = configure_nonfinite_test_engine(input_mode);
         let mut reference = configure_nonfinite_test_engine(input_mode);
@@ -1809,13 +1835,17 @@ mod tests {
             "gate should be open after warmup (mode={input_mode}, automated={automated})"
         );
 
-        // 2. Inject one poisoned stereo frame; reference omits that frame
+        // 2. Inject one poisoned frame on the selected channel(s); reference omits that frame
         let poison_base = WARMUP_BLOCKS * BLOCK;
         fill_sine_block(&mut left, &mut right, poison_base);
         ref_left.copy_from_slice(&left);
         ref_right.copy_from_slice(&right);
-        left[POISON_FRAME] = invalid;
-        right[POISON_FRAME] = invalid;
+        if poisoned_channels.poisons_left() {
+            left[POISON_FRAME] = invalid;
+        }
+        if poisoned_channels.poisons_right() {
+            right[POISON_FRAME] = invalid;
+        }
 
         if automated {
             engine_auto.fill(0.0);
@@ -1960,6 +1990,58 @@ mod tests {
             "gate did not close cleanly on silence after recovery: {}",
             engine.gate_open()
         );
+
+        // 5. Finite audio after the closed-gate silence reopens the gate and matches
+        //    the healthy reference.
+        for b in 0..REOPEN_BLOCKS {
+            let base = (WARMUP_BLOCKS + 1 + RECOVERY_BLOCKS + SILENCE_BLOCKS + b) * BLOCK;
+            fill_sine_block(&mut left, &mut right, base);
+            ref_left.copy_from_slice(&left);
+            ref_right.copy_from_slice(&right);
+            process_pair(&mut engine, &mut left, &mut right, &mut engine_auto, base);
+            process_pair(
+                &mut reference,
+                &mut ref_left,
+                &mut ref_right,
+                &mut ref_auto,
+                base,
+            );
+            for i in 0..BLOCK {
+                assert!(
+                    left[i].is_finite() && right[i].is_finite(),
+                    "reopen block {b} frame {i} became non-finite"
+                );
+                assert_eq!(
+                    left[i].to_bits(),
+                    ref_left[i].to_bits(),
+                    "reopen left mismatch at block {b} frame {i} (mode={input_mode}, invalid={invalid}, automated={automated})"
+                );
+                assert_eq!(
+                    right[i].to_bits(),
+                    ref_right[i].to_bits(),
+                    "reopen right mismatch at block {b} frame {i} (mode={input_mode}, invalid={invalid}, automated={automated})"
+                );
+            }
+        }
+        for (name, val) in [
+            ("input_db", engine.input_db()),
+            ("preamp_db", engine.preamp_db()),
+            ("power_amp_db", engine.power_amp_db()),
+            ("output_db", engine.output_db()),
+            ("gate_open", engine.gate_open()),
+            ("gate_envelope_db", engine.gate_envelope_db()),
+            ("sag_voltage", engine.sag_voltage()),
+        ] {
+            assert!(
+                val.is_finite(),
+                "{name} became non-finite after reopening ({val}) (mode={input_mode}, invalid={invalid}, automated={automated})"
+            );
+        }
+        assert!(
+            engine.gate_open() > 0.99,
+            "gate did not reopen on finite audio after closed-gate silence: {} (mode={input_mode}, invalid={invalid}, automated={automated})",
+            engine.gate_open()
+        );
     }
 
     #[test]
@@ -1967,7 +2049,23 @@ mod tests {
         for input_mode in [0.0_f32, 1.0, 2.0] {
             for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
                 for automated in [false, true] {
-                    run_engine_nonfinite_recovery(input_mode, invalid, automated);
+                    run_engine_nonfinite_recovery(
+                        input_mode,
+                        invalid,
+                        automated,
+                        PoisonedChannels::Both,
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn engine_recovers_after_one_sided_non_finite_input_frames() {
+        for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            for automated in [false, true] {
+                for poisoned_channels in [PoisonedChannels::Left, PoisonedChannels::Right] {
+                    run_engine_nonfinite_recovery(0.0, invalid, automated, poisoned_channels);
                 }
             }
         }
