@@ -303,9 +303,27 @@ function decoderStateAfter(messages: readonly Message[]): MidiChannelControllerS
     return state;
 }
 
+/**
+ * A fresh decoder state for a continuation: the machine mutates its scalar
+ * fields in place, so a sequence must not share them with the cached state.
+ * `highResolution` is shared because applyRegisteredParameterChange never
+ * mutates that map.
+ */
+function continueDecoderState(state: MidiChannelControllerState): MidiChannelControllerState {
+    return {
+        highResolution: state.highResolution,
+        selectedParameterKind: state.selectedParameterKind,
+        selectedParameterMsb: state.selectedParameterMsb,
+        selectedParameterLsb: state.selectedParameterLsb,
+        dataEntryMsb: state.dataEntryMsb,
+        dataEntryLsb: state.dataEntryLsb,
+        bendRangeSemitones: state.bendRangeSemitones,
+    };
+}
+
 /** Decoding a played sequence continues from the state its prior state leaves, as folding the whole sequence would. */
 function decoderStateAfterPrior(prior: readonly Message[], played: readonly Message[]): MidiChannelControllerState {
-    return applyMessages({ ...decoderStateAfter(prior) }, played, prior.length);
+    return applyMessages(continueDecoderState(decoderStateAfter(prior)), played, prior.length);
 }
 
 /**
