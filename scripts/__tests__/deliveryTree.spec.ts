@@ -251,7 +251,7 @@ describe('store location predicates', () => {
     it.skipIf(!caseInsensitive)('detects Unicode-normalized alias spellings of a missing registered worktree', () => {
         const base = join(temp, 'predicate-unicode');
         mkdirSync(base);
-        expect(pathWithinWorktree(join(base, 'Cafe\u0301', 'store'), join(base, 'Caf\u00e9'), filesystemIdentity)).toBe(
+        expect(pathWithinWorktree(join(base, 'Cafe\u0301', 'store'), join(base, 'Caf\u00E9'), filesystemIdentity)).toBe(
             true
         );
         expect(readdirSync(base)).toEqual([]);
@@ -294,7 +294,7 @@ describe('store location predicates', () => {
                 );
             });
         expect(pathWithinWorktree('/base/STRASSE/store', '/base/straße', identityOf, caseInsensitiveProbe)).toBe(true);
-        expect(pathWithinWorktree('/base/Cafe\u0301/store', '/base/Caf\u00e9', identityOf, caseInsensitiveProbe)).toBe(
+        expect(pathWithinWorktree('/base/Cafe\u0301/store', '/base/Caf\u00E9', identityOf, caseInsensitiveProbe)).toBe(
             true
         );
         expect(pathWithinWorktree('/base/STRASSE-other/store', '/base/straße', identityOf, caseInsensitiveProbe)).toBe(
@@ -1206,11 +1206,11 @@ describe('delivery entry points', () => {
         'refuses a Unicode-normalization alias spelling in a deleted registered worktree',
         () => {
             const fixture = createFixtureRepository('deleted-unicode-lane');
-            const deletedWorktree = join(temp, 'Caf\u00e9');
+            const deletedWorktree = join(temp, 'Caf\u00E9');
             git(fixture.repository, 'worktree', 'add', '-b', 'feat/deleted-unicode', deletedWorktree);
             git(fixture.repository, 'worktree', 'lock', '--reason', 'active:sourdaw-author', deletedWorktree);
             rmSync(deletedWorktree, { recursive: true, force: true });
-            const registeredDeleted = join(realpathSync(temp), 'Caf\u00e9');
+            const registeredDeleted = join(realpathSync(temp), 'Caf\u00E9');
             expect(git(fixture.repository, 'worktree', 'list', '--porcelain')).toContain(
                 `worktree ${registeredDeleted}`
             );
