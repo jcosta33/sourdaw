@@ -295,6 +295,15 @@ mod tests {
         let normalized = 64.0 / 127.0;
         assert!((vibrato.depth_cents() - 10.0 * normalized).abs() < 1e-4);
         assert!((vibrato.rate_hz() - (1.0 + normalized)).abs() < 1e-4);
+
+        // At a partial control every setter must follow the mapping, not jump
+        // to the range endpoint.
+        vibrato.set_depth_max(20.0);
+        assert!((vibrato.depth_cents() - 20.0 * normalized).abs() < 1e-4);
+        vibrato.set_rate_max(3.0);
+        assert!((vibrato.rate_hz() - (1.0 + normalized * (3.0 - 1.0))).abs() < 1e-4);
+        vibrato.set_rate_min(0.5);
+        assert!((vibrato.rate_hz() - (0.5 + normalized * (3.0 - 0.5))).abs() < 1e-4);
     }
 
     fn curved_cc1(value: u8) -> f32 {

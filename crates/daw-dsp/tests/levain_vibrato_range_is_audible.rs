@@ -173,23 +173,23 @@ fn modulation_rate_hz(samples: &[f32]) -> f32 {
 #[test]
 fn a_depth_max_change_reaches_the_sounding_vibrato() {
     let mut instance = vibrato_instance();
-    // vibrato_depth 1.0 is CC2 127: the default mapping gives the configured
-    // range's maximum depth (40 cents) and rate (7 Hz).
-    instance.set_param("vibrato_depth", 1.0);
+    // vibrato_depth 0.5 is CC2 63: the default range maps that to
+    // 40 * 63/127 ~= 19.8 cents of depth (a ~38-cent pitch span).
+    instance.set_param("vibrato_depth", 0.5);
     instance.note_on(ROOT_NOTE, 100);
     render(&mut instance, 30);
 
     let before = pitch_span_cents(&render(&mut instance, MEASURE_BLOCKS));
     assert!(
-        (65.0..95.0).contains(&before),
-        "the fixture's 40-cent vibrato rendered a {before:.1}-cent pitch span; the measurement \
+        (28.0..50.0).contains(&before),
+        "the fixture's CC2 63 vibrato rendered a {before:.1}-cent pitch span; the measurement \
          is off-signal"
     );
 
     instance.set_param("expression_vibrato_depth_max", 10.0);
     let after = pitch_span_cents(&render(&mut instance, MEASURE_BLOCKS));
     assert!(
-        (12.0..30.0).contains(&after),
+        (5.5..18.0).contains(&after),
         "expression_vibrato_depth_max=10 left the sounding note swinging {after:.1} cents \
          (was {before:.1}); the range knob never reached the active vibrato depth"
     );
@@ -203,21 +203,24 @@ fn a_depth_max_change_reaches_the_sounding_vibrato() {
 #[test]
 fn a_rate_max_change_reaches_the_sounding_vibrato() {
     let mut instance = vibrato_instance();
-    instance.set_param("vibrato_depth", 1.0);
+    // vibrato_depth 0.5 is CC2 63: the default 4..7 Hz range maps that to
+    // 5.48 Hz. Shorten rate_max inside that ordered range to 4.5 Hz; the same
+    // control then maps to 4 + 63/127 * (4.5 - 4) ~= 4.25 Hz.
+    instance.set_param("vibrato_depth", 0.5);
     instance.note_on(ROOT_NOTE, 100);
     render(&mut instance, 30);
 
     let before = modulation_rate_hz(&render(&mut instance, MEASURE_BLOCKS));
     assert!(
-        (6.0..8.0).contains(&before),
-        "the fixture's 7 Hz vibrato measured {before:.2} Hz; the measurement is off-signal"
+        (4.8..6.2).contains(&before),
+        "the fixture's 5.48 Hz vibrato measured {before:.2} Hz; the measurement is off-signal"
     );
 
-    instance.set_param("expression_vibrato_rate_max", 2.0);
+    instance.set_param("expression_vibrato_rate_max", 4.5);
     let after = modulation_rate_hz(&render(&mut instance, MEASURE_BLOCKS));
     assert!(
-        (1.3..2.7).contains(&after),
-        "expression_vibrato_rate_max=2 left the sounding note modulating at {after:.2} Hz \
+        (3.6..4.9).contains(&after),
+        "expression_vibrato_rate_max=4.5 left the sounding note modulating at {after:.2} Hz \
          (was {before:.2}); the range knob never reached the active vibrato rate"
     );
 }
