@@ -8,14 +8,10 @@ import { getTrackStoreState } from '../getTrackStoreState';
 
 import { reconcileTransitionBaseGaps } from './reconcileTakeReKeySources';
 import { reconcileTransitionRegions } from './reconcileTransitionRegions';
+import { splitRootTakeId } from './splitRootTakeId';
 import { type TakeReKeyLaneTransition } from './takeReKeyTransition';
 
 export type TakeReKeyWriteDirection = 'apply' | 'restore';
-
-function splitRootTakeId(takeId: string): string {
-    const splitMarker = takeId.indexOf(':time-delete-right:');
-    return splitMarker > 0 ? takeId.slice(0, splitMarker) : takeId;
-}
 
 function resolveRestoredTakeSelected(input: {
     target: Take;

@@ -5,6 +5,7 @@ import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { createTake, createTakeLane, type TakeLane } from '../../../models/TakeLane';
 import { type TakeLaneStoreState, takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
+import { resolveClipsWithComping } from '../../resolveComping';
 import { reKeyedTakeLaneOwnersMatchStore } from '../reKeyedTakeLaneOwnersMatchStore';
 import { removeTakesForClips } from '../removeTakesForClips';
 import { restoreTakesForClip } from '../restoreTakesForClip';
@@ -378,6 +379,58 @@ describe('restoreTakesForClip', () => {
             const expectedTakes = resident === 'absent' ? [expectedRetired] : [expectedRetired, survivor];
             expect(mocks.takeLaneStoreValue.value?.lanes[0]?.takes).toEqual(expectedTakes);
             expect(mocks.takeLaneStoreValue.value?.lanes[0]?.takes.filter((take) => take.selected)).toHaveLength(1);
+        }
+    );
+
+    it.each(['surviving sibling', 'absent lane'] as const)(
+        'restores every selected split fragment and its programme after undoing a half deletion (%s)',
+        (liveShape) => {
+            const left = {
+                ...createTake('c1', 'Promoted', 0, 4),
+                id: 'promoted-take',
+                selected: true,
+                sourceOffsetBeats: 4,
+            };
+            const right = {
+                ...createTake('c2', 'Promoted', 4, 8),
+                id: 'promoted-take:time-delete-right:4:4',
+                selected: true,
+                sourceOffsetBeats: 4,
+            };
+            const capturedLane = laneWithTakes('t1', [left, right]);
+            const clips = [
+                ClipDummy.create({
+                    id: 'c1',
+                    trackId: 't1',
+                    type: 'audio',
+                    startBeat: 0,
+                    endBeat: 4,
+                    audioBufferId: 'b1',
+                }),
+                ClipDummy.create({
+                    id: 'c2',
+                    trackId: 't1',
+                    type: 'audio',
+                    startBeat: 4,
+                    endBeat: 8,
+                    audioBufferId: 'b2',
+                }),
+            ];
+            mocks.takeLaneStoreValue.value = { lanes: [capturedLane] };
+            const programmeBeforeRemoval = resolveClipsWithComping('t1', clips);
+
+            const capture =
+                liveShape === 'surviving sibling' ? removeTakesForClips(['c2']) : removeTakesForClips(['c1', 'c2']);
+            const remainingTakeIds = mocks.takeLaneStoreValue.value?.lanes.flatMap((lane) =>
+                lane.takes.map((take) => take.id)
+            );
+            expect(remainingTakeIds).toEqual(liveShape === 'absent lane' ? [] : [left.id]);
+
+            restoreTakesForClip(capture);
+
+            const restored = mocks.takeLaneStoreValue.value?.lanes[0];
+            expect(restored?.takes.filter((take) => take.selected).map((take) => take.id)).toEqual([left.id, right.id]);
+            expect(resolveClipsWithComping('t1', clips)).toEqual(programmeBeforeRemoval);
         }
     );
 

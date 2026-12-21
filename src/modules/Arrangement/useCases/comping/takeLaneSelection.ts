@@ -3,17 +3,14 @@ import { type AppAction } from '#/utils/handlerContract';
 import { type TakeLane } from '../../models/TakeLane';
 import { type TakeLaneStoreState } from '../../stores/takeLaneStore';
 
+import { splitRootTakeId } from './splitRootTakeId';
+
 type SelectTakeAction = Extract<AppAction, { type: 'selectTake' }>;
 
 type ResolvedTakeLaneSelection = {
     readonly lane: TakeLane;
     readonly selectedTakeId: string | null;
 };
-
-function splitRootTakeId(takeId: string): string {
-    const splitMarker = takeId.indexOf(':time-delete-right:');
-    return splitMarker > 0 ? takeId.slice(0, splitMarker) : takeId;
-}
 
 function selectedTakeIdOf(lane: TakeLane): string | null {
     return lane.takes.find((take) => take.selected)?.id ?? null;

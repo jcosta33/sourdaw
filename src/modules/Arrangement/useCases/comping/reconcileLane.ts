@@ -3,6 +3,7 @@ import { type AudioSourceTile } from '#/utils/audioSourceTime';
 import { type Take, type TakeLane } from '../../models/TakeLane';
 
 import { regionsOverlap } from './regionsOverlap';
+import { splitRootTakeId } from './splitRootTakeId';
 
 /**
  * The captured pre-removal lane reconciled onto the live one, or null when live
@@ -34,9 +35,10 @@ import { regionsOverlap } from './regionsOverlap';
  * region overlaps itself, and a zero-length region (which `compRegionInterval`'s
  * `endBeat > startBeat` law never produces) is the only shape it could not absorb.
  * Order follows the capture for the takes it knows and appends the live-only ones;
- * regions are ordered by beat, as the store's own shape requires. A live selection
- * takes precedence over a restored take's captured selection. When live has no
- * selection, at most one restored selected take regains it.
+ * regions are ordered by beat, as the store's own shape requires. Selection is
+ * restored per split-root group: a live selection of one split sibling still allows
+ * the selected fragments of that root to regain their captured selection, and when
+ * no live root is selected at most one captured selected root group regains selection.
  */
 export function reconcileLane(
     live: TakeLane,
@@ -49,7 +51,8 @@ export function reconcileLane(
 
     const reAddedTakeIds = new Set<string>();
     const takes: Take[] = [];
-    let hasSelectedTake = live.takes.some((take) => take.selected);
+    const selectedRootIds = new Set(live.takes.filter((take) => take.selected).map((take) => splitRootTakeId(take.id)));
+    let hasSelectedTake = selectedRootIds.size > 0;
     for (const take of captured.takes) {
         const liveTake = liveTakesById.get(take.id);
         if (liveTake !== undefined) {
@@ -58,8 +61,12 @@ export function reconcileLane(
         }
         if (retiredTakeIdSet.has(take.id)) {
             const restored = structuredClone(take);
-            restored.selected = take.selected && !hasSelectedTake;
-            hasSelectedTake = hasSelectedTake || restored.selected;
+            const rootId = splitRootTakeId(take.id);
+            restored.selected = take.selected && (!hasSelectedTake || selectedRootIds.has(rootId));
+            if (restored.selected) {
+                selectedRootIds.add(rootId);
+                hasSelectedTake = true;
+            }
             takes.push(restored);
             reAddedTakeIds.add(take.id);
         }
