@@ -21,7 +21,7 @@ import { projectPendingFlush } from './projectPendingFlush';
 import { rebaseDurableFields } from './rebaseDurableFields';
 import { reconcileCrdtSlot, type CrdtEntityIdentityByField, type CrdtSlotPresence } from './reconcileCrdtSlot';
 import { runMetadataMutation, type MetadataMutation } from './runMetadataMutation';
-import { type StorageAdapter, type StorageHydrateOptions } from './types';
+import { type AutomergeStorageRebasePendingInput, type StorageAdapter, type StorageHydrateOptions } from './types';
 
 type AutomergeStorageDocId = string;
 export const AUTOMERGE_STORAGE_PUBLICATION_EVIDENCE_KEY = '_storagePublicationEvidence';
@@ -263,14 +263,9 @@ type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
      */
     crdtEntityIdentity?: CrdtEntityIdentityByField;
     /** Rebase a deferred local value over a newer hydrated value. */
-    rebasePending?: (input: {
-        baseValue: TData | null;
-        pendingValue: TData | null;
-        hydratedValue: TData;
-        metadata: TWriteMetadata | null;
-        /** Read-only authority paired with hydratedValue, including sibling slots. */
-        document: AutomergeStorageReadableDoc | undefined;
-    }) => TData | null;
+    rebasePending?: (
+        input: AutomergeStorageRebasePendingInput<TData, TWriteMetadata, AutomergeStorageReadableDoc>
+    ) => TData | null;
     /** Re-evaluate a pending journal when document heads change but this slot does not. */
     rebasePendingOnDocumentChange?: true;
     /** Opt in to immutable owner-local metadata captured at each actual set or clear. */
@@ -2327,6 +2322,8 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                     hydratedValue: projectedValue,
                     document,
                     metadata: successor.metadata === null ? null : metadataJournal.freeze(successor.metadata),
+                    flushBaseUnknown: successor.flushBaseUnknown,
+                    baseDocumentPresence: successor.baseDocumentPresence,
                 });
             } else if (
                 toCrdt &&
@@ -2708,20 +2705,26 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             return intendedValue;
         }
         settleUnscopedPredecessor(context.commitOwner);
+        // The snapshot must describe the document the rebase will reconcile
+        // over: the settlement may have just added or removed nodes.
+        const intentBaseDocumentPresence = captureBaseDocumentPresence();
         if (!writeMetadata || !rebasePending) {
             return intendedValue;
         }
         if (cachedValue === null) {
             return intendedValue;
         }
+        const rebased = rebasePending({
+            baseValue: intentBase,
+            pendingValue: intendedValue,
+            hydratedValue: cachedValue,
+            document: committedAuthorityDocument,
+            metadata,
+            flushBaseUnknown: false, // the new intent's base is this settled visible value
+            baseDocumentPresence: intentBaseDocumentPresence,
+        });
         return guardInboundValue(
-            rebasePending({
-                baseValue: intentBase,
-                pendingValue: intendedValue,
-                hydratedValue: cachedValue,
-                document: committedAuthorityDocument,
-                metadata,
-            }),
+            keepLocalRuntimeState(rebased, intendedValue, { keepLocalRuntimeState: true }),
             'visible'
         );
     };
@@ -3266,6 +3269,8 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                                 visiblePending.metadata === null
                                     ? null
                                     : metadataJournal.freeze(visiblePending.metadata),
+                            flushBaseUnknown: visiblePending.flushBaseUnknown,
+                            baseDocumentPresence: visiblePending.baseDocumentPresence,
                         });
                     } else if (
                         visiblePending.value !== null &&

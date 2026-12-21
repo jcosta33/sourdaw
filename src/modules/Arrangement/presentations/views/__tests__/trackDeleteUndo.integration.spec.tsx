@@ -97,6 +97,7 @@ vi.mock('#/modules/MIDI/useCases', async () => {
         canPrepareMidiClipGlueState: vi.fn(),
         downloadMidiFile: actual.downloadMidiFile,
         commitRecordedControllers: actual.commitRecordedControllers,
+        endRecordedControllerTake: actual.endRecordedControllerTake,
         discardRecordedControllers: actual.discardRecordedControllers,
         planRecordedControllers: actual.planRecordedControllers,
         duplicateClipNotes: actual.duplicateClipNotes,
@@ -170,6 +171,8 @@ vi.mock('#/modules/Project/useCases', () => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        isNativeProgrammeOutputOwned: () => false,
+        requestNativeLiveClipMove: vi.fn(),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         engineSampleRateOf: vi.fn((): number | null => null),
         acceptsSidechainInput: actual.acceptsSidechainInput,

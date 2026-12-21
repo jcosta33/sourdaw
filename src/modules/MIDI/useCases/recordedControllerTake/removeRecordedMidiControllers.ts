@@ -56,7 +56,7 @@ function collectRemovals(
 }
 
 /**
- * Take the named controller and pitch-bend rows out of their clips in one store
+ * Take the named note, controller, and pitch-bend rows out of their clips in one store
  * write, the inverse of `appendRecordedMidiControllers`. Every other row of the
  * clip, a peer's edit made after the overdub included, stays where it is.
  * Returns whether any row was removed.
@@ -66,6 +66,10 @@ export function removeRecordedMidiControllers(clips: readonly OverdubControllerR
     if (!midiState) {
         return false;
     }
+    const notes = withoutRows(
+        midiState.notesByClipId,
+        collectRemovals(clips, (clip) => ({ ids: clip.noteIds ?? [], listExisted: clip.notesListExisted ?? true }))
+    );
     const cc = withoutRows(
         midiState.ccByClipId,
         collectRemovals(clips, (clip) => ({ ids: clip.ccIds, listExisted: clip.ccListExisted }))
@@ -74,11 +78,12 @@ export function removeRecordedMidiControllers(clips: readonly OverdubControllerR
         midiState.pitchBendByClipId,
         collectRemovals(clips, (clip) => ({ ids: clip.pitchBendIds, listExisted: clip.pitchBendListExisted }))
     );
-    if (cc.removed + pitchBend.removed === 0) {
+    if (notes.removed + cc.removed + pitchBend.removed === 0) {
         return false;
     }
     midiStore.set({
         ...midiState,
+        notesByClipId: notes.rowsByClipId,
         ccByClipId: cc.rowsByClipId,
         pitchBendByClipId: pitchBend.rowsByClipId,
     });
