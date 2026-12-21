@@ -310,6 +310,13 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
 
     // ── Mouse Down ────────────────────────────────────────────────────────────
 
+    const beginRubberBand = (x: number, y: number): void => {
+        selectTrack(hitTestTrack(y));
+        clearClipSelection();
+        rubberBandRef.current = { startX: x, startY: y };
+        setPlayheadFromClick(x);
+    };
+
     const handleMouseDown = (event: MouseEvent<HTMLCanvasElement>) => {
         // The ref only ever describes the press currently in flight. Clear
         // it unconditionally before anything below can re-arm it — a press
@@ -324,6 +331,11 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
         const { x, y } = getCanvasCoords(event);
         const beat = getBeatFromX(x);
         const tool = getActiveTool();
+
+        if (tool === 'marquee') {
+            beginRubberBand(x, y);
+            return;
+        }
 
         const automationVisibility = timelineEditingStore.value?.automationVisibility;
         if (automationVisibility === 'overlay' && tryPaintSubLane(x, y, autoDragRef)) {
@@ -487,10 +499,7 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
         }
 
         if (!clipHit) {
-            selectTrack(hitTestTrack(y));
-            clearClipSelection();
-            rubberBandRef.current = { startX: x, startY: y };
-            setPlayheadFromClick(x);
+            beginRubberBand(x, y);
         }
     };
 
