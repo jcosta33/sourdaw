@@ -178,6 +178,30 @@ describe('getPlannedTrackState', () => {
         expect(planned?.midiOutputTrackId).toBe('destination');
     });
 
+    it('projects prior MIDI output edits, and clears the route when a prior removal removes its destination', () => {
+        trackStore.set({
+            ...defaultTrackState,
+            tracks: [
+                createTrack({ id: 'source', name: 'Source', kind: 'midi' }),
+                createTrack({ id: 'destination', name: 'Destination', kind: 'midi' }),
+            ],
+        });
+        const setDestination = {
+            type: 'setMidiOutput' as const,
+            payload: { trackId: 'source', destinationTrackId: 'destination' },
+        };
+
+        expect(plan([setDestination], 'source')?.midiOutputTrackId).toBe('destination');
+        expect(
+            plan([setDestination, { type: 'clearMidiOutput', payload: { trackId: 'source' } }], 'source')
+                ?.midiOutputTrackId
+        ).toBeNull();
+        expect(
+            plan([setDestination, { type: 'removeTrack', payload: { trackId: 'destination' } }], 'source')
+                ?.midiOutputTrackId
+        ).toBeNull();
+    });
+
     it('plans no copy of a source that does not exist', () => {
         expect(
             plan([{ type: 'duplicateTrack', payload: { trackId: 'nope', targetTrackId: 'copy' } }], 'copy')
@@ -366,5 +390,95 @@ describe('getPlannedTrackState', () => {
         trackStore.set({ ...defaultTrackState, tracks: [createTrack({ id: 'live', kind: 'audio', name: 'Live' })] });
         const planned = plan([{ type: 'renameTrack', payload: { trackId: 'live', name: 'Renamed' } }], 'live');
         expect(planned?.name).toBe('Renamed');
+    });
+
+    it('applies a preceding restoreTrack routing patch onto a surviving track unless batchRestoreTracks includes it', () => {
+        const survivor = { ...createTrack({ id: 'survivor', kind: 'audio', name: 'Survivor' }), outputId: 'master' };
+        const gone = createTrack({ id: 'gone', kind: 'audio', name: 'Gone' });
+        const baseRestorePayload = {
+            trackId: 'gone',
+            trackSnapshot: gone,
+            trackName: gone.name,
+            trackKind: gone.kind,
+            trackGain: gone.gain,
+            trackParentId: gone.parentId,
+            trackIndex: 1,
+            wasSelected: false,
+            routingPatches: [
+                {
+                    trackId: 'survivor',
+                    expected: { midiOutputTrackId: null, outputId: 'master', sends: [] },
+                    replacement: {
+                        midiOutputTrackId: null,
+                        outputId: 'gone',
+                        sends: [{ busId: 'bus-1', level: 0.5, preFader: true }],
+                    },
+                },
+            ],
+            automationLaneSnapshots: [],
+            clipSatellites: [],
+            midiNotesByClipId: {},
+            midiCcByClipId: {},
+            midiPitchBendByClipId: {},
+            takeLaneSnapshots: [],
+            sidechainRouteSnapshots: [],
+            ownedModulatorSnapshots: [],
+            incomingModulationMappingSnapshots: [],
+        };
+        trackStore.set({ ...defaultTrackState, tracks: [survivor] });
+
+        const patched = plan([{ type: 'restoreTrack', payload: baseRestorePayload }], 'survivor');
+        expect(patched?.outputId).toBe('gone');
+        expect(patched?.sends).toEqual([{ busId: 'bus-1', level: 0.5, preFader: true }]);
+
+        const skipped = plan(
+            [
+                {
+                    type: 'restoreTrack',
+                    payload: {
+                        ...baseRestorePayload,
+                        batchRestoreTracks: [{ trackId: 'survivor', trackIndex: 0 }],
+                    },
+                },
+            ],
+            'survivor'
+        );
+        expect(skipped?.outputId).toBe('master');
+        expect(skipped?.sends).toEqual([]);
+    });
+
+    it('projects removeTrack routing reconciliation onto surviving tracks using planned removed track output', () => {
+        const busB = createTrack({ id: 'bus-b', kind: 'bus', name: 'Bus B' });
+        const busA = { ...createTrack({ id: 'bus-a', kind: 'bus', name: 'Bus A' }), outputId: 'master' };
+        const survivor = {
+            ...createTrack({ id: 'survivor', kind: 'audio', name: 'Survivor' }),
+            outputId: 'bus-a',
+            sends: [
+                { busId: 'bus-a', level: 0.6, preFader: false },
+                { busId: 'bus-b', level: 0.3, preFader: true },
+            ],
+        };
+        trackStore.set({ ...defaultTrackState, tracks: [survivor, busA, busB] });
+
+        const planned = plan(
+            [
+                { type: 'setTrackOutput', payload: { trackId: 'bus-a', outputId: 'bus-b' } },
+                { type: 'removeTrack', payload: { trackId: 'bus-a' } },
+            ],
+            'survivor'
+        );
+
+        expect(planned?.outputId).toBe('bus-b');
+        expect(planned?.sends).toEqual([{ busId: 'bus-b', level: 0.3, preFader: true }]);
+    });
+
+    it('falls back to master when removeTrack routing inheritance would close a pre-existing cycle', () => {
+        const busA = { ...createTrack({ id: 'bus-a', kind: 'bus', name: 'Bus A' }), outputId: 'survivor' };
+        const survivor = { ...createTrack({ id: 'survivor', kind: 'audio', name: 'Survivor' }), outputId: 'bus-a' };
+        trackStore.set({ ...defaultTrackState, tracks: [survivor, busA] });
+
+        const planned = plan([{ type: 'removeTrack', payload: { trackId: 'bus-a' } }], 'survivor');
+
+        expect(planned?.outputId).toBe('master');
     });
 });

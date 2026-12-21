@@ -4,8 +4,19 @@ import { handleAddSend } from '../handleAddSend';
 
 const mocks = vi.hoisted(() => ({
     setSend: vi.fn(),
-    getTrackStoreState:
-        vi.fn<() => { tracks: { id: string; kind: string; sends: { busId: string; level: number }[] }[] } | null>(),
+    getTrackStoreState: vi.fn<
+        () => {
+            tracks: {
+                id: string;
+                kind: string;
+                outputId?: string;
+                sends: { busId: string; level: number; preFader?: boolean }[];
+                clips?: unknown[];
+                devices?: unknown[];
+                alternatives?: unknown[];
+            }[];
+        } | null
+    >(),
 }));
 
 vi.mock('../../../useCases/device/sendManagement/setSend', () => ({
@@ -117,6 +128,50 @@ describe('handleAddSend', () => {
         });
 
         expect(desc.inverseAction).toBeNull();
+    });
+
+    it('describes inverse from batch-projected send state after prior removeSend or addSend in the same batch', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    kind: 'audio',
+                    outputId: 'master',
+                    sends: [{ busId: 'bus-1', level: 0.2, preFader: false }],
+                    clips: [],
+                    devices: [],
+                    alternatives: [],
+                },
+            ],
+        });
+        const removeSendAction = { type: 'removeSend', payload: { trackId: 't1', busId: 'bus-1' } } as const;
+        const addSendAction = { type: 'addSend', payload: { trackId: 't1', busId: 'bus-1', level: 0.6 } } as const;
+
+        const afterRemove = handleAddSend.describe(addSendAction, {
+            actions: [removeSendAction, addSendAction],
+            actionIndex: 1,
+        });
+        expect(afterRemove.inverseAction).toEqual({
+            type: 'removeSend',
+            payload: {
+                trackId: 't1',
+                busId: 'bus-1',
+                expectedLevel: 0.6,
+                expectedPreFader: false,
+            },
+        });
+
+        const duplicateAdd = handleAddSend.describe(
+            { type: 'addSend', payload: { trackId: 't1', busId: 'bus-2', level: 0.4 } },
+            {
+                actions: [
+                    { type: 'addSend', payload: { trackId: 't1', busId: 'bus-2', level: 0.3 } },
+                    { type: 'addSend', payload: { trackId: 't1', busId: 'bus-2', level: 0.4 } },
+                ],
+                actionIndex: 1,
+            }
+        );
+        expect(duplicateAdd.inverseAction).toBeNull();
     });
 
     it('rejects a stale add when the send already exists', () => {

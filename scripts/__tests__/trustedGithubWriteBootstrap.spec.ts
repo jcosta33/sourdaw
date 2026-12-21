@@ -49,7 +49,6 @@ import {
     snapshotComputedDynamicSpecifiers,
     snapshotImportSpecifiers,
     trustedDependencyGraphs,
-    trustedLocalImportClosure,
     trustedSnapshotRunsDetached,
     TRUSTED_COMMON_DIR_ENV as BOOTSTRAP_TRUSTED_COMMON_DIR_ENV,
     TRUSTED_GATE_WORKFLOW_ENV as BOOTSTRAP_TRUSTED_GATE_WORKFLOW_ENV,
@@ -60,6 +59,7 @@ import {
     TRUSTED_PRIMARY_ROOT_ENV as BOOTSTRAP_TRUSTED_PRIMARY_ROOT_ENV,
     TRUSTED_PS_PATH_ENV as BOOTSTRAP_TRUSTED_PS_PATH_ENV,
 } from '../trustedGithubWriteBootstrap.ts';
+import { trustedLocalImportClosure } from '../trustedLocalImportClosure.ts';
 
 import { launcherFixtureOrigin, publishLauncherOrigin, writeLocalLauncher } from './fixtures/trustedLauncherOrigin.ts';
 

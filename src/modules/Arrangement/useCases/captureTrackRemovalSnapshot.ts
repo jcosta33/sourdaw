@@ -6,14 +6,12 @@ import { type HandlerMaterializationContext } from '#/utils/handlerContract';
 import { type RestoreTrackPayloadSnapshot } from '../events/arrangementTrackSnapshots';
 import { projectsTakeLaneState } from '../models/ProjectsTakeLaneStateByActionType';
 import { getHeldClips } from '../models/TrackAlternativeClips';
-import { reconcileRoutingAfterRemoval } from '../services/reconcileRoutingAfterRemoval';
 import { readClipSatelliteEntry } from '../stores/clipSatelliteState';
 import { takeLaneStore } from '../stores/takeLaneStore';
 
+import { buildRoutingPatchesForRemoval } from './buildRoutingPatchesForRemoval';
 import { compRegionInterval } from './comping/compRegionInterval';
 import { getTrackStoreState } from './getTrackStoreState';
-
-import type { Track } from '../stores/trackStore';
 
 // Local structural shapes (AGENTS.md model isolation). These match the minimum
 // guarantees of MIDI's store entries — used purely to produce inverse-action snapshots.
@@ -42,47 +40,6 @@ function captureTakeLaneSnapshots(
     return structuredClone(projected.lanes.filter((lane) => lane.trackId === trackId));
 }
 
-function captureRemovalRoutingPatches(
-    trackId: string,
-    removedOutputId: string,
-    remainingTracks: readonly Track[]
-): RestoreTrackPayloadSnapshot['routingPatches'] {
-    const reconciledTracks = reconcileRoutingAfterRemoval({
-        removedTrackId: trackId,
-        removedOutputId,
-        remainingTracks: [...remainingTracks],
-    }).tracks;
-    const reconciledById = new Map(reconciledTracks.map((candidate) => [candidate.id, candidate]));
-    return structuredClone(
-        remainingTracks
-            .filter(
-                (candidate) =>
-                    candidate.outputId === trackId ||
-                    candidate.midiOutputTrackId === trackId ||
-                    candidate.sends.some((send) => send.busId === trackId)
-            )
-            .map((candidate) => {
-                const reconciled = reconciledById.get(candidate.id);
-                if (!reconciled) {
-                    throw new Error(`Missing reconciled routing state for track: ${candidate.id}`);
-                }
-                return {
-                    trackId: candidate.id,
-                    expected: {
-                        outputId: reconciled.outputId,
-                        sends: reconciled.sends,
-                        midiOutputTrackId: reconciled.midiOutputTrackId,
-                    },
-                    replacement: {
-                        outputId: candidate.outputId,
-                        sends: candidate.sends,
-                        midiOutputTrackId: candidate.midiOutputTrackId,
-                    },
-                };
-            })
-    );
-}
-
 /**
  * Snapshot everything `removeTrack` deletes for one track, so the inverse action
  * (`restoreTrack`) can replay it. Must run pre-execute, before the track is removed.
@@ -101,7 +58,11 @@ export function captureTrackRemovalSnapshot(
 
     const trackSnapshot = structuredClone(track);
     const remainingTracks = trackState?.tracks.filter((candidate) => candidate.id !== trackId) ?? [];
-    const routingPatches = captureRemovalRoutingPatches(trackId, track.outputId, remainingTracks);
+    const routingPatches = buildRoutingPatchesForRemoval({
+        removedTrackId: trackId,
+        removedOutputId: track.outputId,
+        remainingTracks,
+    });
 
     const autoState = automationStore.value;
     const autoLanes = autoState ? autoState.lanes.filter((lane) => lane.trackId === trackId) : [];

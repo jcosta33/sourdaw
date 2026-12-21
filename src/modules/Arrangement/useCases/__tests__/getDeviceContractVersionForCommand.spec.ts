@@ -25,7 +25,8 @@ const SYNTH_FAMILY_GUIDANCE_VERSION_BUMPS: Readonly<Record<string, string>> = {
 // De-esser, LUFS meter and widener names distinct from their builtins' bumps these.
 const FAUST_RENAME_VERSION_BUMPS: Readonly<Record<string, string>> = {
     'faust-lufs-meter': 'descriptor-v1:6b8d7980',
-    'faust-stereo-widener': 'descriptor-v1:1af04a73',
+    // The widener's rename and its Steep Mono Bass switch (ADR 0068, issue 7693) both feed this one version.
+    'faust-stereo-widener': 'descriptor-v1:a10cc8ca',
     'faust-de-esser': 'descriptor-v1:d2abdc9c',
 };
 
