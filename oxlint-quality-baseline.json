@@ -2183,52 +2183,12 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/stores/agentRunStore.ts": {
-        "eslint/complexity": {
-            "count": 22
-        },
-        "eslint/max-depth": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 7
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 22
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 29
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 5
-        }
-    },
     "src/modules/AiRuntime/stores/aiActionHistoryStore.ts": {
         "eslint/complexity": {
             "count": 1
         },
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
-        }
-    },
-    "src/modules/AiRuntime/stores/pendingActionConfirmationStore.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 5
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 2
         }
     },
     "src/modules/AiRuntime/stores/selectAgentRunPendingEffectRecoveries.ts": {
@@ -4097,29 +4057,6 @@
         },
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 4
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentRunLifecycle.ts": {
-        "eslint/complexity": {
-            "count": 5
-        },
-        "eslint/max-lines-per-function": {
-            "count": 3
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 2
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 29
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 2
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 5
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 18
         }
     },
     "src/modules/AiRuntime/useCases/agentToolCatalog.ts": {
