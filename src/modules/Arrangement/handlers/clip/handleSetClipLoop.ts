@@ -30,9 +30,9 @@ export const handleSetClipLoop = createHandler<'setClipLoop'>({
         // clip carried none, so the undo removes the key a forward action
         // minted instead of leaving it on a never-looped clip. An anchorless
         // entry would decode as legacy and replay the mint — a disable's undo
-        // on a never-anchored clip would enable-and-mint (#5198). The enable
-        // restamp stays the fresh-enable law, so the next state never records
-        // one.
+        // on a never-anchored clip would enable-and-mint (#5198). The next
+        // state also records its anchor: an enable records the restamped
+        // startBeat, while a disable retains the existing anchor or null.
         const anchorEntry = { loopOriginBeat: clip?.loopOriginBeat ?? null };
         const previousState = clip
             ? {
