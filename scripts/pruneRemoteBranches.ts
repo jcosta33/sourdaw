@@ -510,8 +510,10 @@ export function pruneRemoteBranches(
         }
     }
     const selectedBranches = branches.filter((branch) => isSelected(branch.name));
+    // A copy: the guard reopens branches as it goes, and that must not make one a survivor later.
+    const classesBeforeRevisionGuard = new Map(classes);
     const holderClass = (holder: RemoteBranch): BranchClass | undefined => {
-        const planned = classes.get(holder.name);
+        const planned = classesBeforeRevisionGuard.get(holder.name);
         if (planned !== 'unmerged' || isSelected(holder.name)) {
             return planned;
         }

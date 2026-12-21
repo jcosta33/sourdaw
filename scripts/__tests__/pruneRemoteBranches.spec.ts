@@ -1999,6 +1999,50 @@ describe('superseded branches', () => {
             expect(deleteCalls).toEqual([NAME]);
         });
 
+        it('keeps every named holder whichever revision is judged first', () => {
+            const secondRevision = '2222222222222222222222222222222222222222';
+            const tipA = 'a'.repeat(40);
+            const tipB = 'b'.repeat(40);
+            const tips = new Map([
+                [8050, tipA],
+                [8051, tipB],
+                [8053, otherTip],
+            ]);
+            const remote = [MAIN, branch('fix/a', tipA), branch('fix/b', tipB), branch('fix/c', otherTip)];
+            const { port, deleteCalls } = holderWorld(remote, {
+                pullRequestsFor: () =>
+                    new Map([
+                        ['fix/a', [closedPr(8050, tipA)]],
+                        ['fix/b', [closedPr(8051, tipB)]],
+                        ['fix/c', [closedPr(8053, otherTip)]],
+                    ]),
+                recordedMeasurementRevisions: () => [revision, secondRevision],
+                branchHoldsRevision: (candidate, held) =>
+                    candidate.name === 'fix/a' || candidate.name === (held === revision ? 'fix/b' : 'fix/c'),
+                supersession: evidence({ retainedPullHead: (number) => tips.get(number) }),
+            });
+            const args = parsePruneRemoteBranchesArgs(['--apply', '--branch', 'fix/a', '--branch', 'fix/c']);
+
+            expect(pruneRemoteBranches(args, port, collectingLog().log)).toBe(0);
+            expect(deleteCalls).toEqual([]);
+        });
+
+        it('reads the evidence of a named unproven holder once', () => {
+            const asked: number[] = [];
+            const { port } = holderWorld(remoteHolders(), {
+                supersession: evidence({
+                    comments: (number) => {
+                        asked.push(number);
+                        return number === 8050 ? [receiptComment()] : [];
+                    },
+                }),
+            });
+            const args = parsePruneRemoteBranchesArgs(['--branch', NAME, '--branch', 'fix/other']);
+
+            expect(pruneRemoteBranches(args, port, collectingLog().log)).toBe(0);
+            expect(asked.filter((number) => number === 8051)).toHaveLength(1);
+        });
+
         it('refuses the run when only the unnamed branch cannot be compared', () => {
             const { port, deleteCalls } = holderWorld(remoteHolders(), {
                 branchHoldsRevision: (candidate) => {
