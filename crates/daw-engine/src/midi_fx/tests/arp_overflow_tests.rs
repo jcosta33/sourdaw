@@ -5,8 +5,10 @@
 //! The block gives up superseded controller values instead, and every
 //! controller's latest value still reaches the instrument.
 
+use super::tests::note_on;
 use super::*;
 use crate::midi::diagnostics::ActiveMidiRtDiagnostics;
+use crate::plugin_slot::{MidiChannelMessage, MidiNoteEvent, TransportState};
 
 /// Controllers the full block rides, each moved many times, so the latest
 /// value of each is a distinct, checkable number.
