@@ -256,7 +256,7 @@ const PINNED_STEPS: ReadonlyArray<{ readonly name: string; readonly env?: Unknow
     { name: 'Install dependencies', run: 'pnpm install --frozen-lockfile' },
     {
         name: 'Lint',
-        env: { SOURDAW_LINT_CONCURRENCY: 'auto', SOURDAW_LINT_THREADS: '0' },
+        env: { SOURDAW_LINT_CONCURRENCY: 'off', SOURDAW_LINT_THREADS: '0' },
         run: 'pnpm lint:full',
     },
     { name: 'Size baseline only shrinks', run: 'node scripts/checkSizeBaselineShrinks.ts' },
