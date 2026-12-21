@@ -916,7 +916,7 @@
             "count": 4
         },
         "sourdaw-craft/no-long-array-chain": {
-            "count": 2
+            "count": 1
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 16
@@ -9006,7 +9006,7 @@
             "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/AudioEngine/useCases/compileAudioGraphTopology.ts": {
@@ -9378,11 +9378,6 @@
             "count": 1
         }
     },
-    "src/modules/AudioEngine/useCases/offlineRender/captureOfflineRenderInput.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/AudioEngine/useCases/offlineRender/captureOfflineSchedulingInput.ts": {
         "eslint/complexity": {
             "count": 1
@@ -9541,7 +9536,7 @@
             "count": 2
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 13
+            "count": 12
         },
         "typescript/no-non-null-assertion": {
             "count": 2
@@ -12821,11 +12816,6 @@
             "count": 1
         }
     },
-    "src/modules/DawInterchange/useCases/extractDawProjectZipEntries.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
     "src/modules/DawInterchange/useCases/mapToProjectData.ts": {
         "eslint/complexity": {
             "count": 1
@@ -14481,11 +14471,6 @@
     "src/modules/MIDI/useCases/midiNoteTransforms/restoreMidiClipNotes.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 2
-        }
-    },
-    "src/modules/MIDI/useCases/patternInstance/propagateParentChanges.ts": {
-        "eslint/complexity": {
-            "count": 1
         }
     },
     "src/modules/MIDI/useCases/readLegacyChordTrackMigration.ts": {

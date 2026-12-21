@@ -462,6 +462,18 @@ function resourceReservationRoot(root: string): string {
     return join(root, reservationName);
 }
 
+// Pin ps lstart to C's fixed 24-character English layout while preserving the
+// inherited timezone and character-set locale. LC_ALL would override LC_TIME, so
+// move its effective character-set value to LC_CTYPE before removing it.
+export function psStartTimeEnvironment(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+    const { LC_ALL: lcAll, ...env } = source;
+    if (lcAll !== undefined && lcAll !== '') {
+        env.LC_CTYPE = lcAll;
+    }
+    env.LC_TIME = 'C';
+    return env;
+}
+
 function processStartedAt(pid: number): string | undefined {
     if (platform() === 'win32') {
         const result = spawnSync(
@@ -475,6 +487,20 @@ function processStartedAt(pid: number): string | undefined {
             { encoding: 'utf8' }
         );
         return result.status === 0 ? result.stdout.trim() || undefined : undefined;
+    }
+    const result = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+        encoding: 'utf8',
+        env: psStartTimeEnvironment(),
+    });
+    if (result.status !== 0) {
+        return undefined;
+    }
+    return result.stdout.trim() || undefined;
+}
+
+function processStartedAtInherited(pid: number): string | undefined {
+    if (platform() === 'win32') {
+        return processStartedAt(pid);
     }
     const result = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8' });
     if (result.status !== 0) {
@@ -1106,7 +1132,10 @@ export function parseMemAvailableBytes(meminfo: string): number | undefined {
     return match?.[1] === undefined ? undefined : Number(match[1]) * 1024;
 }
 
-const psColumns = 'pid=,ppid=,pgid=,rss=,command=';
+// LC_TIME is pinned to C by psStartTimeEnvironment, so lstart is the fixed
+// 24-character English timestamp; keeping it in the same census row as the
+// parent edge makes the process identity and its authority one coherent observation.
+const psColumns = 'pid=,ppid=,pgid=,rss=,lstart=,command=';
 
 export function psSamplingArgs(hostPlatform: NodeJS.Platform, sessionToken: string | undefined): string[] {
     // BSD `ps` (macOS) accepts the mixed form `eww -axo`, and that is what Darwin keeps,
@@ -1122,6 +1151,31 @@ export function psSamplingArgs(hostPlatform: NodeJS.Platform, sessionToken: stri
         return ['eww', '-axo', psColumns];
     }
     return ['eww', 'axo', psColumns];
+}
+
+export function parsePsProcessCensus(stdout: string, sessionToken?: string): ProcessRow[] {
+    const rows: ProcessRow[] = [];
+    for (const line of stdout.split('\n')) {
+        const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(.{24})\s+(.*)$/.exec(line);
+        if (match === null) {
+            continue;
+        }
+        const startedAt = match[5]?.trim();
+        if (startedAt === undefined || startedAt === '') {
+            continue;
+        }
+        const command = match[6] ?? '';
+        rows.push({
+            pid: Number(match[1]),
+            parentPid: Number(match[2]),
+            processGroupId: Number(match[3]),
+            rssBytes: Number(match[4]) * 1024,
+            startedAt,
+            sessionOwned: sessionToken !== undefined && command.includes(`${PROCESS_SESSION_ENV}=${sessionToken}`),
+            command,
+        });
+    }
+    return rows;
 }
 
 function processCensus(sessionToken?: string): { rows: ProcessRow[]; rawOutput?: string } | undefined {
@@ -1160,23 +1214,16 @@ function processCensus(sessionToken?: string): { rows: ProcessRow[]; rawOutput?:
         }
     }
     const samplingArgs = psSamplingArgs(platform(), sessionToken);
-    const result = spawnSync('ps', samplingArgs, { encoding: 'utf8', timeout: 5_000, maxBuffer: 16 * 1024 * 1024 });
+    const result = spawnSync('ps', samplingArgs, {
+        encoding: 'utf8',
+        timeout: 5_000,
+        maxBuffer: 16 * 1024 * 1024,
+        env: psStartTimeEnvironment(),
+    });
     if (result.status !== 0) {
         return undefined;
     }
-    const rows = result.stdout
-        .split('\n')
-        .map((line) => /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/.exec(line))
-        .filter((match): match is RegExpExecArray => match !== null)
-        .map((match) => ({
-            pid: Number(match[1]),
-            parentPid: Number(match[2]),
-            processGroupId: Number(match[3]),
-            rssBytes: Number(match[4]) * 1024,
-            sessionOwned:
-                sessionToken !== undefined && match[5]?.includes(`${PROCESS_SESSION_ENV}=${sessionToken}`) === true,
-            command: match[5] ?? '',
-        }));
+    const rows = parsePsProcessCensus(result.stdout, sessionToken);
     if (!usableProcessRows(rows)) {
         return undefined;
     }
@@ -1208,6 +1255,7 @@ const processTreeHost: ProcessTreeHost = {
     platform,
     processTable,
     processStartedAt,
+    processStartedAtInherited,
     kill: (pid, signal) => process.kill(pid, signal),
     terminateWindowsTree: (pid) => {
         spawnSync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
