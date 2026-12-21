@@ -75,14 +75,13 @@ function collectToasterOfflineClips(input: {
     clipsToProcess: OfflineRoutedClipEntry[];
 }): ReadonlySet<string> {
     const { parentTrack, allTracks, honorMuted, takeLanes, tempoTimeline, clipsToProcess } = input;
-    const toasterChildIds = new Set<string>();
+    const toasterPadChildIds = new Set<string>();
     const children = allTracks.filter((time) => time.parentId === parentTrack.id);
     for (let index = 0; index < children.length; index++) {
         const childTrack = children[index];
         if (!childTrack) {
             continue;
         }
-        toasterChildIds.add(childTrack.id);
         if (
             !(honorMuted && childTrack.muted) &&
             !childTrack.disabled &&
@@ -94,6 +93,9 @@ function collectToasterOfflineClips(input: {
                     continue;
                 }
                 clipsToProcess.push({ clip, padIndex: index, sourceTrack: childTrack });
+                if (clip.type === 'midi') {
+                    toasterPadChildIds.add(childTrack.id);
+                }
             }
             collectRoutedMidiClipsIntoTarget({
                 targetTrackId: childTrack.id,
@@ -106,7 +108,7 @@ function collectToasterOfflineClips(input: {
             });
         }
     }
-    return toasterChildIds;
+    return toasterPadChildIds;
 }
 
 export function collectOfflineRoutedTrackClips(input: {
@@ -119,9 +121,9 @@ export function collectOfflineRoutedTrackClips(input: {
     clipsToProcess: OfflineRoutedClipEntry[];
 }): ReadonlySet<string> {
     const { track, isToaster, allTracks, honorMuted, takeLanes, tempoTimeline, clipsToProcess } = input;
-    let toasterChildIds: ReadonlySet<string> = new Set<string>();
+    let toasterPadChildIds: ReadonlySet<string> = new Set<string>();
     if (isToaster && allTracks) {
-        toasterChildIds = collectToasterOfflineClips({
+        toasterPadChildIds = collectToasterOfflineClips({
             parentTrack: track,
             allTracks,
             honorMuted,
@@ -135,12 +137,12 @@ export function collectOfflineRoutedTrackClips(input: {
             targetTrackId: track.id,
             padIndex: -1,
             allTracks,
-            excludedSourceIds: toasterChildIds,
+            excludedSourceIds: toasterPadChildIds,
             honorMuted,
             takeLanes,
             tempoTimeline,
             clipsToProcess,
         });
     }
-    return toasterChildIds;
+    return toasterPadChildIds;
 }

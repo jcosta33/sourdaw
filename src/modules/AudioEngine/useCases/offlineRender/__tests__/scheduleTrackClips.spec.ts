@@ -4869,6 +4869,80 @@ describe('scheduleTrackClips — MIDI output routing', () => {
         expect(noteOns.map((event) => event.toasterPadIndex)).toEqual([3]);
     });
 
+    it('routes a Toaster child MIDI clip targeting its own parent to the parent Toaster once', async () => {
+        const parent = TrackDummy.create({
+            id: 'toaster-parent',
+            kind: 'midi',
+            devices: [{ id: 'toaster-1', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} }],
+            clips: [],
+        });
+        const firstChild = TrackDummy.create({ id: 'toaster-first', kind: 'midi', parentId: parent.id, clips: [] });
+        const routedChild = TrackDummy.create({
+            id: 'toaster-routed-child',
+            kind: 'midi',
+            parentId: parent.id,
+            midiOutputTrackId: parent.id,
+            clips: [
+                {
+                    id: 'child-routed-clip',
+                    trackId: 'toaster-routed-child',
+                    name: 'routed child',
+                    startBeat: 0,
+                    endBeat: 4,
+                    type: 'midi',
+                    fadeInBeats: 0,
+                    fadeOutBeats: 0,
+                    gain: 1,
+                    color: '#00ff00',
+                    locked: false,
+                    muted: false,
+                },
+            ],
+        });
+        const midi: MidiStoreState = {
+            probabilitySeed: 1,
+            notesByClipId: {
+                'child-routed-clip': [{ id: 'n1', pitch: 36, startBeat: 1, duration: 1, velocity: 100 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        };
+        const entry = makeInstrumentEntry();
+        entry.deviceId = 'toaster-1';
+        entry.deviceType = 'toaster';
+        const pendingWorkletEvents: PendingWorkletEvent[] = [];
+
+        await scheduleTrackClips({
+            offlineCtx: makeOfflineCtx(),
+            track: parent,
+            midi,
+            trackInputNode: {} as GainNode,
+            trackGainNode: {} as GainNode,
+            trackPanNode: {} as StereoPannerNode,
+            destination: {} as AudioNode,
+            durationSeconds: 4,
+            defaultTempo: 120,
+            changes: [],
+            projections: {
+                projectMidiEvents,
+                projectPpqEndpoints,
+                processYeastMidi,
+                resolveTempoAtBeat: ({ defaultTempo: tempo }) => tempo,
+                selectMidiEventProbability: mocks.shouldPlayMidiEvent,
+                projectChordPitch: mocks.projectChordPitch,
+                evaluateAutomationValue: mocks.evaluateAutomationValue,
+            },
+            pendingWorkletEvents,
+            allTracks: [parent, firstChild, routedChild],
+            deviceEntriesByTrack: new Map([['toaster-parent', [entry]]]),
+        });
+
+        const noteOns = pendingWorkletEvents.filter(isPendingNoteWorkletEvent).filter((event) => event.type === 'on');
+        // The routed child resolves to the parent track, so the parent's own
+        // Toaster dispatch resolves this pitch, not the child's sibling pad.
+        expect(noteOns.map((event) => [event.toasterPadIndex, event.pitch])).toEqual([[0, 60]]);
+    });
+
     it('processes a routed source without Yeast through destination Yeast and suppresses stored CCs', async () => {
         const routedClip = {
             id: 'clip-routed',
