@@ -17,6 +17,11 @@
 
 import { describe, expect, it } from 'vitest';
 
+import {
+    createMidiChannelControllerState,
+    type MidiChannelControllerState,
+} from '../../../models/MidiControllerState';
+import { applyRegisteredParameterChange } from '../../../services/applyRegisteredParameterChange';
 import { decodeRegisteredParameterState } from '../decodeRegisteredParameterState';
 import { projectChasedRegisteredParameters } from '../projectChasedRegisteredParameters';
 
@@ -147,23 +152,39 @@ const ALL_PARAMETER_WRITER: readonly Message[] = [
     ...selectOf('nrpn', 9, 9),
 ];
 
+/**
+ * One sequence a scenario plays after a history. A scenario that starts from a
+ * known prior state names the messages it continues from, so the decoder can
+ * continue that state instead of folding the prior state's messages again.
+ */
+type PlayedSequence = Readonly<{ messages: readonly Message[]; prior?: readonly Message[] }>;
+
 /** What a scenario plays after a history: each sequence is one prior state followed by the restore. */
-type Scenario = (history: readonly Message[], restore: readonly Message[]) => (readonly Message[])[];
+type Scenario = (history: readonly Message[], restore: readonly Message[]) => Iterable<PlayedSequence>;
+
+const afterFreshChannel: Scenario = (_history, restore) => [{ messages: restore }];
 
 const SCENARIOS: readonly (readonly [string, Scenario])[] = [
-    ['a fresh channel', (_history, restore) => [restore]],
-    ['the history itself', (history, restore) => [[...history, ...restore]]],
+    ['a fresh channel', afterFreshChannel],
+    ['the history itself', (history, restore) => [{ messages: [...history, ...restore], prior: history }]],
     [
         'a writer of every parameter that leaves the bend range at its clamp',
-        (_history, restore) => [[...ALL_PARAMETER_WRITER, ...restore]],
+        (_history, restore) => [{ messages: [...ALL_PARAMETER_WRITER, ...restore], prior: ALL_PARAMETER_WRITER }],
     ],
-    ['the restore sent twice after the history', (history, restore) => [[...history, ...restore, ...restore]]],
+    [
+        'the restore sent twice after the history',
+        (history, restore) => [{ messages: [...history, ...restore, ...restore], prior: history }],
+    ],
 ];
 
 const PRIOR_HISTORY_LENGTH = 3;
 /** Every history of three messages over the reduced alphabet, each a prior state the restore must land from. */
 const PRIOR_HISTORIES = sequencesOf(REDUCED_ALPHABET, PRIOR_HISTORY_LENGTH).map(messagesOfSteps);
-const afterEveryShortHistory: Scenario = (_history, restore) => PRIOR_HISTORIES.map((prior) => [...prior, ...restore]);
+const afterEveryShortHistory: Scenario = function* (_history, restore) {
+    for (const prior of PRIOR_HISTORIES) {
+        yield { messages: [...prior, ...restore], prior };
+    }
+};
 
 /* ── A receiver that keeps a value per parameter ───────────────────────── */
 
@@ -233,12 +254,64 @@ function receive(receiver: Receiver, { controller, value }: Message): void {
     receiver.values.set(key, { ...current, steps: current.steps + step });
 }
 
+/**
+ * The oracles read the state the same history leaves against every prior state
+ * scenario, so the receiver it leaves is read once per sequence.
+ */
+const receiversByHistory = new WeakMap<readonly Message[], Receiver>();
+
 function receiverAfter(messages: readonly Message[]): Receiver {
+    const cached = receiversByHistory.get(messages);
+    if (cached !== undefined) {
+        return cached;
+    }
     const receiver: Receiver = { kind: null, msb: 0, lsb: 0, values: new Map() };
     for (const message of messages) {
         receive(receiver, message);
     }
+    receiversByHistory.set(messages, receiver);
     return receiver;
+}
+
+/** The decoder's shared state machine, continued from a state that already took the messages before `fromIndex`. */
+function applyMessages(
+    state: MidiChannelControllerState,
+    messages: readonly Message[],
+    fromIndex: number
+): MidiChannelControllerState {
+    for (let index = fromIndex; index < messages.length; index += 1) {
+        const message = messages[index];
+        if (message === undefined) {
+            continue;
+        }
+        applyRegisteredParameterChange(state, message.controller, message.value);
+    }
+    return state;
+}
+
+/**
+ * The decoder state a sequence leaves, folded once per sequence: every prior
+ * state a scenario reuses reads the state it already left instead of folding
+ * its messages again.
+ */
+const decodersBySequence = new WeakMap<readonly Message[], MidiChannelControllerState>();
+
+function decoderStateAfter(messages: readonly Message[]): MidiChannelControllerState {
+    const cached = decodersBySequence.get(messages);
+    if (cached !== undefined) {
+        return cached;
+    }
+    const state = applyMessages(createMidiChannelControllerState(), messages, 0);
+    decodersBySequence.set(messages, state);
+    return state;
+}
+
+/** Decoding a played sequence continues from the state its prior state leaves, as folding the whole sequence would. */
+function decoderStateAfterPrior(
+    prior: readonly Message[],
+    played: readonly Message[]
+): MidiChannelControllerState {
+    return applyMessages({ ...decoderStateAfter(prior) }, played, prior.length);
 }
 
 /**
@@ -299,29 +372,50 @@ function freshReceiverOracle(history: readonly Message[], played: readonly Messa
  * selected anything, and the bend range only when the history wrote RPN 0:0
  * data, because no restore owes a range it never wrote.
  */
-function decoderOracle(history: readonly Message[], played: readonly Message[]): string[] {
-    const owed = decodeRegisteredParameterState(history);
-    if (owed.kind === null) {
+function decoderOracle(
+    history: readonly Message[],
+    played: readonly Message[],
+    prior?: readonly Message[]
+): string[] {
+    const owed = decoderStateAfter(history);
+    if (owed.selectedParameterKind === null) {
         return [];
     }
-    const held = decodeRegisteredParameterState(played);
+    const held = prior === undefined ? decoderStateAfter(played) : decoderStateAfterPrior(prior, played);
     const wroteBendRange = receiverAfter(history).values.has('rpn:0:0');
-    const { bendRangeSemitones: owedRange, ...owedSelection } = owed;
-    const { bendRangeSemitones: heldRange, ...heldSelection } = held;
-    const selectionDiffers = JSON.stringify(heldSelection) !== JSON.stringify(owedSelection);
-    const rangeDiffers = wroteBendRange && heldRange !== owedRange;
+    const selectionDiffers =
+        held.selectedParameterKind !== owed.selectedParameterKind ||
+        held.selectedParameterMsb !== owed.selectedParameterMsb ||
+        held.selectedParameterLsb !== owed.selectedParameterLsb ||
+        held.dataEntryMsb !== owed.dataEntryMsb ||
+        held.dataEntryLsb !== owed.dataEntryLsb;
+    const rangeDiffers = wroteBendRange && held.bendRangeSemitones !== owed.bendRangeSemitones;
     if (!selectionDiffers && !rangeDiffers) {
         return [];
     }
-    return [`decoder held ${JSON.stringify(held)} owed ${JSON.stringify(owed)}`];
+    return [
+        `decoder held ${JSON.stringify(decoderSummary(held))} owed ${JSON.stringify(decoderSummary(owed))}`,
+    ];
 }
 
-type Oracle = (history: readonly Message[], played: readonly Message[]) => string[];
+/** The fields of the decoder state the oracle compares, in the shape `decodeRegisteredParameterState` returns. */
+function decoderSummary(state: MidiChannelControllerState) {
+    return {
+        kind: state.selectedParameterKind,
+        selectedMsb: state.selectedParameterMsb,
+        selectedLsb: state.selectedParameterLsb,
+        dataEntryMsb: state.dataEntryMsb,
+        dataEntryLsb: state.dataEntryLsb,
+        bendRangeSemitones: state.bendRangeSemitones,
+    };
+}
+
+type Oracle = (history: readonly Message[], played: readonly Message[], prior?: readonly Message[]) => string[];
 
 function failuresOf(
     histories: readonly (readonly Message[])[],
     oracle: Oracle,
-    scenario: Scenario = SCENARIOS[0][1],
+    scenario: Scenario = afterFreshChannel,
     stride = 1
 ): { count: number; first: string[] } {
     const failures: string[] = [];
@@ -330,7 +424,13 @@ function failuresOf(
             continue;
         }
         const restore = projectChasedRegisteredParameters(history);
-        const [firstProblem] = scenario(history, restore).flatMap((played) => oracle(history, played));
+        let firstProblem: string | undefined;
+        for (const { messages: played, prior } of scenario(history, restore)) {
+            [firstProblem] = oracle(history, played, prior);
+            if (firstProblem !== undefined) {
+                break;
+            }
+        }
         if (firstProblem !== undefined) {
             failures.push(`${history.map(({ controller }) => controller).join(' ')}: ${firstProblem}`);
         }
