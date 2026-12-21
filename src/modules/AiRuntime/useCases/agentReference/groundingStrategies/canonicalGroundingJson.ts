@@ -10,5 +10,6 @@ export function canonicalGroundingJson(value: unknown): string {
             .map((key) => `${JSON.stringify(key)}:${canonicalGroundingJson(record[key])}`)
             .join(',')}}`;
     }
-    return JSON.stringify(value) ?? 'undefined';
+    // `String` because `JSON.stringify` returns undefined for an undefined value, which its type does not say.
+    return String(JSON.stringify(value));
 }

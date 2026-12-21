@@ -43,9 +43,10 @@ export function answersCoordinatedTargets(input: {
     const firstOrdinal = input.scopes
         .slice(0, scopeIndex)
         .reduce((count, scope) => count + (scope.referenceSlots ?? 1), 0);
-    const assignedArguments = input.appliesOneScopeToExpansion
-        ? input.calls
-        : input.calls.slice(firstOrdinal, firstOrdinal + coordinatedTargets.memberIds.length);
+    let assignedArguments = input.calls;
+    if (!input.appliesOneScopeToExpansion) {
+        assignedArguments = input.calls.slice(firstOrdinal, firstOrdinal + coordinatedTargets.memberIds.length);
+    }
     const targetArgument = input.targetRules[0]?.argument;
     if (scopeIndex < 0 || targetArgument === undefined) {
         return false;
