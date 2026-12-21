@@ -10718,54 +10718,9 @@
             "count": 1
         }
     },
-    "src/modules/BrowserAi/workers/modelStorageWorkerRuntime.ts": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-depth": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 4
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 2
-        }
-    },
-    "src/modules/BrowserAi/workers/onnxInferenceWorker.ts": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "eslint/no-else-return": {
-            "count": 1
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        }
-    },
     "src/modules/BrowserAi/workers/tfjsInferenceWorker.ts": {
         "eslint/max-lines-per-function": {
             "count": 1
-        }
-    },
-    "src/modules/BrowserAi/workers/tfjsInferenceWorkerRuntime.ts": {
-        "eslint/complexity": {
-            "count": 3
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 7
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 2
         }
     },
     "src/modules/Collaboration/models/CollaborationTypes.ts": {
@@ -11957,23 +11912,6 @@
             "count": 1
         },
         "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/ContentBrowser/presentations/views/Sidebar/InstrumentsTab.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
-        "sourdaw-craft/no-long-array-chain": {
             "count": 1
         }
     },
@@ -13570,9 +13508,6 @@
     "src/modules/Levain/presentations/components/ExpressionPanel.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 1
         }
     },
     "src/modules/Levain/presentations/components/HumanizePanel.tsx": {
@@ -14625,14 +14560,6 @@
             "count": 1
         },
         "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 1
-        }
-    },
-    "src/modules/MixerConsole/presentations/views/Mixer/ExpandedChannelStrip.tsx": {
-        "eslint/complexity": {
-            "count": 3
-        },
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },
@@ -15983,23 +15910,6 @@
             "count": 1
         }
     },
-    "src/modules/SampleLibrary/presentations/views/LibraryBrowser.tsx": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-depth": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
     "src/modules/SampleLibrary/presentations/views/SpatialMapRenderer.tsx": {
         "eslint/complexity": {
             "count": 1
@@ -16575,17 +16485,6 @@
     },
     "src/modules/Toaster/presentations/components/__tests__/StepSequencer.spec.tsx": {
         "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
-    "src/modules/Toaster/presentations/views/ToasterPanel.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
             "count": 1
         }
     },
@@ -17694,28 +17593,6 @@
             "count": 1
         }
     },
-    "src/modules/WorkspaceShell/presentations/views/AppShell.tsx": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "eslint/max-params": {
-            "count": 1
-        }
-    },
-    "src/modules/WorkspaceShell/presentations/views/LaunchScreen.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
     "src/modules/WorkspaceShell/presentations/views/MidiStatusBadge.tsx": {
         "eslint/complexity": {
             "count": 1
@@ -17791,14 +17668,6 @@
         }
     },
     "src/modules/WorkspaceShell/presentations/views/TransportBar.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/WorkspaceShell/presentations/views/VirtualKeyboard.tsx": {
         "eslint/complexity": {
             "count": 1
         },
@@ -18216,13 +18085,13 @@
             "count": 1
         },
         "eslint/max-params": {
-            "count": 3
+            "count": 2
         },
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
         },
         "typescript/no-non-null-assertion": {
-            "count": 27
+            "count": 26
         }
     },
     "src/modules/Yeast/workers/processors/CCGenerator.ts": {

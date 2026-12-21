@@ -101,6 +101,72 @@ describe('onnxInferenceWorker session provider reporting', () => {
         } satisfies WorkerResponse);
     });
 
+    it('builds runtime feeds with own data properties for prototype-named input keys', async () => {
+        const audio = { data: new Float32Array([0.25, -0.5]), dims: [1, 2], type: 'float32' } satisfies TensorData;
+        const run = vi.fn().mockResolvedValue({ audio });
+        createSession.mockResolvedValue({ run, release: vi.fn() });
+        const onmessage = self.onmessage as WorkerMessageHandler;
+        await onmessage(
+            new MessageEvent<WorkerRequest>('message', {
+                data: {
+                    type: 'create-session',
+                    requestId: 'load',
+                    modelId: 'model-1',
+                    modelData: new ArrayBuffer(8),
+                    options: {},
+                },
+            })
+        );
+
+        const protoFeed = { type: 'float32', data: new Float32Array([0.75]), dims: [1] } satisfies TensorData;
+        const tokenFeed = { type: 'int64', data: new BigInt64Array([5n]), dims: [1] } satisfies TensorData;
+        const constructorFeed = { type: 'int32', data: new Int32Array([9]), dims: [1] } satisfies TensorData;
+        const feeds = {
+            ['__proto__']: protoFeed,
+            tokens: tokenFeed,
+            constructor: constructorFeed,
+        } satisfies Record<string, TensorData>;
+        const objectPrototype = Object.prototype;
+        const prototypeKeys = Reflect.ownKeys(objectPrototype);
+        const constructorDescriptor = Object.getOwnPropertyDescriptor(objectPrototype, 'constructor');
+
+        expect(Object.hasOwn(feeds, '__proto__')).toBe(true);
+        expect(Object.getPrototypeOf(feeds)).toBe(objectPrototype);
+        await onmessage(
+            new MessageEvent<WorkerRequest>('message', {
+                data: { type: 'run-inference', requestId: 'render-proto', modelId: 'model-1', feeds },
+            })
+        );
+
+        expect(run).toHaveBeenCalledOnce();
+        const runtimeFeeds = run.mock.calls[0]?.[0] as Record<
+            string,
+            { data: unknown; dims: readonly number[]; type: string }
+        >;
+        expect(Object.getPrototypeOf(runtimeFeeds)).toBe(objectPrototype);
+        expect(Object.hasOwn(runtimeFeeds, '__proto__')).toBe(true);
+        expect(Object.hasOwn(runtimeFeeds, 'constructor')).toBe(true);
+        expect(Object.keys(runtimeFeeds)).toEqual(['__proto__', 'tokens', 'constructor']);
+        const mappedFeeds = new Map(Object.entries(runtimeFeeds));
+        const protoDescriptor = Object.getOwnPropertyDescriptor(runtimeFeeds, '__proto__');
+        expect(protoDescriptor?.get).toBeUndefined();
+        expect(protoDescriptor?.value).toBe(mappedFeeds.get('__proto__'));
+        expect(mappedFeeds.get('__proto__')).toMatchObject({ type: 'float32', dims: [1] });
+        expect(mappedFeeds.get('tokens')).toMatchObject({ type: 'int64', dims: [1] });
+        expect(mappedFeeds.get('constructor')).toMatchObject({ type: 'int32', dims: [1] });
+        expect(mappedFeeds.get('__proto__')?.data).toBe(protoFeed.data);
+        expect(mappedFeeds.get('tokens')?.data).toBe(tokenFeed.data);
+        expect(mappedFeeds.get('constructor')?.data).toBe(constructorFeed.data);
+        expect(Reflect.ownKeys(objectPrototype)).toEqual(prototypeKeys);
+        expect(Object.getOwnPropertyDescriptor(objectPrototype, 'constructor')).toEqual(constructorDescriptor);
+        expect(Object.hasOwn(objectPrototype, 'tokens')).toBe(false);
+        expect(self.postMessage).toHaveBeenLastCalledWith({
+            type: 'inference-result',
+            requestId: 'render-proto',
+            outputs: { audio },
+        } satisfies WorkerResponse);
+    });
+
     it('receives model bytes from the storage-worker port without a renderer buffer request', async () => {
         const close = vi.spyOn(MessagePort.prototype, 'close');
         const modelData = new ArrayBuffer(12);
