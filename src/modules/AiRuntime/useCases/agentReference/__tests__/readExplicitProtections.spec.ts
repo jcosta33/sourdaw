@@ -1145,11 +1145,12 @@ describe('readExplicitProtections', () => {
             }
         );
 
-        it('ends a prohibition at a member that states its own instruction: "do not change Keys, mute Drums"', () => {
+        it('keeps the control in an ordinary prohibition: "do not change Keys, mute Drums"', () => {
             expect(readExplicitProtections('do not change Keys, mute Drums', context)).toEqual({
                 ...NOTHING,
                 protectedTrackIds: [keys.id],
                 namedTrackIds: [keys.id],
+                protectedControls: [{ trackId: drums.id, actionTypes: ['muteTrack'] }],
             });
         });
     });
@@ -1206,6 +1207,14 @@ describe('readExplicitProtections', () => {
                     protectedTrackIds: [keys.id],
                     namedTrackIds: [keys.id],
                     protectedControls: [{ trackId: bass.id, actionTypes: ['setTrackPan', 'soloTrack'] }],
+                },
+            ],
+            [
+                "don't change Keys, solo Bass.",
+                {
+                    protectedTrackIds: [keys.id],
+                    namedTrackIds: [keys.id],
+                    protectedControls: [{ trackId: bass.id, actionTypes: ['soloTrack'] }],
                 },
             ],
             [

@@ -1,6 +1,5 @@
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import {
-    CONNECTIVE_WORDS,
     CONTROL_WORDS,
     protectionObjectForms,
     REST_OF_MIX,
@@ -408,11 +407,12 @@ function statesMemberOwner(masked: string, range: Range): boolean {
 }
 
 /**
- * A state verb ends a prohibition as an instruction of its own only once the prohibition has named its owner, and only
- * where an instruction may start, after a comma, `and`, `but` or `then` ("don't mute Keys, mute Drums"). Before any
- * owner it is one more state the prohibition lists ("don't mute and solo Keys"), and after `or` or `nor` the negation
- * carries on ("don't mute Keys or solo Drums"). A protection verb's closing word decides what it keeps ("leave Bass
- * then mute Keys alone"), so a state verb never ends one.
+ * In a state-verb prohibition, a state verb ends the prohibition as an instruction of its own only once the
+ * prohibition has named its owner, and only where an instruction may start, after a comma, `and`, `but` or `then`
+ * ("don't mute Keys, mute Drums"). Before any owner it is one more state the prohibition lists
+ * ("don't mute and solo Keys"), and after `or` or `nor` the negation carries on ("don't mute Keys or solo Drums").
+ * An ordinary prohibition keeps its whole reading ("do not change Keys, mute Drums"), and a protection verb's
+ * closing word decides what it keeps ("leave Bass then mute Keys alone"), so a state verb never ends one.
  */
 function continuesStateProhibition(
     masked: string,
@@ -423,36 +423,10 @@ function continuesStateProhibition(
     if (lead?.kind !== 'prohibition' || !namesOwnerBefore(masked, lead, event.index, names)) {
         return true;
     }
-    const word = masked.slice(event.index, event.end).toLowerCase();
-    const stateToggle = STATE_TOGGLE_VERBS.some((verb) => word === verb || word === `${verb}s`);
-    const stateVerb = readStateVerb(lead.text);
-    if (stateVerb === null && (!stateToggle || hasOwnerlessControlMember(masked, lead.end, event.index))) {
+    if (readStateVerb(lead.text) === null) {
         return true;
     }
     return continuesProtectionOwner(masked, event, lead);
-}
-
-/** Whether the text before an instruction ends on a control member still in the list, so a state verb must not cut it off. */
-function hasOwnerlessControlMember(masked: string, start: number, end: number): boolean {
-    const text = masked
-        .slice(start, end)
-        .trimEnd()
-        .replace(/(?:^|\s)(?:and|or|nor|plus)\s*$/iu, '')
-        .trimEnd();
-    const last = text.split(MEMBER_SEPARATOR).findLast((member) => member.trim() !== '');
-    if (last === undefined) {
-        return false;
-    }
-    const words = (last.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter(
-        (word) => !CONNECTIVE_WORDS.has(word) && word !== 'its' && word !== 'their'
-    );
-    if (words.length === 0) {
-        return false;
-    }
-    if (words.every((word) => protectionObjectForms.isControl(word))) {
-        return true;
-    }
-    return /\b(?:of|on)\b/iu.test(last) && words.some((word) => protectionObjectForms.isControl(word));
 }
 
 /** Whether an instruction verb or a coordinated "not" belongs to the protection still open before it. */
