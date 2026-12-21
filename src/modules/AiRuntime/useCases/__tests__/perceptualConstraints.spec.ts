@@ -5306,6 +5306,13 @@ describe('reading an object list a negation follows as the subject of a clause o
             ],
             [],
         ],
+        // improves on main, which gives the vocal the drums' width bound and drops the bass: the later clause is an
+        // ability's limit before "any", so it states no bound of its own
+        [
+            "don't make the drums wider, and the vocal and the bass can't get any wider",
+            [measured('stereo-width-not-widened-v1', "don't make the drums wider", onTracks('drums'))],
+            [],
+        ],
         // main reads it so: "nor" shares the move before it with the object it joins, and the clause after that object is its own
         [
             "the vocal mustn't get louder, nor the bass and the drums mustn't get harsher",
