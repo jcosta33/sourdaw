@@ -281,8 +281,8 @@ type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
     }) => TData;
     /** Re-decode the committed document on abort for view-dependent decodes (e.g. the viewed device's rack). */
     reprojectCommittedOnAbort?: boolean;
-    /** Rebuild surviving pending values for a view-dependent adapter from the current view after a release. */
-    reprojectPendingView?: () => TData | null;
+    /** Rebuild surviving pending values from the current view after a release, with the released journal. */
+    reprojectPendingView?: (releasedMetadata: TWriteMetadata | null) => TData | null;
     /** Classify a same-authority update whose changes belong only to the adapter's local read projection. */
     isLocalRuntimeStateUpdate?: (input: { currentValue: TData; nextValue: TData }) => boolean;
     /** Keep declared local fields when a pending owner settles and the visible authority is recomputed. */
@@ -2154,7 +2154,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         const visibleBefore = cachedValue;
         const documentView = reprojectCommittedValue();
         if (documentView !== undefined && pendingWritesByOwner.size > 0 && options?.reprojectPendingView) {
-            setPendingView(options.reprojectPendingView(), documentView);
+            setPendingView(options.reprojectPendingView(pending.metadata), documentView);
         }
         recomputeAndNotify(visibleBefore);
     };

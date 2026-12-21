@@ -5,11 +5,10 @@ import { valuesEqual } from '#/utils/structuralEquality';
 import { PROCESSOR_TYPES } from '../models/ProcessorCatalog';
 import { type YeastProcessorInfo, type YeastState } from '../models/YeastState';
 
-import { rebasePendingYeastState } from './rebasePendingYeastState';
+import { rebasePendingYeastState, rebaseProcessors } from './rebasePendingYeastState';
 import { syncProcessorEntities } from './yeastProcessorEntitySync';
 import {
     applyRackWriteIntents,
-    lastDeviceRackWrite,
     rebaseRackWriteIntents,
     type RackWriteIntent,
     writtenRackDeviceIds,
@@ -624,7 +623,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         },
         // Re-decode on abort and rebuild pending views from the current racks and remaining journals.
         reprojectCommittedOnAbort: true,
-        reprojectPendingView: () => buildStoredViewState(projectedDeviceId ?? null, true),
+        reprojectPendingView: (releasedMetadata) => buildView(projectedDeviceId ?? null, true, releasedMetadata ?? []),
         // Audit CC-2 — projection default for a document without this slot, so
         // hydrate never writes the previous project's cache back into truth.
         hydrateMissing: () => {
@@ -676,7 +675,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             },
             reduce: ({ current, captured }) => (current === null ? captured : [...current, ...captured]),
         },
-        mutateCrdtWithMetadata: ({ doc, key, value, metadata }) => {
+        mutateCrdtWithMetadata: ({ doc, key, value, metadata, baseValue }) => {
             if (value === null) {
                 delete doc[key];
                 return;
@@ -685,7 +684,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             // it belongs to the device the view reflects and writes the pending value.
             // Its base is the rack the document holds, so the rebase below writes it verbatim.
             const unrecordedDeviceId = authoringDeviceId();
-            const authored: readonly RackWriteIntent[] = metadata ?? [
+            let authored: readonly RackWriteIntent[] = metadata ?? [
                 {
                     kind: 'active',
                     sequence: nextWriteSequence(),
@@ -695,6 +694,22 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
                         unrecordedDeviceId === null ? [] : hydratedProcessorsFromDoc(doc, key, unrecordedDeviceId),
                 },
             ];
+            const commitDeviceId = authoringDeviceId();
+            const commitBase = baseValue?.processors;
+            // A release or hydrate re-anchors these to the viewed rack; its authored intent base can be stale.
+            if (metadata && commitDeviceId !== null && commitBase) {
+                const firstIndex = authored.findIndex((intent) => intent.deviceId === commitDeviceId);
+                const lastIndex = authored.findLastIndex((intent) => intent.deviceId === commitDeviceId);
+                authored = authored.map((intent, index) => {
+                    if (index === firstIndex) {
+                        intent = { ...intent, baseProcessors: commitBase };
+                    }
+                    if (index === lastIndex) {
+                        intent = { ...intent, processors: value.processors };
+                    }
+                    return intent;
+                });
+            }
             // A write is a delta over the rack the document holds now, so owners that wrote the same
             // rack concurrently, or a peer's merged edit, survive the commit.
             const intents = rebaseRackWriteIntents(authored, (deviceId) =>
@@ -716,39 +731,33 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         if (deviceId === authoringDeviceId()) {
             return getLocalState() ?? buildViewState(resolveRackFor(deviceId));
         }
-        return buildStoredViewState(deviceId);
+        return buildView(deviceId);
     }
 
     /**
-     * The pending rack writes the caller may see, oldest first. A write reaches `decodedRacks` only at
-     * commit, and a rollback drops it from its journal. Inside a scoped transaction these are that
-     * transaction's writes and the unscoped write's, so the journal it lays over a non-viewed device never
-     * carries another open transaction's uncommitted edit (the viewed device's live store value is shared
-     * by every owner and is not filtered here); outside every transaction (a selection change during an
-     * action's `await`) they are every owner's, which also survives a later write that journals nothing
-     * becoming the visible one. `allOwners` is only for the switch/abort view projection; owner-scoped reads keep
-     * this filtered contract.
+     * Pending rack writes the caller may see, oldest first: its own and the unscoped journal in a scope, all
+     * owners' outside one. `allOwners` widens only the switch/abort view projection.
      */
     function pendingRackWrites(allOwners = false): readonly RackWriteIntent[] {
-        // The storage orders journals by each owner's latest revision, so one owner's older write can sort
-        // after another's newer one; the authoring sequence restores the order the writes happened in.
+        // Journals sort by each owner's revision; the authoring sequence restores the order writes happened in.
         const metadata = allOwners ? storage.readAllPendingWriteMetadata() : storage.readPendingWriteMetadata();
         return metadata.flat().toSorted((left, right) => left.sequence - right.sequence);
     }
 
-    /**
-     * A device's rack as stored: its newest pending write rebased over the current decoded racks. Only that newest
-     * intent is replayed; owner-scoped reads must not resurrect older hidden edits. `allOwners` is only for the
-     * switch/abort view projection.
-     */
-    function buildStoredViewState(deviceId: string | null, allOwners = false): YeastState {
-        let latest: RackWriteIntent | undefined;
-        if (deviceId !== null) {
-            latest = pendingRackWrites(allOwners).findLast((intent) => intent.deviceId === deviceId);
+    /** A device's stored rack: the visible pending chain rebased from its oldest base to its newest value. */
+    function buildView(id: string | null, allOwners = false, released: readonly RackWriteIntent[] = []): YeastState {
+        const intents = pendingRackWrites(allOwners).filter((intent) => id !== null && intent.deviceId === id);
+        const last = intents.at(-1);
+        if (!last) {
+            return buildViewState(resolveRackFor(id));
         }
-        const rebased = latest ? rebaseRackWriteIntents([latest], (id) => decodeProcessors(resolveRackFor(id))) : [];
-        const pending = deviceId === null ? undefined : lastDeviceRackWrite(rebased, deviceId);
-        return buildViewState(pending ? encodeRack(pending) : resolveRackFor(deviceId));
+        const earliest =
+            [...released, ...intents]
+                .filter((intent) => intent.deviceId === id)
+                .toSorted((left, right) => left.sequence - right.sequence)[0] ?? last;
+        const hydrated = decodeProcessors(resolveRackFor(id));
+        const processors = rebaseProcessors({ base: earliest.baseProcessors, pending: last.processors, hydrated });
+        return buildViewState(encodeRack(processors));
     }
 
     return {
@@ -757,19 +766,14 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             storage.flushPendingUnscopedWrite();
         },
         setActiveDevice: (deviceId) => {
-            // No-op unless the resolved device changed: this fires on every track-store notification, and
-            // re-projecting an unchanged device would overwrite a still-pending rack edit with the older
-            // decoded rack — `setProjected` replaces the visible pending's value (its sanitizer contract),
-            // silently reverting the edit.
+            // No-op unless the resolved device changed: re-projecting on every store notification would overwrite a
+            // pending rack edit with the older decoded rack (setProjected replaces the visible pending value).
             if (deviceId === projectedDeviceId) {
                 return;
             }
             projectedDeviceId = deviceId;
-            // `setProjected` replaces the visible value without authoring a
-            // write and notifies the store's subscribers when it changed.
-            // The view moves to the device's rack as it stands with its pending writes, so a later `set`
-            // is authored against the rack the musician sees rather than the older committed one.
-            const viewState = buildStoredViewState(deviceId, true);
+            // The view keeps the device's rack and its pending writes, so a later set is authored against that view.
+            const viewState = buildView(deviceId, true);
             storage.setProjected?.(viewState, { retireDeferredBaseline: true, reprojectPending: true });
         },
         viewedDeviceId: authoringDeviceId,
