@@ -196,17 +196,17 @@ export async function recordStep<Result>(
     } else {
         entry.error = outcome.error instanceof Error ? outcome.error.message : String(outcome.error);
     }
-    let endProgressError: unknown = null;
+    let endProgressFailure: { error: unknown } | null = null;
     try {
         progress.step(entry, 'end');
     } catch (error) {
-        endProgressError = error;
+        endProgressFailure = { error };
     }
     if (!outcome.ok) {
         throw outcome.error;
     }
-    if (endProgressError !== null) {
-        throw endProgressError;
+    if (endProgressFailure !== null) {
+        throw endProgressFailure.error;
     }
     return outcome.value;
 }

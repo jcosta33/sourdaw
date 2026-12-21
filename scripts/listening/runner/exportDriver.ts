@@ -1,6 +1,6 @@
 import { existsSync, statSync } from 'node:fs';
 
-import { HarnessError } from './harnessError';
+import { HarnessError, logIgnored } from './harnessError';
 import { parseLoopRegionLabel } from './playheadText';
 
 import type { ElectronApplication, Locator, Page } from 'playwright';
@@ -198,7 +198,13 @@ export async function waitForExportOutcome(dialog: Locator, note: (line: string)
         // After the outcome checks, so the heartbeat never runs once the export has finished.
         if (Date.now() >= nextHeartbeat) {
             nextHeartbeat += HEARTBEAT_MS;
-            note(`${((Date.now() - startedAt) / 1000).toFixed(0)} s: ${await describeExportProgress(dialog, text)}`);
+            try {
+                note(
+                    `${((Date.now() - startedAt) / 1000).toFixed(0)} s: ${await describeExportProgress(dialog, text)}`
+                );
+            } catch (error) {
+                logIgnored('export heartbeat')(error);
+            }
         }
         await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     }

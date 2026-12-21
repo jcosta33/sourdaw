@@ -121,18 +121,23 @@ describe('run progress', () => {
 
     it('numbers two steps in order and prints each end with the recorded duration', async () => {
         const record = freshRecord();
-        const progress = createRunProgress(runDir, record, (line) => printed.push(line));
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date(0));
+        try {
+            const progress = createRunProgress(runDir, record, (line) => printed.push(line));
 
-        await recordStep(record, progress, 'first', 'first step', () => Promise.resolve(null));
-        await recordStep(record, progress, 'second', 'second step', () => Promise.resolve(null));
+            await recordStep(record, progress, 'first', 'first step', () => {
+                vi.advanceTimersByTime(1500);
+                return Promise.resolve(null);
+            });
+            await recordStep(record, progress, 'second', 'second step', () => Promise.resolve(null));
 
-        expect(record.steps.map((step) => step.index)).toEqual([0, 1]);
-        for (const [position, step] of record.steps.entries()) {
-            expect(typeof step.durationMs).toBe('number');
-            expect(step.durationMs).toBeGreaterThanOrEqual(0);
-            expect(printed[position * 2 + 1]).toContain(
-                `step ${step.index} ok after ${(step.durationMs / 1000).toFixed(1)} s:`
-            );
+            expect(record.steps.map((step) => step.index)).toEqual([0, 1]);
+            expect(record.steps.map((step) => step.durationMs)).toEqual([1500, 0]);
+            expect(printed[1]).toContain('step 0 ok after 1.5 s: first step');
+            expect(printed[3]).toContain('step 1 ok after 0.0 s: second step');
+        } finally {
+            vi.useRealTimers();
         }
     });
 

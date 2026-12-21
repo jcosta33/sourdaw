@@ -53,12 +53,20 @@ describe('export wait', () => {
 type FakeExportDialog = {
     text: string;
     progressValue: string | null;
+    evaluateError?: Error;
 };
 
 function fakeExportDialog(state: FakeExportDialog): Locator {
     return {
         textContent: () => Promise.resolve(state.text),
-        evaluate: () => Promise.resolve(state.progressValue),
+        evaluate: () => {
+            if (state.evaluateError !== undefined) {
+                const error = state.evaluateError;
+                state.evaluateError = undefined;
+                return Promise.reject(error);
+            }
+            return Promise.resolve(state.progressValue);
+        },
     } as unknown as Locator;
 }
 
@@ -84,5 +92,81 @@ describe('export wait heartbeat', () => {
         await vi.advanceTimersByTimeAsync(500);
         await waiting;
         expect(notes).toEqual(['30 s: 40%, "Rendering 40%…"']);
+    });
+
+    it('repeats the heartbeat every 30 s while the export stays Rendering', async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date(0));
+        const dialog: FakeExportDialog = { text: 'Export audio\nRendering 40%…', progressValue: '40' };
+        const notes: string[] = [];
+
+        const waiting = waitForExportOutcome(fakeExportDialog(dialog), (line) => notes.push(line));
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(notes).toEqual(['30 s: 40%, "Rendering 40%…"', '60 s: 40%, "Rendering 40%…"']);
+
+        await vi.advanceTimersByTimeAsync(29_500);
+        dialog.text = 'Export complete.';
+        await vi.advanceTimersByTimeAsync(500);
+        await waiting;
+        expect(notes).toEqual(['30 s: 40%, "Rendering 40%…"', '60 s: 40%, "Rendering 40%…"']);
+    });
+
+    it('keeps polling after a heartbeat progress read fails and retries the next beat', async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date(0));
+        const errorLog = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        try {
+            const dialog: FakeExportDialog = {
+                text: 'Export audio\nRendering 40%…',
+                progressValue: '40',
+                evaluateError: new Error('dialog detached'),
+            };
+            const notes: string[] = [];
+
+            const waiting = waitForExportOutcome(fakeExportDialog(dialog), (line) => notes.push(line));
+            await vi.advanceTimersByTimeAsync(30_000);
+            expect(notes).toEqual([]);
+            expect(errorLog).toHaveBeenCalledWith('export heartbeat: dialog detached');
+
+            await vi.advanceTimersByTimeAsync(30_000);
+            expect(notes).toEqual(['60 s: 40%, "Rendering 40%…"']);
+
+            dialog.text = 'Export complete.';
+            await vi.advanceTimersByTimeAsync(500);
+            await waiting;
+            expect(notes).toEqual(['60 s: 40%, "Rendering 40%…"']);
+        } finally {
+            errorLog.mockRestore();
+        }
+    });
+
+    it('keeps polling after a heartbeat note write fails while Rendering, then completes', async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date(0));
+        const errorLog = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        try {
+            const dialog: FakeExportDialog = { text: 'Export audio\nRendering 40%…', progressValue: '40' };
+            const notes: string[] = [];
+            let beats = 0;
+
+            const waiting = waitForExportOutcome(fakeExportDialog(dialog), (line) => {
+                beats += 1;
+                if (beats === 1) {
+                    throw new Error('progress.log is unwritable');
+                }
+                notes.push(line);
+            });
+            await vi.advanceTimersByTimeAsync(30_000);
+            expect(beats).toBe(1);
+            expect(notes).toEqual([]);
+            expect(errorLog).toHaveBeenCalledWith('export heartbeat: progress.log is unwritable');
+
+            dialog.text = 'Export complete.';
+            await vi.advanceTimersByTimeAsync(500);
+            await waiting;
+            expect(notes).toEqual([]);
+        } finally {
+            errorLog.mockRestore();
+        }
     });
 });

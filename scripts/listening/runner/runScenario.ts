@@ -258,19 +258,19 @@ async function liveSession(
             // drive succeeded. Both happen inside drive, which runLive guards, so neither can
             // skip the tree stop or the output settle.
             drive: async (watch) => {
-                let failure: unknown = null;
+                let failure: { error: unknown } | null = null;
                 try {
                     await driveApp(lane, runDir, scenario, record, progress, session, watch);
                 } catch (error) {
-                    failure = error;
+                    failure = { error };
                 }
                 try {
                     progress.note('quitting the app and stopping its process tree');
                 } catch (error) {
-                    failure ??= error;
+                    failure ??= { error };
                 }
                 if (failure !== null) {
-                    throw failure;
+                    throw failure.error;
                 }
             },
             stopApp: async () => {
