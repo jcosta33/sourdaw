@@ -13570,9 +13570,6 @@
     "src/modules/Levain/presentations/components/ExpressionPanel.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 1
         }
     },
     "src/modules/Levain/presentations/components/HumanizePanel.tsx": {
