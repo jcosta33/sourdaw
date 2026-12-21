@@ -168,6 +168,7 @@ type FakeSource = {
 type FakeGain = {
     gain: FakeParam;
     connect: ReturnType<typeof vi.fn>;
+    disconnect: ReturnType<typeof vi.fn>;
 };
 
 function makeParam(): FakeParam {
@@ -195,12 +196,19 @@ function makeRecordingOfflineCtx(): {
             return source;
         }),
         createGain: vi.fn(() => {
-            const gain: FakeGain = { gain: makeParam(), connect: vi.fn() };
+            const gain: FakeGain = { gain: makeParam(), connect: vi.fn(), disconnect: vi.fn() };
             gains.push(gain);
             return gain;
         }),
     } as unknown as OfflineAudioContext;
     return { ctx, sources, gains };
+}
+
+/** The node that carries a source's fades: source, then the envelope node, then this one. */
+function fadeNodeOf(source: FakeSource): FakeGain {
+    const envelope: FakeGain = source.connect.mock.calls[0]![0];
+    const fade: FakeGain = envelope.connect.mock.calls[0]![0];
+    return fade;
 }
 
 function makeBuffer(durationSeconds: number): AudioBuffer {
@@ -326,7 +334,9 @@ describe('scheduleTrackClips — audio clip scheduling', () => {
         expect(source.buffer).toEqual(makeBuffer(10));
         expect(source.connect).toHaveBeenCalledWith(envelopeGain);
         expect(envelopeGain.connect).toHaveBeenCalledWith(fadeGain);
-        expect(fadeGain.connect).toHaveBeenCalledWith(trackInputNode);
+        const connectorLeaf = fadeGain.connect.mock.calls[0]![0] as FakeGain;
+        expect(connectorLeaf.gain.value).toBe(1);
+        expect(connectorLeaf.connect).toHaveBeenCalledWith(trackInputNode, 0, 0);
         // Micro fade-in from silence at the clip head…
         expect(fadeGain.gain.setValueAtTime).toHaveBeenCalledWith(0, 1);
         expect(fadeGain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.8, 1 + MICRO_FADE_SECONDS);
@@ -360,7 +370,7 @@ describe('scheduleTrackClips — audio clip scheduling', () => {
 
     it('ramps a loop pass cut by the region end to silence by the region end, in a pass that is not the last', async () => {
         mocks.audioBufferCache.get.mockReturnValue(makeBuffer(10));
-        const { ctx, sources, gains } = makeRecordingOfflineCtx();
+        const { ctx, sources } = makeRecordingOfflineCtx();
         // Four 0.5 s passes; the region ends at 0.75 s, inside the second.
         const track = TrackDummy.create({
             clips: [makeAudioClip({ startBeat: 0, endBeat: 4, loopEnabled: true, loopLength: 1, gain: 0.8 })],
@@ -369,9 +379,8 @@ describe('scheduleTrackClips — audio clip scheduling', () => {
         await run({ track, ctx, regionEndSeconds: 0.75 });
 
         expect(sources).toHaveLength(2);
-        // Each source builds an envelope node and a fade node; the fade node is the first of the pair.
-        const wholePass = gains[0]!;
-        const cutPass = gains[2]!;
+        const wholePass = fadeNodeOf(sources[0]!);
+        const cutPass = fadeNodeOf(sources[1]!);
         expect(cutPass.gain.setValueAtTime).toHaveBeenCalledWith(0.8, 0.75 - MICRO_FADE_SECONDS);
         expect(cutPass.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 0.75);
         expect(wholePass.gain.linearRampToValueAtTime).not.toHaveBeenCalledWith(0, 0.5);
@@ -379,7 +388,7 @@ describe('scheduleTrackClips — audio clip scheduling', () => {
 
     it('ramps a loop pass that ends exactly on the region end, in a clip that continues', async () => {
         mocks.audioBufferCache.get.mockReturnValue(makeBuffer(10));
-        const { ctx, sources, gains } = makeRecordingOfflineCtx();
+        const { ctx, sources } = makeRecordingOfflineCtx();
         // Four 0.5 s passes; the region ends at 1 s, where the second one ends by itself.
         const track = TrackDummy.create({
             clips: [makeAudioClip({ startBeat: 0, endBeat: 4, loopEnabled: true, loopLength: 1, gain: 0.8 })],
@@ -388,8 +397,8 @@ describe('scheduleTrackClips — audio clip scheduling', () => {
         await run({ track, ctx, regionEndSeconds: 1 });
 
         expect(sources).toHaveLength(2);
-        const firstPass = gains[0]!;
-        const lastPass = gains[2]!;
+        const firstPass = fadeNodeOf(sources[0]!);
+        const lastPass = fadeNodeOf(sources[1]!);
         expect(lastPass.gain.setValueAtTime).toHaveBeenCalledWith(0.8, 1 - MICRO_FADE_SECONDS);
         expect(lastPass.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 1);
         expect(firstPass.gain.linearRampToValueAtTime).not.toHaveBeenCalledWith(0, 0.5);
@@ -684,7 +693,9 @@ describe('scheduleTrackClips — audio clip scheduling', () => {
             trackPanNode,
             expect.objectContaining({ trackName: track.name })
         );
-        expect(trackPanNode.connect).toHaveBeenCalledWith(destination);
+        const connectorLeaf = vi.mocked(trackPanNode.connect).mock.calls[0]![0] as unknown as FakeGain;
+        expect(connectorLeaf.gain.value).toBe(1);
+        expect(connectorLeaf.connect).toHaveBeenCalledWith(destination, 0, 0);
     });
 });
 

@@ -500,6 +500,52 @@ describe('ExpandedChannelStrip', () => {
         outside.remove();
     });
 
+    it.each([
+        [-12, 'doubleClick'],
+        [-12, 'altClick'],
+        [12, 'doubleClick'],
+        [12, 'altClick'],
+    ] as const)('resets pan %s to center on %s', async (pan, gesture) => {
+        trackStore.set({ tracks: [createProjectTrack({ pan })], selectedTrackId: null, ghostClips: [] });
+        renderWithTooltip(<ExpandedChannelStrip track={{ ...mockTrack, pan }} isSelected={false} widthClass="w-40" />);
+        const knob = screen.getByRole('slider', { name: 'Track 1 pan' });
+        if (gesture === 'doubleClick') {
+            fireEvent.doubleClick(knob);
+        } else {
+            fireEvent.pointerDown(knob, { button: 0, altKey: true });
+        }
+        await waitFor(() => expect(mocks.executeAppAction).toHaveBeenCalledTimes(1));
+        expect(mocks.executeAppAction).toHaveBeenCalledWith({
+            type: 'setTrackPan',
+            payload: { trackId: 'track-1', pan: 0, expectedPan: pan },
+        });
+    });
+
+    it.each(['doubleClick', 'altClick'] as const)('does not reset centered pan on %s', async (gesture) => {
+        trackStore.set({ tracks: [createProjectTrack()], selectedTrackId: null, ghostClips: [] });
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        const knob = screen.getByRole('slider', { name: 'Track 1 pan' });
+        if (gesture === 'doubleClick') {
+            fireEvent.doubleClick(knob);
+        } else {
+            fireEvent.pointerDown(knob, { button: 0, altKey: true });
+        }
+        await act(async () => {});
+        expect(mocks.executeAppAction).not.toHaveBeenCalled();
+    });
+
+    it('moves pan right from center with the keyboard', async () => {
+        trackStore.set({ tracks: [createProjectTrack()], selectedTrackId: null, ghostClips: [] });
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        fireEvent.keyDown(screen.getByRole('slider', { name: 'Track 1 pan' }), { key: 'ArrowRight' });
+        await waitFor(() =>
+            expect(mocks.executeAppAction).toHaveBeenCalledWith({
+                type: 'setTrackPan',
+                payload: { trackId: 'track-1', pan: 0.5, expectedPan: 0 },
+            })
+        );
+    });
+
     it('resets, enters a fractional raw pan, and copies and pastes the exact canonical value', async () => {
         trackStore.set({ tracks: [createProjectTrack({ pan: 12.25 })], selectedTrackId: null, ghostClips: [] });
         const writeText = vi.fn(() => Promise.resolve());

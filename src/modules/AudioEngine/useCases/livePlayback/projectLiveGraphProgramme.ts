@@ -126,6 +126,8 @@ export type LiveGraphProgrammeInput = Readonly<{
 }>;
 
 export type LiveGraphProgramme = Readonly<{
+    /** Flat project clock used by the live projection, absent when unknown or non-flat. */
+    flatTempoBpm?: number;
     /** What each strip plays. A strip with nothing to play is absent. */
     playbacksByStripId: ReadonlyMap<string, readonly AudioGraphClipPlayback[]>;
     /** Strips whose device chain the programme replaces — the frozen ones. */

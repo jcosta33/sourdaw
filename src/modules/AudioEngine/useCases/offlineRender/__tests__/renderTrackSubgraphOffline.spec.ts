@@ -18,6 +18,7 @@ import { defaultTransportState } from '#/modules/Transport/stores';
 import { beatAtSecondsFromAnchor, projectPpqEndpoints, resolveTempoAtBeat } from '#/modules/Transport/useCases';
 
 import { setAudioDeviceRuntimeSink } from '../../../engine/audioDeviceRuntimeSink';
+import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { type AudioDeviceStrategy } from '../../../repositories/deviceStrategy/setupDeviceStrategies';
 import { UnsupportedDeviceTypeError } from '../../../repositories/deviceStrategy/unsupportedDeviceTypeError';
 import { type DeviceNodeEntry } from '../../buildDeviceChain';
@@ -185,6 +186,30 @@ function createNode() {
         disconnect: vi.fn(),
         numberOfInputs: 1,
     };
+}
+
+/** Whether a direct connect or a connector's unity-gain tree leads to `destination`. */
+function connectionReaches(source: { connect: { mock: { calls: unknown[][] } } }, destination: unknown): boolean {
+    const seen = new Set<object>();
+    const stack: unknown[] = [source];
+    while (stack.length > 0) {
+        const current = stack.pop();
+        if (current === destination) {
+            return true;
+        }
+        if (!current || typeof current !== 'object' || seen.has(current)) {
+            continue;
+        }
+        seen.add(current);
+        const calls = (current as { connect?: { mock?: { calls?: unknown[][] } } }).connect?.mock?.calls;
+        if (!Array.isArray(calls)) {
+            continue;
+        }
+        for (const call of calls) {
+            stack.push(call[0]);
+        }
+    }
+    return false;
 }
 
 class RenderHarnessContext {
@@ -452,6 +477,7 @@ describe('renderTrackSubgraphOffline', () => {
                 };
             },
         });
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
@@ -625,6 +651,7 @@ describe('renderTrackSubgraphOffline', () => {
             pitchBendByClipId: {},
         });
         const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector: () => (input) => {
                 abortController.abort();
@@ -766,6 +793,7 @@ describe('renderTrackSubgraphOffline', () => {
 
     it('bends the baked notes by the channel bend projection the render was configured with', async () => {
         const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
@@ -1369,6 +1397,7 @@ describe('renderTrackSubgraphOffline', () => {
             // starting at or past the clip's own length. Presence in the store
             // is not scheduling, and the tally must agree with the scheduler.
             const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
+            registeredParameterChase.fill(() => []);
             configureOfflineMidiEventProjection({
                 createProjector: () => () => [],
                 selectProbability: () => true,
@@ -1407,6 +1436,7 @@ describe('renderTrackSubgraphOffline', () => {
 
         it('counts nothing when every note loses its probability roll', async () => {
             const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
+            registeredParameterChase.fill(() => []);
             configureOfflineMidiEventProjection({
                 createProjector: () => (input) => input.events,
                 selectProbability: () => false,
@@ -1884,12 +1914,12 @@ describe('renderTrackSubgraphOffline', () => {
             expect(busStrip).toBeDefined();
             // The return's own output routing ('master') lies outside the
             // subgraph; the print marking is what carries its wet to the file.
-            expect(busStrip!.outputNode.connect).toHaveBeenCalledWith(destination);
+            expect(connectionReaches(busStrip!.outputNode, destination)).toBe(true);
 
             // The target's send edge feeds the bus strip through a gain set to
             // the send level — the wet that bus then processes.
-            const sendEdge = createdGains.find((gain) =>
-                gain.connect.mock.calls.some((call) => call[0] === busStrip!.inputNode)
+            const sendEdge = createdGains.find(
+                (gain) => gain.gain.value === 0.5 && connectionReaches(gain, busStrip!.inputNode)
             );
             expect(sendEdge).toBeDefined();
             expect(sendEdge!.gain.value).toBe(0.5);
@@ -2583,21 +2613,24 @@ describe('renderTrackSubgraphOffline', () => {
                     expect(filters.map((filter) => filter.gain.value)).toEqual([6, 0, 0, 0, 0, -4]);
                     const contributorStrip = mocks.builtStripsById.get(contributor.id)!;
                     const targetStrip = mocks.builtStripsById.get(target.id)!;
-                    const busInput = contributorStrip.outputNode.connect.mock.calls[0]![0] as ReturnType<
+                    const busLeaf = contributorStrip.outputNode.connect.mock.calls[0]![0] as ReturnType<
                         typeof createNode
                     >;
+                    const busInput = busLeaf.connect.mock.calls.at(-1)![0] as ReturnType<typeof createNode>;
                     expect(busInput.connect).toHaveBeenCalledWith(filters[0]);
                     const wetGain = filters[2]!.connect.mock.calls[0]![0] as ReturnType<
                         RenderHarnessContext['createGain']
                     >;
                     const busOutput = wetGain.connect.mock.calls[0]![0] as ReturnType<typeof createNode>;
-                    const secondBusInput = busOutput.connect.mock.calls[0]![0] as ReturnType<typeof createNode>;
+                    const secondBusLeaf = busOutput.connect.mock.calls.at(-1)![0] as ReturnType<typeof createNode>;
+                    const secondBusInput = secondBusLeaf.connect.mock.calls.at(-1)![0] as ReturnType<typeof createNode>;
                     expect(secondBusInput.connect).toHaveBeenCalledWith(filters[3]);
                     const secondWetGain = filters[5]!.connect.mock.calls[0]![0] as ReturnType<
                         RenderHarnessContext['createGain']
                     >;
                     const secondBusOutput = secondWetGain.connect.mock.calls[0]![0] as ReturnType<typeof createNode>;
-                    expect(secondBusOutput.connect).toHaveBeenCalledWith(targetStrip.inputNode);
+                    const finalLeaf = secondBusOutput.connect.mock.calls.at(-1)![0] as ReturnType<typeof createNode>;
+                    expect(finalLeaf.connect).toHaveBeenCalledWith(targetStrip.inputNode, 0, 0);
                     expect(targetStrip.faderNode.gain.value).toBe(1);
                     expect(targetStrip.panNode.pan.value).toBe(0);
                     expect(targetStrip.faderNode.gain.setValueAtTime).not.toHaveBeenCalled();

@@ -794,6 +794,7 @@ async function installRolledSession(input: {
     nativeLiveGraphSession.clipProgrammeSource = clipProgrammeSource({
         ...input,
         exclusions: installed.programme.exclusions,
+        projectedFlatTempoBpm: installed.programme.flatTempoBpm,
     });
     nativeLiveGraphSession.programmeCarrier = !defersClaim && reboundStripIds.size > 0 && !shadowed;
     nativeLiveGraphSession.auditionOutputSuppressed = nativeLiveGraphSession.auditionOwner !== null;

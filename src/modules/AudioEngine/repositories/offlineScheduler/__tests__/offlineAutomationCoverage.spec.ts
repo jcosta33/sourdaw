@@ -5,13 +5,15 @@ import { getBuiltinPlugins } from '#/modules/Arrangement/useCases';
 import { asBaseAudioContext, createMockAudioContext } from '../../../../../helpers/__tests__/audioContext.mock';
 import { FERMENTER_AUTOMATION_PARAM_IDS, isFermenterDevice } from '../../../engine/FermenterNode';
 import { GRAND_BOULE_AUTOMATION_PARAM_IDS, isGrandBouleDevice } from '../../../engine/GrandBouleNode';
+import { isGrinderDevice } from '../../../engine/GrinderNode';
 import { PROOF_CHAMBER_AUTOMATION_PARAM_IDS, isProofChamberDevice } from '../../../engine/ProofChamberNode';
 import { TOASTER_AUTOMATION_PARAM_IDS, isToasterDevice } from '../../../engine/ToasterNode';
 import { isTransientShaperDevice, isTransientShaperParameter } from '../../../engine/TransientShaperNode';
+import { isGrinderAudioParam } from '../../../models/GrinderRuntimeControl';
 import { resolveDeviceCurveWriteTargets, resolveDeviceParamTargets } from '../../../services/deviceResolution';
 import { createOfflineDeviceNode } from '../../deviceNodeFactory';
 import { FaustDeviceStrategy } from '../../deviceStrategy/FaustDeviceStrategy';
-import { NATIVE_DSP_DEVICE_FACTORIES } from '../../deviceStrategy/nativeDspDeviceFactories';
+import { NATIVE_DSP_DEVICE_FACTORIES, type NativeDspNode } from '../../deviceStrategy/nativeDspDeviceFactories';
 import { NativeDspDeviceStrategy } from '../../deviceStrategy/NativeDspDeviceStrategy';
 import { WebAudioDeviceStrategy } from '../../deviceStrategy/WebAudioDeviceStrategy';
 
@@ -26,8 +28,10 @@ function makeAudioParamStub() {
 }
 
 /**
- * The nodes that supply a `scheduleParam`/`acceptsScheduledParam` pair, each
- * paired with its own capability predicate or ordinal map from the node module.
+ * The nodes that expose an offline automation capability — a
+ * `scheduleParam`/`acceptsScheduledParam` pair or a contract-derived
+ * `offlineAutomationParam` lookup — each paired with its own capability
+ * predicate or ordinal map from the node module.
  * This is the *capability* side of the census; the *expectation* side is
  * `offlineAutomationExemptions.ts`, and the whole point is that they are
  * different files with different authors.
@@ -36,13 +40,13 @@ function makeAudioParamStub() {
  *
  * The *device-level* half is tautological and is not a capability check. This
  * table decides which branch the walk takes, so for a device absent from it the
- * strategy is constructed with no scheduling pair and returns null by
+ * strategy is constructed with no capability surface and returns null by
  * construction — `null === null`. It is a **population** guard: it proves the
  * enumeration reached the device and that the device carries a reason, not that
- * the device is genuinely incapable. A node that grew a `scheduleParam` without
- * being added here would still be counted device-level and nothing would red.
- * Closing that needs a real AudioContext and a real worklet, which Vitest does
- * not have.
+ * the device is genuinely incapable. A node that grew a `scheduleParam` or an
+ * `offlineAutomationParam` without being added here would still be counted
+ * device-level and nothing would red. Closing that needs a real AudioContext
+ * and a real worklet, which Vitest does not have.
  *
  * The *parameter-level* half — this spec's subject — is not tautological,
  * because the verdict and the expectation come from different files: the
@@ -55,18 +59,39 @@ function makeAudioParamStub() {
  * Fermenter's map ordinals are pinned against the real binary by
  * `wasm/__tests__/dawDspFermenterAutomationOrdinals.spec.ts`.
  */
-const SCHEDULING_CAPABLE_NODES: ReadonlyArray<{
+type OfflineAutomationCapability = {
     accepts: (deviceId: string) => boolean;
     acceptsParameter: (name: string) => boolean;
-}> = [
-    { accepts: isFermenterDevice, acceptsParameter: (name) => Object.hasOwn(FERMENTER_AUTOMATION_PARAM_IDS, name) },
-    { accepts: isToasterDevice, acceptsParameter: (name) => Object.hasOwn(TOASTER_AUTOMATION_PARAM_IDS, name) },
+    kind: 'segments' | 'audioParam';
+};
+
+const AUTOMATION_CAPABLE_NODES: ReadonlyArray<OfflineAutomationCapability> = [
+    {
+        accepts: isFermenterDevice,
+        acceptsParameter: (name) => Object.hasOwn(FERMENTER_AUTOMATION_PARAM_IDS, name),
+        kind: 'segments',
+    },
+    {
+        accepts: isToasterDevice,
+        acceptsParameter: (name) => Object.hasOwn(TOASTER_AUTOMATION_PARAM_IDS, name),
+        kind: 'segments',
+    },
     {
         accepts: isProofChamberDevice,
         acceptsParameter: (name) => Object.hasOwn(PROOF_CHAMBER_AUTOMATION_PARAM_IDS, name),
+        kind: 'segments',
     },
-    { accepts: isGrandBouleDevice, acceptsParameter: (name) => Object.hasOwn(GRAND_BOULE_AUTOMATION_PARAM_IDS, name) },
-    { accepts: isTransientShaperDevice, acceptsParameter: isTransientShaperParameter },
+    {
+        accepts: isGrandBouleDevice,
+        acceptsParameter: (name) => Object.hasOwn(GRAND_BOULE_AUTOMATION_PARAM_IDS, name),
+        kind: 'segments',
+    },
+    {
+        accepts: isTransientShaperDevice,
+        acceptsParameter: isTransientShaperParameter,
+        kind: 'segments',
+    },
+    { accepts: isGrinderDevice, acceptsParameter: isGrinderAudioParam, kind: 'audioParam' },
 ];
 
 type NativeDspCensus = {
@@ -100,6 +125,8 @@ function walkNativeDspCensus(): NativeDspCensus {
         coveredPairs: [],
         perDevice: new Map(),
     };
+    const unexpectedBindingKinds: string[] = [];
+    const unexpectedAudioParamTargets: string[] = [];
 
     for (const factory of NATIVE_DSP_DEVICE_FACTORIES) {
         const descriptors = plugins.filter((plugin) => factory.matches(plugin.id));
@@ -108,24 +135,46 @@ function walkNativeDspCensus(): NativeDspCensus {
             continue;
         }
 
-        const scheduled = SCHEDULING_CAPABLE_NODES.find((entry) =>
+        const capability = AUTOMATION_CAPABLE_NODES.find((entry) =>
             descriptors.some((descriptor) => entry.accepts(descriptor.id))
-        )?.acceptsParameter;
-        const deviceLevel = scheduled === undefined;
+        );
+        const deviceLevel = capability === undefined;
+        const audioParams = new Map<string, AudioParam>();
         // The real strategy, but note which way the causality runs: for a
-        // device absent from SCHEDULING_CAPABLE_NODES this file supplies no
-        // scheduling pair, so the null below is this file's decision, not the
-        // device's. Only the parameter-level branch asks a question whose answer
-        // this file does not already contain.
+        // device absent from AUTOMATION_CAPABLE_NODES this file supplies no
+        // capability surface, so the null below is this file's decision, not
+        // the device's. Only the parameter-level branch asks a question whose
+        // answer this file does not already contain.
+        let capabilitySurface: Pick<
+            NativeDspNode,
+            'acceptsScheduledParam' | 'scheduleParam' | 'offlineAutomationParam'
+        > = {};
+        if (capability?.kind === 'segments') {
+            capabilitySurface = {
+                acceptsScheduledParam: capability.acceptsParameter,
+                scheduleParam: vi.fn(),
+            };
+        } else if (capability?.kind === 'audioParam') {
+            const acceptsParameter = capability.acceptsParameter;
+            capabilitySurface = {
+                offlineAutomationParam: (name) => {
+                    if (!acceptsParameter(name)) {
+                        return null;
+                    }
+                    const existing = audioParams.get(name);
+                    if (existing) {
+                        return existing;
+                    }
+                    const param = makeAudioParamStub() as unknown as AudioParam;
+                    audioParams.set(name, param);
+                    return param;
+                },
+            };
+        }
         const strategy = new NativeDspDeviceStrategy({
             workletNode: {} as AudioWorkletNode,
             ready: Promise.resolve({}),
-            ...(scheduled
-                ? {
-                      acceptsScheduledParam: scheduled,
-                      scheduleParam: vi.fn(),
-                  }
-                : {}),
+            ...capabilitySurface,
         });
 
         const tally = { covered: 0, exempt: 0, deviceLevel };
@@ -141,7 +190,15 @@ function walkNativeDspCensus(): NativeDspCensus {
                     : PARAMETER_LEVEL_OFFLINE_AUTOMATION_EXEMPTIONS[factory.type]?.[parameter.id];
 
                 if (binding) {
-                    expect(binding.kind).toBe('segments');
+                    if (binding.kind !== capability?.kind) {
+                        unexpectedBindingKinds.push(pair);
+                    }
+                    if (
+                        binding.kind === 'audioParam' &&
+                        binding.targets[0]?.audioParam !== audioParams.get(parameter.id)
+                    ) {
+                        unexpectedAudioParamTargets.push(pair);
+                    }
                     census.verdicts += 1;
                     census.coveredPairs.push(pair);
                     tally.covered += 1;
@@ -165,6 +222,8 @@ function walkNativeDspCensus(): NativeDspCensus {
         census.perDevice.set(factory.type, tally);
     }
 
+    expect(unexpectedBindingKinds).toEqual([]);
+    expect(unexpectedAudioParamTargets).toEqual([]);
     return census;
 }
 
@@ -214,9 +273,11 @@ describe('offline device-param automation capability coverage', () => {
                 // frame-addressed curve pair, and never a silent scheduler-side
                 // decision.
                 expect(binding !== null).toBe(mapResolvesTarget || curveWriteTargets !== null);
-                if (binding) {
-                    expect(binding.kind).toBe(curveWriteTargets === null ? 'audioParam' : 'curveWrite');
+                let expectedBindingKind: string | null = null;
+                if (binding !== null) {
+                    expectedBindingKind = curveWriteTargets === null ? 'audioParam' : 'curveWrite';
                 }
+                expect(binding?.kind ?? null).toBe(expectedBindingKind);
             }
 
             node.dispose?.();
@@ -295,7 +356,9 @@ describe('offline device-param automation capability coverage', () => {
         // restoration in `Voice::render` now read them.
         // Grand Boule's five automatable parameters now share its offline
         // worklet scheduling path, so 109 covered pairs becomes 114.
-        expect(census.verdicts).toBe(137);
+        // Grinder's 11 contract-derived a-rate AudioParams now bind through its
+        // node, so 137 covered pairs becomes 148.
+        expect(census.verdicts).toBe(148);
         // Moving Grand Boule out of the device-level class removes its five
         // parameter pairs from that count.
         // 182 → 180: #2076 removed the bacteria `morphX`/`morphY` descriptor
@@ -304,12 +367,16 @@ describe('offline device-param automation capability coverage', () => {
         // Channel and Engine Mode are no longer automatable, so their two
         // pairs leave this offline-only census while safe controls remain in
         // the descriptor contract. Gluten Lookahead also leaves the census
-        // because changing it alters latency. Crust Lookahead and Bacteria
-        // crossover mode and band count also change latency.
-        expect(census.deviceLevelExemptions).toBe(173);
+        // because changing it alters latency. Crust Lookahead and True Peak,
+        // and Bacteria crossover mode and band count also change latency.
+        // Grinder's 39 automatable pairs leave the device-level class: 11 are
+        // covered through its AudioParam contract and 28 carry parameter-level
+        // rows, so 172 device-level pairs becomes 133.
+        expect(census.deviceLevelExemptions).toBe(133);
         // Dutch Oven's 21 named residuals now carry pinned additive ordinals.
         // Toaster swing remains in the distinct host note-timing route.
-        expect(census.parameterLevelExemptions).toBe(2);
+        // Grinder's 28 message-port parameters join that class: 2 + 28 = 30.
+        expect(census.parameterLevelExemptions).toBe(30);
 
         // (v) Every native factory now has a descriptor. This stays a separate
         // census class because an undescribed factory falls outside both the
@@ -346,8 +413,9 @@ describe('offline device-param automation capability coverage', () => {
         ]);
     });
 
-    it('excludes Crust Lookahead while keeping Gain in the automation population', () => {
+    it('excludes Crust latency controls while keeping Gain in the automation population', () => {
         const crust = getBuiltinPlugins().find((plugin) => plugin.id === 'crust');
+        expect(crust?.parameters.find((parameter) => parameter.id === 'truePeak')?.automatable).toBe(false);
         expect(crust?.parameters.find((parameter) => parameter.id === 'lookahead')?.automatable).toBe(false);
         expect(crust?.parameters.find((parameter) => parameter.id === 'gain')?.automatable).toBe(true);
     });
@@ -375,7 +443,70 @@ describe('offline device-param automation capability coverage', () => {
         const unavailableParameterIds = unavailableParameters.map((parameter) => parameter.id).sort();
         expect(unavailableParameterIds).toEqual(['channel', 'engineMode']);
         expect(grinder.parameters.find((parameter) => parameter.id === 'gain')?.automatable).toBe(true);
-        expect(DEVICE_LEVEL_OFFLINE_AUTOMATION_EXEMPTIONS.grinder).toContain('no scheduleParam');
+        expect(DEVICE_LEVEL_OFFLINE_AUTOMATION_EXEMPTIONS.grinder).toBeUndefined();
+        expect(PARAMETER_LEVEL_OFFLINE_AUTOMATION_EXEMPTIONS.grinder).toBeDefined();
+    });
+
+    it('binds Grinder’s 11 contract AudioParams and pins the 28 residual message-port ids', () => {
+        const census = walkNativeDspCensus();
+        expect(census.perDevice.get('grinder')).toEqual({ covered: 11, exempt: 28, deviceLevel: false });
+
+        const grinderCoveredPairs = census.coveredPairs.filter((pair) => pair.startsWith('grinder:'));
+        const covered = grinderCoveredPairs.map((pair) => pair.slice('grinder:'.length));
+        covered.sort();
+        expect(covered).toEqual([
+            'bass',
+            'gain',
+            'inputGain',
+            'master',
+            'mid',
+            'negFeedback',
+            'outputGain',
+            'presence',
+            'resonance',
+            'transformerDrive',
+            'treble',
+        ]);
+
+        const residual = Object.keys(PARAMETER_LEVEL_OFFLINE_AUTOMATION_EXEMPTIONS.grinder ?? {}).sort();
+        expect(residual).toEqual([
+            'backEmf',
+            'bright',
+            'cabDamping',
+            'cabResonanceFreq',
+            'cabResonanceQ',
+            'cleanBlend',
+            'coneBreakup',
+            'couplingCapCharge',
+            'fat',
+            'gateAttack',
+            'gateRelease',
+            'gateThreshold',
+            'gridConduction',
+            'inputImpedance',
+            'limiterThreshold',
+            'micBlend',
+            'millerCapacitance',
+            'neuralCpuBudget',
+            'neuralMix',
+            'outputMix',
+            'powerAmpBias',
+            'roomAmount',
+            'sagAmount',
+            'sagRecovery',
+            'transformerHysteresis',
+            'transformerLfSaturation',
+            'tubeAge',
+            'tubeBias',
+        ]);
+        for (const id of covered) {
+            expect(isGrinderAudioParam(id)).toBe(true);
+            expect(census.coveredPairs).toContain(`grinder:${id}`);
+        }
+        for (const id of residual) {
+            expect(isGrinderAudioParam(id)).toBe(false);
+            expect(PARAMETER_LEVEL_OFFLINE_AUTOMATION_EXEMPTIONS.grinder?.[id]).toContain('AudioParam contract');
+        }
     });
 
     it('covers all 23 Dutch Oven automatable parameters without an exemption', () => {

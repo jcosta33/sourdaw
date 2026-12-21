@@ -24,8 +24,8 @@ that must go red and the mutation that must fail it. Report the concrete break o
    maximum, unavailable null and overflow unchanged. Cache the selected figure rather than falling back on
    truthiness or substituting silence; falling back on a native zero must fail `getTrackPeakLevel.spec.ts`, and the
    existing display null and overflow controls distinguish the remaining laws.
-5. **A browser observer consumes the evidence.** Read the Affected end-to-end job running
-   `tests/e2e/sharedMeterReadings.spec.ts` on the head. UI-create an instrument, a four-beat clip and a visible
+5. **A browser observer consumes the evidence.** Run
+   `tests/e2e/sharedMeterReadings.spec.ts` on the head under the guard (`pnpm guard --profile broad -- pnpm test:e2e <spec>`) and read the latest nightly result for it. UI-create an instrument, a four-beat clip and a visible
    in-clip C4, authenticate raw and projected notes and the actual cursor interval, then observe mounted Mixer
    Master, Out and non-consuming analyser PCM: real signal and finite held and live displays across stop, reset
    and replay. From the fixed commit, check that the observer never calls a destructive peak getter, never

@@ -17,7 +17,7 @@ import {
     buildLlmActionUserMessage,
     type LlmActionCapabilityData,
     type LlmActionMessageProfile,
-} from '../transformers/llmActionBridge';
+} from '../transformers/llmActionMessages';
 
 const MAX_CONTEXT_TARGETS = 64;
 /** How many of each brief intent field a request reads, newest kept; the rest are counted. */
