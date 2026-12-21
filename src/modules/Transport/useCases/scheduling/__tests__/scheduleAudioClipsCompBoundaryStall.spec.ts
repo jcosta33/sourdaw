@@ -1267,7 +1267,7 @@ describe('scheduleAudioClips — comp parts', () => {
 
             expect(steadyWindow(playback, 8.4)).toEqual([]);
             expect(hasCalls).toBeLessThan(64);
-            expect(gainEnvelopeReads.count).toBe(1);
+            expect(gainEnvelopeReads.count).toBe(2);
         });
 
         it('does not build keys or buffers for distant clips on an unchanged tick', () => {
@@ -1283,7 +1283,46 @@ describe('scheduleAudioClips — comp parts', () => {
 
             expect(steadyWindow(playback, 8.4)).toEqual([]);
             expect(vi.mocked(getCachedAudioBuffer).mock.calls.length).toBe(2);
-            expect(gainEnvelopeReads.count).toBe(3);
+            expect(gainEnvelopeReads.count).toBe(4);
+        });
+
+        it('does not serialize every emitted part key on an unchanged tick or after the dedup set clears', () => {
+            const playback = newPlayback();
+            const clipCount = 128;
+            const clipLengthBeats = 0.1;
+            const emittedBuffer = { duration: 20 } as AudioBuffer;
+            vi.mocked(getCachedAudioBuffer).mockImplementation(({ bufferId }) =>
+                bufferId.startsWith('emitted-buffer-') ? emittedBuffer : null
+            );
+            resolvedParts.value = Array.from({ length: clipCount }, (_, index) =>
+                compPart(8 + index * clipLengthBeats, 8 + (index + 1) * clipLengthBeats, 0, {
+                    id: `emitted-${index}`,
+                    audioBufferId: `emitted-buffer-${index}`,
+                })
+            );
+            runWindow(playback, 8, 8.2, 8);
+            for (let index = 1; index <= clipCount; index += 1) {
+                steadyWindow(playback, 8 + index * clipLengthBeats);
+            }
+            expect(sources).toHaveLength(clipCount);
+            for (const source of sources) {
+                source.onended?.();
+            }
+            expect(playback.active).toEqual([]);
+
+            const afterPlaythrough = 8 + (clipCount + 1) * clipLengthBeats;
+            vi.mocked(getCachedAudioBuffer).mockClear();
+            gainEnvelopeReads.count = 0;
+            expect(steadyWindow(playback, afterPlaythrough)).toEqual([]);
+            expect(vi.mocked(getCachedAudioBuffer)).not.toHaveBeenCalled();
+            expect(gainEnvelopeReads.count).toBe(1);
+
+            playback.scheduled.clear();
+            vi.mocked(getCachedAudioBuffer).mockClear();
+            gainEnvelopeReads.count = 0;
+            expect(steadyWindow(playback, afterPlaythrough)).toEqual([]);
+            expect(vi.mocked(getCachedAudioBuffer)).not.toHaveBeenCalled();
+            expect(gainEnvelopeReads.count).toBe(0);
         });
     });
 

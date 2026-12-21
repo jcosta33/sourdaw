@@ -47,6 +47,11 @@ const {
     retireSupersededKeys,
 } = scheduledAudioPartKeys;
 
+function scheduledPartBufferId(part: ResolvedAudioPart): string {
+    const bufferId = playableAudioBufferId(part);
+    return bufferId === null ? '' : bufferId;
+}
+
 function collectEnabledBusIds(tracks: readonly Track[]): ReadonlySet<string> {
     return new Set(
         tracks.filter((candidate) => candidate.kind === 'bus' && !candidate.disabled).map((candidate) => candidate.id)
@@ -98,9 +103,9 @@ type RejoinAtPlayheadInput = {
     floorsToWindowStart: boolean;
     accumulatedPosition: number;
     fromBeat: number;
+    toBeat: number;
     retireAbsentTracks: boolean;
     compensationByTrack: Map<string, number>;
-    partKeysByPart: WeakMap<ResolvedAudioPart, string>;
 };
 
 function shouldRejoinAtPlayhead(input: RejoinAtPlayheadInput): boolean {
@@ -313,14 +318,19 @@ function emitAudioPart(
             continue;
         }
         scheduledAudioClipsSet.add(scheduledIterationKey);
+        const programme = partProgramme(clip);
         recordScheduledPartKey(scheduledAudioClipsSet, scheduledIterationKey, {
             trackId,
             clipId: clip.id,
             partKey: clipKey,
+            bufferId: scheduledPartBufferId(clip),
             buffer,
             compensation,
             startBeat: clip.startBeat,
             endBeat: clip.endBeat,
+            regionStartBeat: clip.regionStartBeat,
+            regionEndBeat: clip.regionEndBeat,
+            programme,
         });
         strip ??= ensureTrackStrip(trackId);
         const partTag: ScheduledPartTag = {
@@ -328,7 +338,7 @@ function emitAudioPart(
             clipId: clip.id,
             partKey: clipKey,
             scheduledKey: scheduledIterationKey,
-            programme: partProgramme(clip),
+            programme,
         };
 
         const remainingBeats = clip.endBeat - iterStartBeat;
@@ -712,9 +722,9 @@ export function scheduleAudioClips(
         floorsToWindowStart,
         accumulatedPosition,
         fromBeat,
+        toBeat,
         retireAbsentTracks: options.onlyTrackId === undefined,
         compensationByTrack,
-        partKeysByPart,
     });
 
     for (const { track, parts: resolvedAudioClips } of audioTracks) {

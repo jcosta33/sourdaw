@@ -27,9 +27,8 @@ function playableAudioBufferId(part: ResolvedAudioPart): string | null {
     return part.audioBufferId;
 }
 
-function partProgramme(part: ResolvedAudioPart) {
-    const envelope = gainEnvelopeStore.value?.envelopes[part.id];
-    const source = [
+function partProgrammeSource(part: ResolvedAudioPart) {
+    return [
         part.startBeat,
         part.endBeat,
         part.audioOffsetSeconds,
@@ -47,6 +46,11 @@ function partProgramme(part: ResolvedAudioPart) {
         part.fadeInBeats,
         part.fadeOutBeats,
     ];
+}
+
+function partProgramme(part: ResolvedAudioPart) {
+    const envelope = gainEnvelopeStore.value?.envelopes[part.id];
+    const source = partProgrammeSource(part);
     if (!envelope) {
         return { source, envelope: null };
     }
@@ -161,8 +165,12 @@ type ScheduledPartMeta = ScheduledPartSpan & {
     trackId: string;
     clipId: string;
     partKey: string;
+    bufferId: string;
     buffer: AudioBuffer;
     compensation: number;
+    regionStartBeat: number;
+    regionEndBeat: number;
+    programme: ReturnType<typeof partProgramme>;
 };
 
 type ScheduledPartRecord = ScheduledPartMeta & { scheduledKeys: Set<string> };
@@ -250,27 +258,105 @@ function indexCandidatePartsByClipId(
     return candidatesByClipId;
 }
 
+type CurrentPartEnvelope = {
+    enabled: boolean;
+    points: readonly { beatOffset: number; gainDb: number }[];
+};
+
+type RecordValidationContext = {
+    compensationByTrack: Map<string, number>;
+    envelopes: Record<string, CurrentPartEnvelope> | undefined;
+    buffersByBufferId: Map<string, AudioBuffer | null>;
+    fromBeat: number;
+    toBeat: number;
+};
+
+function samePartEnvelope(
+    recorded: ReturnType<typeof partProgramme>['envelope'],
+    current: CurrentPartEnvelope | undefined
+): boolean {
+    if (recorded === null) {
+        return current === undefined;
+    }
+    if (!current || recorded.enabled !== current.enabled || recorded.points.length !== current.points.length) {
+        return false;
+    }
+    for (const [index, [beatOffset, gainDb]] of recorded.points.entries()) {
+        const point = current.points[index];
+        if (point === undefined || beatOffset !== point.beatOffset || gainDb !== point.gainDb) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** Compare the snapshot captured at emission, without rebuilding the serialized key or rereading envelopes per record. */
+function samePartProgramme(
+    recorded: ReturnType<typeof partProgramme>,
+    part: ResolvedAudioPart,
+    currentEnvelope: CurrentPartEnvelope | undefined
+): boolean {
+    return (
+        valuesEqual(recorded.source, partProgrammeSource(part)) && samePartEnvelope(recorded.envelope, currentEnvelope)
+    );
+}
+
+function recordValidationContext(
+    compensationByTrack: Map<string, number>,
+    fromBeat: number,
+    toBeat: number
+): RecordValidationContext {
+    return {
+        compensationByTrack,
+        envelopes: gainEnvelopeStore.value?.envelopes,
+        buffersByBufferId: new Map(),
+        fromBeat,
+        toBeat,
+    };
+}
+
+/** Buffer identity only needs a fresh look while the recorded span can still take part in this pass. */
+function recordTouchesWindow(record: ScheduledPartRecord, validation: RecordValidationContext): boolean {
+    return record.startBeat <= validation.toBeat && record.endBeat >= validation.fromBeat;
+}
+
+function bufferForPass(bufferId: string, buffersByBufferId: Map<string, AudioBuffer | null>): AudioBuffer | null {
+    const cached = buffersByBufferId.get(bufferId);
+    if (cached !== undefined) {
+        return cached;
+    }
+    const buffer = getCachedAudioBuffer({ bufferId });
+    buffersByBufferId.set(bufferId, buffer);
+    return buffer;
+}
+
 function recordStillScheduled(
     record: ScheduledPartRecord,
     candidates: readonly CandidatePart[],
-    compensationByTrack: Map<string, number>,
-    partKeysByPart: WeakMap<ResolvedAudioPart, string>
+    validation: RecordValidationContext
 ): boolean {
-    if (compensationAt(compensationByTrack, record.trackId) !== record.compensation) {
+    if (compensationAt(validation.compensationByTrack, record.trackId) !== record.compensation) {
         return false;
     }
+    const envelope = validation.envelopes?.[record.clipId];
     return candidates.some(({ trackId, part }) => {
         if (trackId !== record.trackId) {
             return false;
         }
         const bufferId = playableAudioBufferId(part);
-        if (bufferId === null) {
+        if (bufferId === null || bufferId !== record.bufferId) {
             return false;
         }
-        return (
-            partKeyForPass(part, bufferId, partKeysByPart) === record.partKey &&
-            getCachedAudioBuffer({ bufferId }) === record.buffer
-        );
+        if (part.regionStartBeat !== record.regionStartBeat || part.regionEndBeat !== record.regionEndBeat) {
+            return false;
+        }
+        if (!samePartProgramme(record.programme, part, envelope)) {
+            return false;
+        }
+        if (!recordTouchesWindow(record, validation)) {
+            return true;
+        }
+        return bufferForPass(bufferId, validation.buffersByBufferId) === record.buffer;
     });
 }
 
@@ -346,8 +432,9 @@ function cutAbsentTrackSources(
 /**
  * Retire dedup keys recorded for an earlier or faster source that already
  * ended (`onended` emptied `activeAudioSources`) once the track's current
- * resolution no longer holds that `partKey` with the same cached AudioBuffer.
- * One record spans every scheduled key a part's loop iterations hold. A full
+ * resolution no longer holds the recorded programme snapshot, or within this
+ * window the same cached AudioBuffer. One record spans every scheduled key a
+ * part's loop iterations hold. A full
  * pass also retires records whose track is no longer scheduled (muted, frozen
  * or deleted), cutting any source that still owns their keys first; an
  * onlyTrackId pass leaves those records alone. A source already handed off to
@@ -363,10 +450,24 @@ type RetireSupersededKeysInput = {
     scheduledAudioClipsSet: Set<string>;
     retireAbsentTracks: boolean;
     compensationByTrack: Map<string, number>;
-    partKeysByPart: WeakMap<ResolvedAudioPart, string>;
     activeAudioSources: AudioBufferSourceNode[];
     ctx: BaseAudioContext;
+    accumulatedPosition: number;
+    fromBeat: number;
+    toBeat: number;
 };
+
+function retirementMetadataFor(scheduledAudioClipsSet: Set<string>): Map<string, ScheduledPartRecord> | null {
+    const metadata = scheduledPartMetadataBySet.get(scheduledAudioClipsSet);
+    if (!metadata || metadata.size === 0) {
+        return null;
+    }
+    if (scheduledAudioClipsSet.size === 0) {
+        scheduledPartMetadataBySet.delete(scheduledAudioClipsSet);
+        return null;
+    }
+    return metadata;
+}
 
 function retireSupersededKeys(input: RetireSupersededKeysInput): {
     cutAny: boolean;
@@ -377,16 +478,19 @@ function retireSupersededKeys(input: RetireSupersededKeysInput): {
         scheduledAudioClipsSet,
         retireAbsentTracks,
         compensationByTrack,
-        partKeysByPart,
         activeAudioSources,
         ctx,
+        accumulatedPosition,
+        fromBeat,
+        toBeat,
     } = input;
-    const metadata = scheduledPartMetadataBySet.get(scheduledAudioClipsSet);
-    if (!metadata || metadata.size === 0) {
+    const metadata = retirementMetadataFor(scheduledAudioClipsSet);
+    if (!metadata) {
         return { cutAny: false, supersededPlayable: false };
     }
     const audioTrackIds = new Set(audioTracks.map(({ track }) => track.id));
     const candidatesByClipId = indexCandidatePartsByClipId(audioTracks, metadata);
+    const validation = recordValidationContext(compensationByTrack, Math.min(accumulatedPosition, fromBeat), toBeat);
     let cutAny = false;
     let supersededPlayable = false;
     for (const [partKey, record] of metadata) {
@@ -397,7 +501,7 @@ function retireSupersededKeys(input: RetireSupersededKeysInput): {
                 continue;
             }
             cutAny = cutAbsentTrackSources(record.trackId, activeAudioSources, scheduledAudioClipsSet, ctx) || cutAny;
-        } else if (recordStillScheduled(record, candidates, compensationByTrack, partKeysByPart)) {
+        } else if (recordStillScheduled(record, candidates, validation)) {
             continue;
         }
         forgetMissingScheduledKeys(record, scheduledAudioClipsSet);
