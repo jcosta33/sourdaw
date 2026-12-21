@@ -988,6 +988,7 @@
             ],
             "paths": [
                 "crates/sourdaw-native/src/commands/provider_gateway.rs",
+                "crates/sourdaw-native/src/commands/provider_gateway/**",
                 "src/modules/AiRuntime/repositories/closeProviderGatewaySession.ts",
                 "src/modules/AiRuntime/repositories/openProviderGatewaySession.ts",
                 "src/modules/AiRuntime/repositories/providerGateway.ts",
@@ -1961,17 +1962,12 @@
     "externalReferences": [
         {
             "surface": "cloud-ai-providers",
-            "file": "crates/sourdaw-native/src/commands/provider_gateway.rs",
+            "file": "crates/sourdaw-native/src/commands/provider_gateway/protocol.rs",
             "value": "https://api.anthropic.com"
         },
         {
             "surface": "cloud-ai-providers",
-            "file": "crates/sourdaw-native/src/commands/provider_gateway.rs",
-            "value": "https://api.anthropic.com/v1/messages"
-        },
-        {
-            "surface": "cloud-ai-providers",
-            "file": "crates/sourdaw-native/src/commands/provider_gateway.rs",
+            "file": "crates/sourdaw-native/src/commands/provider_gateway/protocol.rs",
             "value": "https://api.openai.com"
         },
         {
