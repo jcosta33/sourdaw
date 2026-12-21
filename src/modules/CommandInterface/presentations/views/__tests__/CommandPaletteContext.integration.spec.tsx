@@ -50,7 +50,7 @@ const lane: AutomationLane = {
 
 function setClips(clips: Clip[]): void {
     const track = createTrack({ id: 'track', name: 'Track', kind: 'midi', withoutDefaultDevice: true });
-    trackStore.set({ ...defaultTrackState, tracks: [{ ...track, clips }] });
+    trackStore.set({ ...defaultTrackState, tracks: [{ ...track, clips }], selectedTrackId: 'track' });
 }
 
 function search(query: string): HTMLElement {
@@ -134,6 +134,29 @@ describe('CommandPalette live context', () => {
         expect(option).toHaveAttribute('aria-disabled', 'false');
         act(() => automationStore.set({ lanes: [] }));
         expect(option).toHaveAttribute('aria-disabled', 'true');
-        expect(option).toHaveAccessibleName(/Create an automation lane first/);
+        expect(option).toHaveAccessibleName(/Create an automation lane on the selected track first/);
+    });
+
+    it('refreshes automation availability when only the selected track changes', () => {
+        const tracks = ['track', 'other'].map((id) =>
+            createTrack({ id, name: id, kind: 'midi', withoutDefaultDevice: true })
+        );
+        const selectTrack = (selectedTrackId: string | null) =>
+            trackStore.set({ ...defaultTrackState, tracks, selectedTrackId });
+        selectTrack('other');
+        automationStore.set({ lanes: [lane] });
+        render(<CommandPalette />);
+        const option = search('Scale Automation');
+        expect(option).toHaveAttribute('aria-disabled', 'true');
+        expect(option).toHaveAccessibleName(/Create an automation lane on the selected track first/);
+
+        act(() => selectTrack('track'));
+        expect(option).toHaveAttribute('aria-disabled', 'false');
+
+        act(() => selectTrack(null));
+        expect(option).toHaveAttribute('aria-disabled', 'true');
+        expect(option).toHaveAccessibleName(/Select a track first/);
+        fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 });

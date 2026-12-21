@@ -3,6 +3,8 @@ import { automationStore } from '#/modules/Automation/stores';
 
 import { type CommandContext } from '../models/CommandContext';
 
+import { resolveAutomationCommandTarget } from './resolveAutomationCommandTarget';
+
 type ContextSnapshots = {
     tracks: ReturnType<typeof trackStore.getSnapshot>;
     selection: ReturnType<typeof clipSelectionStore.getSnapshot>;
@@ -32,6 +34,6 @@ export function getCommandContext(
         selectedClipId,
         selectedClipIds,
         selectedClipType: selectedClip?.type ?? null,
-        hasAutomationLane: (snapshots.automation?.lanes.length ?? 0) > 0,
+        automationTarget: resolveAutomationCommandTarget(snapshots),
     };
 }
