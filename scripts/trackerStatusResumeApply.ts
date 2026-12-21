@@ -19,6 +19,7 @@ import {
 } from './trackerStatusMigration.ts';
 import {
     issueAddLabelsArgs,
+    readRepositoryLabelNames,
     verifyAppliedRow,
     type TrackerMigrationAppliedRow,
     type TrackerMigrationChangedRow,
@@ -51,7 +52,7 @@ type ResumeApplyReport = {
 
 type ResumeApplyStopped = {
     number: number | null;
-    phase: 'metadata' | 'recheck' | 'write' | 'readback' | 'postcondition';
+    phase: 'metadata' | 'preflight' | 'recheck' | 'write' | 'readback' | 'postcondition';
     error: string;
     writes: TrackerMigrationWrite[];
 };
@@ -260,6 +261,14 @@ function isEligible(scope: ResumeApplyScope, row: TrackerMigrationRow): boolean 
     return scope === 'conflicts' ? isReadyConflictCandidate(row) : row.writes.length > 0;
 }
 
+function assertResumePlainLabels(gh: Gh): void {
+    const knownLabels = readRepositoryLabelNames(gh);
+    const missingLabels = ['tracking', 'needs-evidence'].filter((label) => !knownLabels.has(label));
+    if (missingLabels.length > 0) {
+        fail(`missing required plain label(s): ${missingLabels.join(', ')}`);
+    }
+}
+
 function changedOf(
     planned: TrackerMigrationRow,
     current: TrackerMigrationRow | undefined,
@@ -408,12 +417,7 @@ function emitOutcome(
     return failed;
 }
 
-export function runResumeApply(
-    options: ResumeApplyOptions,
-    gh: Gh,
-    log: (message: string) => void,
-    writeStdout: (text: string) => void
-): number {
+function validateResumeOptions(options: ResumeApplyOptions): { scope: ResumeApplyScope; limit: number } {
     const scope = options.resumeApply;
     const limit = options.limit;
     if (scope === undefined) {
@@ -428,6 +432,19 @@ export function runResumeApply(
     if (scope === 'ordinary' && options.resolveReadyConflicts === true) {
         return fail('--resume-apply ordinary cannot be combined with --resolve-ready-conflicts');
     }
+    if (!options.apply) {
+        return fail('--resume-apply requires --apply');
+    }
+    return { scope, limit };
+}
+
+export function runResumeApply(
+    options: ResumeApplyOptions,
+    gh: Gh,
+    log: (message: string) => void,
+    writeStdout: (text: string) => void
+): number {
+    const { scope, limit } = validateResumeOptions(options);
     const report = emptyReport(scope, limit);
     let metadata: ResumeMetadata[];
     try {
@@ -446,6 +463,17 @@ export function runResumeApply(
     report.candidateCount = candidates.length;
     const selected = candidates.slice(0, limit);
     report.examined = selected.length;
+    if (scope === 'ordinary' && selected.length > 0) {
+        try {
+            assertResumePlainLabels(gh);
+        } catch (error) {
+            if (!isThrottleError(error)) {
+                throw error;
+            }
+            report.stopped = { number: null, phase: 'preflight', error: errorMessage(error), writes: [] };
+            return emitOutcome(report, options, writeStdout);
+        }
+    }
     const state: ResumeRunState = { applied: [], changed: [], failed: [], stopped: null };
     for (const planned of selected) {
         applyOneCandidate(planned, scope, gh, log, state);

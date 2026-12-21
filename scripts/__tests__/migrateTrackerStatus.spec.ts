@@ -8,6 +8,7 @@ import { claimCommentBody, type Gh, type TimelineEntry } from '../claimTrackerIs
 import { ORCHESTRATOR_USER_NODE_ID } from '../githubAppIdentity.ts';
 import {
     runMigrateTrackerStatusCli,
+    runTrackerStatusMigration,
     parseLegacyAllowlist,
     type MigrateStatusCliDeps,
 } from '../migrateTrackerStatus.ts';
@@ -1402,7 +1403,7 @@ describe('issue:migrate-status CLI', () => {
             entries.push(issue(number, ['status:tracking', 'tracking'], { kind: 'workflow', name: 'Backlog' }));
         }
         entries.push(issue(101, ['status:ready'], null));
-        const world = new FakeWorld(entries, [...RETIRED_STATUS_LABELS]);
+        const world = new FakeWorld(entries, [...RETIRED_STATUS_LABELS, 'tracking', 'needs-evidence']);
         const wire = makeDeps(world);
         await expect(
             runMigrateTrackerStatusCli(['--apply', '--resume-apply', 'ordinary', '--limit', '1', '--json'], wire.deps)
@@ -1419,6 +1420,32 @@ describe('issue:migrate-status CLI', () => {
         expect(metadataCalls).toHaveLength(2);
         expect(metadataCalls[1]).toContain('after=100');
         expect(world.calls.filter((args) => args[0] === 'api' && args[1] === '--paginate')).toHaveLength(4);
+    });
+
+    it('resume-apply refuses missing plain labels before any write and names the missing labels', async () => {
+        for (const missing of ['tracking', 'needs-evidence']) {
+            const world = mixedWorld();
+            world.repoLabels = world.repoLabels.filter((label) => label !== missing);
+            const wire = makeDeps(world);
+            await expect(
+                runMigrateTrackerStatusCli(
+                    ['--apply', '--resume-apply', 'ordinary', '--limit', '3', '--json'],
+                    wire.deps
+                )
+            ).rejects.toThrow(new RegExp(`missing required plain label\\(s\\): ${missing}`));
+            expect(world.writes).toEqual([]);
+            expect(wire.output()).toBe('');
+        }
+        const world = mixedWorld();
+        expect(() =>
+            runTrackerStatusMigration(
+                { apply: false, retireLabels: false, json: false, resumeApply: 'ordinary', limit: 1 },
+                world.gh,
+                () => undefined,
+                () => undefined
+            )
+        ).toThrow(/--resume-apply requires --apply/);
+        expect(world.calls).toEqual([]);
     });
 
     it('answers help without launcher environment or credentials and parses flags strictly', async () => {
