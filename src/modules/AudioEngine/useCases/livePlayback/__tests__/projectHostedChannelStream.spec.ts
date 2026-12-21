@@ -840,13 +840,14 @@ describe('a clip head and the clip before it, through the live projection (#7685
         });
         expect(wrappedZeroEvents.map((event) => [label(event), event.time])).toEqual([
             ['cc1:64', secondsOf(fixture, 2.0000000001)],
-            ['off60', secondsOf(fixture, 4)],
             ['cc1:64', secondsOf(fixture, 4)],
             ['cc1:64', secondsOf(fixture, 4.0000000001)],
             ['on60', secondsOf(fixture, 4)],
-            ['off60', secondsOf(fixture, 6)],
+            // A zero-duration note lasts at least one frame (#7685), so its release follows its strike.
+            ['off60', secondsOf(fixture, 4) + 1 / SAMPLE_RATE],
             ['cc1:64', secondsOf(fixture, 6)],
             ['on60', secondsOf(fixture, 6)],
+            ['off60', secondsOf(fixture, 6) + 1 / SAMPLE_RATE],
         ]);
     });
 
