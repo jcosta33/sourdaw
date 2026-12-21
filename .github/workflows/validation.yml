@@ -463,10 +463,11 @@ jobs:
 
       - name: Lint
         timeout-minutes: 20
-        # The longest single check in the fast lane, and the local default runs
-        # it on one worker for the resource guard's sake rather than the work's.
+        # The longest single check in the fast lane. Two `auto` ESLint workers
+        # each build the whole type-aware program; one OOM'd at 7m42s on #8915.
+        # Run one process so it holds the full heap instead of duplicating it.
         env:
-          SOURDAW_LINT_CONCURRENCY: auto
+          SOURDAW_LINT_CONCURRENCY: 'off'
           SOURDAW_LINT_THREADS: '0'
           PR_LINT_PLAN: ${{ inputs.lint }}
         run: node scripts/prLintScope.ts

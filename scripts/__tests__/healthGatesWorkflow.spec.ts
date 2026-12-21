@@ -5101,7 +5101,7 @@ describe('health gates workflow contract', () => {
         expect(lint.if).toBe("needs.decide.outputs.code == 'true'");
         expect(stepNamed(lint, 'Lint').run).toBe('node scripts/prLintScope.ts');
         expect(recordAt(stepNamed(lint, 'Lint'), 'env')).toEqual({
-            SOURDAW_LINT_CONCURRENCY: 'auto',
+            SOURDAW_LINT_CONCURRENCY: 'off',
             SOURDAW_LINT_THREADS: '0',
             PR_LINT_PLAN: '${{ inputs.lint }}',
         });
