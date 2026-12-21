@@ -18,7 +18,7 @@ import {
 } from './captureBounceTrackSource';
 import { commitMixerAutomation, type CommittedMixerAutomation } from './commitMixerAutomation';
 import { detectSilentBake } from './detectSilentBake';
-import { refuseRoutedMidiSourceBake } from './refuseRoutedMidiSourceBake';
+import { refuseRoutedMidiBake } from './refuseRoutedMidiBake';
 import { renderTrackOffline, type RenderOfflineOptions, type RenderScheduleTally } from './renderOffline';
 import { resolveBouncedClipEndBeat } from './resolveBouncedClipEndBeat';
 
@@ -466,6 +466,10 @@ function isEligibleBounceTarget(trackId: string): boolean {
     );
 }
 
+function currentBounceTracks(): readonly Track[] {
+    return trackStore.value?.tracks ?? [];
+}
+
 export async function bounceTrack(trackId: string, options: BounceOptions): Promise<boolean> {
     if (options.signal?.aborted) {
         return false;
@@ -492,7 +496,7 @@ export async function bounceTrack(trackId: string, options: BounceOptions): Prom
     }
 
     const track = source.track;
-    if (refuseRoutedMidiSourceBake(track)) {
+    if (refuseRoutedMidiBake(track, currentBounceTracks())) {
         return false;
     }
     const span = resolveBounceSpan(track.clips, options.tailHandling);

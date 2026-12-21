@@ -319,6 +319,34 @@ describe('bounceTrack', () => {
         expect(didWrite).toBe(false);
     });
 
+    it('refuses a routed MIDI destination before render, cache, history, or project work', async () => {
+        const destinationTrack = createAudioTrack({ kind: 'midi' });
+        const sourceTrack = createAudioTrack({
+            id: 'source-track',
+            name: 'Routed source',
+            kind: 'midi',
+            midiOutputTrackId: 'track-1',
+        });
+        setTrackStoreState({ tracks: [destinationTrack, sourceTrack], selectedTrackId: 'track-1' });
+        mocks.renderTrackOffline.mockResolvedValue(createTestAudioBuffer());
+
+        const didWrite = await bounceTrack('track-1', {
+            includeInserts: true,
+            includeSends: true,
+            includeAutomation: true,
+            normalization: 'off',
+            tailHandling: 'off',
+            destination: 'replace',
+        });
+
+        expect(mocks.renderTrackOffline).not.toHaveBeenCalled();
+        expect(mocks.cacheAudioBuffer).not.toHaveBeenCalled();
+        expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+        expect(mocks.trackStore.set).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('Clear its MIDI routing'), 'warning');
+        expect(didWrite).toBe(false);
+    });
+
     it('returns false when the track store has not loaded', async () => {
         mocks.trackStore.value = null;
 
