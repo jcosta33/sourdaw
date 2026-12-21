@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type SourceWithFade } from '../../../models/SourceWithFade';
 import { defaultTransportState } from '../../../models/TransportState';
+import { scheduledAudioPartKeys } from '../../scheduling/scheduledAudioPartKeys';
 import { createLoopAudioSchedule } from '../createLoopAudioSchedule';
 
 const fixture = vi.hoisted(() => ({
@@ -23,6 +24,7 @@ const fixture = vi.hoisted(() => ({
     midiReady: true,
 }));
 const buffer = vi.hoisted(() => ({ duration: 16 }));
+const audioSets = vi.hoisted(() => [] as Set<string>[]);
 const emitted = vi.hoisted(() => [] as SourceWithFade[]);
 const windows = vi.hoisted(() => [] as { from: number; to: number; anchor: number }[]);
 vi.mock('#/modules/Arrangement/stores', () => ({
@@ -64,6 +66,7 @@ vi.mock('../../scheduling/scheduleAudioClips', () => ({
         anchor: number
     ) => {
         windows.push({ from, to, anchor });
+        audioSets.push(audio);
         if (audio.has('source')) {
             return;
         }
@@ -88,6 +91,19 @@ vi.mock('../../scheduling/scheduleAudioClips', () => ({
         active.push(source);
         emitted.push(source);
         audio.add('source');
+        scheduledAudioPartKeys.recordScheduledPartKey(audio, 'source', {
+            trackId: 'track',
+            clipId: 'clip',
+            partKey: 'source',
+            bufferId: 'buffer',
+            buffer: buffer as unknown as AudioBuffer,
+            compensation: fixture.compensationSeconds,
+            startBeat: 0,
+            endBeat: 4,
+            regionStartBeat: 0,
+            regionEndBeat: 4,
+            programme: { source: [], envelope: null },
+        });
         fixture.time += fixture.advanceOnNextEmit + fixture.advancePerEmit;
         fixture.advanceOnNextEmit = 0;
         if (fixture.fail) {
@@ -126,6 +142,7 @@ beforeEach(() => {
     fixture.midiReady = true;
     emitted.length = 0;
     windows.length = 0;
+    audioSets.length = 0;
     fixture.tracks = [
         {
             id: 'track',
@@ -191,6 +208,7 @@ describe('loop buffer work and lifetime ownership', () => {
 
         emitted.length = 0;
         windows.length = 0;
+        audioSets.length = 0;
         fixture.tracks[0]!.freezeState.frozenBufferId = 'buffer';
         expect(make().refill(input()).windows).toBe(0);
         expect(emitted).toHaveLength(0);
@@ -269,11 +287,19 @@ describe('loop buffer work and lifetime ownership', () => {
         owner.refill(input());
         const completed = [...emitted];
         const stops = completed.map((source) => vi.mocked(source.stop).mock.calls.map((call) => [...call]));
+        const metadataBefore = audioSets.map((audio) => scheduledAudioPartKeys.scheduledPartMetadataCount(audio));
         fixture.fail = true;
         expect(() => owner.refill(input(0.25, 10.1, 0.2))).toThrow('Source emission failed');
         expect(owner.coverage.through).toBe(10.375);
         expect(owner.poolAt(10.375, true)?.sources).toEqual([]);
         expect(emitted.at(-1)?.stop).toHaveBeenLastCalledWith(10);
+        expect(audioSets.length).toBeGreaterThan(metadataBefore.length);
+        expect(scheduledAudioPartKeys.scheduledPartMetadataCount(audioSets.at(-1)!)).toBe(0);
+        expect(
+            audioSets
+                .slice(0, metadataBefore.length)
+                .map((audio) => scheduledAudioPartKeys.scheduledPartMetadataCount(audio))
+        ).toEqual(metadataBefore);
         for (const [index, source] of completed.entries()) {
             expect(vi.mocked(source.stop).mock.calls).toEqual(stops[index]);
         }

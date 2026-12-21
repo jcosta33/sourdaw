@@ -11,6 +11,7 @@ import { type TransportState, defaultTransportState } from '../../../models/Tran
 import { schedulerSession, stopActiveSources } from '../../playheadScheduler/schedulerSession';
 import { disposeAudioClipScheduling } from '../disposeAudioClipScheduling';
 import { scheduleAudioClips } from '../scheduleAudioClips';
+import { scheduledAudioPartKeys, type ScheduledPartSource } from '../scheduledAudioPartKeys';
 
 const trackStoreState: { value: { tracks: unknown[] } } = { value: { tracks: [] } };
 const { tempoMapStore } = vi.hoisted((): { tempoMapStore: { value: { changes: unknown[] } | null } } => ({
@@ -1309,6 +1310,7 @@ describe('scheduleAudioClips — comp parts', () => {
                 source.onended?.();
             }
             expect(playback.active).toEqual([]);
+            expect(scheduledAudioPartKeys.scheduledPartMetadataCount(playback.scheduled)).toBe(clipCount);
 
             const afterPlaythrough = 8 + (clipCount + 1) * clipLengthBeats;
             vi.mocked(getCachedAudioBuffer).mockClear();
@@ -1317,12 +1319,88 @@ describe('scheduleAudioClips — comp parts', () => {
             expect(vi.mocked(getCachedAudioBuffer)).not.toHaveBeenCalled();
             expect(gainEnvelopeReads.count).toBe(1);
 
+            const changedIndex = 73;
+            const changedKey = (sources[changedIndex] as unknown as ScheduledPartSource).scheduledPart!.scheduledKey;
+            expect(playback.scheduled.has(changedKey)).toBe(true);
+            (resolvedParts.value[changedIndex] as { gain: number }).gain = 0.5;
+            vi.mocked(getCachedAudioBuffer).mockClear();
+            gainEnvelopeReads.count = 0;
+            expect(steadyWindow(playback, afterPlaythrough)).toEqual([]);
+            expect(playback.scheduled.has(changedKey)).toBe(false);
+            expect(scheduledAudioPartKeys.scheduledPartMetadataCount(playback.scheduled)).toBe(clipCount - 1);
+
             playback.scheduled.clear();
+            scheduledAudioPartKeys.clearScheduledPartMetadata(playback.scheduled);
+            expect(scheduledAudioPartKeys.scheduledPartMetadataCount(playback.scheduled)).toBe(0);
             vi.mocked(getCachedAudioBuffer).mockClear();
             gainEnvelopeReads.count = 0;
             expect(steadyWindow(playback, afterPlaythrough)).toEqual([]);
             expect(vi.mocked(getCachedAudioBuffer)).not.toHaveBeenCalled();
             expect(gainEnvelopeReads.count).toBe(0);
+        });
+
+        it('releases scheduled-part metadata with the scheduler session set', () => {
+            schedulerSession.clearScheduledAudioClips();
+            const playback = newPlayback();
+            playback.scheduled = schedulerSession.scheduledAudioClips;
+            resolvedParts.value = [compPart(8, 12, 0)];
+            runWindow(playback, 8, 8.2, 8);
+            expect(scheduledAudioPartKeys.scheduledPartMetadataCount(playback.scheduled)).toBe(1);
+
+            schedulerSession.clearScheduledAudioClips();
+            expect(playback.scheduled.size).toBe(0);
+            expect(scheduledAudioPartKeys.scheduledPartMetadataCount(playback.scheduled)).toBe(0);
+        });
+
+        it('releases scheduled-part metadata through the shared dispose hook', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0)];
+            runWindow(playback, 8, 8.2, 8);
+            expect(scheduledAudioPartKeys.scheduledPartMetadataCount(playback.scheduled)).toBe(1);
+
+            disposeAudioClipScheduling();
+            expect(scheduledAudioPartKeys.scheduledPartMetadataCount(playback.scheduled)).toBe(0);
+        });
+    });
+
+    describe('a pending frozen-media handoff', () => {
+        it('skips only its own source when muting and re-emits the live source once on unmute', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0, { id: 'protected' }), compPart(8, 12, 0, { id: 'live' })];
+            runWindow(playback, 8, 8.2, 8);
+            expect(sources).toHaveLength(2);
+            const protectedSource = sources.find(
+                (source) => (source as unknown as ScheduledPartSource).scheduledPart?.clipId === 'protected'
+            )!;
+            const live = sources.find(
+                (source) => (source as unknown as ScheduledPartSource).scheduledPart?.clipId === 'live'
+            )!;
+            const protectedTag = (protectedSource as unknown as ScheduledPartSource).scheduledPart!;
+            const liveTag = (live as unknown as ScheduledPartSource).scheduledPart!;
+            (protectedSource as unknown as ScheduledPartSource).scheduledStopTime = 4.5;
+            (protectedSource as unknown as ScheduledPartSource).scheduledMediaOwnerStopTime = 4.5;
+
+            trackStoreState.value = { tracks: [trackFixture('track-1', { muted: true })] };
+            runWindow(playback, 8.2, 8.4, 8.2, 4.2);
+            expect(protectedSource.stop).not.toHaveBeenCalled();
+            expect(live.stop).toHaveBeenCalledTimes(1);
+            expect(playback.active).toContain(protectedSource);
+            expect(playback.active).not.toContain(live);
+            expect(playback.scheduled.has(protectedTag.scheduledKey)).toBe(true);
+            expect(playback.scheduled.has(liveTag.scheduledKey)).toBe(false);
+            expect(scheduledAudioPartKeys.scheduledPartMetadataCount(playback.scheduled)).toBe(1);
+
+            trackStoreState.value = { tracks: [trackFixture('track-1')] };
+            runWindow(playback, 8.2, 8.4, 8.3, 4.3);
+            expect(sources).toHaveLength(3);
+            expect(
+                sources.filter((source) => (source as unknown as ScheduledPartSource).scheduledPart?.clipId === 'live')
+            ).toHaveLength(2);
+            expect(
+                playback.active.filter(
+                    (source) => (source as unknown as ScheduledPartSource).scheduledPart?.clipId === 'live'
+                )
+            ).toHaveLength(1);
         });
     });
 
