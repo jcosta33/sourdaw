@@ -225,7 +225,7 @@ function PianoRollToolbarRegion({ surface }: { surface: PianoRollViewSurface }):
                 onToggleFolded={() => modes.setIsFolded((param) => !param)}
                 constrainToScale={modes.constrainToScale}
                 onToggleConstrainToScale={() => modes.setConstrainToScale((param: boolean) => !param)}
-                stepInput={project.stepRecord?.active ?? false}
+                stepInput={project.stepRecord.active}
                 onToggleStepInput={() => toggleStepRecordingForClip({ clipId: props.clipId })}
                 showGhostNotes={modes.showGhostNotes}
                 onToggleGhostNotes={() => modes.setShowGhostNotes((param) => !param)}
