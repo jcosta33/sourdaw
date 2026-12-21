@@ -158,6 +158,7 @@ vi.mock('#/modules/Automation/useCases', () => ({
     getClipAutomationMoveState: vi.fn(() => ({ previous: [], next: [] })),
     clipAutomationMoveStateMatches: vi.fn(() => true),
     restoreClipAutomationMoveState: vi.fn(() => true),
+    isExactClipAutomationMoveSnapshots: vi.fn(() => true),
     // Read-only lookups pulled in by the dispatched handlers' guard modules.
     getAutomationLanes: mocks.getAutomationLanes,
     getAutomationLaneCeiling: mocks.getAutomationLaneCeiling,
