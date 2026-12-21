@@ -254,13 +254,13 @@ function collectLaneRegions(
 }
 
 function resolveEffectiveTakeSpans(
-    lane: Record<string, unknown> & { takes: unknown[] },
+    takes: readonly unknown[],
     regions: { startBeat: number; endBeat: number }[]
 ): { startBeat: number; endBeat: number }[] {
     if (regions.length > 0) {
         return regions;
     }
-    const selectedTakes = lane.takes.filter(
+    const selectedTakes = takes.filter(
         (take): take is Record<string, unknown> & { startBeat: number; endBeat: number } =>
             isRecord(take) && take.selected === true && ranged(take) && take.endBeat > take.startBeat
     );
@@ -296,7 +296,7 @@ function collectLaneRequirement(
     if (!regions) {
         return false;
     }
-    const effectiveSpans = resolveEffectiveTakeSpans(lane, regions);
+    const effectiveSpans = resolveEffectiveTakeSpans(lane.takes, regions);
     const tiles = lane.baseGapAudioSources ?? [];
     if (!Array.isArray(tiles) || !tiles.every(isAudioSourceTile) || !hasValidAudioSourceTiles(tiles)) {
         return false;

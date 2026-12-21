@@ -360,12 +360,20 @@ describe('handleSelectTake', () => {
             mocks.takeLaneStoreValue.value!.lanes[0]!.takes.filter((take) => take.selected).map((take) => take.id)
         ).toEqual([other.id]);
 
-        expect(handleSelectTake.execute(switchDescribed.inverseAction!)).toEqual({ status: 'written' });
+        const switchInverse = switchDescribed.inverseAction;
+        if (switchInverse?.type !== 'selectTake') {
+            throw new Error('Expected a selectTake inverse action');
+        }
+        expect(handleSelectTake.execute(switchInverse)).toEqual({ status: 'written' });
         expect(
             mocks.takeLaneStoreValue.value!.lanes[0]!.takes.filter((take) => take.selected).map((take) => take.id)
         ).toEqual([left.id, right.id]);
 
-        expect(handleSelectTake.execute(described.inverseAction!)).toEqual({ status: 'written' });
+        const selectInverse = described.inverseAction;
+        if (selectInverse?.type !== 'selectTake') {
+            throw new Error('Expected a selectTake inverse action');
+        }
+        expect(handleSelectTake.execute(selectInverse)).toEqual({ status: 'written' });
         expect(
             mocks.takeLaneStoreValue.value!.lanes[0]!.takes.filter((take) => take.selected).map((take) => take.id)
         ).toEqual([other.id]);
