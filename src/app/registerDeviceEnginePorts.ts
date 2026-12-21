@@ -49,7 +49,12 @@ import {
     scheduleNoteOffline,
 } from '#/modules/Synth/useCases';
 import { toasterStore } from '#/modules/Toaster/stores';
-import { getDefaultPadNames, getStoredDrumVoiceMetadata } from '#/modules/Toaster/useCases';
+import {
+    createDefaultToasterDeviceState,
+    getAuthoredDefaultPadNames,
+    getDefaultPadNames,
+    getStoredDrumVoiceMetadata,
+} from '#/modules/Toaster/useCases';
 import {
     deviceRuntimeParameterWriters,
     kitSwing,
@@ -151,6 +156,8 @@ function buildProductionPorts(): DeviceEnginePorts {
         },
         templateDeviceContent: {
             stringSectionState: createLevainTemplateDeviceState,
+            toasterDeviceState: createDefaultToasterDeviceState,
+            toasterPadNames: getAuthoredDefaultPadNames,
             defaultPadNames: getDefaultPadNames,
         },
         storedDrumVoices: { voicesOf: getStoredDrumVoiceMetadata },

@@ -15,12 +15,14 @@ import {
 } from '../models/StoredDeviceParameterMigration';
 import { normalizeTrack } from '../models/Track';
 
+import { decodeRebasedTrackSnapshot } from './decodeRebasedTrackSnapshot';
 import {
     captureTempoAudioSourceTrackMetadata,
     projectTempoAudioSourceTrackWrite,
     tempoAudioSourceTrackIntentMatches,
     type TempoAudioSourceWriteIntent,
 } from './tempoAudioSourceWriteIntent';
+import { rebasePendingTracks } from './trackPendingRebase';
 
 import type {
     AutomationMode,
@@ -998,6 +1000,12 @@ export const trackStore = createStore<TrackStoreState>({
                     reconcile(value, baseValue);
                 },
             },
+            rebasePending: (input) =>
+                rebasePendingTracks(input, {
+                    toDurable: (value) => ({ tracks: encodeTracksForCrdt(value.tracks) }),
+                    decodeTracks: (value) => decodeRebasedTrackSnapshot(value),
+                    identityByField: trackCrdtEntityIdentity,
+                }),
             // Tracks, clips, devices, midiFx and alternatives all carry an `id`, so
             // the slot reconciles row by row on its own. Sends are the one
             // collection here without one: a send is identified by the bus it

@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import {
     GITHUB_HTTPS_REMOTE,
     REQUIRED_REPOSITORY,
+    githubAuthorizationGitEnv,
     parseJson,
     resolvePrimaryRoot,
     spawnCapture,
@@ -379,7 +380,7 @@ export function installBundleAtomically(
 
 export function shellPort(session: GhSession, cwd: string = process.cwd()): PrepareReviewPort {
     const primaryRoot = resolvePrimaryRoot(
-        (command, args, directory) => spawnCapture(command, args, { cwd: directory }),
+        (command, args, directory) => spawnCapture(command, args, { cwd: directory, env: githubAuthorizationGitEnv() }),
         cwd
     );
     const repository: GitRunner = {

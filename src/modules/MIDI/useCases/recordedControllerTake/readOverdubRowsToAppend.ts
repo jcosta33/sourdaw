@@ -25,12 +25,27 @@ export function readOverdubRowsToAppend(
         if (!liveClipIds.has(clip.clipId)) {
             continue;
         }
+        const storedNoteIds = new Set((midiState.notesByClipId[clip.clipId] ?? []).map((row) => row.id));
         const storedCcIds = new Set((midiState.ccByClipId[clip.clipId] ?? []).map((row) => row.id));
         const storedPitchBendIds = new Set((midiState.pitchBendByClipId[clip.clipId] ?? []).map((row) => row.id));
+        const notes = (clip.notes ?? []).filter((row) => !storedNoteIds.has(row.id));
         const cc = clip.cc.filter((row) => !storedCcIds.has(row.id));
         const pitchBend = clip.pitchBend.filter((row) => !storedPitchBendIds.has(row.id));
-        if (cc.length > 0 || pitchBend.length > 0) {
-            toAppend.push({ clipId: clip.clipId, cc, pitchBend });
+        if (notes.length > 0 || cc.length > 0 || pitchBend.length > 0) {
+            const clipRows: {
+                clipId: string;
+                notes?: typeof notes;
+                cc: typeof cc;
+                pitchBend: typeof pitchBend;
+            } = {
+                clipId: clip.clipId,
+                cc,
+                pitchBend,
+            };
+            if (notes.length > 0) {
+                clipRows.notes = notes;
+            }
+            toAppend.push(clipRows);
         }
     }
     return toAppend;

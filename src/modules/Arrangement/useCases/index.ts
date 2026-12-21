@@ -27,6 +27,8 @@ export { getDeviceAutomationUnavailableReason } from './getDeviceAutomationUnava
 export { acceptsExternalPluginAutomationParameter } from './acceptsExternalPluginAutomationParameter';
 export { clampExternalPluginAutomationValue } from './clampExternalPluginAutomationValue';
 export { getAutomationParameterRange } from './getAutomationParameterRange';
+export { getAutomationParameterUnit } from './getAutomationParameterUnit';
+export { getDeviceParameterRange } from './getDeviceParameterRange';
 export { getEligibleDeviceParameterValues } from './getEligibleDeviceParameterValues';
 export { hydrateTracksForProject } from './hydrateTracksForProject';
 export { projectTrackToLiveStrip } from './projectTrackToLiveStrip';

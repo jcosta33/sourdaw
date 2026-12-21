@@ -1,5 +1,6 @@
 import { shiftLoopOriginEntry } from '#/utils/clipLoopOrigin';
 
+import { nextDuplicateClipName } from '../../models/DuplicateClipName';
 import { type Clip } from '../../models/Track';
 
 import { relocateAudioSourceTimeFields } from './relocateAudioSourceTimeFields';
@@ -7,14 +8,19 @@ import { relocateAudioSourceTimeFields } from './relocateAudioSourceTimeFields';
 /** The producer's copy shape, shared with admission of a later replay member. */
 export function buildDuplicateClipInput(
     clip: Clip,
-    input: { targetClipId: string; destinationTrackId: string; startBeat: number }
+    input: {
+        targetClipId: string;
+        destinationTrackId: string;
+        startBeat: number;
+        existingClipNames: Iterable<string>;
+    }
 ): Clip {
     return {
         id: input.targetClipId,
         trackId: input.destinationTrackId,
         startBeat: input.startBeat,
         endBeat: input.startBeat + (clip.endBeat - clip.startBeat),
-        name: `${clip.name} (copy)`,
+        name: nextDuplicateClipName(clip.name, input.existingClipNames),
         type: clip.type,
         audioBufferId: clip.audioBufferId,
         assetHash: clip.assetHash,

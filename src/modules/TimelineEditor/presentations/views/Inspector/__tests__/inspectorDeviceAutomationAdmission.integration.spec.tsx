@@ -323,6 +323,63 @@ describe('Inspector device automation target admission', () => {
         expect(automationStore.value?.lanes.map(({ parameterId }) => parameterId)).toEqual(['gluten-1:makeup']);
     });
 
+    it('refuses Crust True Peak while retaining saved points and admitting Gain', async () => {
+        const reason =
+            'Changing Crust True Peak can change its processing latency, and Sourdaw cannot align this automation yet.';
+        const retainedLane: AutomationLane = {
+            id: 'legacy-crust',
+            trackId: TRACK_ID,
+            parameterId: 'crust-1:truePeak',
+            parameterName: 'True Peak',
+            points: [{ id: 'old-point', beat: 1, value: 1, curve: 'step', tension: 0 }],
+            objects: [],
+            visible: true,
+            enabled: true,
+            collapsed: false,
+            minValue: 0,
+            maxValue: 1,
+        };
+        setTrackStoreState({
+            ...defaultTrackState,
+            selectedTrackId: TRACK_ID,
+            tracks: [
+                {
+                    ...createTrack({ id: TRACK_ID, name: 'Bus', kind: 'audio' }),
+                    devices: [
+                        {
+                            id: 'crust-1',
+                            name: 'Crust',
+                            type: 'crust',
+                            bypassed: false,
+                            parameterValues: { truePeak: 1, gain: 0 },
+                        },
+                    ],
+                },
+            ],
+        });
+        render(<Inspector />);
+        fireEvent.click(screen.getByRole('button', { name: 'Add automation lane' }));
+        expect(screen.getByRole('menuitem', { name: new RegExp(`True Peak.*Unavailable: ${reason}`) })).toBeDisabled();
+        await expect(
+            commandUseCases.executeAppAction({
+                type: 'addAutomationLane',
+                payload: {
+                    trackId: TRACK_ID,
+                    parameterId: 'crust-1:truePeak',
+                    parameterName: 'True Peak',
+                    laneId: 'refused',
+                },
+            })
+        ).rejects.toThrow(reason);
+        automationStore.set({ lanes: [retainedLane] });
+        await commandUseCases.executeAppAction({
+            type: 'addAutomationLane',
+            payload: { trackId: TRACK_ID, parameterId: 'crust-1:gain', parameterName: 'Gain', laneId: 'allowed-gain' },
+        });
+        expect(automationStore.value?.lanes[0]).toEqual(retainedLane);
+        expect(automationStore.value?.lanes.map(({ parameterId }) => parameterId)).toContain('crust-1:gain');
+    });
+
     it('refuses Bacteria latency controls and preserves an existing lane while admitting slope', async () => {
         const reason =
             'Changing Bacteria crossover mode or band count can change its processing latency, and Sourdaw cannot align this automation yet.';

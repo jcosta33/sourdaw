@@ -46,6 +46,7 @@
 
 import { armNativeLiveAutomationWriter } from './armNativeLiveAutomationWriter';
 import { currentStripTracks } from './currentStripTracks';
+import { entryChaseCommands } from './entryChaseCommands';
 import { nativeLiveAutomationWriter } from './nativeLiveAutomationWriterState';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { nativeRecordingCaptureClockState } from './nativeRecordingCaptureClock';
@@ -76,7 +77,14 @@ export function repositionNativeLiveGraphSession(
         try {
             result = await backend.apply({
                 schemaVersion: 1,
-                commands: [{ kind: 'set-transport', playing: true, positionSeconds: input.positionSeconds }],
+                commands: [
+                    { kind: 'set-transport', playing: true, positionSeconds: input.positionSeconds },
+                    // The chase rides the locate's own batch, so the engine banks it in
+                    // the drain that moves the playhead. In a later batch it would land
+                    // after the stored messages the old store still delivers from the
+                    // new position, and overwrite them.
+                    ...entryChaseCommands(input.positionSeconds, input.positionSeconds),
+                ],
             });
         } catch (error) {
             nativeRecordingCaptureClockState.settleMutation(captureMutation, 'unknown');

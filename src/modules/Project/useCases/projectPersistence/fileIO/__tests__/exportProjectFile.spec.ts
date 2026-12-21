@@ -7,8 +7,8 @@ import { midiLearnStore } from '#/modules/ControlSurface/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { CANONICAL_PROJECT_ID_VERSION, type ProjectData } from '../../../../models/ProjectData';
+import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import { downloadProjectFile } from '../../../../repositories/project/downloadProjectFile';
-import { projectOriginalMediaPort } from '../../projectOriginalMediaPort';
 import { pluginStateEditCount } from '../../saveProject/pluginStateEditCount';
 import { cvGateProjection } from '../cvGateProjection';
 import { exportProjectFile } from '../exportProjectFile';
@@ -191,7 +191,7 @@ describe('exportProjectFile', () => {
         trackStoreMock.value = { tracks: [] };
     });
 
-    it('writes the compatible canonical-ID version into an ordinary export', async () => {
+    it('writes the compatible canonical-ID version and discloses the live-only setup', async () => {
         pluginStateEditCount.record();
 
         await exportProjectFile();
@@ -199,8 +199,10 @@ describe('exportProjectFile', () => {
         expect(downloadProjectFile).toHaveBeenCalledTimes(1);
         const written = vi.mocked(downloadProjectFile).mock.calls[0]?.[0].data as ProjectData;
         expect(written.version).toBe(CANONICAL_PROJECT_ID_VERSION);
-        expect(notifyUser).toHaveBeenCalledTimes(1);
-        expect(notifyUser).toHaveBeenCalledWith('Project exported successfully', 'info');
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Project exported successfully. Setlist and Loop Station setups are not included in the exported project file — they stay in this live session only.',
+            'info'
+        );
     });
 
     // #6558: the file holds a stale chunk for a plugin whose state could not be read.
@@ -217,7 +219,7 @@ describe('exportProjectFile', () => {
 
         expect(downloadProjectFile).toHaveBeenCalledTimes(1);
         expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('could not be read'), 'warning');
-        expect(notifyUser).not.toHaveBeenCalledWith('Project exported successfully', 'info');
+        expect(notifyUser).not.toHaveBeenCalledWith(expect.stringContaining('Project exported successfully'), 'info');
     });
 
     it('warns after a written download when a plugin reported an edit during the download', async () => {
@@ -271,7 +273,7 @@ describe('exportProjectFile', () => {
             'Project exported with 1 unavailable original audio file — playable audio is included, but the original source files cannot be recovered from this export.',
             'warning'
         );
-        expect(notifyUser).not.toHaveBeenCalledWith('Project exported successfully', 'info');
+        expect(notifyUser).not.toHaveBeenCalledWith(expect.stringContaining('Project exported successfully'), 'info');
         expect(notifyUser).not.toHaveBeenCalledWith(expect.stringContaining('could not be bundled'), 'warning');
     });
 
@@ -402,7 +404,7 @@ describe('exportProjectFile', () => {
 
         expect(suppliedShouldWrite).toEqual(expect.any(Function));
         expect(suppliedShouldWrite?.()).toBe(false);
-        expect(notifyUser).not.toHaveBeenCalledWith('Project exported successfully', 'info');
+        expect(notifyUser).not.toHaveBeenCalledWith(expect.stringContaining('Project exported successfully'), 'info');
     });
 
     it.each(['cancelled', 'rejected-stale'] as const)(
@@ -434,6 +436,6 @@ describe('exportProjectFile', () => {
         expect(loggedError).toMatchObject({ message: 'Project export failed', cause: failure });
         expect(notifyUser).toHaveBeenCalledTimes(1);
         expect(notifyUser).toHaveBeenCalledWith('Failed to export project', 'error');
-        expect(notifyUser).not.toHaveBeenCalledWith('Project exported successfully', 'info');
+        expect(notifyUser).not.toHaveBeenCalledWith(expect.stringContaining('Project exported successfully'), 'info');
     });
 });

@@ -30,6 +30,11 @@ outcomes and exceptions. See [ADR 0026](.agents/decisions/0026-ownership-by-exce
   contradictory contracts. Check existing ownership first. Keep the assignment focused.
   Within scope, give sizeable fixes their own lanes and batch small unrelated fixes in a hygiene lane.
   For work left behind, file or update an actionable issue with evidence and a next step.
+- If you encounter a problem or an area needing attention, handle it without filing an issue when
+  it is within your assignment, or when it is close to that work and a quick win. If it is outside
+  your scope and not a quick win, file an actionable issue. Do not file an issue for work you are
+  about to take on anyway. Issues are a backlog drawn from later, not a list of current work: create
+  them for posterity. When the owner explicitly asks for issue-led work, follow that request.
 
 ### Decisions
 
@@ -70,6 +75,10 @@ files, and safe fast-forward synchronization with `origin/main`. Keep loose file
   own I/O. Only repository roots and `src/utils/desktopBridge.ts` may call the desktop bridge.
 - Isolate worklets from app code, helpers and desktop IPC. Audio-thread code must never
   allocate, lock or block. Respect narrowly documented, test-guarded domain exceptions.
+- Each rule about a kind or state lives once in the module that owns it; callers ask instead of
+  re-deriving it. Keep vendor and library runtime handles out of models, events and public data
+  payloads; a module may call the library it owns. Type-only references inside that module are
+  allowed, as are React types in presentation.
 
 ### Code craft
 
@@ -78,6 +87,11 @@ Prefer small pure functions, immutable data, composition and early returns. Extr
 that need explanation. Comment on non-obvious mechanics or reasons. Choose clear,
 conventional constructs over clever shortcuts. React Compiler owns memoization.
 Do not add `useMemo`, `useCallback`, `React.memo` or `forwardRef`.
+
+A port, migration or automated rewrite of audio, timing or project-format behavior preserves
+the old behavior, edge cases and public types unless the task changes them. Do not silently
+drop a throw, title, label or locale key. Run the rewritten code and compare behavior and
+public types before and after through the entry point callers use.
 
 ## Resource Safety
 
@@ -146,6 +160,10 @@ Keep private scratch work outside checkouts in the [artifact workspace](docs/age
 Use [GitHub issues](.agents/skills/delivery-orchestration/references/lane-publication.md#issue-filing-and-reconciliation)
 for future work. Limit manual corrections to the [allowed operations](.agents/skills/delivery-orchestration/references/trust-boundary.md#identities-and-permissions).
 The tracker is public. Record durable decisions in `.agents/decisions/` and its ledger.
+
+The native issue status is the workflow state: Todo is validated and claimable, In progress is
+claimed, In review is GitHub-advanced, and Backlog is not ready. The `status:*` labels are retired.
+Tracker-facing vocabulary is "epic", not "campaign".
 
 ### Docs
 
