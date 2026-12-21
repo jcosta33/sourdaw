@@ -102,7 +102,7 @@ function usePianoRollViewportState(scrollRef: RefObject<HTMLDivElement | null>):
 type PianoRollProjectInputs = {
     keyRoot: number;
     scaleName: string;
-    stepRecord: typeof stepRecordStore.value;
+    stepRecord: NonNullable<typeof stepRecordStore.value>;
 };
 
 function usePianoRollProjectInputs(): PianoRollProjectInputs {
@@ -260,8 +260,8 @@ function buildInteractionArgs(input: SurfaceModelsInput, refs: PianoRollGestureR
         scaleType: project.scaleName,
         scaleRoot: project.keyRoot,
         isFolded: modes.isFolded,
-        stepInput: project.stepRecord?.active ?? false,
-        stepBeat: project.stepRecord?.currentBeat ?? 0,
+        stepInput: project.stepRecord.active,
+        stepBeat: project.stepRecord.currentBeat,
         setStepBeat: setStepRecordBeat,
         chordMode: modes.chordMode,
         chordType: modes.chordType,

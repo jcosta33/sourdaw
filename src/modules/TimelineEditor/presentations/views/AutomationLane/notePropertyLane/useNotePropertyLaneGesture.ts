@@ -9,13 +9,13 @@ import {
     type LaneNoteEntry,
     type MidiNote,
     type PianoRollTakeNotes,
-    baseGapOwnerOf,
     captureInitialValues,
     collectUndoChanges,
     frozenOwnerOf,
     pushGestureUndo,
     rampAnchors,
     replayChanges,
+    storedIdFor,
     valueFromLaneY,
     writeValueRamp,
 } from './notePropertyLaneModel';
@@ -62,8 +62,7 @@ const createFrozenValueWriter = ({
     getValue,
 }: FrozenValueInput): FrozenValueWriter => {
     const frozenOwner = (viewId: string) => frozenOwnerOf(takeProjections, viewId);
-    const baseGapOwner = (viewId: string) => baseGapOwnerOf(takeProjections, viewId);
-    const storedId = (viewId: string): string => baseGapOwner(viewId)?.row.id ?? viewId;
+    const storedId = (viewId: string): string => storedIdFor(takeProjections, viewId);
     const writeValue = (ownerClipId: string, viewId: string, value: number): void => {
         if (frozenOwner(viewId)) {
             pendingFrozenValuesRef.current.set(viewId, value);

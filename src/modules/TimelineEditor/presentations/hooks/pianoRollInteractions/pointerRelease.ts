@@ -316,7 +316,7 @@ function collectMovePositions(
     return { original, moved, allNotesMap };
 }
 
-function commitBaseMoves(ctx: PianoRollInteractionContext, positions: MovePositions): void {
+function commitBaseMoves(positions: MovePositions): void {
     const { original, moved } = positions;
     const editedBaseRows = new Set<string>();
     const basePositions: NotePosition[] = [];
@@ -363,7 +363,7 @@ function commitMoveDrag(ctx: PianoRollInteractionContext, noteClipId: string, pr
         );
         return;
     }
-    commitBaseMoves(ctx, positions);
+    commitBaseMoves(positions);
 }
 
 function findDragNote(ctx: PianoRollInteractionContext, noteClipId: string, noteId: string): MidiNote | undefined {

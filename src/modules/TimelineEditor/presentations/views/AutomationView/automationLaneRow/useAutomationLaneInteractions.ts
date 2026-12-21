@@ -364,7 +364,7 @@ export type AutomationLaneInteractions = SurfacePointerHandlers &
     };
 
 export const buildAutomationLaneInteractions = (
-    options: AutomationLaneInteractionOptions
+    options: Omit<AutomationLaneInteractionOptions, 'coords'>
 ): AutomationLaneInteractions => {
     const coords: AutomationCoordFns = {
         getRect: () => options.refs.svgRef.current?.getBoundingClientRect(),

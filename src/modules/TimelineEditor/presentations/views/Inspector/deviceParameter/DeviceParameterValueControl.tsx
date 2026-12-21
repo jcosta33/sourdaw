@@ -8,6 +8,7 @@ import { MidiLearnRotaryKnob as RotaryKnob } from '#/modules/ControlSurface/pres
 
 import { type DeviceParameterView as DeviceParameter } from '../../../../models/PluginDescriptorViewTypes';
 import { type Device } from '../../../../models/TrackViewTypes';
+import { type useDeviceParameterGesture } from '../../../hooks/useDeviceParameterGesture';
 
 import { type ParameterRangeMapping, buildParameterRangeMapping, knobSizeForName } from './deviceParameterValueModel';
 import { type DeviceDropTarget } from './useDeviceParameterDropTarget';
@@ -18,7 +19,7 @@ export type DeviceParameterValueControlProps = {
     trackId: string;
     value: number;
     gestureOwner: number | undefined;
-    startGesture: () => void;
+    startGesture: ReturnType<typeof useDeviceParameterGesture>['startGesture'];
     isGestureCurrent: (token: string | number) => boolean;
     handleKnobChange: (nextValue: number, isTransient?: boolean, recordingSample?: boolean) => void;
     commitParameterValue: (selectedValue: number) => void;
