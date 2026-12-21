@@ -594,6 +594,13 @@ describe('a coordinated level list refuses calls that do not match it exactly', 
         expect(result.rejections).toMatchObject([{ name: 'setTrackGain', reason: NOT_GROUNDED }]);
     });
 
+    it('refuses every compiled call when the last listed track has none', () => {
+        const result = bridgeCompiledGainList('turn the Drums, Bass and Keys down 3 dB', [drums, bass]);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual(gainRejectionsOf(2));
+    });
+
     it('refuses every call when the listed tracks are given different values', () => {
         const result = bridge([gainCall(drums.id, { deltaDb: -3 }), gainCall(bass.id, { deltaDb: -2 })], prompt);
 
