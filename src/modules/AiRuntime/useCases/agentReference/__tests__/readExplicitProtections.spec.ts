@@ -853,6 +853,64 @@ describe('readExplicitProtections', () => {
                 ],
             });
         });
+
+        it.each([
+            [
+                "don't mute Keys or Strings",
+                [
+                    { trackId: keys.id, actionTypes: ['muteTrack'] },
+                    { trackId: bass.id, actionTypes: ['muteTrack'] },
+                ],
+            ],
+            [
+                "don't mute Keys or solo Strings",
+                [
+                    { trackId: keys.id, actionTypes: ['muteTrack', 'soloTrack'] },
+                    { trackId: bass.id, actionTypes: ['soloTrack'] },
+                ],
+            ],
+            [
+                "don't mute and solo Strings",
+                [
+                    { trackId: keys.id, actionTypes: ['muteTrack', 'soloTrack'] },
+                    { trackId: bass.id, actionTypes: ['muteTrack', 'soloTrack'] },
+                ],
+            ],
+            [
+                "don't mute Keys or Strings or solo Bass",
+                [
+                    { trackId: keys.id, actionTypes: ['muteTrack'] },
+                    { trackId: bass.id, actionTypes: ['soloTrack', 'muteTrack'] },
+                ],
+            ],
+        ])('keeps each VCA member\'s own state controls in "%s"', (prompt, protectedControls) => {
+            expect(readExplicitProtections(prompt, context)).toEqual({ ...NOTHING, protectedControls });
+        });
+
+        it.each([
+            "don't mute Keys and Strings",
+            "don't mute Keys, Strings",
+            "don't mute Keys or the Strings VCA",
+            "don't mute Keys or Strings, solo Drums",
+        ])('keeps only the mute controls named for a VCA member in "%s"', (prompt) => {
+            expect(readExplicitProtections(prompt, context)).toEqual({
+                ...NOTHING,
+                protectedControls: [
+                    { trackId: keys.id, actionTypes: ['muteTrack'] },
+                    { trackId: bass.id, actionTypes: ['muteTrack'] },
+                ],
+            });
+        });
+
+        it('keeps Keys and Strings muted while Drums stays wholly protected', () => {
+            const reading = readExplicitProtections("don't mute Keys or Strings, but leave Drums alone", context);
+
+            expect(reading.protectedTrackIds).toEqual([drums.id]);
+            expect(reading.protectedControls).toEqual([
+                { trackId: keys.id, actionTypes: ['muteTrack'] },
+                { trackId: bass.id, actionTypes: ['muteTrack'] },
+            ]);
+        });
     });
 
     describe('intact exempts only a quality', () => {

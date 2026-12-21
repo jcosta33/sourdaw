@@ -98,17 +98,21 @@ function protectStrictSlot(input: {
     }
     protectionAccumulator.protectBoundMembers(reading.bound, found, targetTrackIds, slot.otherwise);
     const stateControls = readStateControls(slot);
-    for (const trackId of slotReferences.readVcaMemberTracks(
-        references,
-        slot,
-        vcaGroups,
-        reading.unreadContinuations
-    )) {
-        protectionAccumulator.protectControls(found, trackId, stateControls);
-    }
-    for (const member of reading.vcaMembers) {
-        for (const trackId of member.trackIds) {
-            protectionAccumulator.protectControls(found, trackId, member.controls);
+    if (stateControls.length === 0) {
+        for (const trackId of slotReferences.readVcaMemberTracks(
+            references,
+            slot,
+            vcaGroups,
+            reading.unreadContinuations
+        )) {
+            protectionAccumulator.protectControls(found, trackId, stateControls);
+        }
+    } else {
+        for (const member of reading.vcaMembers) {
+            const controls = member.controls.length === 0 ? stateControls : member.controls;
+            for (const trackId of member.trackIds) {
+                protectionAccumulator.protectControls(found, trackId, controls);
+            }
         }
     }
     return [...found.wholeTrackIds];
