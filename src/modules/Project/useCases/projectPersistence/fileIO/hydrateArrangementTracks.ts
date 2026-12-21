@@ -1,3 +1,4 @@
+import { clearInvalidMidiOutputRoutes } from '#/utils/midiOutputRouting';
 import { settleFreezingSnapshot } from '#/utils/settleFreezingSnapshot';
 import { breakTrackParentCycles } from '#/utils/trackParentCycles';
 
@@ -135,5 +136,6 @@ function hydrateTrack(track: HydratableProjectTrack): ProjectTrack {
 }
 
 export function hydrateArrangementTracks(tracks: readonly HydratableProjectTrack[]): ProjectTrack[] {
-    return breakTrackParentCycles(tracks.map(hydrateTrack));
+    const hydrated = breakTrackParentCycles(tracks.map(hydrateTrack));
+    return clearInvalidMidiOutputRoutes(hydrated);
 }

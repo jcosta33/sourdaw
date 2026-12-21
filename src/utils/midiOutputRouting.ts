@@ -90,6 +90,60 @@ export function validateMidiOutputRoute({
 }
 
 /**
+ * A persisted route is structurally usable when every hop after its source is
+ * an existing MIDI track and the chain ends instead of entering a cycle.
+ * Disabled and frozen destinations stay routed: those are reversible runtime
+ * states, not stale project structure.
+ */
+function isStructurallyValidMidiOutputRoute<TTrack extends MidiOutputRoutingTrack>(
+    tracksById: ReadonlyMap<string, TTrack>,
+    sourceTrack: TTrack
+): boolean {
+    if (!sourceTrack.midiOutputTrackId) {
+        return true;
+    }
+    if (!canTrackReceiveMidi(sourceTrack)) {
+        return false;
+    }
+    const visited = new Set([sourceTrack.id]);
+    let currentId: string | null | undefined = sourceTrack.midiOutputTrackId;
+    while (currentId) {
+        if (visited.has(currentId)) {
+            return false;
+        }
+        visited.add(currentId);
+        const destination = tracksById.get(currentId);
+        if (!destination || !canTrackReceiveMidi(destination)) {
+            return false;
+        }
+        currentId = destination.midiOutputTrackId;
+    }
+    return true;
+}
+
+/**
+ * Migrates routes persisted before route validation: a destination deleted by
+ * the old removal path, a non-MIDI destination, or a cycle the old selector
+ * allowed all become unrouted. Clearing the source restores its own instrument
+ * as the audible fallback instead of leaving playback with a null destination.
+ */
+export function clearInvalidMidiOutputRoutes<TTrack extends MidiOutputRoutingTrack>(
+    tracks: readonly TTrack[]
+): TTrack[] {
+    const tracksById = new Map(tracks.map((track) => [track.id, track]));
+    const invalidIds = new Set<string>();
+    for (const track of tracks) {
+        if (!isStructurallyValidMidiOutputRoute(tracksById, track)) {
+            invalidIds.add(track.id);
+        }
+    }
+    if (invalidIds.size === 0) {
+        return [...tracks];
+    }
+    return tracks.map((track) => (invalidIds.has(track.id) ? { ...track, midiOutputTrackId: null } : track));
+}
+
+/**
  * Follow `midiOutputTrackId` from `sourceTrack` to the final destination MIDI track.
  * Returns `sourceTrack` when unrouted, or `null` on missing, non-MIDI, or cyclic routes.
  */
