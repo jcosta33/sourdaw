@@ -87,7 +87,8 @@ Second, GitHub's retained `refs/pull/<n>/head` equals the branch tip. Third, the
 delete is the same compare-and-swap below, preceded by a fresh re-read of the
 tip, listing and evidence. Evidence that is missing, fails the proof or cannot be
 read keeps the branch and is logged as `supersession unproven` with its reason;
-it never stops the run. A superseded branch follows the
+it never stops the run. A branch without exactly one closed pull request on
+`main` at its tip is listed as unmerged with no such line. A superseded branch follows the
 same open base-dependent, measurement-holder, `--branch` and `--limit` rules as a
 spent one. Deletion is a compare-and-swap on the
 branch tip, so a branch that moved since the read is kept. Each
@@ -101,6 +102,9 @@ resolves that revision by SHA and squash delivery never lands the lane head on
 reported by name and skipped, so one stale table entry cannot abort the run; a
 branch that merely cannot be compared holds nothing and is passed over, while
 any comparison that cannot be answered still refuses and deletes nothing.
+Other branches are compared with a recorded revision only when a branch the run
+could delete holds it or cannot be compared with it, so a named run does not scan
+the whole remote.
 Ledger-measurement pair branches (`ledger-measurement/<head>/<main>`, exactly two full commit ids)
 belong to no pull request, so the merged-PR rule never reaches them. A pair branch is deleted once
 no run of it is queued or in progress and either its head is no open pull request's head (closed,

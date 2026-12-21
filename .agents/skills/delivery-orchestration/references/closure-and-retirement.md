@@ -42,7 +42,7 @@ duplicates to exactly one of each, and closes only afterwards, so a re-run after
 a partial transaction repairs rather than duplicates.
 
 A superseded pull request's head branch stays on the remote after the close, and
-`issue:handback` refuses while two remote heads exist for the issue. Once the
+`issue:handback` refuses while any other remote lane head exists for the issue. Once the
 replacement has merged, remove the old head with
 `pnpm branch:prune --branch <head> --apply` from the protected primary checkout.
 The receipt `pr:supersede` posted is what lets that prune treat the branch as

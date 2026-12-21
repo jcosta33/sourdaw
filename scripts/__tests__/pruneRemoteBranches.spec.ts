@@ -463,6 +463,71 @@ describe('pruneRemoteBranches', () => {
         expect(deleteCalls).toEqual(['target']);
     });
 
+    describe('measurement comparisons on a named run', () => {
+        const revision = '1111111111111111111111111111111111111111';
+
+        function pruneTarget(holds: (name: string) => boolean): { compared: string[]; deleteCalls: string[] } {
+            const compared: string[] = [];
+            const { port, deleteCalls } = fakePort({
+                branches: [
+                    branch('abandoned', 'tip-abandoned'),
+                    branch('target', 'tip-target'),
+                    branch('wip', 'tip-wip'),
+                ],
+                pullRequestsFor: () =>
+                    new Map([
+                        ['abandoned', [closedPr(1, 'tip-abandoned')]],
+                        ['target', [mergedPr(2, 'tip-target')]],
+                        ['wip', [openPr(3, 'tip-wip')]],
+                    ]),
+                recordedMeasurementRevisions: () => [revision],
+                branchHoldsRevision: (candidate) => {
+                    compared.push(candidate.name);
+                    return holds(candidate.name);
+                },
+            });
+            const { log } = collectingLog();
+
+            expect(
+                pruneRemoteBranches(parsePruneRemoteBranchesArgs(['--apply', '--branch', 'target']), port, log)
+            ).toBe(0);
+            return { compared, deleteCalls };
+        }
+
+        it('compares only the named branch when it does not hold the revision', () => {
+            const { compared, deleteCalls } = pruneTarget(() => false);
+
+            expect(compared).toEqual(['target']);
+            expect(deleteCalls).toEqual(['target']);
+        });
+
+        it('compares every branch once and keeps the named branch when it is the last holder', () => {
+            const { compared, deleteCalls } = pruneTarget((name) => name === 'target');
+
+            expect(compared).toEqual(['target', 'abandoned', 'wip']);
+            expect(deleteCalls).toEqual([]);
+        });
+
+        it('deletes the named branch when an unnamed unmerged branch also holds the revision', () => {
+            const { compared, deleteCalls } = pruneTarget((name) => name === 'target' || name === 'abandoned');
+
+            expect(compared).toEqual(['target', 'abandoned', 'wip']);
+            expect(deleteCalls).toEqual(['target']);
+        });
+
+        it('compares the remaining branches when the named branch cannot be compared', () => {
+            const { compared, deleteCalls } = pruneTarget((name) => {
+                if (name === 'target') {
+                    throw new Error('gh: Not Found (HTTP 404)');
+                }
+                return name === 'wip';
+            });
+
+            expect(compared).toEqual(['target', 'abandoned', 'wip']);
+            expect(deleteCalls).toEqual(['target']);
+        });
+    });
+
     it('keeps a spent parent branch when a complete plan-time read finds an open base-dependent pull request', () => {
         const target = branch('parent', 'tip-parent');
         const { port, deleteCalls } = fakePort({
@@ -1700,6 +1765,31 @@ describe('superseded branches', () => {
         expect(lines).toContain('unmerged: 1');
         expect(lines).toContain('superseded: 0');
         expect(keptUnproven(lines)).toHaveLength(1);
+    });
+
+    it('reads no supersession evidence for an unmerged branch the run did not name', () => {
+        const otherTip = 'c'.repeat(40);
+        const asked: number[] = [];
+        const { port, deleteCalls } = fakePort({
+            branches: [MAIN, branch(NAME, TIP), branch('fix/other', otherTip)],
+            pullRequestsFor: () =>
+                new Map([
+                    [NAME, [closedPr(8050, TIP)]],
+                    ['fix/other', [closedPr(8051, otherTip)]],
+                ]),
+            supersession: evidence({
+                comments: (number) => {
+                    asked.push(number);
+                    return [receiptComment()];
+                },
+            }),
+        });
+        const { log } = collectingLog();
+
+        expect(pruneRemoteBranches(parsePruneRemoteBranchesArgs(['--apply', '--branch', NAME]), port, log)).toBe(0);
+        expect(deleteCalls).toEqual([NAME]);
+        expect(asked).toContain(8050);
+        expect(asked).not.toContain(8051);
     });
 
     it('keeps the branch and carries on when an evidence read throws', () => {

@@ -255,8 +255,23 @@ function classifyWithSupersession(
     return claim === undefined ? { branchClass } : { branchClass: 'superseded', claim };
 }
 
+/** A branch this run cannot delete stays `unmerged` unread: it survives, whatever its evidence says. */
+function classifyForRun(
+    branch: RemoteBranch,
+    listing: PullRequestListing,
+    selected: boolean,
+    port: PruneRemoteBranchesPort,
+    log: (message: string) => void
+): Classification {
+    if (selected) {
+        return classifyWithSupersession(branch, listing, port, log);
+    }
+    return { branchClass: classifyRemoteBranch(branch, listing.pullRequests, listing.complete) };
+}
+
 function classifyBranches(
     branches: RemoteBranch[],
+    isSelected: (name: string) => boolean,
     prMap: Map<string, PullRequestListing>,
     port: PruneRemoteBranchesPort,
     log: (message: string) => void
@@ -264,7 +279,8 @@ function classifyBranches(
     const classes = new Map<string, BranchClass>();
     const claims = new Map<string, SupersededClaim>();
     for (const branch of branches) {
-        const { branchClass, claim } = classifyWithSupersession(branch, requireListing(prMap, branch.name), port, log);
+        const listing = requireListing(prMap, branch.name);
+        const { branchClass, claim } = classifyForRun(branch, listing, isSelected(branch.name), port, log);
         classes.set(branch.name, branchClass);
         if (claim !== undefined) {
             claims.set(branch.name, claim);
@@ -467,11 +483,9 @@ export function pruneRemoteBranches(
             fail(`unknown remote branch: ${name}`);
         }
     }
+    const isSelected = (name: string): boolean => selectedNames === undefined || selectedNames.has(name);
     const staleLedger = planLedgerMeasurementBranches(
-        listed.filter(
-            (branch) =>
-                isLedgerMeasurementBranch(branch) && (selectedNames === undefined || selectedNames.has(branch.name))
-        ),
+        listed.filter((branch) => isLedgerMeasurementBranch(branch) && isSelected(branch.name)),
         port,
         log
     );
@@ -480,7 +494,7 @@ export function pruneRemoteBranches(
         branches.map((branch) => branch.name),
         port
     );
-    const { classes, claims } = classifyBranches(branches, prMap, port, log);
+    const { classes, claims } = classifyBranches(branches, isSelected, prMap, port, log);
     const dependents = fetchBaseDependentsInBatches(
         branches.map((branch) => branch.name),
         port
@@ -495,11 +509,9 @@ export function pruneRemoteBranches(
             log(`kept ${branch.name}: ${reason}`);
         }
     }
-    retainMeasurementRevisionHolders(branches, classes, port, log);
-    const selectedBranches = branches.filter((branch) => selectedNames === undefined || selectedNames.has(branch.name));
-    const selectedClasses = new Map(
-        Array.from(classes).filter(([name]) => selectedNames === undefined || selectedNames.has(name))
-    );
+    const selectedBranches = branches.filter((branch) => isSelected(branch.name));
+    retainMeasurementRevisionHolders(branches, selectedBranches, classes, port, log);
+    const selectedClasses = new Map(Array.from(classes).filter(([name]) => isSelected(name)));
     printPlan(selectedBranches, selectedClasses, prMap, claims, log);
     const spent = selectedBranches
         .filter((branch) => isDeletableClass(classes.get(branch.name)))

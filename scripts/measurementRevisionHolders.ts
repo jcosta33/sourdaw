@@ -95,20 +95,9 @@ function revisionMissingFromBase(
     }
 }
 
-/**
- * Every branch whose tip reaches the revision, scanning all of them so a branch that cannot be
- * compared never hides a later holder. A 404 on one branch means that pair cannot be compared, not
- * that the revision is gone, so it is held back while the scan continues. If no branch anywhere
- * holds the revision, the base comparison decides whether the revision itself is missing and the
- * run reports and skips it, or the comparison was merely unanswerable and the failure propagates.
- * Any non-404 comparison failure propagates immediately, deleting nothing.
- */
-function resolveRevisionHolders(
-    branches: RemoteBranch[],
-    revision: string,
-    port: BranchRevisionReader,
-    log: (message: string) => void
-): RemoteBranch[] {
+type Comparisons = { holding: RemoteBranch[]; unresolved: Error | undefined };
+
+function compareWithRevision(branches: RemoteBranch[], revision: string, port: BranchRevisionReader): Comparisons {
     const holding: RemoteBranch[] = [];
     let unresolved: Error | undefined;
     for (const branch of branches) {
@@ -123,6 +112,34 @@ function resolveRevisionHolders(
             unresolved = error;
         }
     }
+    return { holding, unresolved };
+}
+
+/**
+ * The branches whose tips reach the revision. Candidates go first: a revision none of them holds
+ * cannot be lost by this run, so the rest of the remote is not compared. Otherwise every other
+ * branch is compared too, so a branch that cannot be compared never hides a later holder. A 404 on
+ * one branch means that pair cannot be compared, not that the revision is gone, so it is held back
+ * while the scan continues. If no branch anywhere holds the revision, the base comparison decides
+ * whether the revision itself is missing and the run reports and skips it, or the comparison was
+ * merely unanswerable and the failure propagates. Any non-404 comparison failure propagates
+ * immediately, deleting nothing.
+ */
+function resolveRevisionHolders(
+    branches: RemoteBranch[],
+    candidates: RemoteBranch[],
+    revision: string,
+    port: BranchRevisionReader,
+    log: (message: string) => void
+): RemoteBranch[] {
+    const fromCandidates = compareWithRevision(candidates, revision, port);
+    if (fromCandidates.holding.length === 0 && fromCandidates.unresolved === undefined) {
+        return [];
+    }
+    const others = branches.filter((branch) => !candidates.includes(branch));
+    const fromOthers = compareWithRevision(others, revision, port);
+    const holding = [...fromCandidates.holding, ...fromOthers.holding];
+    const unresolved = fromOthers.unresolved ?? fromCandidates.unresolved;
     if (holding.length > 0 || unresolved === undefined) {
         return holding;
     }
@@ -148,15 +165,21 @@ function resolveRevisionHolders(
  * (kept) exactly like the base-dependent guard, leaving the plan's shape intact. A revision proven
  * gone from the remote is reported by name and skipped, because a stale table entry must not abort
  * a plan that has no other reason to stop; a comparison nothing can answer still refuses.
+ *
+ * `runBranches` are the only ones this run may delete, so they alone decide whether a revision
+ * is at risk; `branches` supplies the possible surviving holders.
  */
 export function retainMeasurementRevisionHolders(
     branches: RemoteBranch[],
+    runBranches: RemoteBranch[],
     classes: Map<string, BranchClass>,
     port: BranchRevisionReader & { recordedMeasurementRevisions: () => string[] },
     log: (message: string) => void
 ): void {
     for (const revision of port.recordedMeasurementRevisions()) {
-        const holders = resolveRevisionHolders(branches, revision, port, log);
+        // Read per revision: an earlier one may have reclassified a branch as `open`.
+        const candidates = runBranches.filter((branch) => isDeletableClass(classes.get(branch.name)));
+        const holders = resolveRevisionHolders(branches, candidates, revision, port, log);
         if (holders.some((branch) => !isDeletableClass(classes.get(branch.name)))) {
             continue;
         }
