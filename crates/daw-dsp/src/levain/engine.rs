@@ -3027,26 +3027,46 @@ mod tests {
 
     /// #8774 — a fresh humanized note seeks its CC1 dynamic layer to the
     /// primary's elapsed recording time rather than restarting it at the
-    /// layer zone's own start. Both layers share one looped waveform, gain and
-    /// envelope, so the startup buffer isolates the shared offset.
+    /// layer zone's own start. Both layers stage the same looped waveform,
+    /// gain and envelope, so the startup buffer isolates the shared offset.
     #[test]
     fn humanized_fresh_cc1_layer_starts_at_the_primary_recorded_offset() {
-        fn layered_engine(humanize: f32) -> LevainEngine {
+        fn humanize_engine(humanize: f32) -> LevainEngine {
             let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
             engine.set_param("humanize", humanize);
             engine.set_param("humanize_timing_max_ms", 0.0);
             engine.set_param("humanize_tuning_max_cents", 0.0);
             engine.set_param("humanize_dynamic_max", 0.0);
             engine.set_param("humanize_vibrato_var_max", 0.0);
-            let data: Vec<f32> = (0..SAMPLE_FRAMES)
+            engine
+        }
+
+        fn sawtooth() -> Vec<f32> {
+            (0..SAMPLE_FRAMES)
                 .map(|frame| (frame % PERIOD_FRAMES) as f32 / PERIOD_FRAMES as f32 * 2.0 - 1.0)
-                .collect();
-            let sample_id = engine
-                .add_sample(data, SAMPLE_FRAMES, 1, SAMPLE_RATE)
-                .expect("test sample should fit the bank");
-            engine.add_zone(wide_zone(0, sample_id, VelRange { lo: 0, hi: 63 }, false));
-            engine.add_zone(wide_zone(1, sample_id, VelRange { lo: 64, hi: 127 }, false));
+                .collect()
+        }
+
+        fn add_layer_zones(engine: &mut LevainEngine, primary_sample: u32, layer_sample: u32) {
+            engine.add_zone(wide_zone(0, primary_sample, VelRange { lo: 0, hi: 63 }, false));
+            engine.add_zone(wide_zone(1, layer_sample, VelRange { lo: 64, hi: 127 }, false));
             engine.build_zone_map(1, 1).expect("zone map should build");
+        }
+
+        fn layered_engine(humanize: f32) -> LevainEngine {
+            let mut engine = humanize_engine(humanize);
+            let primary_sample = engine
+                .add_sample(sawtooth(), SAMPLE_FRAMES, 1, SAMPLE_RATE)
+                .expect("test sample should fit the bank");
+            let layer_sample = engine
+                .add_sample(sawtooth(), SAMPLE_FRAMES, 1, SAMPLE_RATE)
+                .expect("test sample should fit the bank");
+            assert_eq!(
+                (primary_sample, layer_sample),
+                (0, 1),
+                "the two zones stage their waveforms as separate samples"
+            );
+            add_layer_zones(&mut engine, primary_sample, layer_sample);
             engine
         }
 
@@ -3072,9 +3092,14 @@ mod tests {
                 voice.zone_id, 0,
                 "velocity 32 selects the lower primary zone"
             );
+            assert!(voice.layer_active, "the CC1 layer must be attached");
+            assert!(
+                voice.layer_secondary[0].active,
+                "the CC1 layer stream must be active"
+            );
             assert_eq!(
-                voice.layer_secondary[0].sample_id, 0,
-                "the adjacent CC1 layer uses the same looped sample"
+                voice.layer_secondary[0].sample_id, 1,
+                "the adjacent CC1 layer uses its own staged waveform"
             );
             let primary_start = voice.playback[0].start;
             let primary_position = voice.playback[0].position;
@@ -3154,6 +3179,43 @@ mod tests {
         assert!(
             humanized_primary.output != plain_primary.output,
             "fixture sanity: humanize=1 primary startup must differ from humanize=0"
+        );
+
+        let mut decoded_rate = humanize_engine(1.0);
+        let primary_sample = decoded_rate
+            .add_sample(sawtooth(), SAMPLE_FRAMES, 1, SAMPLE_RATE)
+            .expect("test sample should fit the bank");
+        let layer_sample = decoded_rate
+            .add_sample(sawtooth(), SAMPLE_FRAMES, 1, 24_000.0)
+            .expect("test sample should fit the bank");
+        add_layer_zones(&mut decoded_rate, primary_sample, layer_sample);
+        settled_cc1(&mut decoded_rate, 127);
+        decoded_rate.note_on(60, 32);
+        let voice = decoded_rate
+            .voice_pool
+            .voices
+            .iter()
+            .find(|voice| voice.active && voice.held)
+            .expect("the humanized note triggers a voice");
+        assert!(voice.layer_active, "the decoded-rate layer must be attached");
+        assert!(
+            voice.layer_secondary[0].active,
+            "the decoded-rate layer stream must be active"
+        );
+        let primary = &voice.playback[0];
+        assert_eq!(
+            primary.position,
+            f64::from(primary.start) + expected_offset,
+            "the primary keeps its 48 kHz recorded offset"
+        );
+        let layer = &voice.layer_secondary[0];
+        let expected_layer_position =
+            f64::from(layer.start) + expected_offset * 24_000.0 / f64::from(SAMPLE_RATE);
+        assert!(
+            (layer.position - expected_layer_position).abs() < 1e-9,
+            "the 24 kHz layer must follow the same elapsed time: expected \
+             {expected_layer_position}, got {}",
+            layer.position
         );
     }
 
@@ -4310,8 +4372,9 @@ mod tests {
     }
 
     /// #8745 — the normal (non-legato) overlapping note remains a fresh
-    /// trigger: its adjacent layer starts at the zone's own recording start,
-    /// not at a glided elapsed position, and the outgoing note stays held.
+    /// trigger: its adjacent layer follows the primary's elapsed recorded
+    /// time, which with this fixture's humanize=0 is the zone's own recording
+    /// start rather than a glided position; the outgoing note stays held.
     #[test]
     fn non_legato_overlap_still_gets_a_fresh_layer_attack() {
         let mut engine = two_velocity_layer_engine();
