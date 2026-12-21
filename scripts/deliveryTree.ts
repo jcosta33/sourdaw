@@ -57,6 +57,7 @@ export type Dispatch = {
     owner: string;
     kind: 'reserve' | 'blind';
     status: 'pending' | 'session' | 'handoff-only';
+    retired?: true;
     handoffId?: string;
     coder?: string;
     baseSha?: string;
@@ -126,6 +127,7 @@ function dispatch(value: unknown): value is Dispatch {
         strings(value, ['id', 'sliceId', 'owner']) &&
         (value.kind === 'reserve' || value.kind === 'blind') &&
         (value.status === 'pending' || value.status === 'session' || value.status === 'handoff-only') &&
+        (value.retired === undefined || value.retired === true) &&
         optionalStrings(value, ['handoffId', 'coder', 'baseSha', 'headSha', 'stance', 'bundle', 'model']) &&
         (value.session === undefined ||
             (record(value.session) && strings(value.session, ['id']) && optionalStrings(value.session, ['headSha'])))
@@ -367,6 +369,31 @@ export function required(input: Record<string, unknown>, ...names: string[]): vo
 }
 export function create(projectId: string, manager: string | null): Tree {
     return { version: 1, revision: -1, projectId, manager, slices: {}, handoffs: [], dispatches: {} };
+}
+
+export function retirePriorBlindTickets(tree: Tree, slice: Slice, range: ExactRange): void {
+    for (const dispatch of Object.values(tree.dispatches)) {
+        if (dispatch.sliceId !== slice.id || dispatch.kind !== 'blind') {
+            continue;
+        }
+        if (dispatch.baseSha !== range.baseSha || dispatch.headSha !== range.headSha) {
+            dispatch.retired = true;
+        }
+    }
+}
+
+export function replacePendingBlindBundle(dispatch: Dispatch, verifiedBundle: string | undefined): boolean {
+    if (
+        dispatch.kind !== 'blind' ||
+        dispatch.status !== 'pending' ||
+        dispatch.retired === true ||
+        verifiedBundle === undefined ||
+        dispatch.bundle === verifiedBundle
+    ) {
+        return false;
+    }
+    dispatch.bundle = verifiedBundle;
+    return true;
 }
 
 export function parseInput(text: string) {

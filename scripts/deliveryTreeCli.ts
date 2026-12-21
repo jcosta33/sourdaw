@@ -10,7 +10,9 @@ import {
     load,
     parseInput,
     pathWithinWorktree,
+    replacePendingBlindBundle,
     required,
+    retirePriorBlindTickets,
     storeOnRepositoryVolume,
     update,
     type Slice,
@@ -170,28 +172,6 @@ function sliceView(slice: Slice, role: string | undefined): object {
 function same(a: ExactRange, b: ExactRange): boolean {
     return a.baseSha === b.baseSha && a.headSha === b.headSha && a.digest === b.digest;
 }
-function retirePriorBlindTickets(tree: Tree, slice: Slice, range: ExactRange): void {
-    for (const [dispatchId, dispatch] of Object.entries(tree.dispatches)) {
-        if (dispatch.sliceId !== slice.id || dispatch.kind !== 'blind') {
-            continue;
-        }
-        if (dispatch.baseSha !== range.baseSha || dispatch.headSha !== range.headSha) {
-            delete tree.dispatches[dispatchId];
-        }
-    }
-}
-function replacePendingBlindBundle(dispatch: Dispatch, verifiedBundle: string | undefined): boolean {
-    if (
-        dispatch.kind !== 'blind' ||
-        dispatch.status !== 'pending' ||
-        verifiedBundle === undefined ||
-        dispatch.bundle === verifiedBundle
-    ) {
-        return false;
-    }
-    dispatch.bundle = verifiedBundle;
-    return true;
-}
 try {
     if (!['manager', 'lead', 'worker', 'coder'].includes(role ?? '')) {
         fail('expected manager, lead, worker or coder');
@@ -236,6 +216,9 @@ try {
                 ),
                 dispatches: Object.values(tree.dispatches)
                     .filter((d) => {
+                        if (d.retired) {
+                            return false;
+                        }
                         const slice = ownedById.get(d.sliceId);
                         if (!slice || d.owner !== slice.worker) {
                             return false;
@@ -465,6 +448,25 @@ try {
             tree.dispatches[ticketId] = ticket;
             return { tree, result: { granted: true, ticket } };
         }
+        function verifyBlindDispatch(s: Slice, d: Dispatch): void {
+            if (d.kind !== 'blind') {
+                return;
+            }
+            if (!d.headSha) {
+                fail('blind ticket missing head');
+            }
+            if (!d.baseSha) {
+                fail('blind ticket does not match the current signoff');
+            }
+            if (!s.pr) {
+                fail('blind dispatch requires a bound PR');
+            }
+            const signoff = s.signoff;
+            if (!signoff || signoff.baseSha !== d.baseSha || signoff.headSha !== d.headSha || !d.bundle) {
+                fail('blind ticket does not match the current signoff');
+            }
+            verifyBundle(primary, s.pr, signoff, signoff.digest, d.bundle);
+        }
         function recordDispatch(tree: Tree, s: Slice): void {
             required(input, 'id', 'outcome');
             id(input.id);
@@ -474,10 +476,12 @@ try {
                 s.worker !== actor ||
                 d.owner !== actor ||
                 d.sliceId !== input.sliceId ||
-                d.status !== 'pending'
+                d.status !== 'pending' ||
+                d.retired === true
             ) {
                 fail('ticket not pending for owner');
             }
+            verifyBlindDispatch(s, d);
             if (input.outcome === 'session') {
                 required(input, 'sessionId', 'model');
                 if (
@@ -485,9 +489,6 @@ try {
                     Object.values(tree.dispatches).some((x) => x.session?.id === input.sessionId)
                 ) {
                     fail('session reused');
-                }
-                if (d.kind === 'blind' && !d.headSha) {
-                    fail('blind ticket missing head');
                 }
                 d.session = d.kind === 'blind' ? { id: input.sessionId, headSha: d.headSha } : { id: input.sessionId };
                 d.model = input.model;
@@ -516,7 +517,7 @@ try {
                 fail('invalid PR binding');
             }
             const blind = Object.values(tree.dispatches).filter(
-                (dispatch) => dispatch.sliceId === s.id && dispatch.kind === 'blind'
+                (dispatch) => !dispatch.retired && dispatch.sliceId === s.id && dispatch.kind === 'blind'
             );
             if (blind.length > 0) {
                 const now = current(s);
@@ -535,7 +536,13 @@ try {
                 const canonicalPath = canonicalBundlePath(primary, input.pr, now.headSha);
                 verifyBundle(primary, input.pr, now, now.digest, canonicalPath);
                 for (const dispatch of blind) {
-                    dispatch.bundle = canonicalPath;
+                    if (dispatch.status === 'pending') {
+                        dispatch.bundle = canonicalPath;
+                        continue;
+                    }
+                    if (dispatch.bundle !== canonicalPath) {
+                        fail('used blind ticket is not the canonical protected review bundle');
+                    }
                 }
             }
             s.pr = input.pr;

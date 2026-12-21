@@ -1,6 +1,7 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+    cpSync,
     existsSync,
     mkdtempSync,
     mkdirSync,
@@ -172,7 +173,7 @@ function createFixtureRepository(name: string): { repository: string; worktree: 
     git(repository, 'worktree', 'lock', '--reason', 'active:sourdaw-author', worktree);
     return { repository, worktree };
 }
-function editLatestStore(storeDirectory: string, edit: (tree: any) => void): void {
+function latestStorePath(storeDirectory: string): string {
     const latest = readdirSync(storeDirectory)
         .filter((name) => /^\d{12}\.json$/u.test(name))
         .sort()
@@ -180,9 +181,15 @@ function editLatestStore(storeDirectory: string, edit: (tree: any) => void): voi
     if (!latest) {
         throw new Error('fixture revision missing');
     }
-    const tree = JSON.parse(readFileSync(join(storeDirectory, latest), 'utf8'));
+    return join(storeDirectory, latest);
+}
+function readLatestStore(storeDirectory: string): any {
+    return JSON.parse(readFileSync(latestStorePath(storeDirectory), 'utf8'));
+}
+function editLatestStore(storeDirectory: string, edit: (tree: any) => void): void {
+    const tree = readLatestStore(storeDirectory);
     edit(tree);
-    writeFileSync(join(storeDirectory, latest), JSON.stringify(tree));
+    writeFileSync(latestStorePath(storeDirectory), JSON.stringify(tree));
 }
 function beginIndexRefresh(path: string, year: number): void {
     const past = new Date(year, 0, 1);
@@ -1074,6 +1081,12 @@ describe('delivery entry points', () => {
             'invalid tree version or revision'
         );
         assertInvalidStore(
+            seedStore('invalid-dispatch-retired', (tree) => {
+                tree.dispatches[orderedTicket.id].retired = false;
+            }),
+            'invalid tree version or revision'
+        );
+        assertInvalidStore(
             seedStore('invalid-dispatch-session', (tree) => {
                 tree.dispatches[orderedTicket.id].session = { headSha: 'missing-session-id' };
             }),
@@ -1511,21 +1524,6 @@ describe('delivery entry points', () => {
 
         signoff('unbound-reject', first, 'read full diff');
         const rejectTicket = blind('unbound-reject', first.headSha, temp).ticket;
-        cli(
-            'worker',
-            'record-dispatch',
-            'worker',
-            {
-                sliceId: 'unbound-reject',
-                id: rejectTicket.id,
-                outcome: 'session',
-                sessionId: 'unbound-reject-session',
-                model: 'fixture-model',
-            },
-            revalidationStore,
-            undefined,
-            repository
-        );
         editLatestStore(revalidationStore, (tree) => {
             const dispatch = tree.dispatches[rejectTicket.id];
             delete dispatch.baseSha;
@@ -1534,7 +1532,12 @@ describe('delivery entry points', () => {
         });
         for (const status of ['session', 'handoff-only', 'pending']) {
             editLatestStore(revalidationStore, (tree) => {
-                tree.dispatches[rejectTicket.id].status = status;
+                const dispatch = tree.dispatches[rejectTicket.id];
+                dispatch.status = status;
+                if (status === 'session') {
+                    dispatch.session = { id: 'unbound-reject-session', headSha: first.headSha };
+                    dispatch.model = 'fixture-model';
+                }
             });
             expect(() => attach('unbound-reject', 207)).toThrow('blind ticket does not match the current signoff');
         }
@@ -1557,21 +1560,12 @@ describe('delivery entry points', () => {
         const stalePendingTicket = blind('stale-pending', first.headSha, temp).ticket;
         signoff('stale-signoff', first, 'read full diff');
         const staleSignoffTicket = blind('stale-signoff', first.headSha, temp).ticket;
-        cli(
-            'worker',
-            'record-dispatch',
-            'worker',
-            {
-                sliceId: 'stale-signoff',
-                id: staleSignoffTicket.id,
-                outcome: 'session',
-                sessionId: 'stale-signoff-session',
-                model: 'fixture-model',
-            },
-            revalidationStore,
-            undefined,
-            repository
-        );
+        editLatestStore(revalidationStore, (tree) => {
+            const dispatch = tree.dispatches[staleSignoffTicket.id];
+            dispatch.status = 'session';
+            dispatch.session = { id: 'stale-signoff-session', headSha: first.headSha };
+            dispatch.model = 'fixture-model';
+        });
 
         writeFileSync(join(lanePath, 'example'), 'second head\n');
         git(lanePath, 'add', 'example');
@@ -1590,6 +1584,13 @@ describe('delivery entry points', () => {
         signoff('stale-pending', second, 'read second full diff');
         signoff('stale-signoff', second, 'read second full diff');
         const retiredView = workerView();
+        const retiredState = readLatestStore(revalidationStore);
+        expect(retiredState.dispatches[stalePendingTicket.id]).toMatchObject({ retired: true, status: 'pending' });
+        expect(retiredState.dispatches[staleSignoffTicket.id]).toMatchObject({
+            retired: true,
+            status: 'session',
+            session: { id: 'stale-signoff-session', headSha: first.headSha },
+        });
         expect(retiredView.dispatches.find((dispatch: any) => dispatch.id === stalePendingTicket.id)).toBeUndefined();
         expect(retiredView.dispatches.find((dispatch: any) => dispatch.id === staleSignoffTicket.id)).toBeUndefined();
         attach('stale-pending', 204);
@@ -1625,7 +1626,7 @@ describe('delivery entry points', () => {
             budget: 'small',
         });
         const range = call('worker', 'review-diff', 'worker', { sliceId: 'dispatch-slice' });
-        expectRawDiff(lanePath, range);
+        const patch = expectRawDiff(lanePath, range);
         call('worker', 'signoff', 'worker', {
             sliceId: 'dispatch-slice',
             baseSha: range.baseSha,
@@ -1634,12 +1635,16 @@ describe('delivery entry points', () => {
             reviewedFullDiff: true,
             evidence: 'read full diff',
         });
+        const pr = 501;
+        const dispatchBundle = join(repository, '.agents', 'review-bundles', `${pr}-${String(range.headSha)}`);
+        writeBundle(dispatchBundle, pr, range, patch);
+        call('manager', 'attach-pr', 'manager', { sliceId: 'dispatch-slice', pr });
         const blind = (stance: string): any =>
             call('worker', 'blind', 'worker', {
                 sliceId: 'dispatch-slice',
                 headSha: range.headSha,
                 stance,
-                bundle: temp,
+                bundle: dispatchBundle,
             });
         const ticketFor = (ticketId: string): any =>
             call('worker', 'resume', 'worker', {}).dispatches.find((dispatch: any) => dispatch.id === ticketId);
@@ -1725,18 +1730,6 @@ describe('delivery entry points', () => {
         }).ticket;
         expect(first.id).not.toBe(second.id);
         expect(call('worker', 'resume', 'worker', {}).dispatches).toHaveLength(2);
-        call('worker', 'record-dispatch', 'worker', {
-            sliceId: 'multiple-slice',
-            id: first.id,
-            outcome: 'session',
-            sessionId: 'multiple-session',
-            model: 'fixture-model',
-        });
-        call('worker', 'record-dispatch', 'worker', {
-            sliceId: 'multiple-slice',
-            id: second.id,
-            outcome: 'handoff-only',
-        });
         editLatestStore(multipleStore, (tree) => {
             delete tree.dispatches[second.id].bundle;
         });
@@ -1750,9 +1743,23 @@ describe('delivery entry points', () => {
             tree.dispatches[second.id].bundle = realpathSync(bundleDir);
         });
         call('manager', 'attach-pr', 'manager', { sliceId: 'multiple-slice', pr });
+        call('worker', 'record-dispatch', 'worker', {
+            sliceId: 'multiple-slice',
+            id: first.id,
+            outcome: 'session',
+            sessionId: 'multiple-session',
+            model: 'fixture-model',
+        });
+        call('worker', 'record-dispatch', 'worker', {
+            sliceId: 'multiple-slice',
+            id: second.id,
+            outcome: 'handoff-only',
+        });
         const view = call('worker', 'resume', 'worker', {});
         expect(view.slices.find((slice: any) => slice.id === 'multiple-slice').pr).toBe(pr);
         expect(view.dispatches).toHaveLength(2);
+        expect(view.dispatches).toContainEqual(expect.objectContaining({ id: first.id, status: 'session' }));
+        expect(view.dispatches).toContainEqual(expect.objectContaining({ id: second.id, status: 'handoff-only' }));
         expect(view.dispatches.every((dispatch: any) => dispatch.bundle === realpathSync(bundleDir))).toBe(true);
     }, 60000);
     it('refuses review-diff and signoff while the lane is dirty', () => {
@@ -1911,5 +1918,513 @@ describe('delivery entry points', () => {
         const view = call('worker', 'resume', 'worker', {});
         expect(view.slices[0].pr).toBe(pr);
         expect(view.dispatches[0].bundle).toBe(realpathSync(bundleDir));
+        const canonicalCopy = join(temp, 'bundle-validation-canonical-copy');
+        cpSync(bundleDir, canonicalCopy, { recursive: true });
+        expect(realpathSync(canonicalCopy)).not.toBe(realpathSync(bundleDir));
+        const boundRevision = readLatestStore(bundleStore).revision;
+        expect(() =>
+            call('worker', 'blind', 'worker', {
+                sliceId: 'bundle-slice',
+                headSha: range.headSha,
+                stance: 'security',
+                bundle: canonicalCopy,
+            })
+        ).toThrow('bundle is not the canonical protected review bundle');
+        expect(readLatestStore(bundleStore).revision).toBe(boundRevision);
+    }, 60000);
+    it('refuses role and authority violations without changing stored state', () => {
+        const fixture = createFixtureRepository('authority');
+        const repository = fixture.repository;
+        const lanePath = fixture.worktree;
+        const authorityStore = join(temp, 'authority-store');
+        const call = (role: string, action: string, actor: string, input: object): any =>
+            cli(role, action, actor, input, authorityStore, undefined, repository);
+        const revision = (): number => readLatestStore(authorityStore).revision;
+        const expectRefusal = (role: string, action: string, actor: string, input: object, message: string): void => {
+            const before = revision();
+            expect(() => call(role, action, actor, input)).toThrow(message);
+            expect(revision()).toBe(before);
+        };
+        call('manager', 'init', 'manager', { projectId: 'authority-project' });
+        call('manager', 'register', 'manager', {
+            sliceId: 'authority-slice',
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: lanePath,
+            branch: 'feat/authority',
+            priority: 'high',
+            budget: 'small',
+        });
+        const range = call('worker', 'review-diff', 'worker', { sliceId: 'authority-slice' });
+        expectRawDiff(lanePath, range);
+        call('worker', 'signoff', 'worker', {
+            sliceId: 'authority-slice',
+            baseSha: range.baseSha,
+            headSha: range.headSha,
+            digest: range.digest,
+            reviewedFullDiff: true,
+            evidence: 'read full diff',
+        });
+        const completion = { sliceId: 'authority-slice', decision: 'complete', evidence: 'validated' };
+        expectRefusal(
+            'manager',
+            'review-diff',
+            'manager',
+            { sliceId: 'authority-slice' },
+            'only assigned worker can review'
+        );
+        expectRefusal(
+            'worker',
+            'review-diff',
+            'intruder',
+            { sliceId: 'authority-slice' },
+            'only assigned worker can review'
+        );
+        expectRefusal('lead', 'complete', 'lead', completion, 'only worker can complete');
+        expectRefusal('worker', 'complete', 'intruder', completion, 'only worker can complete');
+        expectRefusal('manager', 'resume', 'intruder', {}, 'not project manager');
+        const newSlice = {
+            sliceId: 'new-slice',
+            worker: 'worker-two',
+            lead: 'lead-two',
+            coder: 'coder-two',
+            lane: lanePath,
+            branch: 'feat/authority',
+            priority: 'high',
+            budget: 'small',
+        };
+        expectRefusal('worker', 'register', 'worker', newSlice, 'only manager can register');
+        expectRefusal('manager', 'register', 'intruder', newSlice, 'only manager can register');
+        expectRefusal(
+            'manager',
+            'reserve',
+            'manager',
+            { sliceId: 'authority-slice' },
+            'only assigned worker can reserve'
+        );
+        expectRefusal(
+            'worker',
+            'reserve',
+            'intruder',
+            { sliceId: 'authority-slice' },
+            'only assigned worker can reserve'
+        );
+        expectRefusal('worker', 'attach-pr', 'worker', { sliceId: 'authority-slice', pr: 900 }, 'invalid PR binding');
+        expectRefusal(
+            'manager',
+            'attach-pr',
+            'intruder',
+            { sliceId: 'authority-slice', pr: 900 },
+            'invalid PR binding'
+        );
+        const priority = { sliceId: 'authority-slice', priority: 'low', budget: 'small' };
+        expectRefusal('worker', 'prioritize', 'worker', priority, 'only manager can prioritize');
+        expectRefusal('manager', 'prioritize', 'intruder', priority, 'only manager can prioritize');
+        expectRefusal(
+            'manager',
+            'register',
+            'manager',
+            {
+                sliceId: 'authority-slice',
+                worker: 'worker',
+                lead: 'lead',
+                coder: 'coder',
+                lane: lanePath,
+                branch: 'feat/authority',
+                priority: 'high',
+                budget: 'small',
+            },
+            'slice exists'
+        );
+        expectRefusal(
+            'manager',
+            'register',
+            'manager',
+            { ...newSlice, sliceId: 'missing-dependency-slice', dependencies: ['not-registered'] },
+            'unknown dependency'
+        );
+        const brief = {
+            sliceId: 'authority-slice',
+            id: 'authority-brief',
+            to: 'coder',
+            request: 'Implement',
+            decisions: 'Use pattern',
+            evidence: 'Read files',
+            risks: 'Check state',
+            files: 'example',
+            symbols: 'example',
+            patterns: 'replace line',
+            invariants: 'preserve data',
+            validation: 'run test',
+        };
+        call('worker', 'handoff', 'worker', brief);
+        expectRefusal('worker', 'handoff', 'worker', brief, 'handoff ID exists');
+        const blind = call('worker', 'blind', 'worker', {
+            sliceId: 'authority-slice',
+            headSha: range.headSha,
+            stance: 'missing-head',
+            bundle: temp,
+        });
+        expect(blind.granted).toBe(true);
+        editLatestStore(authorityStore, (tree) => {
+            delete tree.dispatches[blind.ticket.id].headSha;
+        });
+        expectRefusal(
+            'worker',
+            'record-dispatch',
+            'worker',
+            {
+                sliceId: 'authority-slice',
+                id: blind.ticket.id,
+                outcome: 'session',
+                sessionId: 'missing-head-session',
+                model: 'fixture-model',
+            },
+            'blind ticket missing head'
+        );
+    }, 60000);
+    it('refuses lanes whose registered branch or author lock does not match', () => {
+        const fixture = createFixtureRepository('worktree-fence');
+        const repository = fixture.repository;
+        const lanePath = fixture.worktree;
+        const fenceStore = join(temp, 'worktree-fence-store');
+        const call = (role: string, action: string, actor: string, input: object): any =>
+            cli(role, action, actor, input, fenceStore, undefined, repository);
+        const revision = (): number => readLatestStore(fenceStore).revision;
+        call('manager', 'init', 'manager', { projectId: 'worktree-fence-project' });
+        call('manager', 'register', 'manager', {
+            sliceId: 'fence-slice',
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: lanePath,
+            branch: 'feat/worktree-fence',
+            priority: 'high',
+            budget: 'small',
+        });
+        expectRawDiff(lanePath, call('worker', 'review-diff', 'worker', { sliceId: 'fence-slice' }));
+        call('manager', 'register', 'manager', {
+            sliceId: 'wrong-branch',
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: lanePath,
+            branch: 'feat/not-this-lane',
+            priority: 'high',
+            budget: 'small',
+        });
+        let before = revision();
+        expect(() => call('worker', 'review-diff', 'worker', { sliceId: 'wrong-branch' })).toThrow(
+            'lane is not registered with the expected branch and author lock'
+        );
+        expect(revision()).toBe(before);
+        git(repository, 'worktree', 'unlock', lanePath);
+        before = revision();
+        expect(() => call('worker', 'review-diff', 'worker', { sliceId: 'fence-slice' })).toThrow(
+            'lane is not registered with the expected branch and author lock'
+        );
+        expect(revision()).toBe(before);
+        git(repository, 'worktree', 'lock', '--reason', 'active:some-other-lane', lanePath);
+        before = revision();
+        expect(() => call('worker', 'review-diff', 'worker', { sliceId: 'fence-slice' })).toThrow(
+            'lane is not registered with the expected branch and author lock'
+        );
+        expect(revision()).toBe(before);
+        git(repository, 'worktree', 'unlock', lanePath);
+        git(repository, 'worktree', 'lock', '--reason', 'active:sourdaw-author', lanePath);
+        expectRawDiff(lanePath, call('worker', 'review-diff', 'worker', { sliceId: 'fence-slice' }));
+        call('manager', 'register', 'manager', {
+            sliceId: 'primary-slice',
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: repository,
+            branch: 'main',
+            priority: 'high',
+            budget: 'small',
+        });
+        const gitBinary = spawnSync('which', ['git'], { encoding: 'utf8' });
+        if (gitBinary.status !== 0) {
+            throw new Error('git executable missing');
+        }
+        const realGit = gitBinary.stdout.trim();
+        const fakeBin = join(temp, 'worktree-fence-bin');
+        mkdirSync(fakeBin);
+        writeFileSync(
+            join(fakeBin, 'git'),
+            [
+                '#!/bin/sh',
+                'if [ "$1" = "-C" ]; then',
+                '    lane="$2"',
+                '    shift 2',
+                '    if [ "$1" = "symbolic-ref" ] && [ "$FAKE_WRONG_SYMBOLIC_REF" = "1" ]; then',
+                "        printf 'wrong-branch\\n'",
+                '        exit 0',
+                '    fi',
+                '    if [ "$1" = "worktree" ] && [ "$2" = "list" ] && [ "$3" = "--porcelain" ]; then',
+                `        '${realGit}' -C "$lane" "$@" | awk 'BEGIN{done=0} /^branch / && !done {print; print "locked active:sourdaw-author"; done=1; next} {print}'`,
+                '        exit $?',
+                '    fi',
+                `    exec '${realGit}' -C "$lane" "$@"`,
+                'fi',
+                `exec '${realGit}' "$@"`,
+                '',
+            ].join('\n'),
+            { mode: 0o755 }
+        );
+        before = revision();
+        expect(() =>
+            cli(
+                'worker',
+                'review-diff',
+                'worker',
+                { sliceId: 'primary-slice' },
+                fenceStore,
+                { PATH: `${fakeBin}:${process.env.PATH ?? ''}` },
+                repository
+            )
+        ).toThrow('wrong lane branch or primary');
+        expect(revision()).toBe(before);
+        before = revision();
+        expect(() =>
+            cli(
+                'worker',
+                'review-diff',
+                'worker',
+                { sliceId: 'fence-slice' },
+                fenceStore,
+                { PATH: `${fakeBin}:${process.env.PATH ?? ''}`, FAKE_WRONG_SYMBOLIC_REF: '1' },
+                repository
+            )
+        ).toThrow('wrong lane branch or primary');
+        expect(revision()).toBe(before);
+    }, 60000);
+    it('keeps pre-PR blind tickets provisional until a canonical bundle is bound', () => {
+        const fixture = createFixtureRepository('blind-provisional');
+        const repository = fixture.repository;
+        const lanePath = fixture.worktree;
+        const provisionalStore = join(temp, 'blind-provisional-store');
+        const call = (role: string, action: string, actor: string, input: object): any =>
+            cli(role, action, actor, input, provisionalStore, undefined, repository);
+        const revision = (): number => readLatestStore(provisionalStore).revision;
+        call('manager', 'init', 'manager', { projectId: 'blind-provisional-project' });
+        call('manager', 'register', 'manager', {
+            sliceId: 'provisional-slice',
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: lanePath,
+            branch: 'feat/blind-provisional',
+            priority: 'high',
+            budget: 'small',
+        });
+        const range = call('worker', 'review-diff', 'worker', { sliceId: 'provisional-slice' });
+        const patch = expectRawDiff(lanePath, range);
+        call('worker', 'signoff', 'worker', {
+            sliceId: 'provisional-slice',
+            baseSha: range.baseSha,
+            headSha: range.headSha,
+            digest: range.digest,
+            reviewedFullDiff: true,
+            evidence: 'read full diff',
+        });
+        const ticket = call('worker', 'blind', 'worker', {
+            sliceId: 'provisional-slice',
+            headSha: range.headSha,
+            stance: 'correctness',
+            bundle: temp,
+        }).ticket;
+        expect(ticket.status).toBe('pending');
+        let before = revision();
+        expect(() =>
+            call('worker', 'record-dispatch', 'worker', {
+                sliceId: 'provisional-slice',
+                id: ticket.id,
+                outcome: 'session',
+                sessionId: 'pre-pr-session',
+                model: 'fixture-model',
+            })
+        ).toThrow('blind dispatch requires a bound PR');
+        expect(revision()).toBe(before);
+        expect(readLatestStore(provisionalStore).dispatches[ticket.id]).toMatchObject({ status: 'pending' });
+        editLatestStore(provisionalStore, (tree) => {
+            const dispatch = tree.dispatches[ticket.id];
+            dispatch.status = 'session';
+            dispatch.session = { id: 'legacy-session', headSha: range.headSha };
+            dispatch.model = 'fixture-model';
+        });
+        const pr = 701;
+        const canonical = join(repository, '.agents', 'review-bundles', `${pr}-${String(range.headSha)}`);
+        writeBundle(canonical, pr, range, patch);
+        before = revision();
+        expect(() => call('manager', 'attach-pr', 'manager', { sliceId: 'provisional-slice', pr })).toThrow(
+            'used blind ticket is not the canonical protected review bundle'
+        );
+        expect(revision()).toBe(before);
+        let state = readLatestStore(provisionalStore);
+        expect(state.slices['provisional-slice'].pr).toBeUndefined();
+        expect(state.dispatches[ticket.id]).toMatchObject({
+            status: 'session',
+            session: { id: 'legacy-session', headSha: range.headSha },
+            bundle: realpathSync(temp),
+        });
+        editLatestStore(provisionalStore, (tree) => {
+            const dispatch = tree.dispatches[ticket.id];
+            dispatch.status = 'pending';
+            delete dispatch.session;
+            delete dispatch.model;
+        });
+        call('manager', 'attach-pr', 'manager', { sliceId: 'provisional-slice', pr });
+        state = readLatestStore(provisionalStore);
+        expect(state.slices['provisional-slice'].pr).toBe(pr);
+        expect(state.dispatches[ticket.id].bundle).toBe(realpathSync(canonical));
+        editLatestStore(provisionalStore, (tree) => {
+            tree.dispatches[ticket.id].bundle = temp;
+        });
+        before = revision();
+        expect(() =>
+            call('worker', 'record-dispatch', 'worker', {
+                sliceId: 'provisional-slice',
+                id: ticket.id,
+                outcome: 'session',
+                sessionId: 'bound-session',
+                model: 'fixture-model',
+            })
+        ).toThrow('bundle is not the canonical protected review bundle');
+        expect(revision()).toBe(before);
+        editLatestStore(provisionalStore, (tree) => {
+            tree.dispatches[ticket.id].bundle = realpathSync(canonical);
+        });
+        call('worker', 'record-dispatch', 'worker', {
+            sliceId: 'provisional-slice',
+            id: ticket.id,
+            outcome: 'session',
+            sessionId: 'bound-session',
+            model: 'fixture-model',
+        });
+        expect(readLatestStore(provisionalStore).dispatches[ticket.id]).toMatchObject({
+            status: 'session',
+            session: { id: 'bound-session', headSha: range.headSha },
+            model: 'fixture-model',
+            bundle: realpathSync(canonical),
+        });
+    }, 60000);
+    it('retains retired blind sessions across a new head and refuses session reuse', () => {
+        const fixture = createFixtureRepository('retired-session');
+        const repository = fixture.repository;
+        const lanePath = fixture.worktree;
+        const retiredStore = join(temp, 'retired-session-store');
+        const call = (role: string, action: string, actor: string, input: object): any =>
+            cli(role, action, actor, input, retiredStore, undefined, repository);
+        const revision = (): number => readLatestStore(retiredStore).revision;
+        call('manager', 'init', 'manager', { projectId: 'retired-session-project' });
+        call('manager', 'register', 'manager', {
+            sliceId: 'retired-slice',
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: lanePath,
+            branch: 'feat/retired-session',
+            priority: 'high',
+            budget: 'small',
+        });
+        const first = call('worker', 'review-diff', 'worker', { sliceId: 'retired-slice' });
+        const firstPatch = expectRawDiff(lanePath, first);
+        call('worker', 'signoff', 'worker', {
+            sliceId: 'retired-slice',
+            baseSha: first.baseSha,
+            headSha: first.headSha,
+            digest: first.digest,
+            reviewedFullDiff: true,
+            evidence: 'read full diff',
+        });
+        const pr = 702;
+        const firstBundle = join(repository, '.agents', 'review-bundles', `${pr}-${String(first.headSha)}`);
+        writeBundle(firstBundle, pr, first, firstPatch);
+        call('manager', 'attach-pr', 'manager', { sliceId: 'retired-slice', pr });
+        const sessionTicket = call('worker', 'blind', 'worker', {
+            sliceId: 'retired-slice',
+            headSha: first.headSha,
+            stance: 'correctness',
+            bundle: firstBundle,
+        }).ticket;
+        call('worker', 'record-dispatch', 'worker', {
+            sliceId: 'retired-slice',
+            id: sessionTicket.id,
+            outcome: 'session',
+            sessionId: 'reused-session',
+            model: 'fixture-model',
+        });
+        const pendingTicket = call('worker', 'blind', 'worker', {
+            sliceId: 'retired-slice',
+            headSha: first.headSha,
+            stance: 'security',
+            bundle: firstBundle,
+        }).ticket;
+        expect(call('worker', 'resume', 'worker', {}).dispatches).toHaveLength(2);
+        writeFileSync(join(lanePath, 'example'), 'second head\n');
+        git(lanePath, 'add', 'example');
+        git(lanePath, 'commit', '-m', 'second head');
+        const second = call('worker', 'review-diff', 'worker', { sliceId: 'retired-slice' });
+        const secondPatch = expectRawDiff(lanePath, second);
+        call('worker', 'signoff', 'worker', {
+            sliceId: 'retired-slice',
+            baseSha: second.baseSha,
+            headSha: second.headSha,
+            digest: second.digest,
+            reviewedFullDiff: true,
+            evidence: 'read second full diff',
+        });
+        let state = readLatestStore(retiredStore);
+        expect(state.dispatches[sessionTicket.id]).toMatchObject({
+            retired: true,
+            status: 'session',
+            session: { id: 'reused-session', headSha: first.headSha },
+            bundle: realpathSync(firstBundle),
+        });
+        expect(state.dispatches[pendingTicket.id]).toMatchObject({ retired: true, status: 'pending' });
+        expect(call('worker', 'resume', 'worker', {}).dispatches).toEqual([]);
+        let before = revision();
+        expect(() =>
+            call('worker', 'record-dispatch', 'worker', {
+                sliceId: 'retired-slice',
+                id: pendingTicket.id,
+                outcome: 'session',
+                sessionId: 'retired-ticket-session',
+                model: 'fixture-model',
+            })
+        ).toThrow('ticket not pending for owner');
+        expect(revision()).toBe(before);
+        const secondBundle = join(repository, '.agents', 'review-bundles', `${pr}-${String(second.headSha)}`);
+        writeBundle(secondBundle, pr, second, secondPatch);
+        const newTicket = call('worker', 'blind', 'worker', {
+            sliceId: 'retired-slice',
+            headSha: second.headSha,
+            stance: 'security',
+            bundle: secondBundle,
+        }).ticket;
+        expect(newTicket.status).toBe('pending');
+        before = revision();
+        expect(() =>
+            call('worker', 'record-dispatch', 'worker', {
+                sliceId: 'retired-slice',
+                id: newTicket.id,
+                outcome: 'session',
+                sessionId: 'reused-session',
+                model: 'fixture-model',
+            })
+        ).toThrow('session reused');
+        expect(revision()).toBe(before);
+        state = readLatestStore(retiredStore);
+        expect(state.dispatches[sessionTicket.id]).toMatchObject({
+            retired: true,
+            status: 'session',
+            session: { id: 'reused-session', headSha: first.headSha },
+        });
+        expect(state.dispatches[newTicket.id].status).toBe('pending');
+        expect(call('worker', 'resume', 'worker', {}).dispatches.map((dispatch: any) => dispatch.id)).toEqual([
+            newTicket.id,
+        ]);
     }, 60000);
 });
