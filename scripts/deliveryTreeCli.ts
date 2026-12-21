@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync, realpathSync, statSync, type Stats } from 'node:fs';
-import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { dirname, isAbsolute, resolve } from 'node:path';
 
 import {
     assertStandaloneAssignment,
@@ -19,8 +19,9 @@ import {
     type Handoff,
     type Tree,
 } from './deliveryTree.ts';
+import { canonicalBundlePath, verifyBundle } from './deliveryTreeBundle.ts';
+import { canonical, identity, statOf } from './deliveryTreePaths.ts';
 import { AUTHOR_LOCK_REASON, githubAuthorizationGitEnv } from './githubAppIdentity.ts';
-import { reviewBundlePath } from './reviewBundleLocator.ts';
 
 const [role, action, ...args] = process.argv.slice(2);
 const gitEnvironment = githubAuthorizationGitEnv();
@@ -38,60 +39,7 @@ function git(path: string, ...args: string[]): string {
 function fail(message: string): never {
     throw new Error(message);
 }
-const REQUIRED_BUNDLE_ARTIFACTS = [
-    'diff.patch',
-    'manifest.json',
-    'pr.md',
-    'review-size.json',
-    'risk-plan.json',
-    'contracts/AGENTS.md',
-    'contracts/CLAUDE.md',
-] as const;
-function missingPath(error: unknown): boolean {
-    return error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR');
-}
-function canonical(path: string): string {
-    const { root } = parse(path);
-    let resolved = root;
-    for (const component of path.slice(root.length).split(/[\\/]+/u)) {
-        if (component === '' || component === '.') {
-            continue;
-        }
-        if (component === '..') {
-            resolved = dirname(resolved);
-            continue;
-        }
-        const candidate = join(resolved, component);
-        try {
-            resolved = realpathSync(candidate);
-        } catch (error: unknown) {
-            if (!missingPath(error)) {
-                throw error;
-            }
-            resolved = candidate;
-        }
-    }
-    return resolved;
-}
-function identity(path: string): string | undefined {
-    const info = statOf(path);
-    return info === undefined ? undefined : `${String(info.dev)}:${String(info.ino)}`;
-}
-function statOf(path: string): Stats | undefined {
-    try {
-        return statSync(path);
-    } catch (error: unknown) {
-        if (!missingPath(error)) {
-            throw error;
-        }
-        return undefined;
-    }
-}
-function contains(root: string, path: string): boolean {
-    const offset = relative(root, path);
-    return offset === '' || (offset !== '..' && !offset.startsWith(`..${sep}`) && !isAbsolute(offset));
-}
-function current(slice: Slice): ExactRange & { patch: string } {
+function current(slice: Slice): ExactRange & { patch: string; patchBase64: string } {
     const path = realpathSync(slice.lane);
     const common = realpathSync(resolve(path, git(path, 'rev-parse', '--git-common-dir')));
     const primary = dirname(common);
@@ -127,6 +75,7 @@ function current(slice: Slice): ExactRange & { patch: string } {
         headSha,
         digest: createHash('sha256').update(patch).digest('hex'),
         patch: patch.toString('utf8'),
+        patchBase64: patch.toString('base64'),
     };
 }
 function id(value: unknown): string {
@@ -220,6 +169,28 @@ function sliceView(slice: Slice, role: string | undefined): object {
 }
 function same(a: ExactRange, b: ExactRange): boolean {
     return a.baseSha === b.baseSha && a.headSha === b.headSha && a.digest === b.digest;
+}
+function retirePriorBlindTickets(tree: Tree, slice: Slice, range: ExactRange): void {
+    for (const [dispatchId, dispatch] of Object.entries(tree.dispatches)) {
+        if (dispatch.sliceId !== slice.id || dispatch.kind !== 'blind') {
+            continue;
+        }
+        if (dispatch.baseSha !== range.baseSha || dispatch.headSha !== range.headSha) {
+            delete tree.dispatches[dispatchId];
+        }
+    }
+}
+function replacePendingBlindBundle(dispatch: Dispatch, verifiedBundle: string | undefined): boolean {
+    if (
+        dispatch.kind !== 'blind' ||
+        dispatch.status !== 'pending' ||
+        verifiedBundle === undefined ||
+        dispatch.bundle === verifiedBundle
+    ) {
+        return false;
+    }
+    dispatch.bundle = verifiedBundle;
+    return true;
 }
 try {
     if (!['manager', 'lead', 'worker', 'coder'].includes(role ?? '')) {
@@ -405,7 +376,7 @@ try {
             }
             tree.handoffs.push(handoff);
         }
-        function signoff(s: Slice): void {
+        function signoff(tree: Tree, s: Slice): void {
             if (role !== 'worker' || s.worker !== actor) {
                 fail('only assigned worker can sign off');
             }
@@ -426,104 +397,7 @@ try {
                 worker: actor,
                 evidence: input.evidence,
             };
-        }
-        function safeRelativePath(name: string): boolean {
-            if (name === '' || isAbsolute(name)) {
-                return false;
-            }
-            return name
-                .split(/[\\/]+/u)
-                .every((component) => component !== '' && component !== '.' && component !== '..');
-        }
-        function verifyBundle(pr: number | undefined, range: ExactRange, digest: string, bundleInput: string): string {
-            let bundle: string;
-            try {
-                bundle = realpathSync(bundleInput);
-            } catch {
-                fail('review bundle is missing or unreadable');
-            }
-            const bundleInfo = statOf(bundle);
-            if (bundleInfo === undefined || !bundleInfo.isDirectory()) {
-                fail('review bundle is missing or unreadable');
-            }
-            try {
-                readdirSync(bundle);
-            } catch {
-                fail('review bundle is missing or unreadable');
-            }
-            if (pr === undefined) {
-                return bundle;
-            }
-            let expected: string | undefined;
-            try {
-                expected = realpathSync(reviewBundlePath(primary, pr, range.headSha));
-            } catch {
-                expected = undefined;
-            }
-            if (expected === undefined || bundle !== expected) {
-                fail('bundle is not the canonical protected review bundle');
-            }
-            let manifest: unknown;
-            try {
-                manifest = JSON.parse(readFileSync(join(bundle, 'manifest.json'), 'utf8'));
-            } catch {
-                fail('invalid manifest');
-            }
-            if (
-                typeof manifest !== 'object' ||
-                manifest === null ||
-                Array.isArray(manifest) ||
-                !('pr' in manifest) ||
-                !('baseRefName' in manifest) ||
-                !('baseSha' in manifest) ||
-                !('headSha' in manifest) ||
-                !('generated' in manifest)
-            ) {
-                fail('invalid manifest');
-            }
-            if (
-                manifest.pr !== pr ||
-                manifest.baseRefName !== 'main' ||
-                manifest.baseSha !== range.baseSha ||
-                manifest.headSha !== range.headSha
-            ) {
-                fail('bundle does not match lane');
-            }
-            const generated = manifest.generated;
-            if (
-                !Array.isArray(generated) ||
-                !generated.every((name): name is string => typeof name === 'string' && name !== '')
-            ) {
-                fail('invalid manifest');
-            }
-            for (const name of REQUIRED_BUNDLE_ARTIFACTS) {
-                if (!generated.includes(name)) {
-                    fail('review bundle is missing required artifacts');
-                }
-            }
-            for (const name of generated) {
-                if (!safeRelativePath(name)) {
-                    fail('invalid manifest');
-                }
-                let artifact: string;
-                try {
-                    artifact = realpathSync(join(bundle, name));
-                } catch {
-                    fail('review bundle is missing generated artifact');
-                }
-                if (!contains(bundle, artifact)) {
-                    fail('invalid manifest');
-                }
-                const info = statOf(artifact);
-                if (info === undefined || !info.isFile()) {
-                    fail('review bundle is missing generated artifact');
-                }
-            }
-            const diff = readFileSync(join(bundle, 'diff.patch'));
-            if (createHash('sha256').update(diff).digest('hex') !== digest) {
-                fail('bundle diff.patch differs from the signed diff');
-            }
-            return bundle;
+            retirePriorBlindTickets(tree, s, now);
         }
         function reserve(
             tree: Tree,
@@ -536,13 +410,15 @@ try {
             assertDependenciesComplete(tree, s);
             let bound: Partial<Dispatch>;
             let natural: unknown[];
+            let verifiedBundle: string | undefined;
             if (kind === 'blind') {
                 required(input, 'headSha', 'stance', 'bundle');
                 const now = current(s);
                 if (!s.signoff || !same(s.signoff, now) || input.headSha !== now.headSha) {
                     fail('fresh exact-head worker signoff required');
                 }
-                const bundle = verifyBundle(s.pr, now, now.digest, input.bundle);
+                const bundle = verifyBundle(primary, s.pr, now, now.digest, input.bundle);
+                verifiedBundle = bundle;
                 bound = {
                     baseSha: now.baseSha,
                     headSha: now.headSha,
@@ -573,6 +449,9 @@ try {
             const ticketId = createHash('sha256').update(JSON.stringify(natural)).digest('hex');
             const existing = own(tree.dispatches, ticketId);
             if (existing) {
+                if (replacePendingBlindBundle(existing, verifiedBundle)) {
+                    return { tree, result: { granted: false, ticket: existing }, changed: true };
+                }
                 return { tree, result: { granted: false, ticket: existing }, changed: false };
             }
             const ticket: Dispatch = {
@@ -652,7 +531,11 @@ try {
                     ) {
                         fail('blind ticket does not match the current signoff');
                     }
-                    dispatch.bundle = verifyBundle(input.pr, now, now.digest, dispatch.bundle);
+                }
+                const canonicalPath = canonicalBundlePath(primary, input.pr, now.headSha);
+                verifyBundle(primary, input.pr, now, now.digest, canonicalPath);
+                for (const dispatch of blind) {
+                    dispatch.bundle = canonicalPath;
                 }
             }
             s.pr = input.pr;
@@ -681,7 +564,7 @@ try {
             if (action === 'handoff') {
                 handoff(tree, slice);
             } else if (action === 'signoff') {
-                signoff(slice);
+                signoff(tree, slice);
             } else if (action === 'reserve' || action === 'blind') {
                 return reserve(tree, slice, action);
             } else if (action === 'record-dispatch') {

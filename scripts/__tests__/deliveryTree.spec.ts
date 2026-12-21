@@ -135,10 +135,14 @@ function rawDiff(lanePath: string, range: { baseSha: string; headSha: string }):
 }
 function expectRawDiff(
     lanePath: string,
-    range: { baseSha: string; headSha: string; digest: string; patch: string }
+    range: { baseSha: string; headSha: string; digest: string; patch: string; patchBase64: string }
 ): Buffer {
     const raw = rawDiff(lanePath, range);
     expect(raw.toString('utf8')).toBe(range.patch);
+    expect(range.patchBase64).toBeTypeOf('string');
+    const decoded = Buffer.from(range.patchBase64, 'base64');
+    expect(decoded.equals(raw)).toBe(true);
+    expect(createHash('sha256').update(decoded).digest('hex')).toBe(range.digest);
     expect(createHash('sha256').update(raw).digest('hex')).toBe(range.digest);
     return raw;
 }
@@ -506,7 +510,7 @@ describe('delivery entry points', () => {
                 reviewedFullDiff: true,
                 evidence: 'read patch',
             })
-        ).toThrow();
+        ).toThrow('only assigned worker can sign off');
         const tamperedDigest = `${String(diff.digest.slice(0, -1))}${diff.digest.endsWith('0') ? '1' : '0'}`;
         const signoffAttempt = (changes: object) =>
             cli('worker', 'signoff', 'worker', {
@@ -577,7 +581,9 @@ describe('delivery entry points', () => {
         const managed = join(temp, 'managed');
         expect(cli('manager', 'init', 'manager', { projectId: 'managed-project' }, managed).created).toBe(true);
         expect(cli('manager', 'init', 'manager', { projectId: 'managed-project' }, managed).resumed).toBe(true);
-        expect(() => cli('manager', 'init', 'stranger', { projectId: 'managed-project' }, managed)).toThrow();
+        expect(() => cli('manager', 'init', 'stranger', { projectId: 'managed-project' }, managed)).toThrow(
+            'store already owned'
+        );
         cli(
             'manager',
             'register',
@@ -640,6 +646,9 @@ describe('delivery entry points', () => {
         expect(cli('coder', 'resume', 'fixture-shared', {}, managed).handoffs.map((h: { id: string }) => h.id)).toEqual(
             ['private-brief']
         );
+        expect(cli('worker', 'resume', 'worker-b', {}, managed).handoffs.map((h: { id: string }) => h.id)).toEqual([
+            'private-brief',
+        ]);
         expect(cli('worker', 'resume', 'fixture-shared', {}, managed).handoffs).toEqual([]);
         expect(cli('manager', 'resume', 'manager', {}, managed).handoffs).toEqual([]);
         expect(cli('lead', 'resume', 'lead', {}, managed).handoffs).toEqual([]);
@@ -752,7 +761,7 @@ describe('delivery entry points', () => {
                 },
                 managed
             )
-        ).toThrow();
+        ).toThrow('invalid stable ID');
         cli('manager', 'attach-pr', 'manager', { sliceId: 'managed-slice', pr: 42 }, managed);
         const next = cli('worker', 'review-diff', 'worker', { sliceId: 'managed-slice' }, managed);
         const nextPatch = expectRawDiff(lane, next);
@@ -816,12 +825,75 @@ describe('delivery entry points', () => {
             'review bundle is missing generated artifact'
         );
         writeBundle(bundle, 42, next, nextPatch);
+        for (const manifest of [{ headSha: 'f'.repeat(40) }, { pr: 41 }, { baseRefName: 'release' }]) {
+            writeBundle(bundle, 42, next, nextPatch, { manifest });
+            expect(() => cli('worker', 'blind', 'worker', blind, managed)).toThrow('bundle does not match lane');
+        }
+        writeBundle(bundle, 42, next, nextPatch);
+        const outsideArtifact = join(temp, 'managed-outside-artifact');
+        writeFileSync(outsideArtifact, 'outside\n');
+        symlinkSync(outsideArtifact, join(bundle, 'escaped-artifact.txt'));
+        writeBundle(bundle, 42, next, nextPatch, {
+            generated: [...requiredBundleArtifacts, 'escaped-artifact.txt'],
+        });
+        expect(() => cli('worker', 'blind', 'worker', blind, managed)).toThrow('invalid manifest');
+        rmSync(join(bundle, 'escaped-artifact.txt'));
+        writeFileSync(join(bundle, 'ordinary-artifact.txt'), 'ordinary\n');
+        writeBundle(bundle, 42, next, nextPatch, {
+            generated: [...requiredBundleArtifacts, 'ordinary-artifact.txt'],
+        });
         const bundleAlias = join(temp, 'managed-bundle-alias');
         symlinkSync(bundle, bundleAlias);
         const granted = cli('worker', 'blind', 'worker', { ...blind, bundle: bundleAlias }, managed);
         expect(granted.granted).toBe(true);
         expect(granted.ticket.bundle).toBe(realpathSync(bundle));
         expect(cli('worker', 'blind', 'worker', blind, managed).granted).toBe(false);
+        cli(
+            'worker',
+            'handoff',
+            'worker',
+            {
+                sliceId: 'managed-slice',
+                id: 'managed-brief',
+                to: 'coder',
+                request: 'Implement',
+                decisions: 'Use pattern',
+                evidence: 'Read files',
+                risks: 'Check state',
+                files: 'example',
+                symbols: 'example',
+                patterns: 'replace line',
+                invariants: 'preserve data',
+                validation: 'run test',
+            },
+            managed
+        );
+        const managedReserve = cli(
+            'worker',
+            'reserve',
+            'worker',
+            { sliceId: 'managed-slice', handoffId: 'managed-brief' },
+            managed
+        ).ticket;
+        expect(cli('worker', 'resume', 'worker', {}, managed).dispatches).toEqual([granted.ticket, managedReserve]);
+        expect(cli('worker', 'resume', 'worker', {}, managed).handoffs.map((h: { id: string }) => h.id)).toEqual([
+            'managed-brief',
+        ]);
+        expect(cli('coder', 'resume', 'coder', {}, managed).dispatches).toEqual([
+            {
+                id: managedReserve.id,
+                sliceId: 'managed-slice',
+                handoffId: 'managed-brief',
+                status: 'pending',
+            },
+        ]);
+        expect(cli('coder', 'resume', 'coder', {}, managed).handoffs.map((h: { id: string }) => h.id)).toEqual([
+            'managed-brief',
+        ]);
+        expect(cli('manager', 'resume', 'manager', {}, managed).dispatches).toEqual([]);
+        expect(cli('lead', 'resume', 'lead', {}, managed).dispatches).toEqual([]);
+        expect(cli('manager', 'resume', 'manager', {}, managed).handoffs).toEqual([]);
+        expect(cli('lead', 'resume', 'lead', {}, managed).handoffs).toEqual([]);
         const ordered = join(temp, 'ordered');
         cli('manager', 'init', 'manager', { projectId: 'ordered-project' }, ordered);
         for (const [sliceId, dependencies] of [
@@ -909,6 +981,34 @@ describe('delivery entry points', () => {
             )
         ).toThrow('dependency incomplete');
         expect(cli('worker', 'resume', 'worker', {}, ordered).dispatches).toEqual([]);
+        cli(
+            'worker',
+            'handoff',
+            'worker',
+            {
+                sliceId: 'a',
+                id: 'a-brief',
+                to: 'coder',
+                request: 'Implement',
+                decisions: 'Use pattern',
+                evidence: 'Read files',
+                risks: 'Check state',
+                files: 'example',
+                symbols: 'example',
+                patterns: 'replace line',
+                invariants: 'preserve data',
+                validation: 'run test',
+            },
+            ordered
+        );
+        const orderedTicket = cli(
+            'worker',
+            'reserve',
+            'worker',
+            { sliceId: 'a', handoffId: 'a-brief' },
+            ordered
+        ).ticket;
+        expect(cli('worker', 'resume', 'worker', {}, ordered).dispatches).toEqual([orderedTicket]);
         const legacy = join(temp, 'legacy');
         mkdirSync(legacy);
         const latest = readdirSync(ordered)
@@ -958,6 +1058,36 @@ describe('delivery entry points', () => {
         assertInvalidStore(
             seedStore('invalid-handoff', (tree) => {
                 tree.handoffs[0].version = 2;
+            }),
+            'invalid tree version or revision'
+        );
+        assertInvalidStore(
+            seedStore('invalid-dispatch-kind', (tree) => {
+                tree.dispatches[orderedTicket.id].kind = 'stale';
+            }),
+            'invalid tree version or revision'
+        );
+        assertInvalidStore(
+            seedStore('invalid-dispatch-status', (tree) => {
+                tree.dispatches[orderedTicket.id].status = 'done';
+            }),
+            'invalid tree version or revision'
+        );
+        assertInvalidStore(
+            seedStore('invalid-dispatch-session', (tree) => {
+                tree.dispatches[orderedTicket.id].session = { headSha: 'missing-session-id' };
+            }),
+            'invalid tree version or revision'
+        );
+        assertInvalidStore(
+            seedStore('invalid-dispatch-owner', (tree) => {
+                tree.dispatches[orderedTicket.id].owner = '';
+            }),
+            'invalid tree version or revision'
+        );
+        assertInvalidStore(
+            seedStore('invalid-dispatch-key', (tree) => {
+                tree.dispatches[orderedTicket.id].id = 'different-dispatch';
             }),
             'invalid tree version or revision'
         );
@@ -1285,7 +1415,14 @@ describe('delivery entry points', () => {
             undefined,
             repository
         );
-        for (const sliceId of ['alias-pending', 'unbound', 'stale-pending', 'stale-signoff']) {
+        for (const sliceId of [
+            'alias-pending',
+            'unbound',
+            'unbound-reject',
+            'rerequest',
+            'stale-pending',
+            'stale-signoff',
+        ]) {
             cli(
                 'manager',
                 'register',
@@ -1364,15 +1501,25 @@ describe('delivery entry points', () => {
 
         signoff('unbound', first, 'read full diff');
         const unboundTicket = blind('unbound', first.headSha, temp).ticket;
+        const unboundBundle = join(repository, '.agents', 'review-bundles', `203-${String(first.headSha)}`);
+        writeBundle(unboundBundle, 203, first, firstPatch);
+        attach('unbound', 203);
+        expect(workerView().slices.find((slice: any) => slice.id === 'unbound').pr).toBe(203);
+        expect(workerView().dispatches.find((dispatch: any) => dispatch.id === unboundTicket.id).bundle).toBe(
+            realpathSync(unboundBundle)
+        );
+
+        signoff('unbound-reject', first, 'read full diff');
+        const rejectTicket = blind('unbound-reject', first.headSha, temp).ticket;
         cli(
             'worker',
             'record-dispatch',
             'worker',
             {
-                sliceId: 'unbound',
-                id: unboundTicket.id,
+                sliceId: 'unbound-reject',
+                id: rejectTicket.id,
                 outcome: 'session',
-                sessionId: 'unbound-session',
+                sessionId: 'unbound-reject-session',
                 model: 'fixture-model',
             },
             revalidationStore,
@@ -1380,25 +1527,34 @@ describe('delivery entry points', () => {
             repository
         );
         editLatestStore(revalidationStore, (tree) => {
-            const dispatch = tree.dispatches[unboundTicket.id];
+            const dispatch = tree.dispatches[rejectTicket.id];
             delete dispatch.baseSha;
             delete dispatch.headSha;
             delete dispatch.bundle;
         });
         for (const status of ['session', 'handoff-only', 'pending']) {
             editLatestStore(revalidationStore, (tree) => {
-                tree.dispatches[unboundTicket.id].status = status;
+                tree.dispatches[rejectTicket.id].status = status;
             });
-            expect(() => attach('unbound', 203)).toThrow('blind ticket does not match the current signoff');
+            expect(() => attach('unbound-reject', 207)).toThrow('blind ticket does not match the current signoff');
         }
-        editLatestStore(revalidationStore, (tree) => {
-            delete tree.slices.unbound.signoff;
-            tree.dispatches[unboundTicket.id].status = 'session';
-        });
-        expect(() => attach('unbound', 203)).toThrow('fresh exact-head worker signoff required');
+
+        signoff('rerequest', first, 'read full diff');
+        const rerequest = blind('rerequest', first.headSha, temp);
+        expect(rerequest.granted).toBe(true);
+        const rerequestBundle = join(repository, '.agents', 'review-bundles', `206-${String(first.headSha)}`);
+        writeBundle(rerequestBundle, 206, first, firstPatch);
+        const repeated = blind('rerequest', first.headSha, rerequestBundle);
+        expect(repeated.granted).toBe(false);
+        expect(repeated.ticket.id).toBe(rerequest.ticket.id);
+        expect(repeated.ticket.bundle).toBe(realpathSync(rerequestBundle));
+        expect(workerView().dispatches.find((dispatch: any) => dispatch.id === rerequest.ticket.id).bundle).toBe(
+            realpathSync(rerequestBundle)
+        );
+        attach('rerequest', 206);
 
         signoff('stale-pending', first, 'read full diff');
-        blind('stale-pending', first.headSha, temp);
+        const stalePendingTicket = blind('stale-pending', first.headSha, temp).ticket;
         signoff('stale-signoff', first, 'read full diff');
         const staleSignoffTicket = blind('stale-signoff', first.headSha, temp).ticket;
         cli(
@@ -1430,12 +1586,330 @@ describe('delivery entry points', () => {
             repository
         );
         expectRawDiff(lanePath, second);
-        signoff('stale-pending', second, 'read second full diff');
-        expect(() => attach('stale-pending', 204)).toThrow('blind ticket does not match the current signoff');
         expect(() => attach('stale-signoff', 205)).toThrow('fresh exact-head worker signoff required');
+        signoff('stale-pending', second, 'read second full diff');
+        signoff('stale-signoff', second, 'read second full diff');
+        const retiredView = workerView();
+        expect(retiredView.dispatches.find((dispatch: any) => dispatch.id === stalePendingTicket.id)).toBeUndefined();
+        expect(retiredView.dispatches.find((dispatch: any) => dispatch.id === staleSignoffTicket.id)).toBeUndefined();
+        attach('stale-pending', 204);
+        attach('stale-signoff', 205);
         const finalView = workerView();
-        for (const sliceId of ['unbound', 'stale-pending', 'stale-signoff']) {
-            expect(finalView.slices.find((slice: any) => slice.id === sliceId).pr).toBeUndefined();
+        for (const [sliceId, pr] of [
+            ['alias-pending', 201],
+            ['unbound', 203],
+            ['rerequest', 206],
+            ['stale-pending', 204],
+            ['stale-signoff', 205],
+        ] as const) {
+            expect(finalView.slices.find((slice: any) => slice.id === sliceId).pr).toBe(pr);
         }
+        expect(finalView.slices.find((slice: any) => slice.id === 'unbound-reject').pr).toBeUndefined();
+    }, 60000);
+    it('records dispatch outcomes and refuses invalid transitions', () => {
+        const fixture = createFixtureRepository('dispatch-state');
+        const repository = fixture.repository;
+        const lanePath = fixture.worktree;
+        const dispatchStore = join(temp, 'dispatch-state-store');
+        const call = (role: string, action: string, actor: string, input: object): any =>
+            cli(role, action, actor, input, dispatchStore, undefined, repository);
+        call('manager', 'init', 'manager', { projectId: 'dispatch-state-project' });
+        call('manager', 'register', 'manager', {
+            sliceId: 'dispatch-slice',
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: lanePath,
+            branch: 'feat/dispatch-state',
+            priority: 'high',
+            budget: 'small',
+        });
+        const range = call('worker', 'review-diff', 'worker', { sliceId: 'dispatch-slice' });
+        expectRawDiff(lanePath, range);
+        call('worker', 'signoff', 'worker', {
+            sliceId: 'dispatch-slice',
+            baseSha: range.baseSha,
+            headSha: range.headSha,
+            digest: range.digest,
+            reviewedFullDiff: true,
+            evidence: 'read full diff',
+        });
+        const blind = (stance: string): any =>
+            call('worker', 'blind', 'worker', {
+                sliceId: 'dispatch-slice',
+                headSha: range.headSha,
+                stance,
+                bundle: temp,
+            });
+        const ticketFor = (ticketId: string): any =>
+            call('worker', 'resume', 'worker', {}).dispatches.find((dispatch: any) => dispatch.id === ticketId);
+        const record = (ticketId: string, extra: object): any =>
+            call('worker', 'record-dispatch', 'worker', {
+                sliceId: 'dispatch-slice',
+                id: ticketId,
+                ...extra,
+            });
+        const first = blind('correctness').ticket;
+        record(first.id, { outcome: 'session', sessionId: 'session-one', model: 'fixture-model' });
+        expect(ticketFor(first.id)).toEqual({
+            ...first,
+            status: 'session',
+            session: { id: 'session-one', headSha: range.headSha },
+            model: 'fixture-model',
+        });
+        const second = blind('security').ticket;
+        record(second.id, { outcome: 'handoff-only' });
+        expect(ticketFor(second.id)).toEqual({ ...second, status: 'handoff-only' });
+        expect(() =>
+            record(second.id, { outcome: 'session', sessionId: 'session-two', model: 'fixture-model' })
+        ).toThrow('ticket not pending for owner');
+        const third = blind('third').ticket;
+        expect(() => record(third.id, { outcome: 'session' })).toThrow('missing sessionId');
+        expect(() => record(third.id, { outcome: 'session', sessionId: 'session-three' })).toThrow('missing model');
+        expect(() => record(third.id, { outcome: 'unexpected' })).toThrow('unknown dispatch outcome');
+        expect(ticketFor(third.id).status).toBe('pending');
+        expect(() =>
+            record(third.id, { outcome: 'session', sessionId: 'session-one', model: 'fixture-model' })
+        ).toThrow('session reused');
+        expect(() => record(third.id, { outcome: 'session', sessionId: 'worker', model: 'fixture-model' })).toThrow(
+            'session reused'
+        );
+        expect(ticketFor(third.id).status).toBe('pending');
+        editLatestStore(dispatchStore, (tree) => {
+            tree.dispatches[third.id].owner = 'different-worker';
+        });
+        expect(() => record(third.id, { outcome: 'handoff-only' })).toThrow('ticket not pending for owner');
+    }, 60000);
+    it('revalidates every blind ticket on a slice before attaching a PR', () => {
+        const fixture = createFixtureRepository('multiple-blind');
+        const repository = fixture.repository;
+        const lanePath = fixture.worktree;
+        const multipleStore = join(temp, 'multiple-blind-store');
+        const call = (role: string, action: string, actor: string, input: object): any =>
+            cli(role, action, actor, input, multipleStore, undefined, repository);
+        call('manager', 'init', 'manager', { projectId: 'multiple-blind-project' });
+        call('manager', 'register', 'manager', {
+            sliceId: 'multiple-slice',
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: lanePath,
+            branch: 'feat/multiple-blind',
+            priority: 'high',
+            budget: 'small',
+        });
+        const range = call('worker', 'review-diff', 'worker', { sliceId: 'multiple-slice' });
+        const patch = expectRawDiff(lanePath, range);
+        call('worker', 'signoff', 'worker', {
+            sliceId: 'multiple-slice',
+            baseSha: range.baseSha,
+            headSha: range.headSha,
+            digest: range.digest,
+            reviewedFullDiff: true,
+            evidence: 'read full diff',
+        });
+        const pr = 301;
+        const bundleDir = join(repository, '.agents', 'review-bundles', `${pr}-${String(range.headSha)}`);
+        writeBundle(bundleDir, pr, range, patch);
+        const first = call('worker', 'blind', 'worker', {
+            sliceId: 'multiple-slice',
+            headSha: range.headSha,
+            stance: 'correctness',
+            bundle: bundleDir,
+        }).ticket;
+        const second = call('worker', 'blind', 'worker', {
+            sliceId: 'multiple-slice',
+            headSha: range.headSha,
+            stance: 'security',
+            bundle: bundleDir,
+        }).ticket;
+        expect(first.id).not.toBe(second.id);
+        expect(call('worker', 'resume', 'worker', {}).dispatches).toHaveLength(2);
+        call('worker', 'record-dispatch', 'worker', {
+            sliceId: 'multiple-slice',
+            id: first.id,
+            outcome: 'session',
+            sessionId: 'multiple-session',
+            model: 'fixture-model',
+        });
+        call('worker', 'record-dispatch', 'worker', {
+            sliceId: 'multiple-slice',
+            id: second.id,
+            outcome: 'handoff-only',
+        });
+        editLatestStore(multipleStore, (tree) => {
+            delete tree.dispatches[second.id].bundle;
+        });
+        expect(() => call('manager', 'attach-pr', 'manager', { sliceId: 'multiple-slice', pr })).toThrow(
+            'blind ticket does not match the current signoff'
+        );
+        expect(
+            call('worker', 'resume', 'worker', {}).slices.find((slice: any) => slice.id === 'multiple-slice').pr
+        ).toBeUndefined();
+        editLatestStore(multipleStore, (tree) => {
+            tree.dispatches[second.id].bundle = realpathSync(bundleDir);
+        });
+        call('manager', 'attach-pr', 'manager', { sliceId: 'multiple-slice', pr });
+        const view = call('worker', 'resume', 'worker', {});
+        expect(view.slices.find((slice: any) => slice.id === 'multiple-slice').pr).toBe(pr);
+        expect(view.dispatches).toHaveLength(2);
+        expect(view.dispatches.every((dispatch: any) => dispatch.bundle === realpathSync(bundleDir))).toBe(true);
+    }, 60000);
+    it('refuses review-diff and signoff while the lane is dirty', () => {
+        const fixture = createFixtureRepository('dirty-lane');
+        const repository = fixture.repository;
+        const lanePath = fixture.worktree;
+        const dirtyStore = join(temp, 'dirty-lane-store');
+        const call = (role: string, action: string, actor: string, input: object): any =>
+            cli(role, action, actor, input, dirtyStore, undefined, repository);
+        call('manager', 'init', 'manager', { projectId: 'dirty-lane-project' });
+        call('manager', 'register', 'manager', {
+            sliceId: 'dirty-slice',
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: lanePath,
+            branch: 'feat/dirty-lane',
+            priority: 'high',
+            budget: 'small',
+        });
+        const clean = call('worker', 'review-diff', 'worker', { sliceId: 'dirty-slice' });
+        expectRawDiff(lanePath, clean);
+        const attestation = {
+            sliceId: 'dirty-slice',
+            baseSha: clean.baseSha,
+            headSha: clean.headSha,
+            digest: clean.digest,
+            reviewedFullDiff: true,
+            evidence: 'read full diff',
+        };
+        writeFileSync(join(lanePath, 'example'), 'dirty\n');
+        expect(() => call('worker', 'review-diff', 'worker', { sliceId: 'dirty-slice' })).toThrow('lane must be clean');
+        expect(() => call('worker', 'signoff', 'worker', attestation)).toThrow('lane must be clean');
+        git(lanePath, 'add', 'example');
+        expect(() => call('worker', 'review-diff', 'worker', { sliceId: 'dirty-slice' })).toThrow('lane must be clean');
+        expect(() => call('worker', 'signoff', 'worker', attestation)).toThrow('lane must be clean');
+        git(lanePath, 'restore', '--source=HEAD', '--staged', '--worktree', 'example');
+        const restored = call('worker', 'review-diff', 'worker', { sliceId: 'dirty-slice' });
+        expect(restored.baseSha).toBe(clean.baseSha);
+        expect(restored.headSha).toBe(clean.headSha);
+        expect(restored.digest).toBe(clean.digest);
+        call('worker', 'signoff', 'worker', attestation);
+        expect(call('worker', 'resume', 'worker', {}).slices[0].signoff).toMatchObject({
+            baseSha: clean.baseSha,
+            headSha: clean.headSha,
+            digest: clean.digest,
+            worker: 'worker',
+        });
+    }, 60000);
+    it('carries exact non-UTF-8 review diff bytes alongside the readable patch', () => {
+        const fixture = createFixtureRepository('non-utf8-diff');
+        const repository = fixture.repository;
+        const lanePath = fixture.worktree;
+        const nonUtf8Store = join(temp, 'non-utf8-store');
+        const call = (role: string, action: string, actor: string, input: object): any =>
+            cli(role, action, actor, input, nonUtf8Store, undefined, repository);
+        call('manager', 'init', 'manager', { projectId: 'non-utf8-project' });
+        call('manager', 'register', 'manager', {
+            sliceId: 'non-utf8-slice',
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: lanePath,
+            branch: 'feat/non-utf8-diff',
+            priority: 'high',
+            budget: 'small',
+        });
+        writeFileSync(
+            join(lanePath, 'latin1.txt'),
+            Buffer.concat([Buffer.from('caf'), Buffer.from([0xe9]), Buffer.from('\n')])
+        );
+        git(lanePath, 'add', 'latin1.txt');
+        git(lanePath, 'commit', '-m', 'add latin1 bytes');
+        const diff = call('worker', 'review-diff', 'worker', { sliceId: 'non-utf8-slice' });
+        const raw = rawDiff(lanePath, diff);
+        expect(raw.includes(Buffer.from([0xe9]))).toBe(true);
+        expect(diff.patchBase64).toBeTypeOf('string');
+        expect(Buffer.from(diff.patch, 'utf8').equals(raw)).toBe(false);
+        expect(diff.patch).toContain('\uFFFD');
+        const decoded = Buffer.from(diff.patchBase64, 'base64');
+        expect(decoded.equals(raw)).toBe(true);
+        expect(decoded.includes(Buffer.from([0xe9]))).toBe(true);
+        expect(createHash('sha256').update(decoded).digest('hex')).toBe(diff.digest);
+        expectRawDiff(lanePath, diff);
+        call('worker', 'signoff', 'worker', {
+            sliceId: 'non-utf8-slice',
+            baseSha: diff.baseSha,
+            headSha: diff.headSha,
+            digest: diff.digest,
+            reviewedFullDiff: true,
+            evidence: 'reviewed exact bytes',
+        });
+        expect(call('worker', 'resume', 'worker', {}).slices[0].signoff.digest).toBe(diff.digest);
+    }, 60000);
+    it('refuses mismatched bundle bindings and escaping generated artifacts', () => {
+        const fixture = createFixtureRepository('bundle-validation');
+        const repository = fixture.repository;
+        const lanePath = fixture.worktree;
+        const bundleStore = join(temp, 'bundle-validation-store');
+        const call = (role: string, action: string, actor: string, input: object): any =>
+            cli(role, action, actor, input, bundleStore, undefined, repository);
+        call('manager', 'init', 'manager', { projectId: 'bundle-validation-project' });
+        call('manager', 'register', 'manager', {
+            sliceId: 'bundle-slice',
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: lanePath,
+            branch: 'feat/bundle-validation',
+            priority: 'high',
+            budget: 'small',
+        });
+        const range = call('worker', 'review-diff', 'worker', { sliceId: 'bundle-slice' });
+        const patch = expectRawDiff(lanePath, range);
+        call('worker', 'signoff', 'worker', {
+            sliceId: 'bundle-slice',
+            baseSha: range.baseSha,
+            headSha: range.headSha,
+            digest: range.digest,
+            reviewedFullDiff: true,
+            evidence: 'read full diff',
+        });
+        const pr = 401;
+        const bundleDir = join(repository, '.agents', 'review-bundles', `${pr}-${String(range.headSha)}`);
+        writeBundle(bundleDir, pr, range, patch);
+        expect(
+            call('worker', 'blind', 'worker', {
+                sliceId: 'bundle-slice',
+                headSha: range.headSha,
+                stance: 'correctness',
+                bundle: bundleDir,
+            }).granted
+        ).toBe(true);
+        const attach = (): void => {
+            call('manager', 'attach-pr', 'manager', { sliceId: 'bundle-slice', pr });
+        };
+        for (const manifest of [
+            { baseSha: '0'.repeat(40) },
+            { headSha: 'f'.repeat(40) },
+            { pr: pr + 1 },
+            { baseRefName: 'release' },
+        ]) {
+            writeBundle(bundleDir, pr, range, patch, { manifest });
+            expect(attach).toThrow('bundle does not match lane');
+        }
+        writeBundle(bundleDir, pr, range, patch);
+        const outsideArtifact = join(temp, 'bundle-validation-outside.txt');
+        writeFileSync(outsideArtifact, 'outside\n');
+        symlinkSync(outsideArtifact, join(bundleDir, 'escape.txt'));
+        writeBundle(bundleDir, pr, range, patch, { generated: [...requiredBundleArtifacts, 'escape.txt'] });
+        expect(attach).toThrow('invalid manifest');
+        rmSync(join(bundleDir, 'escape.txt'));
+        writeFileSync(join(bundleDir, 'ordinary.txt'), 'ordinary\n');
+        writeBundle(bundleDir, pr, range, patch, { generated: [...requiredBundleArtifacts, 'ordinary.txt'] });
+        attach();
+        const view = call('worker', 'resume', 'worker', {});
+        expect(view.slices[0].pr).toBe(pr);
+        expect(view.dispatches[0].bundle).toBe(realpathSync(bundleDir));
     }, 60000);
 });
