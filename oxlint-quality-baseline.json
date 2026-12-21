@@ -2288,11 +2288,6 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/transformers/llmActionStrategies/__tests__/trackRoutingDeviceStrategies.spec.ts": {
-        "vitest/expect-expect": {
-            "count": 13
-        }
-    },
     "src/modules/AiRuntime/transformers/llmActionStrategies/__tests__/transportTimelineStrategy.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
