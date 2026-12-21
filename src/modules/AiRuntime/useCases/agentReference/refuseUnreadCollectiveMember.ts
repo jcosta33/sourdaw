@@ -1,5 +1,5 @@
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
-import { type Token } from './protectionObjectForms';
+import { LEVEL_CONTROL_WORDS, TRACK_KIND_NOUNS, type Token } from './protectionObjectForms';
 
 /**
  * The words that name the rest of the mix or a plural collectively. Deliberately without `all`, `any`,
@@ -24,16 +24,47 @@ const COLLECTIVE_MARKERS: ReadonlySet<string> = new Set([
     'both',
 ]);
 
-/** Nouns for things on a track: the clip and device readers own those, so a member about them reads as before. */
-const NON_TRACK_NOUN = /^(?:clip|region|note|section|marker|take|device|plugin|ins|effect|insert|send)s?$/u;
-/** A phrase after one of these places the member's noun rather than being it ("the other clips in the mix"). */
-const PLACE_PREPOSITIONS: ReadonlySet<string> = new Set(['in', 'on', 'at', 'for', 'from', 'during']);
+const TRACK_NOUNS: ReadonlySet<string> = new Set([
+    ...[...TRACK_KIND_NOUNS, 'instrument', 'thing'].flatMap((noun) => [
+        noun,
+        `${noun}${noun.endsWith('s') ? 'es' : 's'}`,
+    ]),
+    'stuff',
+]);
+/** The mixer controls of a track itself; a send, a device or automation is something else's. */
+const TRACK_CONTROLS: readonly string[] = [...LEVEL_CONTROL_WORDS, 'pan', 'mute', 'solo'];
+/** Every word, beside the markers, that a member about tracks and the mix alone is written with. */
+const MIX_WORDS: ReadonlySet<string> = new Set([
+    ...['and', 'the', 'my', 'our', 'your', 'it', 'all', 'any', 'each', 'of', 's'],
+    ...['exactly', 'just', 'completely', 'totally'],
+    ...TRACK_NOUNS,
+    ...TRACK_CONTROLS.flatMap((control) => [control, `${control}s`]),
+]);
+const MIX_TAIL = /\sin\sthe\smix$/u;
 
-/** Whether the noun the member is about names something other than a track or the mix. */
-function namesNonTrackNoun(tokens: readonly Token[]): boolean {
-    const place = tokens.findIndex((token) => PLACE_PREPOSITIONS.has(token.lower));
-    const head = tokens[(place === -1 ? tokens.length : place) - 1];
-    return head !== undefined && NON_TRACK_NOUN.test(head.lower);
+function isProjectName(token: Token): boolean {
+    return token.text.includes(PROJECT_REFERENCE_MASK_GLYPH);
+}
+
+/** Whether a project name is written as a track's, by a track noun after it ("the rest of the Bass track"). */
+function namesTrackByNoun(tokens: readonly Token[], index: number): boolean {
+    const after = tokens.slice(index).find((token) => !isProjectName(token));
+    return after !== undefined && TRACK_NOUNS.has(after.lower);
+}
+
+/** Whether every word of the member is about tracks and the mix, so no other reader can own what it keeps. */
+function speaksOfTracksAlone(tokens: readonly Token[]): boolean {
+    const phrase = tokens.map((token) => token.lower).join(' ');
+    const stated = MIX_TAIL.test(phrase) ? tokens.slice(0, -3) : tokens;
+    return stated.every((token, index) => {
+        if (token.quoted) {
+            return false;
+        }
+        if (isProjectName(token)) {
+            return namesTrackByNoun(stated, index);
+        }
+        return COLLECTIVE_MARKERS.has(token.lower) || MIX_WORDS.has(token.lower);
+    });
 }
 
 /** The pronouns whose own possessive ("everyone's levels") describes the mix rather than naming what to keep. */
@@ -58,13 +89,11 @@ export function refuseUnreadCollectiveMember<Member extends { kind: string }>(
     const onlyNames = 'onlyNames' in member && member.onlyNames === true;
     const protectsNothing = member.kind === 'ignore' || (member.kind === 'bound' && !onlyNames);
     const outOfScope = !strict || restTrackIds === null || (lead !== 'verb' && lead !== null);
-    if (outOfScope || !protectsNothing || namesNonTrackNoun(tokens)) {
+    if (outOfScope || !protectsNothing || !speaksOfTracksAlone(tokens)) {
         return member;
     }
     const collective = tokens.some(
         (token, index) =>
-            !token.quoted &&
-            !token.text.includes(PROJECT_REFERENCE_MASK_GLYPH) &&
             COLLECTIVE_MARKERS.has(token.lower) &&
             // The tokenizer splits a possessive into the word and an `s`.
             !(POSSESSIVE_PRONOUNS.has(token.lower) && tokens[index + 1]?.lower === 's')

@@ -2799,6 +2799,20 @@ describe('a protection of the rest of the mix, a plural pronoun or the selected 
         expect(result.actions).toEqual([{ type: 'setAllVelocities', payload: { clipId: loop.id, velocity: 96 } }]);
     });
 
+    // A noun the backstop does not know belongs to another reader, so the request grounds.
+    it.each(['keep the other reverbs unchanged', 'keep the rest of the chorus unchanged'])(
+        'grounds the Vocals cut beside "%s"',
+        (protection) => {
+            const result = bridge(
+                [gainCall(vocals.id, { deltaDb: -3 })],
+                `turn the Vocals down 3 dB and ${protection}`
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([gainAction(vocals.id, { deltaDb: -3 })]);
+        }
+    );
+
     it.each(['keep them unchanged', 'keep them locked'])(
         'refuses "turn the Vocals down 3 dB and %s", naming the pronoun',
         (protection) => {

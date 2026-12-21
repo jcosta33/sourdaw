@@ -4,7 +4,18 @@ import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectR
 import { CLOSER_WORDS, PROTECTION_VERB, STAY_VERB } from './readProtectionSlots';
 import { readRoleFamilyWords } from './roleFamilyWords';
 
-const REST_NAMES = String.raw`(?:(?:everything|everyone|everybody|anything)(?:\s+else)?|the\s+rest|(?:all\s+)?the\s+others?|all(?:\s+others?)?)`;
+const REST_NAMES = `(?:${[
+    String.raw`everything\s+in\s+the\s+mix`,
+    String.raw`(?:everything|everyone|everybody|anything)(?:\s+else)?`,
+    String.raw`the\s+rest(?:\s+of\s+the\s+(?:mix|tracks))?`,
+    String.raw`every(?:\s+other)?\s+(?:track|channel)`,
+    String.raw`(?:all\s+(?:the\s+)?(?:other\s+)?|the\s+other\s+)(?:tracks|channels)`,
+    String.raw`(?:all\s+)?the\s+others?`,
+    String.raw`all(?:\s+others?)?`,
+].join('|')})`;
+/** An exception may be set off from what it excepts by a comma or brackets ("everything (but Vocals) alone"). */
+const OPENS_ASIDE = String.raw`(?:\s*[,(]\s*|\s+)`;
+const CLOSES_ASIDE = String.raw`(?:\s*[,)]\s*|\s+)`;
 const EXCEPTION = String.raw`(?:but|besides|except(?:\s+for)?|other\s+than|apart\s+from)`;
 const KEPT_STATE = String.raw`(?:as-is|${CLOSER_WORDS})`;
 
@@ -22,9 +33,9 @@ const EXCEPTED_REST_CLAUSES = [
     // "keep the rest as-is": the hyphenated closer is no closing word of the closed forms.
     String.raw`\b${PROTECTION_VERB}\s+${REST_NAMES}\s+as-is\b`,
     // "leave everything but Vocals alone", "keep the others besides Vocals unchanged".
-    String.raw`\b${PROTECTION_VERB}\s+${REST_NAMES}\s+${EXCEPTION}\s+${EXCEPTED_LIST}\s+${KEPT_STATE}\b`,
+    String.raw`\b${PROTECTION_VERB}\s+${REST_NAMES}${OPENS_ASIDE}${EXCEPTION}\s+${EXCEPTED_LIST}${CLOSES_ASIDE}${KEPT_STATE}\b`,
     // "everything besides Vocals stays unchanged".
-    String.raw`\b${REST_NAMES}\s+${EXCEPTION}\s+${EXCEPTED_LIST}\s+${STAY_VERB}\s+${KEPT_STATE}\b`,
+    String.raw`\b${REST_NAMES}${OPENS_ASIDE}${EXCEPTION}\s+${EXCEPTED_LIST}${CLOSES_ASIDE}${STAY_VERB}\s+${KEPT_STATE}\b`,
 ].map((source) => new RegExp(source, 'giu'));
 
 /**

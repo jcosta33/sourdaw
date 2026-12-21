@@ -280,6 +280,16 @@ describe('a collective protection the closed forms do not read', () => {
         'leave everything but "Vocals" alone',
         'leave everything except for the drum tracks, Bass and Vocals alone',
         'everything besides Vocals stays unchanged',
+        'leave every track but Vocals alone',
+        'leave every other channel but Vocals alone',
+        'keep all tracks except Vocals unchanged',
+        'keep all the other channels except Vocals unchanged',
+        'keep the other tracks except Vocals unchanged',
+        'keep the rest of the mix except Vocals unchanged',
+        'keep the rest of the tracks except Vocals unchanged',
+        'leave everything in the mix but Vocals alone',
+        'keep everything, except Vocals, unchanged',
+        'leave everything (but Vocals) alone',
     ])('reports the excepted clause "%s" unresolved', (protection) => {
         expect(readCore(`${CUT}${protection}`)).toEqual({ ...NOTHING, unresolved: [protection] });
     });
@@ -323,8 +333,46 @@ describe('a collective protection the closed forms do not read', () => {
         'keep both Drums clips unchanged',
         'keep the other effects unchanged',
         'keep both sends unchanged',
+        'keep the other reverbs unchanged',
+        'keep the rest of the chorus unchanged',
+        'keep the other compressors unchanged',
+        "keep the other sends' levels unchanged",
+        'keep the other clip gains unchanged',
+        'keep the other automation lanes unchanged',
+        'keep both EQs unchanged',
+        'keep the other plugin settings unchanged',
+        "keep the Vocals' other settings unchanged",
+        'keep everything else about the Vocals unchanged',
+        'keep both choruses unchanged',
+        'keep those frequencies intact',
     ])('reads nothing from "%s"', (protection) => {
         expect(readCore(`${CUT}${protection}`)).toEqual(NOTHING);
+    });
+
+    it.each([
+        'any other track',
+        'any other tracks',
+        'any other channel',
+        'any other channels',
+        'any of the other tracks',
+        'any of the other channels',
+        'all instruments',
+        'all the instruments',
+        'every instrument',
+        'each instrument',
+        'the whole mix',
+        'the entire mix',
+        'all of the mix',
+    ])('"keep %s unchanged" protects every track but the request\'s target', (member) => {
+        expect(readCore(`${CUT}keep ${member} unchanged`)).toEqual({ ...NOTHING, protectedTrackIds: REST_IDS });
+    });
+
+    it('protects every other track from "don\'t touch any other tracks"', () => {
+        expect(readCore(`${CUT}don't touch any other tracks`)).toEqual({ ...NOTHING, protectedTrackIds: REST_IDS });
+    });
+
+    it.each(['each', 'each one', 'every one', 'all three'])('reports "keep %s unchanged" unresolved', (member) => {
+        expect(readCore(`${CUT}keep ${member} unchanged`)).toEqual({ ...NOTHING, unresolved: [member] });
     });
 
     // "make the vocals the same" is its own closed clause, as on main; the excepted form must not swallow it.

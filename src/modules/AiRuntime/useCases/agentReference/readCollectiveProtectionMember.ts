@@ -8,11 +8,11 @@ import { CONNECTIVE_WORDS, REST_OF_MIX, protectionObjectForms, type Token } from
  * are read by the selection phrases.
  */
 const PLURAL_PRONOUN =
-    /^(?:them|they|these|those|both|all|(?:all|each|every\s+one|both)\s+of\s+(?:them|these|those)|them\s+all|(?:these|those)\s+(?:tracks|channels|ones|two|three)|the\s+(?:two|three)\s+of\s+them)$/u;
+    /^(?:them|they|these|those|both|all|all\s+three|each(?:\s+one)?|every\s+one|(?:all|each|every\s+one|both)\s+of\s+(?:them|these|those)|them\s+all|(?:these|those)\s+(?:tracks|channels|ones|two|three)|the\s+(?:two|three)\s+of\s+them)$/u;
 
 /** The forms of the rest of the mix beside `REST_OF_MIX`, which other readers share and this one leaves alone. */
 const REST_OF_MIX_MORE =
-    /^(?:(?:all|every|each)\s+(?:the\s+)?(?:tracks?|channels?)|(?:every\s+other|the\s+other)\s+channels?|all\s+the\s+(?:others|rest)|everyone\s+else|the\s+(?:other|remaining)\s+ones)$/u;
+    /^(?:(?:all|every|each)\s+(?:the\s+)?(?:tracks?|channels?|instruments?)|(?:every\s+other|the\s+other)\s+channels?|any\s+other\s+(?:tracks?|channels?)|any\s+of\s+the\s+other\s+(?:tracks|channels)|the\s+(?:whole|entire)\s+mix|all\s+of\s+the\s+mix|all\s+the\s+(?:others|rest)|everyone\s+else|the\s+(?:other|remaining)\s+ones)$/u;
 
 const OWNER_PREPOSITIONS: ReadonlySet<string> = new Set(['of', 'on']);
 
