@@ -27,6 +27,10 @@ function newRecord() {
     });
 }
 
+function unexpectedCall(): never {
+    throw new Error('a refused preparation must not reach the wiring');
+}
+
 function wiringThatRefuses(record: ReturnType<typeof newRecord>, error: Error): () => void {
     return () => {
         createLiveWiring(
@@ -42,6 +46,11 @@ function wiringThatRefuses(record: ReturnType<typeof newRecord>, error: Error): 
                 prepare: () => {
                     throw error;
                 },
+                // Never reached; doubles so no default here can switch a device.
+                install: () => () => undefined,
+                switchOutput: unexpectedCall,
+                restore: unexpectedCall,
+                hold: unexpectedCall,
             }
         );
     };

@@ -104,6 +104,8 @@ describe('a live run killed the way the resource guard kills it (#8651)', () => 
                 writeFileSync(outputFile(), snapshot.output);
                 return { ok: readOutput() === snapshot.output, readBack: readOutput(), error: null };
             },
+            // A double, so a refusal (a reused runner pid) never reaches the real device switch.
+            hold: () => ({ ok: true, readBack: 'BlackHole 2ch', error: null }),
         });
 
         expect(recovered).toMatchObject({ action: 'restored', restoreTo: 'Built-in Speakers' });

@@ -20,6 +20,11 @@ const PENDING = {
 };
 const CONFIRMED = { root: 1, members: [1], survivors: [], confirmed: true, error: null };
 
+/** Stands for the branch a settle must not take; the real default there would switch a device. */
+function unexpectedSwitch(): never {
+    throw new Error('the settle took the wrong branch');
+}
+
 describe('a switch only counts when it reads back (#8651)', () => {
     const state = { directory: '' };
 
@@ -87,7 +92,7 @@ describe('a switch only counts when it reads back (#8651)', () => {
             SNAPSHOT,
             CONFIRMED,
             () => restore,
-            holdOnBlackHole,
+            unexpectedSwitch,
             () => undefined
         );
 
@@ -106,7 +111,7 @@ describe('a switch only counts when it reads back (#8651)', () => {
         const settled = settleOutput(
             SNAPSHOT,
             unconfirmed,
-            restoreOutput,
+            unexpectedSwitch,
             () => held,
             () => undefined
         );
@@ -125,7 +130,7 @@ describe('a switch only counts when it reads back (#8651)', () => {
         const settled = settleOutput(
             SNAPSHOT,
             unconfirmed,
-            restoreOutput,
+            unexpectedSwitch,
             () => holdOnBlackHole({ set: () => 'Built-in Speakers' }),
             (line) => lines.push(line)
         );
@@ -147,7 +152,7 @@ describe('a switch only counts when it reads back (#8651)', () => {
         const settled = settleOutput(
             SNAPSHOT,
             unconfirmed,
-            restoreOutput,
+            unexpectedSwitch,
             () => {
                 throw new Error('SwitchAudioSource timed out');
             },
@@ -171,7 +176,7 @@ describe('a switch only counts when it reads back (#8651)', () => {
         const settled = settleOutput(
             SNAPSHOT,
             unconfirmed,
-            restoreOutput,
+            unexpectedSwitch,
             () => holdOnBlackHole({ set: (name) => name }),
             (line) => lines.push(line)
         );
@@ -188,7 +193,7 @@ describe('a switch only counts when it reads back (#8651)', () => {
             SNAPSHOT,
             CONFIRMED,
             () => restore,
-            holdOnBlackHole,
+            unexpectedSwitch,
             () => undefined
         );
 
