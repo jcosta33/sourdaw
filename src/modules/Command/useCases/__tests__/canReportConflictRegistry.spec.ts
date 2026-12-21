@@ -823,6 +823,7 @@ function createBacteriaConflictFixture(): DivergedFixture {
                     label: 'Load Bitcrush Cascade',
                     before: { name: 'Bitcrush Cascade', deviceState: null, parameterValues: { band2_bitDepth: 4 } },
                     after: { name: 'Init', deviceState: null, parameterValues: { band2_bitDepth: null } },
+                    deviceStateDataKeys: ['modAssignments'],
                 },
             } satisfies AppAction;
             expect(getCommandHandler(inverse)?.validate?.(inverse, { actions: [inverse], actionIndex: 0 })).toBe(true);

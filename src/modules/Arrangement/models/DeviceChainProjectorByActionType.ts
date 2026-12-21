@@ -121,7 +121,6 @@ export const deviceChainProjectorByActionType: {
         projectFactoryPatch(devices, {
             ...action.payload,
             deviceType: DEVICE_TYPE_IDS.bacteria,
-            deviceStateDataKeys: ['modAssignments'],
         }),
     setCrustFactoryPreset: null,
     setGlutenFactoryPreset: null,

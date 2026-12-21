@@ -2,6 +2,7 @@ import { type HandlerSessionActionEntry } from '#/utils/handlerContract';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { type BacteriaFactoryPatchAction, type BacteriaFactoryPatchSnapshot } from '../events/bacteriaAppActions';
+import { BACTERIA_FACTORY_OWNED_DEVICE_STATE_FIELDS } from '../models/BacteriaFactoryPatchDeviceState';
 import { bacteriaFactoryParameters } from '../useCases/bacteriaParamBridge/bacteriaFactoryParameters';
 
 type Payload = BacteriaFactoryPatchAction['payload'];
@@ -44,19 +45,34 @@ function validFootprint(before: BacteriaFactoryPatchSnapshot, after: BacteriaFac
     );
 }
 
+function validDeviceIds(value: unknown, deviceId: string): value is readonly string[] {
+    return (
+        Array.isArray(value) &&
+        Array.from(value).every(validName) &&
+        new Set(value).size === value.length &&
+        value.includes(deviceId)
+    );
+}
+
+function validOwnedDeviceStateFields(value: unknown): value is readonly string[] {
+    return (
+        Array.isArray(value) &&
+        value.length === BACTERIA_FACTORY_OWNED_DEVICE_STATE_FIELDS.length &&
+        value.every((key, index) => key === BACTERIA_FACTORY_OWNED_DEVICE_STATE_FIELDS[index])
+    );
+}
+
 export function validBacteriaFactoryPatchCapture(payload: unknown): payload is Payload {
     return (
         isRecord(payload) &&
-        Object.keys(payload).length === 6 &&
+        Object.keys(payload).length === 7 &&
         validName(payload.deviceId) &&
         validName(payload.trackId) &&
         validName(payload.label) &&
-        Array.isArray(payload.deviceIds) &&
-        Array.from(payload.deviceIds).every(validName) &&
-        new Set(payload.deviceIds).size === payload.deviceIds.length &&
-        payload.deviceIds.includes(payload.deviceId) &&
+        validDeviceIds(payload.deviceIds, payload.deviceId) &&
         validSnapshot(payload.before) &&
         validSnapshot(payload.after) &&
+        validOwnedDeviceStateFields(payload.deviceStateDataKeys) &&
         validFootprint(payload.before, payload.after)
     );
 }

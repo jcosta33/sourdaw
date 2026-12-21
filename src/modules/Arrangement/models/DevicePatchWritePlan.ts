@@ -77,7 +77,9 @@ function projectPlannedPatch(device: Device, step: Extract<PlannedDeviceWriteSte
         return projectCapturedDevicePatchWithMetadata(device, step.expected, step.after, step.preservedMetadata);
     }
     if (step.deviceStateDataKeys) {
-        return projectCapturedDevicePatchScoped(device, step.expected, step.after, step.deviceStateDataKeys);
+        return projectCapturedDevicePatchScoped(device, step.expected, step.after, {
+            deviceStateDataKeys: step.deviceStateDataKeys,
+        });
     }
     return projectCapturedDevicePatch(device, step.expected, step.after);
 }

@@ -195,14 +195,19 @@ export function projectCapturedDevicePatch(
     return projectCapturedDevicePatchWithOptions(device, expected, next, { mode });
 }
 
+type CapturedDevicePatchScopedOptions = {
+    deviceStateDataKeys: DevicePatchStateFieldScope;
+    mode?: 'authored' | 'restore-captured';
+};
+
 /** Compile a field-scoped footprint that carries the device's sibling `deviceState` fields. */
 export function projectCapturedDevicePatchScoped(
     device: Device,
     expected: DevicePatchState,
     next: DevicePatchState,
-    deviceStateDataKeys: DevicePatchStateFieldScope
+    { deviceStateDataKeys, mode }: CapturedDevicePatchScopedOptions
 ): Device | null {
-    return projectCapturedDevicePatchWithOptions(device, expected, next, { deviceStateDataKeys });
+    return projectCapturedDevicePatchWithOptions(device, expected, next, { deviceStateDataKeys, mode });
 }
 
 /** Compile an exact write from the projected device's captured leaves. */

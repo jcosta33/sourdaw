@@ -177,6 +177,7 @@ describe('plannedDeviceWriteStepByActionType', () => {
                 label: 'Load Bitcrush Cascade',
                 before,
                 after,
+                deviceStateDataKeys: ['modAssignments'],
             },
         } satisfies AppAction;
 

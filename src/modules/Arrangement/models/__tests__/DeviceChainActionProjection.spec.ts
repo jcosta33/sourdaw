@@ -325,6 +325,7 @@ describe('projectDeviceChainAction', () => {
                 label: 'Load Bitcrush Cascade',
                 before: { name: 'Bitcrush Cascade', deviceState: state, parameterValues: { band2_bitDepth: 4 } },
                 after: { name: 'Init', deviceState: null, parameterValues: { band2_bitDepth: null } },
+                deviceStateDataKeys: ['modAssignments'],
             },
         } satisfies AppAction;
 
@@ -373,6 +374,7 @@ describe('projectDeviceChainAction', () => {
                     parameterValues: { band2_bitDepth: 4 },
                 },
                 after: { name: 'Init', deviceState: afterState, parameterValues: { band2_bitDepth: null } },
+                deviceStateDataKeys: ['modAssignments'],
             },
         } satisfies AppAction;
 

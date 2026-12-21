@@ -1,4 +1,8 @@
-import { applyDevicePatchState, captureDevicePatchCommitValidation } from '#/modules/Arrangement/useCases';
+import {
+    applyDevicePatchState,
+    captureDevicePatchCommitValidation,
+    matchesDevicePatchState,
+} from '#/modules/Arrangement/useCases';
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { projectTransitionEpoch } from '#/modules/Project/stores';
 import { createHandler } from '#/utils/createHandler';
@@ -6,11 +10,6 @@ import { type HandlerExecutionResult, type HandlerValidationContext } from '#/ut
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type BacteriaFactoryPatchAction, type BacteriaFactoryPatchSnapshot } from '../events/bacteriaAppActions';
-import {
-    BACTERIA_FACTORY_OWNED_DEVICE_STATE_FIELDS,
-    bacteriaFactoryModAssignmentsMatch,
-    carryBacteriaFactoryModAssignments,
-} from '../models/BacteriaFactoryPatchDeviceState';
 import { bacteriaFactoryPatchPublication } from '../useCases/bacteriaParamBridge/bacteriaFactoryPatchPublication';
 import { readBacteriaFactoryPatchTarget } from '../useCases/bacteriaParamBridge/readBacteriaFactoryPatchTarget';
 import { reconcileBacteriaFactoryPatch } from '../useCases/bacteriaParamBridge/reconcileBacteriaFactoryPatch';
@@ -44,7 +43,7 @@ function readMatchingTarget(
         return null;
     }
     if (
-        !bacteriaFactoryModAssignmentsMatch(target.state.deviceState, expected.deviceState) ||
+        !matchesDevicePatchState(target.state.deviceState, expected.deviceState, payload.deviceStateDataKeys) ||
         !valuesEqual(target.state.parameterValues, expected.parameterValues)
     ) {
         return null;
@@ -69,7 +68,7 @@ function planTransition(payload: Payload, target: MatchedTarget): FactoryPatchTr
     return {
         expected: target.state,
         next: {
-            deviceState: carryBacteriaFactoryModAssignments(target.state.deviceState, payload.after.deviceState),
+            deviceState: payload.after.deviceState,
             parameterValues: payload.after.parameterValues,
         },
     };
@@ -86,7 +85,7 @@ function admit(action: BacteriaFactoryPatchAction, context?: HandlerValidationCo
         deviceId,
         parameterIds: Object.keys(before.parameterValues),
         requireCurrentProjection: true,
-        deviceStateDataKeys: BACTERIA_FACTORY_OWNED_DEVICE_STATE_FIELDS,
+        deviceStateDataKeys: action.payload.deviceStateDataKeys,
     });
     if (!authority) {
         return false;
@@ -128,7 +127,13 @@ function writeFactoryPatch(
             return { status: 'conflict' };
         }
         const transition = planTransition(payload, target);
-        if (!applyDevicePatchState({ deviceId, ...transition })) {
+        if (
+            !applyDevicePatchState({
+                deviceId,
+                ...transition,
+                deviceStateDataKeys: payload.deviceStateDataKeys,
+            })
+        ) {
             return { status: 'conflict' };
         }
         if (proof && !proof.captureWrittenState(transition.next)) {

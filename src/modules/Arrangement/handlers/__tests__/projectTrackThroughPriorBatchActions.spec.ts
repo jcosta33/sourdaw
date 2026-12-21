@@ -226,6 +226,7 @@ describe('projectTrackThroughPriorBatchActions', () => {
                     deviceState: { version: 1, data: { modAssignments: [nextRoute], snapshots: beforeSnapshots } },
                     parameterValues: { band2_bitDepth: null },
                 },
+                deviceStateDataKeys: ['modAssignments'],
             },
         } satisfies AppAction;
 

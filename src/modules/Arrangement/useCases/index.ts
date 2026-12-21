@@ -335,6 +335,8 @@ export { detectSongStructure } from './detectSongStructure';
 export { getFactoryPresets } from './soundPresetLibrary';
 // Published because the composition root registers the factory presets device modules ship.
 export { deviceFactoryPresetSources } from './deviceFactoryPresetSources';
+// Published because the composition root registers the Bacteria modulation projection freeze signatures read.
+export { configureBacteriaModAssignmentsProjection } from './configureBacteriaModAssignmentsProjection';
 export { stripSilence } from './stripSilence';
 export { readTransientQuantizeOutcome } from './readTransientQuantizeOutcome';
 export { getBuiltinPlugins } from './getBuiltinPlugins';
@@ -352,6 +354,7 @@ export { getMixRecipeCatalog } from './getMixRecipeCatalog';
 export { getArrangementHandlers } from './getArrangementHandlers';
 export { setDeviceState } from './device/setDeviceState';
 export { applyDevicePatchState } from './device/applyDevicePatchState';
+export { matchesDevicePatchState } from './device/matchesDevicePatchState';
 export { getPlannedDevicePatchState } from './device/getPlannedDevicePatchState';
 export { captureDevicePatchCommitValidation } from './device/captureDevicePatchCommitValidation';
 export { getDevicePatchOwnerIncarnation } from './device/getDevicePatchOwnerIncarnation';

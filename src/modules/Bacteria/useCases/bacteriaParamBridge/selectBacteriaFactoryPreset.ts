@@ -52,6 +52,7 @@ function prepareFactoryPreset(deviceId: string, preset: (typeof BACTERIA_PRESETS
                 label: `Load ${preset.name}`,
                 before: { name: session.name, deviceState: chunk, parameterValues: before },
                 after: { name: preset.name, deviceState: afterChunk, parameterValues: after },
+                deviceStateDataKeys: BACTERIA_FACTORY_OWNED_DEVICE_STATE_FIELDS,
             },
         },
     };

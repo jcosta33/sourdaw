@@ -141,7 +141,7 @@ export function projectFactoryPatch(
     if (deviceStateDataKeys === undefined) {
         next = projectCapturedDevicePatch(current, before, after);
     } else {
-        next = projectCapturedDevicePatchScoped(current, before, after, deviceStateDataKeys);
+        next = projectCapturedDevicePatchScoped(current, before, after, { deviceStateDataKeys });
     }
     if (!next) {
         return null;

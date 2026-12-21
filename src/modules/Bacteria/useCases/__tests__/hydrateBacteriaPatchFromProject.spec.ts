@@ -377,6 +377,7 @@ describe('hydrateBacteriaPatchFromProject', () => {
             label: 'Load Bitcrush Cascade',
             before: { name: 'Init', deviceState: routedChunk, parameterValues: parameters },
             after: { name: 'Bitcrush Cascade', deviceState: routedChunk, parameterValues: parameters },
+            deviceStateDataKeys: ['modAssignments'],
         };
         loadBacteriaPatch(DEVICE_ID, {
             ...DEFAULT_PATCH,

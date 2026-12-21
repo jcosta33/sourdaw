@@ -5,7 +5,10 @@ import { canonicalJson } from '#/utils/canonicalDigest';
 
 import { ClipDummy } from '../../__tests__/ClipDummy';
 import { type Clip, type DeviceStateChunk, type DeviceStateValue } from '../../models/Track';
+import { configureBacteriaModAssignmentsProjection } from '../../useCases/configureBacteriaModAssignmentsProjection';
 import { createTrackFreezeSourceSignature } from '../createTrackFreezeSourceSignature';
+
+configureBacteriaModAssignmentsProjection(resolveNativeBacteriaModAssignments);
 
 function signatureOf(clip: Clip): string {
     return createTrackFreezeSourceSignature({ clips: [clip], devices: [] });
@@ -471,17 +474,37 @@ describe('createTrackFreezeSourceSignature', () => {
             const row = assignment();
             const atLimit = chunkWithAssignments(Array.from({ length: 64 }, () => row));
             expect(bacteriaSignature(atLimit)).toBe(ownerSignature(atLimit));
+            expect(bacteriaSignature(atLimit)).not.toBe(absent);
             const overLimit = chunkWithAssignments(Array.from({ length: 65 }, () => row));
             expect(bacteriaSignature(overLimit)).toBe(ownerSignature(overLimit));
+            expect(bacteriaSignature(overLimit)).toBe(absent);
         });
 
-        it('binds invalid rows and non-finite amounts to the owner', () => {
+        it('drops a malformed row beside a valid mappable table', () => {
+            const valid = chunkWithAssignments([assignment()]);
+            const missingBipolar = { sourceId: 'lfo1', targetParam: 'band0_gain', amount: 0.4 };
+            const withMissingBipolar = chunkWithAssignments([assignment(), missingBipolar]);
+            const withInfinityAmount = chunkWithAssignments([
+                assignment(),
+                { sourceId: 'lfo1', targetParam: 'band0_gain', amount: Number.POSITIVE_INFINITY, bipolar: false },
+            ]);
+            const withNaNAmount = chunkWithAssignments([
+                assignment(),
+                { sourceId: 'lfo1', targetParam: 'band0_gain', amount: Number.NaN, bipolar: false },
+            ]);
+            expect(bacteriaSignature(valid)).not.toBe(absent);
+            expect(bacteriaSignature(chunkWithAssignments([missingBipolar]))).toBe(absent);
+            expect(bacteriaSignature(withMissingBipolar)).toBe(bacteriaSignature(valid));
+            expect(bacteriaSignature(withInfinityAmount)).toBe(bacteriaSignature(valid));
+            expect(bacteriaSignature(withNaNAmount)).toBe(bacteriaSignature(valid));
+        });
+
+        it('refuses the whole table when a valid row cannot be mapped', () => {
             const mixed = chunkWithAssignments([
                 assignment(),
-                { sourceId: 'lfo1', targetParam: 'band0_gain', amount: 0.4 },
-                { sourceId: 'lfo1', targetParam: 'band0_gain', amount: Number.POSITIVE_INFINITY, bipolar: false },
                 { sourceId: 'unknown', targetParam: 'band0_gain', amount: 0.4, bipolar: false },
             ]);
+            expect(bacteriaSignature(mixed)).toBe(absent);
             expect(bacteriaSignature(mixed)).toBe(ownerSignature(mixed));
             const nonFinite = chunkWithAssignments([
                 { sourceId: 'lfo1', targetParam: 'band0_gain', amount: Number.NaN, bipolar: false },

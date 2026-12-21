@@ -1,10 +1,11 @@
 import { canonicalJson } from '#/utils/canonicalDigest';
 import { resolveLoopAnchoredStartBeat } from '#/utils/clipLoopOrigin';
-import { isRecord } from '#/utils/structuralEquality';
 
 import { deviceStateSignatureKind } from '../models/DeviceStateSignatureByDeviceType';
 import { encodeStoredDeviceParameterValues } from '../models/StoredDeviceParameterMigration';
 import { type Clip, type DeviceStateChunk } from '../models/Track';
+
+import { bacteriaModAssignmentsProjection } from './bacteriaModAssignmentsProjection';
 
 /**
  * Every clip field the freeze render reads — what `scheduleTrackClips`
@@ -219,142 +220,21 @@ function decodedGrandBouleProjection(deviceState: DeviceStateChunk): string | nu
 }
 
 /*
- * BACTERIA CHUNK RENDER PROJECTION — LOCAL MIRROR.
+ * BACTERIA CHUNK RENDER PROJECTION.
  *
- * Source of truth: `src/modules/Bacteria/models/BacteriaModAssignmentsState.ts`
- * (`fromBacteriaModAssignmentsState`) followed by
- * `src/modules/Bacteria/models/BacteriaModulationIds.ts`
- * (`resolveMappedBacteriaModAssignments` → `mapBacteriaModAssignments`). The
- * offline render hydrates Bacteria's modulation routing from the shared
- * `deviceState` chunk; `snapshots` and `exportMetadata` are siblings the
- * render never reads. The signature folds exactly the mapped table the render
- * can apply — invalid rows are dropped by the decoder, the whole table is
- * refused above 64 rows or on an unmappable row, and a table with no mapped
- * rows applies nothing just like an absent chunk.
- *
- * This file cannot import the decoder: a cross-module import must target a
- * contract-folder barrel, `models/` is not one, and importing the
- * `Bacteria/useCases` barrel from here would be an upward module edge. The
- * mirror below is therefore bound to the owner by the parity tests in
- * `services/__tests__/createTrackFreezeSourceSignature.spec.ts`, which derive
- * the expected mapping from the public `resolveNativeBacteriaModAssignments`
- * operation (the owner's decode → map composition). If the decoder's row
- * validation or the modulation grammar changes, that parity spec fails until
- * this mirror is updated.
+ * The offline render hydrates Bacteria's modulation routing from the shared
+ * `deviceState` chunk; `snapshots` and `exportMetadata` are siblings the render
+ * never reads. The owner's decode → map composition
+ * (`resolveNativeBacteriaModAssignments`, filled into this port by the
+ * composition root) is the one projection this signature folds, so invalid
+ * rows, the 64-row limit, the source/target grammar and the f32 mapping cannot
+ * drift from what the render applies. A chunk with no mapped rows — no table,
+ * only invalid rows, an unmappable row, or more rows than the live node
+ * accepts — signs as an absent chunk, because the render applies no routing
+ * either way.
  */
-const BACTERIA_DEVICE_STATE_VERSION = 1;
-const BACTERIA_MAX_MOD_ASSIGNMENTS = 64;
-const BACTERIA_MOD_SOURCE_IDS: Readonly<Record<string, number>> = {
-    lfo1: 0,
-    lfo2: 1,
-    env: 2,
-    lorenz: 3,
-    lorenzZ: 4,
-    stepseq: 5,
-    macro1: 6,
-    macro2: 7,
-    macro3: 8,
-    macro4: 9,
-    macro5: 10,
-    macro6: 11,
-    macro7: 12,
-    macro8: 13,
-};
-const BACTERIA_BAND_MODULE_BASE = 16;
-const BACTERIA_BAND_MODULE_STRIDE = 16;
-const BACTERIA_MODULATION_TARGET_RANGE: Readonly<Record<string, number>> = {
-    mix: 1,
-    gain: 1,
-    drive: 100,
-    filterCutoff: 19_980,
-};
-
-type BacteriaModAssignmentRow = {
-    sourceId: string;
-    targetParam: string;
-    amount: number;
-    bipolar: boolean;
-};
-
-function isBacteriaModAssignmentRow(value: unknown): value is BacteriaModAssignmentRow {
-    if (!isRecord(value)) {
-        return false;
-    }
-    return (
-        typeof value.sourceId === 'string' &&
-        typeof value.targetParam === 'string' &&
-        typeof value.amount === 'number' &&
-        Number.isFinite(value.amount) &&
-        typeof value.bipolar === 'boolean'
-    );
-}
-
-function bacteriaModulationTarget(targetParam: string): { id: number; family: string } | null {
-    if (targetParam === 'mix') {
-        return { id: 0, family: 'mix' };
-    }
-    const match = /^band([0-5])_(gain|drive|filterCutoff)$/.exec(targetParam);
-    if (!match) {
-        return null;
-    }
-    const band = Number(match[1]);
-    if (match[2] === 'gain') {
-        return { id: 1 + band, family: 'gain' };
-    }
-    if (match[2] === 'drive') {
-        return { id: BACTERIA_BAND_MODULE_BASE + band * BACTERIA_BAND_MODULE_STRIDE, family: 'drive' };
-    }
-    if (match[2] === 'filterCutoff') {
-        return {
-            id: BACTERIA_BAND_MODULE_BASE + band * BACTERIA_BAND_MODULE_STRIDE + 1,
-            family: 'filterCutoff',
-        };
-    }
-    return null;
-}
-
-type MappedBacteriaModAssignment = { sourceId: number; targetParam: number; amount: number };
-
-/** The mapped routing table the offline render applies, or `null` for none. */
-function mappedBacteriaModAssignments(data: DeviceStateChunk['data']): MappedBacteriaModAssignment[] | null {
-    const stored = data.modAssignments;
-    if (!Array.isArray(stored)) {
-        return null;
-    }
-    const rows = stored.filter(isBacteriaModAssignmentRow);
-    if (rows.length === 0 || rows.length > BACTERIA_MAX_MOD_ASSIGNMENTS) {
-        return null;
-    }
-    const mapped: MappedBacteriaModAssignment[] = [];
-    for (const row of rows) {
-        const sourceId = BACTERIA_MOD_SOURCE_IDS[row.sourceId] ?? null;
-        const target = bacteriaModulationTarget(row.targetParam);
-        if (sourceId === null || target === null) {
-            return null;
-        }
-        const range = BACTERIA_MODULATION_TARGET_RANGE[target.family];
-        if (range === undefined) {
-            return null;
-        }
-        const amount = row.amount * range;
-        if (!Number.isFinite(Math.fround(amount))) {
-            return null;
-        }
-        mapped.push({ sourceId, targetParam: target.id, amount });
-    }
-    return mapped;
-}
-
-/** The applied routing projection for a Bacteria chunk, or `null` for no applied routing. */
 function decodedBacteriaProjection(deviceState: DeviceStateChunk): string | null {
-    if (
-        deviceState.version !== BACTERIA_DEVICE_STATE_VERSION ||
-        typeof deviceState.data !== 'object' ||
-        deviceState.data === null
-    ) {
-        return null;
-    }
-    const mapped = mappedBacteriaModAssignments(deviceState.data);
+    const mapped = bacteriaModAssignmentsProjection.read('createTrackFreezeSourceSignature')(deviceState);
     return mapped === null ? null : canonicalJson(mapped);
 }
 
