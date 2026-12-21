@@ -315,11 +315,7 @@ function retireAbsentTrackedProcesses(
     if (rows.length === 0 || rows.some((row) => row.startedAt === undefined)) {
         return;
     }
-    const referencedPids = new Set<number>();
-    for (const row of rows) {
-        referencedPids.add(row.pid);
-        referencedPids.add(row.parentPid);
-    }
+    const referencedPids = new Set(rows.flatMap((row) => [row.pid, row.parentPid]));
     for (const pid of tree.identities.keys()) {
         if (pid === rootPid || referencedPids.has(pid)) {
             continue;
