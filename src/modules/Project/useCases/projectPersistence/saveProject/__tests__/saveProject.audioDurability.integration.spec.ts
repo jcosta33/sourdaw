@@ -183,7 +183,7 @@ describe('saveProject audio durability integration', () => {
             import('#/modules/CrdtDocument/useCases'),
             import('../../helpers/resetModuleStoresToDefault'),
             import('../../../createFreshProjectMetadata'),
-            import('#/modules/Collaboration/useCases'),
+            import('#/modules/Collaboration/ports'),
             import('#/infra/storage/withProjectAudioStorageLock'),
             import('#/app/registerProjectLifecycle'),
             import('#/app/registerDeviceEnginePorts'),

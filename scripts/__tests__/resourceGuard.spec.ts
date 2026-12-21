@@ -2042,6 +2042,392 @@ describe('process identity ownership', () => {
         expect(tracked.get(300)).toBe(replacementStart);
     });
 
+    it('does not admit a stale parent edge learned before a fresh-census identity change', () => {
+        const thirdStart = 'Wed Nov 11 10:00:00 2026';
+        const firstRows = [
+            row(100, 1, 100, 1, false, originalStart),
+            row(200, 100, 200, 2, false, replacementStart),
+            row(300, 100, 300, 4, false, originalStart),
+        ];
+        const freshRows = [
+            row(100, 1, 100, 1, false, originalStart),
+            row(200, 100, 200, 2, false, replacementStart),
+            row(300, 100, 300, 4, false, thirdStart),
+        ];
+        const unrelatedRows = [
+            row(100, 1, 100, 1, false, originalStart),
+            row(200, 100, 200, 2, false, replacementStart),
+            row(300, 1, 300, 64, false, thirdStart),
+        ];
+        const { host, signals } = fixture(unrelatedRows, []);
+        let censusCalls = 0;
+        host.processTable = () => {
+            censusCalls += 1;
+            if (censusCalls === 1) {
+                return firstRows;
+            }
+            if (censusCalls === 2) {
+                return freshRows;
+            }
+            return unrelatedRows;
+        };
+        host.processStartedAt = (pid) => {
+            if (pid === 100) {
+                return originalStart;
+            }
+            if (pid === 200) {
+                return replacementStart;
+            }
+            return undefined;
+        };
+        const tracked = new Map([
+            [100, originalStart],
+            [200, originalStart],
+            [300, originalStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBeUndefined();
+        expect(censusCalls).toBe(2);
+        expect(tracked.get(200)).toBe(replacementStart);
+        expect(tracked.get(300)).toBe(originalStart);
+        expect(tree.invalidated.get(300)?.has(originalStart)).toBe(true);
+        expect(tree.pending.get(300)).toEqual({
+            startedAt: originalStart,
+            replacementStartedAt: thirdStart,
+        });
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBe(3);
+        terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
+        expect(signals.map(([pid]) => pid)).toEqual([-100, 200, 100]);
+        expect(tracked.get(300)).toBe(originalStart);
+    });
+
+    it('retires absent tracked processes on snapshot-start censuses without tombstones', () => {
+        const rows = [row(100, 1, 100, 1, false, originalStart)];
+        const { host } = fixture(rows, []);
+        const tracked = new Map([
+            [100, originalStart],
+            [200, replacementStart],
+            [300, replacementStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+        tree.invalidated.set(200, new Set([originalStart]));
+        tree.invalidated.set(300, new Set([originalStart]));
+        tree.pending.set(200, { startedAt: replacementStart, replacementStartedAt: originalStart });
+        tree.pending.set(300, { startedAt: replacementStart, replacementStartedAt: originalStart });
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBe(1);
+        expect([...tracked.keys()]).toEqual([100]);
+        expect(tree.invalidated.size).toBe(0);
+        expect(tree.pending.size).toBe(0);
+    });
+
+    it('does not retire tracked processes when the census has no snapshot starts', () => {
+        const rows = [row(100, 1, 100, 1)];
+        const { host } = fixture(rows, []);
+        const tracked = new Map([
+            [100, originalStart],
+            [200, replacementStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+        tree.invalidated.set(200, new Set([originalStart]));
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBe(1);
+        expect([...tracked.keys()]).toEqual([100, 200]);
+        expect(tree.invalidated.get(200)?.has(originalStart)).toBe(true);
+    });
+
+    it('retains tracked processes that are the root, present, referenced, or probe-unknown', () => {
+        const rows = [row(200, 1, 200, 2, false, originalStart), row(501, 500, 500, 8, false, originalStart)];
+        const { host } = fixture(rows, [], new Map([[300, 'EPERM']]));
+        const tracked = new Map([
+            [100, originalStart],
+            [200, originalStart],
+            [300, originalStart],
+            [400, originalStart],
+            [500, originalStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBe(10);
+        expect([...tracked.keys()].sort((left, right) => left - right)).toEqual([100, 200, 300, 500, 501]);
+    });
+
+    it('verifies a replacement candidate from the fresh census snapshot without a per-PID read', () => {
+        const rows = [row(100, 1, 100, 1, false, originalStart), row(200, 100, 200, 2, false, replacementStart)];
+        const { host } = fixture(rows, []);
+        host.processTable = () => rows;
+        host.processStartedAt = (pid) => (pid === 100 ? originalStart : undefined);
+        const tracked = new Map([
+            [100, originalStart],
+            [200, originalStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBe(3);
+        expect(tracked.get(200)).toBe(replacementStart);
+        expect(tree.pending.size).toBe(0);
+        expect(tree.invalidated.get(200)?.has(originalStart)).toBe(true);
+    });
+
+    it('anchors replacement authority from the fresh census snapshot without a per-PID read', () => {
+        const rows = [
+            row(100, 1, 100, 1, false, originalStart),
+            row(200, 100, 200, 2, false, originalStart),
+            row(300, 200, 300, 4, false, replacementStart),
+        ];
+        const { host } = fixture(rows, []);
+        host.processTable = () => rows;
+        host.processStartedAt = (pid) => {
+            if (pid === 100) {
+                return originalStart;
+            }
+            if (pid === 300) {
+                return replacementStart;
+            }
+            return undefined;
+        };
+        const tracked = new Map([
+            [100, originalStart],
+            [200, originalStart],
+            [300, originalStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBe(7);
+        expect(tracked.get(300)).toBe(replacementStart);
+        expect(tree.pending.size).toBe(0);
+    });
+
+    it('keeps pending uncertainty from the current census snapshot when the per-PID read is unavailable', () => {
+        const rows = [row(100, 1, 100, 1, false, originalStart), row(200, 1, 200, 2, false, originalStart)];
+        const probeErrors = new Map<number, string>([[200, 'ESRCH']]);
+        const { host } = fixture(rows, [], probeErrors);
+        host.processTable = () => rows;
+        host.processStartedAt = (pid) => (pid === 100 ? originalStart : undefined);
+        const tracked = new Map([
+            [100, originalStart],
+            [200, originalStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+        tree.invalidated.set(200, new Set([originalStart]));
+        tree.pending.set(200, { startedAt: originalStart, replacementStartedAt: replacementStart });
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBeUndefined();
+        expect(tree.pending.has(200)).toBe(true);
+    });
+
+    it('does not enlist an unrelated PID recycled after retirement', () => {
+        const thirdStart = 'Thu Nov 12 10:00:00 2026';
+        const absentRows = [row(100, 1, 100, 1, false, originalStart)];
+        const unrelatedRows = [row(100, 1, 100, 1, false, originalStart), row(300, 1, 300, 4, false, thirdStart)];
+        const probeErrors = new Map<number, string>([[300, 'ESRCH']]);
+        const { host, signals } = fixture(unrelatedRows, [], probeErrors);
+        let retired = false;
+        let censusCalls = 0;
+        host.processTable = () => {
+            censusCalls += 1;
+            return retired ? unrelatedRows : absentRows;
+        };
+        host.processStartedAt = (pid) => (pid === 100 ? originalStart : undefined);
+        const tracked = new Map([
+            [100, originalStart],
+            [300, replacementStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBe(1);
+        expect([...tracked.keys()]).toEqual([100]);
+        expect(tree.invalidated.size).toBe(0);
+        expect(tree.pending.size).toBe(0);
+
+        retired = true;
+        probeErrors.delete(300);
+        expect(sampleProcessTree(100, tree, 'session', host)).toBe(1);
+        expect(censusCalls).toBe(2);
+        expect(tracked.has(300)).toBe(false);
+        terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
+        expect(signals.map(([pid]) => pid)).toEqual([-100, 100]);
+    });
+
+    it('binds a legitimately reappearing child to its new snapshot start after retirement', () => {
+        const thirdStart = 'Thu Nov 12 10:00:00 2026';
+        const absentRows = [row(100, 1, 100, 1, false, originalStart)];
+        const reappearedRows = [row(100, 1, 100, 1, false, originalStart), row(300, 100, 300, 4, false, thirdStart)];
+        const probeErrors = new Map<number, string>([[300, 'ESRCH']]);
+        const { host } = fixture(reappearedRows, [], probeErrors);
+        let retired = false;
+        let censusCalls = 0;
+        host.processTable = () => {
+            censusCalls += 1;
+            return retired ? reappearedRows : absentRows;
+        };
+        host.processStartedAt = (pid) => (pid === 100 ? originalStart : undefined);
+        const tracked = new Map([
+            [100, originalStart],
+            [300, replacementStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBe(1);
+        expect([...tracked.keys()]).toEqual([100]);
+        expect(tree.invalidated.size).toBe(0);
+
+        retired = true;
+        probeErrors.delete(300);
+        expect(sampleProcessTree(100, tree, 'session', host)).toBe(5);
+        expect(censusCalls).toBe(2);
+        expect(tracked.get(300)).toBe(thirdStart);
+        expect(tree.invalidated.size).toBe(0);
+    });
+
+    it('binds a retired PID first observed in the fresh census to its snapshot start', () => {
+        const thirdStart = 'Wed Nov 11 10:00:00 2026';
+        const firstRows = [row(100, 1, 100, 1, false, originalStart), row(200, 100, 200, 2, false, replacementStart)];
+        const freshRows = [
+            row(100, 1, 100, 1, false, originalStart),
+            row(200, 100, 200, 2, false, replacementStart),
+            row(300, 100, 300, 4, false, thirdStart),
+        ];
+        const probeErrors = new Map<number, string>([[300, 'ESRCH']]);
+        const { host } = fixture(freshRows, [], probeErrors);
+        let censusCalls = 0;
+        host.processTable = () => {
+            censusCalls += 1;
+            return censusCalls === 1 ? firstRows : freshRows;
+        };
+        host.processStartedAt = (pid) => (pid === 100 ? originalStart : undefined);
+        const tracked = new Map([
+            [100, originalStart],
+            [200, originalStart],
+            [300, replacementStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBe(7);
+        expect(censusCalls).toBe(2);
+        expect(tracked.get(200)).toBe(replacementStart);
+        expect(tracked.get(300)).toBe(thirdStart);
+        expect(tree.invalidated.has(300)).toBe(false);
+        expect(tree.pending.size).toBe(0);
+    });
+
+    it('keeps absent invalidated parent uncertainty while a linked child is possible', () => {
+        const rows = [row(100, 1, 100, 1), row(200, 100, 200, 2), row(300, 200, 300, 4)];
+        const probeErrors = new Map<number, string>();
+        const { host } = fixture(rows, [], probeErrors);
+        let phase: 1 | 2 = 1;
+        let censusCalls = 0;
+        host.processTable = () => {
+            censusCalls += 1;
+            if (phase === 1 && censusCalls === 2) {
+                return undefined;
+            }
+            return rows;
+        };
+        host.processStartedAt = (pid) => {
+            if (pid === 100) {
+                return originalStart;
+            }
+            if (pid === 200) {
+                return phase === 1 ? replacementStart : undefined;
+            }
+            return undefined;
+        };
+        const tracked = new Map([
+            [100, originalStart],
+            [200, originalStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBeUndefined();
+        expect(tree.invalidated.get(200)?.has(originalStart)).toBe(true);
+        expect(tree.pending.has(200)).toBe(true);
+
+        phase = 2;
+        probeErrors.set(200, 'ESRCH');
+        expect(sampleProcessTree(100, tree, 'session', host)).toBeUndefined();
+        expect(tree.pending.has(200)).toBe(true);
+        expect(tracked.has(300)).toBe(false);
+    });
+
+    it('keeps the tree live while an absent invalidated parent has a possible child', () => {
+        const rows = [row(200, 100, 200, 2), row(300, 200, 300, 4)];
+        const { host } = fixture(rows, [], new Map([[200, 'ESRCH']]));
+        host.processStartedAt = () => undefined;
+        const tracked = new Map([
+            [100, originalStart],
+            [200, originalStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+        tree.invalidated.set(200, new Set([originalStart]));
+        tree.pending.set(200, { startedAt: originalStart, replacementStartedAt: replacementStart });
+
+        expect(processTreeAlive(100, tree, 'session', host)).toBe(true);
+        expect(tree.pending.has(200)).toBe(true);
+    });
+
+    it('retains uncertainty for a present ownership anchor with an unreadable identity', () => {
+        const rows = [row(100, 1, 100, 1), row(200, 100, 200, 2), row(300, 100, 300, 4)];
+        const { host } = fixture(rows, []);
+        let anchorReads = 0;
+        host.processStartedAt = (pid) => {
+            if (pid === 100) {
+                return originalStart;
+            }
+            if (pid === 200) {
+                anchorReads += 1;
+                return anchorReads <= 2 ? originalStart : undefined;
+            }
+            if (pid === 300) {
+                return replacementStart;
+            }
+            return undefined;
+        };
+        const tracked = new Map([
+            [100, originalStart],
+            [200, originalStart],
+            [300, originalStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBeUndefined();
+        expect(anchorReads).toBeGreaterThanOrEqual(3);
+    });
+
+    it('rejects an unauthorised potential descendant when its ownership anchor exits', () => {
+        const rows = [row(100, 1, 100, 1), row(200, 100, 200, 2), row(300, 200, 300, 4)];
+        const { host, signals } = fixture(rows, [], new Map([[200, 'ESRCH']]));
+        let anchorReads = 0;
+        host.processStartedAt = (pid) => {
+            if (pid === 100) {
+                return originalStart;
+            }
+            if (pid === 200) {
+                anchorReads += 1;
+                return anchorReads <= 2 ? originalStart : undefined;
+            }
+            if (pid === 300) {
+                return replacementStart;
+            }
+            return undefined;
+        };
+        const tracked = new Map([
+            [100, originalStart],
+            [200, originalStart],
+            [300, originalStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBeUndefined();
+        expect(tracked.get(300)).toBe(originalStart);
+        expect(tree.invalidated.get(300)?.has(originalStart)).toBe(true);
+        expect(tree.pending.get(300)).toEqual({ startedAt: originalStart, replacementStartedAt: replacementStart });
+        terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
+        expect(signals.map(([pid]) => pid)).toEqual([-100, 100]);
+    });
+
     it('restores only identity-matching owner facts and isolates command lifecycles', () => {
         const facts = {
             invalidatedProcesses: [{ pid: 200, startedAt: originalStart }],

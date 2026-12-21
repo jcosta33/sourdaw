@@ -10,7 +10,13 @@ import {
 } from '../handbackTrackerAdmission.ts';
 
 const request = { issue: 7, pullRequest: 8, claim: 'token', disposition: 'ready' } as const;
-const claim = { id: 'claim', kind: 'claim', token: 'token', createdAt: '2026-01-01T00:00:00Z' } as const;
+const claim = {
+    commentId: 1,
+    token: 'token',
+    version: 'v2',
+    released: false,
+    createdAt: '2026-01-01T00:00:00Z',
+} as const;
 const head = 'a'.repeat(40);
 const branch = 'fix/7/finished';
 const body = '### 📌 Related issues & additional notes\nRelated #7';

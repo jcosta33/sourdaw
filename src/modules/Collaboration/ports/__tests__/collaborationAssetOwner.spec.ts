@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { collaborationAssetOwnership, configureCollaborationAssetOwner } from '../getCollaborationAssetOwnerId';
+import { collaborationAssetOwnership, configureCollaborationAssetOwner } from '../collaborationAssetOwner';
 
 describe('Collaboration durable asset ownership projection', () => {
     let ownerId: string | undefined;

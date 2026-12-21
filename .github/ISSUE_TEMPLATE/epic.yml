@@ -1,7 +1,7 @@
-name: Campaign
-description: Multi-PR objective with a completion contract. Children carry status.
-title: "feat(campaign): "
-labels: ["epic", "status:tracking", "project:features"]
+name: Epic
+description: Multi-PR epic with a completion contract. Children carry status.
+title: "feat(epic): "
+labels: ["epic", "tracking"]
 body:
   - type: markdown
     attributes:
@@ -34,7 +34,7 @@ body:
     id: completion
     attributes:
       label: Completion contract
-      description: Observable conditions that prove the campaign done.
+      description: Observable conditions that prove the epic done.
     validations:
       required: true
 
@@ -51,9 +51,9 @@ body:
     id: operating_loop
     attributes:
       label: Operating loop
-      description: Edit only if this campaign differs. Repeat a step only after state changed, the last attempt failed, or independent proof requires it.
+      description: Edit only if this epic differs. Repeat a step only after state changed, the last attempt failed, or independent proof requires it.
       value: |
-        1. Read this campaign and every authority.
+        1. Read this epic and every authority.
         2. Reconcile repository, ledger, pull-request, worktree, worker, and verification state from live evidence.
         3. Repair ledger drift before trusting status.
         4. Select the highest-priority dependency-ready work that fits current capacity and ownership.
