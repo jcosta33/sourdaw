@@ -5,6 +5,8 @@ import { appendRecordedMidiControllers } from '../../useCases/recordedController
 import { readControllerListPresence } from '../../useCases/recordedControllerTake/readControllerListPresence';
 import { readOverdubRowsToAppend } from '../../useCases/recordedControllerTake/readOverdubRowsToAppend';
 
+import { isOverdubControllerSessionEntry } from './isOverdubControllerSessionEntry';
+
 /**
  * Land one overdub pass's controller and pitch-bend rows as a single history
  * entry. The rows come in the payload with the ids they keep, so Redo replays
@@ -13,6 +15,7 @@ import { readOverdubRowsToAppend } from '../../useCases/recordedControllerTake/r
  */
 export const handleAppendOverdubControllers = createHandler<'appendOverdubControllers'>({
     validate: (action) => isOverdubControllerRowsPayload(action.payload),
+    validateSessionEntry: isOverdubControllerSessionEntry,
     execute: (action) => {
         const toAppend = readOverdubRowsToAppend(action.payload.clips);
         for (const clip of toAppend) {
