@@ -336,7 +336,7 @@ describe('Yeast device rack writes rebased with their pending metadata', () => {
             expect(readInOwner).toEqual(['base', 'owned']);
         });
 
-        it('reads the newest write to a device across owners even when an older owner writes again elsewhere', () => {
+        it('reads every pending write to a device across owners even when an older owner writes again elsewhere', () => {
             const first = runWithAutomergeStorageTransaction(undefined, () => {
                 writeYeastRackForDevice(TARGET_DEVICE, targetRackPlus('a1'));
             });
@@ -344,8 +344,7 @@ describe('Yeast device rack writes rebased with their pending metadata', () => {
                 // Built from the stored rack, not read inside B: B never sees A's open edit, so it excludes `a1`.
                 writeYeastRackForDevice(TARGET_DEVICE, [processor('base'), processor('b')]);
             });
-            // The first owner's later write is to another device, so its journal is the newest by revision
-            // while the newest write to TARGET is the second owner's.
+            // The first owner's later write is to another device; TARGET still chains both owners' edits.
             first.scope(() => {
                 writeYeastRackForDevice(REFUSED_DEVICE, [processor('other')]);
             });
@@ -354,7 +353,7 @@ describe('Yeast device rack writes rebased with their pending metadata', () => {
             first.abort();
             second.abort();
 
-            expect(read).toEqual(['base', 'b']);
+            expect(read).toEqual(['base', 'b', 'a1']);
         });
 
         it('does not let an owner author over the uncommitted rack edit of another open owner', () => {

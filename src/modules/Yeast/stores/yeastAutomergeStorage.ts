@@ -602,7 +602,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         },
         // Re-decode on abort and rebuild pending views from the current racks and remaining journals.
         reprojectCommittedOnAbort: true,
-        reprojectPendingView: (releasedMetadata) => buildView(projectedDeviceId ?? null, true, releasedMetadata ?? []),
+        reprojectPendingView: (releasedMetadata) => buildView(projectedDeviceId ?? null, releasedMetadata ?? []),
         refreshProjectedViewOnHydrate: () =>
             !pendingRackWrites().some((intent) => intent.deviceId === projectedDeviceId),
         // Audit CC-2 — projection default for a document without this slot, so
@@ -693,19 +693,24 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             });
         },
         rebasePending: (input) => {
-            const last = input.metadata?.at(-1);
-            if (last && last.deviceId !== projectedDeviceId) {
-                return input.pendingValue;
+            const intents = input.metadata ?? [];
+            const id = projectedDeviceId;
+            const first = id === null ? undefined : intents.find((intent) => intent.deviceId === id);
+            if (!first) {
+                return intents.length > 0 ? input.pendingValue : rebasePendingYeastState(input);
             }
-            return rebasePendingYeastState(input);
+            const baseProcessors = input.baseValue?.processors ?? [];
+            // The stored base belongs to the first write's device until hydration re-anchors it.
+            const baseOwner = intents.find((intent) => valuesEqual(intent.baseProcessors, baseProcessors))?.deviceId;
+            let base = input.baseValue;
+            if (baseOwner !== undefined && baseOwner !== projectedDeviceId && input.pendingValue) {
+                base = { ...input.pendingValue, processors: [...first.baseProcessors] };
+            }
+            return rebasePendingYeastState({ ...input, baseValue: base });
         },
     });
 
-    /**
-     * A device's rack as the view reads it now. The viewed device's live view — including any write still
-     * pending in the store — IS that device's rack; the decoded mirror alone would lag every edit since
-     * the last hydrate (audit CC-1 skips this slot's projection on local writes).
-     */
+    /** A device's rack as read now: the viewed device's live store value, else its pending-chain view. */
     function readCurrentRack(deviceId: string): YeastState {
         if (deviceId === authoringDeviceId()) {
             return getLocalState() ?? buildViewState(resolveRackFor(deviceId));
@@ -713,19 +718,21 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         return buildView(deviceId);
     }
 
-    /**
-     * Pending rack writes the caller may see, oldest first: its own and the unscoped journal in a scope, all
-     * owners' outside one.
-     */
+    /** Pending rack writes the caller may see, oldest first: its own plus unscoped in a scope, all outside. */
     function pendingRackWrites(): readonly RackWriteIntent[] {
         // Journals sort by each owner's revision; the authoring sequence restores the order writes happened in.
         const metadata = storage.readPendingWriteMetadata();
         return metadata.flat().toSorted((left, right) => left.sequence - right.sequence);
     }
 
-    /** A device's stored rack: the visible pending chain rebased from its oldest base to its newest value. */
-    function buildView(id: string | null, replay = false, released: readonly RackWriteIntent[] = []): YeastState {
-        const intents = pendingRackWrites().filter((intent) => id !== null && intent.deviceId === id);
+    /** A device's stored rack: every visible pending intent replayed oldest base to newest over the hydrated rack. */
+    function buildView(id: string | null, released: readonly RackWriteIntent[] = []): YeastState {
+        const journals = storage
+            .readPendingWriteMetadata()
+            .map((journal) => journal.filter((intent) => id !== null && intent.deviceId === id))
+            .filter((journal) => journal.length > 0)
+            .toSorted((left, right) => (left[0]?.sequence ?? 0) - (right[0]?.sequence ?? 0));
+        const intents = journals.flat().toSorted((left, right) => left.sequence - right.sequence);
         const last = intents.at(-1);
         if (!last) {
             return buildViewState(resolveRackFor(id));
@@ -735,27 +742,25 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
                 .filter((intent) => intent.deviceId === id)
                 .toSorted((left, right) => left.sequence - right.sequence)[0] ?? last;
         const hydrated = decodeProcessors(resolveRackFor(id));
-        if (replay) {
-            const activeView = storage.readPendingWriteViews().findLast(({ metadata, value }) => {
-                const lastIntent = metadata?.at(-1);
-                return value !== null && lastIntent?.kind === 'active' && lastIntent.deviceId === id;
+        const activeView = storage.readPendingWriteViews().findLast(({ metadata, value }) => {
+            const lastIntent = metadata?.at(-1);
+            return value !== null && lastIntent?.kind === 'active' && lastIntent.deviceId === id;
+        });
+        if (activeView?.value && journals.length === 1) {
+            const processors = rebaseProcessors({
+                base: earliest.baseProcessors,
+                pending: activeView.value.processors,
+                hydrated,
             });
-            if (activeView?.value) {
-                const processors = rebaseProcessors({
-                    base: earliest.baseProcessors,
-                    pending: activeView.value.processors,
-                    hydrated,
-                });
-                return buildViewState(encodeRack(processors));
-            }
-            const chained = intents.map((intent, index) =>
-                index === 0 ? { ...intent, baseProcessors: earliest.baseProcessors } : intent
-            );
-            const processors = rebaseRackWriteIntents(chained, () => hydrated).at(-1)?.processors;
-            return buildViewState(processors ? encodeRack(processors) : resolveRackFor(id));
+            return buildViewState(encodeRack(processors));
         }
-        const processors = rebaseProcessors({ base: earliest.baseProcessors, pending: last.processors, hydrated });
-        return buildViewState(encodeRack(processors));
+        // Begin each owner's chain at the shared base so concurrent journals union instead of deleting each other.
+        const journalStarts = new Set(journals.map((journal) => journal[0]));
+        const chained = intents.map((intent) =>
+            journalStarts.has(intent) ? { ...intent, baseProcessors: earliest.baseProcessors } : intent
+        );
+        const processors = rebaseRackWriteIntents(chained, () => hydrated).at(-1)?.processors;
+        return buildViewState(processors ? encodeRack(processors) : resolveRackFor(id));
     }
 
     return {
@@ -764,14 +769,12 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             storage.flushPendingUnscopedWrite();
         },
         setActiveDevice: (deviceId) => {
-            // No-op unless the resolved device changed: re-projecting on every store notification would overwrite a
-            // pending rack edit with the older decoded rack (setProjected replaces the visible pending value).
+            // Re-project only when the resolved device changes; notifications otherwise churn the view.
             if (deviceId === projectedDeviceId) {
                 return;
             }
             projectedDeviceId = deviceId;
-            // The view keeps the device's rack and its pending writes, so a later set is authored against that view.
-            const viewState = buildView(deviceId, true);
+            const viewState = buildView(deviceId);
             storage.setProjected?.(viewState, { retireDeferredBaseline: true, reprojectPending: true });
         },
         viewedDeviceId: authoringDeviceId,

@@ -319,8 +319,6 @@ export type AutomergeStorageAdapter<TData, TWriteMetadata = never> = StorageAdap
     readPendingWriteMetadata(): readonly TWriteMetadata[];
     /** Each visible pending write's current post-hydrate value, paired with its journal, in the same order. */
     readPendingWriteViews(): readonly { metadata: TWriteMetadata | null; value: TData | null }[];
-    /** Every pending write's metadata regardless of owner, oldest revision first; a view builder never authorizes a write. */
-    readAllPendingWriteMetadata(): readonly TWriteMetadata[];
     prepareSet?(
         scope: object | undefined,
         value: TData,
@@ -2137,9 +2135,13 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         }
         const visibleBefore = cachedValue;
         const documentView = reprojectCommittedValue();
-        if (documentView !== undefined && pendingWritesByOwner.size > 0 && options?.reprojectPendingView) {
-            projectedViewValue = options.reprojectPendingView(pending.metadata);
-            projectedViewRevision = ++nextRevision;
+        if (documentView !== undefined && options?.reprojectPendingView) {
+            if (pendingWritesByOwner.size > 0) {
+                projectedViewValue = options.reprojectPendingView(pending.metadata);
+                projectedViewRevision = ++nextRevision;
+            } else {
+                projectedViewRevision = 0;
+            }
         }
         recomputeAndNotify(visibleBefore);
     };
@@ -2385,6 +2387,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         if (!isCurrentAuthority()) {
             return;
         }
+        projectedViewRevision = 0;
         recomputeAndNotify(visibleBefore);
     };
 
@@ -2459,6 +2462,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             trustProvenanceBaseOnReplay: false,
             shouldAdvanceRevision: (candidate) => candidate.revision > priorCommittedCacheRevision,
         });
+        projectedViewRevision = 0;
     };
 
     const recordCommittedWrite = (pending: AdapterPendingWrite, claimRevision: number): void => {
@@ -2534,6 +2538,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         if (!isCurrentAuthority()) {
             return;
         }
+        projectedViewRevision = 0;
         recomputeAndNotify(visibleBefore);
     };
 
@@ -3102,17 +3107,6 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             return visible
                 .toSorted((left, right) => left.revision - right.revision)
                 .map((pending) => ({ metadata: pending.metadata, value: pending.value }));
-        },
-
-        readAllPendingWriteMetadata(): readonly TWriteMetadata[] {
-            if (activeAutomergeStoragePreview) {
-                const previewJournal = (activeAutomergeStoragePreview.metadata.get(previewIdentity) ??
-                    null) as TWriteMetadata | null;
-                return previewJournal === null ? [] : [previewJournal];
-            }
-            return [...pendingWritesByOwner.values()]
-                .toSorted((left, right) => left.revision - right.revision)
-                .flatMap((pending) => (pending.metadata === null ? [] : [pending.metadata]));
         },
 
         registerInboundSanitizer(sanitize): void {

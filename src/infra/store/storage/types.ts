@@ -70,7 +70,7 @@ export type StorageAdapter<TData> = {
      *  baseline; `reprojectPending` makes this the visible projection without
      *  rewriting any pending write's value or base, so each keeps its own
      *  journal for commit and abort. The projection outranks pending and
-     *  committed values until a newer write or hydrate. Sanitizers omit both,
+     *  committed values until a newer write, authority settlement, or hydrate. Sanitizers omit both,
      *  so a never-documented baseline never becomes trusted (#5268). */
     setProjected?(
         value: TData | null,
