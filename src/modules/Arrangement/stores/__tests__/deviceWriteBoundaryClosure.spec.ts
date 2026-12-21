@@ -337,7 +337,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // 'src/modules/Levain/models/LevainDeviceState.ts': removed (0),
         // The remaining two references are the DI field and the flush call;
         // its callable type now comes from Levain's local port.
-        'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 2,
+        'src/modules/Levain/useCases/levainParamBridge/levainBridgeRegistration.ts': 1,
+        'src/modules/Levain/useCases/levainParamBridge/levainParamWrites.ts': 1,
         'src/modules/Levain/useCases/levainParamBridge/levainBridgeDependencies.ts': 1,
         // Count provenance: measured 2 in code — the `updateDeviceParam` import
         // and its single call in `sendProofParam`, the door every live Proof
@@ -478,7 +479,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // calls; every engine-spelled write in the bridge now funnels through
         // `setRuntimeParam`, which writes the worklet *and* the native session,
         // so a natively carried Levain hears a macro move.
-        'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 2,
+        'src/modules/Levain/useCases/levainParamBridge/levainBridgeRegistration.ts': 1,
+        'src/modules/Levain/useCases/levainParamBridge/levainParamWrites.ts': 1,
         // Count provenance: 0 in code, was 1 lexical — a doc-comment mention of
         // `setParam`. The file reads the persisted chain order off the project
         // and posts one `reorder` message to the offline worklet port; the
@@ -817,7 +819,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/Grinder/presentations/views/GrinderPanel.tsx': 3,
         // The declaration and call compile a selection for the guarded Command write.
         'src/modules/Levain/useCases/commitLevainIdentity.ts': 2,
-        'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 3,
+        'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 1,
+        'src/modules/Levain/useCases/levainParamBridge/levainSampleLoads.ts': 2,
         'src/modules/Levain/useCases/levainParamBridge/loadSamplesForInstrument.ts': 2,
         // The adapter declares loadInstrument and delegates to commitLevainIdentity.
         'src/modules/Levain/useCases/loadPreset.ts': 1,
@@ -1546,7 +1549,9 @@ const GUARDED_EXECUTABLE_PATHS = [
     'src/modules/Grinder/useCases/grinderParamBridge/syncGrinderPatchToAudio.ts',
     'src/modules/Grinder/useCases/hydrateGrinderNeuralModelFromProject.ts',
     'src/modules/Levain/useCases/commitLevainIdentity.ts',
-    'src/modules/Levain/useCases/levainParamBridge/helpers.ts',
+    'src/modules/Levain/useCases/levainParamBridge/levainBridgeRegistration.ts',
+    'src/modules/Levain/useCases/levainParamBridge/levainParamWrites.ts',
+    'src/modules/Levain/useCases/levainParamBridge/levainSampleLoads.ts',
     'src/modules/Proof/useCases/proofParamBridge/loadProofPatchWithAudio.ts',
     'src/modules/Proof/useCases/readProofPatchSelectionOwner.ts',
     'src/modules/Proof/useCases/proofParamBridge/helpers.ts',
