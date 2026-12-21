@@ -10817,54 +10817,9 @@
             "count": 1
         }
     },
-    "src/modules/BrowserAi/workers/modelStorageWorkerRuntime.ts": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-depth": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 4
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 2
-        }
-    },
-    "src/modules/BrowserAi/workers/onnxInferenceWorker.ts": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "eslint/no-else-return": {
-            "count": 1
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        }
-    },
     "src/modules/BrowserAi/workers/tfjsInferenceWorker.ts": {
         "eslint/max-lines-per-function": {
             "count": 1
-        }
-    },
-    "src/modules/BrowserAi/workers/tfjsInferenceWorkerRuntime.ts": {
-        "eslint/complexity": {
-            "count": 3
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 7
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 2
         }
     },
     "src/modules/Collaboration/models/CollaborationTypes.ts": {
