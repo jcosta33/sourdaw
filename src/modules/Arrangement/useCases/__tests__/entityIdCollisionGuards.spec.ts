@@ -114,4 +114,35 @@ describe('project-wide entity id collision guards in creators', () => {
         const track = addTrack({ id: 'track-unused', name: 'New', kind: 'audio' });
         expect(track?.id).toBe('track-unused');
     });
+
+    it('refuses addTrack when its own track, alternative and device ids repeat', () => {
+        seed([]);
+
+        expect(
+            addTrack({ id: 'same-track-alt', initialAlternativeId: 'same-track-alt', name: 'New', kind: 'audio' })
+        ).toBeNull();
+        expect(
+            addTrack({ id: 'same-track-device', initialDeviceId: 'same-track-device', name: 'New', kind: 'midi' })
+        ).toBeNull();
+        expect(
+            addTrack({
+                id: 'track-alt-device',
+                initialAlternativeId: 'same-alt-device',
+                initialDeviceId: 'same-alt-device',
+                name: 'New',
+                kind: 'midi',
+            })
+        ).toBeNull();
+        expect(trackStore.value?.tracks).toEqual([]);
+    });
+
+    it('refuses createFolder whose folder id repeats its initial alternative id', () => {
+        seed([]);
+        const created = createFolder('Folder', 'same-folder', {
+            color: '#000000',
+            initialAlternativeId: 'same-folder',
+        });
+        expect(created).toBe(false);
+        expect(trackStore.value?.tracks).toEqual([]);
+    });
 });

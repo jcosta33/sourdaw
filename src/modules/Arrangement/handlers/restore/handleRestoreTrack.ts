@@ -8,6 +8,7 @@ import { runAllAsyncEffects } from '#/utils/runEffects';
 
 import { type TakeLane } from '../../models/TakeLane';
 import { getHeldClips } from '../../models/TrackAlternativeClips';
+import { trackEntityIds } from '../../models/TrackUsesEntityId';
 import { writeClipSatelliteEntry } from '../../stores/clipSatelliteState';
 import { decodeExactTakeLaneSnapshots, takeLaneStore } from '../../stores/takeLaneStore';
 import { decodeTrackSnapshot, type Track } from '../../stores/trackStore';
@@ -17,7 +18,7 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { projectTrackToLiveStrip } from '../../useCases/projectTrackToLiveStrip';
 import { refreshToasterPadBindings } from '../../useCases/refreshToasterPadBindings';
 import { setTrackState } from '../../useCases/setTrackState';
-import { hasProjectEntityIdCollision } from '../projectEntityIdCollision';
+import { hasAnyProjectEntityIdCollision } from '../projectEntityIdCollision';
 import { projectTrackThroughPriorBatchActions } from '../projectTrackThroughPriorBatchActions';
 import { forgetDiscardedPluginStates, overlayDiscardedPluginStates } from '../track/discardedPluginStateCarry';
 
@@ -310,6 +311,18 @@ function holdsOnlyOwnClips(track: Track): boolean {
     );
 }
 
+// The active alternative's stored clips array is a stale snapshot whose ids
+// are intentionally outside the global namespace, but the preflight still
+// scans that scope by itself and refuses duplicates inside it.
+function activeAlternativeStoredClipsRepeatId(track: Track): boolean {
+    return track.alternatives
+        .filter((alternative) => alternative.id === track.activeAlternativeId)
+        .some((alternative) => {
+            const ids = alternative.clips.map((clip) => clip.id);
+            return new Set(ids).size !== ids.length;
+        });
+}
+
 type RoutingPatch = RestoreTrackPayload['routingPatches'][number];
 
 function liveRoutingMatches(
@@ -373,14 +386,10 @@ function restoreStateMatches(
     if (!state || !restored) {
         return false;
     }
-    const restoredEntityIds = [
-        restored.track.id,
-        ...restored.track.devices.map((device) => device.id),
-        ...restored.track.midiFx.map((fx) => fx.id),
-        ...restored.track.alternatives.map((alternative) => alternative.id),
-        ...restored.ownClipIds,
-    ];
-    if (restoredEntityIds.some((id) => hasProjectEntityIdCollision(id, context))) {
+    if (
+        activeAlternativeStoredClipsRepeatId(restored.track) ||
+        hasAnyProjectEntityIdCollision(trackEntityIds(restored.track), context)
+    ) {
         return false;
     }
     const liveHeldClipIds = collectLiveHeldClipIds(state.tracks);

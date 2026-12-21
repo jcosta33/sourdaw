@@ -26,11 +26,14 @@ describe('trackUsesEntityId', () => {
         ['device', 'id-device'],
         ['midi fx', 'id-midi-fx'],
         ['clip', 'id-clip'],
-        ['active alternative stored clip', 'id-active-clip'],
         ['alternative', 'id-alternative'],
         ['inactive alternative clip', 'id-alternative-clip'],
     ])('recognises an id held by a %s', (_kind, id) => {
         expect(trackUsesEntityId(track, id)).toBe(true);
+    });
+
+    it("does not count the active alternative's stored clip snapshot", () => {
+        expect(trackUsesEntityId(track, 'id-active-clip')).toBe(false);
     });
 
     it('does not claim an unused id', () => {
@@ -44,7 +47,6 @@ describe('trackUsesEntityId', () => {
             'id-device',
             'id-clip',
             'alt-live',
-            'id-active-clip',
             'id-alternative',
             'id-alternative-clip',
         ]);

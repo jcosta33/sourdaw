@@ -3,7 +3,7 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { captureTrackRemovalSnapshot } from '../../useCases/captureTrackRemovalSnapshot';
 import { createFolder } from '../../useCases/folder/createFolder';
-import { hasProjectEntityIdCollision } from '../projectEntityIdCollision';
+import { hasAnyProjectEntityIdCollision } from '../projectEntityIdCollision';
 
 import { captureCreatedTrackGuards } from './captureCreatedTrackGuards';
 import { pinCreationIdentity } from './pinTrackCreationInputs';
@@ -44,10 +44,8 @@ export const handleCreateFolder = createHandler<'createFolder'>({
     validate: (action, context) => {
         const { initialAlternativeId } = pinCreationIdentity(action.payload);
         const folderTrackId = action.payload.folderTrackId;
-        return (
-            (folderTrackId === undefined || !hasProjectEntityIdCollision(folderTrackId, context)) &&
-            !hasProjectEntityIdCollision(initialAlternativeId, context)
-        );
+        const ids = folderTrackId === undefined ? [initialAlternativeId] : [folderTrackId, initialAlternativeId];
+        return !hasAnyProjectEntityIdCollision(ids, context);
     },
     execute: (action) => {
         const created = createFolder(

@@ -810,7 +810,7 @@ describe('handleRestoreTrack', () => {
                 activeAlternativeId: `alt-${removedTrackId}`,
                 alternatives: [
                     { id: `alt-${removedTrackId}`, name: 'Alternative 1', clips: [zeroLength] },
-                    { id: `alt-${removedTrackId}-2`, name: 'Alternative 2', clips: [preRoll] },
+                    { id: `alt-${removedTrackId}-2`, name: 'Alternative 2', clips: [] },
                 ],
                 ...overrides,
             });
@@ -1255,6 +1255,45 @@ describe('handleRestoreTrack', () => {
             expect(handleRestoreTrack.validate?.(action, { actions: [earlier, action], actionIndex: 1 })).toBe(false);
         });
 
+        it('refuses a restored row whose device id repeats its clip id, without writing', () => {
+            const device = {
+                id: 'clip-zero',
+                name: 'EQ',
+                type: 'builtin-eq',
+                bypassed: false,
+                parameterValues: {},
+            };
+            const payload = captureRemoval(storeTrackRow({ devices: [device] }), storeTakeLane());
+
+            expectNothingWritten({ type: 'restoreTrack', payload });
+        });
+
+        it("refuses a duplicated clip id inside the active alternative's stored snapshot", () => {
+            const base = storeTrackRow();
+            const activeAlternative = base.alternatives.find(
+                (alternative) => alternative.id === base.activeAlternativeId
+            );
+            if (!activeAlternative) {
+                throw new Error('Expected the row active alternative');
+            }
+            const firstStoredClip = activeAlternative.clips[0];
+            if (!firstStoredClip) {
+                throw new Error('Expected the active alternative to store a clip');
+            }
+            const duplicatedStoredClips = [...activeAlternative.clips, firstStoredClip];
+            const row: Track = {
+                ...base,
+                alternatives: base.alternatives.map((alternative) =>
+                    alternative.id === base.activeAlternativeId
+                        ? { ...alternative, clips: duplicatedStoredClips }
+                        : alternative
+                ),
+            };
+            const payload = captureRemoval(row, storeTakeLane());
+
+            expectNothingWritten({ type: 'restoreTrack', payload });
+        });
+
         // The state a cross-track move leaves: the moved clip is live on the
         // target, and the source's active alternative still holds it in the
         // stored copy, which only a switch or a create refreshes.
@@ -1400,11 +1439,87 @@ describe('handleRestoreTrack', () => {
                     },
                 });
 
-                // The conflict aborts the action's transaction; the second
-                // member itself writes nothing.
+                // The whole action is checked before its first member writes.
                 expect(result).toEqual({ status: 'conflict' });
-                expect(mocks.setTrackState).toHaveBeenCalledOnce();
-                expect(trackIds()).toEqual([survivor.id, 'track-1']);
+                expect(mocks.setTrackState).not.toHaveBeenCalled();
+                expect(trackIds()).toEqual([survivor.id]);
+            });
+
+            it('validates a batch of restores holding distinct ids', () => {
+                trackStoreThroughWrites();
+                const action: Parameters<NonNullable<typeof handleRestoreTracks.validate>>[0] = {
+                    type: 'restoreTracks',
+                    payload: { restores: [groupedRow('track-1', 'clip-a'), groupedRow('track-2', 'clip-b')] },
+                };
+                expect(handleRestoreTracks.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(true);
+            });
+
+            it('rejects a snapshot id an earlier batch action introduced', () => {
+                trackStoreThroughWrites();
+                const action: Parameters<NonNullable<typeof handleRestoreTracks.validate>>[0] = {
+                    type: 'restoreTracks',
+                    payload: { restores: [groupedRow('track-1', 'clip-shared')] },
+                };
+                const earlier: Extract<AppAction, { type: 'addClip' }> = {
+                    type: 'addClip',
+                    payload: {
+                        id: 'clip-shared',
+                        trackId: survivor.id,
+                        startBeat: 0,
+                        endBeat: 4,
+                        name: 'Earlier',
+                        type: 'midi',
+                    },
+                };
+
+                expect(handleRestoreTracks.validate?.(action, { actions: [earlier, action], actionIndex: 1 })).toBe(
+                    false
+                );
+            });
+
+            it('rejects duplicated ids across the restored snapshots', () => {
+                trackStoreThroughWrites();
+                const action: Parameters<NonNullable<typeof handleRestoreTracks.validate>>[0] = {
+                    type: 'restoreTracks',
+                    payload: {
+                        restores: [groupedRow('track-1', 'clip-shared'), groupedRow('track-2', 'clip-shared')],
+                    },
+                };
+
+                expect(handleRestoreTracks.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
+            });
+
+            it("keeps an active alternative's stored clip copy out of the cross-restore check", () => {
+                trackStoreThroughWrites();
+                const staleClip = clipOf('track-2', 'clip-shared');
+                const first = groupedRow('track-1', 'clip-shared');
+                const secondRow = requireDefined(
+                    sanitizeTrackSnapshot({
+                        tracks: [
+                            dummyTrack({
+                                id: 'track-2',
+                                activeAlternativeId: 'alt-track-2',
+                                alternatives: [{ id: 'alt-track-2', name: 'Active', clips: [staleClip] }],
+                                clips: [],
+                            }),
+                        ],
+                        selectedTrackId: null,
+                    }).tracks[0],
+                    'a projected track row'
+                );
+                const second = createRestoreTrackAction({
+                    trackId: 'track-2',
+                    trackSnapshot: secondRow,
+                    trackKind: secondRow.kind,
+                    trackParentId: secondRow.parentId,
+                    trackIndex: 2,
+                }).payload;
+                const action: Parameters<NonNullable<typeof handleRestoreTracks.validate>>[0] = {
+                    type: 'restoreTracks',
+                    payload: { restores: [first, second] },
+                };
+
+                expect(handleRestoreTracks.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(true);
             });
         });
 

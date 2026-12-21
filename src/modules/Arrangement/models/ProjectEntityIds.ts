@@ -19,3 +19,15 @@ export function projectUsesEntityId(state: ProjectEntityIdState, id: string): bo
         (state.ghostClips?.some((clip) => clip.id === id) ?? false)
     );
 }
+
+/** Whether any candidate id is already used or repeats an earlier candidate in the same list. */
+export function projectEntityIdsCollide(state: ProjectEntityIdState, ids: readonly string[]): boolean {
+    const seen = new Set<string>();
+    for (const id of ids) {
+        if (seen.has(id) || projectUsesEntityId(state, id)) {
+            return true;
+        }
+        seen.add(id);
+    }
+    return false;
+}

@@ -6,7 +6,7 @@ import { ClipDummy } from '../../__tests__/ClipDummy';
 import { TrackDummy } from '../../__tests__/TrackDummy';
 import { defaultTrackState, type Track } from '../../stores/trackStore';
 import { setTrackStoreState } from '../../useCases/setTrackStoreState';
-import { hasProjectEntityIdCollision } from '../projectEntityIdCollision';
+import { hasAnyProjectEntityIdCollision, hasProjectEntityIdCollision } from '../projectEntityIdCollision';
 
 function contextFor(action: AppAction, prefix: readonly AppAction[] = []) {
     return { actions: [...prefix, action], actionIndex: prefix.length };
@@ -194,5 +194,51 @@ describe('hasProjectEntityIdCollision', () => {
         };
         const current = clipAction('clip-other');
         expect(hasProjectEntityIdCollision('clip-restored', contextFor(current, [earlier]))).toBe(true);
+    });
+
+    it("does not treat the active alternative's stored clip snapshot as a holder", () => {
+        seed([
+            TrackDummy.create({
+                id: 'track-live',
+                kind: 'audio',
+                clips: [],
+                activeAlternativeId: 'alt-live',
+                alternatives: [
+                    {
+                        id: 'alt-live',
+                        name: 'Active',
+                        clips: [ClipDummy.create({ id: 'stale-clip', trackId: 'track-live' })],
+                    },
+                ],
+            }),
+        ]);
+
+        expect(hasProjectEntityIdCollision('stale-clip')).toBe(false);
+    });
+
+    it('hasAnyProjectEntityIdCollision refuses ids repeated in one candidate list', () => {
+        seed([]);
+        expect(hasAnyProjectEntityIdCollision(['id-a', 'id-b'])).toBe(false);
+        expect(hasAnyProjectEntityIdCollision(['id-a', 'id-a'])).toBe(true);
+    });
+
+    it('frees an alternative id deleted earlier in the same batch', () => {
+        seed([TrackDummy.create({ id: 'track-live', kind: 'audio' })]);
+        const created: Extract<AppAction, { type: 'createTrackAlternative' }> = {
+            type: 'createTrackAlternative',
+            payload: {
+                trackId: 'track-live',
+                name: 'Alternative',
+                duplicateActive: false,
+                alternativeId: 'alt-reused',
+            },
+        };
+        const removed: Extract<AppAction, { type: 'deleteTrackAlternative' }> = {
+            type: 'deleteTrackAlternative',
+            payload: { trackId: 'track-live', alternativeId: 'alt-reused' },
+        };
+        const current = clipAction('alt-reused');
+
+        expect(hasProjectEntityIdCollision('alt-reused', contextFor(current, [created, removed]))).toBe(false);
     });
 });

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ClipDummy } from '../../__tests__/ClipDummy';
 import { TrackDummy } from '../../__tests__/TrackDummy';
-import { projectUsesEntityId } from '../ProjectEntityIds';
+import { projectEntityIdsCollide, projectUsesEntityId } from '../ProjectEntityIds';
 
 describe('projectUsesEntityId', () => {
     const track = TrackDummy.create({
@@ -23,5 +23,25 @@ describe('projectUsesEntityId', () => {
 
     it('never treats an empty id as free', () => {
         expect(projectUsesEntityId({ tracks: [] }, '')).toBe(true);
+    });
+});
+
+describe('projectEntityIdsCollide', () => {
+    const state = { tracks: [] };
+
+    it('accepts one list of distinct unused ids', () => {
+        expect(projectEntityIdsCollide(state, ['id-a', 'id-b'])).toBe(false);
+    });
+
+    it('rejects an id repeated earlier in the same list', () => {
+        expect(projectEntityIdsCollide(state, ['id-a', 'id-b', 'id-a'])).toBe(true);
+    });
+
+    it('rejects an id the project already holds', () => {
+        const track = TrackDummy.create({
+            id: 'id-track',
+            clips: [ClipDummy.create({ id: 'id-clip', trackId: 'id-track' })],
+        });
+        expect(projectEntityIdsCollide({ tracks: [track] }, ['fresh', 'id-clip'])).toBe(true);
     });
 });

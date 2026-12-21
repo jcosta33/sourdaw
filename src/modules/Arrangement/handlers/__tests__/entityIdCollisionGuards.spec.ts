@@ -180,4 +180,89 @@ describe('project-wide entity id collision guards', () => {
         };
         expect(handleDuplicateTrack.validate?.(unused, contextFor(unused))).toBe(true);
     });
+
+    it('refuses addTrack when its own track, alternative and device ids repeat', () => {
+        seed([]);
+        const trackAndAlternative = addTrackAction({ id: 'same-id', initialAlternativeId: 'same-id' });
+        expect(handleAddTrack.validate?.(trackAndAlternative, contextFor(trackAndAlternative))).toBe(false);
+        const trackAndDevice = addTrackAction({ id: 'same-device-id', initialDeviceId: 'same-device-id' });
+        expect(handleAddTrack.validate?.(trackAndDevice, contextFor(trackAndDevice))).toBe(false);
+        const alternativeAndDevice = addTrackAction({
+            initialAlternativeId: 'same-alt-device',
+            initialDeviceId: 'same-alt-device',
+        });
+        expect(handleAddTrack.validate?.(alternativeAndDevice, contextFor(alternativeAndDevice))).toBe(false);
+    });
+
+    it('refuses createBus when its bus and alternative ids repeat', () => {
+        seed([]);
+        const action = createBusAction({ busId: 'same-bus-id', initialAlternativeId: 'same-bus-id' });
+        expect(handleCreateBus.validate?.(action, contextFor(action))).toBe(false);
+    });
+
+    it('refuses createFolder when its folder and alternative ids repeat', () => {
+        seed([]);
+        const action = createFolderAction({
+            folderTrackId: 'same-folder-id',
+            initialAlternativeId: 'same-folder-id',
+        });
+        expect(handleCreateFolder.validate?.(action, contextFor(action))).toBe(false);
+    });
+
+    it('sees addTrack candidate ids introduced by an earlier batch action', () => {
+        seed([TrackDummy.create({ id: heldByTrack, kind: 'audio' })]);
+        const earlier = addClipAction('track-new');
+        const action = addTrackAction({});
+        expect(handleAddTrack.validate?.(action, contextFor(action, [earlier]))).toBe(false);
+    });
+
+    it('sees createBus candidate ids introduced by an earlier batch action', () => {
+        seed([TrackDummy.create({ id: heldByTrack, kind: 'audio' })]);
+        const earlier = addClipAction('bus-new');
+        const action = createBusAction({});
+        expect(handleCreateBus.validate?.(action, contextFor(action, [earlier]))).toBe(false);
+    });
+
+    it('sees createFolder candidate ids introduced by an earlier batch action', () => {
+        seed([TrackDummy.create({ id: heldByTrack, kind: 'audio' })]);
+        const earlier = addClipAction('folder-new');
+        const action = createFolderAction({});
+        expect(handleCreateFolder.validate?.(action, contextFor(action, [earlier]))).toBe(false);
+    });
+
+    it('sees a duplicateTrack target id introduced by an earlier batch action', () => {
+        seed([TrackDummy.create({ id: heldByTrack, kind: 'audio' })]);
+        const earlier = addClipAction('track-dup-unused');
+        const action: Extract<AppAction, { type: 'duplicateTrack' }> = {
+            type: 'duplicateTrack',
+            payload: { trackId: heldByTrack, targetTrackId: 'track-dup-unused' },
+        };
+        expect(handleDuplicateTrack.validate?.(action, contextFor(action, [earlier]))).toBe(false);
+    });
+
+    it('lets addTrack validate and describe reuse a device id removed earlier in the batch', () => {
+        seed([projectWithHeldIds()]);
+        const earlier: Extract<AppAction, { type: 'removeDevice' }> = {
+            type: 'removeDevice',
+            payload: { deviceId: heldByDevice },
+        };
+        const action = addTrackAction({ initialDeviceId: heldByDevice });
+        const context = contextFor(action, [earlier]);
+
+        expect(handleAddTrack.validate?.(action, context)).toBe(true);
+        expect(handleAddTrack.describe(action, context)?.inverseAction).not.toBeNull();
+    });
+
+    it('forwards the batch context from createBus describe to the add-track description', () => {
+        seed([projectWithHeldIds()]);
+        const earlier: Extract<AppAction, { type: 'removeClip' }> = {
+            type: 'removeClip',
+            payload: { clipId: heldByClip },
+        };
+        const action = createBusAction({ initialAlternativeId: heldByClip });
+        const context = contextFor(action, [earlier]);
+
+        expect(handleCreateBus.validate?.(action, context)).toBe(true);
+        expect(handleCreateBus.describe(action, context)?.inverseAction).not.toBeNull();
+    });
 });

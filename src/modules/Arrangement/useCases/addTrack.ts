@@ -1,6 +1,6 @@
+import { projectEntityIdsCollide } from '../models/ProjectEntityIds';
 import { createTrack as createTrackModel } from '../models/Track';
 import { trackEntityIds } from '../models/TrackUsesEntityId';
-import { projectUsesEntityId } from '../models/ProjectEntityIds';
 import { getTrackState } from '../repositories/track/getTrackState';
 import { setTrackState } from '../repositories/track/setTrackState';
 import { type Track, type TrackKind } from '../stores/trackStore';
@@ -26,7 +26,7 @@ export function addTrack(input: AddTrackInput): Track | null {
     }
 
     const track = createTrackModel(input);
-    if (trackEntityIds(track).some((id) => projectUsesEntityId(state, id))) {
+    if (projectEntityIdsCollide(state, trackEntityIds(track))) {
         return null;
     }
     setTrackState({
