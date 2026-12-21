@@ -1,13 +1,14 @@
 /**
- * The merged programme of a hosted target is chronological (#7685).
+ * The merged programme of a hosted target is frame-ordered (#7685).
  *
- * One table states the contract: the merged programme is chronological; on an
- * exact time tie a release settles first, then channel messages, then strikes,
- * else posted order. Chronological is what keeps the programme monotone in
- * frames under a strip's latency compensation, which shifts every time by one
- * fraction of a frame after this merge. Each row gives the notes as
+ * One table states the contract: the merged programme is ordered by the whole
+ * frame the writer indexes each event to; on one frame a release settles first,
+ * then channel messages, then strikes, else posted order. Sub-frame seconds
+ * never decide an order, because the engine receives frames and a loop start's
+ * chase, posted after the stored messages of its frame, must stay after them
+ * however the two seconds were computed. Each row gives the notes as
  * `eventsForSpan` posts them (ascending time) and the messages as
- * `projectHostedChannelMessages` posts them, then names the order the engine
+ * `projectHostedChannelStream` posts them, then names the order the engine
  * receives them in.
  *
  * Sub-frame offsets stay below half a sample at 48 kHz, so they round to one
@@ -16,15 +17,12 @@
 
 import { describe, expect, it } from 'vitest';
 
-import {
-    type AudioGraphMidiChannelEvent,
-    type AudioGraphMidiNoteEvent,
-    type AudioGraphScheduledMidiEvent,
-} from '../../../models/AudioGraphBackend';
+import { type AudioGraphMidiChannelEvent, type AudioGraphMidiNoteEvent } from '../../../models/AudioGraphBackend';
 import { mergeChannelMessages } from '../mergeChannelMessages';
 
 const SAMPLE_RATE = 48_000;
 const T = 2;
+const FRAME = 1 / SAMPLE_RATE;
 
 type Labelled<Event> = Event & { label: string };
 
@@ -44,10 +42,6 @@ function labels(events: readonly object[]): string[] {
     return events.map((event) => ('label' in event ? String(event.label) : ''));
 }
 
-function framesOf(events: readonly AudioGraphScheduledMidiEvent[]): number[] {
-    return events.map((event) => Math.round(event.time * SAMPLE_RATE));
-}
-
 type Row = Readonly<{
     name: string;
     notes: readonly Labelled<AudioGraphMidiNoteEvent>[];
@@ -57,86 +51,94 @@ type Row = Readonly<{
 
 const rows: readonly Row[] = [
     {
-        name: '1. a release of an earlier note, then a strike of another key, on one frame: chronological order',
+        name: '1. a release of an earlier note, then a strike of another key, on one frame: release, strike',
         notes: [on('a on', 1, 62), off('a off', T, 62), on('b on', T + 1e-7, 64)],
         messages: [],
         expected: ['a on', 'a off', 'b on'],
     },
     {
-        name: '2. a release then a same-key re-strike on one frame (legato): chronological order',
+        name: '2. a release then a same-key re-strike on one frame (legato): release, re-strike',
         notes: [on('old on', 1), off('old off', T), on('new on', T + 1e-7)],
         messages: [],
         expected: ['old on', 'old off', 'new on'],
     },
+    // The projection gives every note a frame of its own (R8-B), so the notes
+    // below arrive as `eventsForSpan` posts them: a sub-frame note released one
+    // frame after its strike, a same-key re-strike on that release's frame.
     {
-        name: '3. a sub-frame note alone: its on before its own off',
-        notes: [on('on', T), off('off', T + 5e-7)],
+        name: '3a. a sub-frame note alone: its on before its own off',
+        notes: [on('on', T), off('off', T + FRAME)],
         messages: [],
         expected: ['on', 'off'],
     },
     {
-        name: '4. a sub-frame note then a same-key re-strike on that frame: strike, own release, re-strike',
-        notes: [on('s1', T), off('o1', T + 1e-7), on('s2', T + 1.5e-7)],
+        name: '3b. a sub-frame note then a same-key re-strike on its release frame: strike, own release, re-strike',
+        notes: [on('s1', T), off('o1', T + FRAME), on('s2', T + FRAME)],
         messages: [],
         expected: ['s1', 'o1', 's2'],
     },
     {
-        name: '5. two sub-frame notes on one key in one frame: s1, o1, s2, o2',
-        notes: [on('s1', T), off('o1', T + 1e-7), on('s2', T + 2e-7), off('o2', T + 3e-7)],
+        name: '3c. two sub-frame notes on one key: s1, o1, s2, o2',
+        notes: [on('s1', T), off('o1', T + FRAME), on('s2', T + FRAME), off('o2', T + 2 * FRAME)],
         messages: [],
         expected: ['s1', 'o1', 's2', 'o2'],
     },
     {
-        name: '6. a controller between a release and a strike on one frame: chronological order, release, controller, strike',
+        name: '3. a strike float-earlier than a release of another key on its frame: the release still settles first',
+        notes: [on('old on', 1, 62), on('strike', T, 64), off('release', T + 1e-7, 62)],
+        messages: [],
+        expected: ['old on', 'release', 'strike'],
+    },
+    {
+        name: '4. a controller between a release and a strike on one frame: release, controller, strike',
         notes: [on('old on', 1, 62), off('release', T, 62), on('strike', T + 2e-7, 64)],
         messages: [pedal('controller', T + 1e-7, 64)],
         expected: ['old on', 'release', 'controller', 'strike'],
     },
     {
-        name: '7. a lift and a press at one time, lift posted first: lift, then press',
+        name: '5. a lift and a press at one time, lift posted first: lift, then press',
         notes: [],
         messages: [pedal('lift', 4, 0), pedal('press', 4, 127)],
         expected: ['lift', 'press'],
     },
     {
-        name: '8. a sustain press and a strike at one time: press before strike',
+        name: '6. a sustain press and a strike at one time: press before strike',
         notes: [on('strike', T)],
         messages: [pedal('press', T, 127)],
         expected: ['press', 'strike'],
     },
     {
-        name: '9. a release, a message and a strike at one time: release, message, strike',
+        name: '7. a release, a message and a strike at one time: release, message, strike',
         notes: [on('old on', 1, 62), off('release', T, 62), on('strike', T, 64)],
         messages: [pedal('message', T, 64)],
         expected: ['old on', 'release', 'message', 'strike'],
     },
     {
-        name: '10. a message float-earlier than a note on its frame comes first: chronological, not frame rank',
-        notes: [on('strike', T + 1e-7)],
-        messages: [pedal('message', T, 64)],
+        name: '8. a strike float-earlier than a message on its frame: the message still lands first',
+        notes: [on('strike', T)],
+        messages: [pedal('message', T + 1e-7, 64)],
         expected: ['message', 'strike'],
+    },
+    {
+        name: '9. a message posted after another on its frame stays after it, though its seconds are earlier',
+        notes: [],
+        messages: [pedal('stored', T + 3e-7, 127), pedal('chase', T, 0)],
+        expected: ['stored', 'chase'],
+    },
+    {
+        name: '10. messages a whole frame apart keep frame order, whatever order they were posted in',
+        notes: [],
+        messages: [pedal('later', T + 1 / SAMPLE_RATE, 0), pedal('earlier', T, 127)],
+        expected: ['earlier', 'later'],
     },
 ];
 
 describe('mergeChannelMessages', () => {
     it.each(rows)('$name', ({ notes, messages, expected }) => {
-        const first = mergeChannelMessages(notes, messages);
-        const second = mergeChannelMessages(notes, messages);
+        const first = mergeChannelMessages(notes, messages, SAMPLE_RATE);
+        const second = mergeChannelMessages(notes, messages, SAMPLE_RATE);
 
         expect(labels(first)).toEqual(expected);
         expect(second).toEqual(first);
-    });
-
-    it('stays non-decreasing in frames, with the strike ahead of the later release, when compensation adds a fraction of a frame', () => {
-        const frame = 1 / SAMPLE_RATE;
-        const strike = on('strike', T + 0.1 * frame, 64);
-        const release = off('release', T + 0.45 * frame, 62);
-        const merged = mergeChannelMessages([on('old on', 1, 62), release, strike], []);
-
-        const compensated = merged.map((event) => ({ ...event, time: event.time + 0.3 * frame }));
-
-        const frames = framesOf(compensated);
-        expect(frames).toEqual([...frames].sort((left, right) => left - right));
-        expect(labels(merged)).toEqual(['old on', 'strike', 'release']);
     });
 });

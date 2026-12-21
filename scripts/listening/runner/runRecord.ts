@@ -17,9 +17,17 @@ export type StepRecord = {
     kind: string;
     description: string;
     startedAt: string;
+    /** Null while the step runs; a run.json written mid-step shows which step was in flight. */
+    finishedAt: string | null;
     durationMs: number;
     detail: unknown;
     error: string | null;
+};
+
+/** Receives each step's start and end, and free-form notes from long steps, as they happen. */
+export type RunProgress = {
+    step: (entry: StepRecord, phase: 'start' | 'end') => void;
+    note: (line: string) => void;
 };
 
 export type CaptureRecord = {
@@ -201,9 +209,10 @@ export function writeRunRecord(runDir: string, record: RunRecord): void {
     writeFileSync(join(runDir, 'run.json'), `${JSON.stringify(record, null, 2)}\n`);
 }
 
-/** Times one step, records it (including a failure) and rethrows. */
+/** Times one step, records it (including a failure), reports its start and end, and rethrows. */
 export async function recordStep<Result>(
     record: RunRecord,
+    progress: RunProgress,
     kind: string,
     description: string,
     run: () => Promise<Result>
@@ -214,19 +223,47 @@ export async function recordStep<Result>(
         kind,
         description,
         startedAt: startedAt.toISOString(),
+        finishedAt: null,
         durationMs: 0,
         detail: null,
         error: null,
     };
     record.steps.push(entry);
     try {
-        const result = await run();
-        entry.detail = result;
-        return result;
+        progress.step(entry, 'start');
     } catch (error) {
+        const failedAt = new Date();
+        entry.finishedAt = failedAt.toISOString();
+        entry.durationMs = failedAt.getTime() - startedAt.getTime();
         entry.error = error instanceof Error ? error.message : String(error);
         throw error;
-    } finally {
-        entry.durationMs = Date.now() - startedAt.getTime();
     }
+    // Promise.resolve().then also turns a synchronous throw from `run` into a rejection.
+    const outcome = await Promise.resolve()
+        .then(run)
+        .then(
+            (value) => ({ ok: true as const, value }),
+            (error: unknown) => ({ ok: false as const, error })
+        );
+    const finishedAt = new Date();
+    entry.finishedAt = finishedAt.toISOString();
+    entry.durationMs = finishedAt.getTime() - startedAt.getTime();
+    if (outcome.ok) {
+        entry.detail = outcome.value;
+    } else {
+        entry.error = outcome.error instanceof Error ? outcome.error.message : String(outcome.error);
+    }
+    let endProgressFailure: { error: unknown } | null = null;
+    try {
+        progress.step(entry, 'end');
+    } catch (error) {
+        endProgressFailure = { error };
+    }
+    if (!outcome.ok) {
+        throw outcome.error;
+    }
+    if (endProgressFailure !== null) {
+        throw endProgressFailure.error;
+    }
+    return outcome.value;
 }

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
+import { areStoreNotificationsDeferred } from '#/infra/store/createStore';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -57,6 +58,7 @@ function createStorage() {
     const storage = createYeastAutomergeStorage({
         getLocalState: () => localState,
         getActiveDeviceId: () => deviceId,
+        isActiveDeviceChangeDeferred: areStoreNotificationsDeferred,
         resolveFirstYeastDeviceId: () => deviceId,
     });
     return {
@@ -134,6 +136,7 @@ describe('Yeast collaboration storage', () => {
             return createYeastAutomergeStorage({
                 getLocalState: () => viewedState,
                 getActiveDeviceId: () => viewedDeviceId,
+                isActiveDeviceChangeDeferred: areStoreNotificationsDeferred,
                 resolveFirstYeastDeviceId: () => viewedDeviceId,
             });
         }

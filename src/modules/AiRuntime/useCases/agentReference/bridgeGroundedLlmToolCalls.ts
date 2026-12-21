@@ -136,7 +136,9 @@ import {
 import { resolveCommandScopeOverride } from './groundingStrategies/commandScopeOverrideStrategy';
 import { continuesLevelChange } from './groundingStrategies/continuesLevelChange';
 import { continuesOntoNonTrackObject } from './groundingStrategies/continuesOntoNonTrackObject';
+import { describeLinearLevelFormRefusal } from './groundingStrategies/describeLinearLevelFormRefusal';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
+import { findConnectorBoundNumber } from './groundingStrategies/findConnectorBoundNumber';
 import { findPromptNumbers } from './groundingStrategies/findPromptNumbers';
 import { findTrailingRangePhrase } from './groundingStrategies/findTrailingRangePhrase';
 import { getAddClipPromptEvidence } from './groundingStrategies/getAddClipPromptEvidence';
@@ -209,6 +211,7 @@ import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectFo
 import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
 import { readUngroundedReason } from './readUngroundedReason';
+import { unreadableProtection } from './readUnreadableProtection';
 import { recordLevelRanges } from './recordInlineLevelRange';
 import { refinementCardCommands } from './refinementCardCommands';
 import { refinementClauseReader } from './refinementClauseReader';
@@ -2630,23 +2633,6 @@ function hasExactGlueClipPair(assertedClipIds: unknown, expectedClipIds: [string
 
 type GroundingValueRule = GroundingRules['valueRules'][number];
 
-function findConnectorBoundNumber(maskedScope: string, numbers: readonly PromptNumber[]): PromptNumber | null {
-    let boundNumber: PromptNumber | null = null;
-    for (const connector of maskedScope.matchAll(/\b(?:to|at|position|index|value|level|bpm|tempo)\b/giu)) {
-        const connectorEnd = connector.index + connector[0].length;
-        const number = numbers.find((candidate) => {
-            if (candidate.index < connectorEnd) {
-                return false;
-            }
-            return /^[\s:=]*$/u.test(maskedScope.slice(connectorEnd, candidate.index));
-        });
-        if (number) {
-            boundNumber = number;
-        }
-    }
-    return boundNumber;
-}
-
 function findNamedConnectorBoundNumber(
     maskedScope: string,
     numbers: readonly PromptNumber[],
@@ -2944,17 +2930,6 @@ function getReferenceBoundDecibelFigures(
     }
     const figures = classifyPromptDecibelFigures(actionScope.masked, findPromptNumbers(actionScope.masked));
     return bindDecibelFiguresToReferences(actionScope.text, anchored.references, figures).get(anchored.anchorId) ?? [];
-}
-
-/**
- * Whether the request put a decibel figure on this action at all.
- *
- * A level stated in decibels is not an amplitude the caller may convert on the
- * model's behalf: the conversion is the acceptor's, and a provider answering
- * "-6 dB" with `0.5` has done arithmetic nobody can check against the request.
- */
-function statesDecibelFigure(maskedScope: string): boolean {
-    return classifyPromptDecibelFigures(maskedScope, findPromptNumbers(maskedScope)).length > 0;
 }
 
 /** The one figure among the candidates, none when there is none, null when there are several. */
@@ -3594,8 +3569,14 @@ function validateNumberValue(
     expectedValueOverride?: number,
     unclaimedFigureCount = 0
 ): string | null {
-    if (valueRule.levelForm === 'linear' && statesDecibelFigure(actionScope.masked)) {
-        return `Provider value ${valueRule.argument} must use the decibel form the request states`;
+    const refusal = describeLinearLevelFormRefusal(
+        valueRule.levelForm,
+        valueRule.argument,
+        actionScope.masked,
+        actionScope.continuationStarts
+    );
+    if (refusal !== null) {
+        return refusal;
     }
     const automationLane = getAutomationLaneValueRange(valueRule, groundedArguments, context);
     if (automationLane === null) {
@@ -6927,13 +6908,9 @@ function bridgeRefinedLlmToolCalls(
     if (repeated !== null) {
         return refuseRefinement(repeated);
     }
-    const unreadMark = refinementClauseReader.unreadMark({ text: prompt, context, statedNames: getStatedNames(calls) });
-    if (unreadMark !== null) {
-        return {
-            actions: [],
-            rejections: [],
-            clarification: { reason: unreadMark.reason, questions: [unreadMark.question] },
-        };
+    const unreadClarification = unreadableProtection.readRefinementClarification(prompt, context, calls);
+    if (unreadClarification !== null) {
+        return { actions: [], rejections: [], clarification: unreadClarification };
     }
     const removals = refinementClauseReader.removals({ text: prompt, basis, context });
     if (removals.status === 'refused') {
@@ -7406,7 +7383,8 @@ function reachesOutsideWorkflowSubjects(
  * enforced, so a request holding one grounds nothing: an incomplete protection is a rejection, never
  * an empty permission set. A protection that names a VCA group keeps its member tracks, and one that
  * resolves through the selected track keeps that track, or only the control it names. A refinement
- * reads its protections in its own closed grammar, which asks about any it cannot bind.
+ * reads its protections in its own closed grammar, which asks about any it cannot bind, and asks about a
+ * held-state clause the explicit reader cannot read, as it refuses one here.
  */
 function refuseWhenProtectionIsUnresolved(
     input: BridgeGroundedLlmToolCallsInput,
@@ -7424,11 +7402,9 @@ function refuseWhenProtectionIsUnresolved(
         return grounded;
     }
     const protections = readExplicitProtections(input.prompt, context);
-    if (protections.unresolved.length > 0) {
-        const references = protections.unresolved.map((reference) => `"${reference}"`).join(', ');
-        return refuseProtectedRequest(
-            `Protection names ${references}, which resolves to no track, clip, device or group, so the request is refused`
-        );
+    const unreadable = unreadableProtection.describe(protections);
+    if (unreadable !== null) {
+        return refuseProtectedRequest(unreadable);
     }
     // A protection binding any clip is a clip protection, so every member it lists must name an object.
     // Without clip evidence the track reader alone decides, since a bare name there may be a quality.
@@ -7677,11 +7653,9 @@ function bridgeUnrefinedLlmToolCalls(
         let protectedObjects = requestProtections?.facts.protectedUnchanged;
         if (requestProtections === undefined) {
             const trackProtections = readExplicitProtections(prompt, context);
-            if (trackProtections.unresolved.length > 0) {
-                const references = trackProtections.unresolved.map((reference) => `"${reference}"`).join(', ');
-                return refuseProtectedRequest(
-                    `Protection names ${references}, which resolves to no track, clip, device or group, so the request is refused`
-                );
+            const unreadable = unreadableProtection.describe(trackProtections);
+            if (unreadable !== null) {
+                return refuseProtectedRequest(unreadable);
             }
             complete = readClipProtection(input, trackProtections).complete;
             protectedObjects = getApplicationProtectedObjects({ actions: [], context, prompt });

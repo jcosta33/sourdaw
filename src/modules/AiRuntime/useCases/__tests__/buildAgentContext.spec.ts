@@ -7,7 +7,7 @@ import { getCanonicalTrackRole } from '#/modules/Project/useCases';
 import { type BassProcessingCopyCapability } from '../../models/BassProcessingCopyCapability';
 import { type DrumRoutingCapability, type DrumRoutingRole } from '../../models/DrumRoutingCapability';
 import { type ProjectContext, type ProjectContextTrack } from '../../models/ProjectContext';
-import { type LlmActionCapabilityData } from '../../transformers/llmActionBridge';
+import { type LlmActionCapabilityData } from '../../transformers/llmActionMessages';
 import { getDrumRoutingPromptScope } from '../agentReference/getDrumRoutingPromptScope';
 import { getSidechainRoutingPromptScope } from '../agentReference/getSidechainRoutingPromptScope';
 import { agentRunLifecycle } from '../agentRunLifecycle';

@@ -13,6 +13,7 @@ import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 import { isBeatInEnabledClipLoopWindow, resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { PITCH_BEND_MAX, PITCH_BEND_MIN } from '#/utils/midiData';
+import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 // Not `#/modules/Arrangement/useCases`. This file is the single edge that decides whether the
 // 43-module knot (Arrangement, Transport, Collaboration, CrdtDocument, Yeast, MIDI, AudioEngine, …)
 // is a cycle: importing that barrel here reds `deps:validate` with ~200 no-circular rows.
@@ -54,6 +55,8 @@ import { builtinSynthVoice } from '../scheduling/builtinSynthVoice';
 
 import { type captureOfflineSchedulingInput } from './captureOfflineSchedulingInput';
 import { YIELD_EVERY_N_NOTES } from './constants';
+import { createOfflineVoiceLeaf } from './createOfflineVoiceLeaf';
+import { deferOfflineVoiceCreation } from './deferOfflineVoiceCreation';
 import { drivesTrackMixer } from './drivesTrackMixer';
 import { getSourceOccurrenceOffset } from './getSourceOccurrenceOffset';
 import { type OfflineRenderSessionSource } from './OfflineRenderSource';
@@ -63,55 +66,11 @@ import { readPlayedFrozenBufferId } from './readPlayedFrozenBufferId';
 import { renderTempoTimeline } from './renderTempoTimeline';
 import { resolveTrackClipsWithComping, type ResolvedClip } from './resolveTrackClipsWithComping';
 import { scheduleOfflineClipSource } from './scheduleOfflineClipSource';
+import { selectedFrozenControllerRows } from './selectedFrozenControllerRows';
+import { selectedMidiWindows } from './selectedMidiWindows';
 import { selectOfflineNoteReceiver } from './selectOfflineNoteReceiver';
 import { type OfflineScheduleTally, type PendingNoteWorkletEvent, type PendingWorkletEvent } from './types';
 import { yieldToMain } from './yieldToMain';
-
-function selectedMidiWindows(clip: ResolvedClip) {
-    const source = clip.midiTakeSource;
-    if (!source) {
-        return [];
-    }
-    const windows: {
-        passStart: number;
-        passHead: number;
-        passEnd: number;
-        value: NonNullable<ReturnType<typeof projectFrozenMidiTakeWindow>>;
-    }[] = [];
-    for (const repeat of frozenMidiTakeRepeats(source, clip, clip.startBeat, clip.endBeat)) {
-        const value = projectFrozenMidiTakeWindow({
-            source,
-            fragment: clip,
-            recordingPassIndex: clip.midiTakeRecordingPassIndex,
-            absoluteOccurrenceIndex: repeat.absoluteOccurrenceIndex,
-            fromBeat: clip.startBeat,
-            toBeat: clip.endBeat,
-        });
-        if (!value) {
-            throw new Error('Invalid frozen MIDI take window');
-        }
-        windows.push({
-            passStart: repeat.startBeat,
-            passHead: repeat.passHeadBeat,
-            passEnd: Math.min(repeat.endBeat, clip.endBeat),
-            value,
-        });
-    }
-    return windows;
-}
-
-function selectedFrozenControllerRows(clip: ResolvedClip, regionStartBeat: number) {
-    const projected = selectedMidiWindows(clip).flatMap(({ value }) => [
-        ...value.controlChanges.map((row) => ({ ...row, closesClip: false })),
-        ...value.closingControlChanges.map((row) => ({ ...row, closesClip: true })),
-    ]);
-    const admitted = projected.filter((row) =>
-        row.closesClip
-            ? row.beat > regionStartBeat && row.beat <= clip.endBeat
-            : row.beat >= regionStartBeat && row.beat < clip.endBeat
-    );
-    return admitted.sort((left, right) => left.beat - right.beat);
-}
 
 /**
  * Schedule a single track's clips into the given OfflineAudioContext.
@@ -368,7 +327,7 @@ export async function scheduleTrackClips({
             onWarning,
             deviceLatencyMs: compensationInput?.deviceLatencyMs,
         });
-        trackPanNode.connect(destination);
+        offlineDeterministicSum(offlineCtx).connect(trackPanNode, destination);
     }
 
     // Apply the same region/latency corrections clip scheduling gets, so
@@ -718,6 +677,11 @@ export async function scheduleTrackClips({
 
     const channelBend = projectTrackChannelBend();
 
+    // Built-in voices are whole Web Audio graphs, and the context processes every connected one on every
+    // render quantum, started or not. They are built just ahead of their start, at their original absolute
+    // times, rather than all at once before the render.
+    const createVoiceNear = deferOfflineVoiceCreation(scheduleFrame, offlineCtx.sampleRate);
+
     async function scheduleMidiNoteBatch(notes: readonly ScheduledMidiNote[]): Promise<void> {
         // A bypassed receiver plays nothing, as it does live; no note is handed
         // to an instrument, so none is counted either.
@@ -802,40 +766,49 @@ export async function scheduleTrackClips({
                     });
                 }
             } else if (kitDef) {
-                voice.scheduleDrumKitNote(
-                    offlineCtx,
-                    trackInputNode,
-                    kitDef,
-                    note.pitch,
-                    startTime,
-                    note.velocity,
-                    note.clipGain,
-                    drumKitGain
+                createVoiceNear(startTime, () =>
+                    voice.scheduleDrumKitNote(
+                        offlineCtx,
+                        createOfflineVoiceLeaf(offlineCtx, trackInputNode),
+                        kitDef,
+                        note.pitch,
+                        startTime,
+                        note.velocity,
+                        note.clipGain,
+                        drumKitGain,
+                        offlineDeterministicSum(offlineCtx).connect
+                    )
                 );
             } else if (drumKit) {
-                voice.scheduleKitNote(
-                    offlineCtx,
-                    trackInputNode,
-                    drumKit,
-                    note.pitch,
-                    startTime,
-                    duration,
-                    note.velocity,
-                    note.clipGain,
-                    drumKitGain
+                createVoiceNear(startTime, () =>
+                    voice.scheduleKitNote(
+                        offlineCtx,
+                        createOfflineVoiceLeaf(offlineCtx, trackInputNode),
+                        drumKit,
+                        note.pitch,
+                        startTime,
+                        duration,
+                        note.velocity,
+                        note.clipGain,
+                        drumKitGain,
+                        offlineDeterministicSum(offlineCtx).connect
+                    )
                 );
             } else {
                 const mpe = resolveScheduledMpe(note);
-                voice.scheduleNoteOffline(
-                    offlineCtx,
-                    trackInputNode,
-                    note.pitch,
-                    startTime,
-                    duration,
-                    note.velocity,
-                    synthParams!,
-                    mpe,
-                    note.clipGain
+                createVoiceNear(startTime, () =>
+                    voice.scheduleNoteOffline(
+                        offlineCtx,
+                        createOfflineVoiceLeaf(offlineCtx, trackInputNode),
+                        note.pitch,
+                        startTime,
+                        duration,
+                        note.velocity,
+                        synthParams!,
+                        mpe,
+                        note.clipGain,
+                        offlineDeterministicSum(offlineCtx).connect
+                    )
                 );
             }
 

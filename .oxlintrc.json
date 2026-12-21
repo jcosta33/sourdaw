@@ -306,6 +306,7 @@
             // files under these folders are not business-layer code.
             "files": [
                 "src/**/useCases/**/*.ts",
+                "src/**/ports/**/*.ts",
                 "src/**/repositories/**/*.ts",
                 "src/**/transformers/**/*.ts",
                 "src/**/models/**/*.ts",
@@ -351,6 +352,7 @@
             // Domain-layer import restrictions.
             "files": [
                 "src/**/useCases/**/*.{ts,tsx}",
+                "src/**/ports/**/*.{ts,tsx}",
                 "src/**/services/**/*.{ts,tsx}",
                 "src/**/validators/**/*.{ts,tsx}",
                 "src/**/transformers/**/*.{ts,tsx}",
@@ -460,9 +462,6 @@
                 "scripts/desktopLatencyDiagnostics.ts",
                 "scripts/desktopLatencyPreferencesRecovery.ts",
                 "scripts/desktopLatencyReadings.ts",
-                "scripts/e2eAffectedGraph.ts",
-                "scripts/e2eCollectorInventory.ts",
-                "scripts/e2eTestSideGraph.ts",
                 "scripts/faustCorrespondingSource.ts",
                 "scripts/fileTrackerIssue.ts",
                 "scripts/findingLineage.ts",
@@ -551,7 +550,6 @@
                 "src/modules/AiRuntime/useCases/__tests__/perceptualGoalAdmission.spec.ts",
                 "src/modules/AiRuntime/useCases/__tests__/planPromptActionsAfterSave.spec.ts",
                 "src/modules/AiRuntime/useCases/__tests__/planPromptActionsCorrectionEvidence.spec.ts",
-                "src/modules/AiRuntime/useCases/__tests__/planWithMeasurements.spec.ts",
                 "src/modules/AiRuntime/useCases/__tests__/previewMeasurement.spec.ts",
                 "src/modules/AiRuntime/useCases/__tests__/promptInterpretationRouting.spec.ts",
                 "src/modules/AiRuntime/useCases/__tests__/protectedTargetCollaboratorDrift.spec.ts",
@@ -1149,7 +1147,6 @@
                 "src/modules/Fermenter/useCases/prepareFermenterPatchWrite.ts",
                 "src/modules/Fermenter/useCases/randomizeFermenterPatch.ts",
                 "src/modules/Levain/repositories/sampleLoader/createDecodedBankResource.ts",
-                "src/modules/Levain/useCases/configureLevainZoneTableBuilder.ts",
                 "src/modules/Levain/useCases/coordinateLevainDeviceState.ts",
                 "src/modules/Levain/useCases/levainParamBridge/applyPatchToEngine.ts",
                 "src/modules/Levain/useCases/levainParamBridge/sendMicParamToEngine.ts",
@@ -1284,8 +1281,6 @@
                 "scripts/agent-campaign/evidenceManifest.ts",
                 "scripts/checkReleaseInventory.ts",
                 "scripts/dependencyLicenseReport.ts",
-                "scripts/e2eAffectedGraph.ts",
-                "scripts/e2eCollectorInventory.ts",
                 "scripts/fileTrackerIssue.ts",
                 "scripts/findingLineage.ts",
                 "scripts/gitCheckpointMount.ts",

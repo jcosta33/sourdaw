@@ -24,6 +24,7 @@ import { chordTrackStore, grooveTemplateStore, midiStore } from '#/modules/MIDI/
 import { projectChannelBend, projectClipControllerEvents } from '#/modules/MIDI/useCases';
 import { sidechainStore } from '#/modules/Routing/stores';
 import { getDrumKitDefByIndex } from '#/modules/Synth/useCases';
+import { createDefaultToasterDeviceState, hydrateToasterKitFromProject } from '#/modules/Toaster/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 
 import { handleCreateProjectFromTemplate } from '../../../../handlers/projectTemplate/handleCreateProjectFromTemplate';
@@ -80,8 +81,8 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         'Toaster Cowbell',
         'Toaster Clave',
         'Toaster Shaker',
-        'Toaster Perc 1',
-        'Toaster Perc 2',
+        'Toaster FM Block',
+        'Toaster FM Bell',
         'Rolling Bass',
         'Sequences & Chords',
         'Hypnotic Sequence',
@@ -98,6 +99,28 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         'Metal Dialogue',
     ]);
     expect(new Set(tracks.map((track) => track.id)).size).toBe(43);
+
+    const toasterFolder = tracks.find((track) => track.name === 'Toaster Kit');
+    assert.isDefined(toasterFolder);
+    const toasterDevice = toasterFolder.devices[0];
+    assert.isDefined(toasterDevice);
+    expect(toasterDevice.deviceState).toEqual(createDefaultToasterDeviceState());
+    const hydratedToasterKit = hydrateToasterKitFromProject(toasterDevice.id);
+    if (hydratedToasterKit === null) {
+        throw new Error('The Toaster device did not hydrate from its seeded project state.');
+    }
+    expect(hydratedToasterKit.pads[9]?.engineParams.cymbal_articulation).toBe(2);
+    expect(hydratedToasterKit.pads[10]?.engineParams.cymbal_articulation).toBe(1);
+    expect(hydratedToasterKit.pads[13]?.engineParams.hand_percussion_articulation).toBe(4);
+    expect(hydratedToasterKit.pads.slice(0, 6).map((pad) => pad.volume)).toEqual([
+        0.475, 0.641, 0.514, 0.514, 0.589, 0.641,
+    ]);
+    expect(hydratedToasterKit.pads.slice(14).map((pad) => pad.name)).toEqual(['FM Block', 'FM Bell']);
+    const toasterPadTracks = tracks.filter((track) => track.outputId === toasterFolder.id);
+    expect(toasterPadTracks).toHaveLength(16);
+    expect(toasterPadTracks.map((track) => track.name)).toEqual(
+        hydratedToasterKit.pads.map((pad) => `Toaster ${pad.name}`)
+    );
 
     const trackNameById = new Map(tracks.map((track) => [track.id, track.name]));
     expect(
@@ -126,8 +149,8 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
             'Toaster Cowbell',
             'Toaster Clave',
             'Toaster Shaker',
-            'Toaster Perc 1',
-            'Toaster Perc 2',
+            'Toaster FM Block',
+            'Toaster FM Bell',
         ].map((trackName) => [trackName, 'Proof Chamber', 0.08]),
         ['Hypnotic Sequence', 'Dotted Delay', 0.34],
         ['Hypnotic Sequence', 'Concrete Hall', 0.14],
@@ -592,8 +615,8 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
             'Toaster Cowbell',
             'Toaster Clave',
             'Toaster Shaker',
-            'Toaster Perc 1',
-            'Toaster Perc 2',
+            'Toaster FM Block',
+            'Toaster FM Bell',
         ].map((trackName) => [trackName, 'gain']),
         ['Sub Harmonics', 'gain'],
         ['Sub Harmonics', 'filterCutoff'],
@@ -815,7 +838,7 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
             [352, 0.48],
             [448, 0.24],
         ],
-        'Toaster Perc 1': [
+        'Toaster FM Block': [
             [0, 0.5],
             [32, 0.6],
             [128, 0.28],
@@ -824,7 +847,7 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
             [352, 0.52],
             [448, 0.24],
         ],
-        'Toaster Perc 2': [
+        'Toaster FM Bell': [
             [0, 0.54],
             [32, 0.52],
             [128, 0.2],

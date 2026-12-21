@@ -31,6 +31,7 @@ export { isExactMidiClipDataActionSnapshot } from './midiClipData/isExactMidiCli
 export { commitRecordedControllers } from './recordedControllerTake/commitRecordedControllers';
 export { countSettledOverdubPasses } from './recordedControllerTake/countSettledOverdubPasses';
 export { discardRecordedControllers } from './recordedControllerTake/discardRecordedControllers';
+export { endRecordedControllerTake } from './recordedControllerTake/endRecordedControllerTake';
 export { isOverdubLanding } from './recordedControllerTake/isOverdubLanding';
 export { planRecordedControllers } from './recordedControllerTake/planRecordedControllers';
 export { waitForOverdubLanding } from './recordedControllerTake/waitForOverdubLanding';
@@ -65,6 +66,8 @@ export { snapshotMidiClipData } from './midiClipData/snapshotMidiClipData';
 export { projectClipControllerEvents } from './midiClipData/projectClipControllerEvents';
 export { projectClipControllerRestore } from './midiClipData/projectClipControllerRestore';
 export { projectChannelBend } from './midiClipData/projectChannelBend';
+export { projectChasedRegisteredParameters } from './midiClipData/projectChasedRegisteredParameters';
+export { decodeRegisteredParameterState } from './midiClipData/decodeRegisteredParameterState';
 export { midiClipGlueStateMatches } from './midiClipData/midiClipGlueStateMatches';
 export { restoreMidiClipGlueState } from './midiClipData/restoreMidiClipGlueState';
 export { removeMidiClipData } from './midiClipData/removeMidiClipData';

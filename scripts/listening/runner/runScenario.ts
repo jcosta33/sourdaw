@@ -27,6 +27,7 @@ import {
     type LocationListing,
 } from './registryVerification';
 import { runDirectoryPath } from './runDirectory';
+import { createRunProgress } from './runProgress';
 import {
     createRunRecord,
     outputOutcomeOf,
@@ -34,6 +35,7 @@ import {
     recordStep,
     writeRunRecord,
     type OutputStop,
+    type RunProgress,
     type RunRecord,
 } from './runRecord';
 import { executeSteps } from './stepRunner';
@@ -149,14 +151,22 @@ async function driveApp(
     runDir: string,
     scenario: Scenario,
     record: RunRecord,
+    progress: RunProgress,
     session: Session,
     watch: OutputWatch,
     hooks: LaunchHooks
 ): Promise<void> {
     const scope = createRuntimeScope(join(runDir, 'app'));
     record.runtimeScope = scope;
-    const app = await launchInOrder(hooks, (onAppPid) => launchApp(lane, scope, SCRATCH_TMP, onAppPid));
-    session.app = app;
+    // The step records only the pid: the session holds Playwright handles that run.json cannot hold.
+    await recordStep(record, progress, 'launch', 'launch the app', async () => {
+        session.app = await launchInOrder(hooks, (onAppPid) => launchApp(lane, scope, SCRATCH_TMP, onAppPid));
+        return { pid: session.wiring.emergency.appPid };
+    });
+    const { app } = session;
+    if (app === null) {
+        throw new HarnessError('The launch step finished without an app session.');
+    }
     record.droppedEnv = app.droppedEnv;
     const context: RunContext = {
         lane,
@@ -165,9 +175,10 @@ async function driveApp(
         page: app.page,
         app: app.app,
         record,
+        progress,
         state: { calibration: null, watch, loopBeats: null },
     };
-    await recordStep(record, 'fixture', `open ${scenario.fixture.template}`, () =>
+    await recordStep(record, progress, 'fixture', `open ${scenario.fixture.template}`, () =>
         openTemplateFixture(app.page, scenario.fixture.template)
     );
     await executeSteps(context);
@@ -213,7 +224,13 @@ function startSession(lane: string, runDir: string, scenario: Scenario, record: 
     return { wiring, app: null };
 }
 
-async function liveSession(lane: string, runDir: string, scenario: Scenario, record: RunRecord): Promise<void> {
+async function liveSession(
+    lane: string,
+    runDir: string,
+    scenario: Scenario,
+    record: RunRecord,
+    progress: RunProgress
+): Promise<void> {
     const lock = acquireLock(LIVE_CAPTURE_LOCK, scenario.id);
     record.lock.tookOverStale = lock.tookOverStale;
     let session: Session;
@@ -245,7 +262,25 @@ async function liveSession(lane: string, runDir: string, scenario: Scenario, rec
                 wiring: session.wiring,
                 record,
                 armWatch: () => armOutputWatch(record, session),
-                drive: (watch, hooks) => driveApp(lane, runDir, scenario, record, session, watch, hooks),
+                // The original drive failure wins; the quit-note error is only the failure when the
+                // drive succeeded. Both happen inside drive, which runLive guards, so neither can
+                // skip the tree stop or the output settle.
+                drive: async (watch, hooks) => {
+                    let failure: { error: unknown } | null = null;
+                    try {
+                        await driveApp(lane, runDir, scenario, record, progress, session, watch, hooks);
+                    } catch (error) {
+                        failure = { error };
+                    }
+                    try {
+                        progress.note('quitting the app and stopping its process tree');
+                    } catch (error) {
+                        failure ??= { error };
+                    }
+                    if (failure !== null) {
+                        throw failure.error;
+                    }
+                },
                 quit: () => quitSession(record, session),
             })
         );
@@ -375,9 +410,31 @@ function describeOtherProblems(record: RunRecord): string | null {
     return hasNoApplicableExpectations(allResults(record)) ? 'no applicable expectations' : null;
 }
 
-function conclude(runDir: string, scenarioPath: string, scenario: Scenario, record: RunRecord): void {
+function noteFailure(progress: RunProgress, line: string): string | null {
+    try {
+        progress.note(line);
+        return null;
+    } catch (error) {
+        return describeError(error);
+    }
+}
+
+function conclude(
+    runDir: string,
+    scenarioPath: string,
+    scenario: Scenario,
+    record: RunRecord,
+    progress: RunProgress,
+    initialProgressFailure: string | null
+): void {
+    let progressFailure = initialProgressFailure;
     if (record.failure === null) {
+        progressFailure ??= noteFailure(progress, `analyzing ${record.captures.length} capture(s)`);
         analyzeCaptures(runDir, scenarioPath, scenario, record);
+        progressFailure ??= noteFailure(progress, 'analysis finished');
+    }
+    if (record.failure === null) {
+        record.failure = progressFailure;
     }
     record.exitCode = finalExitCode(record);
     record.failure = describeProblems(record);
@@ -403,12 +460,14 @@ export async function runScenarioFile(scenarioPath: string, out: string): Promis
         lockPath: LIVE_CAPTURE_LOCK,
         restorePath: LIVE_CAPTURE_RESTORE,
     });
+    const progress = createRunProgress(runDir, record);
+    const progressFailure = noteFailure(progress, `run directory ${runDir}`);
     try {
-        await liveSession(lane, runDir, scenario, record);
+        await liveSession(lane, runDir, scenario, record, progress);
     } catch (error) {
         record.failure = describeError(error);
     }
-    conclude(runDir, scenarioPath, scenario, record);
+    conclude(runDir, scenarioPath, scenario, record, progress, progressFailure);
     return outcomeOf(record, runDir);
 }
 

@@ -491,8 +491,19 @@ describe('AudioEngine — public API delegation and lifecycle', () => {
         expect(engine.getDiagnostics().graph.masterMeterWorklets).toBe(0);
     });
 
-    it('rejects a live context without the required current-Chrome playback statistics API', () => {
+    it('keeps live diagnostics available without playback statistics', () => {
         Object.defineProperty(mockCtx, 'playbackStats', { value: undefined, configurable: true });
+
+        expect(engine.getDiagnostics()).toMatchObject({
+            playback: null,
+            context: { sampleRate: 48_000 },
+            graph: { trackStrips: 0 },
+        });
+        expect(() => engine.resetPlaybackLatencyStats()).not.toThrow();
+    });
+
+    it('rejects malformed playback statistics', () => {
+        Object.defineProperty(mockCtx, 'playbackStats', { value: {}, configurable: true });
 
         expect(() => engine.getDiagnostics()).toThrow('Audio diagnostics require AudioContext.playbackStats');
     });
