@@ -14,12 +14,24 @@ import { disposeAudioClipScheduling } from '../disposeAudioClipScheduling';
 import { scheduleAudioClips } from '../scheduleAudioClips';
 
 const trackStoreState: { value: { tracks: unknown[] } } = { value: { tracks: [] } };
-const { audioClock, resolvedParts } = vi.hoisted(() => {
+const { audioClock, resolvedParts, gainEnvelopeReads } = vi.hoisted(() => {
     const byTrack: Record<string, unknown[]> = {};
-    return { audioClock: { seconds: 0 }, resolvedParts: { value: [] as unknown[], byTrack } };
+    return {
+        audioClock: { seconds: 0 },
+        resolvedParts: { value: [] as unknown[], byTrack },
+        gainEnvelopeReads: { count: 0, value: null as unknown },
+    };
 });
 vi.mock('#/modules/Arrangement/stores', () => ({
-    gainEnvelopeStore: { value: null },
+    gainEnvelopeStore: {
+        get value() {
+            gainEnvelopeReads.count += 1;
+            return gainEnvelopeReads.value;
+        },
+        set value(value: unknown) {
+            gainEnvelopeReads.value = value;
+        },
+    },
     trackStore: {
         get value() {
             return trackStoreState.value;
@@ -166,6 +178,18 @@ function newPlayback(transport: TransportState = defaultTransportState): Playbac
     return { scheduled: new Set(), active: [], transport };
 }
 
+function trackFixture(id: string, overrides: Record<string, unknown> = {}) {
+    return {
+        id,
+        kind: 'audio',
+        muted: false,
+        sends: [],
+        clips: [],
+        freezeState: { status: 'active', frozenBufferId: null },
+        ...overrides,
+    };
+}
+
 /** One scheduler pass with the playhead on `playheadBeat` and the clock where that beat is due. */
 function runWindow(playback: Playback, fromBeat: number, toBeat: number, playheadBeat: number, clockSeconds?: number) {
     audioClock.seconds = clockSeconds ?? 4 + (playheadBeat - 8) / 2;
@@ -191,6 +215,9 @@ describe('scheduleAudioClips — comp parts', () => {
         tempoMapStore.value = { changes: [] };
         disposeAudioClipScheduling();
         resolvedParts.byTrack = {};
+        resolvedParts.value = [];
+        gainEnvelopeReads.count = 0;
+        gainEnvelopeReads.value = null;
         vi.mocked(createBufferSource).mockImplementation(() => makeFakeSource() as unknown as AudioBufferSourceNode);
         const buffer = { duration: 20 } as AudioBuffer;
         vi.mocked(getCachedAudioBuffer).mockImplementation(({ bufferId }) => (bufferId === 'buf-1' ? buffer : null));
@@ -1111,7 +1138,81 @@ describe('scheduleAudioClips — comp parts', () => {
             expectStart(restarted[0], { when: 10.25, offset: 0, duration: 2 });
         });
 
-        it('keeps the accumulated-position loop gate when the window straddles loopEnd', () => {
+        it('keeps the loopStart iteration for a seam rejoin when loopLength is shorter than the lookahead', () => {
+            vi.mocked(getCompensationDelay).mockReturnValue(0.25);
+            const playback = newPlayback({ ...defaultTransportState, isLooping: true, loopStart: 4, loopEnd: 12 });
+            const looping = (gain: number) => compPart(0, 16, 0, { loopEnabled: true, loopLength: 0.25, gain });
+            resolvedParts.value = [looping(1)];
+            runWindow(playback, 4, 4.25, 3.8, 10);
+            expect(sources).toHaveLength(1);
+            expectStart(sources[0], { when: 10.35, offset: 0, duration: 0.125 });
+
+            schedulerSession.lastLoopSeamAudioTime = 10;
+            audioClock.seconds = 10.1;
+            resolvedParts.value = [looping(0.5)];
+            const before = sources.length;
+            scheduleAudioClips(4.4, 4.6, 4.2, playback.scheduled, new Set(), playback.active, playback.transport);
+
+            const restarted = sources.slice(before);
+            expect(restarted).toHaveLength(3);
+            expectStart(restarted[0], { when: 10.25, offset: 0, duration: 0.125 });
+            expectStart(restarted[1], { when: 10.375, offset: 0, duration: 0.125 });
+            expectStart(restarted[2], { when: 10.5, offset: 0, duration: 0.125 });
+        });
+
+        it('uses audibleBeat to rejoin once the compensated seam fence has expired by time', () => {
+            vi.mocked(getCompensationDelay).mockReturnValue(0.25);
+            const playback = newPlayback({ ...defaultTransportState, isLooping: true, loopStart: 4, loopEnd: 12 });
+            const looping = (gain: number) => compPart(0, 16, 0, { loopEnabled: true, loopLength: 4, gain });
+            resolvedParts.value = [looping(1)];
+            runWindow(playback, 4, 12, 3.8, 10);
+            expect(sources).toHaveLength(2);
+
+            schedulerSession.lastLoopSeamAudioTime = 10;
+            audioClock.seconds = 10.3;
+            resolvedParts.value = [looping(0.5)];
+            const before = sources.length;
+            scheduleAudioClips(4.4, 4.6, 4.2, playback.scheduled, new Set(), playback.active, playback.transport);
+
+            const restarted = sources.slice(before);
+            expect(restarted).toHaveLength(2);
+            expectStart(restarted[0], { when: 10.3, offset: 1.85, duration: 0.15 });
+            expectStart(restarted[1], { when: 10.45, offset: 0, duration: 2 });
+        });
+
+        it('ignores a stale seam timestamp while the transport is not looping', () => {
+            vi.mocked(getCompensationDelay).mockReturnValue(0.25);
+            const playback = newPlayback({
+                ...defaultTransportState,
+                isLooping: false,
+                loopStart: 9,
+                loopEnd: 12,
+            });
+            const looping = (ratio: number) =>
+                compPart(8, 12, 0, {
+                    loopEnabled: true,
+                    loopLength: 0.5,
+                    stretchMode: 'timestretch',
+                    stretchRatio: ratio,
+                });
+            resolvedParts.value = [looping(1)];
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4.25, offset: 0, duration: 0.25 });
+            sources[0]!.onended?.();
+
+            schedulerSession.lastLoopSeamAudioTime = 4.5;
+            resolvedParts.value = [looping(2)];
+            const before = sources.length;
+            runWindow(playback, 9.3, 9.8, 9.1);
+
+            const restarted = sources.slice(before);
+            expect(restarted).toHaveLength(3);
+            expectStart(restarted[0], { when: 4.55, offset: 0.1, duration: 0.4 });
+            expectStart(restarted[1], { when: 4.75, offset: 0, duration: 0.5 });
+            expectStart(restarted[2], { when: 5, offset: 0, duration: 0.5 });
+        });
+
+        it('keeps a part at loopEnd out of a window that opens past it while the playhead is still inside the loop', () => {
             vi.mocked(getCompensationDelay).mockReturnValue(0.25);
             const playback = newPlayback({
                 ...defaultTransportState,
@@ -1142,6 +1243,29 @@ describe('scheduleAudioClips — comp parts', () => {
 
             expect(steadyWindow(playback, 8.4)).toEqual([]);
             expect(getCompensationDelay).toHaveBeenCalledTimes(1);
+        });
+
+        it('does not scan every recorded loop iteration on an unchanged tick', () => {
+            const playback = newPlayback();
+            const iterations = 512;
+            resolvedParts.value = [compPart(8, 12, 0, { loopEnabled: true, loopLength: 4 / iterations })];
+            runWindow(playback, 8, 12, 8);
+            expect(sources).toHaveLength(iterations);
+            for (const source of sources) {
+                source.onended?.();
+            }
+
+            const originalHas = playback.scheduled.has.bind(playback.scheduled);
+            let hasCalls = 0;
+            playback.scheduled.has = (key: string) => {
+                hasCalls += 1;
+                return originalHas(key);
+            };
+            gainEnvelopeReads.count = 0;
+
+            expect(steadyWindow(playback, 8.4)).toEqual([]);
+            expect(hasCalls).toBeLessThan(64);
+            expect(gainEnvelopeReads.count).toBe(1);
         });
     });
 
@@ -1233,6 +1357,81 @@ describe('scheduleAudioClips — comp parts', () => {
 
             expect(restarted).toHaveLength(1);
             expectStart(restarted[0], { when: 4.95, offset: 0.95, duration: 0.025 });
+        });
+    });
+
+    describe('an unrelated overlap on another track is not replacement evidence', () => {
+        const trackOf = (id: string, overrides: Record<string, unknown> = {}) => ({
+            id,
+            kind: 'audio',
+            muted: false,
+            sends: [],
+            clips: [],
+            freezeState: { status: 'active', frozenBufferId: null },
+            ...overrides,
+        });
+
+        it('keeps a never-emitted clip silent when its old clip is muted beside another track overlap', () => {
+            const playback = newPlayback();
+            trackStoreState.value = { tracks: [trackOf('track-a'), trackOf('track-b')] };
+            const oldClip = compPart(8, 9.6, 0, { id: 'clip-a' });
+            const neverEmitted = compPart(9.8, 10, 0, { id: 'clip-c' });
+            const unrelated = compPart(8, 9.5, 0, { id: 'clip-b' });
+            resolvedParts.byTrack = { 'track-a': [oldClip], 'track-b': [unrelated] };
+            runWindow(playback, 8, 8.2, 8);
+            expect(sources).toHaveLength(2);
+            sources[0]!.onended?.();
+
+            resolvedParts.byTrack = {
+                'track-a': [compPart(8, 9.6, 0, { id: 'clip-a', muted: true }), neverEmitted],
+                'track-b': [unrelated],
+            };
+
+            expect(steadyWindow(playback, 9.9)).toEqual([]);
+        });
+
+        it('keeps a never-emitted clip silent when its old track is muted beside another track overlap', () => {
+            const playback = newPlayback();
+            trackStoreState.value = { tracks: [trackOf('track-a'), trackOf('track-b')] };
+            const oldClip = compPart(8, 9.6, 0, { id: 'clip-a' });
+            const neverEmitted = compPart(9.8, 10, 0, { id: 'clip-c' });
+            const unrelated = compPart(8, 9.5, 0, { id: 'clip-b' });
+            resolvedParts.byTrack = { 'track-a': [oldClip], 'track-b': [unrelated, neverEmitted] };
+            runWindow(playback, 8, 8.2, 8);
+            expect(sources).toHaveLength(2);
+            sources[0]!.onended?.();
+
+            trackStoreState.value = { tracks: [trackOf('track-a', { muted: true }), trackOf('track-b')] };
+
+            expect(steadyWindow(playback, 9.9)).toEqual([]);
+        });
+    });
+
+    describe('a muted track retires only after cutting the source that owns its keys', () => {
+        it('re-emits an unlooped live clip once after unmuting', () => {
+            const playback = newPlayback();
+            trackStoreState.value = { tracks: [trackFixture('track-a')] };
+            resolvedParts.value = [compPart(8, 20, 0)];
+            runWindow(playback, 8, 8.2, 8);
+            expect(sources).toHaveLength(1);
+            expectStart(sources[0], { when: 4, offset: 0, duration: 6 });
+            const original = sources[0]!;
+
+            trackStoreState.value = { tracks: [trackFixture('track-a', { muted: true })] };
+            const beforeMute = sources.length;
+            runWindow(playback, 8.2, 8.4, 8.2);
+            expect(sources.slice(beforeMute)).toEqual([]);
+            expect(playback.active).toEqual([]);
+            expect(original.stop).toHaveBeenCalled();
+
+            trackStoreState.value = { tracks: [trackFixture('track-a')] };
+            const beforeUnmute = sources.length;
+            runWindow(playback, 8.4, 8.6, 8.4);
+            const restarted = sources.slice(beforeUnmute);
+
+            expect(restarted).toHaveLength(1);
+            expectStart(restarted[0], { when: 4.2, offset: 0.2, duration: 5.8 });
+            expect(playback.active).toHaveLength(1);
         });
     });
 
@@ -1358,6 +1557,32 @@ describe('scheduleAudioClips — comp parts', () => {
             expect(restored).toHaveLength(1);
             expectStart(restored[0], { when: 4.2, offset: 3.2, duration: 1.8 });
             expect(steadyWindow(playback, 8.6)).toEqual([]);
+        });
+
+        it('re-emits every restored loop iteration after a looped programme edit is reverted', () => {
+            const playback = newPlayback();
+            const programme = (gain: number) => compPart(8, 12, 0, { loopEnabled: true, loopLength: 1, gain });
+            resolvedParts.value = [programme(1)];
+            runWindow(playback, 8, 10, 8);
+            expect(sources).toHaveLength(2);
+            for (const source of sources) {
+                source.onended?.();
+            }
+
+            resolvedParts.value = [programme(0.5)];
+            const edited = steadyWindow(playback, 8.2);
+            expect(edited).toHaveLength(1);
+            expectStart(edited[0], { when: 4.1, offset: 0.1, duration: 0.4 });
+
+            resolvedParts.value = [programme(1)];
+            const beforeRestored = sources.length;
+            runWindow(playback, 8.4, 10.2, 8.2);
+            const restored = sources.slice(beforeRestored);
+
+            expect(restored).toHaveLength(3);
+            expectStart(restored[0], { when: 4.1, offset: 0.1, duration: 0.4 });
+            expectStart(restored[1], { when: 4.5, offset: 0, duration: 0.5 });
+            expectStart(restored[2], { when: 5, offset: 0, duration: 0.5 });
         });
     });
 
