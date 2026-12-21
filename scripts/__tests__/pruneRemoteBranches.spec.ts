@@ -1931,6 +1931,89 @@ describe('superseded branches', () => {
         expect(lines).toContain(`kept ${NAME}: last remote holder of recorded measurement revision ${revision}`);
     });
 
+    describe('when two closed branches are the only holders of a recorded revision', () => {
+        const revision = '1111111111111111111111111111111111111111';
+        const otherTip = 'c'.repeat(40);
+
+        function holderWorld(remote: RemoteBranch[], overrides: Partial<FakePortInput> = {}) {
+            return fakePort({
+                branches: remote,
+                pullRequestsFor: () =>
+                    new Map([
+                        [NAME, [closedPr(8050, TIP)]],
+                        ['fix/other', [closedPr(8051, otherTip)]],
+                    ]),
+                recordedMeasurementRevisions: () => [revision],
+                branchHoldsRevision: (candidate) => candidate.name !== 'main',
+                supersession: evidence({ retainedPullHead: (number) => (number === 8050 ? TIP : otherTip) }),
+                ...overrides,
+            });
+        }
+
+        function remoteHolders(): RemoteBranch[] {
+            return [MAIN, branch(NAME, TIP), branch('fix/other', otherTip)];
+        }
+
+        const namedArgs = parsePruneRemoteBranchesArgs(['--apply', '--branch', NAME]);
+
+        it('keeps both when a second named run overlaps the first', () => {
+            const remote = remoteHolders();
+            function runNamed(name: string, beforeDelete: () => void): void {
+                const { port } = holderWorld(remote, {
+                    deleteBranch: (deleted) => {
+                        beforeDelete();
+                        remote.splice(
+                            remote.findIndex((candidate) => candidate.name === deleted),
+                            1
+                        );
+                        return 'deleted';
+                    },
+                });
+                pruneRemoteBranches(
+                    parsePruneRemoteBranchesArgs(['--apply', '--branch', name]),
+                    port,
+                    collectingLog().log
+                );
+            }
+
+            runNamed(NAME, () => runNamed('fix/other', () => undefined));
+
+            expect(remote.map((candidate) => candidate.name)).toEqual(['main', NAME, 'fix/other']);
+        });
+
+        it('keeps the named branch when the unnamed holder is proven superseded', () => {
+            const { port, deleteCalls } = holderWorld(remoteHolders());
+            const { log, lines } = collectingLog();
+
+            expect(pruneRemoteBranches(namedArgs, port, log)).toBe(0);
+            expect(deleteCalls).toEqual([]);
+            expect(lines).toContain(`kept ${NAME}: last remote holder of recorded measurement revision ${revision}`);
+        });
+
+        it('deletes the named branch when the unnamed holder closed without a receipt', () => {
+            const { port, deleteCalls } = holderWorld(remoteHolders(), {
+                supersession: evidence({ comments: (number) => (number === 8050 ? [receiptComment()] : []) }),
+            });
+
+            expect(pruneRemoteBranches(namedArgs, port, collectingLog().log)).toBe(0);
+            expect(deleteCalls).toEqual([NAME]);
+        });
+
+        it('refuses the run when only the unnamed branch cannot be compared', () => {
+            const { port, deleteCalls } = holderWorld(remoteHolders(), {
+                branchHoldsRevision: (candidate) => {
+                    if (candidate.name === 'fix/other') {
+                        throw new Error('gh: Server Error (HTTP 502)');
+                    }
+                    return candidate.name === NAME;
+                },
+            });
+
+            expect(() => pruneRemoteBranches(namedArgs, port, collectingLog().log)).toThrow('HTTP 502');
+            expect(deleteCalls).toEqual([]);
+        });
+    });
+
     describe('with two superseded branches', () => {
         const tipA = 'a'.repeat(40);
         const tipB = 'b'.repeat(40);

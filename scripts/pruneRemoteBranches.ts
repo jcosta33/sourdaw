@@ -255,7 +255,7 @@ function classifyWithSupersession(
     return claim === undefined ? { branchClass } : { branchClass: 'superseded', claim };
 }
 
-/** A branch this run cannot delete stays `unmerged` unread: it survives, whatever its evidence says. */
+/** An unselected branch keeps its ordinary class; its evidence is read only if it holds a recorded revision. */
 function classifyForRun(
     branch: RemoteBranch,
     listing: PullRequestListing,
@@ -510,7 +510,14 @@ export function pruneRemoteBranches(
         }
     }
     const selectedBranches = branches.filter((branch) => isSelected(branch.name));
-    retainMeasurementRevisionHolders(branches, selectedBranches, classes, port, log);
+    const holderClass = (holder: RemoteBranch): BranchClass | undefined => {
+        const planned = classes.get(holder.name);
+        if (planned !== 'unmerged' || isSelected(holder.name)) {
+            return planned;
+        }
+        return classifyWithSupersession(holder, requireListing(prMap, holder.name), port, log).branchClass;
+    };
+    retainMeasurementRevisionHolders(branches, selectedBranches, classes, holderClass, port, log);
     const selectedClasses = new Map(Array.from(classes).filter(([name]) => isSelected(name)));
     printPlan(selectedBranches, selectedClasses, prMap, claims, log);
     const spent = selectedBranches

@@ -167,12 +167,14 @@ function resolveRevisionHolders(
  * a plan that has no other reason to stop; a comparison nothing can answer still refuses.
  *
  * `runBranches` are the only ones this run may delete, so they alone decide whether a revision
- * is at risk; `branches` supplies the possible surviving holders.
+ * is at risk. A holder survives only if `holderClass` says no prune could delete it: another run
+ * may delete a branch this one was not asked for.
  */
 export function retainMeasurementRevisionHolders(
     branches: RemoteBranch[],
     runBranches: RemoteBranch[],
     classes: Map<string, BranchClass>,
+    holderClass: (branch: RemoteBranch) => BranchClass | undefined,
     port: BranchRevisionReader & { recordedMeasurementRevisions: () => string[] },
     log: (message: string) => void
 ): void {
@@ -180,7 +182,7 @@ export function retainMeasurementRevisionHolders(
         // Read per revision: an earlier one may have reclassified a branch as `open`.
         const candidates = runBranches.filter((branch) => isDeletableClass(classes.get(branch.name)));
         const holders = resolveRevisionHolders(branches, candidates, revision, port, log);
-        if (holders.some((branch) => !isDeletableClass(classes.get(branch.name)))) {
+        if (holders.some((branch) => !isDeletableClass(holderClass(branch)))) {
             continue;
         }
         for (const branch of holders) {
