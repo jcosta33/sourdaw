@@ -5,8 +5,9 @@ export type ProcessRow = {
     parentPid: number;
     processGroupId: number;
     rssBytes: number;
-    // Start time from the same census observation as pid and parentPid, where the
-    // platform census provides it. Windows rows omit it and fall back per PID.
+    // Start time from the same census observation as pid and parentPid where the
+    // platform census provides it (POSIX lstart or Windows CreationDate). A
+    // snapshot-less row uses the per-PID start read.
     startedAt?: string;
     sessionOwned: boolean;
     command: string;
@@ -24,8 +25,8 @@ export type ProcessTreeHost = {
     platform: () => NodeJS.Platform;
     processTable: (sessionToken?: string) => ProcessRow[] | undefined;
     processStartedAt: (pid: number) => string | undefined;
-    // Legacy locale-formatted start reader for token compatibility with
-    // records made before LC_TIME was pinned to C.
+    // Legacy text reader for records written before starts became canonical UTC
+    // instants: localized, or C-locale text in the writer's local timezone.
     processStartedAtInherited?: (pid: number) => string | undefined;
     kill: typeof process.kill;
     terminateWindowsTree: (pid: number) => void;
@@ -300,6 +301,14 @@ function retireAbsentTrackedProcesses(
     }
 }
 
+function addUnresolvedUncertainty(uncertain: Set<number>, unresolved: Set<number>, replaced: Set<number>): void {
+    for (const pid of unresolved) {
+        if (!replaced.has(pid)) {
+            uncertain.add(pid);
+        }
+    }
+}
+
 function sampleProcessRows(
     rootPid: number,
     tree: ProcessTreeState,
@@ -360,9 +369,7 @@ function sampleProcessRows(
         uncertain.add(pid);
     }
     if (anchorsFromInitialCensus) {
-        for (const pid of observedStarts.unresolved) {
-            uncertain.add(pid);
-        }
+        addUnresolvedUncertainty(uncertain, observedStarts.unresolved, replaced);
     }
     const blocked = new Set(Array.from(replaced).filter((pid) => !admitted.has(pid)));
     const seeds = [...anchors];

@@ -2807,7 +2807,7 @@ describe('process identity ownership', () => {
         });
     });
 
-    it('retains uncertainty for a retired tracked child identity through a missing legacy start', () => {
+    it('does not revive a retired tracked child identity through a missing legacy start', () => {
         const { host } = fixture([row(200, 1, 200, 30)], []);
         const owner = {
             ...partialLeaseOwner(),
@@ -2817,8 +2817,8 @@ describe('process identity ownership', () => {
         };
 
         expect({ rss: reservationRssBytes(owner, host), live: reservationIsLive(owner, host) }).toEqual({
-            rss: undefined,
-            live: true,
+            rss: 0,
+            live: false,
         });
     });
 
@@ -2860,7 +2860,7 @@ describe('process identity ownership', () => {
         expect(reservationIsLive(owner, exited)).toBe(false);
     });
 
-    it('keeps a retired legacy child identity live while its later start read is unavailable', () => {
+    it('does not revive a retired legacy child identity when its later start read is unavailable', () => {
         const { host } = fixture([row(200, 1, 200, 2)], []);
         const owner = {
             token: 'fixture',
@@ -2878,7 +2878,7 @@ describe('process identity ownership', () => {
             invalidatedProcesses: [{ pid: 200, startedAt: originalStart }],
             pendingProcesses: [],
         };
-        expect(reservationIsLive(owner, host)).toBe(true);
+        expect(reservationIsLive(owner, host)).toBe(false);
         expect(reservationIsLive({ ...owner, invalidatedProcesses: [] }, host)).toBe(true);
         expect(
             reservationIsLive({ ...owner, invalidatedProcesses: [{ pid: 200, startedAt: replacementStart }] }, host)
