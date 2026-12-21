@@ -52,7 +52,7 @@ export type PrepareReviewPort = {
     pullRequest: (number: number) => ReviewPullRequest;
     fetchShas: (baseSha: string, headSha: string) => void;
     mergeBase: (baseSha: string, headSha: string) => string;
-    verifyRange?: (baseSha: string, headSha: string) => void;
+    verifyRange?: (baseSha: string, headSha: string) => ReadonlySet<string>;
     generalReviewPolicy?: (baseSha: string) => boolean;
     diff: (baseSha: string, headSha: string) => string | Buffer;
     numstat: (baseSha: string, headSha: string) => Buffer;
@@ -172,8 +172,11 @@ function readRequestChangesRounds(
 export function prepareReview(number: number, port: PrepareReviewPort): string {
     const pullRequest = port.pullRequest(number);
     port.fetchShas(pullRequest.baseRefOid, pullRequest.headRefOid);
+    const verifiedCommits = port.verifyRange?.(pullRequest.baseRefOid, pullRequest.headRefOid);
     const baseSha = port.mergeBase(pullRequest.baseRefOid, pullRequest.headRefOid);
-    port.verifyRange?.(baseSha, pullRequest.headRefOid);
+    if (verifiedCommits !== undefined && !verifiedCommits.has(baseSha)) {
+        fail('review merge base is not a verified commit');
+    }
     // One numstat read feeds both the size summary and the risk plan, so the sizes the plan reasons
     // about are the exact sizes the bundle reports, and git is not spawned twice for the same diff.
     const numstat = port.numstat(baseSha, pullRequest.headRefOid);
@@ -386,6 +389,17 @@ export function installBundleAtomically(
     }
 }
 
+function reviewPolicyPin(primaryRoot: string, session: GhSession): string {
+    try {
+        return spawnCapture('git', ['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}'], {
+            cwd: primaryRoot,
+            env: session.env,
+        });
+    } catch {
+        return '';
+    }
+}
+
 export function shellPort(session: GhSession, cwd: string = process.cwd()): PrepareReviewPort {
     const primaryRoot = resolvePrimaryRoot(
         (command, args, directory) => spawnCapture(command, args, { cwd: directory, env: githubAuthorizationGitEnv() }),
@@ -427,13 +441,17 @@ export function shellPort(session: GhSession, cwd: string = process.cwd()): Prep
                 env: session.env,
             }),
         verifyRange: (baseSha, headSha) =>
-            verifyReviewRangeObjects(baseSha, headSha, (args, input) =>
-                spawnCaptureBytes('git', args, {
-                    cwd: primaryRoot,
-                    env: session.env,
-                    maxBufferBytes: REVIEW_DIFF_MAX_BYTES,
-                    input,
-                })
+            verifyReviewRangeObjects(
+                baseSha,
+                headSha,
+                (args, input) =>
+                    spawnCaptureBytes('git', args, {
+                        cwd: primaryRoot,
+                        env: session.env,
+                        maxBufferBytes: REVIEW_DIFF_MAX_BYTES,
+                        input,
+                    }),
+                { policyPin: reviewPolicyPin(primaryRoot, session) }
             ),
         generalReviewPolicy: (baseSha) => {
             const pin = spawnCapture('git', ['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}'], {

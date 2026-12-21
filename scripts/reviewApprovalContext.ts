@@ -9,7 +9,7 @@ import {
     spawnCaptureBytes,
 } from './githubAppIdentity.ts';
 import { type GitRunner, withIsolatedGitTransport } from './isolatedGitTransport.ts';
-import { fail, PR_STATE } from './prContract.ts';
+import { fail, PR_STATE, TRUSTED_ORIGIN_COMMIT_ENV } from './prContract.ts';
 import { readReviewBundleContext, reviewBundlePath, type ReviewBundleContext } from './prepareReview.ts';
 import { assertReviewerModelDiversity, type AuthorshipLabel } from './reviewerModelDiversity.ts';
 import {
@@ -177,6 +177,27 @@ function liveCommands(primaryRoot: string, session: GhSession, capture: typeof s
     return { gh, git, gitUntrimmed, fetch };
 }
 
+function verifyLiveReviewRange(
+    primaryRoot: string,
+    baseSha: string,
+    headSha: string,
+    session: GhSession,
+    captureBytes: typeof spawnCaptureBytes
+): ReadonlySet<string> {
+    return verifyReviewRangeObjects(
+        baseSha,
+        headSha,
+        (args, input) =>
+            captureBytes('git', args, {
+                cwd: primaryRoot,
+                env: session.env,
+                maxBufferBytes: REVIEW_DIFF_MAX_BYTES,
+                input,
+            }),
+        { policyPin: process.env[TRUSTED_ORIGIN_COMMIT_ENV] }
+    );
+}
+
 /**
  * The comparison a fresh publication binds its bundle to, read from live pull-request facts and git
  * objects rather than from caller-editable bundle files. The patch and numstat use exactly the
@@ -191,7 +212,8 @@ export function readLiveReviewMergeBase(
     number: number,
     head: string,
     session: GhSession,
-    capture: typeof spawnCapture
+    capture: typeof spawnCapture,
+    captureBytes: typeof spawnCaptureBytes = spawnCaptureBytes
 ): string {
     const { gh, git, fetch } = liveCommands(primaryRoot, session, capture);
     const pr = parseJson<{ headRefOid?: unknown; baseRefOid?: unknown }>(
@@ -207,7 +229,12 @@ export function readLiveReviewMergeBase(
         fail(`fresh review publication requires pull request #${number} to stand at head ${head}`);
     }
     fetch([pr.baseRefOid, head]);
-    return git(['merge-base', pr.baseRefOid, head]);
+    const verifiedCommits = verifyLiveReviewRange(primaryRoot, pr.baseRefOid, head, session, captureBytes);
+    const mergeBase = git(['merge-base', pr.baseRefOid, head]);
+    if (!verifiedCommits.has(mergeBase)) {
+        fail('review merge base is not a verified commit');
+    }
+    return mergeBase;
 }
 
 export function readLiveReviewBaseRefName(
@@ -237,15 +264,7 @@ export function readLiveReviewComparison(
     captureBytes: typeof spawnCaptureBytes = spawnCaptureBytes
 ): LiveReviewComparison {
     const { gitUntrimmed } = liveCommands(primaryRoot, session, capture);
-    const mergeBase = readLiveReviewMergeBase(primaryRoot, number, head, session, capture);
-    verifyReviewRangeObjects(mergeBase, head, (args, input) =>
-        spawnCaptureBytes('git', args, {
-            cwd: primaryRoot,
-            env: session.env,
-            maxBufferBytes: REVIEW_DIFF_MAX_BYTES,
-            input,
-        })
-    );
+    const mergeBase = readLiveReviewMergeBase(primaryRoot, number, head, session, capture, captureBytes);
     return {
         mergeBase,
         patch: captureBytes('git', reviewDiffGitArgs(mergeBase, head), {
@@ -263,7 +282,8 @@ export function readLiveApprovalContext(
     head: string,
     bundle: string,
     session: GhSession,
-    capture: typeof spawnCapture
+    capture: typeof spawnCapture,
+    captureBytes: typeof spawnCaptureBytes = spawnCaptureBytes
 ): ReviewBundleContext {
     const { gh, git, fetch } = liveCommands(primaryRoot, session, capture);
     const pr = parseJson<{
@@ -299,11 +319,16 @@ export function readLiveApprovalContext(
         fail('fresh APPROVE requires an open current-head pull request based on main');
     }
     fetch([pr.baseRefOid, head]);
+    const verifiedCommits = verifyLiveReviewRange(primaryRoot, pr.baseRefOid, head, session, captureBytes);
+    const baseSha = git(['merge-base', pr.baseRefOid, head]);
+    if (!verifiedCommits.has(baseSha)) {
+        fail('review merge base is not a verified commit');
+    }
     const context = {
         pr: number,
         headSha: head,
         baseRefName: pr.baseRefName,
-        baseSha: git(['merge-base', pr.baseRefOid, head]),
+        baseSha,
     };
     assertSameApprovalContext(readReviewBundleContext(bundle), context);
     const descriptor = readRegisteredLaneStack(primaryRoot, pr.headRefName, git);

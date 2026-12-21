@@ -411,8 +411,9 @@ export function nextBlindTicketId(tree: Tree, natural: unknown[]): { id: string;
         const id = createHash('sha256')
             .update(JSON.stringify([...natural, generation]))
             .digest('hex');
-        if (tree.dispatches[id] === undefined) {
-            return { id, existing: undefined };
+        const generated = tree.dispatches[id];
+        if (generated?.retired !== true) {
+            return { id, existing: generated };
         }
     }
 }

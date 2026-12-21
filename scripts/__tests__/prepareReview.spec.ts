@@ -39,6 +39,7 @@ import { assertTrustedExecutingBlobs, trustedExecutingPaths } from '../prepareRe
 import { shellPort as publicationShellPort } from '../publishReview.ts';
 import { formatReviewDiffSummary, summarizeReviewDiff } from '../reviewDiffSummary.ts';
 import { parseReviewDocument } from '../reviewDocumentParser.ts';
+import { GENERAL_REVIEW_POLICY_MARKER, readGeneralReviewPolicy } from '../reviewPolicyMarker.ts';
 import { prepareReviewDossierPublication } from '../reviewPublicationBinding.ts';
 import { parseReviewRiskPlan } from '../reviewRiskPolicy.ts';
 import {
@@ -64,6 +65,18 @@ function commitAll(root: string, message: string): string {
     git(root, 'add', '.');
     git(root, 'commit', '-m', message);
     return git(root, 'rev-parse', 'HEAD');
+}
+
+function plantForgedObject(root: string, oid: string, type: 'blob' | 'tree' | 'commit', content: Buffer): void {
+    const object = Buffer.concat([Buffer.from(`${type} ${String(content.length)}\0`, 'latin1'), content]);
+    const objectPath = join(root, '.git', 'objects', oid.slice(0, 2), oid.slice(2));
+    mkdirSync(dirname(objectPath), { recursive: true });
+    rmSync(objectPath, { force: true });
+    writeFileSync(objectPath, deflateSync(object));
+}
+
+function gitBytes(root: string, ...args: string[]): Buffer {
+    return execFileSync('git', args, { cwd: root });
 }
 
 function pullRequest(overrides: Partial<ReviewPullRequest> = {}): ReviewPullRequest {
@@ -286,7 +299,193 @@ describe('review prepare', () => {
             port.verifyRange = actual.verifyRange;
             port.diff = actual.diff;
             port.numstat = actual.numstat;
+            expect(() => prepareReview(42, port)).toThrow(/hash mismatch|hashes to/u);
+            expect(calls.some((entry) => entry.startsWith('install:'))).toBe(false);
+        } finally {
+            removeTempRoot(root);
+        }
+    });
+
+    it('refuses a forged unchanged policy blob that would flip the review policy', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-forged-policy-'));
+        try {
+            git(root, 'init', '-b', 'main');
+            git(root, 'config', 'user.email', 'review-test@example.com');
+            git(root, 'config', 'user.name', 'Review Test');
+            writeFileSync(join(root, 'AGENTS.md'), '# Review\n');
+            writeFileSync(join(root, 'source.txt'), 'base\n');
+            const base = commitAll(root, 'base');
+            git(root, 'update-ref', 'refs/remotes/origin/main', base);
+            writeFileSync(join(root, 'source.txt'), 'change\n');
+            const head = commitAll(root, 'change');
+            expect(readGeneralReviewPolicy(root, base, base, spawnCapture)).toBe(false);
+            const agentsBlob = git(root, 'rev-parse', `${base}:AGENTS.md`);
+            plantForgedObject(root, agentsBlob, 'blob', Buffer.from(`${GENERAL_REVIEW_POLICY_MARKER}\n`));
+            expect(readGeneralReviewPolicy(root, base, base, spawnCapture)).toBe(true);
+            const actual = shellPort(
+                { configDir: join(root, '.gh'), env: githubChildEnv('fixture-token', root), dispose: () => undefined },
+                root
+            );
+            const { port, calls } = fakePort(root);
+            port.pullRequest = () => pullRequest({ baseRefOid: base, headRefOid: head });
+            port.mergeBase = actual.mergeBase;
+            port.verifyRange = actual.verifyRange;
+            port.diff = actual.diff;
+            port.numstat = actual.numstat;
+            port.showFile = actual.showFile;
+            port.listDecisionFiles = actual.listDecisionFiles;
+            port.generalReviewPolicy = actual.generalReviewPolicy;
             expect(() => prepareReview(42, port)).toThrow(/hashes to/u);
+            expect(calls.some((entry) => entry.startsWith('install:'))).toBe(false);
+        } finally {
+            removeTempRoot(root);
+        }
+    });
+
+    it.each(['CLAUDE.md', '.agents/decisions/0001-record.md'])(
+        'refuses a forged unchanged contract blob read for %s',
+        (contractPath) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-forged-contract-'));
+            try {
+                git(root, 'init', '-b', 'main');
+                git(root, 'config', 'user.email', 'review-test@example.com');
+                git(root, 'config', 'user.name', 'Review Test');
+                writeFileSync(join(root, 'AGENTS.md'), '# Review\n');
+                writeFileSync(join(root, 'CLAUDE.md'), '# Contract\n');
+                mkdirSync(join(root, '.agents', 'decisions'), { recursive: true });
+                writeFileSync(join(root, '.agents', 'decisions', '0001-record.md'), '# Decision\n');
+                writeFileSync(join(root, 'source.txt'), 'base\n');
+                const base = commitAll(root, 'base');
+                git(root, 'update-ref', 'refs/remotes/origin/main', base);
+                writeFileSync(join(root, 'source.txt'), 'change\n');
+                const head = commitAll(root, 'change');
+                const actual = shellPort(
+                    {
+                        configDir: join(root, '.gh'),
+                        env: githubChildEnv('fixture-token', root),
+                        dispose: () => undefined,
+                    },
+                    root
+                );
+                expect(() => actual.verifyRange?.(base, head)).not.toThrow();
+                const blob = git(root, 'rev-parse', `${base}:${contractPath}`);
+                plantForgedObject(root, blob, 'blob', Buffer.from('# forged contract bytes\n'));
+                expect(() => actual.verifyRange?.(base, head)).toThrow(/hashes to/u);
+            } finally {
+                removeTempRoot(root);
+            }
+        }
+    );
+
+    it('refuses a forged commit object reachable from a review endpoint', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-forged-commit-'));
+        try {
+            git(root, 'init', '-b', 'main');
+            git(root, 'config', 'user.email', 'review-test@example.com');
+            git(root, 'config', 'user.name', 'Review Test');
+            writeFileSync(join(root, 'source.txt'), 'base\n');
+            const base = commitAll(root, 'base');
+            writeFileSync(join(root, 'source.txt'), 'change\n');
+            const head = commitAll(root, 'change');
+            const actual = shellPort(
+                { configDir: join(root, '.gh'), env: githubChildEnv('fixture-token', root), dispose: () => undefined },
+                root
+            );
+            expect(() => actual.verifyRange?.(base, head)).not.toThrow();
+            const original = gitBytes(root, 'cat-file', 'commit', head);
+            plantForgedObject(root, head, 'commit', Buffer.concat([original, Buffer.from('forged\n')]));
+            expect(() => actual.verifyRange?.(base, head)).toThrow(/hash mismatch|hashes to/u);
+        } finally {
+            removeTempRoot(root);
+        }
+    });
+
+    it('refuses a forged tree object reachable from a review endpoint', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-forged-tree-'));
+        try {
+            git(root, 'init', '-b', 'main');
+            git(root, 'config', 'user.email', 'review-test@example.com');
+            git(root, 'config', 'user.name', 'Review Test');
+            writeFileSync(join(root, 'source.txt'), 'base\n');
+            const base = commitAll(root, 'base');
+            writeFileSync(join(root, 'source.txt'), 'change\n');
+            const head = commitAll(root, 'change');
+            const actual = shellPort(
+                { configDir: join(root, '.gh'), env: githubChildEnv('fixture-token', root), dispose: () => undefined },
+                root
+            );
+            expect(() => actual.verifyRange?.(base, head)).not.toThrow();
+            const baseBlob = git(root, 'rev-parse', `${base}:source.txt`);
+            const headTree = git(root, 'rev-parse', `${head}^{tree}`);
+            const listing = git(root, 'ls-tree', head);
+            const forgedListing = listing.replace(/([0-9a-f]+)(\tsource\.txt)$/mu, `${baseBlob}$2`);
+            expect(forgedListing).not.toBe(listing);
+            const forgedTree = execFileSync('git', ['mktree'], {
+                cwd: root,
+                input: `${forgedListing}\n`,
+            })
+                .toString()
+                .trim();
+            const originalPath = join(root, '.git', 'objects', headTree.slice(0, 2), headTree.slice(2));
+            mkdirSync(dirname(originalPath), { recursive: true });
+            rmSync(originalPath, { force: true });
+            writeFileSync(
+                originalPath,
+                readFileSync(join(root, '.git', 'objects', forgedTree.slice(0, 2), forgedTree.slice(2)))
+            );
+            expect(() => git(root, 'ls-tree', head)).toThrow(/hash mismatch/u);
+            expect(() => actual.verifyRange?.(base, head)).toThrow(/hash mismatch|hashes to/u);
+        } finally {
+            removeTempRoot(root);
+        }
+    });
+
+    it('refuses a forged non-ancestor base tip before computing its merge base', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-forged-base-'));
+        try {
+            git(root, 'init', '-b', 'main');
+            git(root, 'config', 'user.email', 'review-test@example.com');
+            git(root, 'config', 'user.name', 'Review Test');
+            writeFileSync(join(root, 'source.txt'), 'base\n');
+            const base = commitAll(root, 'base');
+            git(root, 'update-ref', 'refs/remotes/origin/main', base);
+            git(root, 'checkout', '-b', 'lane');
+            writeFileSync(join(root, 'source.txt'), 'lane change\n');
+            const head = commitAll(root, 'lane change');
+            git(root, 'checkout', 'main');
+            writeFileSync(join(root, 'main.txt'), 'main advance\n');
+            const advanced = commitAll(root, 'main advance');
+            git(root, 'update-ref', 'refs/remotes/origin/main', advanced);
+            const original = gitBytes(root, 'cat-file', 'commit', advanced).toString('utf8');
+            const split = original.indexOf('\n');
+            expect(split).toBeGreaterThan(0);
+            const forged = `${original.slice(0, split)}\nparent ${head}${original.slice(split)}`;
+            expect(forged).not.toBe(original);
+            plantForgedObject(root, advanced, 'commit', Buffer.from(forged));
+            expect(git(root, 'merge-base', advanced, head)).toBe(head);
+            const actual = shellPort(
+                { configDir: join(root, '.gh'), env: githubChildEnv('fixture-token', root), dispose: () => undefined },
+                root
+            );
+            const { port, calls } = fakePort(root);
+            port.pullRequest = () => pullRequest({ baseRefOid: advanced, headRefOid: head });
+            port.mergeBase = actual.mergeBase;
+            port.verifyRange = actual.verifyRange;
+            port.diff = actual.diff;
+            port.numstat = actual.numstat;
+            expect(() => prepareReview(42, port)).toThrow(/hash mismatch|hashes to/u);
+            expect(calls.some((entry) => entry.startsWith('install:'))).toBe(false);
+        } finally {
+            removeTempRoot(root);
+        }
+    });
+
+    it('refuses a merge base outside the verified commit set', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-unverified-base-'));
+        try {
+            const { port, calls } = fakePort(root);
+            port.verifyRange = () => new Set<string>(['another-commit']);
+            expect(() => prepareReview(42, port)).toThrow('review merge base is not a verified commit');
             expect(calls.some((entry) => entry.startsWith('install:'))).toBe(false);
         } finally {
             removeTempRoot(root);
@@ -325,7 +524,15 @@ describe('review prepare', () => {
             expect(port.diff('base', 'head')).toBe(diff);
             expect(captureBytes).toHaveBeenLastCalledWith(
                 'git',
-                ['diff', '--no-ext-diff', '--no-textconv', '--text', '--ignore-submodules=none', 'base...head'],
+                [
+                    'diff',
+                    '--no-ext-diff',
+                    '--no-textconv',
+                    '--text',
+                    '--ignore-submodules=none',
+                    '--no-relative',
+                    'base...head',
+                ],
                 {
                     cwd: root,
                     env: session.env,
@@ -343,6 +550,7 @@ describe('review prepare', () => {
                     '--no-textconv',
                     '--text',
                     '--ignore-submodules=none',
+                    '--no-relative',
                     'base...head',
                 ],
                 { cwd: root, env: session.env, trim: false }

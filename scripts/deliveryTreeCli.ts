@@ -25,7 +25,7 @@ import {
 import { canonicalBundlePath, verifyBundle } from './deliveryTreeBundle.ts';
 import { canonical, identity, statOf } from './deliveryTreePaths.ts';
 import { AUTHOR_LOCK_REASON, githubAuthorizationGitEnv } from './githubAppIdentity.ts';
-import { captureReviewDiff, writeReviewDiffJson } from './reviewGitDiff.ts';
+import { captureReviewDiffFromTip, writeReviewDiffJson } from './reviewGitDiff.ts';
 
 const [role, action, ...args] = process.argv.slice(2);
 const gitEnvironment = githubAuthorizationGitEnv();
@@ -65,8 +65,8 @@ function current(slice: Slice): ExactRange & { patch: Buffer } {
         fail('lane must be clean');
     }
     const headSha = git(path, 'rev-parse', 'HEAD');
-    const baseSha = git(path, 'merge-base', 'refs/remotes/origin/main', headSha);
-    const patch = captureReviewDiff(primary, baseSha, headSha, gitEnvironment);
+    const baseTipSha = git(path, 'rev-parse', '--verify', 'refs/remotes/origin/main');
+    const { baseSha, patch } = captureReviewDiffFromTip(primary, baseTipSha, headSha, gitEnvironment);
     return {
         baseSha,
         headSha,

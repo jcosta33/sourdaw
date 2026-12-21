@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { deflateSync } from 'node:zlib';
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -11,6 +12,7 @@ import {
     gitCredentialHelperPath,
     gitCredentialHelperValue,
     spawnCapture,
+    spawnCaptureBytes,
 } from '../githubAppIdentity.ts';
 import { shellPort as prepareShellPort } from '../prepareReview.ts';
 import { shellPort } from '../publishReview.ts';
@@ -27,6 +29,14 @@ const FIXTURE_TOKEN = ['ghs', 'fixture'].join('_');
  */
 function removeFixture(root: string): void {
     rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+}
+
+function plantForgedCommit(root: string, oid: string, content: Buffer): void {
+    const object = Buffer.concat([Buffer.from(`commit ${String(content.length)}\0`, 'latin1'), content]);
+    const objectPath = join(root, '.git', 'objects', oid.slice(0, 2), oid.slice(2));
+    mkdirSync(dirname(objectPath), { recursive: true });
+    rmSync(objectPath, { force: true });
+    writeFileSync(objectPath, deflateSync(object));
 }
 
 function fixture(parentMergedAt: string | null = '2026-09-13', env: NodeJS.ProcessEnv = { GH_TOKEN: FIXTURE_TOKEN }) {
@@ -229,7 +239,14 @@ describe('real shell live review comparison', () => {
     it('threads an explicit raw capture through shellPort without decoding or falling back', () => {
         const f = fixture();
         const patch = Buffer.from([0xff, 0xfe, 0x0a]);
-        const captureBytes = vi.fn<typeof githubAppIdentity.spawnCaptureBytes>().mockReturnValue(patch);
+        const captureBytes = vi
+            .fn<typeof githubAppIdentity.spawnCaptureBytes>()
+            .mockImplementation((command, args, options) => {
+                if (args[0] === 'diff' && !args.includes('--raw') && !args.includes('--numstat')) {
+                    return patch;
+                }
+                return githubAppIdentity.spawnCaptureBytes(command, args, options);
+            });
         const session = { configDir: f.root, env: { GH_TOKEN: FIXTURE_TOKEN }, dispose: () => undefined };
         try {
             const port = shellPort(
@@ -249,7 +266,7 @@ describe('real shell live review comparison', () => {
                 captureBytes
             );
             expect(port.liveReviewComparison?.(42, f.head).patch).toBe(patch);
-            expect(captureBytes).toHaveBeenCalledExactlyOnceWith(
+            expect(captureBytes).toHaveBeenCalledWith(
                 'git',
                 [
                     'diff',
@@ -257,6 +274,7 @@ describe('real shell live review comparison', () => {
                     '--no-textconv',
                     '--text',
                     '--ignore-submodules=none',
+                    '--no-relative',
                     `${f.base}...${f.head}`,
                 ],
                 {
@@ -265,10 +283,33 @@ describe('real shell live review comparison', () => {
                     maxBufferBytes: 512 * 1024 * 1024,
                 }
             );
-            captureBytes.mockImplementationOnce(() => {
-                throw new Error('raw capture refused');
+            captureBytes.mockImplementation((command, args, options) => {
+                if (args[0] === 'diff' && !args.includes('--raw') && !args.includes('--numstat')) {
+                    throw new Error('raw capture refused');
+                }
+                return githubAppIdentity.spawnCaptureBytes(command, args, options);
             });
             expect(() => port.liveReviewComparison?.(42, f.head)).toThrow('raw capture refused');
+        } finally {
+            removeFixture(f.root);
+        }
+    });
+
+    it('refuses a forged non-ancestor base tip before computing the live merge base', () => {
+        const f = fixture();
+        try {
+            const original = spawnCaptureBytes('git', ['cat-file', 'commit', f.advancedMain], {
+                cwd: f.root,
+            }).toString('utf8');
+            const split = original.indexOf('\n');
+            expect(split).toBeGreaterThan(0);
+            const forged = `${original.slice(0, split)}\nparent ${f.head}${original.slice(split)}`;
+            expect(forged).not.toBe(original);
+            plantForgedCommit(f.root, f.advancedMain, Buffer.from(forged));
+            expect(f.git(['merge-base', f.advancedMain, f.head])).toBe(f.head);
+            f.live.baseRefOid = f.advancedMain;
+            expect(() => compare(f)).toThrow(/hash mismatch|hashes to/u);
+            expect(f.read).toThrow(/hash mismatch|hashes to/u);
         } finally {
             removeFixture(f.root);
         }
