@@ -2898,11 +2898,6 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/useCases/__tests__/planWithMeasurements.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 81
-        }
-    },
     "src/modules/AiRuntime/useCases/__tests__/planningInterpretation.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 10
