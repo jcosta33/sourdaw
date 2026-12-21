@@ -14,7 +14,8 @@ function createManifestEntry(state: DecodedBankResourceState, manifestUrl: strin
     state.manifestLoads++;
     let promise: Promise<SampleManifest>;
     try {
-        promise = state.loadManifest(manifestUrl, controller.signal);
+        const loadManifest = state.loadManifest;
+        promise = loadManifest(manifestUrl, controller.signal);
     } catch (error) {
         promise = Promise.reject(normalizeError(error));
     }

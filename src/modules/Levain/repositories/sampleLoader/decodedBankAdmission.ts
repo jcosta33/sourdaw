@@ -261,9 +261,10 @@ function scheduleSampleLoad(
     state: DecodedBankResourceState,
     { signal, url }: { signal: AbortSignal; url: string }
 ): Promise<DecodedSample> {
+    const loadSample = state.loadSample;
     return new Promise((resolve, reject) => {
         state.sampleQueue.push({
-            run: () => state.loadSample(url, signal),
+            run: () => loadSample(url, signal),
             resolve,
             reject,
             signal,

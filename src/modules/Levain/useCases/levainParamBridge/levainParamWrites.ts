@@ -223,7 +223,7 @@ function setMacroWithAudio(state: LevainParamWriteState, deviceId: string, index
     // a parameter: dynamics, expression and vibrato are the instrument's own
     // continuous controllers, so they travel the controller door on both
     // carriers while the slots below travel the parameter one.
-    const controller = MACRO_CONTROLLERS[label];
+    const controller = Object.hasOwn(MACRO_CONTROLLERS, label) ? MACRO_CONTROLLERS[label] : undefined;
     if (controller !== undefined) {
         sendCc(state, target, controller, Math.round(value * 127));
         return;
@@ -236,7 +236,7 @@ function setMacroWithAudio(state: LevainParamWriteState, deviceId: string, index
         sendSpaceMacro(state, target, storeState.loadedMicPositions, value);
         return;
     }
-    const parameter = MACRO_PARAMETERS[label];
+    const parameter = Object.hasOwn(MACRO_PARAMETERS, label) ? MACRO_PARAMETERS[label] : undefined;
     if (parameter !== undefined) {
         setRuntimeParam(state, target, parameter, value);
     }

@@ -162,7 +162,8 @@ function unregisterLevainDevice(state: LevainRegistrationState, deviceId: string
 
     const storeState = levainStore.value;
     if (storeState && storeState[deviceId]) {
-        const next = Object.fromEntries(Object.entries(storeState).filter(([key]) => key !== deviceId));
+        const next = Object.assign({}, storeState);
+        delete next[deviceId];
         levainStore.set(next);
     }
 }
