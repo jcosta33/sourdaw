@@ -462,6 +462,46 @@ describe('Bacteria snapshot persistence round-trip', () => {
         expectCapturePopulated(container, 'A');
     });
 
+    it('preserves a later snapshot capture across factory preset Undo and Redo', async () => {
+        const { container } = render(<BacteriaPanel deviceId={DEVICE} />);
+
+        await act(async () => {
+            await selectBacteriaFactoryPreset(DEVICE, BITCRUSH);
+        });
+        expect(getBacteriaState(DEVICE).patch.name).toBe('Bitcrush Cascade');
+        expect(getBacteriaState(DEVICE).patch.bandCount).toBe(3);
+        fireEvent.click(screen.getByRole('button', { name: 'Capture snapshot A' }));
+        expectCapturePopulated(container, 'A');
+
+        await waitFor(() => {
+            expect(rawDevice(DEVICE).deviceState?.data.snapshots).toBeDefined();
+        });
+        const capturedSnapshots = structuredClone(getBacteriaState(DEVICE).patch.snapshots);
+        expect(capturedSnapshots[0]?.paramValues).toMatchObject({ mix: 1, bandCount: 3 });
+
+        await act(() => ignoreCommittedRuntimeError(undo));
+        expect(getBacteriaState(DEVICE).patch.name).toBe('Init');
+        expect(getBacteriaState(DEVICE).patch.mix).toBe(0.5);
+        expect(getBacteriaState(DEVICE).patch.bandCount).toBe(1);
+        expect(getBacteriaState(DEVICE).patch.crossoverFreq1).toBe(200);
+        expect(getBacteriaState(DEVICE).patch.modAssignments).toEqual(ROWS);
+        expect(rawDevice(DEVICE).deviceState?.data.modAssignments).toEqual(ROWS);
+        expect(rawDevice(DEVICE).deviceState?.data.exportMetadata).toEqual({ label: 'Guitar' });
+        expect(rawDevice(DEVICE).deviceState?.data.snapshots).toEqual(capturedSnapshots);
+        expect(getBacteriaState(DEVICE).patch.snapshots).toEqual(capturedSnapshots);
+        expectCapturePopulated(container, 'A');
+
+        await act(() => ignoreCommittedRuntimeError(redo));
+        expect(getBacteriaState(DEVICE).patch.name).toBe('Bitcrush Cascade');
+        expect(getBacteriaState(DEVICE).patch.bandCount).toBe(3);
+        expect(getBacteriaState(DEVICE).patch.modAssignments).toEqual([]);
+        expect(rawDevice(DEVICE).deviceState?.data.modAssignments).toEqual([]);
+        expect(rawDevice(DEVICE).deviceState?.data.exportMetadata).toEqual({ label: 'Guitar' });
+        expect(rawDevice(DEVICE).deviceState?.data.snapshots).toEqual(capturedSnapshots);
+        expect(getBacteriaState(DEVICE).patch.snapshots).toEqual(capturedSnapshots);
+        expectCapturePopulated(container, 'A');
+    });
+
     it('returns the store to default corners when a redone addDevice has no snapshots chunk', async () => {
         const ADDED_DEVICE = 'bacteria-added';
         await act(async () => {

@@ -283,6 +283,35 @@ function mergeProjectParameters(
     return { ...deviceParameters, ...factory.parameterValues };
 }
 
+function snapshotsLost(previousDeviceState: unknown, nextDeviceState: unknown, alreadyHydrated: boolean): boolean {
+    return (
+        alreadyHydrated &&
+        fromBacteriaSnapshotsState(previousDeviceState) !== null &&
+        fromBacteriaSnapshotsState(nextDeviceState) === null
+    );
+}
+
+type ProjectSnapshotsFromDeviceStateInput = {
+    patch: BacteriaPatch;
+    deviceState: unknown;
+    previousDeviceState: unknown;
+    alreadyHydrated: boolean;
+    projectAllChunks: boolean;
+};
+
+function projectSnapshotsFromDeviceState({
+    patch,
+    deviceState,
+    previousDeviceState,
+    alreadyHydrated,
+    projectAllChunks,
+}: ProjectSnapshotsFromDeviceStateInput): BacteriaPatch {
+    if (!projectAllChunks && !snapshotsChunkChanged(previousDeviceState, deviceState)) {
+        return patch;
+    }
+    return projectSnapshots(patch, deviceState, snapshotsLost(previousDeviceState, deviceState, alreadyHydrated));
+}
+
 function projectDevicePatch({
     current,
     device,
@@ -299,14 +328,13 @@ function projectDevicePatch({
     if (projectAllChunks || modAssignmentsChunkChanged(previousDeviceState, device.deviceState)) {
         routed = projectRoutingTable(named, device.deviceState, factory?.modAssignments);
     }
-    let patch = routed;
-    if (projectAllChunks || snapshotsChunkChanged(previousDeviceState, device.deviceState)) {
-        const snapshotsLost =
-            alreadyHydrated &&
-            fromBacteriaSnapshotsState(previousDeviceState) !== null &&
-            fromBacteriaSnapshotsState(device.deviceState) === null;
-        patch = projectSnapshots(routed, device.deviceState, snapshotsLost);
-    }
+    let patch = projectSnapshotsFromDeviceState({
+        patch: routed,
+        deviceState: device.deviceState,
+        previousDeviceState,
+        alreadyHydrated,
+        projectAllChunks,
+    });
     const parameterValues = mergeProjectParameters(device.parameterValues, factory);
     if (parameterValues) {
         patch = projectPatchParameters(patch, parameterValues);
