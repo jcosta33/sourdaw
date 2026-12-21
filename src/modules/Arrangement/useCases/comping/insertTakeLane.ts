@@ -1,11 +1,10 @@
 import { type TakeLane } from '../../models/TakeLane';
+import { collectLiveClipIds } from '../../services/collectLiveClipIds';
 import { takeLaneStore } from '../../stores/takeLaneStore';
+import { getTrackStoreState } from '../getTrackStoreState';
 
 import { laneTrackExists } from './laneTrackExists';
-import { laneWithLiveTakes } from './laneWithLiveTakes';
-import { reconcileLane } from './reconcileLane';
-import { resolveTakeLaneIndex } from './resolveTakeLaneIndex';
-import { takesWithLiveClips } from './takesWithLiveClips';
+import { mergeTakeLane } from './mergeTakeLane';
 
 /**
  * Put a lane object back at the index it held, leaving every other lane alone.
@@ -44,29 +43,10 @@ export function insertTakeLane(lane: TakeLane, laneIndex: number): void {
     if (!state || !laneTrackExists(lane.trackId)) {
         return;
     }
-
-    const existingIndex = resolveTakeLaneIndex(state.lanes, lane);
-    if (existingIndex !== -1) {
-        // A landed lane keeps its place and takes what this one would add: a take
-        // whose clip is still in the project, and a comp region naming it.
-        const placedTakeIds = takesWithLiveClips(lane.takes).map((take) => take.id);
-        const merged = reconcileLane(
-            state.lanes[existingIndex]!,
-            lane,
-            placedTakeIds,
-            laneWithLiveTakes(lane).baseGapAudioSources ?? []
-        );
-        if (!merged) {
-            return;
-        }
-        const lanes = [...state.lanes];
-        lanes[existingIndex] = merged;
-        takeLaneStore.set({ lanes });
+    const lanes = [...state.lanes];
+    const liveClipIds = collectLiveClipIds(getTrackStoreState()?.tracks ?? []);
+    if (!mergeTakeLane(lanes, lane, liveClipIds, laneIndex)) {
         return;
     }
-
-    const insertAt = Math.min(laneIndex, state.lanes.length);
-    takeLaneStore.set({
-        lanes: [...state.lanes.slice(0, insertAt), laneWithLiveTakes(lane), ...state.lanes.slice(insertAt)],
-    });
+    takeLaneStore.set({ lanes });
 }
