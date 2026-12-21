@@ -7,7 +7,7 @@ import {
     type ThreadMeasuredDelta,
 } from '../models/ThreadContext';
 
-import { type LlmActionMessageProfile } from './llmActionBridge';
+import { type LlmActionMessageProfile } from './llmActionMessages';
 
 export { MAX_THREAD_REQUEST_LENGTH } from '../models/ThreadContext';
 /** Bounds the receipt ids so the section's ids and counts alone always fit the smaller cap. */
