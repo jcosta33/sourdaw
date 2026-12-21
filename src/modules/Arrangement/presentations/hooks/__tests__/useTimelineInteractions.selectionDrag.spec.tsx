@@ -17,6 +17,7 @@ import { inlineMidiNotePreviewRef } from '../../../stores/inlineMidiNotePreviewR
 import { timelineViewStore } from '../../../stores/timelineViewStore';
 import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { moveClip } from '../../../useCases/clip/moveClip';
+import { cancelActiveTimelineGesture } from '../../../useCases/timelineInteractions/cancelActiveTimelineGesture';
 import { useTimelineInteractions } from '../useTimelineInteractions';
 
 /**
@@ -1673,6 +1674,53 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
             });
 
             expect(clipSelectionStore.value?.marqueeSelection).toBeNull();
+        });
+
+        it('keeps the range committed on leave when the pointer comes back and releases', () => {
+            setupMarqueeWithEarlierRange();
+            const { result } = renderInteractions();
+            mouseDown(result, 100, 20);
+            mouseMove(result, 300, 120);
+            act(() => {
+                result.current.handleMouseLeave();
+            });
+            expect(clipSelectionStore.value?.marqueeSelection).toEqual(draggedRange);
+
+            mouseUp(result, 300, 120);
+
+            expect(clipSelectionStore.value?.marqueeSelection).toEqual(draggedRange);
+        });
+
+        it('keeps the earlier range when the drag is cancelled and the button is then released', () => {
+            setupMarqueeWithEarlierRange();
+            const { result } = renderInteractions();
+            mouseDown(result, 100, 20);
+            mouseMove(result, 300, 120);
+            let cancelled = false;
+            act(() => {
+                cancelled = cancelActiveTimelineGesture();
+            });
+            expect(cancelled).toBe(true);
+
+            mouseUp(result, 300, 120);
+
+            expect(clipSelectionStore.value?.marqueeSelection).toEqual(earlierRange);
+        });
+
+        it('ends a drag that returns beside its start at the release point', () => {
+            setupMarqueeWithEarlierRange();
+            const { result } = renderInteractions();
+            mouseDown(result, 100, 20);
+            mouseMove(result, 300, 20);
+            mouseMove(result, 101, 20);
+
+            mouseUp(result, 101, 20);
+
+            expect(clipSelectionStore.value?.marqueeSelection).toEqual({
+                startBeat: 1,
+                endBeat: 1.01,
+                trackIds: ['t1'],
+            });
         });
 
         it('does not paint an overlaid automation lane', () => {

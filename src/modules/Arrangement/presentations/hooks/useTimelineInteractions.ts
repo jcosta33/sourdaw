@@ -617,7 +617,7 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
         if (rubberBandRef.current) {
             const gesture = rubberBandRef.current;
             const { startX, startY } = gesture.kind === 'pressed' ? gesture : gesture.band;
-            if (Math.abs(x - startX) > 4 || Math.abs(y - startY) > 4) {
+            if (gesture.kind === 'dragging' || Math.abs(x - startX) > 4 || Math.abs(y - startY) > 4) {
                 const band = { startX, startY, endX: x, endY: y };
                 rubberBandRef.current = { kind: 'dragging', band };
                 setRubberBand(band);
@@ -910,17 +910,14 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
             return;
         }
 
-        if (rubberBandRef.current?.kind === 'dragging') {
-            commitRubberBandSelection(rubberBandRef.current.band);
-            rubberBandRef.current = null;
-            setRubberBand(null);
-            return;
-        }
+        const rubberBandGesture = rubberBandRef.current;
         rubberBandRef.current = null;
         setRubberBand(null);
-
-        // Clicking without dragging using the marquee tool or select tool should clear the marquee selection
-        if (!dragState && getActiveTool() === 'marquee') {
+        if (rubberBandGesture?.kind === 'dragging') {
+            commitRubberBandSelection(rubberBandGesture.band);
+            return;
+        }
+        if (rubberBandGesture?.kind === 'pressed' && getActiveTool() === 'marquee') {
             setMarqueeSelection(null);
         }
 
