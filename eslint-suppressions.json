@@ -600,14 +600,6 @@
       "count": 1
     }
   },
-  "src/modules/TimelineEditor/presentations/views/ArrangeView.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 2
-    },
-    "react-hooks/refs": {
-      "count": 4
-    }
-  },
   "src/modules/TimelineEditor/presentations/views/AutomationLane/CCLane.tsx": {
     "react-hooks/refs": {
       "count": 2
@@ -628,11 +620,6 @@
       "count": 1
     }
   },
-  "src/modules/TimelineEditor/presentations/views/ClipView/WaveformEditor.tsx": {
-    "no-void": {
-      "count": 2
-    }
-  },
   "src/modules/TimelineEditor/presentations/views/Inspector/ClipInspector.tsx": {
     "@eslint-react/naming-convention-ref-name": {
       "count": 1
@@ -642,17 +629,11 @@
     "@eslint-react/exhaustive-deps": {
       "count": 1
     },
-    "@eslint-react/set-state-in-effect": {
-      "count": 2
-    },
     "react-hooks/exhaustive-deps": {
       "count": 1
     },
     "react-hooks/refs": {
       "count": 2
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
     }
   },
   "src/modules/TimelineEditor/presentations/views/Inspector/TakesSection.tsx": {
