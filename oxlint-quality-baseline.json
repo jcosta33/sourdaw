@@ -9003,7 +9003,7 @@
             "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/AudioEngine/useCases/compileAudioGraphTopology.ts": {
@@ -9375,11 +9375,6 @@
             "count": 1
         }
     },
-    "src/modules/AudioEngine/useCases/offlineRender/captureOfflineRenderInput.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/AudioEngine/useCases/offlineRender/captureOfflineSchedulingInput.ts": {
         "eslint/complexity": {
             "count": 1
@@ -9538,7 +9533,7 @@
             "count": 2
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 13
+            "count": 12
         },
         "typescript/no-non-null-assertion": {
             "count": 2
@@ -12815,11 +12810,6 @@
     },
     "src/modules/DawInterchange/useCases/decodeDawProjectAssets.ts": {
         "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/DawInterchange/useCases/extractDawProjectZipEntries.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
         }
     },
