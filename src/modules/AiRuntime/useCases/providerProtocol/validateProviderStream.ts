@@ -6,7 +6,6 @@ import {
 } from '../../models/ModelProviderProtocol';
 import { isJsonValue } from '../../validators/matchesJsonSchema';
 
-const MAX_IGNORED_PROVIDER_EVENTS = 64;
 const MAX_PROVIDER_ID_LENGTH = 256;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
