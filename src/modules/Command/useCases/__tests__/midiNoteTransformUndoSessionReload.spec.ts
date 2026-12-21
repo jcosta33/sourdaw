@@ -40,6 +40,7 @@ import { isRecord } from '#/utils/structuralEquality';
 import { clearHandlerRegistry } from '../../stores/handlerRegistry';
 import { undoStore } from '../../stores/undoStore';
 import { clearUndoHistory } from '../clearUndoHistory';
+import { commitActionUndoEntry } from '../commitActionUndoEntry';
 import { executeAppAction } from '../executeAppAction';
 import { reconcileSessionUndoForProject } from '../reconcileSessionUndoForProject';
 import { redo } from '../redo';
@@ -79,6 +80,39 @@ const TARGET_ARTICULATION_NOTES: MidiClipNoteSnapshot[] = [
 const ARPEGGIO_SOURCE_NOTES: MidiClipNoteSnapshot[] = [
     { id: 'chord-a', pitch: 60, startBeat: 0, duration: 2, velocity: 100, channel: 0 },
     { id: 'chord-b', pitch: 64, startBeat: 0, duration: 2, velocity: 92, channel: 0 },
+];
+
+const EXPRESSIVE_CHORD_NOTES: MidiClipNoteSnapshot[] = [
+    {
+        id: 'held-c',
+        pitch: 60,
+        startBeat: 0,
+        duration: 2,
+        velocity: 100,
+        channel: 1,
+        pressure: 12,
+        expression: { pressure: [{ offsetBeats: 1, value: 90 }] },
+    },
+    {
+        id: 'held-e',
+        pitch: 64,
+        startBeat: 0,
+        duration: 2,
+        velocity: 54,
+        channel: 2,
+        pressure: 33,
+        expression: { slide: [{ offsetBeats: 0.5, value: 40 }] },
+    },
+    {
+        id: 'held-g',
+        pitch: 67,
+        startBeat: 0,
+        duration: 2,
+        velocity: 71,
+        channel: 3,
+        pressure: 64,
+        expression: { pitchBend: [{ offsetBeats: 1.5, value: -2048 }] },
+    },
 ];
 
 function clipNotes(clipId = CLIP_ID): MidiClipNoteSnapshot[] {
@@ -338,6 +372,15 @@ const TRANSFORM_CASES: readonly NoteTransformCase[] = [
         },
         notes: () => clipNotes(),
     },
+    {
+        type: 'arpeggiate',
+        prepare: () => {
+            primeProject({ [CLIP_ID]: EXPRESSIVE_CHORD_NOTES });
+            return clipNotes();
+        },
+        action: () => ({ type: 'arpeggiate', payload: { clipId: CLIP_ID, pattern: 'random' } }),
+        notes: () => clipNotes(),
+    },
 ];
 
 describe('MIDI note transform undo entries in the history a project reload restores', () => {
@@ -395,15 +438,49 @@ describe('MIDI note transform undo entries in the history a project reload resto
         }
     );
 
+    it('makes a direct arpeggio one edit that undo and redo step through exactly', async () => {
+        primeProject({ [CLIP_ID]: EXPRESSIVE_CHORD_NOTES });
+        const original = clipNotes();
+        await executeAppAction({ type: 'transposeNotes', payload: { clipId: CLIP_ID, semitones: 2 } });
+        const transposed = clipNotes();
+
+        await executeAppAction({ type: 'arpeggiate', payload: { clipId: CLIP_ID } });
+        const arpeggiated = clipNotes();
+
+        expect(arpeggiated.map((note) => note.pitch).slice(0, 4)).toEqual([62, 66, 69, 62]);
+        expect(liveTypes('past')).toEqual(['transposeNotes', 'arpeggiate']);
+
+        expect((await undo()).headConsumed).toBe(true);
+        expect(clipNotes()).toEqual(transposed);
+        expect((await undo()).headConsumed).toBe(true);
+        expect(clipNotes()).toEqual(original);
+
+        await redo();
+        expect(clipNotes()).toEqual(transposed);
+        await redo();
+        expect(clipNotes()).toEqual(arpeggiated);
+    });
+
+    it('records no history entry when there are no notes to arpeggiate', async () => {
+        primeProject({ [CLIP_ID]: [] });
+
+        await executeAppAction({ type: 'arpeggiate', payload: { clipId: CLIP_ID } });
+
+        expect(liveTypes('past')).toEqual([]);
+        expect(clipNotes()).toEqual([]);
+    });
+
     it('keeps the inverse-less legacy arpeggiate entry and older history reachable after reload', async () => {
         primeProject({ [CLIP_ID]: MELODY_NOTES });
         await executeAppAction({
             type: 'renameTrack',
             payload: { trackId: TRACK_ID, name: 'Lead' },
         });
-        await executeAppAction({
-            type: 'arpeggiate',
-            payload: { clipId: CLIP_ID, pattern: 'up' },
+        // Sessions saved before a direct arpeggio described an inverse hold this shape.
+        commitActionUndoEntry({
+            action: { type: 'arpeggiate', payload: { clipId: CLIP_ID, pattern: 'up' } },
+            inverseAction: null,
+            label: 'Arpeggiate (up)',
         });
         const trackName = (): string | undefined =>
             trackStore.value?.tracks.find((track) => track.id === TRACK_ID)?.name;
