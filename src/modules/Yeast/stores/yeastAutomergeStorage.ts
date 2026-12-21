@@ -624,7 +624,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         },
         // Re-decode on abort and rebuild pending views from the current racks and remaining journals.
         reprojectCommittedOnAbort: true,
-        reprojectPendingView: () => buildStoredViewState(projectedDeviceId ?? null),
+        reprojectPendingView: () => buildStoredViewState(projectedDeviceId ?? null, true),
         // Audit CC-2 — projection default for a document without this slot, so
         // hydrate never writes the previous project's cache back into truth.
         hydrateMissing: () => {
@@ -726,7 +726,8 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
      * carries another open transaction's uncommitted edit (the viewed device's live store value is shared
      * by every owner and is not filtered here); outside every transaction (a selection change during an
      * action's `await`) they are every owner's, which also survives a later write that journals nothing
-     * becoming the visible one. `allOwners` widens a read projection to every owner's journals, never authoring.
+     * becoming the visible one. `allOwners` is only for the switch/abort view projection; owner-scoped reads keep
+     * this filtered contract.
      */
     function pendingRackWrites(allOwners = false): readonly RackWriteIntent[] {
         // The storage orders journals by each owner's latest revision, so one owner's older write can sort
@@ -735,9 +736,17 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         return metadata.flat().toSorted((left, right) => left.sequence - right.sequence);
     }
 
-    /** A device's rack as stored, with its pending writes rebased over the current decoded racks. */
-    function buildStoredViewState(deviceId: string | null): YeastState {
-        const rebased = rebaseRackWriteIntents(pendingRackWrites(true), (id) => decodeProcessors(resolveRackFor(id)));
+    /**
+     * A device's rack as stored: its newest pending write rebased over the current decoded racks. Only that newest
+     * intent is replayed; owner-scoped reads must not resurrect older hidden edits. `allOwners` is only for the
+     * switch/abort view projection.
+     */
+    function buildStoredViewState(deviceId: string | null, allOwners = false): YeastState {
+        let latest: RackWriteIntent | undefined;
+        if (deviceId !== null) {
+            latest = pendingRackWrites(allOwners).findLast((intent) => intent.deviceId === deviceId);
+        }
+        const rebased = latest ? rebaseRackWriteIntents([latest], (id) => decodeProcessors(resolveRackFor(id))) : [];
         const pending = deviceId === null ? undefined : lastDeviceRackWrite(rebased, deviceId);
         return buildViewState(pending ? encodeRack(pending) : resolveRackFor(deviceId));
     }
@@ -760,7 +769,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             // write and notifies the store's subscribers when it changed.
             // The view moves to the device's rack as it stands with its pending writes, so a later `set`
             // is authored against the rack the musician sees rather than the older committed one.
-            const viewState = buildStoredViewState(deviceId);
+            const viewState = buildStoredViewState(deviceId, true);
             storage.setProjected?.(viewState, { retireDeferredBaseline: true, reprojectPending: true });
         },
         viewedDeviceId: authoringDeviceId,
