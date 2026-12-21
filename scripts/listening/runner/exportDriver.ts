@@ -1,6 +1,6 @@
 import { existsSync, statSync } from 'node:fs';
 
-import { HarnessError } from './harnessError';
+import { HarnessError, logIgnored } from './harnessError';
 import { parseLoopRegionLabel } from './playheadText';
 
 import type { ElectronApplication, Locator, Page } from 'playwright';
@@ -9,6 +9,7 @@ const UI_TIMEOUT_MS = 15_000;
 export const EXPORT_NO_PROGRESS_MS = 3 * 60_000;
 const STALL_EXCERPT_CHARS = 200;
 const POLL_MS = 500;
+const HEARTBEAT_MS = 30_000;
 const ORIGINAL_SAVE_KEY = '__listeningOriginalShowSaveDialog';
 
 export type ExportChoices = {
@@ -133,6 +134,20 @@ export async function stubSaveDialog(app: ElectronApplication, target: string): 
     };
 }
 
+/** The dialog's progress bar value and status line, for the heartbeat; never used to decide the outcome. */
+async function describeExportProgress(dialog: Locator, text: string): Promise<string> {
+    // One read of the dialog's current DOM, so a bar removed as the export finishes reads as absent
+    // instead of failing a second lookup or waiting out Playwright's default timeout.
+    const value = await dialog.evaluate(
+        (element) => element.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow') ?? null,
+        undefined,
+        { timeout: UI_TIMEOUT_MS }
+    );
+    // Only the status slot's phrases: the dialog title also starts with "Export".
+    const status = /(Rendering [^…]{0,40}…|Export (?:complete|failed)\.)/u.exec(text)?.[1] ?? 'no status line';
+    return `${value === null ? 'no progress bar' : `${value}%`}, "${status}"`;
+}
+
 export type ExportProgress = { text: string; changedAtMs: number };
 
 export type ExportVerdict =
@@ -166,8 +181,10 @@ export function judgeExportText(text: string, previous: ExportProgress, nowMs: n
     return { kind: 'waiting', progress };
 }
 
-async function waitForExportOutcome(dialog: Locator): Promise<void> {
-    let progress: ExportProgress = { text: '', changedAtMs: Date.now() };
+export async function waitForExportOutcome(dialog: Locator, note: (line: string) => void): Promise<void> {
+    const startedAt = Date.now();
+    let nextHeartbeat = startedAt + HEARTBEAT_MS;
+    let progress: ExportProgress = { text: '', changedAtMs: startedAt };
     for (;;) {
         const text = (await dialog.textContent({ timeout: UI_TIMEOUT_MS })) ?? '';
         const verdict = judgeExportText(text, progress, Date.now());
@@ -178,6 +195,17 @@ async function waitForExportOutcome(dialog: Locator): Promise<void> {
             throw new HarnessError(verdict.message);
         }
         progress = verdict.progress;
+        // After the outcome checks, so the heartbeat never runs once the export has finished.
+        if (Date.now() >= nextHeartbeat) {
+            nextHeartbeat += HEARTBEAT_MS;
+            try {
+                note(
+                    `${((Date.now() - startedAt) / 1000).toFixed(0)} s: ${await describeExportProgress(dialog, text)}`
+                );
+            } catch (error) {
+                logIgnored('export heartbeat')(error);
+            }
+        }
         await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     }
 }
@@ -189,14 +217,15 @@ export async function runExport(
     page: Page,
     app: ElectronApplication,
     target: string,
-    range: ExportChoices['range']
+    range: ExportChoices['range'],
+    note: (line: string) => void
 ): Promise<ExportRecord> {
     const dialog = await openExportDialog(page);
     const choices = await configureExport(dialog, range);
     const restore = await stubSaveDialog(app, target);
     try {
         await page.getByTestId('export-start').click({ timeout: UI_TIMEOUT_MS });
-        await waitForExportOutcome(dialog);
+        await waitForExportOutcome(dialog, note);
     } finally {
         await restore();
     }

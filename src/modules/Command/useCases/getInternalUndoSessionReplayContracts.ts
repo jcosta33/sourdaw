@@ -89,6 +89,7 @@ function createOwnerEntryReplayContract(
     actionType:
         | 'addChordEvent'
         | 'addMidiFx'
+        | 'appendOverdubControllers'
         | 'bypassMidiFx'
         | 'clearChordTrack'
         | 'commitRecording'
@@ -190,6 +191,14 @@ function createLoopAndSoloSafeReplayContracts(): readonly SessionActionContract[
     ];
 }
 
+function createRecordingReplayContracts(): readonly SessionActionContract[] {
+    return [
+        createOwnerEntryReplayContract('commitRecording'),
+        createOwnerEntryReplayContract('appendOverdubControllers'),
+        createInternalReplayContract('removeOverdubControllers'),
+    ];
+}
+
 function createInternalRestoreReplayContracts(): readonly SessionActionContract[] {
     return [
         createInternalReplayContract('discardCreatedTrack'),
@@ -239,7 +248,7 @@ function createInternalRestoreReplayContracts(): readonly SessionActionContract[
  */
 export function getInternalUndoSessionReplayContracts(): readonly SessionActionContract[] {
     return [
-        createOwnerEntryReplayContract('commitRecording'),
+        ...createRecordingReplayContracts(),
         {
             actionType: 'insertAutomationLanePoints',
             operationVersion: 1,
