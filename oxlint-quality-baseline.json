@@ -16250,65 +16250,11 @@
             "count": 1
         }
     },
-    "src/modules/TimelineEditor/presentations/hooks/usePianoRollInteractions.ts": {
-        "eslint/complexity": {
-            "count": 5
-        },
-        "eslint/max-depth": {
-            "count": 16
-        },
-        "eslint/max-lines-per-function": {
-            "count": 5
-        },
-        "eslint/max-params": {
-            "count": 2
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 4
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 6
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 18
-        }
-    },
-    "src/modules/TimelineEditor/presentations/hooks/usePianoRollRenderer.ts": {
-        "eslint/complexity": {
-            "count": 4
-        },
-        "eslint/max-lines-per-function": {
-            "count": 3
-        },
-        "eslint/max-params": {
-            "count": 8
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 8
-        }
-    },
     "src/modules/TimelineEditor/presentations/hooks/useTempoEditorState.ts": {
         "eslint/max-lines-per-function": {
             "count": 1
         },
         "typescript/no-non-null-assertion": {
-            "count": 2
-        }
-    },
-    "src/modules/TimelineEditor/presentations/views/ArrangeView.tsx": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 4
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
             "count": 2
         }
     },
@@ -16326,26 +16272,6 @@
     "src/modules/TimelineEditor/presentations/views/AutomationLane/CCLane.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
-        }
-    },
-    "src/modules/TimelineEditor/presentations/views/AutomationLane/NotePropertyLane.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 3
-        },
-        "eslint/max-params": {
-            "count": 1
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 3
         }
     },
     "src/modules/TimelineEditor/presentations/views/AutomationLane/PitchBendLane.tsx": {
@@ -16366,23 +16292,6 @@
     "src/modules/TimelineEditor/presentations/views/AutomationView/AutomationControls.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
-        }
-    },
-    "src/modules/TimelineEditor/presentations/views/AutomationView/AutomationLaneRow.tsx": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 2
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 10
         }
     },
     "src/modules/TimelineEditor/presentations/views/AutomationView/TrackAutomationSection.tsx": {
@@ -16416,71 +16325,12 @@
             "count": 1
         }
     },
-    "src/modules/TimelineEditor/presentations/views/ClipView/KneadEditor.tsx": {
-        "eslint/complexity": {
-            "count": 3
-        },
-        "eslint/max-depth": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 3
-        },
-        "eslint/max-params": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 12
-        }
-    },
-    "src/modules/TimelineEditor/presentations/views/ClipView/PianoRoll.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
-        }
-    },
-    "src/modules/TimelineEditor/presentations/views/ClipView/PianoRollContextMenu.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 3
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 5
-        }
-    },
     "src/modules/TimelineEditor/presentations/views/ClipView/PianoRollToolbar.tsx": {
         "eslint/complexity": {
             "count": 1
         },
         "eslint/max-lines-per-function": {
             "count": 1
-        }
-    },
-    "src/modules/TimelineEditor/presentations/views/ClipView/WaveformEditor.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 2
         }
     },
     "src/modules/TimelineEditor/presentations/views/ClipView/__tests__/KneadEditor.spec.tsx": {
@@ -16530,34 +16380,6 @@
         },
         "eslint/max-lines-per-function": {
             "count": 1
-        }
-    },
-    "src/modules/TimelineEditor/presentations/views/Inspector/ClipMidiAiSection.tsx": {
-        "eslint/complexity": {
-            "count": 3
-        },
-        "eslint/max-lines-per-function": {
-            "count": 3
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 4
-        }
-    },
-    "src/modules/TimelineEditor/presentations/views/Inspector/DeviceParameterControl.tsx": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
-        "sourdaw-craft/no-positional-boolean-flags": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 6
         }
     },
     "src/modules/TimelineEditor/presentations/views/Inspector/ExternalPluginParameterList.tsx": {
@@ -16706,23 +16528,6 @@
             "count": 1
         },
         "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/TimelineEditor/presentations/views/Timeline/ChordTrackLane.tsx": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 3
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
             "count": 1
         }
     },
