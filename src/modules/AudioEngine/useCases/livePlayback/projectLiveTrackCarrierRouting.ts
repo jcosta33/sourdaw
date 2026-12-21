@@ -39,6 +39,10 @@ function indexFrozenBakes(
     return { bakesByTrackId, bakedStripIds };
 }
 
+function isMidiYeastSource(track: Track, hasYeast: boolean): boolean {
+    return track.kind === 'midi' && hasYeast;
+}
+
 function resolveTrackCarrierPlan(input: {
     track: Track;
     stripTracks: readonly Track[];
@@ -56,13 +60,16 @@ function resolveTrackCarrierPlan(input: {
     if (destination === null || destination.disabled) {
         return null;
     }
-    if (destination.id !== track.id && (track.muted || bakedStripIds.has(destination.id))) {
+    const hasYeast = track.devices.some((device) => isMidiTransformDevice(device.type));
+    const midiYeastSource = isMidiYeastSource(track, hasYeast);
+    // A routed Yeast source may be unmuted mid-play. Its destination has to stay
+    // Web Audio-carried from the start so that unmute can sound through it.
+    if (destination.id !== track.id && (bakedStripIds.has(destination.id) || (track.muted && !midiYeastSource))) {
         return null;
     }
-    const hasYeast = track.devices.some((device) => isMidiTransformDevice(device.type));
     return {
         destinationId: destination.id,
-        markYeastDestinationWebVoiced: track.kind === 'midi' && hasYeast,
+        markYeastDestinationWebVoiced: midiYeastSource,
         destinationNativeVoiced:
             !hasYeast &&
             nativeMidiNoteSink({ track: destination, attachedInstanceIds, bakedStripIds }).outcome === 'voiced',
