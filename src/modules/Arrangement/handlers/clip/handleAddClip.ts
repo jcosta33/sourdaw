@@ -6,6 +6,7 @@ import { type AppAction } from '#/utils/handlerContract';
 import { addClip } from '../../useCases/clip/addClip';
 import { getNextAppActionClipId } from '../../useCases/clip/getNextAppActionClipId';
 import { getPlannedTrackState } from '../getPlannedTrackState';
+import { hasProjectEntityIdCollision } from '../projectEntityIdCollision';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 import { isAddClipSessionEntry } from '../validateCreationSessionEntries';
 
@@ -48,7 +49,8 @@ export const handleAddClip = createHandler<'addClip'>({
             Number.isFinite(action.payload.startBeat) &&
             Number.isFinite(action.payload.endBeat) &&
             action.payload.startBeat >= 0 &&
-            action.payload.endBeat > action.payload.startBeat
+            action.payload.endBeat > action.payload.startBeat &&
+            !hasProjectEntityIdCollision(getAddClipState(action).clipId, context)
         );
     },
     execute: (alpha) => {

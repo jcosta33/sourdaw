@@ -242,4 +242,36 @@ describe('handleAddClip atomic integration', () => {
 
         expect(trackStore.value!.tracks[0]!.clips).toEqual([]);
     });
+
+    it('refuses a cross-creator duplicate batch and writes neither entity', async () => {
+        const before = structuredClone(trackStore.value);
+        const authoritativeBefore = authoritativeProjectSlots();
+        const historyBefore = structuredClone(undoStore.value);
+
+        const result = await executeAppActionBatch(
+            [
+                {
+                    type: 'addDevice',
+                    payload: { trackId: 'track-keys', deviceType: 'builtin-eq', deviceId: 'shared-entity' },
+                },
+                {
+                    type: 'addClip',
+                    payload: {
+                        id: 'shared-entity',
+                        trackId: 'track-keys',
+                        startBeat: 0,
+                        endBeat: 4,
+                        name: 'Duplicate',
+                        type: 'midi',
+                    },
+                },
+            ],
+            { source: 'prompt', requireCompensation: true }
+        );
+
+        expect(result).toMatchObject({ status: 'conflicted' });
+        expect(trackStore.value).toEqual(before);
+        expect(authoritativeProjectSlots()).toEqual(authoritativeBefore);
+        expect(undoStore.value).toEqual(historyBefore);
+    });
 });

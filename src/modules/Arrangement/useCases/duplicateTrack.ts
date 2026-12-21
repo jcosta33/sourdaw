@@ -4,6 +4,7 @@ import { duplicateMidiClipData } from '#/modules/MIDI/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { applyDuplicatedTrackFields } from '../models/DuplicatedTrackFields';
+import { projectUsesEntityId } from '../models/ProjectEntityIds';
 import { type Clip, type Track } from '../models/Track';
 import { getAlternativeClips } from '../models/TrackAlternativeClips';
 import { getTrackById } from '../repositories/track/getTrackById';
@@ -39,7 +40,7 @@ export function duplicateTrack(trackId: string, options: DuplicateTrackOptions =
     }
     const previousArrangement = arrangementSnapshot;
 
-    if (options.targetTrackId && arrangementSnapshot.tracks.some((track) => track.id === options.targetTrackId)) {
+    if (options.targetTrackId !== undefined && projectUsesEntityId(arrangementSnapshot, options.targetTrackId)) {
         return null;
     }
 

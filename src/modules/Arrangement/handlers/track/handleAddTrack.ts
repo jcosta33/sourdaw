@@ -13,9 +13,10 @@ import {
     type RuntimeTrackStripInitializationPostCommitError,
 } from '../../useCases/runtimeTrackStripPostCommit';
 import { planDefaultTrackName } from '../planDefaultTrackName';
+import { hasProjectEntityIdCollision } from '../projectEntityIdCollision';
 import { isAddTrackSessionEntry } from '../validateCreationSessionEntries';
 
-import { ensureStableCreationInputs } from './pinTrackCreationInputs';
+import { ensureStableCreationInputs, pinCreationIdentity } from './pinTrackCreationInputs';
 
 type AddTrackAction = Extract<AppAction, { type: 'addTrack' }>;
 
@@ -34,8 +35,21 @@ function ensureTrackName(action: AddTrackAction, context?: HandlerMaterializatio
 // reapply-guarded inside atomic batches.
 const pendingCreatedTrackGuards = new WeakMap<object, { entityJson: string; midiByClipIdJson: string }>();
 
+function addTrackCreationEntityIds(action: AddTrackAction): string[] {
+    const trackId = ensureStableCreationInputs(action);
+    const identity = pinCreationIdentity(action.payload);
+    const ids = [trackId, identity.initialAlternativeId];
+    if (action.payload.initialDeviceId !== undefined) {
+        ids.push(action.payload.initialDeviceId);
+    }
+    return ids;
+}
+
 function executeAddTrackAction(action: AddTrackAction, context?: HandlerMaterializationContext) {
-    ensureStableCreationInputs(action);
+    const entityIds = addTrackCreationEntityIds(action);
+    if (entityIds.some((id) => hasProjectEntityIdCollision(id))) {
+        return { status: 'conflict' as const };
+    }
     const name = ensureTrackName(action, context);
     const projectRoot = action.payload.parentId ? captureProjectRootIdentity() : undefined;
     const track = addTrack({ ...action.payload, name });
@@ -102,16 +116,18 @@ export const handleAddTrack = createHandler<'addTrack'>({
     },
     validate: (action, context) => {
         ensureTrackName(action, context);
-        const trackId = ensureStableCreationInputs(action);
         const state = getTrackStoreState();
-        return state !== null && !state.tracks.some((track) => track.id === trackId);
+        return (
+            state !== null && addTrackCreationEntityIds(action).every((id) => !hasProjectEntityIdCollision(id, context))
+        );
     },
     execute: executeAddTrackAction,
     describe: (action, context) => {
         const name = ensureTrackName(action, context);
-        const trackId = ensureStableCreationInputs(action);
+        const entityIds = addTrackCreationEntityIds(action);
+        const trackId = entityIds[0]!;
         const state = getTrackStoreState();
-        const collides = state?.tracks.some((track) => track.id === trackId) ?? true;
+        const collides = state === null || entityIds.some((id) => hasProjectEntityIdCollision(id));
         if (collides) {
             return {
                 label: `Add ${action.payload.kind} track "${name}"`,

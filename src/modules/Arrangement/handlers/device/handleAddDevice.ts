@@ -21,6 +21,7 @@ import {
     type RuntimeTrackStripInitializationPostCommitError,
 } from '../../useCases/runtimeTrackStripPostCommit';
 import { getPlannedTrackState } from '../getPlannedTrackState';
+import { hasProjectEntityIdCollision } from '../projectEntityIdCollision';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 type AddDeviceAction = Extract<AppAction, { type: 'addDevice' }>;
@@ -163,7 +164,9 @@ export const handleAddDevice = createHandler<'addDevice'>({
         }
     },
     validate: (action, context) =>
-        matchesDeviceCreationState(action, context) && resolveDeviceIndex(action, context).status === 'resolved',
+        matchesDeviceCreationState(action, context) &&
+        resolveDeviceIndex(action, context).status === 'resolved' &&
+        !hasProjectEntityIdCollision(ensureDeviceId(action), context),
     execute: (action, context) => {
         const resolution = resolveDeviceIndex(action);
         if (resolution.status === 'conflict' || !matchesDeviceCreationState(action, context)) {

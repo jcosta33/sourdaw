@@ -17,6 +17,7 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { projectTrackToLiveStrip } from '../../useCases/projectTrackToLiveStrip';
 import { refreshToasterPadBindings } from '../../useCases/refreshToasterPadBindings';
 import { setTrackState } from '../../useCases/setTrackState';
+import { hasProjectEntityIdCollision } from '../projectEntityIdCollision';
 import { projectTrackThroughPriorBatchActions } from '../projectTrackThroughPriorBatchActions';
 import { forgetDiscardedPluginStates, overlayDiscardedPluginStates } from '../track/discardedPluginStateCarry';
 
@@ -282,13 +283,6 @@ function collectLiveHeldClipIds(liveTracks: readonly Track[]): ReadonlySet<strin
     return new Set(liveTracks.flatMap((track) => getHeldClips(track).map((clip) => clip.id)));
 }
 
-// A clip id names one clip project-wide: MIDI data and satellites are keyed by
-// it. Both sides count held clips, so the active alternative's stored copy,
-// which a cross-track move leaves stale, never collides with the moved clip.
-function reusesLiveHeldClipId(row: Track, liveHeldClipIds: ReadonlySet<string>): boolean {
-    return getHeldClips(row).some((clip) => liveHeldClipIds.has(clip.id));
-}
-
 // The capture takes every automation lane of the track. A clip lane rides one
 // of the row's held clips, or a clip no track holds any more: deleting an
 // alternative drops its clips and leaves their lanes behind. A lane on a clip a
@@ -376,14 +370,21 @@ function restoreStateMatches(
 ): boolean {
     const state = getTrackStoreState();
     const restored = decodeRestoredRows(action.payload);
-    if (!state || !restored || state.tracks.some((track) => track.id === action.payload.trackId)) {
+    if (!state || !restored) {
+        return false;
+    }
+    const restoredEntityIds = [
+        restored.track.id,
+        ...restored.track.devices.map((device) => device.id),
+        ...restored.track.midiFx.map((fx) => fx.id),
+        ...restored.track.alternatives.map((alternative) => alternative.id),
+        ...restored.ownClipIds,
+    ];
+    if (restoredEntityIds.some((id) => hasProjectEntityIdCollision(id, context))) {
         return false;
     }
     const liveHeldClipIds = collectLiveHeldClipIds(state.tracks);
-    if (
-        reusesLiveHeldClipId(restored.track, liveHeldClipIds) ||
-        !lanesSpareLiveClips(action.payload, restored.ownClipIds, liveHeldClipIds)
-    ) {
+    if (!lanesSpareLiveClips(action.payload, restored.ownClipIds, liveHeldClipIds)) {
         return false;
     }
     const batchRestoreTrackIds = new Set(action.payload.batchRestoreTracks?.map((track) => track.trackId) ?? []);

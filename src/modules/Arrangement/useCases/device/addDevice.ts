@@ -1,6 +1,7 @@
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { isDeviceSupportedOnCurrentPlatform, type PluginDescriptor } from '../../models/DeviceParameter';
+import { projectUsesEntityId } from '../../models/ProjectEntityIds';
 import { type DeviceStateChunk } from '../../models/Track';
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { updateTrack } from '../../repositories/track/updateTrack';
@@ -62,7 +63,7 @@ export function writeDeviceToProject(
         return null;
     }
     const resolvedDeviceId = deviceId ?? nextDeviceId();
-    if (state.tracks.some((candidate) => candidate.devices.some((device) => device.id === resolvedDeviceId))) {
+    if (projectUsesEntityId(state, resolvedDeviceId)) {
         return null;
     }
     const track = matchingTracks[0];

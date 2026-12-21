@@ -1,4 +1,6 @@
 import { createTrack } from '../../models/Track';
+import { trackEntityIds } from '../../models/TrackUsesEntityId';
+import { projectUsesEntityId } from '../../models/ProjectEntityIds';
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { setTrackState } from '../../repositories/track/setTrackState';
 
@@ -27,6 +29,9 @@ export function createFolder(
         color: identity?.color,
         initialAlternativeId: identity?.initialAlternativeId,
     });
+    if (trackEntityIds(folder).some((id) => projectUsesEntityId(state, id))) {
+        return false;
+    }
     setTrackState({
         ...state,
         tracks: [...state.tracks, folder],

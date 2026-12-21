@@ -3,6 +3,7 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { captureTrackRemovalSnapshot } from '../../useCases/captureTrackRemovalSnapshot';
 import { createFolder } from '../../useCases/folder/createFolder';
+import { hasProjectEntityIdCollision } from '../projectEntityIdCollision';
 
 import { captureCreatedTrackGuards } from './captureCreatedTrackGuards';
 import { pinCreationIdentity } from './pinTrackCreationInputs';
@@ -40,6 +41,14 @@ function describeCreatedFolder(pending: MutableDescribeResult, folderTrackId: st
 }
 
 export const handleCreateFolder = createHandler<'createFolder'>({
+    validate: (action, context) => {
+        const { initialAlternativeId } = pinCreationIdentity(action.payload);
+        const folderTrackId = action.payload.folderTrackId;
+        return (
+            (folderTrackId === undefined || !hasProjectEntityIdCollision(folderTrackId, context)) &&
+            !hasProjectEntityIdCollision(initialAlternativeId, context)
+        );
+    },
     execute: (action) => {
         const created = createFolder(
             action.payload.name,

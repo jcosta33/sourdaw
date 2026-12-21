@@ -43,8 +43,11 @@ const padAction = {
 } as const;
 
 async function executeRoutedPadAdd() {
-    mocks.getTrackStoreState.mockReturnValue({ tracks: [toasterFolder, padTrack] });
-    mocks.addTrack.mockReturnValue(padTrack);
+    mocks.getTrackStoreState.mockReturnValue({ tracks: [toasterFolder] });
+    mocks.addTrack.mockImplementation(() => {
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [toasterFolder, padTrack] });
+        return padTrack;
+    });
     const result = await handleAddTrack.execute(structuredClone(padAction));
     expect(result?.status).toBe('written');
     if (!result?.afterCommit || !result.afterAmbiguousCommit) {
@@ -141,10 +144,12 @@ describe('handleAddTrack', () => {
     });
 
     it('keeps ordinary folder-child creation free of audio graph effects', async () => {
-        mocks.getTrackStoreState.mockReturnValue({
-            tracks: [{ id: toasterFolder.id, kind: 'folder', name: 'Folder', devices: [] }, padTrack],
+        const folder = { id: toasterFolder.id, kind: 'folder', name: 'Folder', devices: [] };
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [folder] });
+        mocks.addTrack.mockImplementation(() => {
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [folder, padTrack] });
+            return padTrack;
         });
-        mocks.addTrack.mockReturnValue(padTrack);
 
         expect(await handleAddTrack.execute(structuredClone(padAction))).toEqual({ status: 'written' });
         expect(mocks.projectTrackToLiveStrip).not.toHaveBeenCalled();
