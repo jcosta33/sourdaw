@@ -39,6 +39,10 @@ export type AbsentEvent = (typeof ABSENT_EVENTS)[number];
 export const REPORT_EVENTS = ['clicks', 'discontinuities'] as const;
 export type ReportEvent = (typeof REPORT_EVENTS)[number];
 
+/** The measures a `change` or `step` expectation can follow. */
+export const AUTOMATION_METRICS = ['levelDb', 'centroidOctaves'] as const;
+export type AutomationMetric = (typeof AUTOMATION_METRICS)[number];
+
 export type ScenarioFixture = { kind: 'template'; template: string };
 
 // Optional fields admit `undefined` so parsers can pass an absent value straight through.
@@ -62,7 +66,32 @@ export type ScenarioStep =
  */
 export type SeamWindow = { periodBeats: number; bpm: number; index: number; halfWidthSeconds: number };
 
+/** `[from, to]` in project beats. */
+export type BeatRange = readonly [number, number];
+
+/** Project beats at a constant tempo. */
+export type BeatSpan = { bpm: number; from: number; to: number };
+
 type ExpectationBase = { id: string; capture: string };
+
+/** A report looks at a loop seam or at a span of project beats, never both. */
+type ReportWindow =
+    | {
+          aroundSeam: SeamWindow;
+          withinBeats?: undefined;
+          /** An export capture that starts at the loop start, searched for hits at the same approximate position. */
+          reference?: string | undefined;
+      }
+    | { withinBeats: BeatSpan; aroundSeam?: undefined; reference?: undefined };
+
+type AutomationBase = ExpectationBase & {
+    metric: AutomationMetric;
+    /** The constant tempo that places the project beats in the capture. */
+    bpm: number;
+    /** In dB or octaves, signed: later minus earlier. */
+    expected: number;
+    tolerance: number;
+};
 
 export type ScenarioExpectation =
     | (ExpectationBase & {
@@ -79,18 +108,18 @@ export type ScenarioExpectation =
           /** The window around a loop seam, timed from the moment the runner pressed Play. */
           aroundSeam?: SeamWindow | undefined;
       })
-    | (ExpectationBase & {
-          /**
-           * Lists the events in a seam window without deciding pass or fail. Demo fixtures are dense
-           * and differ between passes, and the discontinuity detector has no measured margin on such
-           * material, so their seam discontinuities are reported for a person to cross-check.
-           */
-          kind: 'report';
-          event: ReportEvent;
-          aroundSeam: SeamWindow;
-          /** An export capture that starts at the loop start, searched for hits at the same approximate position. */
-          reference?: string | undefined;
-      })
+    | (ExpectationBase &
+          ReportWindow & {
+              /**
+               * Lists the events in a window without deciding pass or fail. Demo fixtures are dense
+               * and differ between passes, and the discontinuity detector has no measured margin on
+               * such material, so their discontinuities are reported for a person to cross-check.
+               */
+              kind: 'report';
+              event: ReportEvent;
+          })
+    | (AutomationBase & { kind: 'change'; before: BeatRange; after: BeatRange })
+    | (AutomationBase & { kind: 'step'; atBeat: number; windowBeats: number; maxOffsetMs: number })
     | (ExpectationBase & {
           kind: 'null';
           reference: string;

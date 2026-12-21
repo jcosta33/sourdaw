@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { analyzeSignal, type ListenReport } from './analyze';
+import { measureAutomation } from './automationMetrics';
 import {
     checkExpectations,
     noApplicableMessage,
@@ -137,6 +138,7 @@ function evaluate(
     return checkExpectations(scenario, args.capture, report, {
         referenceCaptureId: args.referenceCapture ?? undefined,
         periodic: periodicResults(scenario, args.capture, wav),
+        automation: measureAutomation(wav, scenario, args.capture, context.playStartSeconds),
         playStartSeconds: context.playStartSeconds,
         nonNativeEngine: context.nonNativeEngine,
         referenceEvents: context.referenceEvents,

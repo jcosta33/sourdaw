@@ -1,0 +1,493 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { analyzeSignal } from '../listening/analyze.ts';
+import { measureAutomation } from '../listening/automationMetrics.ts';
+import { checkExpectations } from '../listening/checkExpectations.ts';
+import { measureClicks, measureDiscontinuities } from '../listening/clickMetrics.ts';
+import { writeWav } from '../listening/readWav.ts';
+import { analyzeCaptureFile, runListen } from '../listening/runListen.ts';
+import { parseScenario } from '../listening/scenario.ts';
+
+import { noise, SAMPLE_RATE, secondsToSample, sine } from './helpers/listenSignals.ts';
+
+// At 120 BPM one beat is 0.5 s, so beat 4 of a song export is 2 s into the capture.
+const BPM = 120;
+const EXPORT_STEPS = [{ kind: 'capture', id: 'mix', capture: { kind: 'export', range: 'song' } }];
+const CHANGE = { kind: 'change', id: 'moved', capture: 'mix', bpm: BPM, before: [0, 4], after: [4, 8] };
+const STEP = { kind: 'step', id: 'jumped', capture: 'mix', bpm: BPM, atBeat: 4, windowBeats: 2 };
+
+let work: string;
+
+beforeEach(() => {
+    work = mkdtempSync(join(tmpdir(), 'listen-automation-'));
+});
+
+afterEach(() => {
+    rmSync(work, { recursive: true, force: true });
+});
+
+function writeInputs(channels: Float32Array[], expectations: object[], steps: object[] = EXPORT_STEPS) {
+    const scenario = join(work, 'scenario.json');
+    const input = join(work, 'capture.wav');
+    writeFileSync(
+        scenario,
+        JSON.stringify({
+            schema: 'sourdaw.listening-scenario/v1',
+            id: 'automation',
+            description: 'automation checks on a synthetic signal',
+            fixture: { kind: 'template', template: 'demo-amber-crumb' },
+            steps,
+            expectations,
+        })
+    );
+    writeFileSync(input, writeWav({ sampleRate: SAMPLE_RATE, channels, format: 'float32' }));
+    return { scenario, input, out: join(work, 'out') };
+}
+
+function judge(
+    channels: Float32Array[],
+    expectation: object,
+    options: { steps?: object[]; captureId?: string; playStartSeconds?: number } = {}
+) {
+    const { scenario, input, out } = writeInputs(channels, [expectation], options.steps);
+    const analysis = analyzeCaptureFile(
+        {
+            input,
+            out,
+            reference: null,
+            referenceCapture: null,
+            scenario,
+            capture: options.captureId ?? 'mix',
+            title: null,
+        },
+        { playStartSeconds: options.playStartSeconds }
+    );
+    const result = analysis.results.find((entry) => entry.kind !== 'absent')!;
+    return { ...result, exitCode: analysis.exitCode };
+}
+
+/** `signal` multiplied by a gain that depends on the time in seconds. */
+function shaped(signal: Float32Array, gainAt: (seconds: number) => number): Float32Array {
+    return Float32Array.from(signal, (value, index) => value * gainAt(index / SAMPLE_RATE));
+}
+
+const stepGain = (atSeconds: number) => (seconds: number) => (seconds < atSeconds ? 1 : 2);
+
+/** A linear gain ramp from 1 to 2 over the whole step region, 1 s to 3 s. */
+const rampGain = (seconds: number) => 1 + Math.min(1, Math.max(0, (seconds - 1) / 2));
+
+/** 16th notes at 120 BPM: 75 ms sounding, 50 ms digitally silent. */
+const gate = (seconds: number) => (seconds % 0.125 < 0.075 ? 1 : 0);
+
+/** The same rhythm with gaps 20 dB down instead of silent. */
+const shallowGate = (seconds: number) => (gate(seconds) === 1 ? 1 : 0.1);
+
+/** A one-pole lowpass whose cutoff is `cutoffAt(seconds)`. */
+function lowpassed(source: Float32Array, cutoffAt: (seconds: number) => number): Float32Array {
+    let state = 0;
+    return Float32Array.from(source, (value, index) => {
+        const coefficient = 1 - Math.exp((-2 * Math.PI * cutoffAt(index / SAMPLE_RATE)) / SAMPLE_RATE);
+        state += coefficient * (value - state);
+        return state;
+    });
+}
+
+const cutoffStep = (atSeconds: number) => (seconds: number) => (seconds < atSeconds ? 500 : 1000);
+
+const tone = () => sine(4, 440, 0.25);
+const hiss = () => noise(4, 0.5, 11);
+
+describe('change in level', () => {
+    const doubled = () => shaped(tone(), stepGain(2));
+
+    it('measures a doubled amplitude as +6.02 dB', () => {
+        const result = judge([doubled()], { ...CHANGE, metric: 'levelDb', expected: 6.02, tolerance: 0.05 });
+
+        expect(result.message).toContain('+6.02 dB');
+        expect(result).toMatchObject({ status: 'pass', exitCode: 0 });
+    });
+
+    it('fails when the measured change is outside the tolerance, naming both window levels', () => {
+        const result = judge([doubled()], { ...CHANGE, metric: 'levelDb', expected: 0, tolerance: 0.5 });
+
+        expect(result).toMatchObject({ status: 'fail', exitCode: 1 });
+        expect(result.message).toMatch(/before -15\.05 dBFS, after -9\.03 dBFS/u);
+        expect(result.message).toContain('expected 0 +/- 0.5 dB');
+    });
+
+    it('measures a change that lives only in the side signal', () => {
+        const left = doubled();
+        const right = shaped(left, () => -1);
+
+        const result = judge([left, right], { ...CHANGE, metric: 'levelDb', expected: 6.02, tolerance: 0.05 });
+
+        expect(result.status).toBe('pass');
+    });
+});
+
+describe('change in spectral centroid', () => {
+    const centroid = { ...CHANGE, metric: 'centroidOctaves' };
+
+    it('reads a doubled lowpass cutoff as a rise in octaves', () => {
+        const result = judge([lowpassed(hiss(), cutoffStep(2))], { ...centroid, expected: 0.7, tolerance: 0.15 });
+
+        expect(result.status).toBe('pass');
+        expect(result.message).toMatch(/before \d+(\.\d+)? Hz, after \d+(\.\d+)? Hz/u);
+    });
+
+    it('does not let a pure gain change move the centroid', () => {
+        const half = lowpassed(noise(2, 0.25, 7), () => 800);
+        const signal = new Float32Array(half.length * 2);
+        signal.set(half, 0);
+        signal.set(
+            shaped(half, () => 2),
+            half.length
+        );
+
+        const result = judge([signal], { ...centroid, expected: 0, tolerance: 0.001 });
+
+        expect(result.status).toBe('pass');
+    });
+});
+
+describe('windows that prove nothing never pass', () => {
+    const anyChange = { expected: 0, tolerance: 1000 };
+
+    it.each(['levelDb', 'centroidOctaves'])('fails a digitally silent %s window', (metric) => {
+        const signal = shaped(tone(), (seconds) => (seconds < 2 ? 0 : 1));
+
+        const result = judge([signal], { ...CHANGE, metric, ...anyChange });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('digitally silent');
+        expect(result.message).not.toMatch(/NaN|Infinity/u);
+    });
+
+    it('fails a window past the end of the capture', () => {
+        const result = judge([sine(3, 440, 0.25)], { ...CHANGE, metric: 'levelDb', ...anyChange });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('outside the captured audio');
+    });
+
+    it('fails a window shorter than one analysis frame', () => {
+        const result = judge([tone()], {
+            ...CHANGE,
+            metric: 'levelDb',
+            before: [0, 0.05],
+            after: [4, 8],
+            ...anyChange,
+        });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('frame');
+    });
+
+    // Measured directly: the CLI's spectrogram renderer cannot draw a capture that holds NaN.
+    it('fails a window holding a non-finite sample', () => {
+        const signal = tone();
+        signal[secondsToSample(1)] = Number.NaN;
+        const wav = { channels: [signal], length: signal.length, sampleRate: SAMPLE_RATE };
+        const parsed = parseScenario({
+            schema: 'sourdaw.listening-scenario/v1',
+            id: 'automation',
+            description: 'a non-finite sample inside a change window',
+            fixture: { kind: 'template', template: 'demo-amber-crumb' },
+            steps: EXPORT_STEPS,
+            expectations: [{ ...CHANGE, metric: 'levelDb', ...anyChange }],
+        });
+        if (!parsed.ok) {
+            throw new Error(parsed.errors.join('; '));
+        }
+        const report = analyzeSignal({ ...wav, inputPath: 'synthetic', inputSha256: '', title: null });
+
+        const [result] = checkExpectations(parsed.scenario, 'mix', report, {
+            automation: measureAutomation(wav, parsed.scenario, 'mix', undefined),
+        });
+
+        expect(result!.status).toBe('fail');
+        expect(result!.message).toContain('non-finite');
+    });
+
+    it.each(['levelDb', 'centroidOctaves'])('fails a %s step over digital silence', (metric) => {
+        const result = judge([new Float32Array(secondsToSample(4))], {
+            ...STEP,
+            metric,
+            expected: 1,
+            tolerance: 0.5,
+            maxOffsetMs: 30,
+        });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('digitally silent');
+        expect(result.message).not.toMatch(/NaN|Infinity/u);
+    });
+
+    it('fails a step region that runs past the end of the capture', () => {
+        const result = judge([sine(2.5, 440, 0.25)], {
+            ...STEP,
+            metric: 'levelDb',
+            expected: 6,
+            tolerance: 0.5,
+            maxOffsetMs: 30,
+        });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('outside the captured audio');
+    });
+});
+
+describe('step in level', () => {
+    const level = { ...STEP, metric: 'levelDb', expected: 6.02, tolerance: 0.3, maxOffsetMs: 30 };
+
+    it('passes a true step at the predicted beat', () => {
+        const result = judge([shaped(tone(), stepGain(2))], level);
+
+        expect(result).toMatchObject({ status: 'pass', exitCode: 0 });
+        expect(result.message).toContain('split at 2.000 s');
+    });
+
+    it('fails the same step 200 ms late on its offset', () => {
+        const result = judge([shaped(tone(), stepGain(2.2))], { ...level, tolerance: 2 });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('offset +200');
+        expect(result.message).toContain('failed: offset');
+    });
+
+    it('fails a linear ramp of equal total change as a ramp', () => {
+        const result = judge([shaped(tone(), rampGain)], { ...level, tolerance: 6, maxOffsetMs: 200 });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('failed: ramp');
+        expect(result.message).toContain('straight line');
+    });
+
+    it('fails a flat signal', () => {
+        const result = judge([tone()], level);
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('change');
+    });
+
+    // Frames shorter than the gate period read its gaps as noise, so gated material needs a wider budget.
+    const gated = { ...level, tolerance: 0.5, maxOffsetMs: 70 };
+
+    it('passes a step under 16th-note gating with 20 dB gaps', () => {
+        const signal = shaped(tone(), (seconds) => shallowGate(seconds) * stepGain(2)(seconds));
+
+        const result = judge([signal], gated);
+
+        expect(result.message).toContain('split at 2.000 s');
+        expect(result.status).toBe('pass');
+    });
+
+    it('fails a gated signal that never changes level', () => {
+        const result = judge([shaped(tone(), shallowGate)], gated);
+
+        expect(result.status).toBe('fail');
+    });
+
+    it('cannot place a step under gating with digitally silent gaps, and fails on its offset', () => {
+        const signal = shaped(tone(), (seconds) => gate(seconds) * stepGain(2)(seconds));
+
+        const result = judge([signal], gated);
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('failed: offset');
+    });
+
+    /** A ramp from 1 to 2 lasting `length` seconds, centred on beat 4. */
+    const shortRamp = (length: number) => (seconds: number) =>
+        1 + Math.min(1, Math.max(0, (seconds - 2) / length + 0.5));
+
+    it('cannot tell a ramp of a quarter of the region from a step, but fails one of half the region', () => {
+        expect(judge([shaped(tone(), shortRamp(0.5))], gated).status).toBe('pass');
+        expect(judge([shaped(tone(), shortRamp(1))], gated).message).toContain('ramp');
+    });
+});
+
+describe('step in spectral centroid', () => {
+    const centroid = { ...STEP, metric: 'centroidOctaves', expected: 0.7, tolerance: 0.15, maxOffsetMs: 50 };
+
+    it('passes a cutoff step at the predicted beat', () => {
+        const result = judge([lowpassed(hiss(), cutoffStep(2))], centroid);
+
+        expect(result.status).toBe('pass');
+    });
+
+    it('fails the same cutoff step 200 ms late', () => {
+        const result = judge([lowpassed(hiss(), cutoffStep(2.2))], { ...centroid, tolerance: 0.5 });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('failed: offset');
+    });
+
+    it('fails a cutoff sweep over the whole region as a ramp', () => {
+        const sweep = (seconds: number) => 500 * 2 ** Math.min(1, Math.max(0, (seconds - 1) / 2));
+
+        const result = judge([lowpassed(hiss(), sweep)], { ...centroid, tolerance: 0.6, maxOffsetMs: 400 });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('failed: ramp');
+    });
+
+    it('passes a cutoff step under 16th-note gating, skipping the silent frames', () => {
+        const signal = shaped(lowpassed(hiss(), cutoffStep(2)), gate);
+
+        const result = judge([signal], centroid);
+
+        expect(result.status).toBe('pass');
+    });
+});
+
+describe('beat windows on a capture', () => {
+    const looped = [
+        { kind: 'setLoop', startBar: 3, endBar: 7 },
+        { kind: 'capture', id: 'mix', capture: { kind: 'export', range: 'loop' } },
+        { kind: 'capture', id: 'live', capture: { kind: 'loopback', seconds: 8, fromBar: 3 } },
+    ];
+    // The loop starts at beat 8, so beats 12 and 16 are 2 s and 4 s after it.
+    const inLoop = { ...CHANGE, metric: 'levelDb', before: [8, 12], after: [12, 16], expected: 6.02, tolerance: 0.05 };
+
+    it('counts a loop export from the loop start', () => {
+        const result = judge([shaped(tone(), stepGain(2))], inLoop, { steps: looped });
+
+        expect(result.status).toBe('pass');
+    });
+
+    it('counts a live capture from the Play press', () => {
+        const signal = shaped(sine(4.5, 440, 0.25), stepGain(2.5));
+
+        const result = judge(
+            [signal],
+            { ...inLoop, capture: 'live' },
+            {
+                steps: looped,
+                captureId: 'live',
+                playStartSeconds: 0.5,
+            }
+        );
+
+        expect(result.status).toBe('pass');
+    });
+
+    it('fails a live capture whose Play time is unknown', () => {
+        const result = judge([tone()], { ...inLoop, capture: 'live' }, { steps: looped, captureId: 'live' });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('Play time');
+    });
+
+    it('lists the events inside a beat window without judging them', () => {
+        const signal = noise(4, 0.02, 3);
+        signal[secondsToSample(0.5)] = 0.9;
+        signal[secondsToSample(2.5)] = 0.9;
+
+        const result = judge([signal], {
+            kind: 'report',
+            id: 'window-hits',
+            capture: 'mix',
+            event: 'discontinuities',
+            withinBeats: { bpm: BPM, from: 4, to: 6 },
+        });
+
+        expect(result.status).toBe('informational');
+        expect(result.message).toContain('1 discontinuity(ies)');
+        expect(result.message).toContain('2.500 s');
+        expect(result.message).not.toContain('0.500 s (');
+        expect(result.timestamps).toHaveLength(1);
+    });
+});
+
+describe('listen command with automation expectations', () => {
+    beforeEach(() => {
+        vi.spyOn(console, 'log').mockImplementation(() => undefined);
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    function run(expected: number): number {
+        const { scenario, input, out } = writeInputs(
+            [shaped(tone(), stepGain(2))],
+            [
+                { ...CHANGE, metric: 'levelDb', expected, tolerance: 0.1 },
+                { ...STEP, metric: 'levelDb', expected: 6.02, tolerance: 0.3, maxOffsetMs: 30 },
+            ]
+        );
+        return runListen([input, '--out', out, '--scenario', scenario, '--capture', 'mix']);
+    }
+
+    it('exits 0 when the automation is heard and 1 when it is not', () => {
+        expect(run(6.02)).toBe(0);
+        expect(run(0)).toBe(1);
+    });
+});
+
+/**
+ * A measurement of what the click and discontinuity detectors see of a zipper: a 100 Hz sine at
+ * amplitude 0.5 under a 2 s gain ramp from 0.2 to 1.0, smooth or held in steps.
+ */
+describe('zipper noise against the click and discontinuity detectors', () => {
+    const rampAt = (seconds: number) => 0.2 + 0.4 * seconds;
+
+    function zipper(holdMs: number, phase: number): Float32Array {
+        const hold = secondsToSample(holdMs / 1000);
+        return Float32Array.from({ length: secondsToSample(2) }, (_, index) => {
+            const heldIndex = hold === 0 ? index : index - (index % hold);
+            const carrier = Math.sin((2 * Math.PI * 100 * index) / SAMPLE_RATE + phase);
+            return 0.5 * rampAt(heldIndex / SAMPLE_RATE) * carrier;
+        });
+    }
+
+    function detected(signal: Float32Array) {
+        return {
+            clicks: measureClicks([signal], signal.length, SAMPLE_RATE).count,
+            discontinuities: measureDiscontinuities([signal], signal.length, SAMPLE_RATE).count,
+        };
+    }
+
+    // Held steps of 5, 10 and 20 ms start on the carrier's zero crossings at phase 0, where a gain
+    // jump moves no sample value, and on its peaks at phase pi/2.
+    const AT_CROSSINGS = 0;
+    const AT_PEAKS = Math.PI / 2;
+
+    // The discontinuity detector misses every one of these; the click detector misses the zipper
+    // whenever the held steps are short or land on zero crossings.
+    it.each([
+        { holdMs: 0, phase: AT_CROSSINGS, clicks: 0 },
+        { holdMs: 1, phase: AT_CROSSINGS, clicks: 0 },
+        { holdMs: 5, phase: AT_CROSSINGS, clicks: 0 },
+        { holdMs: 10, phase: AT_CROSSINGS, clicks: 0 },
+        { holdMs: 20, phase: AT_CROSSINGS, clicks: 0 },
+        { holdMs: 0, phase: AT_PEAKS, clicks: 0 },
+        { holdMs: 1, phase: AT_PEAKS, clicks: 0 },
+        { holdMs: 5, phase: AT_PEAKS, clicks: 1 },
+        { holdMs: 10, phase: AT_PEAKS, clicks: 199 },
+        { holdMs: 20, phase: AT_PEAKS, clicks: 99 },
+    ])('counts $clicks click(s) for $holdMs ms holds at phase $phase', ({ holdMs, phase, clicks }) => {
+        expect(detected(zipper(holdMs, phase))).toEqual({ clicks, discontinuities: 0 });
+    });
+
+    it('leaves the clean ramp far below the click floor and ratio', () => {
+        const signal = zipper(0, AT_CROSSINGS);
+        const second = Array.from({ length: signal.length - 2 }, (_, index) =>
+            Math.abs(signal[index + 2]! - 2 * signal[index + 1]! + signal[index]!)
+        );
+        const largest = second.reduce((best, value) => Math.max(best, value), 0);
+        const at = second.indexOf(largest);
+        const context = second.slice(at - 240, at + 241).filter((_, index) => Math.abs(index - 240) > 24);
+        const rms = Math.sqrt(context.reduce((total, value) => total + value * value, 0) / context.length);
+
+        // Click detection needs at least 1e-3 and 8 times the local RMS.
+        expect(20 * Math.log10(1e-3 / largest)).toBeGreaterThan(20);
+        expect(largest / rms).toBeLessThan(2);
+    });
+});

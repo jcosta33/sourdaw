@@ -1,7 +1,10 @@
+import { checkChange, checkStep } from './automationExpectation';
+import { beatRangeSeconds, captureTimeline } from './beatWindow';
 import { formatTimestamp, isRecord } from './dsp';
-import { describeReport } from './reportExpectation';
+import { describeBeatReport, describeReport } from './reportExpectation';
 
 import type { ListenReport } from './analyze';
+import type { AutomationResult } from './automationMetrics';
 import type { PeriodicResult } from './periodic';
 import type { ReferenceEvents } from './reportExpectation';
 import type { AbsentEvent, Scenario, ScenarioExpectation } from './scenarioTypes';
@@ -27,6 +30,8 @@ export type CheckExtras = {
     referenceCaptureId?: string | undefined;
     /** Periodic analysis per expectation id, computed by the caller from the capture samples. */
     periodic?: Readonly<Record<string, PeriodicResult>>;
+    /** `change` and `step` measurements per expectation id, computed by the caller from the capture samples. */
+    automation?: Readonly<Record<string, AutomationResult>>;
     /** Seconds into the capture at which the runner pressed Play; `aroundSeam` windows count from it. */
     playStartSeconds?: number | undefined;
     /**
@@ -353,7 +358,28 @@ function checkPeriodic(expectation: Extract<ScenarioExpectation, { kind: 'period
     };
 }
 
-function checkOne(expectation: ScenarioExpectation, report: ListenReport, extras: CheckExtras): Check {
+function listReport(
+    expectation: Extract<ScenarioExpectation, { kind: 'report' }>,
+    scenario: Scenario,
+    report: ListenReport,
+    extras: CheckExtras
+): Check {
+    if (expectation.withinBeats === undefined) {
+        const listed = describeReport(expectation, report, extras.playStartSeconds, extras.referenceEvents);
+        return { passed: false, informational: true, ...listed };
+    }
+    const { bpm, from, to } = expectation.withinBeats;
+    const timeline = captureTimeline(scenario.steps, expectation.capture);
+    const window = beatRangeSeconds([from, to], bpm, timeline, extras.playStartSeconds);
+    return { passed: false, informational: true, ...describeBeatReport(expectation, report, window) };
+}
+
+function checkOne(
+    expectation: ScenarioExpectation,
+    scenario: Scenario,
+    report: ListenReport,
+    extras: CheckExtras
+): Check {
     if (expectation.kind === 'threshold') {
         return checkThreshold(expectation, report);
     }
@@ -361,8 +387,13 @@ function checkOne(expectation: ScenarioExpectation, report: ListenReport, extras
         return checkAbsent(expectation, report, extras);
     }
     if (expectation.kind === 'report') {
-        const listed = describeReport(expectation, report, extras.playStartSeconds, extras.referenceEvents);
-        return { passed: false, informational: true, ...listed };
+        return listReport(expectation, scenario, report, extras);
+    }
+    if (expectation.kind === 'change') {
+        return checkChange(expectation, extras.automation?.[expectation.id]);
+    }
+    if (expectation.kind === 'step') {
+        return checkStep(expectation, extras.automation?.[expectation.id]);
     }
     if (expectation.kind === 'null') {
         return checkNull(expectation, report, extras);
@@ -390,7 +421,7 @@ export function checkExpectations(
     return scenario.expectations
         .filter((expectation) => expectation.capture === captureId)
         .map((expectation) => {
-            const checked = checkOne(expectation, report, extras);
+            const checked = checkOne(expectation, scenario, report, extras);
             const { passed, message, timestamps } = checked;
             return {
                 id: expectation.id,
