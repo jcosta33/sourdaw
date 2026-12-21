@@ -1,8 +1,6 @@
 use super::super::*;
 use super::support::scan::*;
 use crate::host::plugin_registry_store::plugin_file_fingerprint;
-use crate::host::plugin_registry_store::plugin_file_path;
-use crate::host::plugin_registry_store::scanned_binary_location;
 use crate::host::plugin_registry_store::PluginRegistryStore;
 use crate::host::plugin_window::NoWindowHost;
 use crate::host::plugin_window::PluginEditorWindow;
@@ -11,7 +9,6 @@ use crate::host::ui_thread::UiThread;
 use crate::host::ui_thread::UiThreadTask;
 use crate::state::AppState;
 use crate::state::PluginRegistryEntry;
-use daw_engine::timeline::DeviceKind;
 use daw_plugin_host::scanner::ScannedPlugin;
 use daw_plugin_host::ProcessMode;
 use std::collections::HashMap;
@@ -394,6 +391,10 @@ fn a_plugin_swapped_for_a_symlink_after_vetting_is_refused_before_it_is_opened()
 #[cfg(unix)]
 #[test]
 fn a_bundle_whose_module_is_a_symlink_outside_the_policy_is_refused() {
+    use crate::host::plugin_registry_store::plugin_file_path;
+    use crate::host::plugin_registry_store::scanned_binary_location;
+    use daw_engine::timeline::DeviceKind;
+
     let plugins = LoadFixtureRoot::create("vetting-bundle-module-symlink");
     let outside = LoadFixtureRoot::create("vetting-bundle-module-outside");
     let state = AppState::default();

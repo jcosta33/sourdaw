@@ -2,7 +2,6 @@ use super::super::*;
 use super::support::scan::*;
 use crate::host::plugin_scan_policy::PluginScanPolicy;
 use crate::state::AppState;
-use daw_plugin_host::scanner::ScannedInstance;
 use std::sync::Arc;
 
 #[cfg(unix)]
@@ -68,6 +67,8 @@ fn a_candidate_swapped_for_a_link_during_descriptor_scan_is_refused_before_insta
 #[cfg(unix)]
 #[test]
 fn a_candidate_swapped_for_a_link_during_instance_scan_is_refused_before_publish() {
+    use daw_plugin_host::scanner::ScannedInstance;
+
     let _scan_serial = SCAN_TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);

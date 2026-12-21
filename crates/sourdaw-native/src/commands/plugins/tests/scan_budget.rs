@@ -7,7 +7,6 @@ use daw_plugin_host::scanner;
 use daw_plugin_host::scanner::ScanResult;
 use daw_plugin_host::scanner::ScannedDescriptor;
 use std::path::Path;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -393,6 +392,7 @@ fn scan_root_with_unreadable_directories(
     failing: usize,
 ) -> ScanResult {
     use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
 
     let _scan_serial = SCAN_TEST_LOCK
         .lock()

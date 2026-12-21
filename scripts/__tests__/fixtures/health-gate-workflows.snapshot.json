@@ -1030,7 +1030,7 @@
               "CARGO_HTTP_MULTIPLEXING": "false",
               "CARGO_NET_OFFLINE": "${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}"
             },
-            "run": "cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input"
+            "run": "cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::ports::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input"
           },
           {
             "name": "Install sequencer guest tools",
@@ -1067,7 +1067,7 @@
               "CARGO_HTTP_MULTIPLEXING": "false",
               "CARGO_NET_OFFLINE": "${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}"
             },
-            "run": "set -euo pipefail\ntest_binary=$(cargo test --package sourdaw-native --features napi-addon --lib --no-run --message-format=json | jq -r 'select(.reason == \"compiler-artifact\" and .profile.test and .executable != null) | .executable')\nif [ -z \"$test_binary\" ] || [ \"$(printf '%s\\n' \"$test_binary\" | wc -l)\" -ne 1 ]; then\n  echo \"::error::expected exactly one sourdaw-native library test binary, got: ${test_binary:-none}\"\n  exit 1\nfi\nguest_out=\"$RUNNER_TEMP/sequencer-guest\"\nmkdir -p \"$guest_out\"\nvng --verbose --run \"$GUEST_KERNEL\" --user root --rwdir \"$guest_out\" --exec \"modprobe snd-seq && test -c /dev/snd/seq && '$test_binary' --exact --test-threads 1 commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances shutdown::tests::the_cascade_releases_the_open_midi_input > '$guest_out/tests.log' 2>&1; echo \\$? > '$guest_out/status'\"\ncat \"$guest_out/tests.log\"\ntest \"$(cat \"$guest_out/status\")\" = 0\ngrep -Fx 'test commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances ... ok' \"$guest_out/tests.log\"\ngrep -Fx 'test shutdown::tests::the_cascade_releases_the_open_midi_input ... ok' \"$guest_out/tests.log\"\n"
+            "run": "set -euo pipefail\ntest_binary=$(cargo test --package sourdaw-native --features napi-addon --lib --no-run --message-format=json | jq -r 'select(.reason == \"compiler-artifact\" and .profile.test and .executable != null) | .executable')\nif [ -z \"$test_binary\" ] || [ \"$(printf '%s\\n' \"$test_binary\" | wc -l)\" -ne 1 ]; then\n  echo \"::error::expected exactly one sourdaw-native library test binary, got: ${test_binary:-none}\"\n  exit 1\nfi\nguest_out=\"$RUNNER_TEMP/sequencer-guest\"\nmkdir -p \"$guest_out\"\nvng --verbose --run \"$GUEST_KERNEL\" --user root --rwdir \"$guest_out\" --exec \"modprobe snd-seq && test -c /dev/snd/seq && '$test_binary' --exact --test-threads 1 commands::midi::tests::ports::a_virtual_port_keeps_its_id_across_enumerations_and_instances shutdown::tests::the_cascade_releases_the_open_midi_input > '$guest_out/tests.log' 2>&1; echo \\$? > '$guest_out/status'\"\ncat \"$guest_out/tests.log\"\ntest \"$(cat \"$guest_out/status\")\" = 0\ngrep -Fx 'test commands::midi::tests::ports::a_virtual_port_keeps_its_id_across_enumerations_and_instances ... ok' \"$guest_out/tests.log\"\ngrep -Fx 'test shutdown::tests::the_cascade_releases_the_open_midi_input ... ok' \"$guest_out/tests.log\"\n"
           }
         ]
       },
@@ -3092,7 +3092,7 @@
           },
           {
             "name": "Test the native crate",
-            "run": "cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input"
+            "run": "cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::ports::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input"
           }
         ]
       },

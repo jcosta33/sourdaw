@@ -1,7 +1,4 @@
-use super::super::ports::{
-    assign_port_ids, list_midi_inputs, stable_port_name, MidiDeviceInfo, DEGENERATE_PORT_ID,
-};
-use midir::MidiOutput;
+use super::super::ports::{assign_port_ids, stable_port_name, DEGENERATE_PORT_ID};
 
 fn port(raw_id: &str, name: &str) -> (String, String) {
     (raw_id.to_owned(), name.to_owned())
@@ -201,7 +198,9 @@ fn the_session_scoped_rule_cannot_demote_a_stable_backend_id() {
 #[cfg(unix)]
 #[test]
 fn a_virtual_port_keeps_its_id_across_enumerations_and_instances() {
+    use super::super::ports::{list_midi_inputs, MidiDeviceInfo};
     use midir::os::unix::VirtualOutput;
+    use midir::MidiOutput;
 
     let midi_out = MidiOutput::new("sourdaw-id-stability-server").expect("test MidiOutput");
     let _virtual_source = midi_out

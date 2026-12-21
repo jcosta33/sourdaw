@@ -1,9 +1,5 @@
 use super::super::*;
 use super::support::scan::*;
-use crate::host::plugin_registry_store::plugin_file_path;
-use crate::host::plugin_registry_store::scanned_binary_location;
-use crate::host::plugin_registry_store::scanned_file_fingerprint;
-use crate::host::plugin_registry_store::ScanRow;
 use daw_plugin_host::scanner;
 use daw_plugin_host::scanner::ScannedPlugin;
 use std::collections::HashMap;
@@ -295,6 +291,11 @@ fn a_miss_whose_last_known_path_is_a_symlink_outside_the_policy_is_refused() {
 #[cfg(unix)]
 #[test]
 fn a_miss_whose_bundle_module_is_a_symlink_outside_the_policy_is_refused() {
+    use crate::host::plugin_registry_store::plugin_file_path;
+    use crate::host::plugin_registry_store::scanned_binary_location;
+    use crate::host::plugin_registry_store::scanned_file_fingerprint;
+    use crate::host::plugin_registry_store::ScanRow;
+
     let fixture = PersistedRegistryFixture::create("activation-miss-bundle-module");
     let bundle = fixture.root.join("plugins").join("Bundled.vst3");
     // The bundle is a directory before its module is asked for: a path

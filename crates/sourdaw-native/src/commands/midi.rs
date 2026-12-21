@@ -7,7 +7,7 @@ mod state;
 
 pub use self::messages::MidiMessagePayload;
 pub(crate) use self::ports::assign_port_ids;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) use self::ports::stable_port_name;
 pub use self::ports::{close_midi_input, list_midi_inputs, open_midi_input, MidiDeviceInfo};
 pub use self::push::{

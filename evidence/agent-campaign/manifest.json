@@ -95,7 +95,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/voiceInput/__tests__/localVoiceCommandBoundary.spec.ts",
-                    "digest": "7409a9685b4971ac0141f5be189b1a09fd21b221b87673e1301e16bc12be4f4c"
+                    "digest": "0a1553336e0b738dd2a90996c7c1506d8f50223063df5f8c633a48bce474d644"
                 },
                 {
                     "path": "src/modules/Command/useCases/__tests__/agentControlBoundary.spec.ts",
