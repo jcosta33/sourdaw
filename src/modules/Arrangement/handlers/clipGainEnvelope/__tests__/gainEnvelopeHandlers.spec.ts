@@ -30,8 +30,8 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
-import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { getEnvelope, removeEnvelope, setEnvelope } from '../../../stores/gainEnvelopeStore';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { addGainEnvelopePoint } from '../../../useCases/clipGainEnvelope/addGainEnvelopePoint';
 import { removeGainEnvelopePoint } from '../../../useCases/clipGainEnvelope/removeGainEnvelopePoint';
 import { resetClipGainEnvelope } from '../../../useCases/clipGainEnvelope/resetClipGainEnvelope';
@@ -676,7 +676,7 @@ describe('handleSetClipGainEnvelope', () => {
         expect(handleSetClipGainEnvelope.validateSessionEntry?.(wrongInverseEnvelope)).toBe(false);
 
         const wrongExpectedEnvelope = structuredClone(setEntry);
-        const wrongEnvelope = { ...wrongExpectedEnvelope.action.payload.envelope!, clipId: 'clip-other' };
+        const wrongEnvelope = { ...wrongExpectedEnvelope.action.payload.envelope, clipId: 'clip-other' };
         wrongExpectedEnvelope.action.payload.envelope = wrongEnvelope;
         wrongExpectedEnvelope.redoAction.payload.envelope = structuredClone(wrongEnvelope);
         wrongExpectedEnvelope.inverseAction.payload.expectedEnvelope = structuredClone(wrongEnvelope);
@@ -684,7 +684,7 @@ describe('handleSetClipGainEnvelope', () => {
 
         const wrongActionExpectedEnvelope = structuredClone(setEntry);
         wrongActionExpectedEnvelope.action.payload.expectedEnvelope = {
-            ...wrongActionExpectedEnvelope.action.payload.expectedEnvelope!,
+            ...wrongActionExpectedEnvelope.action.payload.expectedEnvelope,
             clipId: 'clip-other',
         };
         expect(handleSetClipGainEnvelope.validateSessionEntry?.(wrongActionExpectedEnvelope)).toBe(false);

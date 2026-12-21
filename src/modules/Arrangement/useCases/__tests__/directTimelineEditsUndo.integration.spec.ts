@@ -39,13 +39,13 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
+import { type AppAction } from '#/utils/handlerContract';
 import {
     type ConfirmPayload,
     type NotifyPayload,
     type PromptPayload,
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
-import { type AppAction } from '#/utils/handlerContract';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -191,18 +191,23 @@ describe('direct timeline and mixer edits and Undo', () => {
         inverseAction: AppAction | null;
         redoAction: AppAction | undefined;
     }) {
+        const versions: {
+            inverseActionOperationVersion?: number;
+            redoActionOperationVersion?: number;
+        } = {};
+        if (entry.inverseAction !== null) {
+            versions.inverseActionOperationVersion = currentOperationVersion(entry.inverseAction.type);
+        }
+        if (entry.redoAction !== undefined) {
+            versions.redoActionOperationVersion = currentOperationVersion(entry.redoAction.type);
+        }
         return {
             ...entry,
             kind: 'action',
             timestamp: 1,
             source: 'manual',
             actionOperationVersion: currentOperationVersion(entry.action.type),
-            ...(entry.inverseAction === null
-                ? {}
-                : { inverseActionOperationVersion: currentOperationVersion(entry.inverseAction.type) }),
-            ...(entry.redoAction === undefined
-                ? {}
-                : { redoActionOperationVersion: currentOperationVersion(entry.redoAction.type) }),
+            ...versions,
         };
     }
 
