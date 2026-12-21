@@ -3,6 +3,8 @@ import { StringDecoder } from 'node:string_decoder';
 
 export const REVIEW_DIFF_MAX_BYTES = 512 * 1024 * 1024;
 
+const REVIEW_DIFF_OPTIONS = ['--no-ext-diff', '--no-textconv', '--text', '--ignore-submodules=none'] as const;
+
 /**
  * Git arguments shared by the signed worker diff and the canonical review bundle diff.
  *
@@ -12,7 +14,12 @@ export const REVIEW_DIFF_MAX_BYTES = 512 * 1024 * 1024;
  * `diff.ignoreSubmodules=all`, and the program-aware options refuse lane-configured diff drivers.
  */
 export function reviewDiffGitArgs(baseSha: string, headSha: string): string[] {
-    return ['diff', '--no-ext-diff', '--no-textconv', '--text', '--ignore-submodules=none', `${baseSha}...${headSha}`];
+    return ['diff', ...REVIEW_DIFF_OPTIONS, `${baseSha}...${headSha}`];
+}
+
+/** Numstat counterpart of `reviewDiffGitArgs`, with the same content and submodule rules. */
+export function reviewNumstatGitArgs(baseSha: string, headSha: string): string[] {
+    return ['diff', '--numstat', '-z', ...REVIEW_DIFF_OPTIONS, `${baseSha}...${headSha}`];
 }
 
 export function captureReviewDiff(

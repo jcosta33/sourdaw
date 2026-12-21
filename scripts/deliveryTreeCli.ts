@@ -400,10 +400,11 @@ try {
                 bound = {
                     baseSha: now.baseSha,
                     headSha: now.headSha,
+                    digest: now.digest,
                     stance: input.stance,
                     bundle,
                 };
-                natural = [tree.projectId, input.sliceId, kind, now.baseSha, now.headSha, input.stance];
+                natural = [tree.projectId, input.sliceId, kind, now.baseSha, now.headSha, now.digest, input.stance];
             } else {
                 required(input, 'handoffId');
                 id(input.handoffId);
@@ -457,7 +458,13 @@ try {
                 fail('blind dispatch requires a bound PR');
             }
             const signoff = s.signoff;
-            if (!signoff || signoff.baseSha !== d.baseSha || signoff.headSha !== d.headSha || !d.bundle) {
+            if (
+                !signoff ||
+                signoff.baseSha !== d.baseSha ||
+                signoff.headSha !== d.headSha ||
+                signoff.digest !== d.digest ||
+                !d.bundle
+            ) {
                 fail('blind ticket does not match the current signoff');
             }
             verifyBundle(primary, s.pr, signoff, signoff.digest, d.bundle);
@@ -523,6 +530,7 @@ try {
                     if (
                         dispatch.baseSha !== now.baseSha ||
                         dispatch.headSha !== now.headSha ||
+                        dispatch.digest !== now.digest ||
                         dispatch.bundle === undefined
                     ) {
                         fail('blind ticket does not match the current signoff');

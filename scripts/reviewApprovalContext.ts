@@ -12,6 +12,7 @@ import { type GitRunner, withIsolatedGitTransport } from './isolatedGitTransport
 import { fail, PR_STATE } from './prContract.ts';
 import { readReviewBundleContext, reviewBundlePath, type ReviewBundleContext } from './prepareReview.ts';
 import { assertReviewerModelDiversity, type AuthorshipLabel } from './reviewerModelDiversity.ts';
+import { reviewDiffGitArgs, reviewNumstatGitArgs } from './reviewGitDiff.ts';
 import { readReviewPolicyMarker } from './reviewPolicyMarker.ts';
 import { prepareReviewDossierPublication } from './reviewPublicationBinding.ts';
 import {
@@ -174,7 +175,7 @@ function liveCommands(primaryRoot: string, session: GhSession, capture: typeof s
 /**
  * The comparison a fresh publication binds its bundle to, read from live pull-request facts and git
  * objects rather than from caller-editable bundle files. The patch and numstat use exactly the
- * arguments `review:prepare` writes `diff.patch` and the risk plan from. Any base branch is
+ * arguments `review:prepare` writes `diff.patch` and `review-size.json` from. Any base branch is
  * accepted: a stack child is reviewed against its parent's head.
  */
 export type LiveReviewComparison = { mergeBase: string; patch: string | Buffer; numstat: Buffer };
@@ -234,12 +235,12 @@ export function readLiveReviewComparison(
     const mergeBase = readLiveReviewMergeBase(primaryRoot, number, head, session, capture);
     return {
         mergeBase,
-        patch: captureBytes('git', ['diff', `${mergeBase}...${head}`], {
+        patch: captureBytes('git', reviewDiffGitArgs(mergeBase, head), {
             cwd: primaryRoot,
             env: session.env,
             maxBufferBytes: 512 * 1024 * 1024,
         }),
-        numstat: Buffer.from(gitUntrimmed(['diff', '--numstat', '-z', `${mergeBase}...${head}`])),
+        numstat: Buffer.from(gitUntrimmed(reviewNumstatGitArgs(mergeBase, head))),
     };
 }
 

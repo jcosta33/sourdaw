@@ -62,6 +62,7 @@ export type Dispatch = {
     coder?: string;
     baseSha?: string;
     headSha?: string;
+    digest?: string;
     stance?: string;
     bundle?: string;
     session?: { id: string; headSha?: string };
@@ -128,7 +129,7 @@ function dispatch(value: unknown): value is Dispatch {
         (value.kind === 'reserve' || value.kind === 'blind') &&
         (value.status === 'pending' || value.status === 'session' || value.status === 'handoff-only') &&
         (value.retired === undefined || value.retired === true) &&
-        optionalStrings(value, ['handoffId', 'coder', 'baseSha', 'headSha', 'stance', 'bundle', 'model']) &&
+        optionalStrings(value, ['handoffId', 'coder', 'baseSha', 'headSha', 'digest', 'stance', 'bundle', 'model']) &&
         (value.session === undefined ||
             (record(value.session) && strings(value.session, ['id']) && optionalStrings(value.session, ['headSha'])))
     );
@@ -376,7 +377,11 @@ export function retirePriorBlindTickets(tree: Tree, slice: Slice, range: ExactRa
         if (dispatch.sliceId !== slice.id || dispatch.kind !== 'blind') {
             continue;
         }
-        if (dispatch.baseSha !== range.baseSha || dispatch.headSha !== range.headSha) {
+        if (
+            dispatch.baseSha !== range.baseSha ||
+            dispatch.headSha !== range.headSha ||
+            dispatch.digest !== range.digest
+        ) {
             dispatch.retired = true;
         }
     }

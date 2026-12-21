@@ -21,7 +21,7 @@ import {
 } from './reconstructReviewRounds.ts';
 import { reviewBundlePath } from './reviewBundleLocator.ts';
 import { changedReviewPaths, formatReviewDiffSummary, summarizeReviewDiff } from './reviewDiffSummary.ts';
-import { REVIEW_DIFF_MAX_BYTES, reviewDiffGitArgs } from './reviewGitDiff.ts';
+import { REVIEW_DIFF_MAX_BYTES, reviewDiffGitArgs, reviewNumstatGitArgs } from './reviewGitDiff.ts';
 import { readGeneralReviewPolicy } from './reviewPolicyMarker.ts';
 import { planReviewRisk } from './reviewRiskPolicy.ts';
 import {
@@ -435,7 +435,7 @@ export function shellPort(session: GhSession, cwd: string = process.cwd()): Prep
             }),
         numstat: (baseSha, headSha) =>
             Buffer.from(
-                spawnCapture('git', ['diff', '--numstat', '-z', `${baseSha}...${headSha}`], {
+                spawnCapture('git', reviewNumstatGitArgs(baseSha, headSha), {
                     cwd: primaryRoot,
                     env: session.env,
                     trim: false,

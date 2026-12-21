@@ -7,15 +7,16 @@ import { reviewBundlePath } from './reviewBundleLocator.ts';
 
 import type { ExactRange } from './deliveryTree.ts';
 
-const REQUIRED_BUNDLE_ARTIFACTS = [
+const COMMON_REQUIRED_BUNDLE_ARTIFACTS = [
     'diff.patch',
     'manifest.json',
     'pr.md',
     'review-size.json',
-    'risk-plan.json',
     'contracts/AGENTS.md',
     'contracts/CLAUDE.md',
 ] as const;
+const LEGACY_REQUIRED_BUNDLE_ARTIFACTS = [...COMMON_REQUIRED_BUNDLE_ARTIFACTS, 'risk-plan.json'] as const;
+type ReviewPolicy = 'legacy' | 'general-v1';
 
 function fail(message: string): never {
     throw new Error(message);
@@ -108,6 +109,16 @@ function generatedNames(manifest: Record<string, unknown>): string[] {
     return names;
 }
 
+function reviewPolicy(manifest: Record<string, unknown>): ReviewPolicy {
+    if (!Object.hasOwn(manifest, 'reviewPolicy')) {
+        return 'legacy';
+    }
+    if (manifest.reviewPolicy === 'general-v1') {
+        return 'general-v1';
+    }
+    return fail('invalid manifest');
+}
+
 function safeRelativePath(name: string): boolean {
     if (name === '' || isAbsolute(name)) {
         return false;
@@ -115,11 +126,15 @@ function safeRelativePath(name: string): boolean {
     return name.split(/[\\/]+/u).every((component) => component !== '' && component !== '.' && component !== '..');
 }
 
-function validateGeneratedArtifacts(bundle: string, generated: string[]): void {
-    for (const name of REQUIRED_BUNDLE_ARTIFACTS) {
+function validateGeneratedArtifacts(bundle: string, generated: string[], policy: ReviewPolicy): void {
+    const required = policy === 'general-v1' ? COMMON_REQUIRED_BUNDLE_ARTIFACTS : LEGACY_REQUIRED_BUNDLE_ARTIFACTS;
+    for (const name of required) {
         if (!generated.includes(name)) {
             fail('review bundle is missing required artifacts');
         }
+    }
+    if (policy === 'general-v1' && generated.includes('risk-plan.json')) {
+        fail('general review bundle must not include a risk plan');
     }
     for (const name of generated) {
         if (!safeRelativePath(name)) {
@@ -167,7 +182,7 @@ export function verifyBundle(
     }
     const manifest = manifestFields(readManifest(bundle));
     assertManifestMatches(manifest, pr, range);
-    validateGeneratedArtifacts(bundle, generatedNames(manifest));
+    validateGeneratedArtifacts(bundle, generatedNames(manifest), reviewPolicy(manifest));
     verifyDiffDigest(bundle, digest);
     return bundle;
 }

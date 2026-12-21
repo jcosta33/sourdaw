@@ -298,6 +298,20 @@ describe('review prepare', () => {
                 }
             );
             expect(port.numstat('base', 'head')).toEqual(Buffer.from(numstat));
+            expect(capture).toHaveBeenLastCalledWith(
+                'git',
+                [
+                    'diff',
+                    '--numstat',
+                    '-z',
+                    '--no-ext-diff',
+                    '--no-textconv',
+                    '--text',
+                    '--ignore-submodules=none',
+                    'base...head',
+                ],
+                { cwd: root, env: session.env, trim: false }
+            );
             port.mergeBase('base', 'head');
             port.showFile('head', 'file');
             port.listDecisionFiles('head');
