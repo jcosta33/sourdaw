@@ -278,6 +278,8 @@ type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
     }) => TData;
     /** Re-decode the committed document on abort for view-dependent decodes (e.g. the viewed device's rack). */
     reprojectCommittedOnAbort?: boolean;
+    /** Rebuild surviving pending values for a view-dependent adapter from the current view after a release. */
+    reprojectPendingView?: () => TData | null;
     /** Classify a same-authority update whose changes belong only to the adapter's local read projection. */
     isLocalRuntimeStateUpdate?: (input: { currentValue: TData; nextValue: TData }) => boolean;
     /** Keep declared local fields when a pending owner settles and the visible authority is recomputed. */
@@ -631,34 +633,25 @@ function sameDurableValue(left: unknown, right: unknown): boolean {
 /**
  * Containment of every raw item in a DISTINCT projected item, decided exactly.
  *
- * The check recurs synchronously on every document-origin projection (sync,
- * load, merge, branch switch), and sanitized output is quarantined rather
- * than written back, so the raw slot never converges to projected order —
- * the cost is paid again on every projection. Two passes shape it:
+ * The check recurs synchronously on every document-origin projection (sync, load, merge, branch switch), and sanitized
+ * output is quarantined rather than written back, so the raw slot never converges to projected order — the cost is paid
+ * again on every projection. Two passes shape it:
  *
- * The exact pre-pass claims without probing: projected items are bucketed by
- * canonical key and each raw item consumes one bucketed twin. Serialization
- * is linear in serialized content, so a slot whose rows the sanitizer
- * rebuilds into canonical twins of the raw rows pays a small multiple of one
- * positional walk, however many rows it holds — automation points, trim
- * points, ghost points routinely hold thousands. Only the containment
- * predicate decides the contract, so a claimed twin is one the predicate
- * confirms; serialization alone can collide (NaN and null both serialize as
- * `null`). A confirmed twin is deep-equal content, and containment is
- * transitive, so claiming it never turns a matchable remainder unmatchable.
+ * The exact pre-pass claims without probing: projected items are bucketed by canonical key and each raw item consumes
+ * one bucketed twin. Serialization is linear in serialized content, so a slot whose rows the sanitizer rebuilds into
+ * canonical twins of the raw rows pays a small multiple of one positional walk, however many rows it holds — automation
+ * points, trim points, ghost points routinely hold thousands. Only the containment predicate decides the contract, so a
+ * claimed twin is one the predicate confirms; serialization alone can collide (NaN and null both serialize as `null`).
+ * A confirmed twin is deep-equal content, and containment is transitive, so claiming it never turns a matchable
+ * remainder unmatchable.
  *
- * The ambiguous residue — raw items with no twin left — runs a complete
- * matching against the unclaimed projected items. Greedy first-fit is not
- * enough there: a narrow raw item can waste the only projected item wide
- * enough for a later one even though a distinct assignment exists. The
- * matching's cost rides on residue size times pool size times probe cost,
- * and each probe is linear in row size. Dropping or adding a key preserves
- * containment but changes the canonical key, so a row-rebuilding sanitizer
- * sends every deviant row to the residue — and a document whose row shapes
- * drifted across builds can send all of them, degrading the pass toward the
- * product of both array lengths. Canonical sort-and-compare of whole arrays
- * would also be too strict: per-item containment tolerates keys `projected`
- * gained.
+ * The ambiguous residue — raw items with no twin left — runs a complete matching against the unclaimed projected items.
+ * Greedy first-fit is not enough there: a narrow raw item can waste the only projected item wide enough for a later one
+ * even though a distinct assignment exists. The matching's cost rides on residue size times pool size times probe cost,
+ * and each probe is linear in row size. Dropping or adding a key preserves containment but changes the canonical key,
+ * so a row-rebuilding sanitizer sends every deviant row to the residue — and a document whose row shapes drifted across
+ * builds can send all of them, degrading the pass toward the product of both array lengths. Canonical sort-and-compare
+ * of whole arrays would also be too strict: per-item containment tolerates keys `projected` gained.
  */
 function projectionContainsDistinctItems(raw: readonly unknown[], projected: readonly unknown[]): boolean {
     const unclaimedTwinsByKey = new Map<string, unknown[]>();
@@ -1570,25 +1563,22 @@ export function waitForAutomergeSnapshotTransaction(snapshotTransaction?: object
 /**
  * A storage adapter that persists store state in an Automerge CRDT document.
  *
- * Each store gets a dedicated key within an Automerge document.
- * Writes go through the automergeRepository, which handles change tracking
- * and sync. Reads come from a fast in-memory cache.
+ * Each store gets a dedicated key within an Automerge document. Writes go through the automergeRepository, which
+ * handles change tracking and sync. Reads come from a fast in-memory cache.
  *
- * Use `toCrdt` to strip ephemeral fields that shouldn't be persisted or
- * synced (e.g. `isPlaying`, `playheadPosition` on the transport store).
+ * Use `toCrdt` to strip ephemeral fields that shouldn't be persisted or synced (e.g. `isPlaying`, `playheadPosition` on
+ * the transport store).
  *
  * ## CRDT write batching
  *
- * `set()` updates the in-memory cache immediately (so the UI stays responsive).
- * The actual Automerge `changeDoc()` write is deferred to the next animation
- * frame via `requestAnimationFrame`. This collapses rapid burst updates (knob
+ * `set()` updates the in-memory cache immediately (so the UI stays responsive). The actual Automerge `changeDoc()`
+ * write is deferred to the next animation frame via `requestAnimationFrame`. This collapses rapid burst updates (knob
  * sweeps, fader drags, clip moves) into a single CRDT mutation per frame.
  *
  * ## Automerge v3 constraints handled here
  *
- * Values read from an Automerge doc are Proxy objects. Automerge rejects
- * re-inserting a proxy into a `change()` call. It also rejects `undefined`
- * values. `toDocSafe()` strips both via a JSON round-trip.
+ * Values read from an Automerge doc are Proxy objects. Automerge rejects re-inserting a proxy into a `change()` call.
+ * It also rejects `undefined` values. `toDocSafe()` strips both via a JSON round-trip.
  */
 export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     docId: AutomergeStorageDocId,
@@ -1614,26 +1604,21 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     const preserveLocalRuntimeStateOnRecompute = options?.preserveLocalRuntimeStateOnRecompute;
     type AdapterPendingWrite = {
         /**
-         * The base-capture snapshot of the document slot — `getDoc`, never
-         * the cache. The reconcile's absence law reads it: a node the
-         * document lacks that this snapshot also lacked is the writer's own
-         * stranded seed and lands; a node the snapshot held is a peer's newer
-         * deletion and stands. Refreshed at every re-anchor of `baseValue`
+         * The base-capture snapshot of the document slot — `getDoc`, never the cache. The reconcile's absence law reads
+         * it: a node the document lacks that this snapshot also lacked is the writer's own stranded seed and lands; a
+         * node the snapshot held is a peer's newer deletion and stands. Refreshed at every re-anchor of `baseValue`
          * below, so the two always describe the same moment.
          */
         baseDocumentPresence: CrdtSlotPresence | undefined;
         baseValue: TData | null;
         /**
-         * Whether the base fails to describe the document this write will
-         * flush against — a port swap invalidated it, or it was derived from a
-         * retained deferred baseline no document ever held. The flush then claims
-         * `baseValue: null` — every field is its delta and no absence is
-         * decided — while the pending's own `baseValue` stands untouched: it
-         * is the provenance the three-way rebase attributes this writer's
-         * delta with (#3183), and nulling it would recast document content
-         * the pending merely absorbed as this writer's edit (#4962). Cleared
-         * wherever the base is re-anchored beside a fresh presence snapshot,
-         * the instant it again describes the document it will flush against.
+         * Whether the base fails to describe the document this write will flush against — a port swap invalidated it,
+         * or it was derived from a retained deferred baseline no document ever held. The flush then claims `baseValue:
+         * null` — every field is its delta and no absence is decided — while the pending's own `baseValue` stands
+         * untouched: it is the provenance the three-way rebase attributes this writer's delta with (#3183), and nulling
+         * it would recast document content the pending merely absorbed as this writer's edit (#4962). Cleared wherever
+         * the base is re-anchored beside a fresh presence snapshot, the instant it again describes the document it will
+         * flush against.
          */
         flushBaseUnknown: boolean;
         metadata: TWriteMetadata | null;
@@ -2165,18 +2150,29 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         return true;
     };
 
-    const reprojectCommittedValue = (): void => {
+    const setPendingView = (value: TData | null, documentView: TData | undefined): void => {
+        for (const pending of pendingWritesByOwner.values()) {
+            pending.value = value;
+            if (documentView !== undefined) {
+                pending.baseValue = documentView;
+                pending.baseDocumentPresence = captureBaseDocumentPresence();
+                pending.flushBaseUnknown = false;
+            }
+        }
+    };
+
+    const reprojectCommittedValue = (): TData | undefined => {
         if (!options?.reprojectCommittedOnAbort || committedCacheIsDeferred || committedCacheValue === null) {
-            return;
+            return undefined;
         }
         const document = getAutomergeStoragePort()?.getDoc(docId);
         if (document === undefined) {
-            return;
+            return undefined;
         }
         try {
             const decoded = decodeDocumentValue(document);
             if (decoded === undefined) {
-                return;
+                return undefined;
             }
             const baseline = guardInboundValue(decoded, 'baseline');
             const reprojected = keepLocalRuntimeState(baseline, cachedValue, { keepLocalRuntimeState: true });
@@ -2185,8 +2181,10 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             if (!sameDurableValue(reprojected, committedCacheValue)) {
                 committedCacheValue = reprojected;
             }
+            return decoded;
         } catch (error) {
             logger.warn('[AutomergeStorage] abort re-projection failed:', error);
+            return undefined;
         }
     };
 
@@ -2195,7 +2193,10 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             return;
         }
         const visibleBefore = cachedValue;
-        reprojectCommittedValue();
+        const documentView = reprojectCommittedValue();
+        if (documentView !== undefined && pendingWritesByOwner.size > 0 && options?.reprojectPendingView) {
+            setPendingView(options.reprojectPendingView(), documentView);
+        }
         recomputeCachedValue();
         if (!Object.is(visibleBefore, cachedValue) && !sameDurableValue(visibleBefore, cachedValue)) {
             notifyDeferredChange();
@@ -2264,6 +2265,18 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     };
 
     type ProjectCachedValueOptions = { readonly retireDeferredBaseline?: boolean; readonly reprojectPending?: boolean };
+    const reprojectPendingValues = (value: TData | null, projectionOptions?: ProjectCachedValueOptions): void => {
+        if (!projectionOptions?.reprojectPending || pendingWritesByOwner.size === 0) {
+            return;
+        }
+        try {
+            const document = getAutomergeStoragePort()?.getDoc(docId);
+            setPendingView(value, document === undefined ? undefined : decodeDocumentValue(document));
+        } catch (error) {
+            logger.warn('[AutomergeStorage] pending view base decode failed:', error);
+            setPendingView(value, undefined);
+        }
+    };
     const projectCachedValue = (value: TData | null, notify: boolean, options?: ProjectCachedValueOptions): void => {
         const visibleBefore = cachedValue;
         const visiblePending = [...pendingWritesByOwner.values()].find(
@@ -2275,11 +2288,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             committedCacheValue = value;
             absencePresentation = value === null ? 'null' : 'default';
         }
-        if (options?.reprojectPending) {
-            for (const pending of pendingWritesByOwner.values()) {
-                pending.value = value;
-            }
-        }
+        reprojectPendingValues(value, options);
         if (options?.retireDeferredBaseline === true && committedCacheIsDeferred) {
             committedCacheValue = value;
             committedCacheIsDeferred = false;
@@ -3119,40 +3128,31 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         },
 
         /**
-         * The document is a wire format shared with peers that may run
-         * different builds, and row validators here are structural and
-         * version-blind — no protocol version is negotiated anywhere in the
-         * sync layer. A peer whose validator still requires a field a newer
-         * build removed rejects every row that lacks it. Refusing to surface
-         * those rows is right; writing the refusal back is not, because the
-         * deletion then propagates to peers that read them fine.
+         * The document is a wire format shared with peers that may run different builds, and row validators here are
+         * structural and version-blind — no protocol version is negotiated anywhere in the sync layer. A peer whose
+         * validator still requires a field a newer build removed rejects every row that lacks it. Refusing to surface
+         * those rows is right; writing the refusal back is not, because the deletion then propagates to peers that read
+         * them fine.
          *
-         * A sanitized value replaces the visible pending projection when one
-         * exists; otherwise it corrects the committed projection baseline.
-         * It never authors shared truth. Every revision counter is deliberately
-         * left where it was:
+         * A sanitized value replaces the visible pending projection when one exists; otherwise it corrects the
+         * committed projection baseline. It never authors shared truth. Every revision counter is deliberately left
+         * where it was:
          *
          * - `lastHydratedJson` / `lastHydratedHeads` describe the document, which has not changed.
-         * - `committedCacheRevision` and `committedSetRevision` mean "a commit
-         *   landed and superseded older writes". No commit landed here.
-         *   Advancing `committedSetRevision` in particular makes
-         *   `preparePendingWrite`'s supersede guard abandon an unflushed local
-         *   edit that nothing actually superseded — the store would keep
-         *   showing a value the document never received.
+         * - `committedCacheRevision` and `committedSetRevision` mean "a commit landed and superseded older writes". No
+         *   commit landed here. Advancing `committedSetRevision` in particular makes `preparePendingWrite`'s supersede
+         *   guard abandon an unflushed local edit that nothing actually superseded — the store would keep showing a
+         *   value the document never received.
          *
-         * The visible pending write needs correcting rather than outranking.
-         * The registered projector guards document authority during hydrate
-         * and committed terminal reads. `setProjected` remains the compatibility
-         * path for constructor projection and adapters that cannot register that
-         * guard. Hydrate can also blend document data into an in-flight write
-         * (`{ ...pendingValue, ...crdtData }`); that visible blend takes the
-         * projector verdict before it can flush.
+         * The visible pending write needs correcting rather than outranking. The registered projector guards document
+         * authority during hydrate and committed terminal reads. `setProjected` remains the compatibility path for
+         * constructor projection and adapters that cannot register that guard. Hydrate can also blend document data
+         * into an in-flight write (`{ ...pendingValue, ...crdtData }`); that visible blend takes the projector verdict
+         * before it can flush.
          *
-         * So the pending whose value the sanitizer just examined — the visible
-         * one, which is what `get()` returned — takes the verdict. That
-         * corrects an injection `hydrate` made; it does not author a write, and
-         * a pending nothing rebased still carries exactly what its use case
-         * set.
+         * So the pending whose value the sanitizer just examined — the visible one, which is what `get()` returned —
+         * takes the verdict. That corrects an injection `hydrate` made; it does not author a write, and a pending
+         * nothing rebased still carries exactly what its use case set.
          *
          * If you are adding a sanitizer, know what this relies on. It is reached only when a sanitizer returns a value
          * that is not reference-identical to its input, so a sanitizer that short-circuits on accept (`if

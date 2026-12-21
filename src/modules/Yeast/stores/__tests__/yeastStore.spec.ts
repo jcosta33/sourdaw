@@ -27,6 +27,7 @@ import {
     readYeastRack,
     setActiveYeastDevice,
     yeastStore,
+    writeYeastRackForDevice,
     type YeastProcessorInfo,
     type YeastState,
 } from '../yeastStore';
@@ -65,6 +66,10 @@ function seedYeastDevices(first: string, second: string): void {
 
 function processor(id: string, bypassed = false): YeastProcessorInfo {
     return { id, type: 'groove', name: id, bypassed };
+}
+
+function ratedProcessor(id: string, rate: number): YeastProcessorInfo {
+    return { ...processor(id), params: { rate_denom: rate } };
 }
 
 describe('yeastStore', () => {
@@ -855,5 +860,77 @@ describe('yeastStore', () => {
         expect(yeastStore.value?.processors.map((entry) => entry.id)).toEqual(['arp-b']);
         expect(readYeastRack(SECOND_DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['arp-b']);
         expect(readYeastRack(DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['chord-a']);
+    });
+
+    it('drops an aborted non-active edit from the surviving pending view after a switch', () => {
+        seedYeastDevices(DEVICE_ID, SECOND_DEVICE_ID);
+        setActiveYeastDevice(DEVICE_ID);
+        yeastStore.set({ processors: [ratedProcessor('chord-a', 8)], uiLevel: 1 });
+        flushAutomergeStorageWrites();
+        setActiveYeastDevice(SECOND_DEVICE_ID);
+        yeastStore.set({ processors: [ratedProcessor('arp-b', 8)], uiLevel: 1 });
+        flushAutomergeStorageWrites();
+
+        const active = runWithAutomergeStorageTransaction(undefined, () => {
+            yeastStore.set({ processors: [ratedProcessor('arp-b', 10)], uiLevel: 1 });
+        });
+        const other = runWithAutomergeStorageTransaction(undefined, () => {
+            writeYeastRackForDevice(DEVICE_ID, [ratedProcessor('chord-a', 8), ratedProcessor('ghost-a', 3)]);
+        });
+
+        setActiveYeastDevice(DEVICE_ID);
+        expect(yeastStore.value?.processors.map((entry) => entry.id)).toContain('ghost-a');
+
+        other.abort();
+        const idsAfterAbort = yeastStore.value?.processors.map((entry) => entry.id);
+        active.abort();
+
+        expect(idsAfterAbort).toEqual(['chord-a']);
+        expect(yeastStore.value?.processors.map((entry) => entry.id)).toEqual(['chord-a']);
+    });
+
+    it('keeps a peer change on the newly viewed rack after a reprojected pending aborts', () => {
+        seedYeastDevices(DEVICE_ID, SECOND_DEVICE_ID);
+        setActiveYeastDevice(DEVICE_ID);
+        yeastStore.set({ processors: [ratedProcessor('chord-a', 8)], uiLevel: 1 });
+        flushAutomergeStorageWrites();
+        setActiveYeastDevice(SECOND_DEVICE_ID);
+        yeastStore.set({ processors: [ratedProcessor('arp-b', 8)], uiLevel: 1 });
+        flushAutomergeStorageWrites();
+        setActiveYeastDevice(DEVICE_ID);
+
+        const first = runWithAutomergeStorageTransaction(undefined, () => {
+            yeastStore.set({ processors: [ratedProcessor('chord-a', 10)], uiLevel: 1 });
+        });
+        const second = runWithAutomergeStorageTransaction(undefined, () => {
+            yeastStore.set({ processors: [ratedProcessor('chord-a', 12)], uiLevel: 1 });
+        });
+
+        setActiveYeastDevice(SECOND_DEVICE_ID);
+        expect(yeastStore.value?.processors.map((entry) => entry.id)).toEqual(['arp-b']);
+
+        second.abort();
+        expect(yeastStore.value?.processors.map((entry) => entry.id)).toEqual(['arp-b']);
+
+        document = change(document, (draft) => {
+            const slot = draft.yeast as {
+                racks: Record<string, { processors: Record<string, { value: { params: Record<string, number> } }> }>;
+            };
+            const rack = slot.racks[SECOND_DEVICE_ID];
+            if (!rack) {
+                throw new Error('Expected the second device rack');
+            }
+            const arp = rack.processors['arp-b'];
+            if (!arp) {
+                throw new Error('Expected the second device processor');
+            }
+            arp.value.params.rate_denom = 99;
+        });
+
+        yeastStore.hydrate();
+        const rate = yeastStore.value?.processors.find((entry) => entry.id === 'arp-b')?.params?.rate_denom;
+        first.abort();
+
+        expect(rate).toBe(99);
     });
 });

@@ -68,9 +68,10 @@ export type StorageAdapter<TData> = {
      *  (a device switch), never for a sanitizer projection derived from the
      *  stored value. `retireDeferredBaseline` retires a retained deferred
      *  baseline; `reprojectPending` replaces every pending write's provisional
-     *  value with this view while keeping its revision, order, base and
-     *  metadata, so any abort reveals the current view. Sanitizers omit both,
-     *  so a never-documented baseline never becomes trusted (#5268). */
+     *  value with this view and re-anchors its base to the document view while
+     *  keeping its revision, order and metadata, so any abort reveals the
+     *  current view. Sanitizers omit both, so a never-documented baseline
+     *  never becomes trusted (#5268). */
     setProjected?(
         value: TData | null,
         options?: { readonly retireDeferredBaseline?: boolean; readonly reprojectPending?: boolean }
