@@ -1157,8 +1157,9 @@ as well as the changed-line minimum.
 The nightly owns the full E2E matrix, Browser AI hardware admission, platform and desktop proofs
 including the macOS native addon parity proof, full-history secret scan and security analysis. The
 `native-parity` job builds the addon, requires the artifact the parity specs probe for, and runs the
-addon parity specs; pull-request validation does not carry it. Production deployment remains
-downstream of that full successful train. Scoped PR coverage supplements rather than replaces this
+addon parity specs; pull-request validation does not carry it. Production deployment waits on its
+web-artifact legs. The nightly failure report observes every nightly leg, including `native-parity`,
+without that proof blocking deploy. Scoped PR coverage supplements rather than replaces this
 full-load gate.
 
 The native render-invariance suite is nightly-only. Its cases live in

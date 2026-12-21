@@ -58,8 +58,9 @@ skips `Gate` can pass a red head (a `pull_request_review` trigger did, in produc
   job in `health-gates.yml`; full-history secret scanning remains in the nightly.
 - `.github/workflows/nightly.yml` owns the schedule and dispatch events: the full train and the
   nightly failure report. It owns the full end-to-end train and the Browser AI WebGPU hardware
-  proof, and the macOS native addon parity proof (`native-parity` builds the addon, requires the
-  artifact the parity specs probe for, and runs those specs); all gate there. It is the only
+  proof, which gate the production deploy, and the macOS native addon parity proof
+  (`native-parity` builds the addon, requires the artifact the parity specs probe for, and runs
+  those specs), which the nightly failure report observes without blocking deploy. It is the only
   production web deploy — `vercel.json` disables the Git integration, so reaching `main` deploys
   nothing by itself.
 - `.github/workflows/ledger-measurement.yml` answers to `workflow_dispatch` alone and only

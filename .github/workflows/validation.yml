@@ -852,7 +852,7 @@ jobs:
       # because post steps run in reverse order its save completes before
       # rust-cache's registry cleanup touches the index, so it always
       # archives a complete one. The key is scoped per job (`github.job`)
-      # because macOS jobs' consultation sets differ — the test builds compile
+      # because each job's consultation set differs — the test builds compile
       # dev-dependencies the addon's release build skips —
       # and actions/cache skips its post-save on an exact hit, so a key
       # shared across jobs would let whichever job's post ran first fix the
