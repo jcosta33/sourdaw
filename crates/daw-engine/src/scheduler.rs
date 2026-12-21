@@ -667,6 +667,28 @@ pub enum GraphCommand {
     /// reaching the device lifts nothing on its own: [`Self::ReleaseLiveHolds`]
     /// lets the player's holds go.
     SendMidiNote(usize, MidiNoteEvent),
+    /// Stored channel state restored at a transport edge.
+    ///
+    /// A play start, a locate and a loop wrap land the playhead where
+    /// controllers, a pedal and a pitch bend are already in force, and the
+    /// stored events that set them lie behind it. The control side states what
+    /// holds there and this carries it. It is stored material, not the
+    /// player's hands: the drain only banks it on the device it addresses, and
+    /// the bank flushes at the drain's end behind everything the drain's edges
+    /// owe (note-offs, pedal lifts, live releases), pushed as a stored render
+    /// push is, so it sheds no live pedal press queued ahead of it.
+    ///
+    /// What reaches the buffer is tracked as stored: a pedal it presses is
+    /// lifted by the next stop, locate or wrap, and a bend ends the player's
+    /// wheel claim. A chased lift (a stored Reset All Controllers folds to one)
+    /// never reaches a pedal the player holds. A later edge in the same drain
+    /// drops the bank, and a live message queued later in the drain
+    /// supersedes the chase it outdates ([`live_message_supersedes_chase`]).
+    /// A note is not chase state and is dropped. A device that receives no
+    /// block drops it at the door, untracked. A chase arriving with the
+    /// device's bank full is refused and counted as an event-buffer overflow.
+    // Slice C (#7685 follow-up): the 128-event bank truncates silently.
+    ChaseMidi(usize, MidiNoteEvent),
     /// Let go the pedals and the wheel the player holds live on every hosted
     /// instrument, for the MIDI channels whose bit is set in `channels` (bit
     /// `n` is channel `n`) and the holds `holds` names.
@@ -1138,6 +1160,7 @@ impl GraphCommand {
             | Self::AddModAssignment { .. }
             | Self::SetEffectLatency { .. }
             | Self::SendMidiNote(..)
+            | Self::ChaseMidi(..)
             | Self::ReleaseLiveHolds { .. }
             | Self::SendGrandBoulePreview(..)
             | Self::SendMidiControl(..)
@@ -1248,6 +1271,7 @@ impl GraphCommand {
             | Self::ClearModAssignments(..)
             | Self::AddModAssignment { .. }
             | Self::SendMidiNote(..)
+            | Self::ChaseMidi(..)
             | Self::ReleaseLiveHolds { .. }
             | Self::SendGrandBoulePreview(..)
             | Self::SendMidiControl(..)
@@ -2241,6 +2265,100 @@ const MIDI_CONTROLLER_FULL_SCALE: f32 = 127.0;
 /// Where a MIDI switch controller reads as engaged, per the specification's
 /// 0..=63 off / 64..=127 on split.
 const MIDI_SWITCH_THRESHOLD: u8 = 64;
+
+/// The registered- and non-registered-parameter controllers: the NRPN and RPN
+/// selects (99, 98, 101, 100), Data Entry (6, 38) and Data Increment and
+/// Decrement (96, 97).
+const REGISTERED_PARAMETER_CONTROLLERS: [u8; 8] = [99, 98, 101, 100, 6, 38, 96, 97];
+
+/// The RPN select controllers, in the order MIDI RP-015 nulls the selection.
+const RPN_SELECT_CONTROLLERS: [u8; 2] = [101, 100];
+
+/// The value RP-015 writes to both RPN selects to null the selection.
+const RPN_NULL_SELECT_VALUE: u8 = 127;
+
+/// Whether a live channel message makes a chase banked earlier in the drain on
+/// its channel stale.
+///
+/// Reset All Controllers returns every controller, bend and pressure the chase
+/// restored, except the controllers MIDI RP-015 leaves as they were
+/// ([`reset_all_controllers_leaves_unchanged`]) and the registered-parameter
+/// family, whose data restore stays: RP-015 nulls the RPN/NRPN selection and
+/// keeps the parameter data, so
+/// [`AudioScheduler::supersede_banked_chases`] keeps the channel's banked
+/// registered-parameter block and ends it on the null selection. The chase of
+/// an exempted controller still restores state the reset did not touch. A
+/// registered-parameter message changes which parameter the channel's Data
+/// Entry means, so it outdates the whole banked registered-parameter block: a
+/// fragment of it delivered behind the player's message would write the chased
+/// data under the player's selection. Any other message outdates only a chase
+/// of the same state.
+fn live_message_supersedes_chase(live: MidiChannelMessage, banked: MidiChannelMessage) -> bool {
+    if is_control_change(live, CC_RESET_ALL_CONTROLLERS) {
+        return reset_all_controllers_changes(banked) && !is_registered_parameter_message(banked);
+    }
+    if is_registered_parameter_message(live) {
+        return is_registered_parameter_message(banked);
+    }
+    same_message_key(banked, live)
+}
+
+/// Whether a Reset All Controllers resets the state `message` restored.
+///
+/// MIDI RP-015 leaves bank select (0, 32), volume (7), pan (10), sound
+/// controllers (70 to 79) and effect depths (91 to 95) as they were, and
+/// channel mode messages (120 to 127) are never banked as a chase. Everything
+/// else is reset. The registered-parameter family is reset in its selection
+/// alone: RP-015 nulls the RPN/NRPN selection while the parameter data stays,
+/// so its chase is transformed to end on the null selection rather than
+/// dropped ([`live_message_supersedes_chase`]).
+fn reset_all_controllers_changes(message: MidiChannelMessage) -> bool {
+    match message {
+        MidiChannelMessage::ControlChange { controller, .. } => {
+            !reset_all_controllers_leaves_unchanged(controller)
+        }
+        MidiChannelMessage::PitchBend { .. } | MidiChannelMessage::ChannelPressure { .. } => true,
+        MidiChannelMessage::Note => false,
+    }
+}
+
+fn reset_all_controllers_leaves_unchanged(controller: u8) -> bool {
+    controller == 0
+        || controller == 32
+        || controller == 7
+        || controller == 10
+        || (70..=79).contains(&controller)
+        || (91..=95).contains(&controller)
+}
+
+fn is_control_change(message: MidiChannelMessage, number: u8) -> bool {
+    matches!(message, MidiChannelMessage::ControlChange { controller, .. } if controller == number)
+}
+
+fn is_registered_parameter_message(message: MidiChannelMessage) -> bool {
+    matches!(
+        message,
+        MidiChannelMessage::ControlChange { controller, .. }
+            if REGISTERED_PARAMETER_CONTROLLERS.contains(&controller)
+    )
+}
+
+/// Whether two channel messages write the same state: the same controller, or
+/// both a bend, or both channel pressure.
+fn same_message_key(left: MidiChannelMessage, right: MidiChannelMessage) -> bool {
+    match (left, right) {
+        (
+            MidiChannelMessage::ControlChange { controller: a, .. },
+            MidiChannelMessage::ControlChange { controller: b, .. },
+        ) => a == b,
+        (MidiChannelMessage::PitchBend { .. }, MidiChannelMessage::PitchBend { .. }) => true,
+        (
+            MidiChannelMessage::ChannelPressure { .. },
+            MidiChannelMessage::ChannelPressure { .. },
+        ) => true,
+        _ => false,
+    }
+}
 
 /// The damper pedal's controller number.
 const CC_SUSTAIN_PEDAL: u8 = 64;
@@ -5269,6 +5387,11 @@ struct ActiveEffect {
     /// The latest live controller and pressure values this device's
     /// instrument is owed ([`LiveControllers`]).
     live_controllers: LiveControllers,
+    /// Chases this drain banked for the device, flushed behind the drain's
+    /// owed releases by [`AudioScheduler::flush_chase_banks`]. Per device, so
+    /// one device's burst never crowds out another's, and inline like
+    /// `pending_midi`, so a swap-remove moves it with the device.
+    deferred_chases: MidiEventBuffer,
     /// Frames of latency this device declares, as its host last read them.
     ///
     /// The figure the graph's compensation is computed from, kept exactly as
@@ -5924,6 +6047,7 @@ impl ActiveEffect {
             owed_releases: None,
             owed_by_transport_edge: false,
             stored_pedals: StoredPedals::default(),
+            deferred_chases: MidiEventBuffer::new(),
             live_controllers: LiveControllers::default(),
             placement,
             home,
@@ -6158,6 +6282,21 @@ impl ActiveEffect {
         event: MidiNoteEvent,
         diagnostics: &mut ActiveMidiRtDiagnostics,
     ) -> bool {
+        // The player's word is newer than a chase this drain banked earlier,
+        // whether the device took it or owes it.
+        self.supersede_banked_chases(&event, diagnostics);
+        self.send_live_message_keeping_chases(event, diagnostics)
+    }
+
+    /// [`Self::send_live_message`] without outdating the banked chases. A
+    /// release speaks for the player but states no new position, so the chase
+    /// it follows in the drain still restores the stored state behind it.
+    #[inline]
+    fn send_live_message_keeping_chases(
+        &mut self,
+        event: MidiNoteEvent,
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+    ) -> bool {
         let paid = self.pay_owed_live_releases(diagnostics);
         if self.enqueue_midi(event, diagnostics) {
             self.stored_pedals.queue_live(&event);
@@ -6169,12 +6308,110 @@ impl ActiveEffect {
         paid
     }
 
+    /// Bank one chased channel message for the end of the drain. A note is no
+    /// chase state; a full bank refuses it, counted as an event-buffer overflow.
+    /// Whether the device receives a block is decided when the bank flushes
+    /// ([`Self::enqueue_chase`]), because a later command in the same drain can
+    /// bypass, un-bypass or re-place the device.
+    #[inline]
+    fn bank_chase(&mut self, event: MidiNoteEvent, diagnostics: &mut ActiveMidiRtDiagnostics) {
+        if event.is_note() {
+            return;
+        }
+        if !self.deferred_chases.try_push(event) {
+            diagnostics.record_scheduler_event_buffer_overflow(1);
+        }
+    }
+
+    /// A live channel message queued now is newer than a chase banked earlier
+    /// in the drain on its channel, so every chase it outdates
+    /// ([`live_message_supersedes_chase`]) is dropped rather than delivered
+    /// behind it and overriding the player. A Reset All Controllers leaves the
+    /// channel's banked registered-parameter messages to restore their data
+    /// (RP-015 nulls the selection and keeps the parameter data) and appends
+    /// the null RPN selection after them, through this device's fixed-size
+    /// bank, when a registered message was kept. A chase banked after it, by an
+    /// edge later in the drain, is the newer word and is kept.
+    fn supersede_banked_chases(
+        &mut self,
+        live: &MidiNoteEvent,
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+    ) {
+        if live.is_note() {
+            return;
+        }
+        let reset_all_controllers = is_control_change(live.message, CC_RESET_ALL_CONTROLLERS);
+        let mut kept_registered_parameter = false;
+        self.deferred_chases.retain_mut(|banked| {
+            let on_live_channel = banked.channel == live.channel;
+            let superseded =
+                on_live_channel && live_message_supersedes_chase(live.message, banked.message);
+            if !superseded
+                && reset_all_controllers
+                && on_live_channel
+                && is_registered_parameter_message(banked.message)
+            {
+                kept_registered_parameter = true;
+            }
+            !superseded
+        });
+        if !kept_registered_parameter {
+            return;
+        }
+        for controller in RPN_SELECT_CONTROLLERS {
+            let null_selection = MidiNoteEvent::channel_message(
+                live.channel,
+                MidiChannelMessage::ControlChange {
+                    controller,
+                    value: RPN_NULL_SELECT_VALUE,
+                },
+            );
+            if !self.deferred_chases.try_push(null_selection) {
+                diagnostics.record_scheduler_event_buffer_overflow(1);
+            }
+        }
+    }
+
+    /// Queue one banked chase behind the drain's debts and track what reached
+    /// the buffer, as a stored render push does: sparing the live pedal
+    /// presses queued ahead of it, a pedal it presses owed a lift by the next
+    /// edge, a bend ending the player's wheel claim. A lift under the
+    /// player's foot is settled without reaching the instrument. Answers
+    /// whether anything was queued; a refusal is counted, not retried.
+    #[inline]
+    fn enqueue_chase(
+        &mut self,
+        event: MidiNoteEvent,
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+    ) -> bool {
+        if event.is_note() || self.receives_no_block() {
+            return false;
+        }
+        if self
+            .stored_pedals
+            .lift_is_under_the_players_foot(&event, self.pending_midi.as_slice())
+        {
+            return false;
+        }
+        if !queue_sparing_pedal_presses(
+            &mut self.pending_midi,
+            event,
+            self.spared_midi_prefix,
+            diagnostics,
+        ) {
+            return false;
+        }
+        self.stored_pedals.track(&event);
+        true
+    }
+
     /// Let go the live holds of `holds` on the channels of `channels` (bit `n`
     /// for channel `n`), at their place in the command drain: each is sent as
     /// the player's own lift or centred bend
     /// ([`StoredPedals::release_pedal`], [`StoredPedals::release_wheel`]), so
-    /// a live message sent after supersedes it. Answers whether anything was
-    /// queued.
+    /// a live message sent after supersedes it. A release outdates no banked
+    /// chase: it states no position, and the chase restores the stored state
+    /// behind it. Answers whether anything was queued.
     fn release_live_holds(
         &mut self,
         channels: u16,
@@ -6191,14 +6428,14 @@ impl ActiveEffect {
                     continue;
                 }
                 if let Some(lift) = self.stored_pedals.release_pedal(channel, pedal) {
-                    queued |= self.send_live_message(lift, diagnostics);
+                    queued |= self.send_live_message_keeping_chases(lift, diagnostics);
                 }
             }
             if !holds.wheel {
                 continue;
             }
             if self.stored_pedals.release_wheel(channel) == WheelRelease::Recentre {
-                queued |= self.send_live_message(centred_bend(channel), diagnostics);
+                queued |= self.send_live_message_keeping_chases(centred_bend(channel), diagnostics);
             }
         }
         queued
@@ -7121,6 +7358,7 @@ impl AudioScheduler {
         // The drain-end edges decided the player's claim from what is queued
         // now, so what the render pushes must not shed a press among it.
         self.spare_queued_pedal_presses();
+        self.flush_chase_banks();
         // After the drain rather than inside it: a batch that adds a bus, its
         // devices and every send into it passes through states no mix should
         // ever be aligned against, and re-aiming per command would also make a
@@ -7496,6 +7734,14 @@ impl AudioScheduler {
                             // ahead of whatever the player sends next.
                             effect.send_live_message(event, &mut self.midi_rt_diagnostics);
                             self.pending_midi_work.insert(slot);
+                        }
+                    }
+                    None
+                }
+                GraphCommand::ChaseMidi(id, event) => {
+                    if let Some(slot) = self.effect_index.lookup(id) {
+                        if let Some(effect) = self.effects.get_mut(slot) {
+                            effect.bank_chase(event, &mut self.midi_rt_diagnostics);
                         }
                     }
                     None
@@ -7890,6 +8136,7 @@ impl AudioScheduler {
                         // its block.
                         self.owe_all_releases();
                     }
+                    self.drop_banked_chases();
                     self.timeline.advance_window_playback_epoch();
                     self.timeline.seek(frame);
                     self.playhead_frames = frame;
@@ -8705,11 +8952,46 @@ impl AudioScheduler {
     /// stored note its note-off ([`StoredPedals`]); it is paid after the
     /// note-offs by [`Self::pay_owed_pedal_lifts`].
     fn owe_all_releases(&mut self) {
+        self.drop_banked_chases();
         for slot in 0..self.effects.len() {
             self.effects[slot].owed_by_transport_edge = true;
             self.effects[slot].owe_releases();
         }
         self.owe_stored_pedal_lifts();
+    }
+
+    /// Forget every chase banked so far in this drain. An edge moves the
+    /// playhead off the position those chases were folded for, so one banked
+    /// before it would restore state the new position does not hold; the chase
+    /// for the new position is banked after the edge, and only it survives.
+    fn drop_banked_chases(&mut self) {
+        for effect in &mut self.effects {
+            effect.deferred_chases.clear();
+        }
+    }
+
+    /// Queue the chases each device banked this drain, in the order they were
+    /// banked, behind everything the drain's edges owe: after every note-off,
+    /// pedal lift and live release paid by [`Self::pay_owed_releases`],
+    /// [`Self::pay_owed_pedal_lifts`] and [`Self::pay_owed_live_releases`],
+    /// and after [`Self::spare_queued_pedal_presses`] has marked the live
+    /// presses among them, so a chase push sheds none of them.
+    fn flush_chase_banks(&mut self) {
+        for slot in 0..self.effects.len() {
+            let effect = &mut self.effects[slot];
+            if effect.deferred_chases.is_empty() {
+                continue;
+            }
+            let mut queued = false;
+            for index in 0..effect.deferred_chases.len() {
+                let event = effect.deferred_chases.as_slice()[index];
+                queued |= effect.enqueue_chase(event, &mut self.midi_rt_diagnostics);
+            }
+            effect.deferred_chases.clear();
+            if queued {
+                self.pending_midi_work.insert(slot);
+            }
+        }
     }
 
     /// Owe every device a lift of each pedal the store holds down: a stop, a
@@ -12111,6 +12393,20 @@ mod tests {
                     ),
                 ))
                 .unwrap();
+            // A chase banked in the same drain: banked, superseded-checked
+            // and flushed behind the live messages without the heap.
+            command_tx
+                .push(GraphCommand::ChaseMidi(
+                    7,
+                    MidiNoteEvent::channel_message(
+                        2,
+                        MidiChannelMessage::ControlChange {
+                            controller: 1,
+                            value: 100,
+                        },
+                    ),
+                ))
+                .unwrap();
             assert_no_alloc(|| {
                 scheduler.update_graph();
                 scheduler.process_block(&mut left, &mut right, 8);
@@ -12118,8 +12414,8 @@ mod tests {
 
             assert_eq!(
                 midi_events.load(Ordering::Relaxed) - delivered_before,
-                2,
-                "the guarded pass handed the body both messages"
+                3,
+                "the guarded pass handed the body both messages and the chase"
             );
 
             // The pedal the guarded pass delivered is the player's, so a stop
@@ -14851,12 +15147,11 @@ mod timeline_tests {
             self
         }
 
-        /// Push several commands and apply them in one drain, which is how a
-        /// producer's rewrite of a bar reaches the callback: the clear and the
-        /// batch replacing what it took out are one publication, never two the
-        /// graph could act on separately. The fence marks what makes it one
-        /// publication, matching `EngineHandle::send_graph_batch`.
-        fn send_in_one_drain(
+        /// Push several commands as one fenced publication without draining the
+        /// graph, so a caller can wrap the drain itself in an allocation guard.
+        /// The fence marks what makes it one publication, matching
+        /// `EngineHandle::send_graph_batch`.
+        fn queue_in_one_drain(
             &mut self,
             commands: impl IntoIterator<Item = GraphCommand>,
         ) -> &mut Self {
@@ -14878,7 +15173,18 @@ mod timeline_tests {
                     "the command ring should have room"
                 );
             }
+            self
+        }
 
+        /// Push several commands and apply them in one drain, which is how a
+        /// producer's rewrite of a bar reaches the callback: the clear and the
+        /// batch replacing what it took out are one publication, never two the
+        /// graph could act on separately.
+        fn send_in_one_drain(
+            &mut self,
+            commands: impl IntoIterator<Item = GraphCommand>,
+        ) -> &mut Self {
+            self.queue_in_one_drain(commands);
             self.scheduler.update_graph();
             self
         }
