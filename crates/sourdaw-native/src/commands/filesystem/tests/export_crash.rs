@@ -1,3 +1,4 @@
+use super::super::refusals::ExportFileError;
 use super::super::*;
 use super::support::*;
 use std::path::PathBuf;

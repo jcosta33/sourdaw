@@ -41,9 +41,6 @@ pub(crate) use self::export_registry::ExportFileRegistry;
 #[cfg(test)]
 pub(crate) use self::{export_manifest::*, export_registry::*, io::*, paths::*};
 
-#[cfg(any(feature = "napi-addon", test))]
-use refusals::ExportFileError;
-
 #[cfg(test)]
 use grant_registry::{FileGrant, GrantMode};
 
