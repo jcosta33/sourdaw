@@ -10,7 +10,7 @@ import { activeNotes } from './state';
 export function releaseActiveNotesForSourceTrack(sourceTrackId: string, input: ActiveNoteReleaseInput): void {
     for (const noteData of activeNotes.values()) {
         if (noteData.trackId === sourceTrackId) {
-            releaseActiveNoteVoice(noteData, input);
+            releaseActiveNoteVoice(noteData, input, 'source-channel');
         }
     }
 }

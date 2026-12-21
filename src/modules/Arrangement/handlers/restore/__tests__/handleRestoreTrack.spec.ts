@@ -612,6 +612,37 @@ describe('handleRestoreTrack', () => {
         expect(writtenState.tracks.find((track) => track.id === survivor.id)?.midiOutputTrackId).toBe(removed.id);
     });
 
+    it('restores a pre-MIDI-routing survivor patch with an absent MIDI output as no route', async () => {
+        const removed = TrackDummy.create({ id: 'track-1', name: 'MIDI Destination', kind: 'midi' });
+        const survivor = TrackDummy.create({ id: 'survivor', kind: 'midi' });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [survivor],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        const action = createRestoreTrackAction({
+            trackSnapshot: removed,
+            trackName: removed.name,
+            trackKind: removed.kind,
+            trackGain: removed.gain,
+            trackParentId: removed.parentId,
+            trackIndex: 1,
+            routingPatches: [
+                {
+                    trackId: survivor.id,
+                    expected: { outputId: 'master', sends: [] },
+                    replacement: { outputId: 'master', sends: [] },
+                },
+            ],
+        });
+
+        await handleRestoreTrack.execute(action);
+
+        expect(mocks.setTrackState).toHaveBeenCalled();
+        const writtenState = mocks.setTrackState.mock.calls.at(-1)?.[0] as TrackStoreState;
+        expect(writtenState.tracks.find((track) => track.id === survivor.id)?.midiOutputTrackId).toBeNull();
+    });
+
     it('defers sibling routing patches to their snapshots and offsets a still-missing earlier sibling', () => {
         const survivor = TrackDummy.create({ id: 'survivor' });
         const restored = TrackDummy.create({ id: 'track-b', outputId: 'master' });

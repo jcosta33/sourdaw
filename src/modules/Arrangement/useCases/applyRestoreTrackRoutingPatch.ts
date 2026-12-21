@@ -27,6 +27,6 @@ export function applyRestoreTrackRoutingPatch(
             level: send.level,
             preFader: send.preFader,
         })),
-        midiOutputTrackId: patch.replacement.midiOutputTrackId,
+        midiOutputTrackId: patch.replacement.midiOutputTrackId ?? null,
     };
 }

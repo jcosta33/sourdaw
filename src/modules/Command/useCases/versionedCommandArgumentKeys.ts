@@ -5982,7 +5982,7 @@ const schemaDefinitions = [
             outputId: 1,
             sends: 740,
         },
-        required: ['midiOutputTrackId', 'outputId', 'sends'],
+        required: ['outputId', 'sends'],
         additionalProperties: false,
     },
     {

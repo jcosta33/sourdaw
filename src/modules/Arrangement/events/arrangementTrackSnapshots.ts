@@ -33,7 +33,8 @@ export type TrackSendSnapshot = {
 export type TrackRoutingStateSnapshot = {
     readonly outputId: string;
     readonly sends: readonly TrackSendSnapshot[];
-    readonly midiOutputTrackId: string | null;
+    /** Absent in routing patches captured before MIDI output routing joined undo; that means no MIDI route. */
+    readonly midiOutputTrackId?: string | null;
 };
 export type TrackRoutingPatchSnapshot = {
     readonly trackId: string;

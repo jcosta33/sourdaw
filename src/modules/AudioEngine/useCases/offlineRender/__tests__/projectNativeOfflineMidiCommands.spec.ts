@@ -264,6 +264,7 @@ describe('projectNativeOfflineMidiCommands — a hosted instrument’s stored co
                     pitchBendByClipId: {},
                     projectClipControllers: projectClipControllerEvents,
                     projectChannelBend,
+                    registeredParameterChase: 'none',
                 },
             },
         });

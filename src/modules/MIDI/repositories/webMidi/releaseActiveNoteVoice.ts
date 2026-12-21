@@ -24,6 +24,8 @@ export type ActiveNoteReleaseInput = {
     releaseNativeNote: ReleaseNativeLiveNote;
 };
 
+export type ActiveNoteReleaseScope = 'all-voices' | 'source-channel';
+
 /** Fade applied to a raw oscillator voice before it is stopped, in seconds. */
 const OSCILLATOR_FADE_SECONDS = 0.005;
 /** Stop offset after the fade, so the ramp completes before the node ends. */
@@ -55,36 +57,84 @@ function releaseYeastVoices(noteData: ActiveNoteData): void {
     }
 }
 
-function releaseFermenterVoice(noteData: ActiveNoteData, input: ActiveNoteReleaseInput): void {
+function releaseFermenterVoice(
+    noteData: ActiveNoteData,
+    input: ActiveNoteReleaseInput,
+    scope: ActiveNoteReleaseScope
+): void {
     if (!noteData.fermenterDeviceId) {
         return;
     }
     const strip = input.getTrackStrip(noteData.instrumentTrackId);
-    findDeviceNode(strip, noteData.fermenterDeviceId)?.fermenterControls?.noteOff(noteData.note);
+    const controls = findDeviceNode(strip, noteData.fermenterDeviceId)?.fermenterControls;
+    if (!controls) {
+        return;
+    }
+    if (scope === 'source-channel') {
+        controls.noteOff(noteData.note, undefined, noteData.channel);
+    } else {
+        controls.noteOff(noteData.note);
+    }
 }
 
-function releaseGrandBouleVoice(noteData: ActiveNoteData, input: ActiveNoteReleaseInput): void {
+function releaseGrandBouleVoice(
+    noteData: ActiveNoteData,
+    input: ActiveNoteReleaseInput,
+    scope: ActiveNoteReleaseScope
+): void {
     if (!noteData.grandBouleDeviceId) {
         return;
     }
     const strip = input.getTrackStrip(noteData.instrumentTrackId);
-    findDeviceNode(strip, noteData.grandBouleDeviceId)?.grandBouleControls?.noteOff(noteData.note);
+    const controls = findDeviceNode(strip, noteData.grandBouleDeviceId)?.grandBouleControls;
+    if (!controls) {
+        return;
+    }
+    if (scope === 'source-channel') {
+        controls.noteOff(noteData.note, undefined, undefined, noteData.channel);
+    } else {
+        controls.noteOff(noteData.note);
+    }
 }
 
-function releaseLevainVoice(noteData: ActiveNoteData, input: ActiveNoteReleaseInput): void {
+function releaseLevainVoice(
+    noteData: ActiveNoteData,
+    input: ActiveNoteReleaseInput,
+    scope: ActiveNoteReleaseScope
+): void {
     if (!noteData.levainDeviceId) {
         return;
     }
     const strip = input.getTrackStrip(noteData.instrumentTrackId);
-    findDeviceNode(strip, noteData.levainDeviceId)?.levainControls?.noteOff(noteData.note);
+    const controls = findDeviceNode(strip, noteData.levainDeviceId)?.levainControls;
+    if (!controls) {
+        return;
+    }
+    if (scope === 'source-channel') {
+        controls.noteOff(noteData.note, undefined, noteData.channel);
+    } else {
+        controls.noteOff(noteData.note);
+    }
 }
 
-function releaseCrumbsVoice(noteData: ActiveNoteData, input: ActiveNoteReleaseInput): void {
+function releaseCrumbsVoice(
+    noteData: ActiveNoteData,
+    input: ActiveNoteReleaseInput,
+    scope: ActiveNoteReleaseScope
+): void {
     if (!noteData.crumbsDeviceId) {
         return;
     }
     const strip = input.getTrackStrip(noteData.instrumentTrackId);
-    findDeviceNode(strip, noteData.crumbsDeviceId)?.crumbsControls?.noteOff(noteData.note);
+    const controls = findDeviceNode(strip, noteData.crumbsDeviceId)?.crumbsControls;
+    if (!controls) {
+        return;
+    }
+    if (scope === 'source-channel') {
+        controls.noteOff(noteData.note, undefined, noteData.channel);
+    } else {
+        controls.noteOff(noteData.note);
+    }
 }
 
 function releaseFaustAndNativeVoices(noteData: ActiveNoteData, input: ActiveNoteReleaseInput): void {
@@ -137,15 +187,21 @@ function forgetReleasedVoices(noteData: ActiveNoteData): void {
 /**
  * Stop every voice one held note owns, without forgetting the note itself.
  * The caller decides whether the note's holding entry (used for recording and
- * for the later key-up) is cleared as part of the release.
+ * for the later key-up) is cleared as part of the release. Panic and teardown
+ * leave the channel unset so every voice at the pitch is stopped; muting one
+ * source targets its channel so another source's same-pitch voice survives.
  */
-export function releaseActiveNoteVoice(noteData: ActiveNoteData, input: ActiveNoteReleaseInput): void {
+export function releaseActiveNoteVoice(
+    noteData: ActiveNoteData,
+    input: ActiveNoteReleaseInput,
+    scope: ActiveNoteReleaseScope = 'all-voices'
+): void {
     releaseActiveToasterNote(noteData, input.getTrackStrip);
     releaseYeastVoices(noteData);
-    releaseFermenterVoice(noteData, input);
-    releaseGrandBouleVoice(noteData, input);
-    releaseLevainVoice(noteData, input);
-    releaseCrumbsVoice(noteData, input);
+    releaseFermenterVoice(noteData, input, scope);
+    releaseGrandBouleVoice(noteData, input, scope);
+    releaseLevainVoice(noteData, input, scope);
+    releaseCrumbsVoice(noteData, input, scope);
     releaseFaustAndNativeVoices(noteData, input);
     releaseOscillatorVoice(noteData, input);
     forgetReleasedVoices(noteData);

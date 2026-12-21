@@ -30,7 +30,7 @@ function projectRestoreTrackRouting(action: ActionOf<'restoreTrack'>, projected:
     if (patchedRouting) {
         projected.outputId = patchedRouting.outputId;
         projected.sends = patchedRouting.sends;
-        projected.midiOutputTrackId = patchedRouting.midiOutputTrackId;
+        projected.midiOutputTrackId = patchedRouting.midiOutputTrackId ?? null;
     }
 }
 
