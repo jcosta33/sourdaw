@@ -79,11 +79,11 @@ async function parseDawProjectSafe(
     shouldContinue: () => boolean
 ): Promise<ParsedDawProject | null> {
     const controller = new AbortController();
-    const checkAuthority = (): void => {
+    function checkAuthority(): void {
         if (!shouldContinue()) {
             controller.abort();
         }
-    };
+    }
     checkAuthority();
     // Before preparation the replacement authority is a predicate with no revocation event.
     const authorityTimer = setInterval(checkAuthority, 200);
