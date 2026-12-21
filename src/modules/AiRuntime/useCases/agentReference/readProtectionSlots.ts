@@ -500,7 +500,7 @@ type SlotReading = Omit<Slot, 'lead' | 'clause' | 'skipped'> & { skipped?: Range
 function readVerbSlot(masked: string, piece: Piece, lead: NonNullable<Piece['lead']>): SlotReading {
     const closer = findLastListCloser(masked, lead.end, piece.end, lead.text);
     if (closer === null && selfClosingProtection.isVerb(lead.text)) {
-        const end = selfClosingProtection.findObjectEnd(masked, lead.end, piece.end);
+        const end = selfClosingProtection.findObjectEnd(masked, lead.end, piece.end, opensInstructionWithObject);
         return {
             start: lead.end,
             end,

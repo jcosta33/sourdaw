@@ -126,6 +126,42 @@ describe('readExplicitProtections over protect, maintain, hold and preserve', ()
         expect(reading.unreadHeldClauses).toEqual([]);
     });
 
+    it.each([
+        ['preserve the Keys and mute Guitar', [keys.id]],
+        ['protect Vocals and solo Drums', [vocals.id]],
+        ['lower Guitar 2 dB, preserving the Keys, and pan Bass left', [keys.id]],
+        ['clear all solos while preserving Keys, and mute Guitar', [keys.id]],
+    ])('"%s" ends the self-closing object before the track-state instruction', (prompt, protectedTrackIds) => {
+        const reading = readExplicitProtections(prompt, context);
+
+        expect(reading.protectedTrackIds).toEqual(protectedTrackIds);
+        expect(reading.protectedControls).toEqual([]);
+        expect(reading.unresolved).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+    });
+
+    it('keeps a listed word with no object after it as a member of a self-closing object', () => {
+        const reading = readExplicitProtections('preserve the Vocals mute and solo', context);
+
+        expect(reading.protectedTrackIds).toEqual([]);
+        expect(reading.protectedControls).toEqual([
+            { trackId: vocals.id, actionTypes: expect.arrayContaining(['muteTrack', 'soloTrack']) },
+        ]);
+        expect(reading.unresolved).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+    });
+
+    it('reads a track named like an instruction verb as a member, not a verb', () => {
+        const soloGuitar = createTrack('track-solo-guitar', 'Solo Guitar');
+        const project = buildProject([guitar, keys, soloGuitar]);
+
+        const reading = readExplicitProtections('preserve Keys and Solo Guitar', project);
+
+        expect(reading.protectedTrackIds).toEqual([keys.id, soloGuitar.id]);
+        expect(reading.unresolved).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+    });
+
     it('keeps a member separator "as well as" inside a self-closing object', () => {
         const reading = readExplicitProtections('preserve Keys as well as Bass', context);
 
