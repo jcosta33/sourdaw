@@ -121,7 +121,7 @@ describe('handleRemoveSend', () => {
         const actions = [
             { type: 'setSend', payload: { trackId: 't1', busId: 'bus-1', level: 0.2, preFader: false } } as const,
             { type: 'removeSend', payload: { trackId: 't1', busId: 'bus-1' } } as const,
-        ];
+        ] as const;
         const desc = handleRemoveSend.describe(actions[1], { actions, actionIndex: 1 });
 
         expect(desc.inverseAction).toEqual({
@@ -141,7 +141,7 @@ describe('handleRemoveSend', () => {
         const addThenRemove = [
             { type: 'addSend', payload: { trackId: 't1', busId: 'bus-1', level: 0.4, preFader: true } } as const,
             { type: 'removeSend', payload: { trackId: 't1', busId: 'bus-1' } } as const,
-        ];
+        ] as const;
         const addedDesc = handleRemoveSend.describe(addThenRemove[1], { actions: addThenRemove, actionIndex: 1 });
 
         expect(addedDesc.inverseAction).toEqual({

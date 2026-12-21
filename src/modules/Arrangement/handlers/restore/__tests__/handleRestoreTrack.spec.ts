@@ -646,9 +646,10 @@ describe('handleRestoreTrack', () => {
         expect(handleRestoreTrack.validate?.(restoreB, { actions: [restoreA, restoreB], actionIndex: 1 })).toBe(true);
         expect(handleRestoreTrack.validate?.(restoreB, { actions: [restoreB], actionIndex: 0 })).toBe(false);
 
+        const mismatchedTrack = { ...trackA, outputId: 'hw_out' };
         const mismatchedA = createRestoreTrackAction({
             trackId: trackA.id,
-            trackSnapshot: { ...trackA, outputId: 'hw_out' },
+            trackSnapshot: mismatchedTrack,
             trackName: trackA.name,
             trackIndex: 0,
         });
@@ -692,7 +693,12 @@ describe('handleRestoreTrack', () => {
             ghostClips: [],
         });
 
-        expect(handleRestoreTrack.validate?.(reorderedMatchAction)).toBe(true);
+        expect(
+            handleRestoreTrack.validate?.(reorderedMatchAction, {
+                actions: [reorderedMatchAction],
+                actionIndex: 0,
+            })
+        ).toBe(true);
 
         const wrongLevelAction = createRestoreTrackAction({
             routingPatches: [
@@ -709,7 +715,12 @@ describe('handleRestoreTrack', () => {
                 },
             ],
         });
-        expect(handleRestoreTrack.validate?.(wrongLevelAction)).toBe(false);
+        expect(
+            handleRestoreTrack.validate?.(wrongLevelAction, {
+                actions: [wrongLevelAction],
+                actionIndex: 0,
+            })
+        ).toBe(false);
 
         const wrongPreFaderAction = createRestoreTrackAction({
             routingPatches: [
@@ -726,7 +737,12 @@ describe('handleRestoreTrack', () => {
                 },
             ],
         });
-        expect(handleRestoreTrack.validate?.(wrongPreFaderAction)).toBe(false);
+        expect(
+            handleRestoreTrack.validate?.(wrongPreFaderAction, {
+                actions: [wrongPreFaderAction],
+                actionIndex: 0,
+            })
+        ).toBe(false);
 
         const wrongBusAction = createRestoreTrackAction({
             routingPatches: [
@@ -743,7 +759,12 @@ describe('handleRestoreTrack', () => {
                 },
             ],
         });
-        expect(handleRestoreTrack.validate?.(wrongBusAction)).toBe(false);
+        expect(
+            handleRestoreTrack.validate?.(wrongBusAction, {
+                actions: [wrongBusAction],
+                actionIndex: 0,
+            })
+        ).toBe(false);
     });
 
     it('refuses in preflight when an earlier restoreTrack in the same batch holds a colliding clip id', () => {

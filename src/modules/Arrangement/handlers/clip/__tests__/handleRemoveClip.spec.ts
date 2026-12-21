@@ -498,6 +498,7 @@ describe('handleRemoveClip', () => {
                         id: 'undo-remove-clip',
                         label: 'Remove clip',
                         timestamp: 1,
+                        source: 'manual',
                         action: removeClipAction,
                         inverseAction: restoreClipAction,
                         redoAction: removeClipAction,
@@ -509,7 +510,6 @@ describe('handleRemoveClip', () => {
                 handleRemoveClip.validate?.(removeClipAction, {
                     actions: [removeTrackAction, removeClipAction],
                     actionIndex: 1,
-                    recordedRedo: removeClipAction,
                 })
             ).toBe(false);
 
@@ -517,7 +517,6 @@ describe('handleRemoveClip', () => {
                 handleRemoveClip.validate?.(removeClipAction, {
                     actions: [removeTrackAction, restoreTrackAction, removeClipAction],
                     actionIndex: 2,
-                    recordedRedo: removeClipAction,
                 })
             ).toBe(false);
 
@@ -525,7 +524,6 @@ describe('handleRemoveClip', () => {
                 handleRemoveClip.validate?.(removeClipAction, {
                     actions: [removeClipAction, removeTrackAction],
                     actionIndex: 0,
-                    recordedRedo: removeClipAction,
                 })
             ).toBe(true);
         });

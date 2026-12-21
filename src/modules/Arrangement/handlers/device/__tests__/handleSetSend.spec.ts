@@ -467,7 +467,7 @@ describe('handleSetSend', () => {
             const actions = [
                 { type: 'removeSend', payload: { trackId: 't1', busId: 'bus-1' } } as const,
                 { type: 'setSend', payload: { trackId: 't1', busId: 'bus-1', level: 0.8 } } as const,
-            ];
+            ] as const;
 
             const desc = handleSetSend.describe(actions[1], { actions, actionIndex: 1 });
 

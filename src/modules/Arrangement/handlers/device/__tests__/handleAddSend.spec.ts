@@ -4,8 +4,19 @@ import { handleAddSend } from '../handleAddSend';
 
 const mocks = vi.hoisted(() => ({
     setSend: vi.fn(),
-    getTrackStoreState:
-        vi.fn<() => { tracks: { id: string; kind: string; sends: { busId: string; level: number }[] }[] } | null>(),
+    getTrackStoreState: vi.fn<
+        () => {
+            tracks: {
+                id: string;
+                kind: string;
+                outputId?: string;
+                sends: { busId: string; level: number; preFader?: boolean }[];
+                clips?: unknown[];
+                devices?: unknown[];
+                alternatives?: unknown[];
+            }[];
+        } | null
+    >(),
 }));
 
 vi.mock('../../../useCases/device/sendManagement/setSend', () => ({

@@ -85,7 +85,8 @@ describe('projectClipAction', () => {
             ['track']
         );
 
-        expect(projected?.clips.find((owner) => owner.clip.id === 'a')?.clip.gain).toBe(0.4);
+        const projectedClip = projected?.clips.find((owner) => owner.clip.id === 'a')?.clip;
+        expect(projectedClip && 'gain' in projectedClip ? projectedClip.gain : undefined).toBe(0.4);
         expect(projected?.tracks?.[0]?.clips.find((clip) => clip.id === 'a')?.gain).toBe(0.4);
     });
 

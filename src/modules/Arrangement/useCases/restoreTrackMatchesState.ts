@@ -59,6 +59,17 @@ function hasExpectedRoutingState(current: RoutingState, expected: RoutingState):
     });
 }
 
+type RoutingPatch = RestoreTrackPayload['routingPatches'][number];
+
+/**
+ * A sibling restore earlier in the batch may already have put the track back
+ * on the routing this patch installs — a group formed from sequential singles
+ * carries no sibling list to skip the patch. Accept either side.
+ */
+function routingPatchTargetMatches(current: RoutingState, patch: RoutingPatch): boolean {
+    return hasExpectedRoutingState(current, patch.expected) || hasExpectedRoutingState(current, patch.replacement);
+}
+
 function isTrackPresent(trackId: string, tracks: readonly Track[], presentTrackIds?: ReadonlySet<string>): boolean {
     if (presentTrackIds) {
         return presentTrackIds.has(trackId);
@@ -116,12 +127,12 @@ export function restoreTrackMatchesState(options: {
         }
         if (resolvePatchTargetRouting) {
             const resolved = resolvePatchTargetRouting(patch.trackId);
-            return resolved !== undefined && hasExpectedRoutingState(resolved, patch.expected);
+            return resolved !== undefined && routingPatchTargetMatches(resolved, patch);
         }
         const current = tracks.find((track) => track.id === patch.trackId);
         if (current === undefined) {
             return false;
         }
-        return hasExpectedRoutingState(current, patch.expected);
+        return routingPatchTargetMatches(current, patch);
     });
 }

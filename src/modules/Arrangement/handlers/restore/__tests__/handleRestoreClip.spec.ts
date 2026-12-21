@@ -539,14 +539,19 @@ describe('handleRestoreClip', () => {
                     clips: [ClipDummy.create({ id: 'c-other', trackId: 't2', startBeat: 8, endBeat: 12 })],
                 }),
                 midiNotesByClipId: {
-                    'c-other': [{ id: 'note-1', pitch: 67, startBeat: 0, duration: 1, velocity: 100 }],
+                    'c-other': [{ id: 'note-1' }],
                 },
             });
             const restoreClip = createRestoreClipAction({
                 trackId: 't2',
                 clipId: 'c1',
                 clipSnapshot: ClipDummy.create({ id: 'c1', trackId: 't2', startBeat: 0, endBeat: 1 }),
-                ...createMidiSnapshots({ notes: true, controlChanges: false, pitchBends: false }),
+                ...createMidiSnapshots({
+                    label: 'colliding-note',
+                    notes: true,
+                    controlChanges: false,
+                    pitchBends: false,
+                }),
             });
 
             expect(

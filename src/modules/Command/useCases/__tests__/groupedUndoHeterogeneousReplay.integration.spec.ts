@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { configureAudioEngineRuntime } from '#/app/configureAudioEngineRuntime';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { registerCommandPorts } from '#/app/registerCommandPorts';
@@ -546,6 +547,7 @@ describe('grouped undo replay and CRDT reload for #3814 clip-gain and removeTrac
         registerCommandPorts();
         registerKernelPorts();
         fillAudioEngineToken();
+        configureAudioEngineRuntime();
         audioContext = getAudioContext();
         originalCreateStereoPanner = Object.getOwnPropertyDescriptor(audioContext, 'createStereoPanner');
         if (typeof audioContext.createStereoPanner !== 'function') {
