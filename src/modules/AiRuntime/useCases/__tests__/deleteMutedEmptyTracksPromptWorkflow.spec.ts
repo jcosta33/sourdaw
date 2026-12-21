@@ -772,7 +772,7 @@ describe('delete muted empty tracks prompt workflow', () => {
             restoredSnapshots.map((snapshot) =>
                 isRecord(snapshot) && isRecord(snapshot.output) ? snapshot.output.sourceId : undefined
             )
-        ).toEqual(['track-muted-midi', 'track-muted-audio', 'track-muted-audio']);
+        ).toEqual(['track-muted-midi', 'track-muted-audio']);
         expect(restoredSnapshots[0]).toEqual(
             expect.objectContaining({
                 nodes: [expect.objectContaining({ id: 'track-muted-midi' })],

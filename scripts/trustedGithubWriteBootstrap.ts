@@ -312,6 +312,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/trackerActiveClaimMigration.ts',
         'scripts/trackerStatusMigrationGh.ts',
         'scripts/trackerStatusMigration.ts',
+        'scripts/trackerStatusResumeApply.ts',
         'scripts/issueStatus.ts',
         'scripts/claimTrackerIssue.ts',
         'scripts/reconcileTrackerIssue.ts',

@@ -2250,7 +2250,7 @@ const HOSTED_BODY_COVERAGE: Readonly<Record<string, CoverageRow>> = {
         kind: 'forwards',
         via: [`${AI}/repositories/probeProviderGatewaySession.ts`],
     },
-    'modules/TimelineEditor/presentations/views/Inspector/ClipMidiAiSection.tsx': {
+    'modules/TimelineEditor/presentations/views/Inspector/clipMidiAi/clipMidiAiActions.ts': {
         kind: 'forwards',
         via: [`${AI_GENERATION}/useCases/generateMidiVariations.ts`],
     },
