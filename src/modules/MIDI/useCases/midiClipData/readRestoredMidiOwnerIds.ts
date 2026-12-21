@@ -417,6 +417,10 @@ const restoredMidiOwnerIdsByActionType: {
     discardRecording: noOwnerIds,
     restoreRecording: noOwnerIds,
     appendOverdubControllers: noOwnerIds,
+    addMidiFx: noOwnerIds,
+    removeMidiFx: noOwnerIds,
+    bypassMidiFx: noOwnerIds,
+    updateMidiFxParam: noOwnerIds,
     removeOverdubControllers: noOwnerIds,
 };
 

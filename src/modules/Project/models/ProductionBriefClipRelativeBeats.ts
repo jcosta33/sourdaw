@@ -405,5 +405,9 @@ export const carriesClipRelativeBeatsByActionType: { readonly [Type in AppAction
     discardRecording: false,
     restoreRecording: false,
     appendOverdubControllers: true,
+    addMidiFx: false,
+    removeMidiFx: false,
+    bypassMidiFx: false,
+    updateMidiFxParam: false,
     removeOverdubControllers: false,
 };

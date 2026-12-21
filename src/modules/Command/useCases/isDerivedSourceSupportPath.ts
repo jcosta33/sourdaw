@@ -423,6 +423,10 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     discardRecording: noSupportPath,
     restoreRecording: noSupportPath,
     appendOverdubControllers: noSupportPath,
+    addMidiFx: noSupportPath,
+    removeMidiFx: noSupportPath,
+    bypassMidiFx: noSupportPath,
+    updateMidiFxParam: noSupportPath,
     removeOverdubControllers: noSupportPath,
 };
 

@@ -486,6 +486,10 @@ const plannedBusByActionType: {
     discardRecording: unchangedBus,
     restoreRecording: unchangedBus,
     appendOverdubControllers: unchangedBus,
+    addMidiFx: unchangedBus,
+    removeMidiFx: unchangedBus,
+    bypassMidiFx: unchangedBus,
+    updateMidiFxParam: unchangedBus,
     removeOverdubControllers: unchangedBus,
 };
 

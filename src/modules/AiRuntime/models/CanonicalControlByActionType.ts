@@ -409,5 +409,9 @@ export const canonicalControlByActionType: { readonly [Type in AppActionType]: C
     discardRecording: ownControl,
     restoreRecording: ownControl,
     appendOverdubControllers: ownControl,
+    addMidiFx: ownControl,
+    removeMidiFx: ownControl,
+    bypassMidiFx: ownControl,
+    updateMidiFxParam: ownControl,
     removeOverdubControllers: ownControl,
 };

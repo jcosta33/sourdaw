@@ -410,6 +410,10 @@ export const clipSatelliteReplacementByActionType: {
     discardRecording: noReplacements,
     restoreRecording: noReplacements,
     appendOverdubControllers: noReplacements,
+    addMidiFx: noReplacements,
+    removeMidiFx: noReplacements,
+    bypassMidiFx: noReplacements,
+    updateMidiFxParam: noReplacements,
     removeOverdubControllers: noReplacements,
 };
 

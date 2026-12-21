@@ -409,5 +409,9 @@ export const trackCreationByActionType: { readonly [Type in AppActionType]: Trac
     discardRecording: 'none',
     restoreRecording: 'none',
     appendOverdubControllers: 'none',
+    addMidiFx: 'none',
+    removeMidiFx: 'none',
+    bypassMidiFx: 'none',
+    updateMidiFxParam: 'none',
     removeOverdubControllers: 'none',
 };

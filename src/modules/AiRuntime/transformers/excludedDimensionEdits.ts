@@ -292,27 +292,48 @@ export function readSendRoutingEdits(
 }
 
 export function readParameterEdits(
-    action: ActionOf<'setDeviceParameter'>,
+    action: ActionOf<'setDeviceParameter' | 'updateMidiFxParam'>,
     actions: readonly AppAction[],
     context: ProjectContext
 ): Edit[] {
+    if (action.type === 'updateMidiFxParam') {
+        const fxType =
+            actions.find(
+                (candidate): candidate is ActionOf<'addMidiFx'> =>
+                    candidate.type === 'addMidiFx' && candidate.payload.fxId === action.payload.fxId
+            )?.payload.fxType ?? null;
+        return edits(
+            parameterDimensions(fxType, action.payload.paramId),
+            action.payload.trackId,
+            action.payload.paramId
+        );
+    }
     const facts = readDeviceFacts(action.payload.deviceId, actions, context);
     const deviceType = action.payload.expectedDeviceType ?? facts.type;
     const trackId = action.payload.expectedTrackId ?? facts.trackId;
     return edits(parameterDimensions(deviceType, action.payload.paramId), trackId, action.payload.paramId);
 }
 
-export function readAddedDeviceEdits(action: ActionOf<'addDevice'>): Edit[] {
+export function readAddedDeviceEdits(action: ActionOf<'addDevice' | 'addMidiFx'>): Edit[] {
+    const deviceType = action.type === 'addMidiFx' ? action.payload.fxType : action.payload.deviceType;
     // An added EQ or filter sits at its defaults until a parameter write shapes it; added space is space.
-    const spatial = readPerceptualDimensionOfDeviceType(action.payload.deviceType) === 'ambience';
-    return edits(spatial ? ['ambience'] : [], action.payload.trackId, action.payload.deviceType);
+    const spatial = readPerceptualDimensionOfDeviceType(deviceType) === 'ambience';
+    return edits(spatial ? ['ambience'] : [], action.payload.trackId, deviceType);
 }
 
 export function readRemovedDeviceEdits(
-    action: ActionOf<'removeDevice' | 'bypassDevice'>,
+    action: ActionOf<'removeDevice' | 'bypassDevice' | 'removeMidiFx' | 'bypassMidiFx'>,
     actions: readonly AppAction[],
     context: ProjectContext
 ): Edit[] {
+    if (action.type === 'removeMidiFx' || action.type === 'bypassMidiFx') {
+        const fxType =
+            actions.find(
+                (candidate): candidate is ActionOf<'addMidiFx'> =>
+                    candidate.type === 'addMidiFx' && candidate.payload.fxId === action.payload.fxId
+            )?.payload.fxType ?? null;
+        return edits(deviceTypeDimensions(fxType), action.payload.trackId, fxType ?? action.payload.fxId);
+    }
     const facts = readDeviceFacts(action.payload.deviceId, actions, context);
     return edits(deviceTypeDimensions(facts.type), facts.trackId, facts.type ?? action.payload.deviceId);
 }

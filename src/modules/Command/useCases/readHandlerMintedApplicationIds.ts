@@ -480,6 +480,10 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     discardRecording: noHandlerMintedIds,
     restoreRecording: noHandlerMintedIds,
     appendOverdubControllers: noHandlerMintedIds,
+    addMidiFx: noHandlerMintedIds,
+    removeMidiFx: noHandlerMintedIds,
+    bypassMidiFx: noHandlerMintedIds,
+    updateMidiFxParam: noHandlerMintedIds,
     removeOverdubControllers: noHandlerMintedIds,
 };
 

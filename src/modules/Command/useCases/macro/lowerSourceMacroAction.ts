@@ -501,6 +501,10 @@ const lowerByActionType: {
     discardRecording: cloneForReplay,
     restoreRecording: cloneForReplay,
     appendOverdubControllers: cloneForReplay,
+    addMidiFx: cloneForReplay,
+    removeMidiFx: cloneForReplay,
+    bypassMidiFx: cloneForReplay,
+    updateMidiFxParam: cloneForReplay,
     removeOverdubControllers: cloneForReplay,
 };
 

@@ -577,6 +577,10 @@ const addActionSourceOwnersByActionType: {
     discardRecording: addNoOwners,
     restoreRecording: addNoOwners,
     appendOverdubControllers: addNoOwners,
+    addMidiFx: addNoOwners,
+    removeMidiFx: addNoOwners,
+    bypassMidiFx: addNoOwners,
+    updateMidiFxParam: addNoOwners,
     removeOverdubControllers: addNoOwners,
 };
 
