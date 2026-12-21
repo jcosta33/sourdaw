@@ -212,6 +212,9 @@ impl GrinderEngine {
     }
 
     pub fn set_param(&mut self, name: &str, value: f32) {
+        if !value.is_finite() {
+            return;
+        }
         if let Some(index) = get_automatable_param_index(name) {
             self.set_automatable_param(index, value);
             return;
@@ -474,14 +477,20 @@ impl GrinderEngine {
                 self.apply_automatable_frame(automation, stride, i);
             }
             // Mono processing (guitar is typically mono until cab/effects)
-            let mut signal = (left[i] + right[i]) * 0.5;
+            // The wet path is a mono sum, but the dry paths are per channel:
+            // at a fully dry mix or clean blend each output must carry its own
+            // input, not the left channel duplicated. Identical L/R inputs
+            // reproduce the previous scalar math bit for bit.
+            let dry_left = left[i];
+            let dry_right = right[i];
+            let mut signal = (dry_left + dry_right) * 0.5;
 
             // Input conditioning
             signal = self.input_cond.process_sample(signal);
 
             // Update input peak
             let in_peak = signal.abs();
-            if in_peak > self.input_peak {
+            if in_peak.is_finite() && in_peak > self.input_peak {
                 self.input_peak = in_peak;
             } else {
                 self.input_peak *= self.meter_decay_coeff;
@@ -489,6 +498,25 @@ impl GrinderEngine {
 
             // Noise gate
             signal = self.gate.process_sample(signal);
+            if !signal.is_finite() {
+                self.preamp_peak *= self.meter_decay_coeff;
+                self.power_amp_peak *= self.meter_decay_coeff;
+                self.output_peak *= self.meter_decay_coeff;
+                self.output_gain.next_value();
+                self.output_mix.next_value();
+                self.clean_blend.next_value();
+                left[i] = if !dry_left.is_finite() {
+                    dry_left
+                } else {
+                    signal
+                };
+                right[i] = if !dry_right.is_finite() {
+                    dry_right
+                } else {
+                    signal
+                };
+                continue;
+            }
 
             // Pre-amp pedals
             signal = self.process_supported_pedal_chain(signal, false);
@@ -528,7 +556,7 @@ impl GrinderEngine {
             };
 
             let pre_peak = signal.abs();
-            if pre_peak > self.preamp_peak {
+            if pre_peak.is_finite() && pre_peak > self.preamp_peak {
                 self.preamp_peak = pre_peak;
             } else {
                 self.preamp_peak *= self.meter_decay_coeff;
@@ -559,7 +587,7 @@ impl GrinderEngine {
                 };
 
                 let pa_peak = primary_transformer.abs().max(dual_transformer.abs());
-                if pa_peak > self.power_amp_peak {
+                if pa_peak.is_finite() && pa_peak > self.power_amp_peak {
                     self.power_amp_peak = pa_peak;
                 } else {
                     self.power_amp_peak *= self.meter_decay_coeff;
@@ -596,13 +624,6 @@ impl GrinderEngine {
 
             signal *= og;
 
-            // The wet path is a mono sum, but the dry paths are per channel:
-            // at a fully dry mix or clean blend each output must carry its own
-            // input, not the left channel duplicated. Identical L/R inputs
-            // reproduce the previous scalar math bit for bit.
-            let dry_left = left[i];
-            let dry_right = right[i];
-
             // Clean blend (DI blending)
             let blended_left = signal * (1.0 - clean) + dry_left * clean;
             let blended_right = signal * (1.0 - clean) + dry_right * clean;
@@ -622,7 +643,7 @@ impl GrinderEngine {
 
             // Update output peak
             let out_peak = out_left.abs().max(out_right.abs());
-            if out_peak > self.output_peak {
+            if out_peak.is_finite() && out_peak > self.output_peak {
                 self.output_peak = out_peak;
             } else {
                 self.output_peak *= self.meter_decay_coeff;
@@ -897,6 +918,9 @@ mod restore_default_tests {
 }
 
 fn soft_limit_sample(input: f32, threshold: f32) -> f32 {
+    if !input.is_finite() {
+        return input;
+    }
     let threshold = threshold.clamp(1.0e-4, 0.999);
     let abs_input = input.abs();
     if abs_input <= threshold {
@@ -1685,6 +1709,365 @@ mod tests {
                 (arrival as u32).abs_diff(expected_latency) <= 1,
                 "channel {channel}: reported {expected_latency}, measured arrival at {arrival}"
             );
+        }
+    }
+
+    fn configure_nonfinite_test_engine(input_mode: f32) -> GrinderEngine {
+        let mut engine = GrinderEngine::new(48_000.0);
+        engine.set_param("inputMode", input_mode);
+        engine.set_param("gateEnabled", 1.0);
+        engine.set_param("gateThreshold", -40.0);
+        engine.set_param("gateAttack", 2.0);
+        engine.set_param("gateRelease", 20.0);
+        engine.set_param("channel", 1.0);
+        engine
+    }
+
+    fn fill_sine_block(left: &mut [f32], right: &mut [f32], start_sample: usize) {
+        for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+            let phase = ((start_sample + i) as f32 * 2.0 * std::f32::consts::PI * 220.0) / 48_000.0;
+            let sample = phase.sin() * 0.25;
+            *l = sample;
+            *r = sample;
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    enum PoisonedChannels {
+        Both,
+        Left,
+        Right,
+    }
+
+    impl PoisonedChannels {
+        fn poisons_left(self) -> bool {
+            matches!(self, Self::Both | Self::Left)
+        }
+
+        fn poisons_right(self) -> bool {
+            matches!(self, Self::Both | Self::Right)
+        }
+    }
+
+    fn write_engine_automation_frame(
+        automation: &mut [f32],
+        stride: usize,
+        frame: usize,
+        total_frames: usize,
+        global_sample: usize,
+    ) {
+        use super::get_automatable_param_index;
+        let phase = (global_sample as f32 * 0.01).sin();
+        let gain_idx = get_automatable_param_index("gain").unwrap();
+        let input_gain_idx = get_automatable_param_index("inputGain").unwrap();
+        let master_idx = get_automatable_param_index("master").unwrap();
+
+        automation[gain_idx] = total_frames as f32;
+        automation[input_gain_idx] = total_frames as f32;
+        automation[master_idx] = total_frames as f32;
+
+        automation[super::GRINDER_AUTOMATABLE_PARAM_COUNT + gain_idx * stride + frame] =
+            5.5 + 1.5 * phase;
+        automation[super::GRINDER_AUTOMATABLE_PARAM_COUNT + input_gain_idx * stride + frame] =
+            3.0 * phase;
+        automation[super::GRINDER_AUTOMATABLE_PARAM_COUNT + master_idx * stride + frame] =
+            5.0 + phase;
+    }
+
+    fn run_engine_nonfinite_recovery(
+        input_mode: f32,
+        invalid: f32,
+        automated: bool,
+        poisoned_channels: PoisonedChannels,
+    ) {
+        const BLOCK: usize = 128;
+        const POISON_FRAME: usize = 37;
+        const WARMUP_BLOCKS: usize = 4;
+        const RECOVERY_BLOCKS: usize = 4;
+        const SILENCE_BLOCKS: usize = 200;
+        const REOPEN_BLOCKS: usize = 8;
+
+        let mut engine = configure_nonfinite_test_engine(input_mode);
+        let mut reference = configure_nonfinite_test_engine(input_mode);
+
+        let stride = BLOCK;
+        let mut engine_auto = vec![0.0_f32; super::GRINDER_AUTOMATABLE_PARAM_COUNT * (1 + stride)];
+        let mut ref_auto = vec![0.0_f32; super::GRINDER_AUTOMATABLE_PARAM_COUNT * (1 + stride)];
+
+        let mut left = vec![0.0_f32; BLOCK];
+        let mut right = vec![0.0_f32; BLOCK];
+        let mut ref_left = vec![0.0_f32; BLOCK];
+        let mut ref_right = vec![0.0_f32; BLOCK];
+
+        let process_pair = |eng: &mut GrinderEngine,
+                            l: &mut [f32],
+                            r: &mut [f32],
+                            auto: &mut [f32],
+                            base_sample: usize| {
+            if automated {
+                auto.fill(0.0);
+                for f in 0..l.len() {
+                    write_engine_automation_frame(auto, stride, f, l.len(), base_sample + f);
+                }
+                eng.process_block_automated(l, r, auto, stride);
+            } else {
+                eng.process_block(l, r);
+            }
+        };
+
+        // 1. Warm up with finite audio
+        for b in 0..WARMUP_BLOCKS {
+            let base = b * BLOCK;
+            fill_sine_block(&mut left, &mut right, base);
+            ref_left.copy_from_slice(&left);
+            ref_right.copy_from_slice(&right);
+            process_pair(&mut engine, &mut left, &mut right, &mut engine_auto, base);
+            process_pair(
+                &mut reference,
+                &mut ref_left,
+                &mut ref_right,
+                &mut ref_auto,
+                base,
+            );
+        }
+        assert!(
+            engine.gate_open() > 0.99,
+            "gate should be open after warmup (mode={input_mode}, automated={automated})"
+        );
+
+        // 2. Inject one poisoned frame on the selected channel(s); reference omits that frame
+        let poison_base = WARMUP_BLOCKS * BLOCK;
+        fill_sine_block(&mut left, &mut right, poison_base);
+        ref_left.copy_from_slice(&left);
+        ref_right.copy_from_slice(&right);
+        if poisoned_channels.poisons_left() {
+            left[POISON_FRAME] = invalid;
+        }
+        if poisoned_channels.poisons_right() {
+            right[POISON_FRAME] = invalid;
+        }
+
+        if automated {
+            engine_auto.fill(0.0);
+            for f in 0..BLOCK {
+                write_engine_automation_frame(&mut engine_auto, stride, f, BLOCK, poison_base + f);
+            }
+            engine.process_block_automated(&mut left, &mut right, &engine_auto, stride);
+
+            // Reference omits POISON_FRAME
+            ref_auto.fill(0.0);
+            for f in 0..POISON_FRAME {
+                write_engine_automation_frame(
+                    &mut ref_auto,
+                    stride,
+                    f,
+                    POISON_FRAME,
+                    poison_base + f,
+                );
+            }
+            reference.process_block_automated(
+                &mut ref_left[..POISON_FRAME],
+                &mut ref_right[..POISON_FRAME],
+                &ref_auto,
+                stride,
+            );
+            let tail_len = BLOCK - (POISON_FRAME + 1);
+            ref_auto.fill(0.0);
+            for f in 0..tail_len {
+                write_engine_automation_frame(
+                    &mut ref_auto,
+                    stride,
+                    f,
+                    tail_len,
+                    poison_base + POISON_FRAME + 1 + f,
+                );
+            }
+            reference.process_block_automated(
+                &mut ref_left[POISON_FRAME + 1..],
+                &mut ref_right[POISON_FRAME + 1..],
+                &ref_auto,
+                stride,
+            );
+        } else {
+            engine.process_block(&mut left, &mut right);
+            reference.process_block(
+                &mut ref_left[..POISON_FRAME],
+                &mut ref_right[..POISON_FRAME],
+            );
+            reference.process_block(
+                &mut ref_left[POISON_FRAME + 1..],
+                &mut ref_right[POISON_FRAME + 1..],
+            );
+        }
+
+        if invalid.is_nan() {
+            assert!(left[POISON_FRAME].is_nan() && right[POISON_FRAME].is_nan());
+        } else {
+            assert_eq!(left[POISON_FRAME].to_bits(), invalid.to_bits());
+            assert_eq!(right[POISON_FRAME].to_bits(), invalid.to_bits());
+        }
+        for i in 0..BLOCK {
+            if i != POISON_FRAME {
+                assert!(
+                    left[i].is_finite() && right[i].is_finite(),
+                    "non-poisoned frame {i} became non-finite"
+                );
+            }
+        }
+
+        let (imp_state, tilt_state) = engine.input_cond.filter_states();
+        assert!(
+            imp_state.is_finite() && tilt_state.is_finite(),
+            "input_cond fields poisoned: imp={imp_state}, tilt={tilt_state}"
+        );
+        for (name, val) in [
+            ("input_db", engine.input_db()),
+            ("preamp_db", engine.preamp_db()),
+            ("power_amp_db", engine.power_amp_db()),
+            ("output_db", engine.output_db()),
+            ("gate_open", engine.gate_open()),
+            ("gate_envelope_db", engine.gate_envelope_db()),
+            ("sag_voltage", engine.sag_voltage()),
+        ] {
+            assert!(
+                val.is_finite(),
+                "{name} became non-finite ({val}) after invalid {invalid} (mode={input_mode}, automated={automated})"
+            );
+        }
+
+        // 3. Subsequent finite audio blocks must match healthy reference bit-for-bit
+        for b in 0..RECOVERY_BLOCKS {
+            let base = (WARMUP_BLOCKS + 1 + b) * BLOCK;
+            fill_sine_block(&mut left, &mut right, base);
+            ref_left.copy_from_slice(&left);
+            ref_right.copy_from_slice(&right);
+            process_pair(&mut engine, &mut left, &mut right, &mut engine_auto, base);
+            process_pair(
+                &mut reference,
+                &mut ref_left,
+                &mut ref_right,
+                &mut ref_auto,
+                base,
+            );
+            for i in 0..BLOCK {
+                assert!(left[i].is_finite() && right[i].is_finite());
+                assert_eq!(
+                    left[i].to_bits(),
+                    ref_left[i].to_bits(),
+                    "recovery left mismatch at block {b} frame {i} (mode={input_mode}, invalid={invalid}, automated={automated})"
+                );
+                assert_eq!(
+                    right[i].to_bits(),
+                    ref_right[i].to_bits(),
+                    "recovery right mismatch at block {b} frame {i} (mode={input_mode}, invalid={invalid}, automated={automated})"
+                );
+            }
+        }
+
+        // 4. Subsequent silence closes the gate cleanly and matches reference
+        for b in 0..SILENCE_BLOCKS {
+            let base = (WARMUP_BLOCKS + 1 + RECOVERY_BLOCKS + b) * BLOCK;
+            left.fill(0.0);
+            right.fill(0.0);
+            ref_left.fill(0.0);
+            ref_right.fill(0.0);
+            process_pair(&mut engine, &mut left, &mut right, &mut engine_auto, base);
+            process_pair(
+                &mut reference,
+                &mut ref_left,
+                &mut ref_right,
+                &mut ref_auto,
+                base,
+            );
+            for i in 0..BLOCK {
+                assert!(left[i].is_finite() && right[i].is_finite());
+                assert_eq!(left[i].to_bits(), ref_left[i].to_bits());
+                assert_eq!(right[i].to_bits(), ref_right[i].to_bits());
+            }
+        }
+        assert!(
+            engine.gate_open() < 0.001,
+            "gate did not close cleanly on silence after recovery: {}",
+            engine.gate_open()
+        );
+
+        // 5. Finite audio after the closed-gate silence reopens the gate and matches
+        //    the healthy reference.
+        for b in 0..REOPEN_BLOCKS {
+            let base = (WARMUP_BLOCKS + 1 + RECOVERY_BLOCKS + SILENCE_BLOCKS + b) * BLOCK;
+            fill_sine_block(&mut left, &mut right, base);
+            ref_left.copy_from_slice(&left);
+            ref_right.copy_from_slice(&right);
+            process_pair(&mut engine, &mut left, &mut right, &mut engine_auto, base);
+            process_pair(
+                &mut reference,
+                &mut ref_left,
+                &mut ref_right,
+                &mut ref_auto,
+                base,
+            );
+            for i in 0..BLOCK {
+                assert!(
+                    left[i].is_finite() && right[i].is_finite(),
+                    "reopen block {b} frame {i} became non-finite"
+                );
+                assert_eq!(
+                    left[i].to_bits(),
+                    ref_left[i].to_bits(),
+                    "reopen left mismatch at block {b} frame {i} (mode={input_mode}, invalid={invalid}, automated={automated})"
+                );
+                assert_eq!(
+                    right[i].to_bits(),
+                    ref_right[i].to_bits(),
+                    "reopen right mismatch at block {b} frame {i} (mode={input_mode}, invalid={invalid}, automated={automated})"
+                );
+            }
+        }
+        for (name, val) in [
+            ("input_db", engine.input_db()),
+            ("preamp_db", engine.preamp_db()),
+            ("power_amp_db", engine.power_amp_db()),
+            ("output_db", engine.output_db()),
+            ("gate_open", engine.gate_open()),
+            ("gate_envelope_db", engine.gate_envelope_db()),
+            ("sag_voltage", engine.sag_voltage()),
+        ] {
+            assert!(
+                val.is_finite(),
+                "{name} became non-finite after reopening ({val}) (mode={input_mode}, invalid={invalid}, automated={automated})"
+            );
+        }
+        assert!(
+            engine.gate_open() > 0.99,
+            "gate did not reopen on finite audio after closed-gate silence: {} (mode={input_mode}, invalid={invalid}, automated={automated})",
+            engine.gate_open()
+        );
+    }
+
+    #[test]
+    fn engine_recovers_after_non_finite_input_frames() {
+        for input_mode in [0.0_f32, 1.0, 2.0] {
+            for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+                for automated in [false, true] {
+                    run_engine_nonfinite_recovery(
+                        input_mode,
+                        invalid,
+                        automated,
+                        PoisonedChannels::Both,
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn engine_recovers_after_one_sided_non_finite_input_frames() {
+        for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            for automated in [false, true] {
+                for poisoned_channels in [PoisonedChannels::Left, PoisonedChannels::Right] {
+                    run_engine_nonfinite_recovery(0.0, invalid, automated, poisoned_channels);
+                }
+            }
         }
     }
 
