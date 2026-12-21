@@ -17,7 +17,7 @@ import {
     SEMANTIC_COMMAND_LIST_MAX_SET_TARGETS,
 } from '../../models/SemanticCommandList';
 import { type ToolSchema } from '../../models/ToolDefinitions';
-import { buildLlmActionSystemPrompt } from '../../transformers/llmActionBridge';
+import { buildLlmActionSystemPrompt } from '../../transformers/llmActionMessages';
 import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommandBatch';
 import { generateToolPlanningOutcome } from '../llmOrchestration/inference';
 import { parsePromptToActions } from '../parsePromptToActions';

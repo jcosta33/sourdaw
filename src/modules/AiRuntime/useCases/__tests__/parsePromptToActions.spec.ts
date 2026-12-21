@@ -143,10 +143,10 @@ vi.mock('../agentReference/bridgeGroundedLlmToolCalls', async (importOriginal) =
     };
 });
 
-vi.mock('../../transformers/llmActionBridge', async () => {
-    const actual = await vi.importActual<typeof import('../../transformers/llmActionBridge')>(
-        '../../transformers/llmActionBridge'
-    );
+vi.mock('../../transformers/llmActionMessages', async () => {
+    const actual = await vi.importActual<typeof import('../../transformers/llmActionMessages')>(
+        '../../transformers/llmActionMessages'
+);
     return {
         ...actual,
         buildLlmActionSystemPrompt: mockBuildLlmActionSystemPrompt,
