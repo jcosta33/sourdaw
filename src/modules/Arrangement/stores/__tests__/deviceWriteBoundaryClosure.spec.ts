@@ -760,6 +760,11 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // the resolved modulated lane into local canonical device-unit events.
         // The existing audioParam, curveWrite, and segments bindings own output.
         'src/modules/AudioEngine/repositories/offlineScheduler/automationScheduling.ts': 12,
+        // Count provenance: new with the scheduling-owner split — each file
+        // carries one type-only `compileAutomationEvents` module-path reference
+        // for the moved event types; neither calls a compiler or writes state.
+        'src/modules/AudioEngine/repositories/offlineScheduler/automationCurveWrites.ts': 1,
+        'src/modules/AudioEngine/repositories/offlineScheduler/automationEventGroups.ts': 1,
         // Count provenance: new with the export scope law (#4912) — the
         // shared events-to-segments conversion compileAutomationSegments
         // also calls; one family member for its own conversion call.
