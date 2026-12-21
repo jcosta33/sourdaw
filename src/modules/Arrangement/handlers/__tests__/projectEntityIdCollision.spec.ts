@@ -419,6 +419,39 @@ describe('hasProjectEntityIdCollision', () => {
         expect(hasProjectEntityIdCollision('clip-live-active', clipContext)).toBe(true);
     });
 
+    it('keeps a freed id reusable after another track holds and removes it in the same batch', () => {
+        const freedClip = ClipDummy.create({ id: 'clip-reheld', trackId: 'track-live' });
+        seed([
+            TrackDummy.create({
+                id: 'track-live',
+                kind: 'audio',
+                activeAlternativeId: 'alt-live-active',
+                alternatives: [
+                    { id: 'alt-live-active', name: 'Active', clips: [] },
+                    { id: 'alt-live-inactive', name: 'Inactive', clips: [freedClip] },
+                ],
+            }),
+            TrackDummy.create({ id: 'track-b', kind: 'audio' }),
+        ]);
+        const removed: Extract<AppAction, { type: 'deleteTrackAlternative' }> = {
+            type: 'deleteTrackAlternative',
+            payload: { trackId: 'track-live', alternativeId: 'alt-live-inactive' },
+        };
+        const reheld: Extract<AppAction, { type: 'addDevice' }> = {
+            type: 'addDevice',
+            payload: { trackId: 'track-b', deviceType: 'builtin-eq', deviceId: 'clip-reheld' },
+        };
+        const releaseReheld: Extract<AppAction, { type: 'removeDevice' }> = {
+            type: 'removeDevice',
+            payload: { deviceId: 'clip-reheld' },
+        };
+        const current = clipAction('clip-reheld');
+        const context = contextFor(current, [removed, reheld, releaseReheld]);
+
+        expect(hasProjectEntityIdCollision('clip-reheld', context)).toBe(false);
+        expect(handleAddClip.validate?.(current, context)).toBe(true);
+    });
+
     it('frees the deleted live active alternative and its clips while keeping its named fallback', () => {
         const firstClip = ClipDummy.create({ id: 'clip-live-first', trackId: 'track-live' });
         const activeClip = ClipDummy.create({ id: 'clip-live-active', trackId: 'track-live' });

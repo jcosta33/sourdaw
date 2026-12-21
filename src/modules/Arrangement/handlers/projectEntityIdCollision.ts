@@ -29,9 +29,6 @@ function createBatchEntityIdState(): BatchEntityIdState {
 function addIntroducedId(state: BatchEntityIdState, id: string | undefined, ownerTrackId: string | null = null): void {
     if (id !== undefined && id.length > 0) {
         state.introducedIds.set(id, ownerTrackId);
-        for (const freed of state.freedIdsByTrack.values()) {
-            freed.delete(id);
-        }
     }
 }
 

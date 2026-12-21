@@ -4,9 +4,10 @@ import { duplicateMidiClipData } from '#/modules/MIDI/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { applyDuplicatedTrackFields } from '../models/DuplicatedTrackFields';
-import { projectUsesEntityId } from '../models/ProjectEntityIds';
+import { hasRepeatedEntityId, projectUsesEntityId } from '../models/ProjectEntityIds';
 import { type Clip, type Track } from '../models/Track';
 import { getAlternativeClips } from '../models/TrackAlternativeClips';
+import { trackEntityIds } from '../models/TrackUsesEntityId';
 import { getTrackById } from '../repositories/track/getTrackById';
 import { getTrackState } from '../repositories/track/getTrackState';
 import { setTrackState } from '../repositories/track/setTrackState';
@@ -117,6 +118,21 @@ export function duplicateTrack(trackId: string, options: DuplicateTrackOptions =
             ...data,
             id: `dev-dup-${crypto.randomUUID()}`,
         }));
+        const copiedMidiFx = source.midiFx.map((fx) => ({
+            ...fx,
+            id: `midifx-dup-${crypto.randomUUID()}`,
+        }));
+        const mintedIds = [
+            ...newAlternatives.flatMap((alternative) => [alternative.id, ...alternative.clips.map((clip) => clip.id)]),
+            ...copiedDevices.map((device) => device.id),
+            ...copiedMidiFx.map((fx) => fx.id),
+            ...trackEntityIds(newTrack),
+        ];
+        if (hasRepeatedEntityId(mintedIds) || mintedIds.some((id) => projectUsesEntityId(arrangementSnapshot, id))) {
+            rollbacks.pop();
+            rollbackArrangement();
+            return null;
+        }
         updateTrack(newTrack.id, (time) =>
             applyDuplicatedTrackFields(time, source, {
                 devices: copiedDevices.map((data) => ({
@@ -127,10 +143,7 @@ export function duplicateTrack(trackId: string, options: DuplicateTrackOptions =
                     // instance activated after commit hydrate to the same sound (PH-3).
                     externalInstanceId: copyExternalInstanceId(data),
                 })),
-                midiFx: source.midiFx.map((fx) => ({
-                    ...fx,
-                    id: `midifx-dup-${crypto.randomUUID()}`,
-                })),
+                midiFx: copiedMidiFx,
                 alternatives: newAlternatives,
                 activeAlternativeId: newActiveAlternativeId,
             })
