@@ -401,7 +401,7 @@ const SelectionHandles = ({ overlay, curveColor }: SelectionHandlesProps): React
         />
         {overlay.handles.map((handle) => (
             <rect
-                key={`${handle.x}-${handle.y}`}
+                key={`handle-${overlay.handles.indexOf(handle)}`}
                 x={handle.x - 3}
                 y={handle.y - 3}
                 width={6}
