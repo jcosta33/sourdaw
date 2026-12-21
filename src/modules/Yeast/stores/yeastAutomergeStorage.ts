@@ -696,19 +696,17 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             ];
             const commitDeviceId = authoringDeviceId();
             const commitBase = baseValue?.processors;
-            // A release or hydrate re-anchors these to the viewed rack; its authored intent base can be stale.
+            // A release or hydrate re-anchors these; collapse stale intermediate intents into the viewed rack.
             if (metadata && commitDeviceId !== null && commitBase) {
-                const firstIndex = authored.findIndex((intent) => intent.deviceId === commitDeviceId);
                 const lastIndex = authored.findLastIndex((intent) => intent.deviceId === commitDeviceId);
-                authored = authored.map((intent, index) => {
-                    if (index === firstIndex) {
-                        intent = { ...intent, baseProcessors: commitBase };
-                    }
-                    if (index === lastIndex) {
-                        intent = { ...intent, processors: value.processors };
-                    }
-                    return intent;
-                });
+                const last = authored.at(lastIndex);
+                if (lastIndex >= 0 && last) {
+                    authored = [
+                        ...authored.filter((intent, index) => index < lastIndex && intent.deviceId !== commitDeviceId),
+                        { ...last, baseProcessors: commitBase, processors: value.processors },
+                        ...authored.slice(lastIndex + 1),
+                    ];
+                }
             }
             // A write is a delta over the rack the document holds now, so owners that wrote the same
             // rack concurrently, or a peer's merged edit, survive the commit.
