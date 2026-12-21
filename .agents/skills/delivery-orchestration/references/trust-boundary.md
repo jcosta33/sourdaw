@@ -18,12 +18,14 @@ Lanes predating the launcher or trailing `main` can publish and deliver without 
   credentials. `deliver` never mints the reviewer.
 - The verified `jcosta33` credential serves the trusted ruleset change, `issue:claim` tracker
   claim, `issue:release` claim release, `issue:migrate-status` status migration, `issue:handback`
-  tracker handback, and legacy `review:accept` and its recovery. The ruleset command selects it on
-  `github.com` and verifies actor type `User` and immutable node ID `MDQ6VXNlcjg5NzgyNzA=` in an
-  isolated API session. Never add credentials or grant this role to workers. Merge, receipts, and
-  tracker completion retain the author App's identity. `lane:publish` reads or writes project
-  membership only for an explicit `--project <title>` PR link, through the verified operator
-  credential.
+  tracker handback, `session-board` project lifecycle writes, and legacy `review:accept` and its
+  recovery. The ruleset command selects it on `github.com` and verifies actor type `User` and
+  immutable node ID `MDQ6VXNlcjg5NzgyNzA=` in an isolated API session. Never add credentials or grant
+  this role to workers. Merge, receipts, and tracker completion retain the author App's identity.
+  `session-board` creates, adds to, lists and closes user-level session-board Projects only through
+  the verified `jcosta33` user, refuses to run outside the protected primary, and does not modify
+  issue status. `lane:publish` reads or writes project membership only for an explicit
+  `--project <title>` PR link, through the verified operator credential.
 
 ## Measurement branch writes
 
