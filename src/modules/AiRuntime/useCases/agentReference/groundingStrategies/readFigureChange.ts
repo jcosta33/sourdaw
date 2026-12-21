@@ -7,6 +7,7 @@ import {
     QUIETER_RANGE_VERBS,
     QUIETER_SCOPE_PHRASES,
     QUIETER_SUFFIXES,
+    REACH_HEDGE_WORDS,
     RELATIVE_CONNECTORS,
     SOURCE_CONNECTORS,
     type PromptNumber,
@@ -28,27 +29,46 @@ function namesPhrase(normalizedScope: string, phrase: string): boolean {
     return ` ${normalizedScope} `.includes(` ${phrase} `);
 }
 
-/** Only punctuation and spacing may separate a masked reference from the figure. */
-const PROJECT_REFERENCE_BOUNDARY_PATTERN = new RegExp(`${PROJECT_REFERENCE_MASK_GLYPH}[\\p{P}\\s]*$`, 'u');
+/**
+ * The normalized words before the figure, read only after the last masked project reference.
+ * A connector before that reference belongs to it: in "send □□ to □□ 4 dB lower" the "to"
+ * precedes the reference, and in "send □□ to the □□ about 4 dB" it belongs to "to the Reverb"
+ * rather than landing the figure. Normalizing the reference away would hand it to the figure.
+ */
+function getPrecedingWords(maskedScope: string, number: PromptNumber): string[] {
+    const precedingText = maskedScope.slice(0, number.index);
+    const lastReference = precedingText.lastIndexOf(PROJECT_REFERENCE_MASK_GLYPH);
+    const phrase = lastReference === -1 ? precedingText : precedingText.slice(lastReference + 1);
+    return normalizePromptText(phrase).split(' ');
+}
 
 /**
  * The word the figure follows, with any article between them dropped: "to the
  * -6 dB" states the same connector "to -6 dB" does.
- *
- * A masked project reference ends the phrase rather than being read through:
- * in "send □□ to □□ 4 dB lower" the connector "to" belongs to the reference
- * behind it, and normalizing the mask away would hand it to the figure.
  */
 function getPrecedingWord(maskedScope: string, number: PromptNumber): string {
-    const precedingText = maskedScope.slice(0, number.index);
-    if (PROJECT_REFERENCE_BOUNDARY_PATTERN.test(precedingText)) {
-        return '';
-    }
-    const words = normalizePromptText(precedingText).split(' ');
+    const words = getPrecedingWords(maskedScope, number);
     while (words.length > 0 && ARTICLES.has(words[words.length - 1] ?? '')) {
         words.pop();
     }
     return words[words.length - 1] ?? '';
+}
+
+/**
+ * Whether an absolute connector reaches the figure across only hedge words: "to about 3 dB",
+ * "at roughly -6 dB". The closed hedge vocabulary is the one the percent reader shares, so a
+ * figure behind "by about 3 dB" or "up roughly 3 dB" keeps its change reading.
+ */
+function hasHedgedAbsoluteConnector(maskedScope: string, number: PromptNumber): boolean {
+    const words = getPrecedingWords(maskedScope, number);
+    let index = words.length - 1;
+    if (!REACH_HEDGE_WORDS.has(words[index] ?? '')) {
+        return false;
+    }
+    while (index >= 0 && REACH_HEDGE_WORDS.has(words[index] ?? '')) {
+        index -= 1;
+    }
+    return ABSOLUTE_CONNECTORS.has(words[index] ?? '');
 }
 
 function getFollowingWord(maskedScope: string, unitEnd: number): string {
@@ -104,7 +124,7 @@ export function readFigureChange(maskedScope: string, number: PromptNumber, unit
     if (SOURCE_CONNECTORS.has(precedingWord)) {
         return { reading: 'source' };
     }
-    if (ABSOLUTE_CONNECTORS.has(precedingWord)) {
+    if (ABSOLUTE_CONNECTORS.has(precedingWord) || hasHedgedAbsoluteConnector(maskedScope, number)) {
         return { reading: 'absolute' };
     }
     const followingWord = getFollowingWord(maskedScope, unitEnd);
