@@ -62,6 +62,19 @@ const PROTECTION_STATE_CLOSING_PHRASES: readonly string[] = [
     'as\\s+proposed',
     'the\\s+way\\s+it\\s+is',
 ];
+/**
+ * The held states a protection may close on only at its clause's end, after a protection verb or a stay verb.
+ * Elsewhere they describe use or state ("keep the drums locked to the grid", "the drums are frozen", "put it
+ * back as it was"), so they are kept apart from the state phrases that close a protection wherever they stand.
+ */
+const PROTECTION_HELD_STATE_PHRASES: readonly string[] = [
+    'locked',
+    'frozen',
+    'fixed',
+    'safe',
+    'as\\s+it\\s+was',
+    'as\\s+they\\s+were',
+];
 const restrictionPattern = (phrases: readonly string[]) =>
     new RegExp(`(?:^|\\s)(?:${phrases.join('|')})(?:\\s|$)`, 'u');
 const RESTRICTION_WORDS = restrictionPattern([...RESTRICTION_PHRASES, ...PROTECTION_CLOSING_PHRASES]);
@@ -227,6 +240,7 @@ export const refinementActionWords = {
     restrictionWords: RESTRICTION_WORDS,
     levelRestrictionWords: LEVEL_RESTRICTION_WORDS,
     protectionStateClosingPhrases: PROTECTION_STATE_CLOSING_PHRASES,
+    protectionHeldStatePhrases: PROTECTION_HELD_STATE_PHRASES,
     actionWords: readActionWords,
     isSame: isSameWords,
     toggle: readToggle,

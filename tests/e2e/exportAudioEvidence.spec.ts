@@ -14,8 +14,8 @@ import {
 } from './exportAudioEvidenceHarness';
 import { installFilePickerCapture } from './exportFilePickerCapture';
 
-// #5960: the browser OfflineAudioContext renders on one CPU-bound thread at roughly 1.5x realtime
-// locally and 0.5x on a CI runner, so a 30 s loop region keeps PR shards short while still
+// #5960: the browser OfflineAudioContext renders on one CPU-bound thread, and a CI runner is slower
+// than a development machine, so a 30 s loop region keeps built shard runs short while still
 // rendering the opening through its tracks and buses. exportAudioEvidenceFullLength.spec.ts
 // holds the whole-project proof for nightly and local runs. The budget covers a ~60 s render on a
 // runner about three times slower than a development machine, with headroom for first-paint load.

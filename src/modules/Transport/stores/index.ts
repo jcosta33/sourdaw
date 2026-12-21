@@ -44,11 +44,11 @@ export type {
     TempoScalarTransition,
     TempoSourceClock,
     TempoSourceClockPath,
-    TempoSourceOwner,
     TempoSourceOwnerWitness,
 } from './tempoAudioSourcePromotion';
 export {
     captureTempoSourceOwnerValue,
+    captureTempoSourceOwnerValues,
     isTempoAudioSourcePromotion,
     normalizeTempoSourceClockContext,
     normalizeTempoSourceOwnerContext,
@@ -58,3 +58,5 @@ export {
     tempoSourceOwnerWitnessMatches,
     tempoSourcePromotionsEqual,
 } from './tempoAudioSourcePromotion';
+
+export type { TempoSourceOwner } from './tempoSourceOwnerContext';

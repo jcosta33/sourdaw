@@ -7,6 +7,8 @@ import { getRemoveShortMidiOverlapsStatus } from '../../useCases/midiNoteTransfo
 import { projectShortMidiOverlapRemoval } from '../../useCases/midiNoteTransforms/projectShortMidiOverlapRemoval';
 import { removeShortMidiOverlaps } from '../../useCases/midiNoteTransforms/removeShortMidiOverlaps';
 
+import { isRemoveShortMidiOverlapsSessionEntry } from './isRemoveShortMidiOverlapsSessionEntry';
+
 function prepareRemoveShortMidiOverlaps(action: Extract<AppAction, { type: 'removeShortMidiOverlaps' }>) {
     const projected = projectShortMidiOverlapRemoval({
         notes: action.payload.expectedNotes,
@@ -61,6 +63,7 @@ export const handleRemoveShortMidiOverlaps = createHandler<'removeShortMidiOverl
     execute: (action) => ({ status: removeShortMidiOverlaps(action.payload) }),
     describe: (action) => prepareRemoveShortMidiOverlaps(action).description,
     isNoop: (action) => prepareRemoveShortMidiOverlaps(action).isNoop,
+    validateSessionEntry: isRemoveShortMidiOverlapsSessionEntry,
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
     undoable: true,

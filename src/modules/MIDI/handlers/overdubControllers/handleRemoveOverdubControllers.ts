@@ -10,6 +10,7 @@ import { removeRecordedMidiControllers } from '../../useCases/recordedController
  */
 export const handleRemoveOverdubControllers = createHandler<'removeOverdubControllers'>({
     validate: (action) => isOverdubControllerIdsPayload(action.payload),
+    validateSessionActionArguments: (payload) => isOverdubControllerIdsPayload(payload),
     execute: (action) => ({
         status: removeRecordedMidiControllers(action.payload.clips) ? 'written' : 'no-write',
     }),

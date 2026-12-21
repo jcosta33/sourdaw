@@ -356,6 +356,11 @@ vi.mock('../../transportControls/panicYeastRuntime', () => ({ panicYeastRuntime:
 vi.mock('../../transportControls/stopActiveRecording', () => ({
     stopActiveRecording: vi.fn(() => {
         recordingLifecycle.endRecording();
+        // The real finalizer's clearRecordingStatus publishes the recording
+        // falling edge synchronously, before its recorder flush is awaited.
+        if (transportStoreState.value) {
+            transportStoreState.value = { ...transportStoreState.value, isRecording: false };
+        }
         return heldFlush.pending ?? Promise.resolve();
     }),
 }));

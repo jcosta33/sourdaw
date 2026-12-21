@@ -65,7 +65,7 @@ module.exports = {
             severity: 'error',
             comment:
                 'Tests must not deep-import foreign module paths. Cross-module imports must ' +
-                'target a contract-folder barrel (useCases|events|stores|presentations/views ' +
+                'target a contract-folder barrel (useCases|events|stores|ports|presentations/views ' +
                 'index). Same-module internals remain free.',
             from: {
                 path: FROM_MODULE_TEST,
@@ -74,7 +74,7 @@ module.exports = {
                 path: '^src/modules/',
                 pathNot: [
                     '^$1$2/', // same module may import its own internals freely
-                    '^src/modules/[^/]+/(useCases|events|stores|presentations/views)/index(?:\\.ts)?$',
+                    '^src/modules/[^/]+/(useCases|events|stores|ports|presentations/views)/index(?:\\.ts)?$',
                 ],
             },
         },
@@ -141,7 +141,7 @@ module.exports = {
             },
             to: {
                 path: '^src/modules/',
-                pathNot: '^src/modules/[^/]+/(useCases|events|stores|presentations/views)/index(?:\\.ts)?$',
+                pathNot: '^src/modules/[^/]+/(useCases|events|stores|ports|presentations/views)/index(?:\\.ts)?$',
             },
         },
         {

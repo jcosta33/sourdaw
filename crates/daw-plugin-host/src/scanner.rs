@@ -1,6 +1,8 @@
 use crate::clap_host::create_host_descriptor;
 use crate::clap_module::{ClapModule, ClapModuleError};
-use crate::pinned_directory::{EntryKind, PinRefusal, PinnedDirectory};
+use crate::pinned_directory::{
+    DirectoryIdentity, EntryIdentity, EntryKind, PinRefusal, PinnedDirectory,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -917,6 +919,26 @@ fn plugin_name_from_path(path: &Path) -> String {
 pub struct ScanCandidate {
     pub path: PathBuf,
     pub format: PluginFormat,
+    pub parent_identity: DirectoryIdentity,
+    pub entry_kind: EntryKind,
+    pub entry_identity: EntryIdentity,
+}
+
+impl ScanCandidate {
+    /// Re-open this candidate's parent directory without following links,
+    /// confirming it still has the authorized `parent_identity`, and verify
+    /// that the candidate entry itself is still a non-link of the same kind
+    /// and identity observed during the walk.
+    ///
+    /// Keeping the returned [`PinnedDirectory`] alive pins the parent
+    /// directory handle across the subsequent read/helper step.
+    pub fn bind(&self) -> Result<PinnedDirectory, PinRefusal> {
+        let parent = self.path.parent().ok_or(PinRefusal::NotCanonical)?;
+        let name = self.path.file_name().ok_or(PinRefusal::NotCanonical)?;
+        let pinned_parent = PinnedDirectory::open_with_identity(parent, self.parent_identity)?;
+        pinned_parent.verify_entry(name, self.entry_kind, self.entry_identity)?;
+        Ok(pinned_parent)
+    }
 }
 
 /// The bounded walk over `dir`, which must be canonical: a root reached
@@ -974,6 +996,13 @@ fn walk_folder(
     if candidates.len() >= budget.0 || Instant::now() >= budget.1 {
         return false;
     }
+    let parent_identity = match dir.identity() {
+        Ok(identity) => identity,
+        Err(e) => {
+            errors.push(format!("Cannot inspect {}: {}", dir.path().display(), e));
+            return true;
+        }
+    };
     let entries = match dir.entries() {
         Ok(entries) => entries,
         Err(e) => {
@@ -1021,10 +1050,27 @@ fn walk_folder(
                     }
                     continue;
                 }
-                FormatScanSupport::Extractor => candidates.push(ScanCandidate {
-                    path: entry_path,
-                    format,
-                }),
+                FormatScanSupport::Extractor => match dir.inspect_entry(&entry.name) {
+                    Err(refusal) => {
+                        errors.push(open_refusal_row(&entry_path, &refusal));
+                        continue;
+                    }
+                    Ok((EntryKind::Link, _)) => {
+                        errors.push(open_refusal_row(&entry_path, &PinRefusal::Link));
+                        continue;
+                    }
+                    Ok((actual_kind, _)) if actual_kind != kind => {
+                        errors.push(open_refusal_row(&entry_path, &PinRefusal::Moved));
+                        continue;
+                    }
+                    Ok((entry_kind, entry_identity)) => candidates.push(ScanCandidate {
+                        path: entry_path,
+                        format,
+                        parent_identity,
+                        entry_kind,
+                        entry_identity,
+                    }),
+                },
             }
             continue;
         }
@@ -1054,7 +1100,7 @@ fn walk_folder(
 
 /// The walk's row for a directory it would not open. A folder the OS refuses
 /// to open is one the walk cannot read, and says so as a listing failure does.
-fn open_refusal_row(path: &Path, refusal: &PinRefusal) -> String {
+pub fn open_refusal_row(path: &Path, refusal: &PinRefusal) -> String {
     match refusal {
         PinRefusal::Link => format!("Skipping symlinked plugin path: {}", path.display()),
         PinRefusal::Io(error) => format!("Cannot read {}: {error}", path.display()),
@@ -1386,13 +1432,10 @@ mod tests {
             "canonicalized root should scan: {errors:?}"
         );
         assert!(notices.is_empty(), "CLAP should be supported: {notices:?}");
-        assert_eq!(
-            candidates,
-            vec![ScanCandidate {
-                path: plugin,
-                format: PluginFormat::Clap,
-            }]
-        );
+        assert_eq!(candidates.len(), 1, "{candidates:?}");
+        assert_eq!(candidates[0].path, plugin);
+        assert_eq!(candidates[0].format, PluginFormat::Clap);
+        assert_eq!(candidates[0].entry_kind, EntryKind::Other);
     }
 
     #[cfg(unix)]
@@ -2146,6 +2189,67 @@ mod tests {
         assert_eq!(
             category_from_clap_features(&features(&["audio-effect", "instrument"])),
             "instrument"
+        );
+    }
+
+    #[test]
+    fn scan_candidate_bind_succeeds_unchanged_and_refuses_swapped_parent_or_replaced_entry() {
+        let temp_root = canonical(&{
+            let root = unique_temp_scan_root("candidate-bind");
+            fs::create_dir_all(root.join("root").join("Vendor")).expect("vendor created");
+            fs::create_dir_all(root.join("outside")).expect("outside created");
+            root
+        });
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        let kept = vendor.join("Kept.clap");
+        let replaced = vendor.join("Replaced.clap");
+        fs::write(&kept, b"kept").expect("kept written");
+        fs::write(&replaced, b"replaced").expect("replaced written");
+        fs::write(outside.join("New.clap"), b"new").expect("new written");
+        fs::hard_link(&kept, outside.join("Kept.clap")).expect("hard link created");
+
+        let mut candidates = Vec::new();
+        let mut errors = Vec::new();
+        let mut notices = Vec::new();
+        let pinned_root = PinnedDirectory::open(&root).expect("root opens");
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        assert!(scan_directory_bounded(
+            &pinned_root,
+            &mut candidates,
+            &mut errors,
+            &mut notices,
+            (usize::MAX, deadline),
+        ));
+        drop(pinned_root);
+        assert!(errors.is_empty(), "{errors:?}");
+        candidates.sort();
+        assert_eq!(candidates.len(), 2, "{candidates:?}");
+
+        let kept_candidate = candidates[0].clone();
+        let replaced_candidate = candidates[1].clone();
+        assert!(kept_candidate.bind().is_ok());
+
+        fs::rename(outside.join("New.clap"), &replaced).expect("replaced overwritten");
+        assert!(matches!(replaced_candidate.bind(), Err(PinRefusal::Moved)));
+
+        #[cfg(unix)]
+        {
+            fs::remove_file(&replaced).expect("replaced removed");
+            std::os::unix::fs::symlink(outside.join("Kept.clap"), &replaced)
+                .expect("replaced symlinked");
+            assert!(matches!(replaced_candidate.bind(), Err(PinRefusal::Link)));
+        }
+
+        fs::rename(&vendor, temp_root.join("moved")).expect("vendor moved");
+        fs::rename(&outside, &vendor).expect("outside moved into place");
+        let parent_swap = kept_candidate.bind();
+        let _ = fs::remove_dir_all(&temp_root);
+
+        assert!(
+            matches!(parent_swap, Err(PinRefusal::Moved)),
+            "{parent_swap:?}"
         );
     }
 }

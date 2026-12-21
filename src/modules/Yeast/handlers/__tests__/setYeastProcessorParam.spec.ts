@@ -18,6 +18,13 @@ vi.mock('../../stores/yeastStore', () => ({
         }),
     },
     setActiveYeastDevice: vi.fn(),
+    // One Yeast device in the project: every action edits its rack, which the store holds as the active one.
+    getActiveYeastDeviceId: () => 'yeast-1',
+    nonActiveYeastDeviceId: () => null,
+    yeastDeviceIdsInProjectOrder: () => ['yeast-1'],
+    // No device racks are stored, so no deleted device left a rack behind.
+    readAllYeastRackEntries: () => [],
+    LEGACY_SHARED_RACK_DEVICE_ID: '__legacy_shared_rack__',
 }));
 vi.mock('../../useCases/setYeastProcessorParam', () => ({
     GROOVE_AMOUNT_PARAM: 'amount',
@@ -54,7 +61,7 @@ describe('handleSetYeastProcessorParam', () => {
         });
 
         expect(result).toEqual({ status: 'written' });
-        expect(mocks.setParamUseCase).toHaveBeenCalledWith('filter-1', 'gate', 1.2);
+        expect(mocks.setParamUseCase).toHaveBeenCalledWith('yeast-1', 'filter-1', { name: 'gate', value: 1.2 });
     });
 
     it('writes when expectedValue still matches the live value', async () => {
@@ -135,11 +142,11 @@ describe('handleSetYeastProcessorParam', () => {
         expect(described.label).toBe('Set Yeast parameter');
         expect(described.inverseAction).toEqual({
             type: 'setYeastProcessorParam',
-            payload: { processorId: 'filter-1', paramId: 'gate', value: 0.8, expectedValue: 1.2 },
+            payload: { processorId: 'filter-1', paramId: 'gate', value: 0.8, expectedValue: 1.2, deviceId: 'yeast-1' },
         });
         expect(described.redoAction).toEqual({
             type: 'setYeastProcessorParam',
-            payload: { processorId: 'filter-1', paramId: 'gate', value: 1.2, expectedValue: 0.8 },
+            payload: { processorId: 'filter-1', paramId: 'gate', value: 1.2, expectedValue: 0.8, deviceId: 'yeast-1' },
         });
     });
 

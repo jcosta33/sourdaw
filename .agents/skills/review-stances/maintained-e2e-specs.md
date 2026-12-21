@@ -3,19 +3,15 @@
 A maintained browser spec is invalid when a diff strands the locator it uses, makes it ambiguous, leaves its pinned call
 list stale, or never produces the state its step needs, and its evidence is invalid when the server, origin or build it
 runs against is not the lane's own or drops a reload the case depends on.
-Each probe answers the baseline question from the Review section of root `AGENTS.md` (what must break for this
-check to fail, and does it observe what its name claims?) and carries its baseline mechanical probe unrestated:
-revert the behavioral hunk or apply one targeted mutation, run the named spec, and a remaining green fails the
-round. Run mutations only on a committed head through [reviewer isolation](README.md#reviewer-isolation).
-Report a probe that cannot run with its exact mutation, named check and limitation, never as passed.
+Determine what should make each check fail and whether it observes its claim. For temporary mutations,
+follow [reviewer isolation](README.md#reviewer-isolation). Report unrun checks and their limitations.
 
 ## Standing probes
 
-Every non-draft head runs the affected end-to-end matrix from `.github/workflows/heavy-gates.yml`, and its
-result decides `Gate`; nightly runs the full suite ([affected E2E](../../../docs/affected-e2e.md)). Browser
-evidence for a head is therefore the `Affected end-to-end <id>` job that ran the spec on that head. A reviewer
-cannot run Playwright: first confirm from the head's scope plan that the spec a probe names was selected, since
-an unselected spec carries no evidence for that head, then read its job result and log.
+Pull-request CI runs no end-to-end tests; nightly runs the full suite. Browser evidence for a head is
+therefore a run of the exact spec on that head under the guard (`pnpm guard --profile broad -- pnpm test:e2e <spec>`), reported by the author or reproduced by
+the reviewer. The latest nightly shows the spec's state on `main` only. A spec nobody ran on the head carries no
+evidence for that head: say so rather than infer a pass.
 
 1. **A changed control strands the specs that locate it.**
    Probe: when a diff renames, removes or replaces a control, or changes its enabled, disabled or
@@ -23,12 +19,12 @@ an unselected spec carries no evidence for that head, then read its job result a
    aria-label or accessible name, placeholder, title, rendered text, role), never assertion names. In
    each spec found, recheck every state read (`toBeVisible`, `toHaveCount`, `toBeDisabled`,
    `toBeEnabled`, `toBeHidden`) and every `isDisabled()`, `isEnabled()` or `isVisible()` guard against
-   the new condition. A spec found but not re-homed in the same change is the finding; a found spec the
-   head's scope plan did not select is a selection finding for `validation-scope-selection.md`.
+   the new condition. A spec found but not re-homed in the same change is the finding; a found spec nobody ran on the head is an
+   evidence gap to report.
    (#4464, #4479)
 
 2. **A new sibling makes a text locator ambiguous.**
-   Runs: author. The decoy run is author work; the reviewer performs the locator search from the fixed commit.
+   Run the decoy and search for the locator in the fixed commit.
    Probe: search `getByText`, `getByRole(..., { name })` and `getByLabel` arguments case-insensitively
    for the added element's text; keep each locator whose argument is a substring of the new text and
    whose role can select the new element. Each must stay unambiguous or move to a stable handle; a
@@ -44,7 +40,7 @@ an unselected spec carries no evidence for that head, then read its job result a
    (#4568)
 
 4. **A step's precondition is never produced, or its outcome cannot fail.**
-   Runs: CI; the reviewer reads the `Affected end-to-end <id>` job that ran the spec on the head, and traces
+   Run the spec on the head under the guard (`pnpm guard --profile broad -- pnpm test:e2e <spec>`), and trace
    each step's precondition from the fixed commit.
    Probe: name the state each added Playwright step's locator needs and trace it to the helper that
    produces it (`launch_new_project` in `tests/e2e/e2eUtils.ts` yields zero tracks). Create the asserted
@@ -90,7 +86,7 @@ scripts/__tests__/viteE2ePersistenceEntry.spec.ts`. Preserve checkout identity a
    (#5812)
 
 8. **A global HMR fence drops a reload a profile requires.**
-   Runs: CI; the reviewer reads the `Browser AI WebGPU admission` job on the head when the scope plan
+   Read the `Browser AI WebGPU admission` job on the head when the scope plan
    selects it, and from the fixed commit checks that `tests/e2e/browserAiWebGpuAdmission.playwright.config.ts`
    keeps `NO_HMR: '0'` while `scripts/e2eDevServer.ts` keeps `NO_HMR: '1'` for ordinary documents.
    Probe: the DDSP cold-worker probe awaits a new document after Vite's dependency reoptimization;

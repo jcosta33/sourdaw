@@ -68,11 +68,12 @@ describe('first Yeast parameter edit undo', () => {
     });
 
     afterEach(() => {
+        // Reset the tracks before the flush, so no queued empty-track write outlives this test's port.
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
         setActiveYeastDevice(null);
         clearHandlerRegistry();
-        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
     });
 
     it('restores the initial first rate on Undo and replays it on Redo', async () => {

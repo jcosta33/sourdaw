@@ -67,6 +67,29 @@ pub struct DenoiseAudioResult {
     pub processing_time_ms: i64,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProjectTakeWireRequest {
+    first_frame: u64,
+    frame_count: u32,
+    endpoints: Vec<ProjectTakeWireEndpoint>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProjectTakeWireEndpoint {
+    endpoint: String,
+    left: u32,
+    right: u32,
+}
+
+/// Ordered left/right pairs, each channel encoded as f32 little-endian bytes.
+#[napi(object)]
+pub struct ProjectTakeWireResult {
+    pub first_frame: f64,
+    pub channels: Vec<Buffer>,
+}
+
 fn json<Payload: Serialize>(payload: Payload) -> Result<Value> {
     serde_json::to_value(payload)
         .map_err(|error| Error::from_reason(format!("Result did not serialize: {error}")))
@@ -497,6 +520,58 @@ impl SourdawNative {
         json(reason(
             commands::speech::get_asr_status(&self.singletons.dictation).await,
         )?)
+    }
+
+    /// Capture is available to the native host only; the renderer is denied.
+    #[napi]
+    pub async fn capture_project_take(&self, request: Value) -> Result<ProjectTakeWireResult> {
+        let request: ProjectTakeWireRequest =
+            serde_json::from_value(request).map_err(|_| Error::from_reason("InvalidRequest"))?;
+        let request = daw_engine::ProjectTakeRequest {
+            first_frame: request.first_frame,
+            frame_count: request.frame_count,
+            endpoints: request
+                .endpoints
+                .into_iter()
+                .map(|endpoint| daw_engine::ProjectTakeEndpoint {
+                    endpoint: endpoint.endpoint,
+                    left: endpoint.left,
+                    right: endpoint.right,
+                })
+                .collect(),
+        };
+        let ticket = commands::native_project_take::capture_project_take(
+            request,
+            &self.singletons.app_state,
+        )
+        .map_err(|error| {
+            Error::from_reason(match error {
+                commands::native_project_take::CaptureProjectTakeError::NoEngine => {
+                    "NoEngine".to_owned()
+                }
+                commands::native_project_take::CaptureProjectTakeError::EngineLock => {
+                    "EngineLock".to_owned()
+                }
+                commands::native_project_take::CaptureProjectTakeError::Capture(error) => {
+                    format!("{error:?}")
+                }
+            })
+        })?;
+        let take = tokio::task::spawn_blocking(move || ticket.wait())
+            .await
+            .map_err(|_| Error::from_reason("Interrupted"))?
+            .map_err(|error| Error::from_reason(format!("{error:?}")))?;
+        Ok(ProjectTakeWireResult {
+            first_frame: take.first_frame as f64,
+            channels: take
+                .channels
+                .into_iter()
+                .map(|channel| {
+                    let bytes: Vec<u8> = channel.into_iter().flat_map(f32::to_le_bytes).collect();
+                    Buffer::from(bytes)
+                })
+                .collect(),
+        })
     }
 
     // ── Filesystem ─────────────────────────────────────────────────────

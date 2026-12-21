@@ -120,6 +120,7 @@ function buildInvocations(): Record<string, () => unknown> {
         getWaveformPeaks: () => audioBufferCache.getWaveformPeaks('pcm', 4),
         restoreFromIdb: () => audioBufferCache.restoreFromIdb({ context: makeContext() }),
         prepareFromIdb: () => audioBufferCache.prepareFromIdb({ context: makeContext() }),
+        readTransitionRevision: () => audioBufferCache.readTransitionRevision(),
         restoreUnpinned: () => audioBufferCache.restoreUnpinned(['pcm']),
         clear: () => audioBufferCache.clear(),
         cancelPendingImport: () => audioBufferCache.cancelPendingImport(),

@@ -33,6 +33,7 @@ import {
     type ReplacedProject,
 } from './resetCrdtProjectWithTransportStopped';
 import { resetModuleStoresToDefault } from './resetModuleStoresToDefault';
+import { retainedProjectTransition } from './retainedProjectTransition';
 import { projectLoadEpoch, type ProjectLoadTransaction } from './runProjectLoadTransaction';
 import { stopActiveAutoSave } from './stopActiveAutoSave';
 import { verifyAudioBufferReferences } from './verifyAudioBufferReferences';
@@ -64,14 +65,280 @@ type ProjectReplacementResult =
      * `aborted`, which means the previous session is still there. */
     | { status: 'failed' };
 
-function logPreparationFailure(context: ReplaceProjectDataInput['context'], error: unknown): void {
+type ReplacementContext = ReplaceProjectDataInput['context'];
+type PreparedEmbeddedAudioBuffers = NonNullable<Awaited<ReturnType<typeof importCachedAudioBuffers>>>;
+type PreparedStoredAudioBuffers = NonNullable<Awaited<ReturnType<typeof prepareCachedAudioBuffersFromIdb>>>;
+type PreparedReplacementAudio = {
+    preparedEmbeddedBuffers: PreparedEmbeddedAudioBuffers;
+    preparedStoredBuffers: PreparedStoredAudioBuffers;
+    referencedIds: string[];
+};
+
+function logPreparationFailure(context: ReplacementContext, error: unknown): void {
     logger.error(new Error(`[${context}] Project replacement preparation failed`, { cause: error }));
 }
 
-function restorePreviousAudioGraph(context: ReplaceProjectDataInput['context']): void {
+function createCommittedStepRunner(
+    context: ReplacementContext,
+    onError: () => void
+): (step: string, operation: () => void) => void {
+    return (step, operation) => {
+        try {
+            operation();
+        } catch (error) {
+            onError();
+            logger.error(
+                new Error(`[${context}] Committed project replacement failed during ${step}`, { cause: error })
+            );
+        }
+    };
+}
+
+async function prepareReplacementAudioBuffers(input: {
+    context: ReplacementContext;
+    data: HydratableProjectData;
+    decodedAudioBuffers: Record<string, AudioBuffer> | undefined;
+    isCurrent: () => boolean;
+    canProceed: () => boolean;
+}): Promise<{ status: 'aborted'; cancelStored?: () => void } | ({ status: 'ready' } & PreparedReplacementAudio)> {
+    const { context, data, decodedAudioBuffers, isCurrent, canProceed } = input;
+    let preparedEmbeddedBuffers: PreparedEmbeddedAudioBuffers;
+    let preparedStoredBuffers: Awaited<ReturnType<typeof prepareCachedAudioBuffersFromIdb>>;
+    let referencedIds: string[];
+    try {
+        const audioContext = getAudioContext();
+        const embeddedAudioBuffers = data.audioBuffers ?? {};
+        referencedIds = collectProjectAudioBufferIds({ data });
+        const embeddedBufferIds = new Set([
+            ...Object.keys(embeddedAudioBuffers),
+            ...Object.keys(decodedAudioBuffers ?? {}),
+        ]);
+        const embeddedCandidate = await importCachedAudioBuffers({
+            audioContext,
+            buffers: embeddedAudioBuffers,
+            decodedBuffers: decodedAudioBuffers,
+            cacheIds: referencedIds,
+            shouldContinue: isCurrent,
+        });
+        if (!embeddedCandidate) {
+            return { status: 'aborted' };
+        }
+        preparedEmbeddedBuffers = embeddedCandidate;
+
+        preparedStoredBuffers = await prepareCachedAudioBuffersFromIdb({
+            audioContext,
+            bufferIds: referencedIds.filter((id) => !embeddedBufferIds.has(id)),
+            shouldContinue: isCurrent,
+        });
+    } catch (error) {
+        logPreparationFailure(context, error);
+        return { status: 'aborted' };
+    }
+
+    if (!preparedStoredBuffers || !canProceed()) {
+        return { status: 'aborted', cancelStored: preparedStoredBuffers?.cancel };
+    }
+
+    return { status: 'ready', preparedEmbeddedBuffers, preparedStoredBuffers, referencedIds };
+}
+
+async function teardownRuntimeForProjectSwitch(
+    context: ReplacementContext,
+    canProceed: () => boolean
+): Promise<{ status: 'aborted' } | { status: 'ready'; releaseRuntimeTransition: () => void }> {
+    const releaseRuntimeTransition = await projectLoadEpoch.acquireRuntimeTransition();
+    try {
+        await stopPlayback();
+        if (!canProceed()) {
+            releaseRuntimeTransition();
+            return { status: 'aborted' };
+        }
+        retainedProjectTransition.runWithoutOutgoingEditTracking(resetAudioGraph);
+        await unloadPluginsBeforeProjectSwitch();
+        if (!canProceed()) {
+            restorePreviousAudioGraph(context);
+            releaseRuntimeTransition();
+            return { status: 'aborted' };
+        }
+        return { status: 'ready', releaseRuntimeTransition };
+    } catch (error) {
+        logPreparationFailure(context, error);
+        restorePreviousAudioGraph(context);
+        releaseRuntimeTransition();
+        return { status: 'aborted' };
+    }
+}
+
+async function commitHydratedProjectStores(
+    context: ReplacementContext,
+    data: HydratableProjectData,
+    { preparedEmbeddedBuffers, preparedStoredBuffers, referencedIds }: PreparedReplacementAudio
+): Promise<{ degraded: boolean }> {
+    let degraded = false;
+    const runCommittedStep = createCommittedStepRunner(context, () => {
+        degraded = true;
+    });
+
+    try {
+        try {
+            await clearRuntimeCachedAudioBuffers({ retainedIds: referencedIds });
+        } catch (error) {
+            degraded = true;
+            logger.error(new Error(`[${context}] Committed native material retirement failed`, { cause: error }));
+        }
+        // Notification coalescing only: each write remains independently fallible
+        // and is guarded so one owner failure cannot prevent later owner steps.
+        batchStoreUpdates(() => {
+            runCommittedStep('stored audio buffer publication', preparedStoredBuffers.publish);
+            runCommittedStep('embedded audio buffer publication', preparedEmbeddedBuffers.publish);
+            runCommittedStep('module store reset', resetModuleStoresToDefault);
+            runCommittedStep('arrangement hydration', () =>
+                hydrateArrangementStoreFromProjectData({ data, preserveSavedArrangements: true })
+            );
+            runCommittedStep('module store hydration', () => hydrateModuleStoresFromProjectData(data));
+            runCommittedStep('project metadata publication', () =>
+                projectStore.set({
+                    projectId: data.meta.projectId,
+                    name: data.meta.name,
+                    createdAt: data.meta.createdAt,
+                    updatedAt: data.meta.updatedAt,
+                    keyRoot: data.meta.keyRoot,
+                    scaleName: data.meta.scaleName,
+                    tuning: data.meta.tuning,
+                    productionBrief: data.meta.productionBrief ?? createDefaultProductionBrief(data.meta.createdAt),
+                    dirty: false,
+                    identityMigrationPending: false,
+                    // Loaded from storage, so the identity is already durable —
+                    // no initial-persistence barrier applies to this activation.
+                    identityPersistencePending: false,
+                    // Still loading: `batchStoreUpdates` defers subscriber
+                    // notification to the end of the batch, so the hydration
+                    // writes above have not reached their subscribers yet. The
+                    // dirty tracker is one of them, and it reads this flag to
+                    // tell a load apart from an edit (audit M-011). Cleared
+                    // below, once the flush has drained.
+                    loading: true,
+                    initialized: true,
+                })
+            );
+            runCommittedStep('audio buffer verification', verifyAudioBufferReferences);
+            runCommittedStep('undo history reset', clearUndoHistory);
+        });
+    } catch (error) {
+        degraded = true;
+        logger.error(
+            new Error(`[${context}] Committed project replacement notification flush failed`, { cause: error })
+        );
+    } finally {
+        // The batch has flushed; every hydration subscriber has run. The load
+        // is over only now, so the module that owns that transition says so.
+        //
+        // In `finally` because this is the only write that clears `loading`,
+        // and the `catch` above exists precisely because the flush is modelled
+        // as fallible. A throw there must not leave the session stuck loading
+        // with dirty tracking dead — the same end state the abort paths guard.
+        runCommittedStep('project load completion', finishProjectLoading);
+    }
+
+    return { degraded };
+}
+
+async function persistCommittedProjectBuffers(
+    context: ReplacementContext,
+    preparedEmbeddedBuffers: PreparedEmbeddedAudioBuffers,
+    afterCommit?: () => void | Promise<void>
+): Promise<boolean> {
+    let degraded = false;
+    if (afterCommit) {
+        try {
+            await afterCommit();
+        } catch (error) {
+            degraded = true;
+            logger.error(
+                new Error(`[${context}] Committed project replacement failed during post-commit persistence`, {
+                    cause: error,
+                })
+            );
+        }
+    }
+
+    try {
+        if (!(await preparedEmbeddedBuffers.persist())) {
+            degraded = true;
+            logger.error(new Error(`[${context}] Committed embedded audio buffer persistence failed`));
+        }
+    } catch (error) {
+        degraded = true;
+        logger.error(new Error(`[${context}] Committed embedded audio buffer persistence threw`, { cause: error }));
+    }
+
+    return degraded;
+}
+
+async function settleCommittedProjectPersistence(input: {
+    context: ReplacementContext;
+    afterCommit: (() => void | Promise<void>) | undefined;
+    preparedEmbeddedBuffers: PreparedEmbeddedAudioBuffers;
+    initialDegraded: boolean;
+    isCurrent: () => boolean;
+    finalizeProjectReset: () => Promise<boolean>;
+}): Promise<{ degraded: boolean; durable: boolean }> {
+    const { context, afterCommit, preparedEmbeddedBuffers, initialDegraded, isCurrent, finalizeProjectReset } = input;
+    const persistDegraded = await persistCommittedProjectBuffers(context, preparedEmbeddedBuffers, afterCommit);
+    let degraded = initialDegraded || persistDegraded;
+    const runCommittedStep = createCommittedStepRunner(context, () => {
+        degraded = true;
+    });
+
+    let durable = true;
+    if (isCurrent()) {
+        try {
+            await compactProject();
+        } catch (error) {
+            degraded = true;
+            durable = false;
+            runCommittedStep('project durability pending', markProjectDurabilityPending);
+            logger.error(new Error(`[${context}] Initial CRDT snapshot persistence failed`, { cause: error }));
+        }
+    }
+
+    // The durability lifecycle starts only once the reset is finalized: until
+    // then the loaded project is not the durable one, and an autosave
+    // compacting it would move the authority past the one the reset recorded.
+    const finalized = await finalizeProjectReset();
+    if (!finalized) {
+        durable = false;
+        runCommittedStep('project durability pending', markProjectDurabilityPending);
+    }
+
+    if (finalized && isCurrent()) {
+        runCommittedStep('CRDT durability lifecycle start', () => setAutoSaveHandle(startCrdtAutoSave()));
+    }
+
+    if (degraded && isCurrent()) {
+        runCommittedStep('recovery warning', () =>
+            notifyUser('Project loaded with recovery errors. Save a new copy before closing.', 'warning')
+        );
+    }
+
+    return { degraded, durable };
+}
+
+function restartPreviousProjectPersistence(context: ReplacementContext): void {
+    try {
+        setAutoSaveHandle(startCrdtAutoSave());
+    } catch (restartError) {
+        logger.error(
+            new Error(`[${context}] Previous CRDT durability lifecycle restart failed`, { cause: restartError })
+        );
+    }
+}
+
+function restorePreviousAudioGraph(context: ReplacementContext): void {
     let stripsRestored = false;
     try {
-        stripsRestored = ensureTrackStrips().status === 'ready';
+        stripsRestored =
+            retainedProjectTransition.runWithoutOutgoingEditTracking(() => ensureTrackStrips()).status === 'ready';
     } catch (error) {
         logger.error(new Error(`[${context}] Previous audio graph restoration failed`, { cause: error }));
     }
@@ -97,22 +364,22 @@ export async function replaceProjectData({
 }: ReplaceProjectDataInput): Promise<ProjectReplacementResult> {
     let cancelPreparedStoredCandidate: (() => void) | undefined;
     const currentProject = projectStore.value;
-    // Captured before the load claims the flags, so an abort can hand the
-    // previous session back exactly as it was. Every abort returning through
+    // Claim the flags once before the load proceeds so an abort can hand the
+    // previous session back exactly as it was (`retainedProjectTransition`
+    // keeps the first transition's original flags if an overlapping replacement
+    // supersedes while `loading` is already true). Every abort returning through
     // `abortProjectReplacement` has left the previous session intact: none has
     // published any of the incoming project (hydration happens only in the
     // committed batch), and the audio-graph teardown abort rebuilds the previous
     // graph via `restorePreviousAudioGraph`. Mirrors `newProject`'s
-    // `previousTransientState` / `failNewProjectActivation` pair.
+    // `retainedProjectTransition.claimLoading` / `failNewProjectActivation` pair.
     //
     // The one exception is a throw *after* the CRDT authority switch, which is
     // not an abort at all — the previous session no longer exists to restore,
     // and `restorePreviousAudioGraph` is a no-op there because the projection
     // reset has already emptied the track store. That path returns through
     // `failProjectReplacement` instead.
-    const previousTransientState = currentProject
-        ? { initialized: currentProject.initialized, loading: currentProject.loading }
-        : null;
+    //
     // Claiming and restoring are one decision and need the same predicate. Every
     // caller allocates its transaction before a long await — `loadRecentProject`
     // before the project JSON read, `pickAndImportProjectFile` before
@@ -127,7 +394,7 @@ export async function replaceProjectData({
     // returns false once a newer one is active — so skipping the write never
     // skips it for a load that goes on to publish.
     if (currentProject && transaction.canActivate() && (shouldProceed === undefined || shouldProceed())) {
-        projectStore.set({ ...currentProject, loading: true, initialized: false });
+        retainedProjectTransition.claimLoading(currentProject, { loading: true, initialized: false }, transaction);
     }
 
     function abortProjectReplacement(): ProjectReplacementResult {
@@ -150,9 +417,7 @@ export async function replaceProjectData({
         // two, so `isCurrent()` implies `canActivate()`. `newProject.ts:31`
         // carries that dead disjunct; left alone, it is not this PR's file.
         if (transaction.canActivate()) {
-            const project = projectStore.value;
-            if (project && previousTransientState) {
-                projectStore.set({ ...project, ...previousTransientState });
+            if (retainedProjectTransition.restoreAfterAbort(transaction)) {
                 // `markDirty` ignored the edits this window committed into the
                 // outgoing project; it is the open project again, so account for them.
                 markOutgoingProjectDirtyAfterAbort();
@@ -208,6 +473,10 @@ export async function replaceProjectData({
         return { status: 'failed' };
     }
 
+    if (!transaction.canActivate() || (shouldProceed !== undefined && !shouldProceed())) {
+        return abortProjectReplacement();
+    }
+
     try {
         if (
             !(await transaction.prepare()) ||
@@ -221,63 +490,28 @@ export async function replaceProjectData({
         return abortProjectReplacement();
     }
 
-    let preparedEmbeddedBuffers: NonNullable<Awaited<ReturnType<typeof importCachedAudioBuffers>>>;
-    let preparedStoredBuffers: Awaited<ReturnType<typeof prepareCachedAudioBuffersFromIdb>>;
-    let referencedIds: string[];
-    try {
-        const audioContext = getAudioContext();
-        referencedIds = collectProjectAudioBufferIds({ data });
-        const embeddedBufferIds = new Set([
-            ...Object.keys(data.audioBuffers ?? {}),
-            ...Object.keys(decodedAudioBuffers ?? {}),
-        ]);
-        const embeddedCandidate = await importCachedAudioBuffers({
-            audioContext,
-            buffers: data.audioBuffers ?? {},
-            decodedBuffers: decodedAudioBuffers,
-            cacheIds: referencedIds,
-            shouldContinue: transaction.isCurrent,
-        });
-        if (!embeddedCandidate) {
-            return abortProjectReplacement();
-        }
-        preparedEmbeddedBuffers = embeddedCandidate;
-
-        preparedStoredBuffers = await prepareCachedAudioBuffersFromIdb({
-            audioContext,
-            bufferIds: referencedIds.filter((id) => !embeddedBufferIds.has(id)),
-            shouldContinue: transaction.isCurrent,
-        });
-        cancelPreparedStoredCandidate = preparedStoredBuffers?.cancel;
-    } catch (error) {
-        logPreparationFailure(context, error);
+    function canProceed(): boolean {
+        return transaction.isCurrent() && (shouldProceed === undefined || shouldProceed());
+    }
+    const preparedAudio = await prepareReplacementAudioBuffers({
+        context,
+        data,
+        decodedAudioBuffers,
+        isCurrent: transaction.isCurrent,
+        canProceed,
+    });
+    if (preparedAudio.status === 'aborted') {
+        cancelPreparedStoredCandidate = preparedAudio.cancelStored;
         return abortProjectReplacement();
     }
+    const { preparedEmbeddedBuffers } = preparedAudio;
+    cancelPreparedStoredCandidate = preparedAudio.preparedStoredBuffers.cancel;
 
-    if (!preparedStoredBuffers || !transaction.isCurrent() || (shouldProceed !== undefined && !shouldProceed())) {
+    const teardown = await teardownRuntimeForProjectSwitch(context, canProceed);
+    if (teardown.status === 'aborted') {
         return abortProjectReplacement();
     }
-
-    const releaseRuntimeTransition = await projectLoadEpoch.acquireRuntimeTransition();
-    try {
-        await stopPlayback();
-        if (!transaction.isCurrent() || (shouldProceed !== undefined && !shouldProceed())) {
-            releaseRuntimeTransition();
-            return abortProjectReplacement();
-        }
-        resetAudioGraph();
-        await unloadPluginsBeforeProjectSwitch();
-        if (!transaction.isCurrent() || (shouldProceed !== undefined && !shouldProceed())) {
-            restorePreviousAudioGraph(context);
-            releaseRuntimeTransition();
-            return abortProjectReplacement();
-        }
-    } catch (error) {
-        logPreparationFailure(context, error);
-        restorePreviousAudioGraph(context);
-        releaseRuntimeTransition();
-        return abortProjectReplacement();
-    }
+    const { releaseRuntimeTransition } = teardown;
 
     let previousPersistenceStopped = false;
     let authorityReplaced = false;
@@ -303,21 +537,6 @@ export async function replaceProjectData({
         return false;
     }
 
-    function restartPreviousProjectPersistence(): void {
-        if (!previousPersistenceStopped) {
-            return;
-        }
-        try {
-            setAutoSaveHandle(startCrdtAutoSave());
-        } catch (restartError) {
-            logger.error(
-                new Error(`[${context}] Previous CRDT durability lifecycle restart failed`, {
-                    cause: restartError,
-                })
-            );
-        }
-    }
-
     try {
         stopActiveAutoSave();
         previousPersistenceStopped = true;
@@ -328,7 +547,7 @@ export async function replaceProjectData({
             () => {
                 authorityReplaced = true;
             },
-            () => transaction.isCurrent() && (shouldProceed === undefined || shouldProceed()),
+            canProceed,
             outgoingProject
         );
         if (reset.status === 'refused') {
@@ -336,10 +555,11 @@ export async function replaceProjectData({
             // project is still the live one and this is an ordinary abort.
             logger.error(new Error(`[${context}] Project reset refused (${reset.reason})`));
             restorePreviousAudioGraph(context);
-            restartPreviousProjectPersistence();
+            restartPreviousProjectPersistence(context);
             return abortProjectReplacement();
         }
         replaced = reset;
+        retainedProjectTransition.commitAuthority();
         // Point of no return: the loaded project now owns the document, so the
         // pedals latched under the old one can never be replayed back into it.
         forgetProjectLatchedPedals();
@@ -354,143 +574,26 @@ export async function replaceProjectData({
             return failProjectReplacement();
         }
         restorePreviousAudioGraph(context);
-        restartPreviousProjectPersistence();
+        if (previousPersistenceStopped) {
+            restartPreviousProjectPersistence(context);
+        }
         return abortProjectReplacement();
     } finally {
         releaseRuntimeTransition();
     }
 
-    let degraded = false;
-    function runCommittedStep(step: string, operation: () => void): void {
-        try {
-            operation();
-        } catch (error) {
-            degraded = true;
-            logger.error(
-                new Error(`[${context}] Committed project replacement failed during ${step}`, { cause: error })
-            );
-        }
-    }
-
     // Playback has stopped, the old graph is gone, and CRDT authority now owns
     // the incoming project. Remaining operations cannot become an abort.
+    const { degraded: commitDegraded } = await commitHydratedProjectStores(context, data, preparedAudio);
 
-    try {
-        try {
-            await clearRuntimeCachedAudioBuffers({ retainedIds: referencedIds });
-        } catch (error) {
-            degraded = true;
-            logger.error(new Error(`[${context}] Committed native material retirement failed`, { cause: error }));
-        }
-        // Notification coalescing only: each write remains independently fallible
-        // and is guarded so one owner failure cannot prevent later owner steps.
-        batchStoreUpdates(() => {
-            runCommittedStep('stored audio buffer publication', preparedStoredBuffers.publish);
-            runCommittedStep('embedded audio buffer publication', preparedEmbeddedBuffers.publish);
-            runCommittedStep('module store reset', resetModuleStoresToDefault);
-            runCommittedStep('arrangement hydration', () =>
-                hydrateArrangementStoreFromProjectData({ data, preserveSavedArrangements: true })
-            );
-            runCommittedStep('module store hydration', () => hydrateModuleStoresFromProjectData(data));
-            runCommittedStep('project metadata publication', () => {
-                projectStore.set({
-                    projectId: data.meta.projectId,
-                    name: data.meta.name,
-                    createdAt: data.meta.createdAt,
-                    updatedAt: data.meta.updatedAt,
-                    keyRoot: data.meta.keyRoot,
-                    scaleName: data.meta.scaleName,
-                    tuning: data.meta.tuning,
-                    productionBrief: data.meta.productionBrief ?? createDefaultProductionBrief(data.meta.createdAt),
-                    dirty: false,
-                    identityMigrationPending: false,
-                    // Loaded from storage, so the identity is already durable —
-                    // no initial-persistence barrier applies to this activation.
-                    identityPersistencePending: false,
-                    // Still loading: `batchStoreUpdates` defers subscriber
-                    // notification to the end of the batch, so the hydration
-                    // writes above have not reached their subscribers yet. The
-                    // dirty tracker is one of them, and it reads this flag to
-                    // tell a load apart from an edit (audit M-011). Cleared
-                    // below, once the flush has drained.
-                    loading: true,
-                    initialized: true,
-                });
-            });
-            runCommittedStep('audio buffer verification', verifyAudioBufferReferences);
-            runCommittedStep('undo history reset', clearUndoHistory);
-        });
-    } catch (error) {
-        degraded = true;
-        logger.error(
-            new Error(`[${context}] Committed project replacement notification flush failed`, { cause: error })
-        );
-    } finally {
-        // The batch has flushed; every hydration subscriber has run. The load
-        // is over only now, so the module that owns that transition says so.
-        //
-        // In `finally` because this is the only write that clears `loading`,
-        // and the `catch` above exists precisely because the flush is modelled
-        // as fallible. A throw there must not leave the session stuck loading
-        // with dirty tracking dead — the same end state the abort paths guard.
-        runCommittedStep('project load completion', finishProjectLoading);
-    }
-
-    if (afterCommit) {
-        try {
-            await afterCommit();
-        } catch (error) {
-            degraded = true;
-            logger.error(
-                new Error(`[${context}] Committed project replacement failed during post-commit persistence`, {
-                    cause: error,
-                })
-            );
-        }
-    }
-
-    try {
-        if (!(await preparedEmbeddedBuffers.persist())) {
-            degraded = true;
-            logger.error(new Error(`[${context}] Committed embedded audio buffer persistence failed`));
-        }
-    } catch (error) {
-        degraded = true;
-        logger.error(new Error(`[${context}] Committed embedded audio buffer persistence threw`, { cause: error }));
-    }
-
-    let durable = true;
-    if (transaction.isCurrent()) {
-        try {
-            await compactProject();
-        } catch (error) {
-            degraded = true;
-            durable = false;
-            runCommittedStep('project durability pending', markProjectDurabilityPending);
-            logger.error(new Error(`[${context}] Initial CRDT snapshot persistence failed`, { cause: error }));
-        }
-    }
-
-    // The durability lifecycle starts only once the reset is finalized: until
-    // then the loaded project is not the durable one, and an autosave
-    // compacting it would move the authority past the one the reset recorded.
-    const finalized = await finalizeProjectReset();
-    if (!finalized) {
-        durable = false;
-        runCommittedStep('project durability pending', markProjectDurabilityPending);
-    }
-
-    if (finalized && transaction.isCurrent()) {
-        runCommittedStep('CRDT durability lifecycle start', () => {
-            setAutoSaveHandle(startCrdtAutoSave());
-        });
-    }
-
-    if (degraded && transaction.isCurrent()) {
-        runCommittedStep('recovery warning', () => {
-            notifyUser('Project loaded with recovery errors. Save a new copy before closing.', 'warning');
-        });
-    }
+    const { degraded, durable } = await settleCommittedProjectPersistence({
+        context,
+        afterCommit,
+        preparedEmbeddedBuffers,
+        initialDegraded: commitDegraded,
+        isCurrent: transaction.isCurrent,
+        finalizeProjectReset,
+    });
 
     return { status: 'committed', degraded, durable };
 }

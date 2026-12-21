@@ -77,11 +77,6 @@ export type TrackStripsPorts = Readonly<{
     deviceCollaborators: EngineDeviceCollaborators;
     readTransportBuffer: () => SharedArrayBuffer | null;
     getAdjustmentBusForTrack: (trackId: string) => AudioNode | null;
-    /**
-     * Mute and solo ensure their strip through the assembled engine, so a spec
-     * that replaces the engine's `ensureTrackStrip` still sees these calls.
-     */
-    ensureTrackStripThroughEngine: (trackId: string) => void;
 }>;
 
 type StripState = TrackStripsPorts &
@@ -206,10 +201,20 @@ function ensureBusStripInGraph(state: StripState, busId: string): RuntimeGraphMu
     let node = state.busNodes.get(busId);
     let created = false;
     if (!node) {
+        const hadTrackStrip = state.trackNodes.has(busId);
         ensureTrackStripInGraph(state, busId);
         const trackNode = state.trackNodes.get(busId);
         if (!trackNode) {
             throw new Error(`Failed to create track strip for bus ${busId}`);
+        }
+        if (!hadTrackStrip && !state.lifecycle.isFallback() && busId !== 'master' && state.trackNodes.has('master')) {
+            try {
+                trackNode.setOutput('master');
+            } catch (error) {
+                state.trackNodes.delete(busId);
+                trackNode.dispose();
+                throw error;
+            }
         }
         node = new BusNode(busId, trackNode);
         state.busNodes.set(busId, node);
@@ -367,11 +372,9 @@ export function createTrackStrips(ports: TrackStripsPorts): TrackStrips {
         scheduleTrackPan: (trackId, pan, time) => trackNodes.get(trackId)?.schedulePanAutomation(pan, time),
         cancelTrackAutomationRamps: () => cancelTrackAutomationRamps(state),
         setTrackMute: (trackId, muted) => {
-            ports.ensureTrackStripThroughEngine(trackId);
             trackNodes.get(trackId)?.setMute(muted);
         },
         setTrackSoloGate: (trackId, gated) => {
-            ports.ensureTrackStripThroughEngine(trackId);
             trackNodes.get(trackId)?.setSoloGate(gated);
         },
         getTrackPeakLevel: (trackId) => trackNodes.get(trackId)?.getPeakLevel() ?? 0,

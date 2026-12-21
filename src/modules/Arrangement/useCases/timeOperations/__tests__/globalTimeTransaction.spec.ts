@@ -582,7 +582,7 @@ describe('executeGlobalTimeOperation', () => {
             })
         );
         expect(dependencies.prepareTimelineMapTimeOperation).toHaveBeenCalledWith({
-            operation: { type: 'insert', atBeat: 6, durationBeats: 2 },
+            operation: { type: 'duplicate', startBeat: 4, endBeat: 6 },
         });
         expect(dependencies.prepareMidiGlobalTimeTransaction).toHaveBeenCalledWith(
             expect.objectContaining({

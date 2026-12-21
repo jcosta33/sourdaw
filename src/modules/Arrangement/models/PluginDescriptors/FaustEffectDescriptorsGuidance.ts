@@ -445,6 +445,15 @@ export const FAUST_EFFECT_DESCRIPTORS_GUIDANCE = [
             ['Too low a crossover leaves wide bass content unstable in mono playback.'],
             NO_SOURCE_SPECIFIC_MODULATION
         ),
+        mono_bass_steep: parameterGuidance(
+            'Steep mono-bass slope',
+            'On cuts the side signal 24 dB per octave below mono_bass, 6 dB down at the crossover; off keeps the older, gentler 6 dB per octave filter.',
+            1,
+            1,
+            ['Leave it on: mono_bass then sets a clean crossover where the side signal is down 6 dB.'],
+            ['Off lets side bass an octave below mono_bass keep nearly half its level.'],
+            NO_SOURCE_SPECIFIC_MODULATION
+        ),
     }),
     descriptorGuidance('faust-de-esser', faustEffectGuidance, undefined, {
         threshold: parameterGuidance(

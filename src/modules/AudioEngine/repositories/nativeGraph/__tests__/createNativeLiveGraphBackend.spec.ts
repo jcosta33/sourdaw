@@ -72,10 +72,11 @@ describe('createNativeLiveGraphBackend', () => {
         const finalize = vi.fn(() => {
             throw new Error('retired NAM start');
         });
-        await expect(backend.rollAtFinalAdmission(2.5, finalize)).resolves.toMatchObject({
+        await expect(backend.rollAtFinalAdmission(2.5, finalize)).resolves.toEqual({
             acceptance: 'rejected',
             application: 'not-applied',
             reason: 'retired NAM start',
+            attachedCrumbs: [],
         });
         expect(finalize).toHaveBeenCalledTimes(1);
         expect(applyGraphCommands).not.toHaveBeenCalled();
@@ -456,14 +457,40 @@ describe('createNativeLiveGraphBackend', () => {
 
         const result = await createNativeLiveGraphBackend({ transport }).apply(BATCH);
 
-        // No call reached the engine, so nothing attached: the empty report is
-        // the honest one, not an omission.
+        // The transport was invoked, so a missing reply cannot prove non-admission.
         expect(result).toEqual({
             acceptance: 'rejected',
             application: 'not-applied',
+            admissionUnknown: true,
             reason: 'bridge command not exposed',
             attachedCrumbs: [],
         });
+    });
+
+    it('marks an unreadable reply after invocation when its consumer closes, and releases its lease', async () => {
+        const entered = Promise.withResolvers<void>();
+        const reply = Promise.withResolvers<unknown>();
+        let admittedLease: string | undefined;
+        const transport = stubTransport(({ batch }) => {
+            admittedLease = batch.timelineLease;
+            entered.resolve();
+            return reply.promise;
+        });
+        const timelineSampleLifecycle = vi.fn(transport.timelineSampleLifecycle);
+        const backend = createNativeLiveGraphBackend({ transport: { ...transport, timelineSampleLifecycle } });
+        const pending = backend.apply(BATCH);
+        await entered.promise;
+        backend.dispose();
+        reply.resolve({ acceptance: 'accepted', application: 'maybe' });
+        await expect(pending).resolves.toMatchObject({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            admissionUnknown: true,
+        });
+        expect(admittedLease).toEqual(expect.any(String));
+        expect(timelineSampleLifecycle.mock.calls.filter(([request]) => request.action === 'release')).toEqual([
+            [{ action: 'release', lease: admittedLease }],
+        ]);
     });
 
     it('throws on an answer that is no outcome at all, rather than passing it as a result', async () => {

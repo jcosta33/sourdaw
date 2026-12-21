@@ -11,12 +11,8 @@ import {
     planReviewRisk,
     reviewStanceFloor,
 } from '../reviewRiskPolicy.ts';
-import {
-    BOOTSTRAP_PATH,
-    commandEntries,
-    trustedDependencyGraphs,
-    trustedLocalImportClosure,
-} from '../trustedGithubWriteBootstrap.ts';
+import { BOOTSTRAP_PATH, commandEntries, trustedDependencyGraphs } from '../trustedGithubWriteBootstrap.ts';
+import { trustedLocalImportClosure } from '../trustedLocalImportClosure.ts';
 
 import type { ReviewChangedPath } from '../reviewDiffSummary.ts';
 import type { ReviewRiskClass, ReviewRiskPlan, ReviewStanceId } from '../reviewRiskPolicy.ts';

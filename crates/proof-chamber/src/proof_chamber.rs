@@ -8,6 +8,8 @@
 /// freeze, shimmer (granular pitch shifter in feedback), and pre-delay.
 use std::f32::consts::TAU;
 
+use crate::predelay_transition::PredelayTransition;
+
 use crate::decay_eq::{one_pole_magnitude, Biquad, DecayRateEq, NUM_PROBES};
 use crate::early_reflections::EarlyReflections;
 use crate::output_stage::OutputStage;
@@ -582,7 +584,7 @@ pub struct ProofChamber {
 
     // Pre-delay
     predelay: DelayLine,
-    predelay_len: usize,
+    predelay_transition: PredelayTransition,
 
     // Tank — left half
     left_mod_ap: DelayLine, // modulated allpass delay
@@ -815,7 +817,10 @@ impl ProofChamber {
             ],
 
             predelay: DelayLine::new(predelay_max),
-            predelay_len: ((15.0 / 1000.0) * sample_rate) as usize,
+            predelay_transition: PredelayTransition::new(
+                ((15.0 / 1000.0) * sample_rate) as usize,
+                sample_rate,
+            ),
 
             // Seeded at 0.75 to match `self.size = 0.75` and the Dutch Oven
             // plate default, so an untouched plate renders the room size it
@@ -916,7 +921,8 @@ impl ProofChamber {
         self.early_reflections.reset(sample_rate, 0.75);
 
         self.predelay.reset();
-        self.predelay_len = ((15.0 / 1000.0) * sample_rate) as usize;
+        self.predelay_transition =
+            PredelayTransition::new(((15.0 / 1000.0) * sample_rate) as usize, sample_rate);
 
         self.left_mod_ap.reset();
         self.left_mod_ap_gain = -0.70;
@@ -976,8 +982,9 @@ impl ProofChamber {
             "damping" => self.damping = value.clamp(0.0, 0.9999),
             "predelay" => {
                 self.predelay_ms = value.clamp(0.0, 500.0);
-                self.predelay_len = ((value / 1000.0) * self.sample_rate) as usize;
-                self.predelay_len = self.predelay_len.min(self.predelay.len - 1);
+                let delay =
+                    (((value / 1000.0) * self.sample_rate) as usize).min(self.predelay.len - 1);
+                self.predelay_transition.set(delay);
             }
             "size" => {
                 let clamped = value.clamp(0.0, 1.0);
@@ -1147,7 +1154,8 @@ impl ProofChamber {
 
             // Pre-delay
             self.predelay.write(mono);
-            let predelayed = self.predelay.read(self.predelay_len);
+            let predelay = &self.predelay;
+            let predelayed = self.predelay_transition.read(|delay| predelay.read(delay));
 
             // Early reflections, tapped off the same point the FDN taps.
             let early = self.early_reflections.process(predelayed);

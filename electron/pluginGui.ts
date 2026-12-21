@@ -63,9 +63,15 @@ export type CreateEditorWindowRequest = {
     readonly instanceId: string;
 };
 
-/** What `create` answers the addon: a handle, or a reason. */
+/**
+ * What `create` answers the addon: a handle, or a reason.
+ *
+ * `handle` and `error` mirror the addon's `Option` fields, which napi reads only
+ * as an absent or `undefined` property. A `null` is not "none" to it: it is
+ * converted as the inner type and fails the whole open.
+ */
 export type CreateEditorWindowResponse = {
-    readonly handle: Buffer | null;
+    readonly handle?: Buffer;
     readonly parented: boolean;
     /**
      * The display scale the window was created at. The shell is the only side
@@ -73,7 +79,7 @@ export type CreateEditorWindowResponse = {
      * — VST3 on Windows and X11 — cannot be sized correctly without it.
      */
     readonly scaleFactor: number;
-    readonly error: string | null;
+    readonly error?: string;
 };
 
 export type EditorWindowSizeRequest = {
@@ -246,7 +252,6 @@ const usableScaleFactor = (reported: number): number =>
     Number.isFinite(reported) && reported > 0 ? reported : UNSCALED;
 
 const failure = (error: string): CreateEditorWindowResponse => ({
-    handle: null,
     parented: false,
     scaleFactor: UNSCALED,
     error,
@@ -733,7 +738,6 @@ export const createPluginWindowHost = (deps: PluginWindowHostDeps): PluginWindow
                 handle: window.getNativeWindowHandle(),
                 parented,
                 scaleFactor,
-                error: null,
             };
         } catch (error) {
             editors.delete(request.label);

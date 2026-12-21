@@ -45,6 +45,7 @@ import {
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
     DOC_PREFIX_ROOT,
+    captureProjectRevision,
     createCrdtDoc,
     getCrdtDoc,
     registerCrdtStorageRuntime,
@@ -71,8 +72,10 @@ import { fillTransportRegisteredPorts } from '../../../__tests__/fillRegisteredP
 import { countSettledTakes } from '../countSettledTakes';
 import { finalizeAutomaticRecording } from '../finalizeAutomaticRecording';
 import { isTransportIdle } from '../isTransportIdle';
+import { notePanicParticipants } from '../notePanicParticipants';
 import { recordingLifecycle } from '../recordingLifecycle';
 import { stopActiveRecording } from '../stopActiveRecording';
+import { stopPlayback } from '../stopPlayback';
 import { toggleRecording } from '../toggleRecording';
 
 beforeEach(() => {
@@ -85,6 +88,8 @@ beforeEach(() => {
 });
 
 registerSupportingServicePorts();
+const settleGeneratedNotes = vi.fn(() => Promise.resolve());
+notePanicParticipants.configure({ settleGeneratedNotes, voiceReleases: [] });
 // The voices this spec's live notes sound through, as the composition root registers them.
 builtinSynthVoice.configure(synthVoices);
 
@@ -406,6 +411,28 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
+    });
+
+    it('stops an already parked transport without changing the project revision', async () => {
+        transportStore.set({
+            ...transportStore.value!,
+            isPlaying: false,
+            isRecording: false,
+            playheadPosition: 0,
+            loopStart: 0,
+            loopEnd: 0,
+        });
+        flushAutomergeStorageWrites();
+        const before = captureProjectRevision();
+        mocks.stopAudioRecording.mockClear();
+        settleGeneratedNotes.mockClear();
+
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        expect(mocks.stopAudioRecording).toHaveBeenCalled();
+        expect(settleGeneratedNotes).toHaveBeenCalled();
+        expect(captureProjectRevision()).toBe(before);
     });
 
     it('counts no settled take when the root moves while the commit is parked', async () => {

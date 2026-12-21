@@ -62,6 +62,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     getCachedAudioBuffer: mocks.getCachedAudioBuffer,
     cacheAudioBuffer: vi.fn(),
     stopTrackInputMonitoring: vi.fn(),
+    getTrackStrip: vi.fn(),
     removeTrackStrip: vi.fn(),
 }));
 vi.mock('#/modules/Knead/useCases', async (importOriginal) => ({

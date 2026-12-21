@@ -1203,6 +1203,7 @@ const ENGINE_SPLITS: Readonly<Record<string, DeviceEngineSplit>> = {
             `${CHAMBER}/early_reflections.rs`,
             `${CHAMBER}/lib.rs`,
             `${CHAMBER}/output_stage.rs`,
+            `${CHAMBER}/predelay_transition.rs`,
             `${CHAMBER}/vintage.rs`,
         ],
     },

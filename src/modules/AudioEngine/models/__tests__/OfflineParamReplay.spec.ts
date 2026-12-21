@@ -9,7 +9,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { shippedWasmModule } from '../../testing/shippedWasmModules';
 import { type KneadInstance } from '../../wasm/daw_dsp.js';
-import { applyKneadParam } from '../OfflineParamReplay';
+import { applyKneadParam, listOfflineReplayedParameters } from '../OfflineParamReplay';
 
 const SAMPLE_RATE = 48_000;
 const BLOCK_FRAMES = 128;
@@ -49,6 +49,24 @@ function render(writes: readonly number[]): Rendered {
         engine.free();
     }
 }
+
+describe('listOfflineReplayedParameters', () => {
+    it.each(['proof', 'Proof', 'PROOF'])(
+        'strips ab_bypass for %s offline replay while keeping other parameters',
+        (deviceType) => {
+            expect(listOfflineReplayedParameters(deviceType, { ab_bypass: 1, lim_lookahead: 10 })).toEqual([
+                ['lim_lookahead', 10],
+            ]);
+        }
+    );
+
+    it('keeps ab_bypass for non-Proof device types', () => {
+        expect(listOfflineReplayedParameters('gluten', { ab_bypass: 1, threshold: -12 })).toEqual([
+            ['ab_bypass', 1],
+            ['threshold', -12],
+        ]);
+    });
+});
 
 describe('applyKneadParam', () => {
     it('ignores a non-finite shift, leaving the engine as if it was never sent', () => {

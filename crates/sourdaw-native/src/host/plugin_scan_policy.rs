@@ -4,6 +4,33 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::commands::filesystem::canonicalize_through_missing_tail;
 use crate::host::plugin_folder_grants::{self, ForbiddenRoots};
+use daw_plugin_host::pinned_directory::{DirectoryIdentity, PinRefusal, PinnedDirectory};
+
+/// Whether an authorized scan root existed as a real directory when the
+/// policy inspected it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthorizedDirectory {
+    /// The directory existed at authorization time and carried this platform
+    /// identity.
+    Present(DirectoryIdentity),
+    /// The path did not exist or was not a directory at authorization time.
+    Absent,
+}
+
+/// A scan root the policy authorized, bound to the directory identity on disk
+/// at authorization time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthorizedScanRoot {
+    pub canonical: PathBuf,
+    pub directory: AuthorizedDirectory,
+}
+
+/// Why authorizing and binding a scan root failed.
+#[derive(Debug)]
+pub enum ScanRootOpenError {
+    Policy(ScanPathRefusal),
+    Pin(PinRefusal),
+}
 
 #[derive(Debug, Clone)]
 pub struct PluginScanPolicy {
@@ -189,6 +216,31 @@ impl PluginScanPolicy {
         }
 
         Err(ScanPathRefusal::Unauthorized(requested_path))
+    }
+
+    /// Authorize a scan root and bind the decision to the directory on disk
+    /// at authorization time without retaining an open handle.
+    pub fn authorize_scan_root_with_identity(
+        &self,
+        requested_path: &Path,
+    ) -> Result<AuthorizedScanRoot, ScanRootOpenError> {
+        let canonical = self
+            .authorize_scan_root(requested_path)
+            .map_err(ScanRootOpenError::Policy)?;
+        let directory = match PinnedDirectory::open(&canonical) {
+            Ok(dir) => {
+                let identity = dir
+                    .identity()
+                    .map_err(|error| ScanRootOpenError::Pin(PinRefusal::Io(error)))?;
+                AuthorizedDirectory::Present(identity)
+            }
+            Err(PinRefusal::NotFound | PinRefusal::NotADirectory) => AuthorizedDirectory::Absent,
+            Err(refusal) => return Err(ScanRootOpenError::Pin(refusal)),
+        };
+        Ok(AuthorizedScanRoot {
+            canonical,
+            directory,
+        })
     }
 
     /// Whether `path` is one of this policy's own platform roots, compared
@@ -1419,5 +1471,32 @@ mod tests {
                 assert_unauthorized(&policy, &respelled(outside, r"\Outside", r"\OUTSIDE"));
             }
         }
+    }
+
+    #[test]
+    fn authorize_scan_root_with_identity_captures_present_and_absent() {
+        let tree = TempTree::create("policy-authorize-with-identity");
+        let root = tree.dir("root");
+        let absent = tree.path("absent");
+        let policy = PluginScanPolicy::with_allowed_roots(vec![root.clone(), absent.clone()]);
+        let expected_identity = PinnedDirectory::open(&root)
+            .expect("present root opens")
+            .identity()
+            .expect("present root identity reads");
+
+        let authorized_present = policy
+            .authorize_scan_root_with_identity(&root)
+            .expect("present root authorizes");
+        assert_eq!(authorized_present.canonical, root);
+        assert_eq!(
+            authorized_present.directory,
+            AuthorizedDirectory::Present(expected_identity)
+        );
+
+        let authorized_absent = policy
+            .authorize_scan_root_with_identity(&absent)
+            .expect("absent root authorizes");
+        assert_eq!(authorized_absent.canonical, absent);
+        assert_eq!(authorized_absent.directory, AuthorizedDirectory::Absent);
     }
 }

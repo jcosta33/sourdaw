@@ -11,9 +11,9 @@ import {
     type PeerMessage,
 } from '../../../models/CollaborationTypes';
 import { DOC_ID_ASSET } from '../../../models/SyncChannelConstants';
+import { configureCollaborationAssetOwner } from '../../../ports/collaborationAssetOwner';
 import { collaborationStore } from '../../../stores/collaborationStore';
 import { createSession } from '../createSession';
-import { configureCollaborationAssetOwner } from '../getCollaborationAssetOwnerId';
 import { joinSession } from '../joinSession';
 import { leaveSession } from '../leaveSession';
 import { onPresence } from '../onPresence';

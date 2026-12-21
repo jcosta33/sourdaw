@@ -21,6 +21,7 @@ pub mod early_reflections;
 pub mod fdn;
 pub mod hybrid;
 pub mod output_stage;
+mod predelay_transition;
 pub mod proof_chamber;
 pub mod reverse;
 pub mod spring;

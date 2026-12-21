@@ -11,6 +11,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { gainEnvelopeStore, type Track } from '#/modules/Arrangement/stores';
+import { transportStore } from '#/modules/Transport/stores';
 
 const mocks = vi.hoisted(() => ({
     setEngineTransportMaps: vi.fn(),
@@ -51,8 +52,10 @@ import {
 } from '../../../models/AudioGraphBackend';
 import { type EngineLoopRegion, type EngineTransportMaps } from '../../../models/EngineTransportPosition';
 import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { clipProgrammeSource } from '../clipProgrammeSource';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { readLiveGraphProgramme } from '../readLiveGraphProgramme';
+import { rearmNativeLiveMidiWriterInPlace } from '../rearmNativeLiveMidiWriterInPlace';
 import { updateNativeLiveGraphSessionTransportMaps } from '../updateNativeLiveGraphSessionTransportMaps';
 
 const SAMPLE_RATE = 48_000;
@@ -165,6 +168,8 @@ function installSession(scheduledStripIds: readonly string[]): void {
         ],
         sampleRate: SAMPLE_RATE,
         scheduledStripIds: new Set(scheduledStripIds),
+        installedClipCounts: new Map(scheduledStripIds.map((id) => [id, 1])),
+        flatTempoBpm: 120,
         capacityExcludedClipIds: new Set(),
     };
 }
@@ -212,6 +217,103 @@ function clipBatchShape(batch: AudioGraphCommandBatch | undefined): unknown[] | 
 }
 
 describe('re-placing the clip programme when the loop region moves', () => {
+    it('keeps installed clips but invalidates the clock after an uncertain changed-loop map', async () => {
+        installSession(['compensated']);
+        const installed = nativeLiveGraphSession.clipProgrammeSource;
+        const backend = nativeLiveGraphSession.backend;
+        mocks.setEngineTransportMaps.mockRejectedValueOnce(new Error('map reply lost'));
+        await expect(updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) })).rejects.toThrow(
+            'map reply lost'
+        );
+        expect(applied).toEqual([]);
+        expect(nativeLiveGraphSession.backend).toBe(backend);
+        expect(nativeLiveGraphSession.clipProgrammeSource).toEqual({ ...installed, flatTempoBpm: null });
+        expect(nativeLiveGraphSession.clipProgrammeSource?.stripTracks).toBe(installed?.stripTracks);
+        expect(nativeLiveGraphSession.clipProgrammeSource?.installedClipCounts).toBe(installed?.installedClipCounts);
+        expect(nativeLiveGraphSession.clipProgrammeSource?.scheduledStripIds).toBe(installed?.scheduledStripIds);
+    });
+
+    it('keeps installed clips but invalidates the clock when loop rearm throws before recutting', async () => {
+        installSession(['compensated']);
+        const installed = nativeLiveGraphSession.clipProgrammeSource;
+        const backend = nativeLiveGraphSession.backend;
+        mocks.setEngineTransportMaps.mockResolvedValueOnce(appliedMaps(true));
+        vi.mocked(rearmNativeLiveMidiWriterInPlace).mockRejectedValueOnce(new Error('rearm failed'));
+        await expect(updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) })).rejects.toThrow(
+            'rearm failed'
+        );
+        expect(applied).toEqual([]);
+        expect(nativeLiveGraphSession.backend).toBe(backend);
+        expect(nativeLiveGraphSession.clipProgrammeSource).toEqual({ ...installed, flatTempoBpm: null });
+        expect(nativeLiveGraphSession.clipProgrammeSource?.stripTracks).toBe(installed?.stripTracks);
+        expect(nativeLiveGraphSession.clipProgrammeSource?.installedClipCounts).toBe(installed?.installedClipCounts);
+        expect(nativeLiveGraphSession.clipProgrammeSource?.scheduledStripIds).toBe(installed?.scheduledStripIds);
+    });
+
+    it('drops the installed source after an uncertain recut and sends no later recut', async () => {
+        installSession(['compensated']);
+        const apply = vi.fn(() =>
+            Promise.resolve({
+                acceptance: 'accepted' as const,
+                application: 'needs-reconcile' as const,
+                compensation: 'not-attempted' as const,
+                reason: 'uncertain',
+                runtimeRevision: 1,
+                reports: [],
+            })
+        );
+        nativeLiveGraphSession.backend = { backendId: 'native/live', apply, dispose: () => undefined };
+        mocks.setEngineTransportMaps.mockResolvedValueOnce(appliedMaps(true));
+        await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
+        expect(apply).toHaveBeenCalledOnce();
+        expect(nativeLiveGraphSession.clipProgrammeSource).toBeNull();
+        mocks.setEngineTransportMaps.mockResolvedValueOnce(appliedMaps(true));
+        await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith({ ...LOOP, endSeconds: 5 }) });
+        expect(apply).toHaveBeenCalledOnce();
+    });
+
+    it('seeds a witness only when startup maps and actual projection agree', () => {
+        const base = {
+            topology: { stripTracks: [] },
+            session: { sampleRate: SAMPLE_RATE, transportMaps: mapsWith(null) },
+            rebound: { commands: [] },
+            exclusions: [],
+        };
+        expect(clipProgrammeSource({ ...base, projectedFlatTempoBpm: 120 }).flatTempoBpm).toBe(120);
+        expect(clipProgrammeSource({ ...base, projectedFlatTempoBpm: 130 }).flatTempoBpm).toBeNull();
+        expect(clipProgrammeSource(base).flatTempoBpm).toBeNull();
+    });
+
+    it('keeps a same-loop refusal but invalidates an uncertain changed-loop write', async () => {
+        installSession(['compensated']);
+        nativeLiveGraphSession.loopRegion = LOOP;
+        nativeLiveGraphSession.loopEnabled = true;
+        mocks.setEngineTransportMaps.mockResolvedValueOnce({ outcome: 'declined', reason: 'unknown' });
+        await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
+        expect(nativeLiveGraphSession.clipProgrammeSource?.flatTempoBpm).toBe(120);
+        mocks.setEngineTransportMaps.mockResolvedValueOnce({ outcome: 'declined', reason: 'unknown' });
+        await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith({ ...LOOP, endSeconds: 5 }) });
+        expect(nativeLiveGraphSession.clipProgrammeSource?.flatTempoBpm).toBeNull();
+        expect(applied).toEqual([]);
+    });
+
+    it('invalidates the witness if an applied loop recut used a different projection clock', async () => {
+        installSession(['compensated']);
+        const previous = transportStore.value;
+        if (!previous) {
+            throw new Error('Expected transport state');
+        }
+        try {
+            transportStore.set({ ...previous, tempo: 130 });
+            mocks.setEngineTransportMaps.mockResolvedValueOnce(appliedMaps(true));
+            await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
+            expect(applied).toHaveLength(1);
+            expect(nativeLiveGraphSession.clipProgrammeSource?.flatTempoBpm).toBeNull();
+        } finally {
+            transportStore.set(previous);
+        }
+    });
+
     it('clears and re-cuts the scheduled strips for the region the engine now loops', async () => {
         installSession(['compensated']);
         mocks.setEngineTransportMaps.mockResolvedValueOnce(appliedMaps(true));
@@ -361,7 +463,10 @@ describe('the native clip slots a compensated clip cut at the seam spends', () =
 
         // Nothing reaches the engine: no clear, and no part of either clip.
         expect(applied).toEqual([]);
-        expect(nativeLiveGraphSession.clipProgrammeSource).toBe(installed);
+        expect(nativeLiveGraphSession.clipProgrammeSource).toMatchObject({ flatTempoBpm: null });
+        expect(nativeLiveGraphSession.clipProgrammeSource.stripTracks).toBe(installed.stripTracks);
+        expect(nativeLiveGraphSession.clipProgrammeSource.installedClipCounts).toBe(installed.installedClipCounts);
+        expect(nativeLiveGraphSession.clipProgrammeSource.scheduledStripIds).toBe(installed.scheduledStripIds);
         expect(mocks.notifyUser).toHaveBeenCalledTimes(1);
         expect(mocks.notifyUser).toHaveBeenCalledWith(
             expect.stringContaining('keeps the clips placed for the previous loop'),

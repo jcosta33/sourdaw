@@ -182,8 +182,8 @@ export function trustedPublishRuntime(env: NodeJS.ProcessEnv = process.env): Tru
 
 /**
  * Flag-authored metadata overrides for one publication. `model` is pre-normalized by argv parsing;
- * `milestone`, `projects`, and `labels` are validated against live tracker state before anything is
- * written.
+ * `milestone`, explicit `projects`, and `labels` are validated against live tracker state before
+ * anything is written. Projects are opt-in only: no issue, subject or type can supply them.
  */
 export type PublishMetadataFlags = {
     model?: string;
@@ -192,10 +192,7 @@ export type PublishMetadataFlags = {
     labels?: string[];
 };
 
-/**
- * The half of a pull request's metadata the author App can read. Project membership is not in it:
- * it is read separately, through the operator credential, and only when a target project exists.
- */
+/** The pull request metadata the author App reads and writes. */
 export type PullRequestLabelMetadata = {
     labels: string[];
     /** Fenced authorship labels (`Authored by …` description) the pull request wears now. */
@@ -203,13 +200,12 @@ export type PullRequestLabelMetadata = {
     milestoneTitle?: string;
 };
 
-export type PullRequestMetadata = PullRequestLabelMetadata & { projectTitles: string[] };
-
 /** The metadata a publication must leave on its pull request. `labels` leads with the model label. */
 export type PublishMetadataTarget = {
     model: string;
     labels: string[];
     milestoneTitle?: string;
+    /** Only explicit `--project` flags may populate this list. */
     projectTitles: string[];
 };
 
@@ -327,7 +323,17 @@ export function trackerMetadataFromIssueRow(row: IssueTrackerRow): {
     };
 }
 
-/** One parser for both `projectItems` rows: an issue's and a pull request's carry the same shape. */
+export function openMilestoneTitlesFromRows(rows: unknown): string[] {
+    if (!Array.isArray(rows)) {
+        fail('open milestone lookup returned malformed data');
+    }
+    return rows.flatMap((row) => {
+        const title = titleOf(row);
+        return title === undefined ? [] : [title];
+    });
+}
+
+/** The project titles carried by a pull request's `projectItems` row, deduped. */
 export function projectTitlesFromRow(row: { projectItems?: unknown[] }): string[] {
     return [
         ...new Set(
@@ -337,16 +343,6 @@ export function projectTitlesFromRow(row: { projectItems?: unknown[] }): string[
             })
         ),
     ];
-}
-
-export function openMilestoneTitlesFromRows(rows: unknown): string[] {
-    if (!Array.isArray(rows)) {
-        fail('open milestone lookup returned malformed data');
-    }
-    return rows.flatMap((row) => {
-        const title = titleOf(row);
-        return title === undefined ? [] : [title];
-    });
 }
 
 /** `gh project list --format json` answers `{"projects":[...],"totalCount":N}`, not a bare array. */
@@ -417,6 +413,11 @@ export function canonicalProjectTitle(title: string, knownTitles: string[]): str
     if (canonical === undefined) {
         fail(`--project "${title}" matches no project in gh project list for ${REQUIRED_REPOSITORY}'s owner`);
     }
+    if (/[\r\n]/.test(canonical)) {
+        return fail(
+            `--project ${JSON.stringify(canonical)} contains a CR or LF line break; refusing a title gh cannot round-trip`
+        );
+    }
     return canonical;
 }
 
@@ -441,9 +442,9 @@ export function canonicalLabelName(name: string, knownLabels: LabelRow[]): strin
 }
 
 /**
- * `priority:` and `status:` are issue-workflow namespaces — the boards' status follows issue
- * labels — so they never describe a pull request and are dropped from inheritance, and so are
- * authorship labels: the authorship namespace is no longer a name prefix but the `Authored by `
+ * `priority:` and the retired `status:` workflow labels never describe a pull request, so they are
+ * dropped from inheritance; the native issue status is the workflow state. Authorship labels are
+ * dropped too: the authorship namespace is no longer a name prefix but the `Authored by `
  * description, which `ensureModelLabel` is the only writer of, so such a label belongs to the
  * authoring-model mechanism alone — set from the recorded or flagged model, never inherited from
  * an issue. Triage labels need no exclusion: they are never inherited, because they do not appear
@@ -478,23 +479,6 @@ export function derivedLabelFromSubject(subject: string): string | undefined {
 }
 
 /**
- * Where an issueless lane's pull request belongs, keyed by the type label its subject derives: the
- * boards an issue-bound lane would inherit through its issue. A type that derives no label lands on
- * no board either, and the derived title is still proven against the live project listing before it
- * is applied — this table names a board, it does not assert one exists.
- */
-const TYPE_LABEL_PROJECTS: ReadonlyMap<string, string> = new Map([
-    ['bug', 'Sourdaw Bugs'],
-    ['enhancement', 'Sourdaw Roadmap'],
-    ['documentation', 'Sourdaw Roadmap'],
-]);
-
-export function derivedProjectFromSubject(subject: string): string | undefined {
-    const label = derivedLabelFromSubject(subject);
-    return label === undefined ? undefined : TYPE_LABEL_PROJECTS.get(label);
-}
-
-/**
  * gh's default page is 30; the repository's label set is far below this limit. The description
  * rides along because it is what the authorship fence reads.
  */
@@ -520,7 +504,7 @@ export function labelRowsFromListing(rows: unknown): LabelRow[] {
  */
 export function metadataEditPlan(
     target: PublishMetadataTarget,
-    current: PullRequestMetadata
+    current: PullRequestLabelMetadata & { projectTitles?: string[] }
 ): MetadataEditPlan | undefined {
     const currentModelLabel = modelLabelName(target.model).toLowerCase();
     const removeLabels = current.fencedAuthorLabels.filter((label) => label.toLowerCase() !== currentModelLabel);
@@ -529,7 +513,8 @@ export function metadataEditPlan(
         target.milestoneTitle !== undefined && current.milestoneTitle !== target.milestoneTitle
             ? target.milestoneTitle
             : undefined;
-    const addProjectTitles = target.projectTitles.filter((title) => !current.projectTitles.includes(title));
+    const currentProjectTitles = current.projectTitles ?? [];
+    const addProjectTitles = target.projectTitles.filter((title) => !currentProjectTitles.includes(title));
     if (
         addLabels.length === 0 &&
         removeLabels.length === 0 &&
@@ -547,9 +532,9 @@ export function metadataEditPlan(
 }
 
 /**
- * Labels and milestone only: those are the author App's to write. `--add-project` needs the
- * operator credential and travels in its own edit, so mixing it in here would fail the whole edit
- * and leave the labels unapplied too.
+ * Labels and milestone are the author App's metadata to write. `--add-project` needs the operator
+ * credential and travels in its own edit, so mixing it in here would fail the whole edit and leave
+ * the labels unapplied too.
  */
 export function applyPullRequestMetadataArgs(number: number, plan: MetadataEditPlan): string[] {
     return [
@@ -564,6 +549,20 @@ export function applyPullRequestMetadataArgs(number: number, plan: MetadataEditP
     ];
 }
 
+/**
+ * pflag parses one `--add-project` value as a CSV StringSlice record. Quote titles containing a
+ * comma or quote, and double embedded quotes, so the resolved title round-trips as exactly one
+ * project; a raw comma would hand gh two projects. Titles containing CR or LF never reach this
+ * encoding: resolution refuses them before any metadata write because Go's CSV reader normalizes
+ * CRLF to LF and could not round-trip the live title.
+ */
+export function csvStringSliceField(title: string): string {
+    if (title === '' || /[",]/.test(title)) {
+        return `"${title.replaceAll('"', '""')}"`;
+    }
+    return title;
+}
+
 export function addPullRequestProjectsArgs(number: number, titles: string[]): string[] {
     return [
         'pr',
@@ -571,7 +570,7 @@ export function addPullRequestProjectsArgs(number: number, titles: string[]): st
         String(number),
         '--repo',
         REQUIRED_REPOSITORY,
-        ...titles.flatMap((title) => ['--add-project', title]),
+        ...titles.flatMap((title) => ['--add-project', csvStringSliceField(title)]),
     ];
 }
 
@@ -680,10 +679,9 @@ export type PublishLanePort = {
     openMilestoneTitles: () => string[];
     /** Operator-credentialed: user-owned Projects v2 are unreachable for an installation token. */
     knownProjectTitles: () => string[];
-    readIssueProjectTitles: (issue: number) => string[];
+    readPullRequestProjectTitles: (number: number) => string[];
     knownLabels: () => LabelRow[];
     readPullRequestMetadata: (number: number) => PullRequestLabelMetadata;
-    readPullRequestProjectTitles: (number: number) => string[];
     applyPullRequestMetadata: (number: number, plan: MetadataEditPlan) => void;
     log: (message: string) => void;
     guardFailure: (laneName: string) => GuardFailureReceipt | undefined;
@@ -809,10 +807,17 @@ export function parsePublishLaneArgs(args: string[]): {
             index += 1;
             continue;
         }
+        if (arg !== undefined && arg.startsWith('--')) {
+            fail(`unknown option: ${arg}`);
+        }
         if (arg === undefined || issue !== undefined || lanePath !== undefined) {
             fail(PUBLISH_LANE_USAGE);
         }
         issue = assertIssueNumber(arg, PUBLISH_LANE_USAGE);
+    }
+    const projectFlags: { projects?: string[] } = {};
+    if (projects.length > 0) {
+        projectFlags.projects = [...new Set(projects)];
     }
     return {
         ...(issue === undefined ? {} : { issue }),
@@ -823,7 +828,7 @@ export function parsePublishLaneArgs(args: string[]): {
         ...(title === undefined ? {} : { title }),
         ...(model === undefined ? {} : { model }),
         ...(milestone === undefined ? {} : { milestone }),
-        ...(projects.length === 0 ? {} : { projects: [...new Set(projects)] }),
+        ...projectFlags,
         ...(labels.length === 0 ? {} : { labels: [...new Set(labels)] }),
         help: false,
     };
@@ -1614,21 +1619,22 @@ export function prepareAdoptedPublication(
  * later runs; otherwise the value `lane:open` recorded for the branch is used; a conforming lane
  * with neither fails closed rather than pushing an unattributed pull request. The resolved
  * model's label name is then proven free against the live label list, so the `--force` label
- * creation can only ever create fresh or update the mechanism's own label. Milestone and
- * projects come from the lane's issue, or on an issueless lane the projects come from the
- * conventional subject's type, and flag values override them per field after validation against
- * live tracker state — left empty rather than forced onto the pull request. Descriptive
- * labels come from the same issue read (minus the issue-workflow namespaces and authorship
- * labels), or on an issueless lane from the conventional subject, and `--label` adds more by
- * live canonical name; unlike authorship labels they are never created on demand. The model
- * record is written only after every validation here has passed, so a refused run leaves the
- * shared git config untouched.
+ * creation can only ever create fresh or update the mechanism's own label. Milestone comes from
+ * the lane's issue, and `--milestone` overrides it after validation against live tracker state —
+ * left unset rather than forced onto the pull request. Descriptive labels come from the same
+ * issue read (minus the retired issue-workflow namespaces and authorship labels), or on an
+ * issueless lane from the conventional subject, and `--label` adds more by live canonical name;
+ * unlike authorship labels they are never created on demand. Explicit `--project` titles are the
+ * only project source: they resolve case-insensitively against the live owner listing through the
+ * verified operator credential, never from the issue or the subject type. The model record is
+ * written only after every validation here has passed, so a refused run leaves the shared git
+ * config untouched.
  *
  * `subject` is the pull request's effective title: an explicit replacement, otherwise the frozen
  * existing title or newest non-merge lane subject on a fresh create. A follow-up commit alone must
  * not re-derive the label. A manually retitled,
  * non-conventional title derives nothing. It is `undefined` for a legacy lane, whose title is not
- * this script's to derive, so a legacy lane derives neither a label nor a project.
+ * this script's to derive, so a legacy lane derives neither a label nor a milestone.
  */
 function resolvePublishMetadata(
     lane: ResolvedLane,
@@ -1664,12 +1670,7 @@ function resolvePublishMetadata(
             }
         }
     }
-    const projectTitles = resolveProjectTitles(
-        laneIssue,
-        laneIssue === undefined && subject !== undefined ? derivedProjectFromSubject(subject) : undefined,
-        flags?.projects,
-        port
-    );
+    const projectTitles = resolveExplicitProjectTitles(flags?.projects, port);
     // One label-list read serves both the label-creation collision guard and `--label`
     // canonicalization; the collision guard needs it on every conforming publish, flags or not.
     const knownLabels = port.knownLabels();
@@ -1723,6 +1724,24 @@ function resolveDescriptiveLabels(
     return [...new Set([...carried, ...canonical])];
 }
 
+function resolveExplicitProjectTitles(flaggedTitles: string[] | undefined, port: PublishLanePort): string[] {
+    if (flaggedTitles === undefined || flaggedTitles.length === 0) {
+        return [];
+    }
+    let knownTitles: string[];
+    try {
+        knownTitles = port.knownProjectTitles();
+    } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        return fail(
+            `cannot list the owner's projects with the verified operator credential (${reason}); ` +
+                'an explicit --project link requires that credential'
+        );
+    }
+    const canonical = flaggedTitles.map((title) => canonicalProjectTitle(title, knownTitles));
+    return [...new Set(canonical)];
+}
+
 function readRecordedAuthorModel(branch: string, port: PublishLanePort): string {
     const recorded = port.readAuthorModel(branch);
     if (recorded === undefined) {
@@ -1735,75 +1754,6 @@ function readRecordedAuthorModel(branch: string, port: PublishLanePort): string 
 }
 
 /**
- * Every project read and write on this path runs through the verified operator credential, because
- * installation tokens cannot access user-owned Projects v2 — the platform offers no installation
- * permission for them — and gh ≥ 2.92 swallows the Projects v2 enrichment error and answers
- * `gh issue view --json projectItems` with `projectItems: []` and exit 0, so under the author App
- * an empty read cannot be trusted as "no projects": empty and unreadable are indistinguishable.
- *
- * The project list is therefore both the capability probe and the credential's first use: it runs
- * before any inherited or derived title is read, and before any pull-request write, whenever a lane
- * issue is bound, `--project` flags are present, or an issueless lane's subject derives a board.
- * With explicit flags an unreachable list is a hard failure — the operator asked for something this
- * run cannot deliver and must know now — while the other two sources skip project application with
- * one loud line and let the publish continue, leaving the pull request's project membership to the
- * operator backfill. A lane with none of the three skips the probe entirely: there is nothing to
- * apply and nothing to report.
- *
- * A derived title names a board this repository is expected to keep, not one that must exist, so it
- * survives only when the live listing canonically matches it; an inherited title needs no such
- * check, because the issue already sits on the board.
- */
-function resolveProjectTitles(
-    laneIssue: number | undefined,
-    derivedTitle: string | undefined,
-    flaggedTitles: string[] | undefined,
-    port: PublishLanePort
-): string[] {
-    if (laneIssue === undefined && flaggedTitles === undefined && derivedTitle === undefined) {
-        return [];
-    }
-    let knownTitles: string[];
-    try {
-        knownTitles = port.knownProjectTitles();
-    } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
-        if (flaggedTitles !== undefined) {
-            fail(
-                `cannot list the owner's projects with the verified operator credential (${reason}); ` +
-                    'installation tokens cannot access user-owned Projects v2, so only that credential can ' +
-                    'apply project membership. Apply it by hand under the operator backfill exception, or ' +
-                    'retry without --project'
-            );
-        }
-        port.log(
-            `cannot list the owner's projects with the verified operator credential (${reason}); leaving ` +
-                "the pull request's project membership to the operator backfill"
-        );
-        return [];
-    }
-    if (flaggedTitles !== undefined) {
-        const canonical = flaggedTitles.map((title) => canonicalProjectTitle(title, knownTitles));
-        return [...new Set(canonical)];
-    }
-    if (laneIssue !== undefined) {
-        return port.readIssueProjectTitles(laneIssue);
-    }
-    if (derivedTitle === undefined) {
-        return [];
-    }
-    const canonical = knownTitles.find((known) => known.toLowerCase() === derivedTitle.toLowerCase());
-    if (canonical === undefined) {
-        port.log(
-            `no project named "${derivedTitle}" exists for ${REQUIRED_REPOSITORY}'s owner; leaving this ` +
-                "issueless lane's pull request off every board"
-        );
-        return [];
-    }
-    return [canonical];
-}
-
-/**
  * Metadata assertion is convergent, not transactional: the pull request already exists by the time
  * this runs, so a failure here leaves a publishable pull request that a rerun completes. Reading
  * current state first keeps a rerun — or a later publish of the same head — from churning metadata
@@ -1811,8 +1761,6 @@ function resolveProjectTitles(
  */
 function assertPullRequestMetadata(number: number, target: PublishMetadataTarget, port: PublishLanePort): void {
     const current = port.readPullRequestMetadata(number);
-    // With no target board the plan's project piece is empty whatever the pull request already
-    // carries, and the read costs the operator credential this run may not hold at all.
     const projectTitles = target.projectTitles.length === 0 ? [] : port.readPullRequestProjectTitles(number);
     const plan = metadataEditPlan(target, { ...current, projectTitles });
     if (plan === undefined) {
@@ -2159,11 +2107,16 @@ function readObjectStoreRewrites(lane: string, capture: (args: string[], cwd: st
     };
 }
 
+function readRemoteMainBaseSha(transport: GitRunner): string {
+    transport.run(['fetch', '--no-tags', GITHUB_HTTPS_REMOTE, 'refs/heads/main']);
+    return transport.capture(['rev-parse', '--verify', 'FETCH_HEAD^{commit}']);
+}
+
 /**
  * The verified operator credential, opened on its first project read and reused for the rest of the
- * publish. Opening it lazily keeps every publish that touches no board — a legacy lane, an
- * issueless lane whose subject derives none — working on a machine that holds no operator
- * credential at all, and keeps the token's lifetime to the window that needs it.
+ * publish. Opening it lazily keeps every publish without explicit `--project` flags working on a
+ * machine that holds no operator credential at all, and keeps the token's lifetime to the window
+ * that needs it.
  */
 export type OperatorSessionAccess = {
     session: () => GhSession;
@@ -2187,11 +2140,6 @@ export function operatorSessionAccess(
             opened = undefined;
         },
     };
-}
-
-function readRemoteMainBaseSha(transport: GitRunner): string {
-    transport.run(['fetch', '--no-tags', GITHUB_HTTPS_REMOTE, 'refs/heads/main']);
-    return transport.capture(['rev-parse', '--verify', 'FETCH_HEAD^{commit}']);
 }
 
 export function fetchPublishBaseSha(gitPath: string, primaryRoot: string, env: NodeJS.ProcessEnv): string {
@@ -2455,11 +2403,11 @@ export function shellPort(
             openMilestoneTitlesFromRows(parseJson<unknown>(gh(openMilestoneTitlesArgs()), 'open milestone titles')),
         knownProjectTitles: () =>
             projectTitlesFromListing(parseJson<unknown>(operatorGh(projectListArgs(repositoryOwner)), 'project list')),
-        readIssueProjectTitles: (issue) =>
+        readPullRequestProjectTitles: (number) =>
             projectTitlesFromRow(
                 parseJson<{ projectItems?: unknown[] }>(
-                    operatorGh(issueProjectItemsArgs(issue)),
-                    `issue #${issue} project membership`
+                    operatorGh(pullRequestProjectItemsArgs(number)),
+                    `pull request #${number} project membership`
                 )
             ),
         knownLabels: () => labelRowsFromListing(parseJson<unknown>(gh(labelListArgs()), 'repository label list')),
@@ -2468,13 +2416,6 @@ export function shellPort(
                 parseJson<PullRequestMetadataRow>(
                     gh(pullRequestMetadataArgs(number)),
                     `pull request #${number} metadata`
-                )
-            ),
-        readPullRequestProjectTitles: (number) =>
-            projectTitlesFromRow(
-                parseJson<{ projectItems?: unknown[] }>(
-                    operatorGh(pullRequestProjectItemsArgs(number)),
-                    `pull request #${number} project membership`
                 )
             ),
         applyPullRequestMetadata: (number, plan) => {
@@ -2591,28 +2532,26 @@ export function issueTrackerMetadataArgs(issue: number): string[] {
     return ['issue', 'view', String(issue), '--repo', REQUIRED_REPOSITORY, '--json', 'labels,milestone'];
 }
 
-export function issueProjectItemsArgs(issue: number): string[] {
-    return ['issue', 'view', String(issue), '--repo', REQUIRED_REPOSITORY, '--json', 'projectItems'];
-}
-
 export function openMilestoneTitlesArgs(): string[] {
     return ['api', `repos/${REQUIRED_REPOSITORY}/milestones?state=open`];
-}
-
-export function projectListArgs(owner: string): string[] {
-    return ['project', 'list', '--owner', owner, '--format', 'json'];
 }
 
 export function pullRequestMetadataArgs(number: number): string[] {
     return ['pr', 'view', String(number), '--repo', REQUIRED_REPOSITORY, '--json', 'labels,milestone'];
 }
 
-export function pullRequestMergeabilityArgs(number: number): string[] {
-    return ['pr', 'view', String(number), '--repo', REQUIRED_REPOSITORY, '--json', 'mergeable'];
+export const PROJECT_LIST_LIMIT = 1000;
+
+export function projectListArgs(owner: string): string[] {
+    return ['project', 'list', '--owner', owner, '--format', 'json', '--limit', String(PROJECT_LIST_LIMIT), '--closed'];
 }
 
 export function pullRequestProjectItemsArgs(number: number): string[] {
     return ['pr', 'view', String(number), '--repo', REQUIRED_REPOSITORY, '--json', 'projectItems'];
+}
+
+export function pullRequestMergeabilityArgs(number: number): string[] {
+    return ['pr', 'view', String(number), '--repo', REQUIRED_REPOSITORY, '--json', 'mergeable'];
 }
 
 export type OpenPullRequestRow = {
@@ -2990,7 +2929,7 @@ export async function runPublishLaneCli(args: string[]): Promise<number> {
     });
     // The App session env strips every GH_/GITHUB_ variable and points gh at a throwaway config
     // directory, so the stored operator credential is only reachable from the process-derived
-    // authorization env.
+    // authorization env. The access stays unopened unless an explicit --project needs it.
     const operator = operatorSessionAccess(authorizationEnv);
     try {
         const repository = spawnCapture(
@@ -3005,6 +2944,14 @@ export async function runPublishLaneCli(args: string[]): Promise<number> {
         if (!isAuthorBotNodeId(auth.minted.actorNodeId)) {
             fail(`minted actor ${auth.minted.actorNodeId} is not ${AUTHOR_BOT_NODE_ID}`);
         }
+        const metadataFlags: PublishMetadataFlags = {
+            ...(parsed.model === undefined ? {} : { model: parsed.model }),
+            ...(parsed.milestone === undefined ? {} : { milestone: parsed.milestone }),
+            ...(parsed.labels === undefined ? {} : { labels: parsed.labels }),
+        };
+        if (parsed.projects !== undefined) {
+            metadataFlags.projects = parsed.projects;
+        }
         publishLane(
             parsed.issue,
             shellPort(auth.session, selectionPath, primaryRoot, { git: runtime.gitPath, gh: runtime.ghPath }, operator),
@@ -3012,12 +2959,7 @@ export async function runPublishLaneCli(args: string[]): Promise<number> {
             parsed.testInstructions,
             parsed.summary,
             { ...auth.authorization, legacy: authenticationLane.legacy },
-            {
-                ...(parsed.model === undefined ? {} : { model: parsed.model }),
-                ...(parsed.milestone === undefined ? {} : { milestone: parsed.milestone }),
-                ...(parsed.projects === undefined ? {} : { projects: parsed.projects }),
-                ...(parsed.labels === undefined ? {} : { labels: parsed.labels }),
-            },
+            metadataFlags,
             parsed.title
         );
         return 0;

@@ -104,8 +104,13 @@ function serializeAlternative(
 }
 
 function serializeTrack(track: Track, notesByClipId?: NotesByClipId): ProjectTrack {
+    // `renderProgress` is a live render's progress report, not saved project content: a reopened
+    // project settles a freezing track to unfrozen, so writing the number would only make the
+    // snapshot's `arrangement` section and its active `arrangements` copy disagree after a tick.
+    const { renderProgress: _renderProgress, ...freezeState } = track.freezeState;
     return {
         ...track,
+        freezeState,
         clips: track.clips.map((clip) => serializeClip(clip, notesByClipId)),
         alternatives: track.alternatives.map((alt) => serializeAlternative(alt, notesByClipId)),
     };

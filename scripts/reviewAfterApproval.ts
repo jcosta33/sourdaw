@@ -7,8 +7,8 @@ import { reviewPublicationPayload, reviewPublicationPayloadDigest } from './publ
 import { currentMutationOwnerFence } from './pullRequestMutationLock.ts';
 import { renderReviewDocumentBody } from './reviewApprovalFormat.ts';
 import { parseReviewDocument, type ReviewDocument } from './reviewDocumentParser.ts';
-import { parseReviewDossier } from './reviewDossier.ts';
 import { deliveryAuthorization, publishedReviewId } from './reviewDossierViews.ts';
+import { parseNativeReviewDossier } from './reviewGeneralDossier.ts';
 import { recordedPublicationReplay } from './reviewPublicationBinding.ts';
 import { recordedReviewStands, type RecoveryInspection } from './reviewPublicationRemoteInspection.ts';
 
@@ -35,7 +35,7 @@ export function assertPriorApproval(
     recoveryLiveHead?: string
 ): void {
     const bundle = reviewBundlePath(port.primaryRoot(), number, head);
-    const dossier = parseReviewDossier(port.readReviewJson(join(bundle, 'dossier.json')));
+    const dossier = parseNativeReviewDossier(port.readReviewJson(join(bundle, 'dossier.json')));
     const authorization = deliveryAuthorization(dossier);
     if (
         dossier.pr !== number ||
@@ -49,7 +49,16 @@ export function assertPriorApproval(
     const prior = parseReviewDocument(port.readReviewJson(join(bundle, 'review.json')));
     if (
         prior.event !== 'APPROVE' ||
-        recordedPublicationReplay(number, head, prior, REVIEWER_BOT_NODE_ID, port, recoveryLiveHead) !== approvalId
+        recordedPublicationReplay(
+            number,
+            head,
+            prior,
+            REVIEWER_BOT_NODE_ID,
+            port,
+            recoveryLiveHead,
+            undefined,
+            dossier.format === 'dossier-v2'
+        ) !== approvalId
     ) {
         fail('after-approval requires the exact recorded reviewer approval to stand live');
     }
@@ -169,8 +178,14 @@ function readAfterApprovalDigest(number: number, head: string, approvalId: numbe
     const round = afterApprovalRoundPath(reviewBundlePath(port.primaryRoot(), number, head), approvalId);
     const document = parseReviewDocument(port.readReviewJson(join(round, 'review.json')));
     const body = renderReviewDocumentBody(afterApprovalDocument(document, approvalId));
+    let base: string | undefined;
+    if (port.generalReviewPolicy !== undefined) {
+        base = port.liveReviewMergeBase?.(number, head) ?? fail('general review policy requires a live merge base');
+    }
+    const generalBase = base !== undefined && port.generalReviewPolicy?.(base) === true ? base : undefined;
     return reviewPublicationPayloadDigest(
-        reviewPublicationPayload({ commitId: head, event: document.event, body, comments: document.comments })
+        reviewPublicationPayload({ commitId: head, event: document.event, body, comments: document.comments }),
+        generalBase
     );
 }
 

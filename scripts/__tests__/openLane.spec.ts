@@ -199,6 +199,26 @@ function creationFixture(
     return { root, git, gitAt, parentPath, head, port, writes };
 }
 
+describe('guard lane detection with inherited Git configuration', () => {
+    it('identifies the real author lane despite redirected Git', () => {
+        const f = creationFixture();
+        vi.stubEnv('GIT_DIR', join(f.root, 'wrong'));
+        vi.stubEnv('GIT_CONFIG_COUNT', '1');
+        vi.stubEnv('GIT_CONFIG_KEY_0', 'credential.helper');
+        vi.stubEnv('GIT_CONFIG_VALUE_0', '!false');
+        try {
+            expect(detectAuthorLane(f.parentPath)).toMatchObject({
+                primaryRoot: f.root,
+                branch: 'agent/parent',
+                headSha: f.head,
+                worktreePath: f.parentPath,
+            });
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+});
+
 describe('explicit lane checkout paths', () => {
     function externalWorkspace(): string {
         // Guard redirects TMPDIR to its own checkout. Exercise the external path outside it.
@@ -892,6 +912,62 @@ describe('lane open', () => {
         expect(code).toBe(1);
     });
 
+    it('opens and locks a real lane with inherited Git redirection', () => {
+        const f = creationFixture();
+        const repositoryRoot = join(import.meta.dirname, '..', '..');
+        for (const path of relativeImportClosure(repositoryRoot, 'scripts/openLane.ts')) {
+            mkdirSync(join(f.root, path, '..'), { recursive: true });
+            writeFileSync(join(f.root, path), readFileSync(join(repositoryRoot, path)));
+        }
+        f.git('add', 'scripts');
+        f.git('commit', '-m', 'test: pin lane-open sources');
+        f.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+        f.git('remote', 'add', 'origin', f.root);
+        writeFileSync(join(f.root, 'advanced'), 'advanced\n');
+        f.git('add', 'advanced');
+        f.git('commit', '-m', 'test: advance main');
+        const env = {
+            ...githubAuthorizationGitEnv(),
+            GIT_DIR: join(f.root, 'wrong'),
+            GIT_CONFIG_COUNT: '1',
+            GIT_CONFIG_KEY_0: 'credential.helper',
+            GIT_CONFIG_VALUE_0: '!false',
+        };
+        const workspace = realpathSync(
+            mkdtempSync(join(process.platform === 'win32' ? tmpdir() : '/tmp', 'sourdaw-native-lane-'))
+        );
+        scratchRoots.push(workspace);
+        const lane = join(workspace, 'sourdaw');
+        execFileSync(
+            process.execPath,
+            [
+                join(f.root, 'scripts', 'openLane.ts'),
+                'isolation',
+                '--type',
+                'feat',
+                '--model',
+                'gpt-6.1-terra',
+                '--path',
+                lane,
+            ],
+            { cwd: f.root, env, encoding: 'utf8', stdio: 'pipe' }
+        );
+        expect(f.gitAt(lane, ['rev-parse', 'HEAD'])).toBe(f.git('rev-parse', 'main'));
+        const record = f
+            .git('worktree', 'list', '--porcelain')
+            .split('\n\n')
+            .find((entry) => entry.startsWith(`worktree ${lane}\n`));
+        expect(record).toContain('branch refs/heads/feat/isolation');
+        expect(f.git('config', 'branch.feat/isolation.sourdaw-author-model')).toBe('gpt-6.1-terra');
+        expect(detectAuthorLane(lane)).toMatchObject({
+            worktreePath: lane,
+            primaryRoot: f.root,
+            branch: 'feat/isolation',
+        });
+        expect(record).toContain('locked active:sourdaw-author');
+        expect(f.gitAt(lane, ['config', 'user.name'])).toBe('hplovecraft208[bot]');
+    });
+
     it.each(['missing', 'mutated'])('refuses a %s transitive import in the lane-open closure', (kind) => {
         const f = creationFixture();
         const repositoryRoot = join(import.meta.dirname, '..', '..');
@@ -913,7 +989,17 @@ describe('lane open', () => {
                     `import { shellCli } from ${JSON.stringify(join(import.meta.dirname, '..', 'openLane.ts'))}; shellCli.verifyTrustedBlob(process.argv[1]);`,
                     f.root,
                 ],
-                { encoding: 'utf8', stdio: 'pipe' }
+                {
+                    encoding: 'utf8',
+                    stdio: 'pipe',
+                    env: {
+                        ...githubAuthorizationGitEnv(),
+                        GIT_DIR: join(f.root, 'wrong'),
+                        GIT_CONFIG_COUNT: '1',
+                        GIT_CONFIG_KEY_0: 'credential.helper',
+                        GIT_CONFIG_VALUE_0: '!false',
+                    },
+                }
             );
         expect(verify).not.toThrow();
 

@@ -107,6 +107,7 @@ import { type ArbitraryCommandListCompilation, compileArbitraryCommandList } fro
 import { compilePreviewMeasurementProposal } from './compilePreviewMeasurementProposal';
 import { createPlanningInterpretationToolSchema } from './createPlanningInterpretationToolSchema';
 import { describeNoAiBackendRemedy } from './describeNoAiBackendRemedy';
+import { describeRejectedActions } from './describeRejectedActions';
 import { digestCommandBatchContent } from './digestCommandBatchContent';
 import { executeAnalysisMeasure } from './executeAnalysisMeasure';
 import { executeBriefCompile } from './executeBriefCompile';
@@ -120,6 +121,7 @@ import { type ProjectContext } from './getProjectContext';
 import { groundCompiledCommandBatch } from './groundCompiledCommandBatch';
 import { isBriefWritingRequest } from './isBriefWritingRequest';
 import { type ContinuedFigure } from './lastCommitContinuation/lastCommitOutcome';
+import { listRejectedActions } from './listRejectedActions';
 import {
     generateToolPlanningOutcome,
     type HostedTurnRequest,
@@ -512,10 +514,7 @@ function reconcileCorrectionCreativeAuthority(
 function createFastPathResult(input: CreateFastPathResultInput): IntentResult {
     const validated = validateActions(input.actions);
     if (validated.length !== input.actions.length) {
-        const rejectedTypes = input.actions
-            .filter((action) => !validated.includes(action))
-            .map((action) => action.type)
-            .join(', ');
+        const rejectedTypes = describeRejectedActions(listRejectedActions(input.actions, validated));
         return {
             actions: [],
             rawText: input.prompt,

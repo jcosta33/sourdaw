@@ -119,7 +119,7 @@ export const AnalysisPanel = (): ReactElement => {
                     <DawAnalysisCard
                         title="LUFS"
                         detail="Momentary, short-term, and integrated loudness."
-                        className="w-[80px] shrink-0 h-[140px]"
+                        className="w-[140px] shrink-0 h-[140px]"
                     >
                         <Measured className="w-full h-full">
                             {({ width, height }) => <LUFSMeter width={Math.min(width, 60)} height={height} />}
@@ -129,10 +129,10 @@ export const AnalysisPanel = (): ReactElement => {
                     <DawAnalysisCard
                         title="Phase Correlation"
                         detail="Mono compatibility from -1 to +1."
-                        className="w-full h-[48px]"
+                        className="w-full h-16"
                     >
                         <Measured className="w-full h-full">
-                            {({ width }) => <PhaseCorrelationDisplay width={width} height={20} />}
+                            {({ width, height }) => <PhaseCorrelationDisplay width={width} height={height} />}
                         </Measured>
                     </DawAnalysisCard>
                 </Row>

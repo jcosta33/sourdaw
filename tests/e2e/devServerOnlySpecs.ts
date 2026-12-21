@@ -1,8 +1,9 @@
 /**
  * Browser files that must run against the Vite dev server: they, or a helper
  * they import, load `/src/...` module URLs at runtime, and a production build
- * serves no such URLs. CI browser shards serve a production-mode build and
- * route these files to a dev server instead (see ../../playwright.config.ts).
+ * serves no such URLs. A built shard run (CI together with E2E_SPECS; no
+ * workflow uses it now, see #8657) serves a production-mode build and
+ * routes these files to a dev server instead (see ../../playwright.config.ts).
  * scripts/__tests__/e2eDevServerOnlySpecs.spec.ts keeps this list honest in
  * both directions.
  */

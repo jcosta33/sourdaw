@@ -8,6 +8,10 @@ type DeviceState = Parameters<typeof setDeviceState>[0]['state'];
 type TemplateDeviceContent = {
     /** The stored state of a string-section instrument set to the section's default patch. */
     stringSectionState: (instrumentId: StringSectionInstrument) => DeviceState;
+    /** A fresh copy of the authored default Toaster kit state a newly added Toaster gets. */
+    toasterDeviceState: () => DeviceState;
+    /** The pad names of the authored default Toaster kit state, in pad order. */
+    toasterPadNames: () => string[];
     /** A fresh copy of the drum kit's default pad names, in pad order. */
     defaultPadNames: () => string[];
 };
@@ -15,7 +19,12 @@ type TemplateDeviceContent = {
 let registeredContent: TemplateDeviceContent | null = null;
 
 function contentDiffers(current: TemplateDeviceContent, next: TemplateDeviceContent): boolean {
-    return current.stringSectionState !== next.stringSectionState || current.defaultPadNames !== next.defaultPadNames;
+    return (
+        current.stringSectionState !== next.stringSectionState ||
+        current.toasterDeviceState !== next.toasterDeviceState ||
+        current.toasterPadNames !== next.toasterPadNames ||
+        current.defaultPadNames !== next.defaultPadNames
+    );
 }
 
 /**

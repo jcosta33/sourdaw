@@ -3,6 +3,7 @@ import { commandDeviceVersionsPort } from '../useCases/commandDeviceVersionsPort
 import { commandProjectRevisionPort } from '../useCases/commandProjectRevisionPort';
 import { commandTrackDefaultsPort } from '../useCases/commandTrackDefaultsPort';
 import { productionBriefAdmissionPort } from '../useCases/productionBriefAdmissionPort';
+import { undoRecordingSettlementPort } from '../useCases/undoRecordingSettlementPort';
 import { undoReplayPreparationPort } from '../useCases/undoReplayPreparationPort';
 
 const neutralRevisionProvider = (): string => 'neutral-project-revision';
@@ -26,6 +27,10 @@ export const fillProductionBriefAdmissionPort = (): void => {
 
 export const fillUndoReplayPreparationPort = (): void => {
     undoReplayPreparationPort.setProvider(() => null);
+};
+
+export const fillUndoRecordingSettlementPort = (): void => {
+    undoRecordingSettlementPort.setProvider(() => undefined);
 };
 
 /**
@@ -56,6 +61,7 @@ export const fillCommandRegisteredPorts = (): void => {
     fillActionHistoryMetadataPort();
     fillProductionBriefAdmissionPort();
     fillUndoReplayPreparationPort();
+    fillUndoRecordingSettlementPort();
     fillCommandProjectRevisionPort();
     fillCommandDeviceVersionsPort();
     fillCommandTrackDefaultsPort();

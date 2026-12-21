@@ -64,6 +64,7 @@ import { triggerToasterPad } from '../../useCases/triggerPad';
 import { PadGrid } from '../components/PadGrid';
 import { PadMixer } from '../components/PadMixer';
 import { StepSequencer } from '../components/StepSequencer';
+import { useEnsureToasterDeviceFromProject } from '../hooks/useEnsureToasterDeviceFromProject';
 
 import { MasterKnob } from './MasterKnob';
 
@@ -333,6 +334,7 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
     const trackState = useStore(trackStore, defaultTrackState);
     const grooveState = useStore(grooveTemplateStore, defaultGrooveTemplateState);
     const selectedTrackId = trackState?.selectedTrackId ?? null;
+    useEnsureToasterDeviceFromProject(deviceId, instances, trackState);
     const [presetQuery, setPresetQuery] = useState('');
     const [section, setSection] = useState<'Kits' | 'Pad' | 'Pattern' | 'Mixer'>('Kits');
     const [eucHits, setEucHits] = useState(4);

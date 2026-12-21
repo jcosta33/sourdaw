@@ -52,6 +52,77 @@ const dbToColor = (db: number): string => {
     return `rgb(255, ${lerp(51, 20, time)}, ${lerp(0, 10, time)})`;
 };
 
+const visibilityListeners = new Map<Element, (visible: boolean) => void>();
+let visibilityObserver: IntersectionObserver | null = null;
+
+const observeMeter = (canvas: HTMLCanvasElement, listener: (visible: boolean) => void): (() => void) => {
+    if (typeof IntersectionObserver === 'undefined') {
+        listener(true);
+        return () => {};
+    }
+    if (!visibilityObserver) {
+        const observer = new IntersectionObserver((entries) => {
+            if (visibilityObserver !== observer) {
+                return;
+            }
+            const latest = new Map(entries.map((entry) => [entry.target, entry.isIntersecting]));
+            for (const [target, visible] of latest) {
+                visibilityListeners.get(target)?.(visible);
+            }
+        });
+        visibilityObserver = observer;
+    }
+    visibilityListeners.set(canvas, listener);
+    visibilityObserver.observe(canvas);
+    return () => {
+        visibilityListeners.delete(canvas);
+        visibilityObserver?.unobserve(canvas);
+        if (visibilityListeners.size === 0) {
+            visibilityObserver?.disconnect();
+            visibilityObserver = null;
+        }
+    };
+};
+
+const startVisibleMeterFrames = (canvas: HTMLCanvasElement, draw: () => void, reset: () => void): (() => void) => {
+    let rafId: number | null = null;
+    let visible = false;
+    let disposed = false;
+    const frame = (): void => {
+        draw();
+        rafId = requestAnimationFrame(frame);
+    };
+    const update = (): void => {
+        if (disposed) {
+            return;
+        }
+        if (!visible || document.hidden) {
+            if (rafId !== null) {
+                cancelAnimationFrame(rafId);
+                rafId = null;
+                reset();
+            }
+            return;
+        }
+        if (rafId === null) {
+            frame();
+        }
+    };
+    const stopObserving = observeMeter(canvas, (nextVisible) => {
+        visible = nextVisible;
+        update();
+    });
+    document.addEventListener('visibilitychange', update);
+    return () => {
+        disposed = true;
+        stopObserving();
+        document.removeEventListener('visibilitychange', update);
+        if (rafId !== null) {
+            cancelAnimationFrame(rafId);
+        }
+    };
+};
+
 export const TrackLevelIndicator = ({ trackId, height }: TrackLevelIndicatorProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -70,7 +141,6 @@ export const TrackLevelIndicator = ({ trackId, height }: TrackLevelIndicatorProp
         canvas.height = height * dpr;
         ctx.scale(dpr, dpr);
 
-        let rafId = 0;
         let smoothedDb = DB_FLOOR;
         // §185.x — reuse a single Float32Array across frames. The analyser's
         // fftSize can change over a node's lifetime, so reallocate only when
@@ -115,16 +185,18 @@ export const TrackLevelIndicator = ({ trackId, height }: TrackLevelIndicatorProp
                 ctx.roundRect(0, y, BAR_WIDTH, barH, 1);
                 ctx.fill();
             }
-
-            rafId = requestAnimationFrame(draw);
         };
 
-        draw();
-        return () => cancelAnimationFrame(rafId);
+        return startVisibleMeterFrames(canvas, draw, () => {
+            smoothedDb = DB_FLOOR;
+            ctx.clearRect(0, 0, BAR_WIDTH, height);
+        });
     }, [trackId, height]);
 
     return (
+        // A new target prevents queued intersection entries from reviving an old effect.
         <canvas
+            key={`${trackId}:${height}`}
             ref={canvasRef}
             width={BAR_WIDTH}
             height={height}

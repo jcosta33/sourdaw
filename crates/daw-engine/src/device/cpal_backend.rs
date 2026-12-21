@@ -410,7 +410,8 @@ impl OpenInput for CpalOpenInput {
             .device
             .build_input_stream(
                 self.stream_config,
-                move |data: &[f32], _: &cpal::InputCallbackInfo| capture(data, channels),
+                // CPAL does not provide a qualified source-to-engine mapping.
+                move |data: &[f32], _: &cpal::InputCallbackInfo| capture(data, channels, None),
                 err_fn,
                 None,
             )

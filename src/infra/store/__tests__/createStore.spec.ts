@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 
 import { type Logger } from '#/infra/logger/types';
 
-import { batchStoreUpdates, createStore } from '../createStore';
+import { areStoreNotificationsDeferred, batchStoreUpdates, createStore } from '../createStore';
 import { createMemoryStorage } from '../storage/createMemoryStorage';
 
 const createDummyLogger = (): Logger => ({
@@ -122,6 +122,28 @@ describe('createStore', () => {
         expect(second.value).toBe(2);
         expect(secondSubscriber).toHaveBeenCalledOnce();
         expect(secondSubscriber).toHaveBeenCalledWith(2);
+    });
+
+    it('reports notifications as deferred only inside a batch and while its queue flushes', () => {
+        const store = createStore({ initialData: 0 });
+        const duringFlush: boolean[] = [];
+        store.subscribe(() => duringFlush.push(areStoreNotificationsDeferred()));
+        const duringBatch: boolean[] = [];
+
+        const outsideBefore = areStoreNotificationsDeferred();
+        batchStoreUpdates(() => {
+            duringBatch.push(areStoreNotificationsDeferred());
+            store.set(1);
+        });
+        const outsideAfter = areStoreNotificationsDeferred();
+        store.set(2);
+
+        expect(outsideBefore).toBe(false);
+        expect(duringBatch).toEqual([true]);
+        // The batch's queued notification runs while the flush is still draining; the direct write
+        // afterwards delivers synchronously.
+        expect(duringFlush).toEqual([true, false]);
+        expect(outsideAfter).toBe(false);
     });
 
     it('should notify subscribers with null on set(null)', () => {

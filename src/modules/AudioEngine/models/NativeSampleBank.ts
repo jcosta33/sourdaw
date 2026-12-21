@@ -77,6 +77,7 @@ export type NativeLevainBankLayout = Readonly<{
     legatoTransitions: readonly NativeLevainLegatoTransition[];
     numArticulations: number;
     numMics: number;
+    velocityFallback?: boolean;
 }>;
 
 /** One decoded file of a bank, as `register_levain_sample` takes it. */

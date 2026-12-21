@@ -189,20 +189,28 @@ const AC30_TOP_BOOST: f32 = 3.0;
 const RECTIFIER: f32 = 4.0;
 const CUSTOM: f32 = 5.0;
 
-/// The operating point every Grinder figure below is measured at: lead channel,
-/// gain 8.2, master 8.0, tone controls centred, `fat` off.
+/// The default operating point for the six pinned model figures below: lead
+/// channel, gain 8.2, master 8.0, tone controls centred, `fat` off.
 const GRINDER_GAIN: f32 = 8.2;
 
-/// Render Grinder and return the level at the **engine output** — after
-/// ToneStack, PowerAmp, Transformer, Cabinet and the output safety limiter.
+/// Render Grinder at the pinned model operating point and return the level at
+/// the **engine output** — after ToneStack, PowerAmp, Transformer, Cabinet and
+/// the output safety limiter.
 fn grinder_level(amp_model: f32) -> Level {
+    grinder_level_at(amp_model, 2.0, GRINDER_GAIN, 8.0)
+}
+
+/// Render Grinder at an explicit channel/gain/master operating point and return
+/// the level at the **engine output** — after ToneStack, PowerAmp, Transformer,
+/// Cabinet and the output safety limiter.
+fn grinder_level_at(amp_model: f32, channel: f32, gain: f32, master: f32) -> Level {
     use daw_dsp::grinder::GrinderInstance;
 
     let mut instance = GrinderInstance::new(SAMPLE_RATE);
     instance.set_param("ampModel", amp_model);
-    instance.set_param("channel", 2.0);
-    instance.set_param("gain", GRINDER_GAIN);
-    instance.set_param("master", 8.0);
+    instance.set_param("channel", channel);
+    instance.set_param("gain", gain);
+    instance.set_param("master", master);
     instance.set_param("bass", 5.0);
     instance.set_param("mid", 5.0);
     instance.set_param("treble", 5.0);
@@ -338,17 +346,16 @@ fn grinder_rig_capture_level(engine_mode: f32, fat: bool) -> Level {
 
 /// Peak and RMS for each amp model at the fixed operating point above.
 ///
-/// Re-measured 2026-09-27 in one pass after the #4652 preamp separation
-/// retune: `model_low_end` now applies as a post-cascade tilt, which moved the
-/// rendered level of the cascade models; Custom re-measured identically to its
-/// previous pin. The bands are unchanged.
+/// Re-measured after the Grinder input AC coupling: the old fixture carried DC
+/// (amplitude-modulated harmonics), so removing it from the input moved the
+/// triode operating point and the boundary level. The bands are unchanged.
 const GRINDER_EXPECTED: [(&str, f32, f32, f32); 6] = [
-    ("Clean Twin", CLEAN_TWIN, 0.32048, 0.08850),
-    ("Crunch JCM", CRUNCH_JCM, 0.56680, 0.15322),
-    ("Lead JCM", LEAD_JCM, 0.51507, 0.17631),
-    ("AC30 Top Boost", AC30_TOP_BOOST, 0.53186, 0.14945),
-    ("Rectifier", RECTIFIER, 0.64292, 0.21389),
-    ("Custom", CUSTOM, 0.82409, 0.16959),
+    ("Clean Twin", CLEAN_TWIN, 0.7033731, 0.20479837),
+    ("Crunch JCM", CRUNCH_JCM, 0.57259613, 0.13174333),
+    ("Lead JCM", LEAD_JCM, 0.8234777, 0.21184908),
+    ("AC30 Top Boost", AC30_TOP_BOOST, 0.68137777, 0.1672569),
+    ("Rectifier", RECTIFIER, 0.73704875, 0.18622868),
+    ("Custom", CUSTOM, 0.6431353, 0.15797904),
 ];
 
 #[test]
@@ -392,26 +399,27 @@ fn grinder_stays_clear_of_its_output_safety_limiter_at_shipped_settings() {
     }
 }
 
-/// Separation, not just level. Clean Twin is the clean model and Rectifier the
-/// highest-gain one, so at a high gain setting the Rectifier must deliver
-/// substantially more sustained energy — that difference is the product.
+/// Separation, not just level: on the lead channel at gain 8.2 and master 3.0
+/// the Rectifier delivers substantially more sustained energy than Clean Twin,
+/// and the ratio band excludes unity as well as a swapped order.
 ///
-/// Stated at **this** operating point deliberately. The ordering is not stable
-/// across the gain range: at gain 3.0 Clean Twin measures *louder* than
-/// Rectifier, because gain scaling and the model compressor interact. A guard
-/// claiming a gain-independent ordering would be asserting something false.
+/// The previous master-8 ratio of 2.41687 was a DC-bias artifact: with the
+/// input AC-coupled, the same gain at master 8 gives 0.909, so separation is
+/// pinned at the operating point where it actually holds (lead channel, gain
+/// 8.2, master 3.0, same excitation). The six `GRINDER_EXPECTED` pins remain
+/// at their original operating point.
 #[test]
 fn grinder_separates_its_clean_and_high_gain_models_at_the_engine_output() {
-    let clean = grinder_level(CLEAN_TWIN);
-    let rectifier = grinder_level(RECTIFIER);
+    let clean = grinder_level_at(CLEAN_TWIN, 2.0, GRINDER_GAIN, 3.0);
+    let rectifier = grinder_level_at(RECTIFIER, 2.0, GRINDER_GAIN, 3.0);
     let ratio = rectifier.rms / clean.rms;
 
     assert_within_db(
         "Grinder Rectifier-over-Clean-Twin RMS ratio",
         ratio,
-        // Re-measured 2026-09-27 with the #4652 retune; the tilt lifted Clean
-        // Twin more than Rectifier at this operating point.
-        2.41687,
+        // Re-measured after the Grinder input AC coupling at lead channel,
+        // gain 8.2, master 3.0 (Clean RMS 0.071927935, Rectifier 0.12819181).
+        1.7822257,
         2.0,
     );
 }

@@ -444,3 +444,109 @@ describe('persistent runtime identity and failure boundaries', () => {
         ).toEqual(['synth', 'drum', 'eq', 'comp']);
     });
 });
+
+describe('Fermenter sparse project controls with a Yeast device', () => {
+    it('preserves the physical node through a parameter write, add, remove, Undo and Redo', async () => {
+        const track = createTrack({ id: 'midi', name: 'MIDI', kind: 'midi', withoutDefaultDevice: true });
+        track.devices = [
+            { id: 'fermenter', name: 'Fermenter', type: 'fermenter', bypassed: false, parameterValues: {} },
+        ];
+        trackStore.set({ tracks: [track], selectedTrackId: track.id });
+        flushAutomergeStorageWrites();
+        expect(projectTrackToLiveStrip({ trackId: track.id })).toMatchObject({
+            acceptance: 'accepted',
+            application: 'applied',
+        });
+        const strip = readAudioEngine().getTrackStrip(track.id);
+        const node = strip?.deviceNodes[0];
+        if (!strip || !node) {
+            throw new Error('Expected the initialized Fermenter runtime node');
+        }
+        if (!node.parameterIds) {
+            throw new Error('Expected Fermenter runtime parameter IDs');
+        }
+        const initialIds = [...node.parameterIds];
+        const expectPhysicalNode = () => {
+            const nodes = readAudioEngine().getTrackStrip(track.id)?.deviceNodes;
+            expect(nodes).toHaveLength(1);
+            expect(nodes?.[0]).toBe(node);
+            expect(nodes?.[0]?.parameterIds).toEqual(initialIds);
+        };
+        expect(initialIds).toEqual(runtimeGraphTopology.createWebAudioNode(track).devices[0]?.parameterIds);
+        // The browser receipt exercises the real preset writer. This controlled
+        // platform test seeds its resulting sparse project state before the
+        // registered device mutation, without claiming ready WASM execution.
+        const current = currentTrack();
+        trackStore.set({
+            tracks: [{ ...current, devices: [{ ...current.devices[0]!, parameterValues: { ampAttack: 0.003 } }] }],
+            selectedTrackId: current.id,
+        });
+        flushAutomergeStorageWrites();
+        expect(currentTrack().devices[0]?.parameterValues.ampAttack).toBe(0.003);
+        expectPhysicalNode();
+        await expect(
+            executeAppAction({
+                type: 'addDevice',
+                payload: { trackId: track.id, deviceId: 'yeast', deviceType: 'yeast' },
+            })
+        ).resolves.toBeUndefined();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['fermenter', 'yeast']);
+        expectPhysicalNode();
+        await expect(
+            executeAppAction({ type: 'removeDevice', payload: { deviceId: 'yeast' } })
+        ).resolves.toBeUndefined();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['fermenter']);
+        expectPhysicalNode();
+        await undo();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['fermenter', 'yeast']);
+        expectPhysicalNode();
+        await redo();
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['fermenter']);
+        expectPhysicalNode();
+    });
+
+    it('rejects a genuinely divergent Fermenter physical chain when adding Yeast', async () => {
+        const track = createTrack({ id: 'midi', name: 'MIDI', kind: 'midi', withoutDefaultDevice: true });
+        track.devices = [
+            { id: 'fermenter', name: 'Fermenter', type: 'fermenter', bypassed: false, parameterValues: {} },
+        ];
+        trackStore.set({ tracks: [track], selectedTrackId: track.id });
+        flushAutomergeStorageWrites();
+        expect(projectTrackToLiveStrip({ trackId: track.id })).toMatchObject({
+            acceptance: 'accepted',
+            application: 'applied',
+        });
+        const node = readAudioEngine().getTrackStrip(track.id)?.deviceNodes[0];
+        if (!node) {
+            throw new Error('Expected the initialized Fermenter runtime node');
+        }
+        node.parameterIds = ['foreign-parameter'];
+        const failure: unknown = await executeAppAction({
+            type: 'addDevice',
+            payload: { trackId: track.id, deviceId: 'yeast', deviceType: 'yeast' },
+        }).then(
+            () => {
+                throw new Error('Expected committed runtime failure');
+            },
+            (error: unknown) => error
+        );
+        expect(failure).toMatchObject({ name: 'AppActionCommittedError' });
+        if (!(failure instanceof Error) || !(failure.cause instanceof AggregateError)) {
+            throw new TypeError('Expected an aggregate post-commit failure');
+        }
+        expect(failure.cause.errors).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    name: 'RuntimeDeviceDeltaPostCommitError',
+                    outcome: {
+                        acceptance: 'rejected',
+                        application: 'not-applied',
+                        reason: 'Live source strip does not match the compiled device-chain delta',
+                    },
+                }),
+            ])
+        );
+        expect(currentTrack().devices.map((device) => device.id)).toEqual(['fermenter', 'yeast']);
+        expect(readAudioEngine().getTrackStrip(track.id)?.deviceNodes[0]?.parameterIds).toEqual(['foreign-parameter']);
+    });
+});

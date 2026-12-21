@@ -2,17 +2,14 @@
 
 A test, check or piece of evidence is invalid when it passes without observing its subject: its entry point is never
 admitted, it drives a helper the production caller bypasses, its oracle is computed by the code under test, its pin
-cannot fail alone, or its fixture never holds the deciding input. Each probe answers the baseline question from the
-Review section of root `AGENTS.md` (what must break for this check to fail, and does it observe what its name claims?)
-and carries its baseline mechanical probe unrestated: revert the behavioral hunk or apply one targeted mutation, run
-the named spec, and a remaining green fails the round. Run mutations only on a committed head through [reviewer
-isolation](README.md#reviewer-isolation). Report a probe that cannot run with its exact mutation, named check and
-limitation, never as passed.
+cannot fail alone, or its fixture never holds the deciding input. Determine what should make a check fail and whether
+it observes its claim. For temporary mutations, follow [reviewer isolation](README.md#reviewer-isolation). Report
+unrun checks and their limitations.
 
 To record an escape, cite its pull request on the probe whose wording would have caught it. Add a
 probe only for a failure mode none of these names; retire one only when a named check enforces it.
 
-Split out by defect class (a stance matching one carries that file, not this one): timing, deadlines, fixture state
+Related defect classes: timing, deadlines, fixture state
 and interleaving in `test-timing-and-isolation.md`; single-place observation and replaced boundaries in
 `test-observation-scope.md`; maintained end-to-end specs and their serving setup in `maintained-e2e-specs.md`;
 release and provenance drift in `release-provenance-drift.md`.
@@ -20,8 +17,8 @@ release and provenance drift in `release-provenance-drift.md`.
 ## Standing probes
 
 1. **Conditional admission: the case can finish without reaching its subject.**
-   Runs: CI; the reviewer reads the "Affected end-to-end" jobs on the head for a Playwright case. From the fixed
-   commit the reviewer reads whether any assertion is reachable only through the conditional; a Vitest case takes
+   Run a Playwright case on the head under the guard (`pnpm guard --profile broad -- pnpm test:e2e <spec>`) and read the latest nightly result for it. From the fixed
+   commit check whether any assertion is reachable only through the conditional; a Vitest case takes
    the mutation under the focused guard directly.
    A body inside `if (await locator.isVisible().catch(() => false))`, an optional locator, an early
    successful return, input sent to an element the consumer does not listen on, a parameter name the
@@ -139,7 +136,7 @@ src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts` and
    documented contract (an inclusive billing total), independent arithmetic (seconds from a tempo
    ramp's integral), or real public commands run from the same prestate. Two chunkings through one
    copy path, a helper repeating the production mapping, an expectation derived from the helper's own
-   constant, and an untraced anchor prescribed by the orchestrator are self-consistent and cannot
+   constant, and an untraced prescribed anchor are self-consistent and cannot
    redden. Mutating the shared expression must fail the case. An exact count or shape must derive from
    the thing observed, not from what the code currently produces.
    (#4491, #4393, #5239, #5437, #5723, #5243, #5323, #5495, #5578)
@@ -235,6 +232,13 @@ src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts` and
    Vitest fixture through the wrapper, hold an import after worker setup, and assert the persisted
    stages on both sides of that boundary. Remove the reporter or setup marker to make the fixture
    fail; process presence alone is not a worker-admission oracle. (#5231)
+10. **A redo-capture test mutates after the capture and reloads before replay (#5282, #8719).** Failure: a
+    recording test checks Undo → Redo immediately and never has a later peer take or comp edit present when the
+    stale redo capture is read, so losing it stays green. Probe: after the real recording commit, add a same-clip
+    peer take with a distinct payload and edit comp regions, confirm raw truth holds them, then Undo → Redo and
+    compare raw Automerge truth and projection for exact identities and payload. Round-trip the entry through
+    session hydration so the paired inverse and redo arrays are independent, and keep a legacy entry control.
+    Removing the undo-time refresh, or making Redo read only the commit-time capture, must fail the case.
 
 ## Retired lessons
 

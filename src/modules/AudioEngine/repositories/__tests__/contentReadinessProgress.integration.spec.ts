@@ -8,10 +8,10 @@ import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDevic
 import { logger } from '#/infra/logger/appLogger';
 import { defaultTrackState } from '#/modules/Arrangement/stores';
 import { createTrack, setTrackState } from '#/modules/Arrangement/useCases';
+import { configureLevainZoneTableBuilder } from '#/modules/Levain/ports';
 import { defaultLevainState, levainStore } from '#/modules/Levain/stores';
 import {
     acquireLevainNativeBank,
-    configureLevainZoneTableBuilder,
     getDecodedBankDiagnostics,
     registerLevainDevice,
     unregisterLevainDevice,
@@ -114,7 +114,12 @@ function createPort(): MessagePort {
     }
     endWorklets.push(() => emit({ type: 'disposed' }));
     return {
-        postMessage(message: { type: string; loadToken?: number; sampleId?: number }) {
+        postMessage(message: { type: string; loadToken?: number; sampleId?: number; start?: number }) {
+            if (message.type === 'zoneDescriptorChunk') {
+                queueMicrotask(() =>
+                    emit({ type: 'zoneDescriptorChunkWritten', loadToken: message.loadToken, start: message.start })
+                );
+            }
             if (message.type === 'zoneTableChunk') {
                 queueMicrotask(() => emit({ type: 'zoneTableChunkWritten', loadToken: message.loadToken }));
             }

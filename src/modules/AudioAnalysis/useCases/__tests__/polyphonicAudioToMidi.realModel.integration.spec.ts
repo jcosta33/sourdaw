@@ -10,7 +10,7 @@ import { polyphonicAudioToMidi } from '../polyphonicAudioToMidi';
 
 const source = vi.hoisted(() => ({ buffer: null as AudioBuffer | null }));
 vi.mock('#/modules/Arrangement/useCases', () => ({
-    getAllTracks: () => [{ clips: [{ id: 'dyad', name: 'Dyad', audioBufferId: 'pcm', startBeat: 8, endBeat: 12 }] }],
+    getAllTracks: () => [{ clips: [{ id: 'dyad', name: 'Dyad', audioBufferId: 'pcm', startBeat: 8, endBeat: 16 }] }],
 }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({ getCachedAudioBuffer: () => source.buffer }));
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
@@ -106,7 +106,7 @@ describe('bundled Basic Pitch real-model inference', () => {
             }
             expect(coveredSeconds, `Incomplete four-second coverage for MIDI pitch ${pitch}`).toBeGreaterThan(3);
         }
-        expect(result?.sourceClip).toMatchObject({ startBeat: 8, endBeat: 12, projectRevision: 'source-revision' });
+        expect(result?.sourceClip).toMatchObject({ startBeat: 8, endBeat: 16, projectRevision: 'source-revision' });
         expect(pcm).toEqual(original);
     }, 30_000);
 });

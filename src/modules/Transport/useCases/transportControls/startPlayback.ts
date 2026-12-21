@@ -60,13 +60,6 @@ function awaitsClosingTake(state: TransportState, startBeat: number): boolean {
     return recordingLifecycle.isClosingRecording() && opensPunchIn(state, startBeat);
 }
 
-function hostedEffectsForPlayback(strips: ReturnType<typeof ensureTrackStrips>) {
-    if (strips.status === 'ready') {
-        return strips.hostedEffectActivations;
-    }
-    return undefined;
-}
-
 async function startPlaybackRequest(onRoll?: (contextSeconds: number, beat: number) => void): Promise<void> {
     const state = getTransportState();
     if (!state) {
@@ -92,6 +85,11 @@ async function startPlaybackRequest(onRoll?: (contextSeconds: number, beat: numb
         notifyUser('Audio is still suspended — click anywhere to enable sound.', 'warning');
     });
     const strips = ensureTrackStrips({ collectHostedEffectActivations: true });
+    if (strips.status === 'failed') {
+        logger.warn(`Playback start rejected: ${strips.reason}`);
+        notifyUser(`Playback could not start: ${strips.reason}. Press Play again.`, 'error');
+        return;
+    }
 
     const startPosition = resolveRollStartBeat(state, timeSignatureMapStore.value?.changes ?? []);
     const browserGeneration = nativeLiveGraphSessionOffered() ? null : claimSchedulerSession();
@@ -170,27 +168,35 @@ async function startPlaybackRequest(onRoll?: (contextSeconds: number, beat: numb
                 kind: 'held',
                 webAudioRollingSince: () => release.contextSeconds,
             },
-            hostedEffectsForPlayback(strips)
+            strips.hostedEffectActivations
         );
         await startSchedulerWhenNativeSessionSettles(session, generation, release, onRoll);
     } catch (error) {
-        logger.error(new Error('Playback scheduler failed to start', { cause: error }));
-        // An unprepared scheduler increments the generation synchronously
-        // before opening its worker. A failure there can leave this roll
-        // published as playing without any clock; stop only this request, never
-        // a successor claimed during the native-session wait.
-        if (
-            captureProjectRootIdentity() !== requestRoot ||
-            getTransportState()?.isPlaying !== true ||
-            (schedulerSession.generation !== generation && schedulerSession.generation !== generation + 1)
-        ) {
-            return;
-        }
-        try {
-            await stopPlayback();
-        } catch (stopError) {
-            logger.error(new Error('Playback cleanup failed after scheduler startup', { cause: stopError }));
-        }
-        notifyUser('Playback could not start. Press Play again.', 'error');
+        await handleNativePlaybackStartError(error, requestRoot, generation);
     }
+}
+
+async function handleNativePlaybackStartError(
+    error: unknown,
+    requestRoot: ReturnType<typeof captureProjectRootIdentity>,
+    generation: number
+): Promise<void> {
+    logger.error(new Error('Playback scheduler failed to start', { cause: error }));
+    // An unprepared scheduler increments the generation synchronously
+    // before opening its worker. A failure there can leave this roll
+    // published as playing without any clock; stop only this request, never
+    // a successor claimed during the native-session wait.
+    if (
+        captureProjectRootIdentity() !== requestRoot ||
+        getTransportState()?.isPlaying !== true ||
+        (schedulerSession.generation !== generation && schedulerSession.generation !== generation + 1)
+    ) {
+        return;
+    }
+    try {
+        await stopPlayback();
+    } catch (stopError) {
+        logger.error(new Error('Playback cleanup failed after scheduler startup', { cause: stopError }));
+    }
+    notifyUser('Playback could not start. Press Play again.', 'error');
 }

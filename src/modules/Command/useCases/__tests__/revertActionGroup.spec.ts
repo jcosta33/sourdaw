@@ -2,11 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 
-import { AppActionCommittedError } from '../../errors/AppActionExecutionError';
+import { AppActionCommittedError, AppActionConflictError } from '../../errors/AppActionExecutionError';
 import { type UndoEntry } from '../../models/UndoEntry';
 import { revertActionGroup } from '../revertActionGroup';
 import { revertActionGroupAtomically } from '../revertActionGroupAtomically';
 import { runUndoRedoExclusive } from '../undoRedo';
+import { UNDO_CONFLICT } from '../undoResult';
 
 const mocks = vi.hoisted(() => ({
     undoStoreValue: {
@@ -274,6 +275,27 @@ describe('revertActionGroup', () => {
         await expect(revertActionGroup('g1')).rejects.toBe(failure);
 
         expect(mocks.undoStoreSet).toHaveBeenCalledWith({ past: [], future: [committed] });
+    });
+
+    it('throws AppActionConflictError and leaves history untouched when a callback undo returns UNDO_CONFLICT', async () => {
+        const callbackEntry: UndoEntry = {
+            kind: 'callback',
+            id: 'callback-conflict',
+            label: 'callback-conflict',
+            timestamp: 0,
+            source: 'ai',
+            groupId: 'g1',
+            undo: vi.fn(() => UNDO_CONFLICT),
+            redo: vi.fn(),
+        };
+        mocks.undoStoreValue.value = { past: [callbackEntry], future: [] };
+
+        await expect(revertActionGroup('g1')).rejects.toBeInstanceOf(AppActionConflictError);
+
+        expect(callbackEntry.undo).toHaveBeenCalledOnce();
+        expect(mocks.undoStoreSet).not.toHaveBeenCalled();
+        expect(mocks.undoTreeMoveTo).not.toHaveBeenCalled();
+        expect(mocks.undoStoreValue.value).toEqual({ past: [callbackEntry], future: [] });
     });
 });
 

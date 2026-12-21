@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 
 import {
     FaustMonoDspGenerator,
@@ -12,7 +13,7 @@ import {
 import { type FaustModule } from '../models/FaustEngineTypes';
 import { compileEffectFreeFaustPolyDsp } from '../useCases/faustEngine/compileEffectFreeFaustPolyDsp';
 
-import { type SoundEvent, type SoundProfile } from './faustSoundProfiles';
+import { type PostCaptureControl, type SoundEvent, type SoundProfile, type SoundUi } from './faustSoundProfiles';
 
 export const OLD_FAUST_IDENTITY = {
     wrapperVersion: '0.18.5',
@@ -27,18 +28,6 @@ export const OLD_FAUST_IDENTITY = {
     },
 } as const;
 
-export type SoundUi = {
-    type: string;
-    index?: number;
-    varname?: string;
-    address?: string;
-    init?: number;
-    min?: number;
-    max?: number;
-    step?: number;
-    items?: SoundUi[];
-};
-
 /** Compiler memory offsets and generated variable names are outside the address-based control contract. */
 export function publicSoundUi(items: SoundUi[]): SoundUi[] {
     return items.map((item) => {
@@ -48,6 +37,49 @@ export function publicSoundUi(items: SoundUi[]): SoundUi[] {
         }
         return publicItem;
     });
+}
+
+function removeLeafAt(items: SoundUi[], address: string): { items: SoundUi[]; removed: SoundUi[] } {
+    const removed: SoundUi[] = [];
+    const kept = items.flatMap((item): SoundUi[] => {
+        if (item.address === address) {
+            removed.push(item);
+            return [];
+        }
+        if (!item.items) {
+            return [item];
+        }
+        const inner = removeLeafAt(item.items, address);
+        removed.push(...inner.removed);
+        return [{ ...item, items: inner.items }];
+    });
+    return { items: kept, removed };
+}
+
+/**
+ * The compiled UI without the declared post-capture controls, ready to compare with the frozen UI.
+ * Each declared control must be present exactly once as a leaf whose whole public UI entry
+ * deep-equals its declared compiled leaf; any other difference is left in the result for the
+ * caller's equality check to reject.
+ */
+export function withoutPostCaptureControls(ui: SoundUi[], declared: readonly PostCaptureControl[]): SoundUi[] {
+    let remaining = ui;
+    for (const control of declared) {
+        const address = control.expected.address;
+        const { items, removed } = removeLeafAt(remaining, address);
+        const [leaf] = removed;
+        if (!leaf) {
+            throw new Error(`Declared post-capture control is absent: ${address}`);
+        }
+        if (removed.length > 1) {
+            throw new Error(`Declared post-capture control is duplicated: ${address}`);
+        }
+        if (leaf.items !== undefined || !isDeepStrictEqual(publicSoundUi([leaf])[0], control.expected)) {
+            throw new Error(`Post-capture control differs from its declaration: ${address}`);
+        }
+        remaining = items;
+    }
+    return remaining;
 }
 
 type Processor = FaustMonoWebAudioDsp | FaustPolyWebAudioDsp;
@@ -206,7 +238,11 @@ export function soundStats(samples: Float32Array, windowFrames: number): SoundSt
     return { peak, rms: Math.sqrt(sum / samples.length), firstNonzeroFrame, windowEnergy };
 }
 
-export async function renderSoundProfile(device: CompiledSoundDevice, profile: SoundProfile): Promise<SoundRender> {
+export async function renderSoundProfile(
+    device: CompiledSoundDevice,
+    profile: SoundProfile,
+    postCaptureControls: readonly PostCaptureControl[] = []
+): Promise<SoundRender> {
     if (
         profile.frames % profile.blockSize !== 0 ||
         profile.events.some(
@@ -230,6 +266,22 @@ export async function renderSoundProfile(device: CompiledSoundDevice, profile: S
             control.value = value;
         }
         const paths = new Set(processor.getParams());
+        // Post-capture controls are held at their legacy value and tracked apart from the frozen controls.
+        for (const added of postCaptureControls) {
+            const address = added.expected.address;
+            const name = address.split('/').pop();
+            if (!name || controls.get(name)?.address !== address || !paths.has(address)) {
+                throw new Error(`${profile.id}: declared post-capture control is absent: ${address}`);
+            }
+            if (name in profile.controls) {
+                throw new Error(`${profile.id}: frozen profile already sets post-capture control: ${address}`);
+            }
+            controls.delete(name);
+            processor.setParamValue(address, added.legacyValue);
+            if (processor.getParamValue(address) !== added.legacyValue) {
+                throw new Error(`${profile.id}: post-capture control did not reach the processor: ${address}`);
+            }
+        }
         const appliedControls = Array.from(controls, ([name, control]) => ({ name, ...control }));
         for (const { address, value } of appliedControls) {
             if (!paths.has(address)) {

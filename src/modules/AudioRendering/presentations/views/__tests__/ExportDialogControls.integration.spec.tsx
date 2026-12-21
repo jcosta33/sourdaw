@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 
@@ -17,6 +17,7 @@ describe('ExportDialog controls', () => {
 
     afterEach(() => {
         localStorage.removeItem(exportSettingsKey);
+        vi.unstubAllGlobals();
     });
 
     it('renders mixdown, stems, and render-to-clip modes with one selected at a time', () => {
@@ -68,7 +69,8 @@ describe('ExportDialog controls', () => {
         expect(marquee).toBeDisabled();
     });
 
-    it('shows WAV as the selected default and enables the default Export mixdown button', () => {
+    it('shows WAV as the selected default and enables the default Export mixdown button when the browser has a Save File picker', () => {
+        vi.stubGlobal('showSaveFilePicker', vi.fn());
         render(<ExportDialog open onClose={() => {}} />);
 
         const wav = screen.getByTestId('export-format-wav');

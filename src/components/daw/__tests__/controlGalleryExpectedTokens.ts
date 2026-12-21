@@ -98,6 +98,36 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-meter-clip', darkValue: '#b84a40', lightValue: '#983c32' },
     { name: '--color-meter-grid', darkValue: 'rgba(255, 255, 255, 0.08)', lightValue: 'rgba(40, 31, 24, 0.14)' },
     { name: '--color-meter-peakHold', darkValue: 'rgba(255, 255, 255, 0.4)', lightValue: 'rgba(40, 31, 24, 0.45)' },
+    {
+        name: '--color-piano-roll-grid-subdivision',
+        darkValue: 'rgba(255, 255, 255, 0.02)',
+        lightValue: 'rgba(40, 31, 24, 0.34)',
+    },
+    {
+        name: '--color-piano-roll-grid-black-key',
+        darkValue: 'rgba(255, 255, 255, 0.02)',
+        lightValue: 'rgba(40, 31, 24, 0.06)',
+    },
+    {
+        name: '--color-piano-roll-grid-beat',
+        darkValue: 'rgba(255, 255, 255, 0.05)',
+        lightValue: 'rgba(40, 31, 24, 0.5)',
+    },
+    {
+        name: '--color-piano-roll-grid-row',
+        darkValue: 'rgba(255, 255, 255, 0.06)',
+        lightValue: 'rgba(40, 31, 24, 0.4)',
+    },
+    {
+        name: '--color-piano-roll-grid-c-row',
+        darkValue: 'rgba(255, 255, 255, 0.12)',
+        lightValue: 'rgba(40, 31, 24, 0.6)',
+    },
+    {
+        name: '--color-piano-roll-grid-bar',
+        darkValue: 'rgba(255, 255, 255, 0.15)',
+        lightValue: 'rgba(40, 31, 24, 0.7)',
+    },
     { name: '--color-control-rail-edge', darkValue: '#857e78', lightValue: '#6b625a' },
     {
         name: '--color-control-fill-cyan-top',

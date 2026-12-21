@@ -3,7 +3,7 @@ import { updateTransportState } from '../../repositories/transport/updateTranspo
 
 export function setLoopRegion(startBeat: number, endBeat: number, enableLooping = true): boolean {
     const state = getTransportState();
-    if (!state) {
+    if (!state || !Number.isFinite(startBeat) || !Number.isFinite(endBeat)) {
         return false;
     }
 
@@ -13,10 +13,14 @@ export function setLoopRegion(startBeat: number, endBeat: number, enableLooping 
     // it as enabled. Order the bounds and clamp the start to the timeline
     // origin so the stored region is always a valid forward span.
     const loopStart = Math.max(0, Math.min(startBeat, endBeat));
-    const loopEnd = Math.max(startBeat, endBeat);
+    const loopEnd = Math.max(loopStart, startBeat, endBeat);
 
     if (!enableLooping) {
-        updateTransportState({ loopStart, loopEnd });
+        if (loopEnd <= loopStart && state.isLooping) {
+            updateTransportState({ loopStart, loopEnd, isLooping: false });
+        } else {
+            updateTransportState({ loopStart, loopEnd });
+        }
         return true;
     }
 

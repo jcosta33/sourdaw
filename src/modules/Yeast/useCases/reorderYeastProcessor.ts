@@ -1,9 +1,9 @@
-import { yeastStore } from '../stores/yeastStore';
+import { commitYeastDeviceRack } from './commitYeastDeviceRack';
+import { readYeastDeviceRack } from './readYeastDeviceRack';
 
-import { commitYeastProjection } from './commitYeastProjection';
-
-export function reorderYeastProcessor(fromIdx: number, toIdx: number): boolean {
-    const state = yeastStore.value;
+/** Move the processor at `fromIdx` to `toIdx` on `deviceId`'s rack (`null`: the active rack). */
+export function reorderYeastProcessor(deviceId: string | null, fromIdx: number, toIdx: number): boolean {
+    const state = readYeastDeviceRack(deviceId);
     if (!state || fromIdx < 0 || fromIdx >= state.processors.length || toIdx < 0 || toIdx >= state.processors.length) {
         return false;
     }
@@ -11,5 +11,5 @@ export function reorderYeastProcessor(fromIdx: number, toIdx: number): boolean {
     const processors = [...state.processors];
     const [moved] = processors.splice(fromIdx, 1);
     processors.splice(toIdx, 0, moved!);
-    return commitYeastProjection(processors);
+    return commitYeastDeviceRack(deviceId, processors);
 }

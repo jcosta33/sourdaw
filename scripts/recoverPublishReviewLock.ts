@@ -36,7 +36,6 @@ import {
     type PullRequestMutationLockOwnerFence,
 } from './pullRequestMutationLock.ts';
 import { afterApprovalRoundFor, excludePriorApproval } from './reviewAfterApproval.ts';
-import { recordRecoveredPublicationBindings } from './reviewPublicationBinding.ts';
 import { legacyReviewPublicationIncidents } from './reviewPublicationLegacyIncidents.ts';
 import {
     adoptLandedRecoveryReceipt,
@@ -45,6 +44,7 @@ import {
     assertSingleExactLandedReview,
     recoveryPublicationPort,
 } from './reviewPublicationReceiptAdoption.ts';
+import { recordRecoveredPublicationBindings } from './reviewPublicationRecoveryBinding.ts';
 import { readRecoveryBundleDocument, requireMatchingRecoveryDigest } from './reviewPublicationRecoveryDocument.ts';
 import {
     OPERATOR_ABSENT_ATTESTATION,
@@ -205,10 +205,20 @@ async function recoverFromPersistedReceiptIfPossible(
     }
     const bundle = reviewBundlePath(primaryRoot, number, originalOwner.expectedHead);
     const planExists = existsSync(join(bundle, 'risk-plan.json'));
-    if (!planExists && existsSync(join(bundle, 'dossier.json'))) {
+    const generatedPolicy = landedBundleGeneralPolicy(bundle);
+    const round =
+        afterApprovalRoundFor(primaryRoot, number, originalOwner.expectedHead, originalOwner.afterApprovalId) ?? bundle;
+    const dossierExists = existsSync(join(round, 'dossier.json'));
+    if (!planExists && dossierExists && !generatedPolicy) {
         fail(`review-publication recovery found a dossier without its risk plan at ${bundle}`);
     }
-    if (!planExists && !landedBundleManifestRecordsRiskPlan(bundle)) {
+    if (!planExists && generatedPolicy && !dossierExists) {
+        fail(`review-publication recovery requires the general dossier at ${round}`);
+    }
+    if (!planExists && !generatedPolicy && !landedBundleManifestRecordsRiskPlan(bundle)) {
+        if (originalOwner.payloadDigest.startsWith('general-v1:')) {
+            fail('general recovery requires the original canonical dossier');
+        }
         console.log(`review-publication-lock-already-recovered:${number}:${ownerOid}`);
         return 0;
     }
@@ -224,6 +234,23 @@ async function recoverFromPersistedReceiptIfPossible(
  * legacy bundle. A present but unreadable or malformed manifest proves nothing about the plan, so it
  * fails closed instead of reporting the landed publication recovered without binding its dossier.
  */
+function landedBundleGeneralPolicy(bundle: string): boolean {
+    const path = join(bundle, 'manifest.json');
+    if (!existsSync(path)) {
+        return false;
+    }
+    let manifest: unknown;
+    try {
+        manifest = JSON.parse(readFileSync(path, 'utf8'));
+    } catch {
+        fail(`review-publication recovery cannot read the bundle manifest at ${path}`);
+    }
+    if (typeof manifest !== 'object' || manifest === null || Array.isArray(manifest)) {
+        fail(`review-publication recovery found a malformed bundle manifest at ${path}`);
+    }
+    return (manifest as { reviewPolicy?: unknown }).reviewPolicy === 'general-v1';
+}
+
 function landedBundleManifestRecordsRiskPlan(bundle: string): boolean {
     const path = join(bundle, 'manifest.json');
     if (!existsSync(path)) {
@@ -413,7 +440,7 @@ async function reconcileRecoveredOwner(
         }
         assertRequiredRepository(dependencies.repositoryName(auth.session, primaryRoot));
         const document = readRecoveryBundleDocument(primaryRoot, number, attestation);
-        const expectedDigest = requireMatchingRecoveryDigest(number, attestation, document);
+        const expectedDigest = requireMatchingRecoveryDigest(primaryRoot, number, attestation, document);
         const firstRaw = dependencies.inspect(
             number,
             attestation.expectedActorNodeId,
@@ -559,6 +586,7 @@ function releaseAdoptedOwnerWithRecoveryReceipt(
                 state: second.state,
                 reviewId: second.reviews[0]!.id,
                 actorNodeId: attestation.expectedActorNodeId,
+                expectedGeneral: attestation.journaledOwner?.payloadDigest.startsWith('general-v1:') === true,
                 roundBundle: afterApprovalRoundFor(
                     primaryRoot,
                     number,

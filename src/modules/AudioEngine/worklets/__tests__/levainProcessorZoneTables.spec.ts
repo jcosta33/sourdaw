@@ -3,11 +3,13 @@ import { resolve } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { LEVAIN_ZONE_DESCRIPTOR_CHUNK_SIZE } from '#/infra/audioWorklet/levainZoneDescriptorChunk';
 import { LEVAIN_ZONE_TABLE_CHUNK_ENTRIES } from '#/infra/audioWorklet/levainZoneTableChunk';
 
 import { installWorkletGlobals, makeChannels } from '../../testing/wasmViewGrowthHarness';
 import { computeLevainZoneTables } from '../../transformers/computeLevainZoneTables';
 
+import { descriptorChunkFixture } from './levainZoneDescriptorFixture';
 import { deliverZoneTables, type Deliver, WIDE_ZONE } from './levainZoneTableHarness';
 
 import type { LevainZoneSpan, LevainZoneTableRequest, LevainZoneTables } from '../../models/LevainZoneTables';
@@ -41,7 +43,7 @@ const wasmBytes = readFileSync(resolve(process.cwd(), 'public/wasm/daw-dsp/daw_d
 const wasmModule = new WebAssembly.Module(wasmBytes);
 
 function send(processor: LevainProcessorLike, data: unknown): void {
-    processor.port.onmessage?.({ data });
+    processor.port.onmessage?.({ data: descriptorChunkFixture(data) });
 }
 
 function posted(processor: LevainProcessorLike): Posted[] {
@@ -254,6 +256,75 @@ afterEach(() => {
 });
 
 describe('shipped LevainProcessor zone-table staging', () => {
+    it('registers a descriptor chunk before acknowledging and rejects a sparse chunk before writes', async () => {
+        const processor = await createProcessor();
+        const engine = engineOf(processor);
+        const add = vi.spyOn(engine as Engine & { add_zone: (...args: number[]) => void }, 'add_zone');
+        send(processor, {
+            type: 'beginSampleBank',
+            bankKey: 'descriptor-test',
+            instrumentId: 'violin-1',
+            loadToken: 7,
+        });
+        const descriptor = (zoneId: number) => ({
+            zoneId,
+            sampleId: 0,
+            articulationId: 0,
+            rootNote: 60,
+            loKey: 0,
+            hiKey: 127,
+            loVel: 0,
+            hiVel: 127,
+            rrPos: 0,
+            rrLen: 1,
+            micId: 0,
+            loopStart: 0,
+            loopEnd: 0,
+            loopCrossfade: 0,
+            gainDb: 0,
+            attack: 0,
+            decay: 0,
+            sustain: 1,
+            release: 0,
+        });
+        send(processor, {
+            type: 'zoneDescriptorChunk',
+            loadToken: 7,
+            start: 0,
+            descriptors: [descriptor(0), descriptor(1)],
+        });
+        expect(add).toHaveBeenCalledTimes(2);
+        const ackIndex = processor.port.postMessage.mock.calls.findIndex(
+            ([message]) => message.type === 'zoneDescriptorChunkWritten' && message.loadToken === 7
+        );
+        expect(ackIndex).toBeGreaterThanOrEqual(0);
+        expect(add.mock.invocationCallOrder[1]).toBeLessThan(
+            processor.port.postMessage.mock.invocationCallOrder[ackIndex]!
+        );
+        const sparse = [descriptor(2), descriptor(3), descriptor(4)];
+        expect(Reflect.deleteProperty(sparse, '1')).toBe(true);
+        expect(1 in sparse).toBe(false);
+        send(processor, { type: 'zoneDescriptorChunk', loadToken: 7, start: 2, descriptors: sparse });
+        expect(add).toHaveBeenCalledTimes(2);
+        expect(bankErrors(processor)).toContain('Invalid Levain zone descriptor chunk');
+    });
+
+    it('rejects an oversized active descriptor chunk before registering any zone', async () => {
+        const processor = await createProcessor();
+        const engine = engineOf(processor);
+        const add = vi.spyOn(engine as Engine & { add_zone: (...args: number[]) => void }, 'add_zone');
+        send(processor, {
+            type: 'beginSampleBank',
+            bankKey: 'oversized-descriptors',
+            instrumentId: 'violin-1',
+            loadToken: 8,
+        });
+        const descriptors = Array.from({ length: LEVAIN_ZONE_DESCRIPTOR_CHUNK_SIZE + 1 }, (_, zoneId) => ({ zoneId }));
+        send(processor, { type: 'zoneDescriptorChunk', loadToken: 8, start: 0, descriptors });
+        expect(add).not.toHaveBeenCalled();
+        expect(bankErrors(processor)).toContain('Invalid Levain zone descriptor chunk');
+    });
+
     it('pins the loader chunk size to the engine window, which holds one LUT chunk', async () => {
         const processor = await createProcessor();
 
