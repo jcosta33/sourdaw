@@ -5265,16 +5265,19 @@ describe('reading make-sure subjects, stressed adverbs, wishes and level verbs',
 });
 
 describe('reading a clause that states one unmeasured move and nothing else', () => {
-    it.each([
-        "don't make the drums punchier",
-        "the drums mustn't get punchier",
-        "don't make the drums and the vocal punchier",
-    ])('records nothing for "%s"', (prompt) => {
-        readsAs(prompt, [], []);
-    });
+    it.each<ReadingRow>([
+        ["don't make the drums punchier", [], []],
+        ["the drums mustn't get punchier", [], []],
+        ["don't make the drums and the vocal punchier", [], []],
+        // with no comma before "or", the later object takes no move of its own
+        ["don't make the drums punchier or the vocal", [], []],
+    ])('records nothing for "%s"', readsAs);
 
-    it('records a keep that prevents a quality the recipe catalog lists', () => {
-        const prompt = 'keep the drums from getting punchier';
-        readsAs(prompt, [], [unread(prompt, unmeasured('punchier'))]);
-    });
+    it.each<ReadingRow>([
+        [
+            'keep the drums from getting punchier',
+            [],
+            [unread('keep the drums from getting punchier', unmeasured('punchier'))],
+        ],
+    ])('records the recipe catalog quality "%s" prevents', readsAs);
 });
