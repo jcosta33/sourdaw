@@ -549,8 +549,8 @@ const REPOSITORY_PROGRAM_OVERRIDES = [
  * Authorization reads use only the repository named by `cwd`. Inherited Git routing can redirect
  * even a local `git diff` through `GIT_DIR` or `GIT_WORK_TREE`, so none of it crosses this boundary;
  * the match ignores case because the environment of a Windows child does. The replacement values
- * disable ambient config, credentials, prompts, SSH, lane-writable `refs/replace` objects, and
- * repository-configured programs for the read.
+ * disable ambient config, credentials, prompts, SSH, lane-writable `refs/replace` objects and
+ * grafts, and repository-configured programs for the read.
  *
  * `SOURDAW_TRUSTED_*` deliberately crosses: `trustedChildExecutable` reads the launcher's frozen
  * git and gh paths from the very environment handed to the child.
@@ -569,6 +569,7 @@ export function githubAuthorizationGitEnv(parent: NodeJS.ProcessEnv = process.en
     env.GIT_CONFIG_GLOBAL = '/dev/null';
     env.GIT_CONFIG_SYSTEM = '/dev/null';
     env.GIT_NO_REPLACE_OBJECTS = '1';
+    env.GIT_GRAFT_FILE = '/dev/null';
     env.GIT_TERMINAL_PROMPT = '0';
     env.GIT_SSH_COMMAND = '/usr/bin/false';
     env.GIT_SSH = '/usr/bin/false';

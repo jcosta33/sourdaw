@@ -21,6 +21,7 @@ import {
 } from './reconstructReviewRounds.ts';
 import { reviewBundlePath } from './reviewBundleLocator.ts';
 import { changedReviewPaths, formatReviewDiffSummary, summarizeReviewDiff } from './reviewDiffSummary.ts';
+import { REVIEW_DIFF_MAX_BYTES, reviewDiffGitArgs } from './reviewGitDiff.ts';
 import { readGeneralReviewPolicy } from './reviewPolicyMarker.ts';
 import { planReviewRisk } from './reviewRiskPolicy.ts';
 import {
@@ -426,11 +427,11 @@ export function shellPort(session: GhSession, cwd: string = process.cwd()): Prep
             return readGeneralReviewPolicy(primaryRoot, baseSha, pin, spawnCapture);
         },
         diff: (baseSha, headSha) =>
-            spawnCaptureBytes('git', ['diff', `${baseSha}...${headSha}`], {
+            spawnCaptureBytes('git', reviewDiffGitArgs(baseSha, headSha), {
                 cwd: primaryRoot,
                 env: session.env,
                 // Complete source diffs can exceed 256 MiB; keep this exceptional allowance local.
-                maxBufferBytes: 512 * 1024 * 1024,
+                maxBufferBytes: REVIEW_DIFF_MAX_BYTES,
             }),
         numstat: (baseSha, headSha) =>
             Buffer.from(
