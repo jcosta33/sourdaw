@@ -11,7 +11,7 @@ type DockPress = {
     timeStamp: number;
     x: number;
     y: number;
-    beganOutsideDock: boolean;
+    dockAtGestureStart: DOMRect | null;
 };
 
 function continuesGesture(previous: DockPress, event: PointerEvent): boolean {
@@ -25,11 +25,11 @@ function continuesGesture(previous: DockPress, event: PointerEvent): boolean {
 }
 
 // A rectangle, not DOM containment: the pointer is already over the dock on a menu portalled above it.
-function isOverSurface(surface: HTMLDivElement | null, event: PointerEvent): boolean {
-    if (!surface) {
+function coversPoint(area: DOMRect | null, event: PointerEvent): boolean {
+    if (!area) {
         return false;
     }
-    const { left, right, top, bottom } = surface.getBoundingClientRect();
+    const { left, right, top, bottom } = area;
     return event.clientX >= left && event.clientX < right && event.clientY >= top && event.clientY < bottom;
 }
 
@@ -37,7 +37,7 @@ function observeDockPresses(surfaceRef: RefObject<HTMLDivElement | null>): () =>
     const controller = new AbortController();
     const capture = { capture: true, signal: controller.signal };
     let latest: DockPress | null = null;
-    let earlierBeganOutsideDock = false;
+    let previousGestureMissedLatestPress = false;
 
     const isInDock = (event: Event): boolean =>
         event.target instanceof Node && surfaceRef.current !== null && surfaceRef.current.contains(event.target);
@@ -48,26 +48,27 @@ function observeDockPresses(surfaceRef: RefObject<HTMLDivElement | null>): () =>
             return;
         }
         blocked.clearForPrimaryPress(event);
-        let beganOutsideDock = !isOverSurface(surfaceRef.current, event);
+        previousGestureMissedLatestPress = latest !== null && !coversPoint(latest.dockAtGestureStart, event);
+        let dockAtGestureStart = surfaceRef.current?.getBoundingClientRect() ?? null;
         if (latest && continuesGesture(latest, event)) {
-            beganOutsideDock = latest.beganOutsideDock;
-            if (beganOutsideDock) {
+            dockAtGestureStart = latest.dockAtGestureStart;
+            if (!coversPoint(dockAtGestureStart, event)) {
                 blocked.block(event);
             }
         }
-        earlierBeganOutsideDock = latest?.beganOutsideDock ?? false;
         latest = {
             pointerType: event.pointerType,
             timeStamp: event.timeStamp,
             x: event.clientX,
             y: event.clientY,
-            beganOutsideDock,
+            dockAtGestureStart,
         };
     }
 
     // `detail` is the browser's click count, so this follows the user's double-click speed.
     function repeatedClick(event: MouseEvent): void {
-        if (event.isTrusted && event.button === 0 && event.detail >= 2 && earlierBeganOutsideDock && isInDock(event)) {
+        const isRepeat = event.isTrusted && event.button === 0 && event.detail >= 2;
+        if (isRepeat && previousGestureMissedLatestPress && isInDock(event)) {
             suppress(event);
         }
     }

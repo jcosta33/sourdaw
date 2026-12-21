@@ -181,6 +181,37 @@ describe('admitted input', () => {
         expectAdmitted(pointerdown, mousedown, click);
     });
 
+    // The dock's top edge is y 500: the first press misses it, the second is already over it.
+    it.each([
+        ['mouse', 498, 502],
+        ['touch', 493, 508],
+    ])('admits a prompt %s press on a still dock after a press just above it', (pointerType, first, second) => {
+        const { tap, outside, control, mountDock } = setup();
+        mountDock();
+        tap(outside, { at: 1000, pointerType, clientY: first });
+
+        const { pointerdown, mousedown, click } = tap(control, {
+            at: 1200,
+            pointerType,
+            pointerId: 2,
+            clientY: second,
+            detail: 2,
+        });
+
+        expectAdmitted(pointerdown, mousedown, click);
+    });
+
+    it('admits the counted mouse events of a slow second press on a still dock after a press just above it', () => {
+        const { tap, deliver, outside, control, mountDock } = setup();
+        mountDock();
+        tap(outside, { at: 1000, clientY: 498 });
+
+        const second = { at: 1800, clientY: 502, detail: 2 };
+        const { mousedown, click } = tap(control, second);
+
+        expectAdmitted(mousedown, click, deliver('dblclick', control, second));
+    });
+
     it('admits a prompt press after a press on a portalled element drawn over the dock', () => {
         const { tap, portalled, control, mountDock } = setup();
         mountDock();
