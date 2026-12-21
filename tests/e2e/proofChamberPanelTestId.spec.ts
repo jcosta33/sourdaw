@@ -71,4 +71,62 @@ test.describe('ProofChamber (Dutch Oven) panel — add device and drive a knob',
         await page.keyboard.press('ArrowUp');
         await expect.poll(async () => Number(await sizeKnob.getAttribute('aria-valuenow'))).toBeGreaterThan(before);
     });
+    test('keeps the tail alongside controls and reachable at minimum size', async ({ page }) => {
+        await page.setViewportSize({ width: 1680, height: 1020 });
+        const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
+        await inspector.getByRole('button', { name: 'Add device' }).click();
+        await page.getByRole('menuitem', { name: /^Dutch Oven$/ }).click();
+        await inspector.getByText('Dutch Oven', { exact: false }).first().click();
+        const panel = page.getByRole('region', { name: 'Dutch Oven controls' });
+        const algorithm = panel.getByRole('group', { name: 'Reverb algorithm' });
+        const presets = panel.getByRole('group', { name: 'Space presets' });
+        await expect(algorithm.getByRole('button', { name: 'Plate', exact: true })).toBeVisible();
+        await expect(presets.getByRole('button', { name: /^Plate / })).toBeVisible();
+        await expect(panel.getByText('Algorithm', { exact: true })).toBeVisible();
+        await expect(panel.getByText('Load space preset', { exact: true })).toBeVisible();
+        await expect(panel.getByText('12.0 kHz', { exact: true })).toHaveCount(2);
+        await expect(panel.getByText('80 Hz', { exact: true })).toHaveCount(2);
+        const core = panel.getByRole('slider', { name: 'Size' });
+        const tail = panel.getByRole('region', { name: 'Tail view' }).locator('canvas').first();
+        const coreBox = await core.boundingBox();
+        const toneBox = await panel.getByRole('slider', { name: 'Hi Cut' }).boundingBox();
+        const tailBox = await tail.boundingBox();
+        const panelBox = await panel.boundingBox();
+        if (!coreBox || !tailBox || !toneBox || !panelBox) {
+            throw new Error('Core, Tone, Tail, or panel has no layout box');
+        }
+        expect(tailBox.x).toBeGreaterThan(coreBox.x + coreBox.width);
+        expect(tailBox.x).toBeGreaterThan(toneBox.x + toneBox.width);
+        expect(tailBox.x).toBeGreaterThanOrEqual(panelBox.x);
+        expect(tailBox.y).toBeGreaterThanOrEqual(panelBox.y);
+        expect(tailBox.x + tailBox.width).toBeLessThanOrEqual(panelBox.x + panelBox.width);
+        expect(tailBox.y + tailBox.height).toBeLessThanOrEqual(panelBox.y + panelBox.height);
+        expect(tailBox.y).toBeLessThan(coreBox.y + coreBox.height);
+        expect(tailBox.y + tailBox.height).toBeGreaterThan(coreBox.y);
+        expect(tailBox.y).toBeLessThan(toneBox.y + toneBox.height);
+        expect(tailBox.y + tailBox.height).toBeGreaterThan(toneBox.y);
+        for (const name of ['Resize Dutch Oven width', 'Resize Dutch Oven height']) {
+            const separator = page.getByRole('separator', { name });
+            await separator.focus();
+            await page.keyboard.press('Home');
+            await expect(separator).toHaveAttribute('aria-valuenow', name.endsWith('width') ? '320' : '160');
+        }
+        await expect.poll(() => panel.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+        await panel.focus();
+        const tailIntersection = () =>
+            tail.evaluate((element) => {
+                const canvas = element.getBoundingClientRect();
+                const viewport = element.closest('[aria-label="Dutch Oven controls"]')?.getBoundingClientRect();
+                if (!viewport) {
+                    return 0;
+                }
+                return Math.max(0, Math.min(canvas.bottom, viewport.bottom) - Math.max(canvas.top, viewport.top));
+            });
+        for (let attempt = 0; attempt < 12 && (await tailIntersection()) === 0; attempt += 1) {
+            const before = await panel.evaluate((element) => element.scrollTop);
+            await page.keyboard.press('PageDown');
+            await expect.poll(() => panel.evaluate((element) => element.scrollTop)).toBeGreaterThan(before);
+        }
+        expect(await tailIntersection()).toBeGreaterThan(0);
+    });
 });
