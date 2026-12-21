@@ -290,3 +290,30 @@ fn cc2_and_vibrato_depth_still_drive_the_active_vibrato() {
          the default range maps it to"
     );
 }
+
+#[test]
+fn a_note_started_after_a_range_change_uses_the_new_range() {
+    let mut instance = vibrato_instance();
+    // Range changes land before any note: the next note must take the new
+    // endpoints from the depth control already held, not the range that was
+    // active when the control arrived.
+    instance.set_param("vibrato_depth", 1.0);
+    instance.set_param("expression_vibrato_depth_max", 10.0);
+    instance.set_param("expression_vibrato_rate_max", 2.0);
+    instance.note_on(ROOT_NOTE, 100);
+    render(&mut instance, 30);
+
+    let measurement = render(&mut instance, MEASURE_BLOCKS);
+    let span = pitch_span_cents(&measurement);
+    let rate = modulation_rate_hz(&measurement);
+    assert!(
+        (12.0..30.0).contains(&span),
+        "a note started after expression_vibrato_depth_max=10 swung {span:.1} cents, not the \
+         10-cent maximum the depth control now maps to"
+    );
+    assert!(
+        (1.3..2.7).contains(&rate),
+        "a note started after expression_vibrato_rate_max=2 modulated at {rate:.2} Hz, not the \
+         2 Hz maximum the depth control now maps to"
+    );
+}
