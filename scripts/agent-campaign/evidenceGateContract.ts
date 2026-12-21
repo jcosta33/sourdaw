@@ -114,10 +114,7 @@ export const EVIDENCE_SUITE_DATA: Readonly<Record<string, readonly string[]>> = 
  */
 export const EVIDENCE_SUITE_CLOSURE_READS: Readonly<Record<string, readonly string[]>> = {
     // localVoiceCommandBoundary.spec.ts reads the complete native speech module family.
-    'AC-001': [
-        'crates/sourdaw-native/src/commands/speech.rs',
-        'crates/sourdaw-native/src/commands/speech',
-    ],
+    'AC-001': ['crates/sourdaw-native/src/commands/speech.rs', 'crates/sourdaw-native/src/commands/speech'],
     // webLlmProviderAdapter.spec.ts reads the lockfile and the admission decision records.
     'AC-023': [
         'pnpm-lock.yaml',
