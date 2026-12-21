@@ -17,7 +17,7 @@ import {
     resolvePackagedResourcesPath,
     type AfterPackContext,
 } from '../flipElectronFuses';
-import { capturePackagedAppOutput } from '../packagedAppSession';
+import { capturePackagedAppOutput, packagedLaunchCommand } from '../packagedAppSession';
 import {
     directAppImageReceipt,
     packageReceipt,
@@ -472,6 +472,7 @@ describe('AppImage mount and package smoke evidence', () => {
             runner,
             status: 'passed',
             filesystem: 'fuse.Sourdaw',
+            editorSession: 'XDG_SESSION_TYPE=wayland under Xvfb with --ozone-platform=x11, not a real Wayland session',
             runtimeProvenance: provenance,
             renderer: 'launch-screen',
             rendererUrlPrefix: 'app://sourdaw/',
@@ -489,6 +490,34 @@ describe('AppImage mount and package smoke evidence', () => {
             status: 'failed',
             artifact,
             runner,
+        });
+    });
+});
+
+describe('packagedLaunchCommand', () => {
+    const shared = ['--remote-debugging-port=9222', '--user-data-dir=/tmp/profile'];
+
+    it('spawns with the shared arguments and the inherited environment when nothing is added', () => {
+        const command = packagedLaunchCommand(9222, '/tmp/profile', { PATH: '/usr/bin' });
+
+        expect(command).toEqual({ args: shared, env: { PATH: '/usr/bin' }, dropped: [] });
+    });
+
+    it('adds the launch arguments and environment, stripping payload overrides from the result', () => {
+        const command = packagedLaunchCommand(
+            9222,
+            '/tmp/profile',
+            { PATH: '/usr/bin', XDG_SESSION_TYPE: 'x11' },
+            {
+                args: ['--ozone-platform=x11'],
+                env: { XDG_SESSION_TYPE: 'wayland', SOURDAW_NATIVE_ADDON: '/tmp/other.node' },
+            }
+        );
+
+        expect(command).toEqual({
+            args: [...shared, '--ozone-platform=x11'],
+            env: { PATH: '/usr/bin', XDG_SESSION_TYPE: 'wayland' },
+            dropped: ['SOURDAW_NATIVE_ADDON'],
         });
     });
 });

@@ -29,7 +29,7 @@ import { type Diagnostics, emptyDiagnostics, printDiagnostics } from './desktopL
 import { waitForVisibleLaunchScreen } from './desktopLatencyLaunch.ts';
 import { ELECTRON_RUNTIME_CONTRACT, MACOS_MINIMUM_SYSTEM_VERSION } from './electronRuntimeContract.ts';
 import { harnessPluginDestination } from './installHarnessPlugin.ts';
-import { launchPackagedApp, step, type PackagedAppOutput } from './packagedAppSession.ts';
+import { launchPackagedApp, step, type PackagedAppOutput, type PackagedLaunchOptions } from './packagedAppSession.ts';
 import {
     captureLegalPayload,
     publishSelectedLegalPayload,
@@ -87,6 +87,18 @@ const RENDERER_URL_PREFIX = 'app://sourdaw/';
 const SAMPLE = 'levain/bassoon/PSBassoon_A1_v1_1.wav';
 const SAMPLE_URL = `${RENDERER_URL_PREFIX}samples/${SAMPLE}`;
 const PLUGIN_DESCRIPTOR = 'com.sourdaw.harness-tone';
+/** The size `crates/sourdaw-harness-tone/src/gui.rs` states for its editor. */
+const HARNESS_EDITOR_SIZE = { width: 640, height: 360 };
+const HARNESS_INSTANCE_ID = 'package-smoke-editor';
+/**
+ * Plugin editors need X11, and a Wayland user is told to start the app with
+ * this flag. Without it, a session type of `wayland` makes Chromium choose
+ * Wayland, so an editor that opens proves the flag reached Chromium and won.
+ */
+const X11_FLAG_UNDER_WAYLAND: PackagedLaunchOptions = {
+    args: ['--ozone-platform=x11'],
+    env: { XDG_SESSION_TYPE: 'wayland' },
+};
 
 export function parseFormat(value: string | undefined): Format {
     switch (value) {
@@ -182,7 +194,7 @@ export async function withFreshHarnessPlugin<Result>(verify: (pluginPath: string
     }
 }
 
-function findHarnessPluginPath(result: unknown): string {
+function findHarnessPlugin(result: unknown): { id: string; path: string } {
     assert(
         result !== null && typeof result === 'object' && 'plugins' in result && Array.isArray(result.plugins),
         'scan_plugins returned no plugin list'
@@ -201,7 +213,8 @@ function findHarnessPluginPath(result: unknown): string {
         'path' in plugin && typeof plugin.path === 'string',
         'scan_plugins did not return a path for the harness plugin'
     );
-    return plugin.path;
+    assert('id' in plugin && typeof plugin.id === 'string', 'scan_plugins did not return an id for the harness plugin');
+    return { id: plugin.id, path: plugin.path };
 }
 
 async function verifyBundledSample(page: Page): Promise<void> {
@@ -224,7 +237,7 @@ async function verifyBundledSample(page: Page): Promise<void> {
     assert.equal(signature, 'RIFFWAVE');
 }
 
-async function verifyNativePluginScan(page: Page, pluginPath: string): Promise<void> {
+async function verifyNativePluginScan(page: Page, pluginPath: string): Promise<string> {
     const scanRoot = dirname(pluginPath);
     const authorized = await step('authorize the fixture folder through native IPC', () =>
         page.evaluate((root) => {
@@ -248,13 +261,61 @@ async function verifyNativePluginScan(page: Page, pluginPath: string): Promise<v
             }, scanRoot),
         SCAN_TIMEOUT_MS
     );
-    const actual = findHarnessPluginPath(scan);
+    const { id, path: actual } = findHarnessPlugin(scan);
     const expected = await realpath(pluginPath);
     // Rust canonicalization returns a verbatim namespace path on Windows.
     assert(
         actual === expected || actual === toNamespacedPath(expected),
         'scan_plugins must return the installed fixture'
     );
+    return id;
+}
+
+function invokeNative(page: Page, command: string, args: string[]): Promise<unknown> {
+    return step(`invoke ${command} through native IPC`, () =>
+        page.evaluate(
+            (request) => {
+                const bridge = (window as DesktopWindow).sourdaw;
+                if (bridge === undefined) {
+                    throw new Error('Sourdaw desktop bridge is not available');
+                }
+                return bridge.invoke(request.command, request.args);
+            },
+            { command, args }
+        )
+    );
+}
+
+async function releaseHarnessEditor(page: Page): Promise<void> {
+    try {
+        await invokeNative(page, 'close_plugin_gui', [HARNESS_INSTANCE_ID]);
+    } finally {
+        const reply = await invokeNative(page, 'unload_plugin', [HARNESS_INSTANCE_ID]);
+        assert(
+            reply !== null && typeof reply === 'object' && 'errors' in reply && Array.isArray(reply.errors),
+            'unload_plugin returned no error list'
+        );
+        assert.deepEqual(reply.errors, [], 'unload_plugin could not release the harness plugin');
+    }
+}
+
+/** The harness fails `set_parent` unless the X server confirms its window sits inside the one it was given. */
+async function verifyNativePluginEditor(page: Page, pluginId: string): Promise<void> {
+    await invokeNative(page, 'load_plugin', [pluginId, HARNESS_INSTANCE_ID]);
+    try {
+        const editor = await invokeNative(page, 'open_plugin_gui', [HARNESS_INSTANCE_ID]);
+        assert.deepEqual(
+            editor,
+            { has_gui: true, is_open: true, ...HARNESS_EDITOR_SIZE },
+            'open_plugin_gui did not answer with the harness editor'
+        );
+    } catch (error) {
+        await releaseHarnessEditor(page).catch((cleanupError: unknown) => {
+            console.error('Releasing the harness editor also failed', cleanupError);
+        });
+        throw error;
+    }
+    await releaseHarnessEditor(page);
 }
 
 export function verifyAppImageMount(expectedAppImage: string, observed: AppImageMount): string {
@@ -322,21 +383,26 @@ async function verifyInstalledApp(
     scratch: string,
     pluginPath: string,
     diagnostics: Diagnostics,
-    observeMount?: (page: Page) => Promise<DirectAppImageMountEvidence>
+    observeMount?: (page: Page) => Promise<DirectAppImageMountEvidence>,
+    launchOptions?: PackagedLaunchOptions
 ): Promise<{
     mount: DirectAppImageMountEvidence | undefined;
     output: PackagedAppOutput | undefined;
     launchCompleted: true;
 }> {
     await access(binary, constants.X_OK);
-    const app = await launchPackagedApp(binary, join(scratch, 'profile'), diagnostics, scratch);
+    const app = await launchPackagedApp(binary, join(scratch, 'profile'), diagnostics, scratch, launchOptions);
     let mount: DirectAppImageMountEvidence | undefined;
     let output: PackagedAppOutput | undefined;
     try {
         await waitForVisibleLaunchScreen(app.page, STARTUP_TIMEOUT_MS);
         assert(app.page.url().startsWith(RENDERER_URL_PREFIX), 'expected the packaged app:// renderer');
         await verifyBundledSample(app.page);
-        await verifyNativePluginScan(app.page, pluginPath);
+        const pluginId = await verifyNativePluginScan(app.page, pluginPath);
+        // Only the Linux runner has a display whose window handles this proves.
+        if (process.platform === 'linux') {
+            await verifyNativePluginEditor(app.page, pluginId);
+        }
         mount = await observeMount?.(app.page);
     } finally {
         try {
@@ -365,8 +431,14 @@ async function verifyDirectAppImage(
     await checkDirectAppImagePrerequisites();
     console.log(`Executing copied AppImage ${artifact.name} (${artifact.sha256})`);
     const { mount, output } = await withFreshHarnessPlugin((pluginPath) =>
-        verifyInstalledApp(copy, scratch, pluginPath, diagnostics, (page) =>
-            step('verify the live AppImage FUSE mount and runtime files', () => readMountedAppImage(page, copy))
+        verifyInstalledApp(
+            copy,
+            scratch,
+            pluginPath,
+            diagnostics,
+            (page) =>
+                step('verify the live AppImage FUSE mount and runtime files', () => readMountedAppImage(page, copy)),
+            X11_FLAG_UNDER_WAYLAND
         )
     );
     assert(mount !== undefined, 'direct launch must observe the running AppImage mount');
@@ -441,6 +513,7 @@ export function directAppImageReceipt(
         ...receipt,
         status: 'passed',
         filesystem: evidence.filesystem,
+        editorSession: 'XDG_SESSION_TYPE=wayland under Xvfb with --ozone-platform=x11, not a real Wayland session',
         ...observedLaunchEvidence(evidence.runtimeProvenance),
         ...bindRuntimeObservation(evidence.output, artifact.sha256, receipt),
     } as const;

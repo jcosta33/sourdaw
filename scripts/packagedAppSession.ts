@@ -84,6 +84,25 @@ export function stripPayloadOverrides(env: NodeJS.ProcessEnv): StrippedEnv {
     return { env: stripped, dropped };
 }
 
+/** What one launch adds to the shared arguments and the inherited environment. */
+export type PackagedLaunchOptions = {
+    readonly args?: readonly string[];
+    readonly env?: NodeJS.ProcessEnv;
+};
+
+/** The arguments and environment one launch spawns with. Overrides are stripped from the merged environment. */
+export function packagedLaunchCommand(
+    port: number,
+    profileDir: string,
+    inherited: NodeJS.ProcessEnv,
+    options: PackagedLaunchOptions = {}
+): StrippedEnv & { args: string[] } {
+    return {
+        args: [`--remote-debugging-port=${String(port)}`, `--user-data-dir=${profileDir}`, ...(options.args ?? [])],
+        ...stripPayloadOverrides({ ...inherited, ...options.env }),
+    };
+}
+
 export type ProfileRemoval = { removed: true } | { removed: false; reason: string };
 
 /**
@@ -433,16 +452,17 @@ export async function launchPackagedApp(
     binary: string,
     profileDir: string,
     diagnostics: Diagnostics,
-    cwd?: string
+    cwd?: string,
+    launchOptions?: PackagedLaunchOptions
 ): Promise<PackagedApp> {
     const port = await pickFreePort();
-    const { env: spawnEnv, dropped } = stripPayloadOverrides(process.env);
+    const { args, env: spawnEnv, dropped } = packagedLaunchCommand(port, profileDir, process.env, launchOptions);
     if (dropped.length > 0) {
         process.stdout.write(
             `dropped override(s) ${dropped.join(', ')} — the packaged app loads only what its payload identity hashed\n`
         );
     }
-    const child = spawn(binary, [`--remote-debugging-port=${String(port)}`, `--user-data-dir=${profileDir}`], {
+    const child = spawn(binary, args, {
         stdio: ['ignore', 'pipe', 'pipe'],
         env: spawnEnv,
         cwd,
