@@ -4,17 +4,7 @@ import { LEADING_WORDS } from './opensAChordAdd';
 
 /** Make and give are left out: "Make Chords louder" changes a thing called Chords and adds none. */
 const ADD_VERB = 'add|insert|put|place|write|create';
-const OBJECT_WORD = [
-    'a',
-    'an',
-    'the',
-    'some',
-    'new',
-    'more',
-    'few',
-    String.raw`\d+`,
-    ...Object.keys(NUMBER_WORDS),
-].join('|');
+const OBJECT_WORD = ['a', 'an', 'some', 'new', 'more', 'few', String.raw`\d+`, ...Object.keys(NUMBER_WORDS)].join('|');
 /** After the chord word, these make it part of the name of another thing ("chord notes", "chords track"). */
 const OTHER_HEAD_NOUN = 'notes|track|bus|clip|group|channel|lane';
 

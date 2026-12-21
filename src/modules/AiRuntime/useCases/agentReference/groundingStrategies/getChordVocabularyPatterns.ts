@@ -30,7 +30,10 @@ export function getChordVocabularyPatterns() {
         /** A root spelling in exactly its case that a chord suffix closes: Dm, G7, Cmaj7. */
         suffixedRoot: new RegExp(`(?<![${NOTE_BOUNDARY}])(?:${roots})${CHORD_SUFFIX}(?![\\p{L}\\p{N}])`, 'u'),
         /** A root spelling that a worded chord suffix closes, which no note name carries: Dm, Am7, Cmaj7. */
-        shorthandRoot: new RegExp(`(?<![${NOTE_BOUNDARY}])(?:${roots})${CHORD_WORD_SUFFIX}(?![\\p{L}\\p{N}])`, 'u'),
+        shorthandRoot: new RegExp(
+            `(?<![${NOTE_BOUNDARY}])(?<root>${roots})${CHORD_WORD_SUFFIX}(?![\\p{L}\\p{N}])`,
+            'u'
+        ),
         quality: new RegExp(`(?<![\\p{L}\\p{N}])(?:${qualities})(?![\\p{L}\\p{N}])`, 'iu'),
         afterRoot: new RegExp(`^\\s+(?:(?:${qualities})(?![\\p{L}\\p{N}])|chords?\\b)`, 'iu'),
         afterRootPosition: new RegExp(

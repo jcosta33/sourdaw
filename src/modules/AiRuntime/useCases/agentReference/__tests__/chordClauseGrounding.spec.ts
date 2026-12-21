@@ -2699,7 +2699,70 @@ describe('the omission detector refuses a plan with no chord call only for a wor
     });
 
     it('control: a chord phrase at a position with no such lead word is a chord request', () => {
-        expect(promptRequestsChords('A C major at beat 8', fourFour, [addNotes(note(60, 8))])).toBe(true);
+        expect(promptRequestsChords('A C major at beat 8', fourFour, [addNotes(note(62, 8))])).toBe(true);
+    });
+
+    const markerAt = (name: string, beat: number): PlannedCall => ({ name: 'addMarker', arguments: { beat, name } });
+    const cMajorAtFour = addNotes(note(60, 4), note(64, 4), note(67, 4));
+
+    it.each([
+        { prompt: 'Add notes to clip Song for a C major chord at beat 4', calls: [cMajorAtFour] },
+        {
+            prompt: 'Add notes to clip Song for a Cm chord at beat 4',
+            calls: [addNotes(note(60, 4), note(63, 4), note(67, 4))],
+        },
+        { prompt: 'Add notes to clip Song: G at beat 4 and C at beat 8', calls: [addNotes(note(67, 4), note(60, 8))] },
+    ])('grounds "$prompt", whose chord words the plan answers', ({ prompt, calls }) => {
+        expect(ground(calls, prompt).rejections).toEqual([]);
+    });
+
+    const UNNAMED_MARKER = 'Provider value name does not match the user request';
+
+    const UNGROUNDED = 'Provider action is not grounded in the user request';
+
+    // A marker's name is read only after "named" or "called", a naming phrase the detector drops, an elided or
+    // plural add opens no marker command, and semitones are not read here, so another gate refuses these.
+    it.each([
+        {
+            prompt: 'Add a marker A at beat 0 and add a marker B at beat 16',
+            calls: [markerAt('A', 0), markerAt('B', 16)],
+            reason: UNNAMED_MARKER,
+        },
+        {
+            prompt: 'Add a marker A at beat 0 and a marker B at beat 16',
+            calls: [markerAt('A', 0), markerAt('B', 16)],
+            reason: UNGROUNDED,
+        },
+        { prompt: 'Add a marker Am7 at beat 8', calls: [markerAt('Am7', 8)], reason: UNNAMED_MARKER },
+        {
+            prompt: 'Add markers A at beat 0 and B at beat 16',
+            calls: [markerAt('A', 0), markerAt('B', 16)],
+            reason: UNGROUNDED,
+        },
+        {
+            prompt: 'Transpose notes of the C major chord at beat 4 in clip Song up an octave',
+            calls: [{ name: 'transposeNotes', arguments: { clipId: 'clip-song', semitones: 12 } }],
+            reason: 'Provider value semitones does not match the user request',
+        },
+    ])('refuses "$prompt" for its own calls and never for an omitted chord', ({ prompt, calls, reason }) => {
+        expect(ground(calls, prompt).rejections.map((rejection) => rejection.reason)).toEqual(calls.map(() => reason));
+    });
+
+    it.each(['the', 'this', 'that', 'these', 'those', 'my'])(
+        'reads a bare root after "%s" as something that exists',
+        (determiner) => {
+            expect(promptRequestsChords(`I like ${determiner} G at beat 4`, fourFour, [])).toBe(false);
+        }
+    );
+
+    it('still refuses a second chord that no note answers', () => {
+        const prompt = 'Add notes for a C major chord at beat 4 and an F major chord at beat 8';
+
+        expect(refusesAsOmitted([cMajorAtFour], prompt)).toBe(true);
+    });
+
+    it('still refuses a root that neither a marker name nor a note answers', () => {
+        expect(refusesAsOmitted([markerAt('B', 16)], 'Add a marker B at beat 16 and G at beat 4')).toBe(true);
     });
 
     it.each(['Add G at beat 4', 'Add G at beat 20'])(
