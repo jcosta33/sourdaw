@@ -354,15 +354,19 @@ describe('stored Faust stereo widener reads mono_bass_steep as off when the reco
         expect(steep?.mono_bass_steep).toBe(1);
     });
 
-    it('declares a bool defaulting on, and encodes the fill back to absence', () => {
+    it('declares a bool defaulting on, seeds new devices on, and encodes the fill back to absence', () => {
         const plugin = getPluginById('faust-stereo-widener');
         expect(plugin?.parameters.find((candidate) => candidate.id === 'mono_bass_steep')).toMatchObject({
+            name: 'Steep Mono Bass',
             type: 'bool',
+            value: 1,
             defaultValue: 1,
             minValue: 0,
             maxValue: 1,
             automatable: false,
         });
+        const added = composeAddedDeviceParameterValues(plugin);
+        expect(added['mono_bass_steep']).toBe(1);
         const filled = migrateStoredDeviceParameterValues('faust-stereo-widener', legacy);
         expect(encodeStoredDeviceParameterValues('faust-stereo-widener', filled)).toEqual(legacy);
     });

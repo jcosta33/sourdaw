@@ -281,6 +281,23 @@ describe('stereo-widener.dsp behavior (offline render)', () => {
         expect(wellAbove).toBeLessThan(1.01);
     });
 
+    it('steep mono bass cutoff scales the Linkwitz-Riley split with mono_bass (#7693)', async () => {
+        const atCutoff = await sideGain(generator, 50, { width: 100, mono_bass: 50, mono_bass_steep: 1 });
+        const octaveBelow = await sideGain(generator, 50, { width: 100, mono_bass: 100, mono_bass_steep: 1 });
+        const farBelow = await sideGain(generator, 50, { width: 100, mono_bass: 500, mono_bass_steep: 1 });
+
+        // LR4 theory for a 50 Hz side tone: x = f / fc and gain = x^4 / (1 + x^4).
+        // fc = 50 Hz  -> 0.5 (-6 dB at the crossover)
+        // fc = 100 Hz -> 0.0588 (one octave below)
+        // fc = 500 Hz -> 0.0001 (about 3.3 octaves below)
+        expect(atCutoff).toBeGreaterThan(0.47);
+        expect(atCutoff).toBeLessThan(0.53);
+        expect(octaveBelow).toBeGreaterThan(0.05);
+        expect(octaveBelow).toBeLessThan(0.07);
+        expect(farBelow).toBeGreaterThan(0.00001);
+        expect(farBelow).toBeLessThan(0.001);
+    });
+
     it('mono_bass_steep off keeps the first-order response of stored projects (#7693)', async () => {
         const settings = { width: 100, mono_bass: 200, mono_bass_steep: 0 };
 
