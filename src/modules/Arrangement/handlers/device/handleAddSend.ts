@@ -13,6 +13,7 @@ import { getTrackEligibility } from '../../stores/trackEligibility';
 import { setSend } from '../../useCases/device/sendManagement/setSend';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
+import { readPlannedDisplayTrack } from '../track/readPlannedDisplayTrack';
 
 type AddSendAction = Extract<AppAction, { type: 'addSend' }>;
 
@@ -86,9 +87,9 @@ export const handleAddSend = createHandler<'addSend'>({
             afterAmbiguousCommit: runtimeEffect.afterAmbiguousCommit,
         };
     },
-    describe: (alpha) => {
+    describe: (alpha, context) => {
         const label = 'Add send';
-        const track = getTrackStoreState()?.tracks.find((time) => time.id === alpha.payload.trackId);
+        const track = readPlannedDisplayTrack(alpha.payload.trackId, context);
         if (!track && alpha.payload.expectedAbsent !== true) {
             return { label, inverseAction: null };
         }

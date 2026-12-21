@@ -330,7 +330,10 @@
                 "src/modules/BrowserAi/repositories/inferenceWorkerBridge.ts",
                 "src/modules/BrowserAi/services/computeDdspSessionKey.ts",
                 "src/modules/BrowserAi/workers/tfjsInferenceWorker.ts",
-                "src/modules/BrowserAi/workers/tfjsInferenceWorkerRuntime.ts"
+                "src/modules/BrowserAi/workers/tfjsInferenceWorkerRuntime.ts",
+                "src/modules/BrowserAi/workers/tfjs/artifactSchema.ts",
+                "src/modules/BrowserAi/workers/tfjs/sessions.ts",
+                "src/modules/BrowserAi/workers/tfjs/webGpuAdmission.ts"
             ],
             "sources": [
                 "git:github.com/tensorflow/tfjs@e5d5e9371ed1fd0a4df6d7cd0b947d2a820cefd7",
@@ -361,7 +364,10 @@
                 "sha256:c4e4e5ba9ceb16f7da586195bbc498d4235fefaae49f068f934234bf5fbb723b:src/modules/BrowserAi/repositories/inferenceWorkerBridge.ts",
                 "sha256:7e5f06c67a7824cf43f307d7e1c92d8de1c1396759c52f43d7564f05c17a8848:src/modules/BrowserAi/services/computeDdspSessionKey.ts",
                 "sha256:79825048a714b52c3da3ef8059f9d5ae8bbd956e9a5429b4f6cd835b9d4b34cb:src/modules/BrowserAi/workers/tfjsInferenceWorker.ts",
-                "sha256:1b6fe44a6e8a6a2e284bbc5ffd046f351ffb133a10d99d9821663067ddd22d85:src/modules/BrowserAi/workers/tfjsInferenceWorkerRuntime.ts",
+                "sha256:4ca8247600f2ca71acaea7eb4269da043d100268b32a200eb8950f7d274c83b8:src/modules/BrowserAi/workers/tfjsInferenceWorkerRuntime.ts",
+                "sha256:98e7e51a748d7682e40641b0900c3d24c51841a5909b2218478bff6ab1ded4a7:src/modules/BrowserAi/workers/tfjs/artifactSchema.ts",
+                "sha256:e60470a259d6312007330c3aef12090c6a17887108ff722d5f5b6a9a8b3e7d9b:src/modules/BrowserAi/workers/tfjs/sessions.ts",
+                "sha256:05b96a753bd297c8245eed00a8e27f1135bb8362035c3dc1a66b51990b25029a:src/modules/BrowserAi/workers/tfjs/webGpuAdmission.ts",
                 "sha256:84a271fd53a9c884c0bf6672ab87add1b06adb9302f898ba23b966d2ce6971a1:public/legal/Apache-2.0.txt",
                 "sha256:bf221c27635dc00ee3f1bc6c9797fe660f68869520fdf36aa18392cc4ad2220c:public/legal/Magenta.js-NOTICE.txt",
                 "sha256:f287e3fb4298afb4cef22ba892eb1b26a199f5752fce597a3f37d75615f0627c:public/legal/TensorFlow.js-NOTICE.txt",
@@ -797,6 +803,9 @@
                 "src/modules/BrowserAi/repositories/withDdspInstrumentLock.ts",
                 "src/modules/BrowserAi/workers/modelStorageWorker.ts",
                 "src/modules/BrowserAi/workers/modelStorageWorkerRuntime.ts",
+                "src/modules/BrowserAi/workers/modelStorage/locks.ts",
+                "src/modules/BrowserAi/workers/modelStorage/reads.ts",
+                "src/modules/BrowserAi/workers/modelStorage/writes.ts",
                 "src/infra/release/modelReleaseAdmission.ts",
                 "src/modules/BrowserAi/models/DdspInstrumentCatalog.ts",
                 "src/modules/BrowserAi/presentations/views/ModelManagerPanel.tsx",
@@ -834,7 +843,10 @@
                 "sha256:556d1e1b766aba32aa3ef0cadbbf45e6dabb321b2178b59988d60862a339cdf7:src/modules/BrowserAi/repositories/modelStorageWorkerBridge.ts",
                 "sha256:2eda85bf62b8b8b63bef3a86f7b10009ab0e4c6a1e17cac7e1897943d3ca1ca0:src/modules/BrowserAi/repositories/withDdspInstrumentLock.ts",
                 "sha256:6c7d4d4b94518787ed0d28ccaef0e60019cd71c0305cc513e344fe049fc8a9b2:src/modules/BrowserAi/workers/modelStorageWorker.ts",
-                "sha256:c4f9201285fcf2d327bee859dc47f2c0a3a4e7001cfbec33029adfa37246779c:src/modules/BrowserAi/workers/modelStorageWorkerRuntime.ts",
+                "sha256:74e2c2f2a3271de4fb75263b3c9cceaa8d95dae2c1cadf4f4868ad42f09070bf:src/modules/BrowserAi/workers/modelStorageWorkerRuntime.ts",
+                "sha256:84cfcaaf28417960b537d49b74760fe6f9fa1324b13d82ff1cb34129616ef252:src/modules/BrowserAi/workers/modelStorage/locks.ts",
+                "sha256:4999ac3549271153a70c9920972a3c75a94510f3d0849f5cc00f556905f89a91:src/modules/BrowserAi/workers/modelStorage/reads.ts",
+                "sha256:baa63486b4260c285cece311e25c2d26d07dcb18ac64526e8983bd1d2aa3d35a:src/modules/BrowserAi/workers/modelStorage/writes.ts",
                 "sha256:c6df6f09c03d695c05eee4b411f46bfd5cd6d661415d0f51da293ee06000d6e6:src/infra/release/modelReleaseAdmission.ts",
                 "sha256:18b18d9f09369884d0a41b78fa584c04858c167e1738fe56f7cf524960511a8a:src/modules/BrowserAi/models/DdspInstrumentCatalog.ts",
                 "sha256:cf08e9ea6716c0a9f82b5f91f6ba7b370ac804d55f823cfe6fc140d03db816b2:src/modules/BrowserAi/presentations/views/ModelManagerPanel.tsx",
@@ -1182,6 +1194,11 @@
                 "src/modules/Arrangement/models/PluginDescriptors/GrandBouleDescriptorGuidance.ts",
                 "src/modules/Arrangement/useCases/preset/sidebarInstrumentPresets.ts",
                 "src/modules/ContentBrowser/presentations/views/Sidebar/InstrumentsTab.tsx",
+                "src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/catalog.ts",
+                "src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/premiumInstrumentCards.tsx",
+                "src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/useInstrumentPresetActions.ts",
+                "src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/SavePresetForm.tsx",
+                "src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/InstrumentsTabViews.tsx",
                 "src/infra/release/deviceReleaseAdmission.ts",
                 "src/modules/AudioEngine/repositories/deviceStrategy/nativeDspDeviceFactories.ts",
                 "src/modules/AudioEngine/repositories/deviceStrategy/unrenderableCatalogDeviceTypes.ts",
@@ -1392,13 +1409,13 @@
                 "wasm-pack 0.15.1",
                 "wasm-bindgen 0.2.130",
                 "wasm-opt bundled-by-wasm-pack@0.15.1",
-                "daw-dsp sha256:7b6347d4175b4bd824b16ef8cbd82332a6512439af3112e6ca87e1f487ab735e",
+                "daw-dsp sha256:e1e5fc47e04eb8432e2e20c62dc931306c784d380fbaf876cd449d503ec1184b",
                 "daw-wasm-decoder sha256:8480178847a2baf751289eb5bfefb43097f250958f0f6393d645962ea4620e5b",
                 "proof-chamber sha256:827f4f077aa14c8714e1122540b264503dbd4ba29b041b6675224023d85703c4",
-                "scoring sha256:56b8c5dc2b1b664dc8a6c2069362578ef4dce1fa1bc69311b4b8404a8917bd9f"
+                "scoring sha256:9928efd384914a82ee2d313ace7db6db40a027edb902c6b631efe1820e626ad7"
             ],
             "digests": [
-                "sha256:e41e3f4285e0b72e48df9f03c2e3918a1fd9831c20975df160aed8216d358de9:public/wasm/manifest.json"
+                "sha256:9a6eae9fd3c570d66e65d8821b8ef826277bbb0c3b0d81044d6f9fec0199ec30:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1654,7 +1671,7 @@
                 "src/modules/AudioEngine/models/StoredControllerHostingByDeviceType.ts",
                 "src/modules/ContentBrowser/models/DevicePresetExplorerByDeviceType.ts",
                 "src/modules/ContentBrowser/presentations/views/Sidebar/EffectsTab.tsx",
-                "src/modules/ContentBrowser/presentations/views/Sidebar/InstrumentsTab.tsx",
+                "src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/catalog.ts",
                 "src/modules/ContentBrowser/presentations/views/Sidebar/OnlineSampleBrowser.tsx",
                 "src/modules/FactorySynthesis/transformers/bass.ts",
                 "src/modules/FactorySynthesis/transformers/keys.ts",
@@ -1955,7 +1972,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "e41e3f4285e0b72e48df9f03c2e3918a1fd9831c20975df160aed8216d358de9"
+            "sha256": "9a6eae9fd3c570d66e65d8821b8ef826277bbb0c3b0d81044d6f9fec0199ec30"
         }
     ],
     "externalReferences": [
@@ -2699,7 +2716,7 @@
                 "src/modules/Arrangement/models/PluginDescriptors/FaustInstrumentDescriptors.ts",
                 "src/modules/Arrangement/repositories/presets/expandedPresets.ts",
                 "src/modules/Arrangement/repositories/presets/faustInstrumentPresets.ts",
-                "src/modules/ContentBrowser/presentations/views/Sidebar/InstrumentsTab.tsx",
+                "src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/catalog.ts",
                 "src/modules/FactorySynthesis/transformers/keys.ts",
                 "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts",
                 "src/modules/Project/useCases/demoProjects/amberCrumb/addAmberCrumbHarmony.ts",

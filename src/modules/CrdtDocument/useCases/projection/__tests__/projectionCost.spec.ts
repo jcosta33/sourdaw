@@ -174,12 +174,12 @@ describe('projection cost per CRDT change (audit CC-1)', () => {
             });
         });
 
-        // Measured on this harness: 3 serializations for the local write —
-        // its authored `toDocSafe` round-trip, the fresh terminal decode, and
-        // one base-capture presence snapshot — against 67 for the full
-        // re-projection, which is what every local write used to pay, and
-        // grows with the project because each slot serializes its whole
-        // payload.
+        // Measured on this harness: 2 serializations for the local write —
+        // its authored `toDocSafe` round-trip and the fresh terminal decode;
+        // no base-capture presence snapshot runs when zero surviving pendings
+        // remain — against 67 for the full re-projection, which is what every
+        // local write used to pay, and grows with the project because each
+        // slot serializes its whole payload.
         //
         // The #4858 ownership guard's base-versus-desired compare (one
         // stringify per side of a composite slot) does not run here: the
@@ -192,12 +192,12 @@ describe('projection cost per CRDT change (audit CC-1)', () => {
         // The presence snapshot (the #4962 flush guard) reads and serializes
         // the document slot beside the base: once at pending creation and
         // once at each commit re-anchor of surviving pendings. In this window
-        // only the commit re-anchor pays a stringify — the write's pending is
-        // created fresh and the new project document holds no transport slot
-        // yet, so that capture reads an absence without serializing. Seeding
-        // the slot at project creation would move this pin to 6, by the
-        // capture's own design.
-        expect(localWriteCost).toBe(3);
+        // neither pays a stringify — the write's pending is created fresh when
+        // the new project document holds no transport slot yet, so that capture
+        // reads an absence without serializing, and zero surviving pendings
+        // remain to re-anchor on commit. Seeding the slot at project creation
+        // would add the creation capture, by the capture's own design.
+        expect(localWriteCost).toBe(2);
         expect(localWriteCost).toBeLessThan(fullProjectionCost);
         expect(fullProjectionCost).toBeGreaterThanOrEqual(projectSlotProjections.length);
     });
