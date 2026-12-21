@@ -393,6 +393,7 @@ describe('playMacro', () => {
                     payload: {
                         clipId: 'phrase',
                         newStartBeat: 0,
+                        audioOffsetBeats: 3,
                         midiOffsetBeats: 7,
                         loopOriginBeat: null,
                         midiRowCoordinates: { beatDelta: -6, coordinates: [] },

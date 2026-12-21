@@ -1,3 +1,5 @@
+import { isReviewPublicationDigest } from './prContract.ts';
+
 export const OPERATOR_ABSENT_ATTESTATION = 'operator-attested';
 
 type RecoveryReceiptBase = {
@@ -112,8 +114,7 @@ export function isMatchingRecoveryReceipt(
         receipt.ownerOid === ownerOid &&
         typeof receipt.head === 'string' &&
         /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(receipt.head) &&
-        typeof receipt.payloadDigest === 'string' &&
-        /^[0-9a-f]{64}$/u.test(receipt.payloadDigest) &&
+        isReviewPublicationDigest(receipt.payloadDigest) &&
         (receipt.outcome === 'absent' || receipt.outcome === 'landed')
     );
 }

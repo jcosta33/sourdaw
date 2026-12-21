@@ -45,11 +45,34 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
             return undefined;
         }
 
+        // The canvas fills the flex space above the readout row, so its
+        // allocated box (not the height prop) is the height to draw at.
+        const initialRect = canvas.getBoundingClientRect();
+        let drawWidth = initialRect.width > 0 ? Math.floor(initialRect.width) : width;
+        let drawHeight = initialRect.height > 0 ? Math.floor(initialRect.height) : height;
+
         // HiDPI scaling
-        const dpr = window.devicePixelRatio || 1;
-        canvas.width = width * dpr;
-        canvas.height = height * dpr;
-        ctx.scale(dpr, dpr);
+        const sizeCanvas = (): void => {
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = Math.max(1, Math.round(drawWidth * dpr));
+            canvas.height = Math.max(1, Math.round(drawHeight * dpr));
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        };
+        sizeCanvas();
+        const resizeObserver = new ResizeObserver(([entry]) => {
+            if (!entry) {
+                return;
+            }
+            const nextWidth = Math.max(1, Math.floor(entry.contentRect.width));
+            const nextHeight = Math.max(1, Math.floor(entry.contentRect.height));
+            if (nextWidth === drawWidth && nextHeight === drawHeight) {
+                return;
+            }
+            drawWidth = nextWidth;
+            drawHeight = nextHeight;
+            sizeCanvas();
+        });
+        resizeObserver.observe(canvas);
 
         // Resolve theme tokens once, outside the animation loop
         const paletteSky = resolveToken('--color-palette-sky', '#5a80a8');
@@ -148,17 +171,17 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
             }
 
             // Draw
-            ctx.clearRect(0, 0, width, height);
+            ctx.clearRect(0, 0, drawWidth, drawHeight);
 
             const minLUFS = METER_FLOOR_DB;
             const maxLUFS = 0;
             const range = maxLUFS - minLUFS;
             const lufsToY = (lufs: number): number =>
-                height - ((Math.max(minLUFS, Math.min(maxLUFS, lufs)) - minLUFS) / range) * height;
+                drawHeight - ((Math.max(minLUFS, Math.min(maxLUFS, lufs)) - minLUFS) / range) * drawHeight;
 
             // Background — deep black
             ctx.fillStyle = '#050508';
-            ctx.fillRect(0, 0, width, height);
+            ctx.fillRect(0, 0, drawWidth, drawHeight);
 
             // Scale marks — subtle dashed lines, dim labels
             ctx.strokeStyle = 'rgba(255,255,255,0.04)';
@@ -171,9 +194,9 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
                 const y = lufsToY(db);
                 ctx.beginPath();
                 ctx.moveTo(0, y);
-                ctx.lineTo(width, y);
+                ctx.lineTo(drawWidth, y);
                 ctx.stroke();
-                ctx.fillText(`${db}`, width - 2, y - 2);
+                ctx.fillText(`${db}`, drawWidth - 2, y - 2);
             }
             ctx.setLineDash([]);
 
@@ -186,7 +209,7 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
             ctx.setLineDash([3, 3]);
             ctx.beginPath();
             ctx.moveTo(0, targetY);
-            ctx.lineTo(width, targetY);
+            ctx.lineTo(drawWidth, targetY);
             ctx.stroke();
             ctx.setLineDash([]);
             ctx.shadowBlur = 0;
@@ -203,7 +226,7 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
                 }
                 return meterSafe;
             })();
-            ctx.fillRect(2, momY, barW, height - momY);
+            ctx.fillRect(2, momY, barW, drawHeight - momY);
 
             // Short-term bar
             const stY = lufsToY(st);
@@ -216,16 +239,16 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
                 }
                 return `${meterSafe}99`;
             })();
-            ctx.fillRect(14, stY, barW, height - stY);
+            ctx.fillRect(14, stY, barW, drawHeight - stY);
 
             // Integrated bar
             const integY = lufsToY(integ);
             ctx.fillStyle = paletteSky;
-            ctx.fillRect(26, integY, barW, height - integY);
+            ctx.fillRect(26, integY, barW, drawHeight - integY);
 
             // Segmented LED look on all bars
             ctx.fillStyle = '#050508';
-            for (let sy = 0; sy < height; sy += 4) {
+            for (let sy = 0; sy < drawHeight; sy += 4) {
                 ctx.fillRect(2, sy, barW, 1);
                 ctx.fillRect(14, sy, barW, 1);
                 ctx.fillRect(26, sy, barW, 1);
@@ -235,30 +258,34 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
             ctx.fillStyle = 'rgba(255,255,255,0.25)';
             ctx.font = '7px sans-serif';
             ctx.textAlign = 'center';
-            ctx.fillText('M', 7, height - 2);
-            ctx.fillText('S', 19, height - 2);
-            ctx.fillText('I', 31, height - 2);
+            ctx.fillText('M', 7, drawHeight - 2);
+            ctx.fillText('S', 19, drawHeight - 2);
+            ctx.fillText('I', 31, drawHeight - 2);
 
             rafId = requestAnimationFrame(draw);
         };
 
         draw();
-        return () => cancelAnimationFrame(rafId);
+        return () => {
+            resizeObserver.disconnect();
+            cancelAnimationFrame(rafId);
+        };
     }, [height, width, target]);
 
     return (
-        <Stack align="center" gap={1}>
-            <DawMeterFrame overlay="vertical">
+        <Stack align="center" gap={1} className="h-full">
+            <DawMeterFrame overlay="vertical" className="min-h-0 flex-1">
                 <canvas
                     ref={canvasRef}
                     width={width}
                     height={height}
-                    className="block"
+                    className="block max-h-full"
+                    style={{ width, height }}
                     aria-label={`LUFS: Momentary ${momentary > -70 ? momentary.toFixed(1) : '-∞'}, Short-term ${shortTerm > -70 ? shortTerm.toFixed(1) : '-∞'}, Integrated ${integrated > -70 ? integrated.toFixed(1) : '-∞'}`}
                 />
             </DawMeterFrame>
             <DawReadoutRow
-                className="w-full gap-1"
+                className="w-full shrink-0 gap-1"
                 label="I"
                 labelClassName="text-[9px] font-medium uppercase tracking-wider text-muted-foreground/70"
                 value={`${integrated > -70 ? integrated.toFixed(1) : '-∞'} LUFS`}

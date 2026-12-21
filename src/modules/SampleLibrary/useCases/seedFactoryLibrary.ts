@@ -56,8 +56,12 @@ async function seedFactoryRecords(ctx: AudioContext): Promise<void> {
     // have been restored offline; its buffers are cached now.
     updateLibraryRootStatus(FACTORY_LIBRARY_ROOT_ID, 'ready', samples.length);
 
-    await persistLibraryRoots();
-    await persistSamples();
+    if (!(await persistLibraryRoots()) || !findFactoryRoot()) {
+        return;
+    }
+    if (!(await persistSamples()) || !findFactoryRoot()) {
+        return;
+    }
 
     writeFactoryLibrarySeedMarker(FACTORY_SEED_FLAG_KEY);
 }

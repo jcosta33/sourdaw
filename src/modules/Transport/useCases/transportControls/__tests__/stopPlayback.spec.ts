@@ -314,6 +314,22 @@ describe('stopPlayback', () => {
         expect(playheadPositionRef.current).toBe(4);
     });
 
+    it('checks the current state after scheduler teardown before suppressing a resting write', async () => {
+        let current = { ...defaultTransportState, isPlaying: false, playheadPosition: 0 };
+        vi.mocked(getTransportState).mockImplementation(() => current);
+        vi.mocked(stopPlayheadScheduler).mockImplementationOnce(() => {
+            current = { ...current, playheadPosition: 2 };
+        });
+
+        await stopPlayback();
+
+        expect(updateTransportState).toHaveBeenCalledWith({
+            isPlaying: false,
+            isRecording: false,
+            playheadPosition: 0,
+        });
+    });
+
     it('returns the recording flush without touching transport when no transport state exists', async () => {
         // The transport store is the public read contract; an absent snapshot
         // means there is nothing to halt. The recording flush (count-in cancel +

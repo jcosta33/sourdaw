@@ -24,6 +24,7 @@ import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { getWarpState } from '../../../stores/warpStates';
 import { moveClip } from '../../../useCases/clip/moveClip';
 import { selectClipWithFocus } from '../../../useCases/clipSelection/selectClipWithFocus';
+import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { setShowHiddenTracks } from '../../../useCases/timelineEditing/setShowHiddenTracks';
 import { selectTrack } from '../../../useCases/toggleTrackState/selectTrack';
 import { TimelineClipNavigator } from '../TimelineClipNavigator';
@@ -398,6 +399,7 @@ describe('TimelineClipNavigator', () => {
         const audioClip: Clip = { ...clip('one', 'voice', 0), type: 'audio' };
         act(() => trackStore.set({ ...defaultTrackState, tracks: [track('voice', 'Voice', [audioClip])] }));
         registerHandlerMap(getFinalFeatureHandlers());
+        registerHandlerMap(getArrangementHandlers());
         await act(async () => {
             await commandUseCases.executeAppAction({ type: 'openElasticEditor', payload: { clipId: 'one' } });
             await commandUseCases.executeAppAction({

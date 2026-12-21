@@ -10,6 +10,7 @@ import { type LlmActionRejection } from '../llmActionBridgeContracts';
 import { type ToolCallResult } from '../toolCallParser';
 
 import {
+    describeLevelArgumentRefusal,
     findProviderOutputTarget,
     findTrack,
     hasExactKeys,
@@ -217,11 +218,13 @@ const trackStrategyDefinitions = [
         transform: ({ call, context, index }) => {
             const args = call.arguments;
             const track = findTrack(context, args.trackId);
-            const level = readResolvedLevelArgument(
-                args,
-                { linear: 'gain', absolute: 'gainDb', relative: 'deltaDb' },
-                { current: track?.gain, law: TRACK_FADER_LAW, linearBounds: { min: 0, max: FADER_MAX_GAIN } }
-            );
+            const keys = { linear: 'gain', absolute: 'gainDb', relative: 'deltaDb' };
+            const control = {
+                current: track?.gain,
+                law: TRACK_FADER_LAW,
+                linearBounds: { min: 0, max: FADER_MAX_GAIN },
+            };
+            const level = readResolvedLevelArgument(args, keys, control);
             if (
                 level === null ||
                 !hasExactKeys(args, ['trackId', level.statedKey]) ||
@@ -230,7 +233,8 @@ const trackStrategyDefinitions = [
                 return rejection(
                     index,
                     call.name,
-                    `Expected an available trackId and finite gain from 0 through ${FADER_MAX_GAIN}`
+                    describeLevelArgumentRefusal(args, keys, control) ??
+                        `Expected an available trackId and finite gain from 0 through ${FADER_MAX_GAIN}`
                 );
             }
             return { type: 'setTrackGain', payload: toTrackGainPayload(args.trackId, level.argument) };

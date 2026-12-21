@@ -7,6 +7,7 @@
 //! Compiles to both native (Rust library) and WASM (AudioWorklet).
 
 pub mod cabinet;
+pub mod dc_block;
 pub mod engine;
 pub mod input;
 pub mod nam;

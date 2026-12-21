@@ -15,6 +15,15 @@ import { kitSwing } from '../kitSwing';
 import { liveMidiProcessor } from '../liveMidiProcessor';
 import { scheduleMidiNotes } from '../scheduleMidiNotes';
 
+const passTransforms = vi.hoisted(() =>
+    vi.fn<typeof import('#/utils/trackMidiFx/applyTrackMidiFx').applyTrackMidiFx>()
+);
+vi.mock('#/utils/trackMidiFx/applyTrackMidiFx', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/utils/trackMidiFx/applyTrackMidiFx')>();
+    passTransforms.mockImplementation(actual.applyTrackMidiFx);
+    return { ...actual, applyTrackMidiFx: passTransforms };
+});
+
 // The engine and Arrangement barrels are mocked whole here, so the composition
 // root's registrar cannot load; the device ports it registers are filled
 // directly, from the Yeast and Toaster barrels this spec doubles. Scheduling a
@@ -386,22 +395,25 @@ describe('scheduleMidiNotes — track MIDI FX on a Yeast track', () => {
         });
         (trackStore as { value: unknown }).value = { tracks: [track] };
         (midiStore as { value: unknown }).value = { probabilitySeed: 0xdecafbad, notesByClipId: { 'clip-1': CHORD } };
+        const scheduled = new Set<string>();
         for (let fromBeat = 0; fromBeat < 4; fromBeat += WINDOW_BEATS) {
-            await scheduleMidiNotes(
-                fromBeat,
-                fromBeat + WINDOW_BEATS,
-                0,
-                new Set<string>(),
-                [],
-                defaultTransportState,
-                120
-            );
+            await scheduleMidiNotes(fromBeat, fromBeat + WINDOW_BEATS, 0, scheduled, [], defaultTransportState, 120);
         }
         return vi
             .mocked(scheduleNote)
             .mock.calls.map((call) => [call[2], call[3] * 2, call[4] * 2, call[5]])
             .sort((left, right) => left[1]! - right[1]! || left[0]! - right[0]!);
     }
+
+    it('reuses the unchanged whole-pass transform across scheduler windows', async () => {
+        const played = await scheduledNotes([fx('arp', { rate: 0.5, mode: 0 })]);
+
+        expect(played).toEqual([
+            [60, 1, 0.5, 100],
+            [64, 1.5, 0.5, 100],
+        ]);
+        expect(passTransforms).toHaveBeenCalledTimes(1);
+    });
 
     it.each(FX_CASES)('plays $name as the law says', async ({ midiFx, expected }) => {
         expect(await scheduledNotes(midiFx)).toEqual(expected);

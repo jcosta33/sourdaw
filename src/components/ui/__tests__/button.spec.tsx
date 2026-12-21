@@ -57,6 +57,24 @@ describe('Button', () => {
         expect(button.className).not.toContain('text-white');
     });
 
+    it('keeps primary actions readable in every state with semantic tokens', () => {
+        render(
+            <Button type="button" variant="primary">
+                Generate MIDI
+            </Button>
+        );
+
+        const button = screen.getByRole('button', { name: 'Generate MIDI' });
+        expect(button).toHaveAttribute('data-variant', 'primary');
+        expect(button).toHaveClass('bg-primary');
+        expect(button).toHaveClass('text-primary-foreground');
+        expect(button.className).not.toContain('daw-panel-surface');
+        expect(button.className).not.toContain('text-white');
+        expect(button).toHaveClass('disabled:bg-surface-inset');
+        expect(button).toHaveClass('disabled:text-text-secondary');
+        expect(button).toHaveClass('disabled:opacity-100');
+    });
+
     it.each(['ghost', 'outline'] as const)('keeps %s text primary while its inset surface is active', (variant) => {
         render(
             <Button type="button" variant={variant}>

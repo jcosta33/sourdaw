@@ -68,6 +68,7 @@ vi.mock('../../../stores/clipSatelliteState', () => ({
 }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     clearReportedLatency: vi.fn(),
+    getTrackStrip: vi.fn(),
     rearmCommittedTrackInputMonitoring: vi.fn(),
 }));
 vi.mock('#/modules/Automation/useCases', () => ({

@@ -228,3 +228,42 @@ describe('GlutenCurve — threshold drag interaction', () => {
         expect(canvas.style.cursor).toBe('grabbing');
     });
 });
+
+it.each([
+    [0, 1],
+    [8, 0.625],
+])('anchors the handle with knee %i at scale %f and restores cancelled previews', (knee, scale) => {
+    const change = vi.fn();
+    const { getByRole } = render(
+        <GlutenCurve
+            threshold={-24}
+            ratio={4}
+            knee={knee}
+            makeup={6}
+            grDb={0}
+            inputDb={-12}
+            width={340}
+            height={180}
+            onThresholdChange={change}
+        />
+    );
+    const canvas = getByRole('img');
+    canvas.getBoundingClientRect = () => new DOMRect(0, 0, 340 * scale, 180 * scale);
+    const start = { pointerId: 2, clientX: 202 * scale, clientY: (knee === 0 ? 58 : 60) * scale };
+    fireEvent.pointerDown(canvas, start);
+    fireEvent.pointerMove(canvas, start);
+    expect(change).not.toHaveBeenCalled();
+    fireEvent.pointerMove(canvas, { ...start, clientY: start.clientY - 16 * scale });
+    expect(change).toHaveBeenLastCalledWith(-18, true);
+    fireEvent.pointerCancel(canvas, start);
+    expect(change).toHaveBeenLastCalledWith(-24, true);
+    fireEvent.pointerUp(canvas, start);
+    expect(change).toHaveBeenCalledTimes(2);
+    fireEvent.pointerDown(canvas, start);
+    fireEvent.pointerMove(canvas, { ...start, clientY: start.clientY + 16 * scale });
+    fireEvent.pointerUp(canvas, start);
+    expect(change.mock.calls.slice(2)).toEqual([
+        [-30, true],
+        [-30, false],
+    ]);
+});

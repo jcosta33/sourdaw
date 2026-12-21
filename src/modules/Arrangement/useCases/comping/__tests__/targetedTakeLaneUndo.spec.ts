@@ -33,6 +33,7 @@ vi.mock('#/modules/Command/useCases', () => ({
         mocks.pushedUndoEntries.push({ label, undo, redo });
     },
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
 }));
 
 vi.mock('../../../stores/takeLaneStore', () => ({

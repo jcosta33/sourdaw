@@ -1193,6 +1193,73 @@ describe('TrackContextMenu', () => {
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
 
+    it('omits both disable and enable actions for an enabled master track', () => {
+        const masterTrack = TrackDummy.create({ id: 'master1', kind: 'master' });
+        renderWithTooltip(
+            <TrackContextMenu track={masterTrack}>
+                <div data-testid="track">Master</div>
+            </TrackContextMenu>
+        );
+        fireEvent.contextMenu(screen.getByTestId('track'));
+
+        expect(screen.getByRole('menu')).toBeInTheDocument();
+        expect(screen.getByRole('menuitem', { name: 'Hide Track' })).toBeInTheDocument();
+        expect(screen.queryByRole('menuitem', { name: 'Disable Track' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('menuitem', { name: 'Enable Track' })).not.toBeInTheDocument();
+    });
+
+    it('offers Enable Track for a disabled master track and closes the menu after enabling it', () => {
+        const masterTrack = TrackDummy.create({ id: 'master1', kind: 'master', disabled: true });
+        renderWithTooltip(
+            <TrackContextMenu track={masterTrack}>
+                <div data-testid="track">Master</div>
+            </TrackContextMenu>
+        );
+        fireEvent.contextMenu(screen.getByTestId('track'));
+
+        expect(screen.getByRole('menuitem', { name: 'Enable Track' })).toBeInTheDocument();
+        expect(screen.queryByRole('menuitem', { name: 'Disable Track' })).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Enable Track' }));
+
+        expect(vi.mocked(executeUserAppAction)).toHaveBeenCalledExactlyOnceWith({
+            type: 'disableTrack',
+            payload: { trackId: 'master1', disabled: false },
+        });
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it.each([
+        ['audio', false, 'Disable Track', true],
+        ['audio', true, 'Enable Track', false],
+        ['midi', false, 'Disable Track', true],
+        ['midi', true, 'Enable Track', false],
+    ] as const)(
+        'offers the matching disable toggle for a %s track when disabled is %s',
+        (kind, disabled, label, dispatchedDisabled) => {
+            const track = TrackDummy.create({ id: `${kind}-${disabled}`, kind, disabled });
+            renderWithTooltip(
+                <TrackContextMenu track={track}>
+                    <div data-testid="track">Track</div>
+                </TrackContextMenu>
+            );
+            fireEvent.contextMenu(screen.getByTestId('track'));
+
+            expect(screen.getByRole('menuitem', { name: label })).toBeInTheDocument();
+            expect(
+                screen.queryByRole('menuitem', { name: label === 'Disable Track' ? 'Enable Track' : 'Disable Track' })
+            ).not.toBeInTheDocument();
+
+            fireEvent.click(screen.getByRole('menuitem', { name: label }));
+
+            expect(vi.mocked(executeUserAppAction)).toHaveBeenCalledExactlyOnceWith({
+                type: 'disableTrack',
+                payload: { trackId: `${kind}-${disabled}`, disabled: dispatchedDisabled },
+            });
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        }
+    );
+
     it('routes toggling solo safe through executeUserAppAction', () => {
         renderWithTooltip(
             <TrackContextMenu track={mockTrack}>

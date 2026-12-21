@@ -1,4 +1,4 @@
-import { isValidTakePlacement } from '#/modules/Arrangement/stores';
+import { isValidTakePlacement, isValidTakeRange } from '#/modules/Arrangement/stores';
 import {
     isChordTrackState,
     isFrozenMidiTakeSource,
@@ -696,7 +696,7 @@ function isTake(value: unknown): boolean {
     return (
         isRecord(value) &&
         hasType({ record: value, keys: ['id', 'clipId', 'name'], type: 'string' }) &&
-        hasType({ record: value, keys: ['startBeat', 'endBeat'], type: 'number' }) &&
+        isValidTakeRange(value) &&
         typeof value.selected === 'boolean' &&
         isValidTakePlacement(value) &&
         hasValidRecordingPassIndex(value) &&

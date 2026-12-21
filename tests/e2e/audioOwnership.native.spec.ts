@@ -100,7 +100,7 @@ async function initializeProjectWithAudio(page: Page): Promise<{ bufferId: strin
                 import('/src/modules/CrdtDocument/useCases/index.ts'),
                 import('/src/modules/Project/useCases/projectPersistence/helpers/resetModuleStoresToDefault.ts'),
                 import('/src/modules/Project/useCases/createFreshProjectMetadata.ts'),
-                import('/src/modules/Collaboration/useCases/index.ts'),
+                import('/src/modules/Collaboration/ports/index.ts'),
                 import('/src/modules/Command/stores/index.ts'),
                 import('/src/modules/WorkspaceShell/useCases/index.ts'),
             ]);
@@ -242,7 +242,7 @@ async function loadSavedProjectInFreshRealm(
                         import('/src/modules/Arrangement/stores/index.ts'),
                         import('/src/modules/CrdtDocument/useCases/index.ts'),
                         import('/src/modules/Project/useCases/projectPersistence/helpers/resetModuleStoresToDefault.ts'),
-                        import('/src/modules/Collaboration/useCases/index.ts'),
+                        import('/src/modules/Collaboration/ports/index.ts'),
                         import('/src/modules/Command/stores/index.ts'),
                     ]);
                 const [

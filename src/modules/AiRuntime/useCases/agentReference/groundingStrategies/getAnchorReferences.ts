@@ -32,9 +32,8 @@ export function getAnchorReferences(
     ]);
     const references =
         actionScope.coordinatedTargets?.references ??
-        getNamedReferenceSpans(
-            actionScope.text,
-            context.tracks.filter((track) => !otherTargetIds.has(track.id))
+        getNamedReferenceSpans(actionScope.text, context.tracks).filter(
+            (reference) => !otherTargetIds.has(reference.id)
         );
     if (new Set(references.map((reference) => reference.id)).size < 2) {
         return undefined;

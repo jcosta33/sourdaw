@@ -61,7 +61,14 @@ describe('Grinder disclosure in project truth', () => {
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
         grinderStore.set({ a: { patch: { ...DEFAULT_PATCH, uiSection: 'lab' }, basePatch: DEFAULT_PATCH } });
-        grinderNeuralLibraryStore.set({ hydrated: true, loading: false, importing: false, error: null, entries: [] });
+        grinderNeuralLibraryStore.set({
+            hydrated: true,
+            loading: false,
+            importing: false,
+            error: null,
+            restoreError: null,
+            entries: [],
+        });
         trackStore.set({
             ...defaultTrackState,
             tracks: sanitizeTrackSnapshot({

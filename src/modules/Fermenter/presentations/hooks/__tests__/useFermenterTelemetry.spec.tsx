@@ -1,9 +1,14 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { setFermenterTelemetry } from '../../../__tests__/telemetryFixture';
 import { setFermenterParam } from '../../../stores/fermenterStore';
-import { fermenterTelemetry, setFermenterTelemetry } from '../../../stores/fermenterTelemetryStore';
-import { useFermenterBuffer, useFermenterPeaks } from '../useFermenterTelemetry';
+import {
+    acquireFermenterTelemetry,
+    fermenterTelemetry,
+    resetFermenterTelemetry,
+} from '../../../stores/fermenterTelemetryStore';
+import { useFermenterActiveVoiceCount, useFermenterBuffer, useFermenterPeaks } from '../useFermenterTelemetry';
 
 async function frame() {
     await act(async () => {
@@ -12,6 +17,40 @@ async function frame() {
 }
 
 describe('Fermenter telemetry hooks', () => {
+    it('selects live voice counts independently of unrelated telemetry', async () => {
+        resetFermenterTelemetry();
+        const a = acquireFermenterTelemetry('voice-a');
+        const b = acquireFermenterTelemetry('voice-b');
+        const renders = vi.fn();
+        const first = renderHook(() => {
+            renders();
+            return useFermenterActiveVoiceCount('voice-a');
+        });
+        const second = renderHook(() => useFermenterActiveVoiceCount('voice-b'));
+        expect(first.result.current).toBeUndefined();
+        expect(second.result.current).toBeUndefined();
+        a.publish({ peakL: 0, peakR: 0, scopeBuffer: new Float32Array(), activeVoices: 0 });
+        b.publish({ peakL: 0, peakR: 0, scopeBuffer: new Float32Array(), activeVoices: 2 });
+        await frame();
+        expect(first.result.current).toBe(0);
+        expect(second.result.current).toBe(2);
+        renders.mockClear();
+        a.publish({ peakL: 0.8, peakR: 0.7, scopeBuffer: new Float32Array([1]), activeVoices: 0 });
+        await frame();
+        expect(renders).not.toHaveBeenCalled();
+        a.publish({ peakL: 0, peakR: 0, scopeBuffer: new Float32Array(), activeVoices: 1 });
+        await frame();
+        expect(first.result.current).toBe(1);
+        expect(second.result.current).toBe(2);
+        act(() => a.release());
+        expect(first.result.current).toBeUndefined();
+        expect(second.result.current).toBe(2);
+        act(() => b.release());
+        first.unmount();
+        second.unmount();
+        resetFermenterTelemetry();
+    });
+
     it('selects each device, ignores unrelated changes, rebinds and unsubscribes', async () => {
         const dispose = vi.fn();
         const notified = vi.fn();

@@ -20,7 +20,7 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 // jsdom lacks Worker transport; extraction still runs the production ZIP core.
-vi.mock('../extractDawProjectZipEntries', async () => {
+vi.mock('../../repositories/extractDawProjectZipEntries', async () => {
     const { extractDawProjectZipEntriesInProcess } = await import('../../testing/extractDawProjectZipEntriesInProcess');
     return { extractDawProjectZipEntries: extractDawProjectZipEntriesInProcess };
 });

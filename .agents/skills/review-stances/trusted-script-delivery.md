@@ -3,8 +3,7 @@
 Defects where a trusted script or delivery route is exercised through a substitute path, validated on a tree other
 than the one that merges, or publishes source refs, rewritten history or pull-request
 metadata it does not own: a stale local copy replaces newer remote work, a hook runs under the publisher's token,
-or inherited history names the lane's work. Split out of `correctness.md`; a stance matching this class carries
-this file instead of it. Each probe names the failure mode, the input, state or mutation to run, and the check that
+or inherited history names the lane's work. See also `correctness.md`. Each probe names the failure mode, the input, state or mutation to run, and the check that
 must go red. Use disposable bare remotes and isolated operator configuration, hooks and network. Report the
 concrete break or none.
 
@@ -22,7 +21,7 @@ concrete break or none.
    command from the fenced set, or restoring a direct package route to the transaction script, must fail
    `scripts/__tests__/trustedGithubWriteBootstrap.spec.ts` or `scripts/__tests__/supersedePullRequest.spec.ts`
    before any remote port call; lock fixtures that inject owner fences cannot show it.
-2. **Validated tree vs merged tree (#5243).** Runs: CI; the reviewer reads the Types and contracts job on the
+2. **Validated tree vs merged tree (#5243).** Read the Types and contracts job on the
    head. When the base tip moved after the head's last run, especially in the same file, require evidence covering
    base plus head: the job's checked-out merge commit must contain the current base tip, and reverting either
    contributing hunk must fail that combined typecheck.

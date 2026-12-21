@@ -4,6 +4,7 @@ import {
     frozenMidiTakeOccurrenceOriginBeat,
     frozenMidiTakeRepeatAt,
     frozenMidiTakeRepeats,
+    frozenMidiTakeSourceBeat,
     type FrozenMidiTakeFragment,
 } from '../frozenMidiTakeRepeats';
 import { type FrozenMidiTakeSource } from '../isFrozenMidiTakeSource';
@@ -83,6 +84,19 @@ describe('frozen MIDI take repeats', () => {
         ]);
     });
 
+    it('drops a sub-noise trailing overshoot repeat and snaps the final repeat end to fragment.endBeat', () => {
+        const fragment = { startBeat: 0.3, endBeat: 0.9, loopEnabled: true, loopLength: 0.3 };
+        expect(spans(fragment, 0.3, 0.9)).toEqual([
+            [0, 0.3, 8, 0.6, 0.3],
+            [1, 0.6, 8.3, 0.9, 0.3],
+        ]);
+        expect(frozenMidiTakeRepeatAt(firstPass, fragment, 0.8999999999999999)).toMatchObject({
+            absoluteOccurrenceIndex: 1,
+            startBeat: 0.6,
+            endBeat: 0.9,
+        });
+    });
+
     it('finds the repeat sounding at a beat, and none outside the fragment', () => {
         const fragment = { startBeat: 9.5, endBeat: 17.5, loopEnabled: true, loopLength: 4 };
         expect(frozenMidiTakeRepeatAt(firstPass, fragment, 9)).toBeNull();
@@ -108,5 +122,22 @@ describe('frozen MIDI take occurrence origin', () => {
     it('counts a source saved without that depth from where its first source beat sounds', () => {
         // Source 2 sounds at the pass head 8, so source 0 sounds at 6: neither 8 nor 0.
         expect(frozenMidiTakeOccurrenceOriginBeat(firstPass)).toBe(6);
+    });
+});
+
+describe('frozen MIDI take source beat', () => {
+    it('matches timelineBeat - (passHeadBeat - sourceEntryBeat) bit-for-bit on non-dyadic beats', () => {
+        const nonDyadic: FrozenMidiTakeSource = {
+            ...firstPass,
+            sourceEntryBeat: 0.1,
+            sourceEndBeat: 4.1,
+            phaseHeadBeat: 0.2,
+            passLengthBeats: 4,
+        };
+        // 4/3 - (0.2 - 0.1) === 1.2333333333333332, whereas 0.1 + (4/3 - 0.2) === 1.2333333333333334.
+        expect(frozenMidiTakeSourceBeat(nonDyadic, 4 / 3)).toBe(1.2333333333333332);
+        // Explicit passHeadBeat overrides source.phaseHeadBeat and uses the exact same subtraction order.
+        expect(frozenMidiTakeSourceBeat({ ...nonDyadic, phaseHeadBeat: 5 }, 0.7, 0.2)).toBe(0.6);
+        expect(frozenMidiTakeSourceBeat({ ...nonDyadic, phaseHeadBeat: 5 }, 4 / 3, 0.2)).toBe(1.2333333333333332);
     });
 });

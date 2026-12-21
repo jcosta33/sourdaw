@@ -11,6 +11,8 @@ export function getMidiClipGlueSources({ clips, gluedStartBeat }: GetMidiClipGlu
         return {
             clipId: clip.id,
             beatOffset: clip.startBeat - gluedStartBeat - midiOffsetBeats,
+            timelineStartBeat: clip.startBeat - gluedStartBeat,
+            timelineEndBeat: clip.endBeat - gluedStartBeat,
             visibleStartBeat: midiOffsetBeats,
             visibleEndBeat: midiOffsetBeats + (clip.endBeat - clip.startBeat),
         };

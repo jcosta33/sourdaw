@@ -6,6 +6,8 @@ import { midiNotesEqual } from '../../transformers/midiNotesEqual';
 import { copyMidiArticulations } from '../../useCases/midiNoteTransforms/copyMidiArticulations';
 import { getCopyMidiArticulationsStatus } from '../../useCases/midiNoteTransforms/getCopyMidiArticulationsStatus';
 
+import { isCopyMidiArticulationsSessionEntry } from './isCopyMidiArticulationsSessionEntry';
+
 function describeCopy(action: Extract<AppAction, { type: 'copyMidiArticulations' }>) {
     const nextTargetNotes = copyMidiArticulationsToNotes({
         sourceNotes: action.payload.expectedSourceNotes,
@@ -58,5 +60,6 @@ export const handleCopyMidiArticulations = createHandler<'copyMidiArticulations'
         });
         return nextTargetNotes === null || midiNotesEqual(nextTargetNotes, action.payload.expectedTargetNotes);
     },
+    validateSessionEntry: isCopyMidiArticulationsSessionEntry,
     undoable: true,
 });

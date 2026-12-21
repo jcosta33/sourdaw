@@ -54,7 +54,7 @@ import {
     type ShellRunner,
     type Worktree,
 } from './removeLane.ts';
-import { trustedLocalImportClosure } from './trustedGithubWriteBootstrap.ts';
+import { trustedLocalImportClosure } from './trustedLocalImportClosure.ts';
 
 export const PRUNE_USAGE =
     'usage: pnpm lane:prune <worktree-path> | pnpm lane:prune --all | pnpm lane:prune --stale-days <days>';

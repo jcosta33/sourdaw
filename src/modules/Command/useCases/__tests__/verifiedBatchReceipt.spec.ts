@@ -984,14 +984,22 @@ describe('verified batch receipt', () => {
             serialized: batch.serialized,
         });
 
-        expect(result.status).toBe('committed-with-warning');
+        expect(result).toMatchObject({
+            status: 'committed-with-warning',
+            warningDetails: [
+                {
+                    kind: 'observer',
+                    message: 'Macro recording failed: history observer unavailable',
+                },
+            ],
+        });
         expect(mutationCount).toBe(PROJECT_COMMIT_AND_JOURNAL_MUTATIONS);
         expectCommittedProjectDocument(projectDocument);
         expect(receiptFrom(result)).toMatchObject({
             outcome: 'committed-with-warning',
             atomicity: 'atomic',
-            warnings: ['history observer unavailable', JOURNALED_RECEIPT_HEADS_WARNING],
-            compensation: { available: false, commandIds: [] },
+            warnings: ['Macro recording failed: history observer unavailable', JOURNALED_RECEIPT_HEADS_WARNING],
+            compensation: { available: true, commandIds: [GAIN_COMMAND_ID, PAN_COMMAND_ID] },
             modelSummary: 'Committed 2 commands atomically; reporting completed with warnings.',
         });
     });

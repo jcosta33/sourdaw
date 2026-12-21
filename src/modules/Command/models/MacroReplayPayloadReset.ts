@@ -17,6 +17,7 @@ function dropSlipRestorationHints(action: ActionOf<'slipClipContent'>): AppActio
 
 function dropTrimRestorationHints(action: ActionOf<'trimClipStart'>): AppAction {
     delete action.payload.midiRowCoordinates;
+    delete action.payload.audioOffsetBeats;
     delete action.payload.midiOffsetBeats;
     delete action.payload.loopOriginBeat;
     return action;

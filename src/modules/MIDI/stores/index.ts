@@ -35,6 +35,7 @@ export {
     frozenMidiTakeOccurrenceOriginBeat,
     frozenMidiTakeRepeatAt,
     frozenMidiTakeRepeats,
+    frozenMidiTakeSourceBeat,
 } from './frozenMidiTakeRepeats';
 export type { FrozenMidiTakeFragment, FrozenMidiTakeRepeat } from './frozenMidiTakeRepeats';
 export { projectFrozenMidiTakeWindow } from './projectFrozenMidiTakeWindow';

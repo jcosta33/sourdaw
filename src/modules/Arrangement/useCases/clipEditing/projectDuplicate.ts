@@ -6,7 +6,7 @@ import { isClipDropCompatible } from '../clip/isClipDropCompatible';
 import { getTrackStoreState } from '../getTrackStoreState';
 
 import { insertRestoredClips } from './insertRestoredClips';
-import { type ShiftedOwnerState } from './ShiftedOwnerState';
+import { readLocatedClipName, type ShiftedOwnerState } from './ShiftedOwnerState';
 
 export function projectDuplicate(
     action: Extract<AppAction, { type: 'duplicateClipAt' }>,
@@ -31,11 +31,17 @@ export function projectDuplicate(
     if (!clip || !isClipDropCompatible(clip.type, destination.kind)) {
         return null;
     }
+    const activeClipNames = state.clips.flatMap((owner) => {
+        const name = readLocatedClipName(owner.clip);
+        return name === null ? [] : [name];
+    });
+    const existingClipNames = [...activeClipNames, ...state.inactiveAlternativeClipNames];
     const copy: Clip = {
         ...buildDuplicateClipInput(clip, {
             targetClipId,
             destinationTrackId: destination.id,
             startBeat: payload.startBeat,
+            existingClipNames,
         }),
         // addClip includes this unset optional in its newly produced runtime value.
         isGhost: undefined,

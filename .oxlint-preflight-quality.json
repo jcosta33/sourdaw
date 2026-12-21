@@ -1,0 +1,4 @@
+{
+    "extends": [".oxlint-quality.json"],
+    "options": { "typeAware": false, "typeCheck": false }
+}

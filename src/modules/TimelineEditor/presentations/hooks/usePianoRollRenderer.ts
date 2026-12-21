@@ -555,6 +555,12 @@ function drawNoteGrid(
 ): void {
     const scaleIntervals = getScaleIntervals(scaleType);
     const endPx = startPx + widthPx;
+    const subdivisionInk = resolveToken('--color-piano-roll-grid-subdivision', 'rgba(255,255,255,0.02)');
+    const blackKeyRowFill = resolveToken('--color-piano-roll-grid-black-key', 'rgba(255,255,255,0.02)');
+    const beatInk = resolveToken('--color-piano-roll-grid-beat', 'rgba(255,255,255,0.05)');
+    const rowInk = resolveToken('--color-piano-roll-grid-row', 'rgba(255,255,255,0.06)');
+    const cRowInk = resolveToken('--color-piano-roll-grid-c-row', 'rgba(255,255,255,0.12)');
+    const barInk = resolveToken('--color-piano-roll-grid-bar', 'rgba(255,255,255,0.15)');
 
     for (let row = 0; row < visiblePitches.length; row++) {
         const pitch = visiblePitches[row]!;
@@ -563,7 +569,7 @@ function drawNoteGrid(
         const y = row * rowHeight;
 
         if (isBlack) {
-            ctx.fillStyle = 'rgba(255,255,255,0.02)';
+            ctx.fillStyle = blackKeyRowFill;
             ctx.fillRect(startPx, y, widthPx, rowHeight);
         }
 
@@ -573,14 +579,14 @@ function drawNoteGrid(
             ctx.fillRect(startPx, y, widthPx, rowHeight);
         }
 
-        ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+        ctx.strokeStyle = rowInk;
         ctx.beginPath();
         ctx.moveTo(startPx, y + rowHeight);
         ctx.lineTo(endPx, y + rowHeight);
         ctx.stroke();
 
         if (noteIndex === 0) {
-            ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+            ctx.strokeStyle = cRowInk;
             ctx.beginPath();
             ctx.moveTo(startPx, y + rowHeight);
             ctx.lineTo(endPx, y + rowHeight);
@@ -593,7 +599,7 @@ function drawNoteGrid(
     const lastBeat = Math.ceil(endPx / beatWidth);
     for (let beat = firstBeat; beat <= lastBeat; beat++) {
         const x = beat * beatWidth;
-        ctx.strokeStyle = beat % 4 === 0 ? 'rgba(255,255,255,0.15)' : 'rgba(255,255,255,0.05)';
+        ctx.strokeStyle = beat % 4 === 0 ? barInk : beatInk;
         ctx.beginPath();
         ctx.moveTo(x, 0);
         ctx.lineTo(x, noteAreaHeight);
@@ -603,7 +609,7 @@ function drawNoteGrid(
             const subdivisions = Math.round(1 / gridSnap);
             for (let sub = 1; sub < subdivisions; sub++) {
                 const sx = x + (sub * beatWidth) / subdivisions;
-                ctx.strokeStyle = 'rgba(255,255,255,0.02)';
+                ctx.strokeStyle = subdivisionInk;
                 ctx.beginPath();
                 ctx.moveTo(sx, 0);
                 ctx.lineTo(sx, noteAreaHeight);

@@ -1,5 +1,6 @@
 //! Input conditioning: impedance, noise gate, calibration.
 
+use super::dc_block::DcBlocker;
 use crate::primitives::flush_denormal;
 
 use crate::primitives::{db_to_linear, pole_from_ms};
@@ -244,6 +245,7 @@ pub struct InputConditioner {
     input_mode: InputMode,
     impedance_filter_state: f32,
     mode_tilt_state: f32,
+    dc_block: DcBlocker,
     sample_rate: f32,
 }
 
@@ -255,6 +257,7 @@ impl InputConditioner {
             input_mode: InputMode::Instrument,
             impedance_filter_state: 0.0,
             mode_tilt_state: 0.0,
+            dc_block: DcBlocker::new(sample_rate),
             sample_rate,
         }
     }
@@ -298,6 +301,7 @@ impl InputConditioner {
         let low = self.mode_tilt_state;
         let edge = self.impedance_filter_state - low;
         let conditioned = low * low_mix + edge * edge_mix;
+        let conditioned = self.dc_block.process_sample(conditioned);
 
         conditioned * self.gain_linear * mode_gain
     }
@@ -305,6 +309,7 @@ impl InputConditioner {
     pub fn reset(&mut self) {
         self.impedance_filter_state = 0.0;
         self.mode_tilt_state = 0.0;
+        self.dc_block.reset();
     }
 }
 
@@ -862,5 +867,122 @@ mod tests {
             line_peak + 0.02 < instrument_peak && line_body + 0.015 < instrument_body,
             "line mode should stay more padded than instrument (instrument_peak={instrument_peak}, line_peak={line_peak}, instrument_body={instrument_body}, line_body={line_body})"
         );
+    }
+
+    const DC_BLOCK_TEST_SAMPLE_RATE: f32 = 48_000.0;
+    const DC_BLOCK_TEST_PARTIAL_COUNT: usize = 12;
+    const DC_BLOCK_TEST_FUNDAMENTAL_HZ: f32 = 110.0;
+    const DC_BLOCK_TEST_RMS: f32 = 0.125_892_54; // -18 dBFS
+
+    fn dc_block_test_input(sample_rate: f32, index: usize, offset: f32) -> f32 {
+        let amplitude = DC_BLOCK_TEST_RMS * (2.0 / DC_BLOCK_TEST_PARTIAL_COUNT as f32).sqrt();
+        let mut sample = offset;
+        for partial in 1..=DC_BLOCK_TEST_PARTIAL_COUNT {
+            let frequency = DC_BLOCK_TEST_FUNDAMENTAL_HZ * partial as f32;
+            let phase = (index as f32 * std::f32::consts::TAU * frequency) / sample_rate
+                + partial as f32 * 0.37;
+            sample += amplitude * phase.sin();
+        }
+        sample
+    }
+
+    #[test]
+    fn dc_offset_converges_to_the_unbiased_steady_output() {
+        let sample_rate = DC_BLOCK_TEST_SAMPLE_RATE;
+        let mut unbiased = InputConditioner::new(sample_rate);
+        let mut biased = InputConditioner::new(sample_rate);
+
+        let settle_samples = 96_000; // 2 s, about 188 blocker time constants
+        let window_samples = 4_800; // 100 ms: integer cycles for every 110 Hz partial
+        let mut early_difference = 0.0_f64;
+        let mut early_count = 0_usize;
+        let mut late_difference = 0.0_f64;
+        let mut late_difference_energy = 0.0_f64;
+
+        for n in 0..settle_samples + window_samples {
+            let unbiased_out = unbiased.process_sample(dc_block_test_input(sample_rate, n, 0.0));
+            let biased_out = biased.process_sample(dc_block_test_input(sample_rate, n, 0.1));
+            let difference = (biased_out - unbiased_out) as f64;
+            if n < 480 {
+                early_difference += difference;
+                early_count += 1;
+            }
+            if n >= settle_samples {
+                late_difference += difference;
+                late_difference_energy += difference * difference;
+            }
+        }
+
+        let early_mean = early_difference / early_count as f64;
+        let late_mean = late_difference / window_samples as f64;
+        let late_rms = (late_difference_energy / window_samples as f64).sqrt();
+        eprintln!(
+            "offset output difference: early mean {early_mean}, late mean {late_mean}, late RMS {late_rms}"
+        );
+        assert!(
+            early_mean.abs() > 0.05,
+            "the +0.1 offset must produce an audible DC bias before settling, got mean {early_mean}"
+        );
+        assert!(
+            late_mean.abs() < 1.0e-4,
+            "the conditioner must converge to the unbiased steady output: late mean difference {late_mean} is not below 1e-4"
+        );
+        assert!(
+            late_rms < 1.0e-4,
+            "the conditioner must converge to the unbiased steady output: late RMS difference {late_rms} is not below 1e-4"
+        );
+    }
+
+    #[test]
+    fn constant_dc_is_attenuated_below_minus_sixty_dbfs_after_settling() {
+        let sample_rate = DC_BLOCK_TEST_SAMPLE_RATE;
+        let mut conditioner = InputConditioner::new(sample_rate);
+        let settle_samples = 96_000; // 2 s
+        let window_samples = 4_800; // 100 ms
+        let mut early_sum = 0.0_f64;
+        let mut late_sum = 0.0_f64;
+
+        for n in 0..settle_samples + window_samples {
+            let output = conditioner.process_sample(0.1);
+            if n < 480 {
+                early_sum += output as f64;
+            }
+            if n >= settle_samples {
+                late_sum += output as f64;
+            }
+        }
+
+        let early_mean = early_sum / 480.0;
+        let late_mean = late_sum / window_samples as f64;
+        let late_dbfs = 20.0 * late_mean.abs().max(1.0e-12).log10();
+        eprintln!("constant DC: early mean {early_mean}, late mean {late_mean} ({late_dbfs} dBFS)");
+        assert!(
+            early_mean > 0.05,
+            "the assertion must observe a real DC offset before it decays, got early mean {early_mean}"
+        );
+        assert!(
+            late_mean.abs() < 1.0e-3,
+            "a constant 0.1 DC offset must settle below -60 dBFS, got mean {late_mean} ({late_dbfs} dBFS)"
+        );
+    }
+
+    #[test]
+    fn reset_clears_the_conditioner_dc_blocker_history() {
+        let sample_rate = DC_BLOCK_TEST_SAMPLE_RATE;
+        let mut used = InputConditioner::new(sample_rate);
+        for _ in 0..4_800 {
+            used.process_sample(0.5);
+        }
+        used.reset();
+        let mut fresh = InputConditioner::new(sample_rate);
+        for n in 0..4_096 {
+            let used_output = used.process_sample(0.5);
+            let fresh_output = fresh.process_sample(0.5);
+            assert_eq!(
+                used_output.to_bits(),
+                fresh_output.to_bits(),
+                "sample {n} after reset must match a fresh conditioner: used {used_output}, fresh {fresh_output}"
+            );
+        }
     }
 }

@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactElement, useState, useRef, useEffect } from 'react';
+import { type KeyboardEvent, type ReactElement, useState } from 'react';
 
 import { X, Copy, Users, Wifi, WifiOff, Loader2, QrCode } from 'lucide-react';
 
@@ -22,6 +22,7 @@ import { CollaborationBlock } from '../components/CollaborationBlock';
 import { CollaborationStatusRow } from '../components/CollaborationStatusRow';
 import { InviteCodeRow } from '../components/InviteCodeRow';
 import { PeerPresenceRow } from '../components/PeerPresenceRow';
+import { useClipboardFeedback } from '../hooks/useClipboardFeedback';
 import { useCollaborationState } from '../hooks/useCollaborationState';
 
 import { QrInvite } from './QrInvite';
@@ -46,26 +47,12 @@ export const CollaborationPanel = (): ReactElement | null => {
     const [joinInvite, setJoinInvite] = useState('');
     const [joinName, setJoinName] = useState('');
     const [joinAnswer, setJoinAnswer] = useState('');
-    const [copiedInvite, setCopiedInvite] = useState(false);
-    const [copiedAnswer, setCopiedAnswer] = useState(false);
+    const { copied: copiedInvite, copy: handleCopyInvite } = useClipboardFeedback(inviteString);
+    const { copied: copiedAnswer, copy: handleCopyAnswer } = useClipboardFeedback(joinAnswer);
     const [isGeneratingInvite, setIsGeneratingInvite] = useState(false);
     const [isCreating, setIsCreating] = useState(false);
     const [isJoining, setIsJoining] = useState(false);
     const [isLeaving, setIsLeaving] = useState(false);
-    const copiedInviteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const copiedAnswerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-    useEffect(() => {
-        return () => {
-            if (copiedInviteTimerRef.current !== null) {
-                clearTimeout(copiedInviteTimerRef.current);
-            }
-            if (copiedAnswerTimerRef.current !== null) {
-                clearTimeout(copiedAnswerTimerRef.current);
-            }
-        };
-    }, []);
-
     if (!panelOpen) {
         return null;
     }
@@ -139,30 +126,6 @@ export const CollaborationPanel = (): ReactElement | null => {
         } finally {
             setIsLeaving(false);
         }
-    };
-
-    const handleCopyInvite = () => {
-        void navigator.clipboard.writeText(inviteString);
-        setCopiedInvite(true);
-        if (copiedInviteTimerRef.current !== null) {
-            clearTimeout(copiedInviteTimerRef.current);
-        }
-        copiedInviteTimerRef.current = setTimeout(() => {
-            setCopiedInvite(false);
-            copiedInviteTimerRef.current = null;
-        }, 2000);
-    };
-
-    const handleCopyAnswer = () => {
-        void navigator.clipboard.writeText(joinAnswer);
-        setCopiedAnswer(true);
-        if (copiedAnswerTimerRef.current !== null) {
-            clearTimeout(copiedAnswerTimerRef.current);
-        }
-        copiedAnswerTimerRef.current = setTimeout(() => {
-            setCopiedAnswer(false);
-            copiedAnswerTimerRef.current = null;
-        }, 2000);
     };
 
     const statusIcon = (() => {

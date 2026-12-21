@@ -24,7 +24,7 @@ const runtime = vi.hoisted(() => ({
 }));
 
 vi.mock('../sessionManagement', () => ({ sessionRuntimePrimitives: runtime }));
-vi.mock('../getCollaborationAssetOwnerId', () => ({
+vi.mock('../../../ports/collaborationAssetOwner', () => ({
     collaborationAssetOwnership: { getOwnerId: () => OWNER_ID },
 }));
 

@@ -156,6 +156,8 @@ struct MaterialKey {
 #[derive(Clone, Debug)]
 struct MaterialEntry {
     descriptor: MaterialDescriptor,
+    // Identity belongs to this immutable entry, independently of its PCM readers.
+    identity: Arc<()>,
     sample: Option<TimelineSample>,
     pins: usize,
     touched: u64,
@@ -329,13 +331,14 @@ impl TimelineSamplePool {
         lease: Option<&str>,
         source: &str,
         version: Option<&str>,
-    ) -> Result<&TimelineSample, TimelineMaterialError> {
+    ) -> Result<(&TimelineSample, Option<&Arc<()>>), TimelineMaterialError> {
         let Some(lease) = lease else {
             if self.residency.fenced {
                 return Err(TimelineMaterialError::LeaseRequired);
             }
             return self
                 .get(source)
+                .map(|sample| (sample, None))
                 .ok_or_else(|| TimelineMaterialError::UnknownSample {
                     source: source.to_string(),
                 });
@@ -358,7 +361,11 @@ impl TimelineSamplePool {
         self.residency
             .materials
             .get(&key)
-            .and_then(|row| row.sample.as_ref())
+            .and_then(|row| {
+                row.sample
+                    .as_ref()
+                    .map(|sample| (sample, Some(&row.identity)))
+            })
             .ok_or(TimelineMaterialError::MaterialNotResident)
     }
 
@@ -451,8 +458,9 @@ impl TimelineSamplePool {
                 .residency
                 .materials
                 .entry(key.clone())
-                .or_insert(MaterialEntry {
+                .or_insert_with(|| MaterialEntry {
                     descriptor,
+                    identity: Arc::new(()),
                     sample: None,
                     pins: 0,
                     touched,
@@ -781,6 +789,7 @@ mod tests {
             &*pool
                 .resolve_timeline_sample(Some(lease), "take", Some("v2"))
                 .unwrap()
+                .0
                 .left,
             &[0.5; 4]
         );

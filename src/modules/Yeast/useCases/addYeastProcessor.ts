@@ -1,10 +1,18 @@
 import { PROCESSOR_TYPES, type ProcessorType } from '../models/ProcessorCatalog';
 import { createInitialYeastProcessorParams } from '../models/YeastProcessorInitialParams';
-import { yeastStore } from '../stores/yeastStore';
 
-import { commitYeastProjection } from './commitYeastProjection';
+import { commitYeastDeviceRack } from './commitYeastDeviceRack';
+import { readYeastDeviceRack } from './readYeastDeviceRack';
+
+type YeastProcessorIdentity = {
+    processorId?: string;
+    name?: string;
+    recordedInitialParams?: Readonly<Record<string, number>>;
+};
 
 /**
+ * Append one processor to `deviceId`'s rack (`null`: the active rack).
+ *
  * `processorId` is application-owned: the dispatching surface mints it before
  * the action carries it, so undo/redo replay is deterministic (#2111). The
  * fallback mints here for direct use-case callers that have no replay identity.
@@ -13,12 +21,11 @@ import { commitYeastProjection } from './commitYeastProjection';
  * remove-inverse guards (#2111).
  */
 export function addYeastProcessor(
+    deviceId: string | null,
     type: ProcessorType,
-    processorId = `${type}-${crypto.randomUUID()}`,
-    name?: string,
-    recordedInitialParams?: Readonly<Record<string, number>>
+    { processorId = `${type}-${crypto.randomUUID()}`, name, recordedInitialParams }: YeastProcessorIdentity = {}
 ): boolean {
-    const state = yeastStore.value;
+    const state = readYeastDeviceRack(deviceId);
     if (!state) {
         return false;
     }
@@ -32,5 +39,8 @@ export function addYeastProcessor(
     } else {
         params = createInitialYeastProcessorParams(type);
     }
-    return commitYeastProjection([...state.processors, { id, type, name: resolvedName, bypassed: false, params }]);
+    return commitYeastDeviceRack(deviceId, [
+        ...state.processors,
+        { id, type, name: resolvedName, bypassed: false, params },
+    ]);
 }

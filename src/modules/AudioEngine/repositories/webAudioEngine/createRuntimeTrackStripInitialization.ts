@@ -92,12 +92,32 @@ function classifyInitializationFailure(
 function addPlannedDevices(
     node: TrackNode,
     sourcePlan: RuntimeGraphDeltaNode,
-    noticeWithheldDevice: (deviceType: string) => void
+    noticeWithheldDevice: (deviceType: string) => void,
+    addedDeviceIds: string[]
 ): void {
     for (const device of sourcePlan.devices) {
         const added = node.addDevice(device.id, device.type, device.externalInstanceId, undefined, device.parameterIds);
-        if (!added && !isDeviceReleaseAdmitted(device.type)) {
+        if (added) {
+            addedDeviceIds.push(device.id);
+        } else if (!isDeviceReleaseAdmitted(device.type)) {
             noticeWithheldDevice(device.type);
+        }
+    }
+}
+
+function rollbackAddedDevices(node: TrackNode, addedDeviceIds: readonly string[], originalError: unknown): void {
+    for (const deviceId of [...addedDeviceIds].reverse()) {
+        try {
+            node.detachTransientDevice(deviceId);
+        } catch (rollbackError) {
+            throw new RuntimeGraphMutationFailure(
+                Object.freeze({
+                    application: 'needs-reconcile',
+                    reason: `Track ${node.trackId} device ${deviceId} rollback failed after hydration error`,
+                }),
+                originalError,
+                rollbackError
+            );
         }
     }
 }
@@ -112,6 +132,100 @@ function acceptedInitialization(
         correlation: delta.correlation,
         runtimeRevision,
     });
+}
+
+function admitExistingSourceStrip(
+    ports: RuntimeTrackStripInitializationPorts,
+    delta: RuntimeGraphTrackStripInitializationDelta,
+    existing: TrackNode,
+    sourcePlan: RuntimeGraphDeltaNode
+): RuntimeGraphDeltaResult | undefined {
+    const existingPadBinding = ports.readToasterPadBinding(sourcePlan.id);
+    if (existing.strip.outputId !== undefined) {
+        if (matchesExistingStrip(existing, sourcePlan, delta.output, existingPadBinding)) {
+            return acceptedInitialization(delta, ports.readRevision());
+        }
+        return rejectRuntimeGraphDelta('Live source strip does not match the compiled initialization snapshot');
+    }
+    if (
+        (existingPadBinding !== undefined && !matchesPadBinding(existingPadBinding, delta.output.padBinding)) ||
+        (existing.strip.deviceNodes.length > 0 && !matchesRuntimeDeviceChainTopology(existing.strip, sourcePlan))
+    ) {
+        return rejectRuntimeGraphDelta('Live source strip does not match the compiled initialization snapshot');
+    }
+    return undefined;
+}
+
+function admitDestinationStrip(
+    ports: RuntimeTrackStripInitializationPorts,
+    delta: RuntimeGraphTrackStripInitializationDelta
+): RuntimeGraphDeltaResult | undefined {
+    if (!ports.hasOutputDestination(delta.output.targetId)) {
+        return needsRuntimeGraphReconciliation(
+            delta,
+            'Live destination strip does not match the compiled initialization snapshot',
+            ports.readRevision()
+        );
+    }
+    const targetPlan = delta.nodes[1];
+    if (!targetPlan) {
+        return undefined;
+    }
+    const target = ports.readTrackNode(targetPlan.id);
+    if (!target || !matchesRuntimeDeviceChainTopology(target.strip, targetPlan)) {
+        return rejectRuntimeGraphDelta('Live destination strip does not match the compiled initialization snapshot');
+    }
+    return undefined;
+}
+
+type StripBuildInput = Readonly<{
+    ports: RuntimeTrackStripInitializationPorts;
+    sourcePlan: RuntimeGraphDeltaNode;
+    output: RuntimeGraphInitializationOutput;
+    noticeWithheldDevice: (deviceType: string) => void;
+}>;
+
+function buildStrip({ ports, sourcePlan, output, noticeWithheldDevice }: StripBuildInput): RuntimeGraphMutation<void> {
+    const initializedNode = ports.createTrackNode(sourcePlan.id);
+    const addedDeviceIds: string[] = [];
+    try {
+        addPlannedDevices(initializedNode, sourcePlan, noticeWithheldDevice, addedDeviceIds);
+        ports.registerTrackNode(sourcePlan.id, initializedNode);
+        ports.setTrackOutputTransaction(initializedNode, output.targetId, output.padBinding);
+        return { value: undefined, changed: !ports.isFallback() };
+    } catch (error) {
+        ports.unregisterTrackNode(sourcePlan.id);
+        initializedNode.dispose();
+        throw error;
+    }
+}
+
+function hydrateUnroutedStrip({
+    ports,
+    existing,
+    sourcePlan,
+    output,
+    noticeWithheldDevice,
+}: StripBuildInput & Readonly<{ existing: TrackNode }>): RuntimeGraphMutation<void> {
+    const addedDeviceIds: string[] = [];
+    try {
+        if (!matchesRuntimeDeviceChainTopology(existing.strip, sourcePlan)) {
+            addPlannedDevices(existing, sourcePlan, noticeWithheldDevice, addedDeviceIds);
+        }
+        const outputMutation = ports.setTrackOutputTransaction(existing, output.targetId, output.padBinding);
+        return {
+            value: undefined,
+            changed: !ports.isFallback() && (addedDeviceIds.length > 0 || outputMutation.changed),
+        };
+    } catch (error) {
+        if (error instanceof RuntimeGraphMutationFailure) {
+            throw error;
+        }
+        if (addedDeviceIds.length > 0) {
+            rollbackAddedDevices(existing, addedDeviceIds, error);
+        }
+        throw error;
+    }
 }
 
 /**
@@ -135,23 +249,6 @@ export function createRuntimeTrackStripInitialization(
         );
     }
 
-    function buildStrip(
-        sourcePlan: RuntimeGraphDeltaNode,
-        output: RuntimeGraphInitializationOutput
-    ): RuntimeGraphMutation<void> {
-        const initializedNode = ports.createTrackNode(sourcePlan.id);
-        try {
-            addPlannedDevices(initializedNode, sourcePlan, noticeWithheldDevice);
-            ports.registerTrackNode(sourcePlan.id, initializedNode);
-            ports.setTrackOutputTransaction(initializedNode, output.targetId, output.padBinding);
-            return { value: undefined, changed: !ports.isFallback() };
-        } catch (error) {
-            ports.unregisterTrackNode(sourcePlan.id);
-            initializedNode.dispose();
-            throw error;
-        }
-    }
-
     function apply(delta: RuntimeGraphTrackStripInitializationDelta): RuntimeGraphDeltaResult {
         const refusal = admitRuntimeGraphDelta(ports, delta.correlation, delta.nodes, 'initialization');
         if (refusal) {
@@ -164,30 +261,34 @@ export function createRuntimeTrackStripInitialization(
         }
         const existing = ports.readTrackNode(sourcePlan.id);
         if (existing) {
-            if (matchesExistingStrip(existing, sourcePlan, delta.output, ports.readToasterPadBinding(sourcePlan.id))) {
-                return acceptedInitialization(delta, ports.readRevision());
+            const sourceOutcome = admitExistingSourceStrip(ports, delta, existing, sourcePlan);
+            if (sourceOutcome) {
+                return sourceOutcome;
             }
-            return rejectRuntimeGraphDelta('Live source strip does not match the compiled initialization snapshot');
         }
-        if (!ports.hasOutputDestination(delta.output.targetId)) {
-            return needsRuntimeGraphReconciliation(
-                delta,
-                'Live destination strip does not match the compiled initialization snapshot',
-                ports.readRevision()
-            );
-        }
-        const targetPlan = delta.nodes[1];
-        if (targetPlan) {
-            const target = ports.readTrackNode(targetPlan.id);
-            if (!target || !matchesRuntimeDeviceChainTopology(target.strip, targetPlan)) {
-                return rejectRuntimeGraphDelta(
-                    'Live destination strip does not match the compiled initialization snapshot'
-                );
-            }
+        const destinationOutcome = admitDestinationStrip(ports, delta);
+        if (destinationOutcome) {
+            return destinationOutcome;
         }
 
         try {
-            const initialization = ports.mutateRuntimeGraph(() => buildStrip(sourcePlan, delta.output));
+            const initialization = ports.mutateRuntimeGraph(() => {
+                if (existing) {
+                    return hydrateUnroutedStrip({
+                        ports,
+                        existing,
+                        sourcePlan,
+                        output: delta.output,
+                        noticeWithheldDevice,
+                    });
+                }
+                return buildStrip({
+                    ports,
+                    sourcePlan,
+                    output: delta.output,
+                    noticeWithheldDevice,
+                });
+            });
             return acceptedInitialization(delta, initialization.runtimeRevision);
         } catch (error) {
             return classifyInitializationFailure(delta, error, ports.readRevision());

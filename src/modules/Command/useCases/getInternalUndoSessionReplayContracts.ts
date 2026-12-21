@@ -27,9 +27,10 @@ function createInternalReplayContract(actionType: InternalReplayActionType): Ses
             if (!validateVersionedCommandArguments(actionType, payload)) {
                 return false;
             }
-            return ownerValidation === 'optional'
-                ? (ownerValidator?.(payload) ?? true)
-                : ownerValidator?.(payload) === true;
+            if (ownerValidation === 'optional') {
+                return ownerValidator?.(payload) ?? true;
+            }
+            return ownerValidator?.(payload) === true;
         },
     };
 }
@@ -73,7 +74,6 @@ function createCapturedDeviceReplayContract(
 function createOwnerEntryReplayContract(
     actionType:
         | 'addChordEvent'
-        | 'addTimeSignatureChange'
         | 'clearChordTrack'
         | 'commitRecording'
         | 'createPatternInstance'
@@ -83,12 +83,16 @@ function createOwnerEntryReplayContract(
         | 'editTempoMap'
         | 'humanizeNotes'
         | 'insertTime'
-        | 'removeTimeSignatureChange'
+        | 'moveChordEvent'
+        | 'removeChordEvent'
         | 'reverseClip'
         | 'scaleVelocities'
         | 'toggleChordTrack'
         | 'unfreezeTrack'
+        | 'updateChordEvent'
         | 'zoomTracksVertical'
+        | 'toggleLoop'
+        | 'toggleSoloSafe'
 ): SessionActionContract {
     return {
         actionType,
@@ -150,6 +154,15 @@ function createVerticalZoomReplayContracts(): readonly SessionActionContract[] {
     return [createOwnerEntryReplayContract('zoomTracksVertical'), createInternalReplayContract('restoreTrackHeights')];
 }
 
+function createLoopAndSoloSafeReplayContracts(): readonly SessionActionContract[] {
+    return [
+        createOwnerEntryReplayContract('toggleLoop'),
+        createOwnerEntryReplayContract('toggleSoloSafe'),
+        createInternalReplayContract('restoreLoopRegion'),
+        createInternalReplayContract('restoreSoloSafe'),
+    ];
+}
+
 /**
  * Local actions and internal inverse actions are replayable session state, not
  * provider operations. Keep these contracts separate from executable discovery
@@ -189,19 +202,21 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createOwnerEntryReplayContract('addChordEvent'),
         createOwnerEntryReplayContract('humanizeNotes'),
         createOwnerEntryReplayContract('scaleVelocities'),
-        // Not agent commands either: a person's time edits, meter changes, chord-track edits, pattern
-        // instance edits, clip reversal and unfreeze undo across a reload through their own entry validators.
+        // Not agent commands either: a person's time edits, chord-track edits, pattern instance edits, clip
+        // reversal and unfreeze undo across a reload through their own entry validators.
         createOwnerEntryReplayContract('deleteTime'),
         createOwnerEntryReplayContract('insertTime'),
         createOwnerEntryReplayContract('duplicateTimeRange'),
-        createOwnerEntryReplayContract('addTimeSignatureChange'),
-        createOwnerEntryReplayContract('removeTimeSignatureChange'),
         createOwnerEntryReplayContract('clearChordTrack'),
         createOwnerEntryReplayContract('toggleChordTrack'),
+        createOwnerEntryReplayContract('moveChordEvent'),
+        createOwnerEntryReplayContract('updateChordEvent'),
+        createOwnerEntryReplayContract('removeChordEvent'),
         createOwnerEntryReplayContract('createPatternInstance'),
         createOwnerEntryReplayContract('detachPatternInstance'),
         createOwnerEntryReplayContract('reverseClip'),
         createOwnerEntryReplayContract('unfreezeTrack'),
+        ...createLoopAndSoloSafeReplayContracts(),
         ...createTransportBarsReplayContracts(),
         ...createTransportToggleReplayContracts(),
         createInternalReplayContract('discardCreatedTrack'),

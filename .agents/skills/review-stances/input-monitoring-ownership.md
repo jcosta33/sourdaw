@@ -170,6 +170,13 @@ hardware audibility. Runtime-session companions live in `session-lifecycle.md`.
     owner at admission and Stop; no projection sweep or successor attachment. Same-ID replacements cannot receive old
     note, expression or controller input. Committed removal before and after submission and all-slots-removed Stop
     remain positives.
+16. **Held MIDI notes survive Stop in an existing-clip merge overdub (#6313).** When merge overdub is enabled over
+    an existing clip, the take opens no recording clip, so neither admission, Stop sealing nor the release placement
+    gate saw it. Drive real Command/Transport/MIDI against that clip: hold a note, Stop, then release late; the note
+    commits through its actual end in the same undoable `appendOverdubControllers` pass as its controller rows (exact
+    ids, peer rows kept, redo restores). Include release-before-Stop, ordinary new-clip recording and default-disabled
+    controls, with refusal when the project root is replaced or the clip is replaced (incarnation changes). Removing
+    the admission, the Stop seal or its overdub-pass landing must fail.
 
 ## Retired lessons
 

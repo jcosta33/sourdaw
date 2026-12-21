@@ -2,6 +2,7 @@ import { change, init, save } from '@automerge/automerge';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
+import { resetActionReplayAuthority } from '#/modules/Command/useCases';
 
 import { DOC_PREFIX_ROOT } from '../../models/CrdtDocumentTypes';
 import { holdBranchStateLock, settleBranchStateLocks } from '../../repositories/__tests__/branchStateHarness';
@@ -13,7 +14,14 @@ type TestPersistenceSnapshot = {
 };
 
 const mocks = vi.hoisted(() => ({
-    loadAll: vi.fn<(input: { bundle: Map<string, Uint8Array>; shouldCommit?: () => boolean }) => Promise<boolean>>(),
+    loadAll:
+        vi.fn<
+            (input: {
+                bundle: Map<string, Uint8Array>;
+                shouldCommit?: () => boolean;
+                onInstalled?: (headsByDoc: Map<string, string[]>) => void;
+            }) => Promise<boolean>
+        >(),
     loadPersistenceSnapshotFromIdb: vi.fn<() => Promise<TestPersistenceSnapshot | null>>(),
     adoptSnapshot: vi.fn<(snapshot: TestPersistenceSnapshot) => void>(),
     getDoc: vi.fn<(docId: string) => unknown>(),
@@ -50,7 +58,10 @@ vi.mock('../runCrdtPersistenceLoad', () => ({
 describe('loadCrdtProject', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        mocks.loadAll.mockResolvedValue(true);
+        mocks.loadAll.mockImplementation(async ({ onInstalled }) => {
+            onInstalled?.(new Map());
+            return true;
+        });
         mocks.loadPersistenceSnapshotFromIdb.mockResolvedValue({
             authority: { epoch: 'test-project', revision: 1, rootLineage: 'main' },
             bundle: null,
@@ -63,6 +74,12 @@ describe('loadCrdtProject', () => {
             authority: { epoch: 'test-project', revision: 1, rootLineage: 'main' },
             bundle: mockBundle,
         });
+        let replayResetBeforeInstall: number | undefined;
+        mocks.loadAll.mockImplementationOnce(async ({ onInstalled }) => {
+            replayResetBeforeInstall = vi.mocked(resetActionReplayAuthority).mock.calls.length;
+            onInstalled?.(new Map());
+            return true;
+        });
 
         const result = await loadCrdtProject();
 
@@ -70,6 +87,9 @@ describe('loadCrdtProject', () => {
         const loadInput = mocks.loadAll.mock.calls[0]?.[0];
         expect(loadInput?.bundle).toBe(mockBundle);
         expect(loadInput?.shouldCommit).toEqual(expect.any(Function));
+        expect(loadInput?.onInstalled).toEqual(expect.any(Function));
+        expect(replayResetBeforeInstall).toBe(0);
+        expect(resetActionReplayAuthority).toHaveBeenCalledTimes(1);
         expect(mocks.adoptSnapshot).toHaveBeenCalledWith({
             authority: { epoch: 'test-project', revision: 1, rootLineage: 'main' },
             bundle: mockBundle,
@@ -83,6 +103,14 @@ describe('loadCrdtProject', () => {
 
         expect(mocks.loadAll).not.toHaveBeenCalled();
         expect(mocks.adoptSnapshot).not.toHaveBeenCalled();
+        expect(resetActionReplayAuthority).not.toHaveBeenCalled();
+    });
+
+    it('preserves replay authority when persistence snapshot has no bundle', async () => {
+        await expect(loadCrdtProject()).resolves.toBe(false);
+
+        expect(mocks.loadAll).not.toHaveBeenCalled();
+        expect(resetActionReplayAuthority).not.toHaveBeenCalled();
     });
 
     it('does not adopt empty persistence authority after commit is superseded', async () => {
@@ -92,6 +120,7 @@ describe('loadCrdtProject', () => {
 
         expect(mocks.loadAll).not.toHaveBeenCalled();
         expect(mocks.adoptSnapshot).not.toHaveBeenCalled();
+        expect(resetActionReplayAuthority).not.toHaveBeenCalled();
     });
 
     it('keeps the loaded root authoritative over an older active-branch snapshot', async () => {
@@ -135,6 +164,7 @@ describe('loadCrdtProject', () => {
         expect(loadInput?.bundle).toBeInstanceOf(Map);
         expect(loadInput?.shouldCommit?.()).toBe(true);
         expect(mocks.adoptSnapshot).not.toHaveBeenCalled();
+        expect(resetActionReplayAuthority).not.toHaveBeenCalled();
     });
 
     it('does not restore branch state when authority is revoked after repository commit', async () => {

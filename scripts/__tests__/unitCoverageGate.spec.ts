@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { selectValidationPlan, SMOKE_SPEC } from '../prValidationScope.ts';
+import { selectValidationPlan } from '../prValidationScope.ts';
 import {
     changedProductionLines,
     evaluateUnitCoverage,
@@ -67,12 +67,9 @@ afterEach(() => {
 });
 
 describe('PR unit coverage gate', () => {
-    it('selects broad non-browser validation for a floor-only change', () => {
-        const plan = selectValidationPlan(
-            ['scripts/unitCoverageFloors.json'],
-            [SMOKE_SPEC, 'tests/e2e/midiEditor.spec.ts']
-        );
-        expect(plan).toMatchObject({ profile: 'broad', browser: false });
+    it('selects broad validation for a floor-only change', () => {
+        const plan = selectValidationPlan(['scripts/unitCoverageFloors.json']);
+        expect(plan).toMatchObject({ profile: 'broad' });
     });
 
     it('compares Git content at the rename destination and ignores deleted, type declaration and test files', () => {

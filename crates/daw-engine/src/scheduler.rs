@@ -4375,8 +4375,8 @@ const _: () = assert!(LEVAIN_RUN_FRAMES <= LEVAIN_BLOCK_FRAMES);
 /// recomposed from both halves rather than from the half just written
 /// (`effective_envelope_scaling`), so neither undoes the other;
 /// `expression_dynamic_crossfade_time` rebuilds the dynamic crossfader but
-/// carries its layer count and curve across, and no other name writes either
-/// of those; and a `mic_<n>_<name>` address reaches one field of one mic
+/// carries its CC1 curve across, and no other name writes that curve; and a
+/// `mic_<n>_<name>` address reaches one field of one mic
 /// position.
 ///
 /// One pair does read across rather than write across: `vibrato_depth` derives
@@ -31494,5 +31494,61 @@ mod timeline_tests {
                 assert_eq!(left, right);
             }
         }
+    }
+}
+
+#[cfg(all(test, debug_assertions))]
+mod ordered_clip_fenced_tests {
+    use super::*;
+
+    #[test]
+    fn fenced_clip_mutation_and_ordered_overlap_render_without_allocations() {
+        let (mut tx, rx) = rtrb::RingBuffer::new(16);
+        let (retired_tx, mut retired_rx) = rtrb::RingBuffer::new(17);
+        let mut scheduler = AudioScheduler::new(rx, retired_tx, 48_000.0);
+        let make_clip = |id, sample| {
+            TimelineClip::new(
+                id,
+                vec![sample; 4].into(),
+                [].into(),
+                ClipPlacement {
+                    start_frame: 0,
+                    source_offset_frames: 0,
+                    length_frames: 4,
+                },
+                ClipPlayback::at_gain(1.0),
+            )
+        };
+        let clips = [
+            make_clip(9, 1.0e20),
+            make_clip(2, -1.0e20),
+            make_clip(7, 1.0),
+        ];
+        tx.push(GraphCommand::BeginBatch { commands: 5 }).unwrap();
+        tx.push(GraphCommand::AddTrack(TimelineTrack::new(1)))
+            .unwrap();
+        for clip in clips {
+            tx.push(GraphCommand::AddClip(1, clip)).unwrap();
+        }
+        tx.push(GraphCommand::SetTransport(TransportState {
+            is_playing: true,
+            ..TransportState::default()
+        }))
+        .unwrap();
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+        let mut left = [0.0; 4];
+        let mut right = [0.0; 4];
+        assert_no_alloc::assert_no_alloc(|| scheduler.process_block(&mut left, &mut right, 4));
+        assert_eq!(left, [1.0; 4]);
+        assert_eq!(right, [1.0; 4]);
+        tx.push(GraphCommand::BeginBatch { commands: 3 }).unwrap();
+        for id in [9, 7, 2] {
+            tx.push(GraphCommand::RemoveClip(1, id)).unwrap();
+        }
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+        for _ in 0..3 {
+            assert!(retired_rx.pop().is_ok());
+        }
+        assert!(retired_rx.pop().is_err());
     }
 }

@@ -36,42 +36,44 @@ use shadow::grand_boule::voice::{
 use shadow::grinder::engine::GrinderEngine as ReferenceGrinderEngine;
 use shadow::modal_string::ModalString as ReferenceModalString;
 
-/// Re-measured after the #4652 retune (model_low_end now applies as a
-/// post-cascade tilt) changed the routed-amp renders; the F9 optimized-vs-
+/// Re-measured after the Grinder input AC coupling: the old fixture carried
+/// DC, so removing it moved the routed-amp renders; the F9 optimized-vs-
 /// reference equivalence assertions are unaffected.
 const SERIAL_CONTRACT: Contract = Contract {
-    peak: 0.413_314_908_742_904_66,
-    rms: 0.127_314_075_827_954_2,
+    peak: 0.472_668_528_556_823_73,
+    rms: 0.122_832_210_343_817_12,
     projections: [
-        -0.016_821_476_993_660_34,
-        -0.053_213_211_488_197_444,
-        -0.033_021_906_742_922_64,
-        -0.006_870_575_184_761_154,
+        0.059_397_739_810_363_76,
+        -0.034_795_328_023_705_93,
+        0.019_982_657_208_695_177,
+        -0.014_054_855_459_323_242,
     ],
 };
 
-/// Re-measured after the #4652 retune (model_low_end now applies as a
-/// post-cascade tilt) changed the routed-amp renders; the F9 optimized-vs-
+/// Re-measured after the Grinder input AC coupling: the old fixture carried
+/// DC, so removing it moved the routed-amp renders; the F9 optimized-vs-
 /// reference equivalence assertions are unaffected.
 const DUAL_AMP_CONTRACT: Contract = Contract {
-    peak: 0.555_105_924_606_323_2,
-    rms: 0.162_676_552_366_149_47,
+    peak: 0.522_920_429_706_573_5,
+    rms: 0.147_295_332_988_950_1,
     projections: [
-        -0.037_050_784_169_214_666,
-        -0.065_291_104_234_155_02,
-        -0.010_820_701_284_012_085,
-        -0.034_990_896_067_520_844,
+        0.034_407_211_203_753_646,
+        -0.036_684_982_412_716_026,
+        0.043_940_856_845_444_64,
+        -0.039_477_879_712_306_325,
     ],
 };
 
+/// Re-measured after the Grinder input AC coupling: the old fixture carried
+/// DC, so removing it moved the routed-amp renders.
 const CAPTURE_CONTRACT: Contract = Contract {
-    peak: 0.565_128_207_206_726_1,
-    rms: 0.141_212_598_528_000_86,
+    peak: 0.573_857_665_061_950_7,
+    rms: 0.137_461_836_510_711_3,
     projections: [
-        -0.008_040_537_570_336_73,
-        0.017_527_487_064_845_623,
-        0.007_775_847_597_784_735,
-        0.023_986_268_655_465_187,
+        -0.070_331_296_655_534_56,
+        0.037_646_895_313_058_454,
+        -0.033_659_867_015_237_536,
+        -0.008_449_409_116_813_862,
     ],
 };
 

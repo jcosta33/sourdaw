@@ -73,8 +73,44 @@ describe('handleAiDenoiseClip', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         vi.stubGlobal('OfflineAudioContext', TestOfflineAudioContext);
+        vi.stubGlobal('AudioBuffer', function ({ numberOfChannels = 1, length, sampleRate }: AudioBufferOptions) {
+            return create_test_audio_buffer(
+                Array.from({ length: numberOfChannels }, () => new Float32Array(length)),
+                sampleRate
+            );
+        });
         getCachedAudioBufferMock.mockReturnValue(null);
         isDesktopMock.mockReturnValue(false);
+    });
+
+    it('reports allocation failure before caching and retries without creating a render context', async () => {
+        getCachedAudioBufferMock.mockReturnValue(create_test_audio_buffer(new Float32Array([0.25, -0.5])));
+        const allocate = vi
+            .fn()
+            .mockImplementationOnce(() => {
+                throw new Error('buffer allocation failed');
+            })
+            .mockImplementation(({ numberOfChannels, length, sampleRate }: AudioBufferOptions) =>
+                create_test_audio_buffer(
+                    Array.from({ length: numberOfChannels ?? 1 }, () => new Float32Array(length)),
+                    sampleRate
+                )
+            );
+        vi.stubGlobal('AudioBuffer', function (options: AudioBufferOptions) {
+            return allocate(options);
+        });
+        const offline = vi.fn();
+        vi.stubGlobal('OfflineAudioContext', offline);
+        await handleAiDenoiseClip('clip', 0);
+        expect(updateTaskMock).toHaveBeenLastCalledWith(
+            'task-1',
+            expect.objectContaining({ status: 'error', error: 'buffer allocation failed' })
+        );
+        expect(cacheAudioBufferMock).not.toHaveBeenCalled();
+        await handleAiDenoiseClip('clip', 0);
+        expect(cacheAudioBufferMock).toHaveBeenCalledOnce();
+        expect(updateTaskMock).toHaveBeenLastCalledWith('task-1', expect.objectContaining({ status: 'success' }));
+        expect(offline).not.toHaveBeenCalled();
     });
 
     it('records an error task when the clip buffer is missing', async () => {

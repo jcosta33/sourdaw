@@ -72,6 +72,7 @@ const TELEMETRY_SLOT_FLOATS = 160;
 const TELEMETRY_PEAK_L_IDX = 0;
 const TELEMETRY_PEAK_R_IDX = 1;
 const TELEMETRY_LIFECYCLE_IDX = 2;
+const TELEMETRY_ACTIVE_VOICES_IDX = 3;
 const TELEMETRY_SCOPE_BASE = 32;
 const TELEMETRY_SCOPE_SAMPLES = 128;
 const PROCESS_LIFECYCLE_SLEEP = 3;
@@ -560,14 +561,29 @@ class FermenterProcessor extends AudioWorkletProcessor {
         }
     }
 
-    _publishTelemetry(outL: Float32Array, outR: Float32Array | null, frames: number, lifecycleState: number): void {
+    _publishTelemetry(
+        inst: FermenterInstance,
+        outL: Float32Array,
+        outR: Float32Array | null,
+        lifecycleState: number
+    ): void {
+        const frames = outL.length;
         const telemetryView = this._telemetryView;
         if (!telemetryView) {
             return;
         }
         const lifecycleChanged = lifecycleState !== this._lastPublishedLifecycleState;
         const periodicPublishDue = this._clock.frame % TELEMETRY_PERIOD_FRAMES < frames;
-        if (!lifecycleChanged && (lifecycleState === PROCESS_LIFECYCLE_SLEEP || !periodicPublishDue)) {
+        if (!lifecycleChanged && !periodicPublishDue) {
+            return;
+        }
+        // Zero means the slot has never been published; store the DSP count plus one.
+        const activeVoices = inst.active_voices() + 1;
+        if (
+            !lifecycleChanged &&
+            lifecycleState === PROCESS_LIFECYCLE_SLEEP &&
+            telemetryView[TELEMETRY_ACTIVE_VOICES_IDX] === activeVoices
+        ) {
             return;
         }
         let peakL = 0;
@@ -589,6 +605,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
         telemetryView[TELEMETRY_PEAK_L_IDX] = peakL;
         telemetryView[TELEMETRY_PEAK_R_IDX] = peakR;
         telemetryView[TELEMETRY_LIFECYCLE_IDX] = lifecycleState;
+        telemetryView[TELEMETRY_ACTIVE_VOICES_IDX] = activeVoices;
         for (let index = 0; index < TELEMETRY_SCOPE_SAMPLES; index++) {
             telemetryView[TELEMETRY_SCOPE_BASE + index] = outL[Math.floor(index * step)] ?? 0;
         }
@@ -635,7 +652,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
                 inst.advance_silence();
                 out0.fill(0);
                 out1?.fill(0);
-                this._publishTelemetry(out0, out1, frames, lifecycleState);
+                this._publishTelemetry(inst, out0, out1, lifecycleState);
                 return true;
             }
             const leftPtr = inst.process(frames);
@@ -663,7 +680,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
             // bracketing it are the shared seqlock, so a main-thread poll landing
             // mid-publish retries instead of pairing a new peak with a half-written
             // waveform. Skipped entirely when no slot was supplied.
-            this._publishTelemetry(outL, outR, frames, lifecycleState);
+            this._publishTelemetry(inst, outL, outR, lifecycleState);
         } catch (error) {
             silenceOutput(outputs);
             this._fault(error);

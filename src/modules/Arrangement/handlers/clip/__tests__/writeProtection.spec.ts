@@ -214,6 +214,81 @@ describe('findWriteProtectionRefusal', () => {
         expect(findWriteProtectionRefusal({ movesClipsEndingAfterBeat: 8 })).toBeNull();
     });
 
+    it('refuses a time edit for a locked clip held by an inactive alternative', () => {
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'open',
+                    name: 'Open Track',
+                    activeAlternativeId: 'active',
+                    clips: [],
+                    alternatives: [
+                        { id: 'active', name: 'Active', clips: [] },
+                        {
+                            id: 'inactive',
+                            name: 'Inactive',
+                            clips: [
+                                ClipDummy.create({
+                                    id: 'alternative-locked',
+                                    trackId: 'open',
+                                    name: 'Alternative Locked Clip',
+                                    startBeat: 4,
+                                    endBeat: 8,
+                                    locked: true,
+                                }),
+                            ],
+                        },
+                    ],
+                }),
+            ],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+
+        expect(findWriteProtectionRefusal({ movesClipsEndingAfterBeat: 6 })).toBe(
+            'Clip "Alternative Locked Clip" on track "Open Track" is locked and this edit would move it; unlock the clip first'
+        );
+        expect(findWriteProtectionRefusal({ movesClipsEndingAfterBeat: 8 })).toBeNull();
+    });
+
+    it('refuses a time edit for a frozen track holding only an inactive-alternative clip', () => {
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'frozen-alternative',
+                    name: 'Frozen Alternative Track',
+                    frozen: true,
+                    activeAlternativeId: 'active',
+                    clips: [],
+                    alternatives: [
+                        { id: 'active', name: 'Active', clips: [] },
+                        {
+                            id: 'inactive',
+                            name: 'Inactive',
+                            clips: [
+                                ClipDummy.create({
+                                    id: 'alternative-held',
+                                    trackId: 'frozen-alternative',
+                                    name: 'Alt Held Clip',
+                                    startBeat: 4,
+                                    endBeat: 8,
+                                    locked: true,
+                                }),
+                            ],
+                        },
+                    ],
+                }),
+            ],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+
+        expect(findWriteProtectionRefusal({ movesClipsEndingAfterBeat: 6 })).toBe(
+            'Track "Frozen Alternative Track" is frozen and holds clip "Alt Held Clip", which this edit would move; unfreeze the track first'
+        );
+        expect(findWriteProtectionRefusal({ movesClipsEndingAfterBeat: 8 })).toBeNull();
+    });
+
     it('keeps a time-edit track freeze ahead of its clip lock and retains the unfreeze guidance', () => {
         trackStore.set({
             tracks: [

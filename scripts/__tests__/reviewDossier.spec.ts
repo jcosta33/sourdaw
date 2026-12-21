@@ -30,6 +30,17 @@ import {
     publishedFindings,
     publishedReviewId,
 } from '../reviewDossierViews.ts';
+import {
+    appendGeneralReviewDossierEvents,
+    appendNativeReviewDossierEvents,
+    assembleGeneralReviewDossier,
+    generalAuthorizedEvidenceDigest,
+    nativeAuthorizedEvidenceDigest,
+    parseGeneralReviewDossier,
+    serializeGeneralReviewDossier,
+    parseNativeReviewDossier,
+    serializeNativeReviewDossier,
+} from '../reviewGeneralDossier.ts';
 
 import type {
     AssessmentImpact,
@@ -1697,5 +1708,100 @@ describe('review-reassessed event', () => {
         expect(() => appendReviewDossierEvents(bound, [REASSESSMENT_EVENT])).toThrow(
             /more than one round reassessment/u
         );
+    });
+});
+
+describe('general review dossier', () => {
+    const input = { pr: 2999, headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40), evidence: [EVIDENCE_ENTRY] };
+
+    it('binds an approval and its native authorization while keeping the original evidence digest', () => {
+        const initial = assembleGeneralReviewDossier({ ...input, events: [], recommendation: 'approve' });
+        const published = appendGeneralReviewDossierEvents(initial, [{ kind: 'review-published', reviewId: 42 }]);
+        const authorized = appendGeneralReviewDossierEvents(published, [
+            {
+                kind: 'delivery-authorized',
+                reviewId: 42,
+                approvalReviewId: 42,
+                evidenceManifestDigest: published.dossierDigest,
+                unresolvedThreads: 0,
+                intent: 'deliver',
+            },
+        ]);
+        expect(generalAuthorizedEvidenceDigest(authorized)).toBe(published.dossierDigest);
+        expect(nativeAuthorizedEvidenceDigest(authorized)).toBe(published.dossierDigest);
+        expect(appendNativeReviewDossierEvents(initial, [{ kind: 'review-published', reviewId: 42 }])).toEqual(
+            published
+        );
+        const serialized = serializeGeneralReviewDossier(authorized);
+        expect(parseGeneralReviewDossier(JSON.parse(serialized))).toEqual(authorized);
+        expect(serializeNativeReviewDossier(parseNativeReviewDossier(JSON.parse(serialized)))).toBe(serialized);
+        const legacy = serializeReviewDossier(validDossier());
+        expect(serializeNativeReviewDossier(parseNativeReviewDossier(JSON.parse(legacy)))).toBe(legacy);
+        expect(serialized).not.toMatch(/riskClasses|requiredStances|reviewerModel|stance/);
+        const changedEvent = structuredClone(authorized);
+        const publishedEvent = changedEvent.events[0];
+        if (publishedEvent?.kind !== 'review-published') {
+            throw new Error('expected publication');
+        }
+        publishedEvent.reviewId = 43;
+        expect(() => parseNativeReviewDossier(changedEvent)).toThrow(/digest/);
+        expect(() => parseGeneralReviewDossier({ ...JSON.parse(serialized), pr: 3000 })).toThrow(/preceding dossier/);
+        expect(() =>
+            parseGeneralReviewDossier({ ...JSON.parse(serializeGeneralReviewDossier(initial)), pr: 3000 })
+        ).toThrow(/digest/);
+        expect(() => parseGeneralReviewDossier({ ...JSON.parse(serialized), riskClasses: [] })).toThrow(/fields/);
+        expect(() =>
+            appendGeneralReviewDossierEvents(published, [
+                {
+                    kind: 'delivery-authorized',
+                    reviewId: 42,
+                    approvalReviewId: 42,
+                    evidenceManifestDigest: initial.dossierDigest,
+                    unresolvedThreads: 0,
+                    intent: 'deliver',
+                },
+            ])
+        ).toThrow(/preceding dossier/);
+    });
+
+    it('binds inline findings and rejects verdicts or private events that contradict them', () => {
+        const finding: ReviewDossierEvent = {
+            kind: 'finding-accepted',
+            findingId: 'comment-0',
+            path: 'scripts/x.ts',
+            line: 1,
+            side: 'RIGHT',
+        };
+        const dossier = assembleGeneralReviewDossier({
+            ...input,
+            evidence: [],
+            events: [finding],
+            recommendation: 'request-changes',
+        });
+        const bound = appendGeneralReviewDossierEvents(dossier, [
+            { kind: 'review-published', reviewId: 42 },
+            { kind: 'finding-published', findingId: 'comment-0', reviewId: 42, commentId: 43 },
+        ]);
+        expect(parseGeneralReviewDossier(JSON.parse(serializeGeneralReviewDossier(bound)))).toEqual(bound);
+        expect(() =>
+            assembleGeneralReviewDossier({ ...input, evidence: [], events: [], recommendation: 'request-changes' })
+        ).toThrow(/requires a finding/);
+        expect(() =>
+            assembleGeneralReviewDossier({ ...input, events: [finding], recommendation: 'request-changes' })
+        ).toThrow(/no approval evidence/);
+        expect(() =>
+            assembleGeneralReviewDossier({
+                ...input,
+                evidence: [],
+                events: [{ ...finding, sources: [{ stance: 'x', reviewerModel: 'y' }] }],
+                recommendation: 'request-changes',
+            })
+        ).toThrow(/no sources/);
+        expect(() => assembleGeneralReviewDossier({ ...input, events: [finding], recommendation: 'approve' })).toThrow(
+            /no findings/
+        );
+        expect(() =>
+            assembleGeneralReviewDossier({ ...input, events: [BASE_EVENTS[0]!], recommendation: 'approve' })
+        ).toThrow(/cannot carry/);
     });
 });

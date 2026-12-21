@@ -179,4 +179,221 @@ describe('projectMidiClipPlayback', () => {
         expect(playedFromBeatEight(6, 6, 0)).toEqual(uncut);
         expect(playedFromBeatEight(6, 2, -4)).toEqual(uncut);
     });
+    it('places a looped note and controller at the same non-dyadic content beat on bit-identical beats for export', () => {
+        const played = projectMidiClipPlayback({
+            notes: [kick(0.1166875, 0.25)],
+            controlChanges: [{ id: 'mod', controller: 1, value: 64, beat: 0.1166875, channel: 0 }],
+            clip: { id: 'clip', startBeat: 0.3, endBeat: 4.3, loopEnabled: true, loopLength: 2 },
+        });
+
+        expect(played.notes.map((note) => note.startBeat)).toEqual([0.4166875, 2.4166874999999997]);
+        expect(played.controlChanges.map((cc) => cc.beat)).toEqual(played.notes.map((note) => note.startBeat));
+    });
+
+    it('drops sub-noise trailing wrapped windows on anchored loop ends while keeping closing lifts', () => {
+        const decimalPlayed = projectMidiClipPlayback({
+            notes: [kick(0.35, 0.1)],
+            controlChanges: [
+                { id: 'cc', controller: 1, value: 64, beat: 0.35, channel: 0 },
+                { id: 'lift', controller: 64, value: 0, beat: 1.05, channel: 0 },
+            ],
+            clip: {
+                id: 'decimal-clip',
+                startBeat: 0.35,
+                endBeat: 1.4,
+                loopOriginBeat: 0.7,
+                loopLength: 0.7,
+                midiOffsetBeats: 0,
+                loopEnabled: true,
+            },
+        });
+        expect(decimalPlayed.notes.map((note) => note.startBeat)).toEqual([0.7]);
+        expect(decimalPlayed.controlChanges.map(({ id, beat }) => [id, beat])).toEqual([
+            ['cc', 0.35],
+            ['cc', 0.7],
+            ['cc', 0.35 + 0.7],
+            ['lift', 1.4],
+        ]);
+
+        const thirdPlayed = projectMidiClipPlayback({
+            notes: [kick(1 / 3 - 0.1, 0.05)],
+            controlChanges: [
+                { id: 'cc', controller: 1, value: 64, beat: 1 / 3 - 0.1, channel: 0 },
+                { id: 'lift', controller: 64, value: 0, beat: 2 / 3 - 0.1, channel: 0 },
+            ],
+            clip: {
+                id: 'third-clip',
+                startBeat: 0.1,
+                endBeat: 1,
+                loopOriginBeat: 1 / 3,
+                loopLength: 1 / 3,
+                midiOffsetBeats: 0,
+                loopEnabled: true,
+            },
+        });
+        expect(thirdPlayed.notes.map((note) => note.startBeat)).toEqual([1 / 3, 2 / 3]);
+        expect(thirdPlayed.controlChanges.map(({ id, beat }) => [id, beat])).toEqual([
+            ['cc', 0.1],
+            ['cc', 1 / 3],
+            ['cc', 0.1 + 1 / 3],
+            ['cc', 2 / 3],
+            ['cc', 0.1 + 2 / 3],
+            ['lift', 1],
+        ]);
+
+        const leftwardSeamPlayed = projectMidiClipPlayback({
+            notes: [kick(0.6, 0.1)],
+            controlChanges: [{ id: 'cc', controller: 1, value: 64, beat: 0.6, channel: 0 }],
+            clip: {
+                id: 'leftward-seam-clip',
+                startBeat: 0.3,
+                endBeat: 0.9,
+                loopOriginBeat: 0.9,
+                loopLength: 0.3,
+                midiOffsetBeats: 0,
+                loopEnabled: true,
+            },
+        });
+        expect(leftwardSeamPlayed.notes.map((note) => note.startBeat)).toEqual([0.3, 0.6]);
+        expect(leftwardSeamPlayed.controlChanges.map((cc) => cc.beat)).toEqual([0.3, 0.6]);
+    });
+
+    it('drops sub-noise trailing loop passes on unanchored and head-anchored decimal clips without a phantom 3rd note', () => {
+        const unanchoredDecimal = projectMidiClipPlayback({
+            notes: [kick(0.3, 0.1)],
+            controlChanges: [{ id: 'cc', controller: 1, value: 64, beat: 0.3, channel: 0 }],
+            clip: {
+                id: 'unanchored-decimal',
+                startBeat: 0.3,
+                endBeat: 0.9,
+                midiOffsetBeats: 0.3,
+                loopEnabled: true,
+                loopLength: 0.3,
+            },
+        });
+        expect(unanchoredDecimal.notes.map((note) => note.startBeat)).toEqual([0.3, 0.6]);
+        expect(unanchoredDecimal.controlChanges.map((cc) => cc.beat)).toEqual([0.3, 0.6]);
+
+        const headAnchoredDecimal = projectMidiClipPlayback({
+            notes: [kick(0.3, 0.1)],
+            controlChanges: [{ id: 'cc', controller: 1, value: 64, beat: 0.3, channel: 0 }],
+            clip: {
+                id: 'head-anchored-decimal',
+                startBeat: 0.3,
+                endBeat: 0.9,
+                loopOriginBeat: 0.3,
+                midiOffsetBeats: 0.3,
+                loopEnabled: true,
+                loopLength: 0.3,
+            },
+        });
+        expect(headAnchoredDecimal.notes.map((note) => note.startBeat)).toEqual([0.3, 0.6]);
+        expect(headAnchoredDecimal.controlChanges.map((cc) => cc.beat)).toEqual([0.3, 0.6]);
+    });
+
+    it('keeps (1e-12, 1e-9] trailing loop passes for both notes and controllers on unanchored and headOnSeam clips', () => {
+        const unanchoredTrailing = projectMidiClipPlayback({
+            notes: [kick(0, 0.1)],
+            controlChanges: [{ id: 'cc', controller: 1, value: 64, beat: 0, channel: 0 }],
+            clip: {
+                id: 'unanchored-trailing',
+                startBeat: 0,
+                endBeat: 2 + 5e-10,
+                midiOffsetBeats: 0,
+                loopEnabled: true,
+                loopLength: 2,
+            },
+        });
+        expect(unanchoredTrailing.notes.map((note) => note.startBeat)).toEqual([0, 2]);
+        expect(unanchoredTrailing.controlChanges.map((cc) => cc.beat)).toEqual([0, 2]);
+
+        const headOnSeamTrailing = projectMidiClipPlayback({
+            notes: [kick(4 - 1e-10, 0.02)],
+            controlChanges: [{ id: 'cc', controller: 1, value: 64, beat: 4 - 1e-10, channel: 0 }],
+            clip: {
+                id: 'head-on-seam-trailing',
+                startBeat: 2 - 1e-10,
+                endBeat: 4 - 5e-11,
+                loopOriginBeat: 0,
+                midiOffsetBeats: 4 - 1e-10,
+                loopEnabled: true,
+                loopLength: 2,
+            },
+        });
+        expect(headOnSeamTrailing.notes.map((note) => note.startBeat)).toEqual([2 - 1e-10, 4 - 1e-10]);
+        expect(headOnSeamTrailing.controlChanges.map((cc) => cc.beat)).toEqual([2 - 1e-10, 4 - 1e-10]);
+    });
+
+    it('drops sub-noise (<= 1e-12) wrapped segments for both notes and controllers on headOnSeam clips', () => {
+        const positiveClip = {
+            id: 'pos-subnoise-wrap',
+            startBeat: 2 + 1e-10,
+            endBeat: 4 + 5e-13,
+            loopOriginBeat: 0,
+            midiOffsetBeats: 4 + 1e-10,
+            loopEnabled: true,
+            loopLength: 2,
+        };
+        const positiveZeroDuration = projectMidiClipPlayback({
+            notes: [kick(2, 0)],
+            controlChanges: [{ id: 'cc', controller: 1, value: 64, beat: 2, channel: 0 }],
+            clip: positiveClip,
+        });
+        expect(positiveZeroDuration.notes).toEqual([]);
+        expect(positiveZeroDuration.controlChanges).toEqual([
+            { id: 'cc', controller: 1, value: 64, beat: 2 + 1e-10, channel: 0 },
+        ]);
+
+        const positiveDuration = projectMidiClipPlayback({
+            notes: [kick(2, 0.05), kick(2 + 1e-10, 0.05)],
+            controlChanges: [{ id: 'cc', controller: 1, value: 64, beat: 2, channel: 0 }],
+            clip: positiveClip,
+        });
+        expect(positiveDuration.notes.map((n) => n.startBeat)).toEqual([2 + 1e-10]);
+        expect(positiveDuration.controlChanges.map((cc) => cc.beat)).toEqual([2 + 1e-10]);
+
+        const negativeClip = {
+            id: 'neg-subnoise-wrap',
+            startBeat: 2 - 1e-10,
+            endBeat: 4 + 5e-13,
+            loopOriginBeat: 0,
+            midiOffsetBeats: 0,
+            loopEnabled: true,
+            loopLength: 2,
+        };
+        const negativeZeroDuration = projectMidiClipPlayback({
+            notes: [kick(-2 + 1e-10, 0)],
+            controlChanges: [{ id: 'cc', controller: 1, value: 64, beat: -2 + 1e-10, channel: 0 }],
+            clip: negativeClip,
+        });
+        expect(negativeZeroDuration.notes.map((n) => n.startBeat)).toEqual([2]);
+        expect(negativeZeroDuration.controlChanges.map((cc) => cc.beat)).toEqual([2 - 1e-10, 2, 4 - 1e-10]);
+
+        const negativeDuration = projectMidiClipPlayback({
+            notes: [kick(-2 + 1e-10, 0.05)],
+            controlChanges: [],
+            clip: negativeClip,
+        });
+        expect(negativeDuration.notes.map((n) => n.startBeat)).toEqual([2]);
+    });
+
+    it('clamps float-drift sub-tolerance wrapped starts onto wrappedStartBeat identically for notes and controllers', () => {
+        const played = projectMidiClipPlayback({
+            notes: [kick(-0.2 - 5e-10, 0.05), kick(-0.2 - 1e-10, 0.05)],
+            controlChanges: [{ id: 'cc-sub', controller: 1, value: 64, beat: -0.2 - 5e-10, channel: 0 }],
+            clip: {
+                id: 'decimal-pos-subtol',
+                startBeat: 0.3 + 1e-10,
+                endBeat: 0.65,
+                loopOriginBeat: 0,
+                midiOffsetBeats: 0.1,
+                loopEnabled: true,
+                loopLength: 0.3,
+            },
+        });
+
+        expect(played.notes.map((n) => n.startBeat)).toEqual([0.3 + 1e-10, 0.6, 0.3 + 1e-10, 0.6]);
+        expect(played.notes.filter((n) => n.beatsIntoNote === undefined).map((n) => n.startBeat)).toEqual([0.6, 0.6]);
+        expect(played.controlChanges.map((cc) => cc.beat)).toEqual([0.3 + 1e-10, 0.6, 0.6 + 1e-10]);
+    });
 });

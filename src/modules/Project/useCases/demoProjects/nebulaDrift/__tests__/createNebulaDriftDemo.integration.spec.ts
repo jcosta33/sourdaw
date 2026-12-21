@@ -7,6 +7,7 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { registerHandlerMap } from '#/modules/Command/stores';
 import { executeAppAction } from '#/modules/Command/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
+import { createDefaultToasterDeviceState, hydrateToasterKitFromProject } from '#/modules/Toaster/useCases';
 
 import { handleCreateProjectFromTemplate } from '../../../../handlers/projectTemplate/handleCreateProjectFromTemplate';
 import { arrangementStore } from '../../../../stores/arrangementStore';
@@ -138,4 +139,25 @@ it('publishes the sequencer and sitar phrases across Nebula Drift’s arrangemen
         expect(arrangement.midi.notesByClipId[clip.id]).toEqual(notes);
         expect(phraseStarts(notes, windows), name).toEqual(expected);
     }
+
+    const allTracks = trackStore.value?.tracks ?? [];
+    const toasterFolder = allTracks.find((track) => track.name === '⚡ Toaster Kit');
+    assert.isDefined(toasterFolder, '⚡ Toaster Kit');
+    const toasterDevice = toasterFolder.devices[0];
+    assert.isDefined(toasterDevice, 'Toaster device');
+    expect(toasterDevice.deviceState).toEqual(createDefaultToasterDeviceState());
+    const hydratedToasterKit = hydrateToasterKitFromProject(toasterDevice.id);
+    if (hydratedToasterKit === null) {
+        throw new Error('The Toaster device did not hydrate from its seeded project state.');
+    }
+    expect(hydratedToasterKit.pads[9]?.engineParams.cymbal_articulation).toBe(2);
+    expect(hydratedToasterKit.pads[10]?.engineParams.cymbal_articulation).toBe(1);
+    expect(hydratedToasterKit.pads[13]?.engineParams.hand_percussion_articulation).toBe(4);
+    expect(hydratedToasterKit.pads.slice(0, 6).map((pad) => pad.volume)).toEqual([
+        0.475, 0.641, 0.514, 0.514, 0.589, 0.641,
+    ]);
+    expect(hydratedToasterKit.pads.slice(14).map((pad) => pad.name)).toEqual(['FM Block', 'FM Bell']);
+    const toasterPadTracks = allTracks.filter((track) => track.parentId === toasterFolder.id);
+    expect(toasterPadTracks).toHaveLength(16);
+    expect(toasterPadTracks.map((track) => track.name)).toEqual(hydratedToasterKit.pads.map((pad) => pad.name));
 });

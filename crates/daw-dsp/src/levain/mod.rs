@@ -456,6 +456,20 @@ impl LevainInstance {
             .is_ok()
     }
 
+    pub fn build_zone_map_with_velocity_fallback(
+        &mut self,
+        num_articulations: u32,
+        num_mics: u32,
+    ) -> bool {
+        self.engine
+            .build_zone_map_with_velocity_fallback(
+                num_articulations as usize,
+                num_mics as usize,
+                true,
+            )
+            .is_ok()
+    }
+
     /// Reserve the staged bank's zone tables: `lut_entries` LUT slots, which
     /// must be the size the dimensions imply, and `arena_entries` arena
     /// entries. The staging's only allocation. Refuses (false), reserving
@@ -641,7 +655,25 @@ impl LevainZoneTableBuilder {
                 lo: lo_vel,
                 hi: hi_vel,
             },
+            is_release: false,
         });
+    }
+
+    pub fn mark_last_zone_release(&mut self) {
+        if let Some(zone) = self.zones.last_mut() {
+            zone.is_release = true;
+        }
+    }
+
+    pub fn build_with_velocity_fallback(&mut self, num_articulations: u32, num_mics: u32) -> bool {
+        self.tables = zone::build_zone_tables_with_velocity_fallback(
+            self.zones.iter().copied(),
+            num_articulations as usize,
+            num_mics as usize,
+            true,
+        )
+        .ok();
+        self.tables.is_some()
     }
 
     /// Compute the tables for the zones added so far. Returns false, keeping

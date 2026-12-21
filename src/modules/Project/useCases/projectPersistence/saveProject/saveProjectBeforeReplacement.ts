@@ -10,6 +10,10 @@ import { saveProject } from './saveProject';
 /** What a project-replacing route does next: replace with this disposition, or stay. */
 type PreReplacementDisposition = OutgoingProjectDisposition | 'stay';
 
+type SaveProjectBeforeReplacementOptions = {
+    shouldContinue?: () => boolean;
+};
+
 /**
  * Whether the user is in a project they could choose to leave. A load in flight
  * has not settled which project is open, and after a failed load the store
@@ -21,6 +25,10 @@ function hasLeavableProject(): boolean {
     return project !== null && !project.loading && projectLoadFailureStore.value === null;
 }
 
+function defaultShouldContinue(): boolean {
+    return true;
+}
+
 /**
  * Ask whether to leave a project with changes that could not be saved, as
  * every DAW does when a save before closing fails: Don't Save drops them and
@@ -28,7 +36,12 @@ function hasLeavableProject(): boolean {
  * project switch, load or load failure while the dialog is open (the native
  * menu can start one) answers `stay`.
  */
-async function confirmLeavingUnsavedProject(): Promise<PreReplacementDisposition> {
+async function confirmLeavingUnsavedProject(
+    shouldContinue: () => boolean = defaultShouldContinue
+): Promise<PreReplacementDisposition> {
+    if (!shouldContinue()) {
+        return 'stay';
+    }
     const project = projectStore.value;
     const projectIdentity = captureProjectIdentity();
     const projectName = project?.name ?? 'this project';
@@ -39,7 +52,7 @@ async function confirmLeavingUnsavedProject(): Promise<PreReplacementDisposition
         cancelLabel: 'Cancel',
         variant: 'danger',
     });
-    if (!leave) {
+    if (!leave || !shouldContinue()) {
         return 'stay';
     }
     const stillSameProject =
@@ -65,13 +78,18 @@ async function confirmLeavingUnsavedProject(): Promise<PreReplacementDisposition
  * answers `stay`, and the project stays open. Without a project the user could
  * leave (a load in flight or failed), it answers `stay` without asking.
  */
-export async function saveProjectBeforeReplacement(): Promise<PreReplacementDisposition> {
-    const saved = await saveProject();
+export async function saveProjectBeforeReplacement({
+    shouldContinue,
+}: SaveProjectBeforeReplacementOptions = {}): Promise<PreReplacementDisposition> {
+    const saved = await saveProject(shouldContinue ? { outgoingProject: { shouldContinue } } : undefined);
+    if (shouldContinue && !shouldContinue()) {
+        return 'stay';
+    }
     if (saved && projectStore.value?.dirty !== true) {
         return 'save-closed-takes';
     }
     if (!hasLeavableProject()) {
         return 'stay';
     }
-    return confirmLeavingUnsavedProject();
+    return confirmLeavingUnsavedProject(shouldContinue);
 }

@@ -381,7 +381,9 @@ describe('recording terminal through the real snapshot queue', () => {
             endBeat: 7.75,
             audioBufferId: expect.stringMatching(/^rec-/),
         });
-        expect(after.warnings).toEqual([]);
+        expect(after.warnings).toEqual([
+            ['Browser recording in Arrangement captures one input channel per audio track.', 'info'],
+        ]);
     });
     it('replaced-root audio capture must preserve the successor after actually waiting', async () => {
         const { beforeRelease, after } = await heldCapture(true);

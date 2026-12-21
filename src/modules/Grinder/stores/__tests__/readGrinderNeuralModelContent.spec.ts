@@ -82,6 +82,10 @@ describe('readGrinderNeuralModelContent', () => {
         );
         grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, entries: [missing, entry] });
         expect(() => readGrinderNeuralModelContent(values)).toThrow(
+            'Imported Grinder NAM identity is ambiguous in the neural library'
+        );
+        grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, entries: [missing] });
+        expect(() => readGrinderNeuralModelContent(values)).toThrow(
             'Imported Grinder NAM content is unavailable in the neural library'
         );
     });

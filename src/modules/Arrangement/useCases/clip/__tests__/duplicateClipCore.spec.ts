@@ -105,7 +105,9 @@ describe('duplicateClipCore', () => {
             loopLength: 8,
             followAction: 'play_next' as const,
         };
-        mocks.getTrackState.mockReturnValue({ tracks: [{ id: 't1', kind: 'audio', clips: [source] }] });
+        mocks.getTrackState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'audio', clips: [source], alternatives: [] }],
+        });
         mocks.addClip.mockReturnValue({ id: 'c2', type: 'audio' });
 
         // computeStartBeat = clip.endBeat (matches duplicateClip's behavior)
@@ -160,7 +162,9 @@ describe('duplicateClipCore', () => {
             locked: false,
             muted: false,
         };
-        mocks.getTrackState.mockReturnValue({ tracks: [{ id: 't1', kind: 'audio', clips: [source] }] });
+        mocks.getTrackState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'audio', clips: [source], alternatives: [] }],
+        });
         mocks.addClip.mockReturnValue({ id: 'c2', type: 'audio' });
         mocks.getWarpState.mockReturnValue({
             enabled: true,
@@ -202,7 +206,9 @@ describe('duplicateClipCore', () => {
             locked: false,
             muted: false,
         };
-        mocks.getTrackState.mockReturnValue({ tracks: [{ id: 't1', kind: 'audio', clips: [source] }] });
+        mocks.getTrackState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'audio', clips: [source], alternatives: [] }],
+        });
         mocks.addClip.mockReturnValue({ id: 'c2', type: 'audio' });
         mocks.getWarpState.mockReturnValue({
             enabled: false,
@@ -234,7 +240,9 @@ describe('duplicateClipCore', () => {
             locked: false,
             muted: false,
         };
-        mocks.getTrackState.mockReturnValue({ tracks: [{ id: 't1', kind: 'audio', clips: [source] }] });
+        mocks.getTrackState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'audio', clips: [source], alternatives: [] }],
+        });
         mocks.addClip.mockReturnValue({ id: 'c2', type: 'audio' });
         const sourcePoints = [
             { id: 'p1', beatOffset: 0, gainDb: -3 },
@@ -272,7 +280,9 @@ describe('duplicateClipCore', () => {
             locked: false,
             muted: false,
         };
-        mocks.getTrackState.mockReturnValue({ tracks: [{ id: 't1', kind: 'audio', clips: [source] }] });
+        mocks.getTrackState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'audio', clips: [source], alternatives: [] }],
+        });
         mocks.addClip.mockReturnValue({ id: 'c2', type: 'audio' });
         mocks.getEnvelope.mockReturnValue(undefined);
 
@@ -313,7 +323,7 @@ describe('duplicateClipCore', () => {
             return { status: 'eligible', trackId: 't1' };
         });
         mocks.getTrackState.mockReturnValue({
-            tracks: [{ id: 't1', clips: [{ id: 'c1', trackId: 't1', startBeat: 0, endBeat: 4 }] }],
+            tracks: [{ id: 't1', clips: [{ id: 'c1', trackId: 't1', startBeat: 0, endBeat: 4 }], alternatives: [] }],
         });
 
         expect(
@@ -351,7 +361,9 @@ describe('duplicateClipCore', () => {
             }
             return { status: 'missing' };
         });
-        mocks.getTrackState.mockReturnValue({ tracks: [{ id: 't1', kind: 'audio', clips: [source] }] });
+        mocks.getTrackState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'audio', clips: [source], alternatives: [] }],
+        });
         mocks.addClip.mockReturnValue({ id: 'clip-collision', type: 'audio' });
 
         expect(duplicateClipCore({ clipId: 'c1', computeStartBeat })).toBe(false);
@@ -376,7 +388,9 @@ describe('duplicateClipCore', () => {
             endBeat: 4,
             type: 'midi' as const,
         };
-        mocks.getTrackState.mockReturnValue({ tracks: [{ id: 't1', kind: 'midi', clips: [source] }] });
+        mocks.getTrackState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'midi', clips: [source], alternatives: [] }],
+        });
         mocks.addClip.mockReturnValueOnce(null).mockReturnValueOnce({ id: 'c2', type: 'midi' });
 
         expect(duplicateClipCore({ clipId: 'c1', computeStartBeat: () => 4 })).toBe(false);
@@ -398,7 +412,9 @@ describe('duplicateClipCore', () => {
                 fadeInBeats: 0,
                 fadeOutBeats: 0,
             };
-            mocks.getTrackState.mockReturnValue({ tracks: [{ id: 't1', kind: 'audio', clips: [source] }] });
+            mocks.getTrackState.mockReturnValue({
+                tracks: [{ id: 't1', kind: 'audio', clips: [source], alternatives: [] }],
+            });
             mocks.addClip.mockReturnValue({ id: 'c2', type: 'audio' });
 
             expect(duplicateClipCore('c1', (clip) => clip.endBeat)).toBe(true);
@@ -443,8 +459,8 @@ describe('duplicateClipCore', () => {
         });
         mocks.getTrackState.mockReturnValue({
             tracks: [
-                { id: 't1', kind: 'audio', clips: [source] },
-                { id: 't2', kind: 'audio', clips: [] },
+                { id: 't1', kind: 'audio', clips: [source], alternatives: [] },
+                { id: 't2', kind: 'audio', clips: [], alternatives: [] },
             ],
         });
         mocks.addClip.mockReturnValue({ id: 'c2', type: 'audio' });
@@ -455,6 +471,45 @@ describe('duplicateClipCore', () => {
         // and receives the copy.
         expect(mocks.resolveEligibleClipWriteTarget).toHaveBeenCalledWith({ trackId: 't2' });
         expect(mocks.addClip).toHaveBeenCalledWith(expect.objectContaining({ trackId: 't2', startBeat: 8 }));
+    });
+
+    it('chooses the copy name around names held by another track and an inactive alternative', () => {
+        const source = {
+            id: 'c1',
+            trackId: 't1',
+            name: 'Take',
+            startBeat: 0,
+            endBeat: 4,
+            type: 'audio' as const,
+        };
+        const otherTrackClip = { id: 'c9', trackId: 't2', name: 'Take (copy)', startBeat: 0, endBeat: 4 };
+        const inactiveAlternativeClip = { id: 'c10', trackId: 't1', name: 'Take (copy 2)', startBeat: 0, endBeat: 4 };
+        mocks.getTrackState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    kind: 'audio',
+                    activeAlternativeId: 'alt-1',
+                    clips: [source],
+                    alternatives: [
+                        { id: 'alt-1', clips: [] },
+                        { id: 'alt-2', clips: [inactiveAlternativeClip] },
+                    ],
+                },
+                {
+                    id: 't2',
+                    kind: 'audio',
+                    activeAlternativeId: 'alt-9',
+                    clips: [otherTrackClip],
+                    alternatives: [],
+                },
+            ],
+        });
+        mocks.addClip.mockReturnValue({ id: 'c2', type: 'audio' });
+
+        expect(duplicateClipCore({ clipId: 'c1', targetClipId: 'c2', computeStartBeat: () => 4 })).toBe(true);
+
+        expect(mocks.addClip).toHaveBeenCalledWith(expect.objectContaining({ name: 'Take (copy 3)' }));
     });
 
     it('rejects a duplicate onto a folder destination before any effect', () => {
@@ -478,8 +533,8 @@ describe('duplicateClipCore', () => {
         });
         mocks.getTrackState.mockReturnValue({
             tracks: [
-                { id: 't1', kind: 'audio', clips: [source] },
-                { id: 'folder-1', kind: 'folder', clips: [] },
+                { id: 't1', kind: 'audio', clips: [source], alternatives: [] },
+                { id: 'folder-1', kind: 'folder', clips: [], alternatives: [] },
             ],
         });
 
@@ -513,8 +568,8 @@ describe('duplicateClipCore', () => {
         });
         mocks.getTrackState.mockReturnValue({
             tracks: [
-                { id: 't1', kind: 'audio', clips: [source] },
-                { id: 't2', kind: 'audio', clips: [] },
+                { id: 't1', kind: 'audio', clips: [source], alternatives: [] },
+                { id: 't2', kind: 'audio', clips: [], alternatives: [] },
             ],
         });
 
@@ -552,7 +607,7 @@ describe('duplicateClipCore', () => {
     it('aborts when the generated target id is the empty string', () => {
         const computeStartBeat = vi.fn(() => 4);
         mocks.getNextClipId.mockReturnValue('');
-        mocks.getTrackState.mockReturnValue({ tracks: [{ id: 't1', clips: [] }] });
+        mocks.getTrackState.mockReturnValue({ tracks: [{ id: 't1', clips: [], alternatives: [] }] });
 
         expect(
             duplicateClipCore({
@@ -583,7 +638,7 @@ describe('duplicateClipCore', () => {
 
     it('aborts when the source track no longer contains the clip', () => {
         const computeStartBeat = vi.fn(() => 4);
-        mocks.getTrackState.mockReturnValue({ tracks: [{ id: 't1', clips: [] }] });
+        mocks.getTrackState.mockReturnValue({ tracks: [{ id: 't1', clips: [], alternatives: [] }] });
 
         expect(
             duplicateClipCore({

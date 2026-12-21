@@ -21,7 +21,7 @@ import {
     stopAutomationRecording,
 } from '#/modules/Automation/useCases';
 import { getDrumPreviewBranchHandlers } from '#/modules/CrdtDocument/useCases';
-import { getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { getChordTrackHandlers, getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { getProjectHandlers } from '#/modules/Project/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
@@ -34,6 +34,7 @@ import {
     fillCommandTrackDefaultsPort,
     fillProductionBriefAdmissionPort,
     fillUndoReplayPreparationPort,
+    fillUndoRecordingSettlementPort,
 } from '../../__tests__/fillRegisteredPorts';
 import { clearHandlerRegistry } from '../../stores';
 import { undoStore } from '../../stores/undoStore';
@@ -227,6 +228,7 @@ function registerProductionHandlers(): void {
         getAutomationHandlers(),
         getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
         getMidiNoteTransformHandlers(),
+        getChordTrackHandlers(),
         getMidiGrooveHandlers(),
         getProjectHandlers(),
         getTransportHandlers(),
@@ -239,6 +241,7 @@ describe('processing-only parameter policy', () => {
         vi.clearAllMocks();
         fillProductionBriefAdmissionPort();
         fillUndoReplayPreparationPort();
+        fillUndoRecordingSettlementPort();
         fillTransportRegisteredPorts();
         fillCommandProjectRevisionPort();
         fillCommandDeviceVersionsPort();

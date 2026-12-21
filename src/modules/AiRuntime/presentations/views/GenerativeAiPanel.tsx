@@ -228,10 +228,7 @@ export const GenerativeAiPanel = (): ReactElement | null => {
 
                             {midiIsProcessing ? (
                                 <Row align="stretch" gap={2}>
-                                    <Button
-                                        className="flex-1 h-8 text-xs bg-[var(--color-accent-lavender)] hover:bg-[var(--color-accent-lavender)] text-white opacity-60"
-                                        disabled
-                                    >
+                                    <Button variant="primary" className="flex-1 h-8 text-xs" disabled>
                                         <Loader2 className="size-3.5 mr-2 animate-spin" /> Generating…
                                     </Button>
                                     <Button
@@ -247,7 +244,8 @@ export const GenerativeAiPanel = (): ReactElement | null => {
                                 </Row>
                             ) : (
                                 <Button
-                                    className="w-full h-8 text-xs bg-[var(--color-accent-lavender)] hover:bg-[var(--color-accent-lavender)] text-white"
+                                    variant="primary"
+                                    className="w-full h-8 text-xs"
                                     onClick={handleGenerate}
                                     disabled={!prompt.trim() && !midiGenre && !midiInstrument && !midiMood}
                                 >

@@ -34,7 +34,9 @@ import { readMidiToneProtectionPrompt } from './agentReference/readMidiToneProte
 import { checkMidiNoteEditAuthority } from './checkMidiNoteEditAuthority';
 import { type ArbitraryCommandListEvidence } from './compileArbitraryCommandList';
 import { deriveMatchSelectorPredicates } from './deriveMatchSelectorPredicates';
+import { describeRejectedActions } from './describeRejectedActions';
 import { type ProjectContext } from './getProjectContext';
+import { listRejectedActions } from './listRejectedActions';
 import { materializeActionStateGuards } from './materializeActionStateGuards';
 import { findExcludedDimensionEdit } from './perceptualConstraints/findExcludedDimensionEdit';
 import { readRequestPerceptualConstraints } from './perceptualConstraints/readRequestPerceptualConstraints';
@@ -226,10 +228,7 @@ function bindBridgedActions(
 ): Guarded | Extract<GroundCompiledCommandBatchResult, { status: 'rejected' | 'clarify' }> {
     const validated = validateActions(bridged.actions, bridged.batchLocalActionIdentities);
     if (validated.length !== bridged.actions.length) {
-        const rejectedTypes = bridged.actions
-            .filter((action) => !validated.includes(action))
-            .map((action) => action.type)
-            .join(', ');
+        const rejectedTypes = describeRejectedActions(listRejectedActions(bridged.actions, validated));
         logger.warn('[AI] Rejected LLM action batch because runtime validation removed an action');
         return { status: 'rejected', rejectionReason: `Provider action failed runtime validation: ${rejectedTypes}` };
     }

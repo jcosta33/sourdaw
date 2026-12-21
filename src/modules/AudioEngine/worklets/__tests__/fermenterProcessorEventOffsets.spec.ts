@@ -63,6 +63,9 @@ let pendingEventCount = 0;
 const ENGINE_EVENT_CAPACITY = 256;
 
 class FermenterInstanceMock {
+    active_voices(): number {
+        return 0;
+    }
     // ── Immediate setters ────────────────────────────────────────────
     // These take effect at the start of the next render, which is offset 0
     // of the block. Recording them as offset 0 is what they mean, and it is

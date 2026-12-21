@@ -27,8 +27,8 @@ export const UnisonSection = ({
 }: UnisonSectionProps): ReactElement => {
     return (
         <Stack gap={2}>
-            <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider px-1">Unison</div>
-            <Row align="end" gap={3}>
+            <div className="text-nano font-medium text-muted-foreground uppercase tracking-wider px-1">Unison</div>
+            <Row align="end" wrap gap={3}>
                 <Stack align="center" gap={1}>
                     <Knob
                         paramId="unisonVoices"
@@ -42,8 +42,8 @@ export const UnisonSection = ({
                         size="lg"
                         tone="sage"
                     />
-                    <span className="text-[9px] text-muted-foreground">Voices</span>
-                    <span className="text-[8px] text-muted-foreground/60 font-mono">{voices}</span>
+                    <span className="text-nano text-muted-foreground">Voices</span>
+                    <span className="text-nano text-muted-foreground font-mono">{voices}</span>
                 </Stack>
                 <Stack align="center" gap={1}>
                     <Knob
@@ -58,8 +58,8 @@ export const UnisonSection = ({
                         size="lg"
                         tone="sage"
                     />
-                    <span className="text-[9px] text-muted-foreground">Detune</span>
-                    <span className="text-[8px] text-muted-foreground/60 font-mono">{Math.round(detune)}ct</span>
+                    <span className="text-nano text-muted-foreground">Detune</span>
+                    <span className="text-nano text-muted-foreground font-mono">{Math.round(detune)}ct</span>
                 </Stack>
                 <Stack align="center" gap={1}>
                     <Knob
@@ -74,8 +74,8 @@ export const UnisonSection = ({
                         size="lg"
                         tone="sage"
                     />
-                    <span className="text-[9px] text-muted-foreground">Spread</span>
-                    <span className="text-[8px] text-muted-foreground/60 font-mono">{Math.round(spread * 100)}%</span>
+                    <span className="text-nano text-muted-foreground">Spread</span>
+                    <span className="text-nano text-muted-foreground font-mono">{Math.round(spread * 100)}%</span>
                 </Stack>
             </Row>
         </Stack>

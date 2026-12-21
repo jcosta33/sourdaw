@@ -59,7 +59,7 @@ const workerGlobal = self as unknown as WorkerGlobal;
 const actualWorkerHandler = workerGlobal.onmessage;
 const originalPostMessage = workerGlobal.postMessage;
 
-class InlineMidiImportWorker {
+class InlineMidiImportWorker extends EventTarget {
     onerror: ((event: ErrorEvent) => void) | null = null;
     onmessage: ((event: MessageEvent) => void) | null = null;
 

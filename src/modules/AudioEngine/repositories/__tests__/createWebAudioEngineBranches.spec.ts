@@ -3,11 +3,10 @@ import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vite
 import { logger } from '#/infra/logger/appLogger';
 
 import { createMockAudioContext, type MockAudioContext } from '../../../../helpers/__tests__/audioContext.mock';
-
 import {
     createAudioEngineTopologyTestHarness as createAudioEngine,
     type AudioEngineTopologyTestHarness,
-} from './createAudioEngineTopologyTestHarness';
+} from '../../useCases/__tests__/createAudioEngineTopologyTestHarness';
 
 import type { BuiltinDeviceNode, SendNode } from '../../models/AudioEngineState';
 

@@ -64,7 +64,7 @@ let unsubscribeFromNotifications: () => void = () => undefined;
 
 const CLIP_ID = 'clip-a';
 
-function seedMidiClip(overrides: Partial<Clip> = {}): void {
+function seedMidiClip(overrides: Partial<Clip> = {}, omitOffsetKeys = false): void {
     const clip = ClipDummy.create({
         id: CLIP_ID,
         name: 'Intro',
@@ -76,6 +76,10 @@ function seedMidiClip(overrides: Partial<Clip> = {}): void {
         midiOffsetBeats: 0,
         ...overrides,
     });
+    if (omitOffsetKeys) {
+        delete clip.audioOffsetBeats;
+        delete clip.midiOffsetBeats;
+    }
     const track = TrackDummy.create({ id: 'track-1', name: 'Keys', kind: 'midi', clips: [clip] });
     trackStore.set({ tracks: [track], selectedTrackId: track.id, ghostClips: [] });
     midiStore.set({
@@ -835,6 +839,28 @@ describe('clip edits batched with actions the plan does not project', () => {
         tempoMapStore.set({ changes: [] });
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
+    });
+
+    describe.each([
+        { name: 'neither offset own key', omitOffsetKeys: true },
+        { name: 'explicit zero offsets', omitOffsetKeys: false },
+    ])('an atomic start trim of a MIDI clip with $name', ({ omitOffsetKeys }) => {
+        it('undoes and redoes the exact clip record', async () => {
+            seedMidiClip({}, omitOffsetKeys);
+            const before = structuredClone(clipA());
+
+            const result = await executeAppActionBatch([trimStartTo(2)], ATOMIC_OPTIONS);
+            const trimmed = structuredClone(clipA());
+            await undo();
+            const restored = structuredClone(clipA());
+            await redo();
+
+            expect(result.status).toBe('committed');
+            expect(trimmed).toMatchObject({ startBeat: 2, audioOffsetBeats: 2, midiOffsetBeats: 2 });
+            expect(restored).toEqual(before);
+            expect(clipA()).toEqual(trimmed);
+            expect(notifications).toEqual([]);
+        });
     });
 
     describe.each(midiEdits)('$name after a split of the clip', ({ edit }) => {

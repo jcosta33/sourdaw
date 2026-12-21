@@ -189,3 +189,89 @@ describe('projectSessionQuiescer — live plugin state across a cancelled quiesc
         expect(retirement.reopen).not.toHaveBeenCalled();
     });
 });
+
+describe('projectSessionQuiescer — deferred graph repair after teardown failure', () => {
+    it('keeps cancellation pending and blocks a second request until deferred graph repair settles', async () => {
+        const quiescer = await loadQuiescer();
+        const retirement = resolvePluginRetirement();
+        mocks.clearRuntimeCachedAudioBuffers.mockRejectedValueOnce(new Error('buffer clear failed'));
+
+        let repairStarted!: () => void;
+        const repairStartedPromise = new Promise<void>((resolve) => {
+            repairStarted = resolve;
+        });
+        let releaseRepair!: () => void;
+        mocks.repairRuntimeGraphFromProject.mockImplementationOnce(
+            () =>
+                new Promise<void>((resolve) => {
+                    releaseRepair = resolve;
+                    repairStarted();
+                })
+        );
+
+        const firstRequest = quiescer.request(17, async () => true);
+        await repairStartedPromise;
+
+        let firstSettled = false;
+        void firstRequest.finally(() => {
+            firstSettled = true;
+        });
+
+        const cancelled = quiescer.cancel(17);
+        let cancelledSettled = false;
+        void cancelled.finally(() => {
+            cancelledSettled = true;
+        });
+
+        const secondTeardown = vi.fn(async () => true);
+        await expect(quiescer.request(18, secondTeardown)).resolves.toBe('rejected');
+        expect(secondTeardown).not.toHaveBeenCalled();
+        expect(cancelledSettled).toBe(false);
+        expect(firstSettled).toBe(false);
+        expect(retirement.reopen).toHaveBeenCalledOnce();
+
+        releaseRepair();
+        await expect(cancelled).resolves.toBe('rejected');
+        await expect(firstRequest).resolves.toBe('rejected');
+
+        await expect(quiescer.request(19, async () => true)).resolves.toBe('success');
+    });
+
+    it('resolves cancellation with terminal when deferred graph repair rejects', async () => {
+        const quiescer = await loadQuiescer();
+        resolvePluginRetirement();
+        mocks.clearRuntimeCachedAudioBuffers.mockRejectedValueOnce(new Error('buffer clear failed'));
+
+        let repairStarted!: () => void;
+        const repairStartedPromise = new Promise<void>((resolve) => {
+            repairStarted = resolve;
+        });
+        let rejectRepair!: (err: Error) => void;
+        mocks.repairRuntimeGraphFromProject.mockImplementationOnce(
+            () =>
+                new Promise<void>((_resolve, reject) => {
+                    rejectRepair = reject;
+                    repairStarted();
+                })
+        );
+
+        const firstRequest = quiescer.request(17, async () => true);
+        await repairStartedPromise;
+
+        const cancelled = quiescer.cancel(17);
+        let cancelledSettled = false;
+        void cancelled.finally(() => {
+            cancelledSettled = true;
+        });
+
+        const secondTeardown = vi.fn(async () => true);
+        await expect(quiescer.request(18, secondTeardown)).resolves.toBe('rejected');
+        expect(secondTeardown).not.toHaveBeenCalled();
+        expect(cancelledSettled).toBe(false);
+
+        rejectRepair(new Error('repair failed'));
+        await expect(cancelled).resolves.toBe('terminal');
+        await expect(firstRequest).resolves.toBe('terminal');
+        await expect(quiescer.request(19, async () => true)).resolves.toBe('terminal');
+    });
+});

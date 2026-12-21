@@ -4,6 +4,7 @@ import { posix, resolve } from 'node:path';
 
 import type { LevainProvenance } from './checkLevainProvenance.ts';
 
+type UpstreamProvenance = Pick<LevainProvenance, 'source' | 'samples'>;
 type TreeEntry = { mode: string; type: string; sha: string; path: string };
 
 const commitPath = 'release/levain-upstream-commit.base64';
@@ -70,7 +71,7 @@ function treeBody(entries: TreeEntry[]): Buffer {
 }
 
 export function validateLevainUpstreamProof(
-    provenance: LevainProvenance,
+    provenance: UpstreamProvenance,
     commitContents: Buffer,
     licenseContents: Buffer,
     treeContents: string
@@ -129,14 +130,17 @@ export function validateLevainUpstreamProof(
     return errors;
 }
 
-export function checkLevainUpstreamProof(root: string, provenance: LevainProvenance): void {
+export function checkLevainUpstreamProof(root: string, provenance: UpstreamProvenance): ReadonlyMap<string, string> {
+    const tree = readFileSync(resolve(root, treePath), 'utf8');
     const errors = validateLevainUpstreamProof(
         provenance,
         Buffer.from(readFileSync(resolve(root, commitPath), 'utf8').trim(), 'base64'),
         readFileSync(resolve(root, licensePath)),
-        readFileSync(resolve(root, treePath), 'utf8')
+        tree
     );
     if (errors.length > 0) {
         throw new Error(errors.join('\n\n'));
     }
+    const blobs = parseTreeProof(tree).entries.filter((entry) => entry.type === 'blob');
+    return new Map(blobs.map((entry) => [entry.path, entry.sha]));
 }

@@ -2,7 +2,7 @@ import { prepareRecordedControllersCommit, getMidiStoreState } from '#/modules/M
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
 
-import { type ClipStateSnapshot } from '../../events/arrangementClipStateSnapshots';
+import { type ClipStateSnapshot, type RetiredTakeLaneSnapshot } from '../../events/arrangementClipStateSnapshots';
 import { type Clip } from '../../stores/trackStore';
 import { captureRetiredTakeLanes } from '../../useCases/comping/captureRetiredTakeLanes';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
@@ -73,7 +73,10 @@ function snapshotRows<TRow>(stored: readonly TRow[] | undefined, planned: readon
  * with the clip's MIDI data, which the removal inverse deletes. That is what
  * makes one undo remove the recorded clip, its take-lane membership, and its
  * notes together, and one redo put the same clip id, placement, takes, and notes
- * back. The forward write and its pre-write redo capture compose the same
+ * back. The same mutable take capture is on both the inverse and the redo: the
+ * undo leg refreshes it from the live lane before removal, so a take or comp
+ * edit that lands on the recorded clip after the commit is restored by the
+ * paired redo too. The forward write and its pre-write redo capture compose the same
  * completed clip from the live provisional clip, so payload-omitted fields
  * survive the forward write and the later restoration alike.
  */
@@ -128,14 +131,17 @@ export const handleCommitRecording = createHandler<'commitRecording'>({
         const notes = midiState?.notesByClipId[clip.id];
         const cc = snapshotRows(midiState?.ccByClipId[clip.id], planned?.cc ?? []);
         const pitchBend = snapshotRows(midiState?.pitchBendByClipId[clip.id], planned?.pitchBend ?? []);
+        // Filled in place by the inverse at undo time from the live lane, so the
+        // paired redo also captures takes and comp edits that landed after commit.
+        const retiredTakeLanes: RetiredTakeLaneSnapshot[] = [...captureRetiredTakeLanes([clip.id])];
         return {
             label: `Record clip "${clip.name}"`,
-            inverseAction: { type: 'discardRecording', payload: { clipId: clip.id } },
+            inverseAction: { type: 'discardRecording', payload: { clipId: clip.id, retiredTakeLanes } },
             redoAction: {
                 type: 'restoreRecording',
                 payload: {
                     clip: recorded,
-                    retiredTakeLanes: captureRetiredTakeLanes([clip.id]),
+                    retiredTakeLanes,
                     midiNotesSnapshot: notes ? structuredClone(notes) : null,
                     midiCcSnapshot: cc,
                     midiPitchBendSnapshot: pitchBend,

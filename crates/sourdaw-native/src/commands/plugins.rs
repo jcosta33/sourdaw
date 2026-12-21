@@ -4,6 +4,8 @@ use crate::commands::graph::{self, StripReportPayload};
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::commands::instance_id::{check_instance_id, InstanceIdRefusal};
 use crate::host::dormant_attach_wake::{self, AttachHold, RuntimeClone};
+use crate::host::hosted_reload::{state_digest, HostedReloadReceipt};
+pub use crate::host::hosted_reload::{HostedPluginDocument, HostedReloadRequest};
 use crate::host::native_bridge::{
     merge_parameter_text, with_unchanged_text_carried, HostedPluginSlot, ParameterWriteError,
     PluginControlError, PluginControlRefusal, PluginStateError, SharedHostedPlugin,
@@ -14,7 +16,9 @@ use crate::host::plugin_registry_store::{
     InconclusiveOutcome, PersistedPluginEntry, PersistedQuarantineEntry, PluginRegistryStore,
     RescanAttempt, RescanClaim, ScanRow,
 };
-use crate::host::plugin_scan_policy::{PluginScanPolicy, ScanPathRefusal};
+use crate::host::plugin_scan_policy::{
+    AuthorizedDirectory, AuthorizedScanRoot, PluginScanPolicy, ScanPathRefusal, ScanRootOpenError,
+};
 use crate::host::plugin_scan_worker::{self, ScanAttempt, ScanFailure};
 use crate::host::plugin_window::{NoWindowHost, PluginWindowHost};
 use crate::host::tail_watcher::next_tail_sequence;
@@ -27,7 +31,7 @@ use daw_engine::plugin_slot::MidiNoteEvent;
 use daw_engine::scheduler::HOSTED_PLUGIN_RESERVE;
 use daw_engine::timeline::DeviceKind;
 use daw_engine::CommandError;
-use daw_plugin_host::pinned_directory::{PinRefusal, PinnedDirectory};
+use daw_plugin_host::pinned_directory::{EntryKind, PinRefusal, PinnedDirectory};
 use daw_plugin_host::scanner::{
     self, PluginFormat, QuarantinedPlugin, ScanResult, ScannedDescriptor, ScannedInstance,
     ScannedPlugin,
@@ -40,7 +44,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError, RwLockReadGuard};
 use std::time::{Duration, Instant};
 
 // Re-export PluginParameter from daw-plugin-host for TypeScript binding generation
@@ -85,6 +89,20 @@ pub struct PluginInstance {
     pub engine_plugin_id: Option<usize>,
 }
 
+#[derive(Debug, Serialize)]
+pub struct PluginActivationReply {
+    #[serde(flatten)]
+    pub instance: PluginInstance,
+    pub disposition: PluginActivationDisposition,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PluginActivationDisposition {
+    Loaded,
+    Adopted,
+}
+
 /// A native `unload_plugin`'s reply.
 ///
 /// `reports` is the final chain of every strip an unloaded instance's release
@@ -115,6 +133,8 @@ pub(crate) enum PluginCommandError {
         cause: String,
     },
     ScanInProgress,
+    HostedDocumentChanged,
+    HostedRestoreSuperseded,
     ScanTask(tokio::task::JoinError),
     RegistryLookupTask(tokio::task::JoinError),
     NotInRegistry {
@@ -255,6 +275,8 @@ impl fmt::Display for PluginCommandError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Lock { store, cause } => write!(f, "Failed to lock {store}: {cause}"),
+            Self::HostedDocumentChanged => f.write_str("The hosted plugin document changed. Try again from the current project."),
+            Self::HostedRestoreSuperseded => f.write_str("The hosted plugin instance changed during state restore."),
             Self::ScanInProgress => f.write_str("Plugin scan already in progress"),
             Self::ScanTask(error) => write!(f, "Plugin scan task failed: {error}"),
             Self::RegistryLookupTask(error) => write!(f, "Plugin registry lookup failed: {error}"),
@@ -1000,6 +1022,12 @@ impl CandidateErrors {
         self.push(|| row);
     }
 
+    /// A candidate whose parent directory, entry identity, or bundle module
+    /// failed verification between the walk and the helper/reuse step.
+    fn record_binding_refusal(&mut self, path: &Path, refusal: &PinRefusal) {
+        self.push(|| scanner::open_refusal_row(path, refusal));
+    }
+
     /// The row is built only when it will be reported.
     fn push(&mut self, row: impl FnOnce() -> String) {
         if self.reported.len() >= MAX_REPORTED_CANDIDATE_ERRORS {
@@ -1018,6 +1046,94 @@ impl CandidateErrors {
         };
         self.reported.into_iter().chain(summary)
     }
+}
+
+fn verify_optional_bundle_member(
+    pinned_bundle: &PinnedDirectory,
+    bundle_root: &Path,
+    member: &Path,
+) -> Result<(), PinRefusal> {
+    let rel = member
+        .strip_prefix(bundle_root)
+        .map_err(|_| PinRefusal::Moved)?;
+    pinned_bundle.verify_optional_relative_non_link_path(rel)
+}
+
+/// Re-bind a walked candidate to its authorized parent directory, entry
+/// identity, and (for bundle directories) non-link metadata/module paths before
+/// reading, reusing, or publishing it.
+fn bind_scan_candidate(
+    candidate: &scanner::ScanCandidate,
+    wire_name: &str,
+) -> Result<PinnedDirectory, PinRefusal> {
+    let pinned_parent = candidate.bind()?;
+    if candidate.entry_kind == EntryKind::Directory {
+        let name = candidate.path.file_name().ok_or(PinRefusal::NotCanonical)?;
+        let pinned_bundle = pinned_parent.open_child_named(name)?;
+
+        match candidate.format {
+            PluginFormat::Vst3 => {
+                for info_path in daw_plugin_host::vst3_module::module_info_paths(&candidate.path) {
+                    verify_optional_bundle_member(&pinned_bundle, &candidate.path, &info_path)?;
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    pinned_bundle
+                        .verify_optional_relative_non_link_path(Path::new("Contents/Info.plist"))?;
+                    if let Ok(exe) =
+                        daw_plugin_host::vst3_module::macos_executable_path(&candidate.path)
+                    {
+                        verify_optional_bundle_member(&pinned_bundle, &candidate.path, &exe)?;
+                    }
+                }
+                #[cfg(windows)]
+                {
+                    if let Ok(paths) = daw_plugin_host::vst3_module::windows_module_paths(
+                        &candidate.path,
+                        std::env::consts::ARCH,
+                    ) {
+                        for module_path in paths {
+                            verify_optional_bundle_member(
+                                &pinned_bundle,
+                                &candidate.path,
+                                &module_path,
+                            )?;
+                        }
+                    }
+                }
+                #[cfg(target_os = "linux")]
+                {
+                    if let Ok(Some(module_path)) = daw_plugin_host::vst3_module::linux_module_path(
+                        &candidate.path,
+                        std::env::consts::ARCH,
+                    ) {
+                        verify_optional_bundle_member(
+                            &pinned_bundle,
+                            &candidate.path,
+                            &module_path,
+                        )?;
+                    }
+                }
+            }
+            PluginFormat::Clap => {
+                #[cfg(target_os = "macos")]
+                if let Ok(exe) = scanner::clap_bundle_executable_path(&candidate.path) {
+                    verify_optional_bundle_member(&pinned_bundle, &candidate.path, &exe)?;
+                }
+            }
+            PluginFormat::Vst2 | PluginFormat::AudioUnit => {}
+        }
+
+        if let Some(module) = plugin_file_path(&candidate.path, wire_name) {
+            if module != candidate.path {
+                let rel = module
+                    .strip_prefix(&candidate.path)
+                    .map_err(|_| PinRefusal::Moved)?;
+                pinned_bundle.verify_relative_non_link_path(rel)?;
+            }
+        }
+    }
+    Ok(pinned_parent)
 }
 
 /// Apply one instance-pass outcome to its descriptor row.
@@ -1289,17 +1405,28 @@ async fn scan_plugins_with_backend(
                 }
                 scanned_paths.push(candidate.path.clone());
 
-                let mut retried_from_quarantine = false;
-                if retry_quarantined {
-                    retried_from_quarantine =
-                        registry_store.is_quarantined(&candidate.path).is_some();
-                    registry_store.clear_quarantine(&candidate.path);
-                } else if registry_store.is_quarantined(&candidate.path).is_some() {
+                if !retry_quarantined && registry_store.is_quarantined(&candidate.path).is_some() {
                     // Skipped, not retried: a binary whose helper already
                     // crashed or timed out stays quarantined through every
                     // ordinary scan (AC-002). It is still named in the scan
                     // response below, via `quarantined_snapshot`.
                     continue;
+                }
+
+                let wire_name = candidate.format.wire_name();
+                let _bound_parent = match bind_scan_candidate(&candidate, wire_name) {
+                    Ok(parent) => parent,
+                    Err(refusal) => {
+                        reported_errors.record_binding_refusal(&candidate.path, &refusal);
+                        continue;
+                    }
+                };
+
+                let mut retried_from_quarantine = false;
+                if retry_quarantined {
+                    retried_from_quarantine =
+                        registry_store.is_quarantined(&candidate.path).is_some();
+                    registry_store.clear_quarantine(&candidate.path);
                 }
 
                 // A DAW rescans what is new or changed and takes the rest from
@@ -1314,6 +1441,10 @@ async fn scan_plugins_with_backend(
                     if let Some((rows, fingerprint)) =
                         registry_store.reusable_rows(&candidate.path, &scan_policy)
                     {
+                        if let Err(refusal) = bind_scan_candidate(&candidate, wire_name) {
+                            reported_errors.record_binding_refusal(&candidate.path, &refusal);
+                            continue;
+                        }
                         fingerprints.insert(scanned_path_key(&candidate.path), fingerprint);
                         plugins.extend(rows);
                         continue;
@@ -1327,7 +1458,6 @@ async fn scan_plugins_with_backend(
                 // would describe whatever sits at the path by then — a
                 // replacement no helper ever read, which every later load would
                 // then vet as the scanned file.
-                let wire_name = candidate.format.wire_name();
                 let before = plugin_file_fingerprint(&candidate.path, wire_name);
                 match validated_bundle(
                     candidate.format,
@@ -1339,6 +1469,7 @@ async fn scan_plugins_with_backend(
                     // exactly the row it always did.
                     Ok(mut bundle) => {
                         let mut inspection_stopped = false;
+                        let mut binding_broken = false;
                         for descriptor in &mut bundle {
                             // A process failure (a crash, a timeout or a tampered
                             // response) quarantines the file, and every
@@ -1358,6 +1489,12 @@ async fn scan_plugins_with_backend(
                             // field this scan never asked for must never be
                             // published as a measured zero.
                             let instance = if covers_a_whole_candidate(deadline, budget) {
+                                if let Err(refusal) = bind_scan_candidate(&candidate, wire_name) {
+                                    reported_errors
+                                        .record_binding_refusal(&candidate.path, &refusal);
+                                    binding_broken = true;
+                                    break;
+                                }
                                 validated_instance(
                                     candidate.format,
                                     scan_instance(
@@ -1383,6 +1520,13 @@ async fn scan_plugins_with_backend(
                                 &registry_store,
                                 &candidate.path,
                             );
+                        }
+                        if binding_broken {
+                            continue;
+                        }
+                        if let Err(refusal) = bind_scan_candidate(&candidate, wire_name) {
+                            reported_errors.record_binding_refusal(&candidate.path, &refusal);
+                            continue;
                         }
                         let after = plugin_file_fingerprint(&candidate.path, wire_name);
                         match before.filter(|before| Some(*before) == after) {
@@ -1504,44 +1648,67 @@ pub async fn get_default_plugin_paths() -> Result<Vec<String>, String> {
 /// before `retain_first_candidate_per_path` runs, and a large-enough folder
 /// walked twice exhausts `MAX_SCAN_CANDIDATES` on its own duplicate and drops
 /// every root behind it.
-fn authorize_scan_roots(
+fn prepare_authorized_scan_roots(
     policy: &PluginScanPolicy,
     requested: Vec<PathBuf>,
-) -> (Vec<PinnedDirectory>, Vec<String>) {
+) -> (Vec<(PathBuf, AuthorizedScanRoot)>, Vec<String>) {
     let mut ranked = Vec::new();
     let mut already_authorized = HashSet::new();
     let mut errors = Vec::new();
 
     for path in requested {
-        let canonical = match policy.authorize_scan_root(&path) {
-            Ok(canonical) => canonical,
-            Err(error) => {
+        let authorized = match policy.authorize_scan_root_with_identity(&path) {
+            Ok(authorized) => authorized,
+            Err(ScanRootOpenError::Policy(error)) => {
                 errors.push(error.to_string());
                 continue;
             }
+            Err(ScanRootOpenError::Pin(refusal)) => {
+                errors.push(format!(
+                    "Cannot open plugin scan path {}: {refusal}",
+                    path.display()
+                ));
+                continue;
+            }
         };
-        if already_authorized.insert(canonical.clone()) {
-            ranked.push((path, canonical));
+        if already_authorized.insert(authorized.canonical.clone()) {
+            ranked.push((path, authorized));
         }
     }
     // Ranked before the limit applies, so the folders dropped are the
     // lowest-ranked ones, never the platform's own ahead of a user's.
-    ranked.sort_by_key(|(_, canonical)| policy.root_rank(canonical).unwrap_or(usize::MAX));
+    ranked.sort_by_key(|(_, root)| policy.root_rank(&root.canonical).unwrap_or(usize::MAX));
+    (ranked, errors)
+}
 
+fn open_authorized_scan_roots(
+    policy: &PluginScanPolicy,
+    ranked: Vec<(PathBuf, AuthorizedScanRoot)>,
+    errors: &mut Vec<String>,
+) -> Vec<PinnedDirectory> {
     let mut authorized = Vec::new();
-    for (path, canonical) in ranked {
+    for (path, root) in ranked {
         if authorized.len() == MAX_SCAN_ROOTS {
             errors.push(format!(
                 "Plugin scan path limit exceeded: only the first {MAX_SCAN_ROOTS} folders are scanned"
             ));
             break;
         }
-        // The walk is handed the directory opened here, on the path just
-        // authorized, and never resolves that path again.
-        let root = match PinnedDirectory::open(&canonical) {
-            Ok(root) => root,
+        // Re-open the directory and verify it carries the exact platform
+        // identity recorded when the policy authorized it.
+        let open_result = match root.directory {
+            AuthorizedDirectory::Present(expected) => {
+                PinnedDirectory::open_with_identity(&root.canonical, expected)
+            }
+            AuthorizedDirectory::Absent => match PinnedDirectory::open(&root.canonical) {
+                Ok(_) => Err(PinRefusal::Moved),
+                Err(error) => Err(error),
+            },
+        };
+        let pinned = match open_result {
+            Ok(pinned) => pinned,
             Err(PinRefusal::NotFound | PinRefusal::NotADirectory) => {
-                if !policy.is_platform_default_root(&canonical) {
+                if !policy.is_platform_default_root(&root.canonical) {
                     errors.push(format!("Not a directory: {}", path.display()));
                 }
                 continue;
@@ -1554,8 +1721,17 @@ fn authorize_scan_roots(
                 continue;
             }
         };
-        authorized.push(root);
+        authorized.push(pinned);
     }
+    authorized
+}
+
+fn authorize_scan_roots(
+    policy: &PluginScanPolicy,
+    requested: Vec<PathBuf>,
+) -> (Vec<PinnedDirectory>, Vec<String>) {
+    let (ranked, mut errors) = prepare_authorized_scan_roots(policy, requested);
+    let authorized = open_authorized_scan_roots(policy, ranked, &mut errors);
     (authorized, errors)
 }
 
@@ -2634,13 +2810,18 @@ fn tear_down_runtime_on_ui_thread<Ui: UiThread + ?Sized>(
 pub async fn load_plugin(
     plugin_id: PluginId,
     instance_id: PluginInstanceId,
+    admission: HostedPluginDocument,
+    reload: Option<HostedReloadRequest>,
     windows_host: &dyn PluginWindowHost,
     state: &AppState,
-) -> Result<PluginInstance, String> {
+) -> Result<PluginActivationReply, String> {
     let registry_store = Arc::clone(&state.plugin_registry_store);
-    load_plugin_with_backend(
-        plugin_id,
-        instance_id,
+    activate_plugin_with_backend(
+        PluginActivation {
+            plugin_id,
+            instance_id,
+            scope: Some((&admission, reload.as_ref())),
+        },
         windows_host,
         state,
         PluginScanPolicy::production(),
@@ -2651,6 +2832,38 @@ pub async fn load_plugin(
     )
     .await
     .map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+async fn load_plugin_with_backend(
+    plugin_id: PluginId,
+    instance_id: PluginInstanceId,
+    windows_host: &dyn PluginWindowHost,
+    state: &AppState,
+    scan_policy: PluginScanPolicy,
+    rescan: impl PluginRescan,
+    create_runtime: impl RuntimeConstructor,
+) -> Result<PluginInstance, PluginCommandError> {
+    activate_plugin_with_backend(
+        PluginActivation {
+            plugin_id,
+            instance_id,
+            scope: None,
+        },
+        windows_host,
+        state,
+        scan_policy,
+        rescan,
+        create_runtime,
+    )
+    .await
+    .map(|reply| reply.instance)
+}
+
+struct PluginActivation<'a> {
+    plugin_id: PluginId,
+    instance_id: PluginInstanceId,
+    scope: Option<(&'a HostedPluginDocument, Option<&'a HostedReloadRequest>)>,
 }
 
 /// `create_runtime` is a parameter so a test can inject a fixture runtime —
@@ -2667,18 +2880,17 @@ pub async fn load_plugin(
 /// Holds no lock of its own: the runtime and lifecycle guards live inside
 /// [`load_plugin_under_runtime_gate`] and are gone by the time this resumes,
 /// so the sweep below runs with `PLUGIN_RUNTIME_GATE` free.
-async fn load_plugin_with_backend(
-    plugin_id: PluginId,
-    instance_id: PluginInstanceId,
+async fn activate_plugin_with_backend(
+    activation: PluginActivation<'_>,
     windows_host: &dyn PluginWindowHost,
     state: &AppState,
     scan_policy: PluginScanPolicy,
     rescan: impl PluginRescan,
     create_runtime: impl RuntimeConstructor,
-) -> Result<PluginInstance, PluginCommandError> {
-    let instance = load_plugin_under_runtime_gate(
-        plugin_id,
-        instance_id,
+) -> Result<PluginActivationReply, PluginCommandError> {
+    let scope = activation.scope;
+    let reply = load_plugin_under_runtime_gate(
+        activation,
         windows_host,
         state,
         scan_policy,
@@ -2687,7 +2899,9 @@ async fn load_plugin_with_backend(
     )
     .await?;
 
-    if instance.engine_plugin_id.is_some() {
+    if reply.disposition == PluginActivationDisposition::Loaded
+        && reply.instance.engine_plugin_id.is_some()
+    {
         // A load is the moment the process is about to want the memory a
         // previous unload could not free yet. Sweep once the new instance is
         // safely in the scheduler, the engine lock is released, and —
@@ -2698,32 +2912,35 @@ async fn load_plugin_with_backend(
         state.sweep_retired_engine_plugins(windows_host);
     }
 
-    Ok(instance)
+    if let Some((document, _)) = scope {
+        require_current_hosted_document(document, state)?;
+    }
+    Ok(reply)
 }
 
-/// The guarded body of [`load_plugin_with_backend`]: returns the loaded
-/// [`PluginInstance`] without sweeping anything.
+/// Resolve, recover or load a plugin under the lifecycle gate, without sweeping.
 ///
 /// The rate check and the registry resolution run first, holding nothing —
 /// resolution can wait on a bounded child-process rescan, and the gate is fair.
-/// `PLUGIN_RUNTIME_GATE` and the instance's lifecycle lease are taken directly
-/// after that resolution. The lifecycle lease is held to the end of this body
-/// on every exit. The runtime gate is held to the end of this body only on
-/// exits that do not pass through [`refuse_load`]: that helper takes the gate
-/// by value and releases it before the runtime's own teardown, so a refusal
-/// exit added after `create_runtime` must return through `refuse_load` rather
-/// than the bare reason, or it would tear the runtime down still holding the
-/// gate. Never call this directly outside that wrapper: the sweep the wrapper
-/// runs afterward depends on this frame, and both guards it took, being gone.
+/// Both guards are taken after resolution. Recovery pins the existing runtime
+/// under those guards, gives them up for the vendor inspection, and takes
+/// them again to settle ownership. Fresh load keeps the lifecycle lease until
+/// it returns. Every refusal that owns a fresh wrapper passes through
+/// [`refuse_load`], which releases the runtime gate before vendor teardown.
+/// The caller may sweep retired runtimes once both guards are gone.
 async fn load_plugin_under_runtime_gate(
-    plugin_id: PluginId,
-    instance_id: PluginInstanceId,
+    activation: PluginActivation<'_>,
     windows_host: &dyn PluginWindowHost,
     state: &AppState,
     scan_policy: PluginScanPolicy,
     rescan: impl PluginRescan,
     create_runtime: impl RuntimeConstructor,
-) -> Result<PluginInstance, PluginCommandError> {
+) -> Result<PluginActivationReply, PluginCommandError> {
+    let PluginActivation {
+        plugin_id,
+        instance_id,
+        scope,
+    } = activation;
     // The id is checked before anything else: a refused load must leave no
     // instance, dormant or live, that the renderer cannot be told about.
     check_instance_id(&instance_id.0).map_err(PluginCommandError::InvalidInstanceId)?;
@@ -2746,6 +2963,29 @@ async fn load_plugin_under_runtime_gate(
     let entry = vetted.entry.clone();
     let _runtime_guard = observe_gate_release(PLUGIN_RUNTIME_GATE.read().await);
     let _lifecycle_guard = lock_plugin_lifecycle(&instance_id.0).await;
+    if let Some((document, request)) = scope {
+        require_current_hosted_document(document, state)?;
+        if let Some(request) = request {
+            if let Some(recovery) = prepare_hosted_recovery(
+                state,
+                document,
+                request,
+                &plugin_id,
+                &instance_id,
+                &vetted,
+            )? {
+                drop(_lifecycle_guard);
+                drop(_runtime_guard);
+                let instance = recovery
+                    .complete(state, document, &plugin_id, &instance_id)
+                    .await?;
+                return Ok(PluginActivationReply {
+                    instance,
+                    disposition: PluginActivationDisposition::Adopted,
+                });
+            }
+        }
+    }
     ensure_plugin_instance_id_available(state, &instance_id.0)?;
 
     // The session limit on engine-owned hosted instances comes before any
@@ -2797,6 +3037,32 @@ async fn load_plugin_under_runtime_gate(
         ProcessMode::Realtime,
         create_runtime,
     )?;
+    if let Some((document, _)) = scope {
+        if let Err(reason) = require_current_hosted_document(document, state) {
+            return Err(refuse_load(
+                wrapper,
+                reason,
+                _runtime_guard,
+                windows_host,
+                state,
+            ));
+        }
+    }
+    let reload_receipt = scope.and_then(|(owner, request)| {
+        let request = request?;
+        if !wrapper.supports_clap_state_restore() || check_instance_id(&request.device_id).is_err()
+        {
+            return None;
+        }
+        Some(Arc::new(Mutex::new(HostedReloadReceipt {
+            owner: owner.clone(),
+            project_id: request.project_id()?,
+            device_id: request.device_id.clone(),
+            plugin_id: plugin_id.0.clone(),
+            accepted_state_sha256: None,
+        })))
+    });
+
     let name = wrapper.get_name().to_string();
     // A wrapper is built even when the plugin's own `activate` says no, so this
     // is where a load learns it. Refused whether or not an engine is running,
@@ -2883,6 +3149,18 @@ async fn load_plugin_under_runtime_gate(
         );
     }
 
+    if let Some((document, _)) = scope {
+        if let Err(reason) = require_current_hosted_document(document, state) {
+            return Err(refuse_load(
+                wrapper,
+                reason,
+                _runtime_guard,
+                windows_host,
+                state,
+            ));
+        }
+    }
+
     // Send the plugin to the native audio thread for real-time processing.
     //
     // The engine lock is held for the registration and for nothing else. Both
@@ -2922,6 +3200,8 @@ async fn load_plugin_under_runtime_gate(
                     has_gui,
                     chain_kind: entry.chain_kind,
                     load_resolution: &vetted,
+                    reload_receipt: reload_receipt.as_ref(),
+                    loading_document: scope.map(|(document, _)| document),
                 },
             ) {
                 Ok(registration) => EngineHandover::Registered(registration),
@@ -2970,12 +3250,32 @@ async fn load_plugin_under_runtime_gate(
             // The map this parks into is the one exit left holding the runtime,
             // so a poisoned `plugins` refuses through the same helper: until the
             // insert below lands, this wrapper is still the load's to tear down.
-            let mut plugins = match state.plugins.lock() {
+            let plugin = wrap_hosted_runtime(wrapper, reload_receipt);
+            // Recovery and restore also take document scope before the map.
+            // Navigation may be waiting for an earlier reader to let go.
+            let current_document =
+                match guard_loading_document(scope.map(|(document, _)| document), state) {
+                    Ok(current) => current,
+                    Err(reason) => {
+                        return Err(refuse_load(
+                            plugin.into_inner(),
+                            reason,
+                            _runtime_guard,
+                            windows_host,
+                            state,
+                        ));
+                    }
+                };
+            let mut plugins = match state
+                .plugins
+                .lock()
+                .map_err(PluginCommandError::lock("plugins"))
+            {
                 Ok(plugins) => plugins,
-                Err(error) => {
-                    let reason = PluginCommandError::poisoned("plugins", &error);
+                Err(reason) => {
+                    drop(current_document);
                     return Err(refuse_load(
-                        wrapper,
+                        plugin.into_inner(),
                         reason,
                         _runtime_guard,
                         windows_host,
@@ -2986,7 +3286,7 @@ async fn load_plugin_under_runtime_gate(
             plugins.insert(
                 instance_id.0.clone(),
                 PluginInstanceData {
-                    plugin: Arc::new(SharedHostedPlugin::new(wrapper)),
+                    plugin: Arc::new(plugin),
                     name: name.clone(),
                     parameters: params.clone(),
                     has_gui,
@@ -3011,7 +3311,294 @@ async fn load_plugin_under_runtime_gate(
         engine_plugin_id,
     };
 
-    Ok(instance)
+    Ok(PluginActivationReply {
+        instance,
+        disposition: PluginActivationDisposition::Loaded,
+    })
+}
+
+fn require_current_hosted_document(
+    document: &HostedPluginDocument,
+    state: &AppState,
+) -> Result<(), PluginCommandError> {
+    if document.is_current(state) {
+        Ok(())
+    } else {
+        Err(PluginCommandError::HostedDocumentChanged)
+    }
+}
+
+type CurrentHostedDocument<'state> = RwLockReadGuard<'state, Option<HostedPluginDocument>>;
+
+fn guard_loading_document<'state>(
+    document: Option<&HostedPluginDocument>,
+    state: &'state AppState,
+) -> Result<Option<CurrentHostedDocument<'state>>, PluginCommandError> {
+    document
+        .map(|document| {
+            document
+                .guard_current(state)
+                .ok_or(PluginCommandError::HostedDocumentChanged)
+        })
+        .transpose()
+}
+
+fn wrap_hosted_runtime(
+    runtime: HostedRuntime,
+    receipt: Option<Arc<Mutex<HostedReloadReceipt>>>,
+) -> SharedHostedPlugin {
+    let mut wrapper = SharedHostedPlugin::new(runtime);
+    wrapper.reload_receipt = receipt;
+    wrapper
+}
+
+fn prepare_hosted_recovery(
+    state: &AppState,
+    document: &HostedPluginDocument,
+    request: &HostedReloadRequest,
+    plugin_id: &PluginId,
+    instance_id: &PluginInstanceId,
+    vetted: &VettedRegistryEntry,
+) -> Result<Option<HostedRecovery>, PluginCommandError> {
+    let (Some(project_id), Some(saved_state_sha256)) =
+        (request.project_id(), request.saved_state_sha256.as_ref())
+    else {
+        return Ok(None);
+    };
+    let plugins = state
+        .plugins
+        .lock()
+        .map_err(PluginCommandError::lock("plugins"))?;
+    let engine_plugins = state
+        .engine_plugins
+        .lock()
+        .map_err(PluginCommandError::lock("engine_plugins"))?;
+    let (runtime, original, engine_plugin_id) = match (
+        plugins.get(&instance_id.0),
+        engine_plugins.get(&instance_id.0),
+    ) {
+        (None, Some(instance)) => (
+            &instance.runtime,
+            &instance.load_resolution,
+            Some(instance.engine_plugin_id),
+        ),
+        (Some(instance), None) => (&instance.plugin, &instance.load_resolution, None),
+        _ => return Ok(None),
+    };
+    if original.entry.format != "clap"
+        || original.entry.format != vetted.entry.format
+        || original.entry.descriptor_id != vetted.entry.descriptor_id
+        || original.entry.path != vetted.entry.path
+        || original.fingerprint != vetted.fingerprint
+    {
+        return Ok(None);
+    }
+    let runtime = if engine_plugin_id.is_some() {
+        RuntimeClone::engine_owned(runtime)
+    } else {
+        RuntimeClone::dormant(runtime)
+    };
+    drop(engine_plugins);
+    drop(plugins);
+    let Some(receipt) = &runtime.reload_receipt else {
+        return Ok(None);
+    };
+    let original_owner = {
+        let receipt = receipt
+            .lock()
+            .map_err(PluginCommandError::lock("hosted reload receipt"))?;
+        if receipt.owner.window_id != document.window_id
+            || receipt.owner.document_id == document.document_id
+            || receipt.project_id != project_id
+            || receipt.device_id != request.device_id
+            || receipt.plugin_id != plugin_id.0
+            || receipt.accepted_state_sha256.as_ref() != Some(saved_state_sha256)
+        {
+            return Ok(None);
+        }
+        receipt.owner.clone()
+    };
+    Ok(Some(HostedRecovery {
+        runtime,
+        engine_plugin_id,
+        original_owner,
+        accepted_state_sha256: saved_state_sha256.clone(),
+    }))
+}
+
+struct HostedRecovery {
+    runtime: RuntimeClone,
+    engine_plugin_id: Option<usize>,
+    original_owner: HostedPluginDocument,
+    accepted_state_sha256: String,
+}
+
+impl HostedRecovery {
+    async fn complete(
+        self,
+        state: &AppState,
+        document: &HostedPluginDocument,
+        plugin_id: &PluginId,
+        instance_id: &PluginInstanceId,
+    ) -> Result<PluginInstance, PluginCommandError> {
+        let runtime = &self.runtime;
+        let engine_plugin_id = self.engine_plugin_id;
+        let cached_values_before_read: Vec<_> = if engine_plugin_id.is_some() {
+            let engine_plugins = state
+                .engine_plugins
+                .lock()
+                .map_err(PluginCommandError::lock("engine_plugins"))?;
+            engine_plugins
+                .get(&instance_id.0)
+                .filter(|resident| Arc::ptr_eq(&resident.runtime, runtime))
+                .map(|resident| {
+                    resident
+                        .parameters
+                        .iter()
+                        .map(|parameter| (parameter.id, parameter.value.to_bits()))
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let (mut instance, read_live_parameters) = runtime
+            .with_control(Duration::from_secs(2), |plugin| {
+                require_current_hosted_document(document, state)?;
+                if !plugin.is_activated() {
+                    return Err(activation_refusal_reason(runtime.name()));
+                }
+                let processing = plugin.processing_gate();
+                if plugin.has_passed_a_block_unprocessed()
+                    && processing.wants_processing()
+                    && !processing.is_processing()
+                {
+                    return Err(PluginCommandError::Recorded(format!(
+                        "Plugin '{}' is out of service: it refused to start processing",
+                        runtime.name()
+                    )));
+                }
+                let (tail_samples, tail_sequence) = read_load_tail(plugin);
+                let read_live_parameters =
+                    engine_plugin_id.is_none() || !runtime.has_pending_parameter_writes();
+                let instance = PluginInstance {
+                    instance_id: instance_id.clone(),
+                    plugin_id: plugin_id.clone(),
+                    name: runtime.name().to_string(),
+                    parameters: if read_live_parameters {
+                        plugin.get_parameters()
+                    } else {
+                        Vec::new()
+                    },
+                    is_active: true,
+                    latency_samples: plugin.latency_samples(),
+                    latency_ms: plugin.latency_ms(),
+                    tail_samples,
+                    tail_sequence,
+                    engine_plugin_id,
+                };
+                Ok((instance, read_live_parameters))
+            })
+            .map_err(|error| match error {
+                PluginControlError::Operation(reason) => reason,
+                PluginControlError::Refused(refusal) => PluginCommandError::Control(refusal),
+            })?;
+        runtime.fill_parameter_text(&mut instance.parameters, PARAMETER_TEXT_BUDGET);
+        self.claim(
+            state,
+            document,
+            instance_id,
+            &mut instance.parameters,
+            read_live_parameters.then_some(cached_values_before_read.as_slice()),
+        )
+        .await?;
+        Ok(instance)
+    }
+
+    async fn claim(
+        self,
+        state: &AppState,
+        document: &HostedPluginDocument,
+        instance_id: &PluginInstanceId,
+        parameters: &mut Vec<PluginParameter>,
+        cached_values_before_read: Option<&[(u32, u64)]>,
+    ) -> Result<(), PluginCommandError> {
+        let Self {
+            runtime,
+            engine_plugin_id,
+            original_owner,
+            accepted_state_sha256,
+        } = self;
+        let _runtime_guard = hold_plugin_runtime_gate().await;
+        let _lifecycle_guard = lock_plugin_lifecycle(&instance_id.0).await;
+        let _current_document = document
+            .guard_current(state)
+            .ok_or(PluginCommandError::HostedDocumentChanged)?;
+        let plugins = state
+            .plugins
+            .lock()
+            .map_err(PluginCommandError::lock("plugins"))?;
+        let mut engine_plugins = state
+            .engine_plugins
+            .lock()
+            .map_err(PluginCommandError::lock("engine_plugins"))?;
+        let engine_resident = match (
+            plugins.get(&instance_id.0),
+            engine_plugins.get_mut(&instance_id.0),
+        ) {
+            (Some(resident), None)
+                if engine_plugin_id.is_none() && Arc::ptr_eq(&resident.plugin, &runtime) =>
+            {
+                None
+            }
+            (None, Some(resident))
+                if Some(resident.engine_plugin_id) == engine_plugin_id
+                    && Arc::ptr_eq(&resident.runtime, &runtime) =>
+            {
+                Some(resident)
+            }
+            _ => {
+                return Err(PluginCommandError::NoInstance {
+                    instance_id: instance_id.0.clone(),
+                });
+            }
+        };
+        let Some(receipt) = runtime.reload_receipt.as_ref() else {
+            return Err(PluginCommandError::NoInstance {
+                instance_id: instance_id.0.clone(),
+            });
+        };
+        let mut receipt = receipt
+            .lock()
+            .map_err(PluginCommandError::lock("hosted reload receipt"))?;
+        // The owner can have transferred to another request while this one
+        // read metadata. Only the admitted predecessor may transfer it.
+        if receipt.owner != original_owner
+            || receipt.accepted_state_sha256.as_ref() != Some(&accepted_state_sha256)
+        {
+            return Err(PluginCommandError::InstanceAlreadyExists {
+                instance_id: instance_id.0.clone(),
+            });
+        }
+        if let Some(resident) = engine_resident {
+            // A host write can arrive and drain during the bounded text pass.
+            // Keep the resident values if the poll lost authority.
+            let cache_still_matches = cached_values_before_read.is_some_and(|before| {
+                resident
+                    .parameters
+                    .iter()
+                    .map(|parameter| (parameter.id, parameter.value.to_bits()))
+                    .eq(before.iter().copied())
+            });
+            if cache_still_matches && !runtime.has_pending_parameter_writes() {
+                resident.parameters = with_unchanged_text_carried(&resident.parameters, parameters);
+            }
+            merge_parameter_text(&mut resident.parameters, parameters);
+            parameters.clone_from(&resident.parameters);
+        }
+        receipt.owner = document.clone();
+        Ok(())
+    }
 }
 
 /// The tail a freshly activated plugin reports, with its place in the host-wide
@@ -3317,6 +3904,8 @@ struct RegisteredPlugin<'a> {
     has_gui: bool,
     chain_kind: DeviceKind,
     load_resolution: &'a VettedRegistryEntry,
+    reload_receipt: Option<&'a Arc<Mutex<HostedReloadReceipt>>>,
+    loading_document: Option<&'a HostedPluginDocument>,
 }
 
 /// Hand one runtime to a running engine: reserve its id, record the instance,
@@ -3351,6 +3940,8 @@ fn register_runtime_with_engine(
         has_gui,
         chain_kind,
         load_resolution,
+        reload_receipt,
+        loading_document,
     } = plugin;
     // The load refuses an unactivated plugin before anything is parked, so
     // reaching this is a runtime that lost its activation after it was built.
@@ -3406,7 +3997,11 @@ fn register_runtime_with_engine(
     // editor can hold.
     let latency_frames = <HostedRuntime as HostedPluginRuntime>::latency_samples(&runtime) as usize;
 
-    let shared_plugin = Arc::new(SharedHostedPlugin::new(runtime));
+    let shared_plugin = Arc::new(wrap_hosted_runtime(runtime, reload_receipt.cloned()));
+    let current_document = match guard_loading_document(loading_document, state) {
+        Ok(current) => current,
+        Err(reason) => return Err(RegistrationRefusal::recovered(reason, shared_plugin, state)),
+    };
 
     // The record insert re-decides the session ceiling inside its own critical
     // section — see `insert_engine_plugin_record`. A refusal there leaves
@@ -3463,6 +4058,7 @@ fn register_runtime_with_engine(
         ));
     }
 
+    drop(current_document);
     // Past the registration, on the same control-thread visit that read the
     // figure, and never before it: the command names an effect id, and the
     // graph refuses one its table does not hold yet. A push that fails leaves
@@ -3757,6 +4353,7 @@ fn reserve_attach_room(state: &AppState, instances: usize) -> Result<(), PluginC
 /// Everything a dormant record holds besides its runtime: what the engine
 /// record is written from, and what a refusal parks again.
 struct DormantRecord {
+    reload_receipt: Option<Arc<Mutex<HostedReloadReceipt>>>,
     name: String,
     parameters: Vec<PluginParameter>,
     has_gui: bool,
@@ -3774,9 +4371,11 @@ impl DormantRecord {
             chain_kind,
             load_resolution,
         } = dormant;
+        let reload_receipt = plugin.reload_receipt.clone();
         (
             plugin,
             Self {
+                reload_receipt,
                 name,
                 parameters,
                 has_gui,
@@ -3787,7 +4386,8 @@ impl DormantRecord {
     }
 
     fn parked_with(self, runtime: HostedRuntime) -> PluginInstanceData {
-        self.parked_as(Arc::new(SharedHostedPlugin::new(runtime)))
+        let plugin = Arc::new(wrap_hosted_runtime(runtime, self.reload_receipt.clone()));
+        self.parked_as(plugin)
     }
 
     fn parked_as(self, plugin: Arc<SharedHostedPlugin>) -> PluginInstanceData {
@@ -3808,6 +4408,8 @@ impl DormantRecord {
             has_gui: self.has_gui,
             chain_kind: self.chain_kind,
             load_resolution: &self.load_resolution,
+            reload_receipt: self.reload_receipt.as_ref(),
+            loading_document: None,
         }
     }
 }
@@ -4650,78 +5252,194 @@ pub(crate) fn read_plugin_state_chunk(
     })
 }
 
-/// Restore a loaded plugin instance's opaque state chunk.
-///
-/// Takes a borrowed slice so the raw IPC body can be handed straight through
-/// without a copy.
+struct PluginStateRestore {
+    runtime: RuntimeClone,
+    engine_owned: bool,
+    ticket: u64,
+}
+
+impl PluginStateRestore {
+    /// Pin the exact runtime and invalidate its previous accepted bytes
+    /// before a vendor call can be admitted. The caller holds the lifecycle
+    /// turn, which is released before the vendor call.
+    fn begin(
+        state: &AppState,
+        instance_id: &str,
+        document: &HostedPluginDocument,
+    ) -> Result<Self, PluginCommandError> {
+        let _current_document = document
+            .guard_current(state)
+            .ok_or(PluginCommandError::HostedDocumentChanged)?;
+        let (runtime, engine_owned) =
+            if let Some(runtime) = dormant_plugin_runtime(state, instance_id)? {
+                (runtime, false)
+            } else {
+                let engine_plugins = state
+                    .engine_plugins
+                    .lock()
+                    .map_err(PluginCommandError::lock("engine_plugins"))?;
+                let instance = engine_plugins.get(instance_id).ok_or_else(|| {
+                    PluginCommandError::NoInstance {
+                        instance_id: instance_id.to_string(),
+                    }
+                })?;
+                (RuntimeClone::engine_owned(&instance.runtime), true)
+            };
+
+        if let Some(receipt) = &runtime.reload_receipt {
+            let mut receipt = receipt
+                .lock()
+                .map_err(PluginCommandError::lock("hosted reload receipt"))?;
+            if receipt.owner != *document {
+                return Err(PluginCommandError::HostedDocumentChanged);
+            }
+            receipt.accepted_state_sha256 = None;
+        }
+        let ticket = runtime.begin_state_restore();
+        Ok(Self {
+            runtime,
+            engine_owned,
+            ticket,
+        })
+    }
+
+    /// Use the instance's own control gate, with no global or lifecycle lease
+    /// held. The pinned runtime outlives a teardown that overtakes this call.
+    fn apply(
+        &self,
+        state: &AppState,
+        plugin_state: &[u8],
+        document: &HostedPluginDocument,
+    ) -> Result<Option<Vec<PluginParameter>>, PluginCommandError> {
+        let admit =
+            || self.runtime.state_restore_is_current(self.ticket) && document.is_current(state);
+        let timeout = Duration::from_secs(2);
+        if self.engine_owned {
+            if let Some(parameters) = self
+                .runtime
+                .set_state_invalidating_pending_parameters(timeout, plugin_state, admit)
+                .map_err(PluginCommandError::StateWrite)?
+            {
+                return Ok(Some(parameters));
+            }
+        } else {
+            let restored = self
+                .runtime
+                .with_control(timeout, |plugin| {
+                    if !admit() {
+                        return Ok(false);
+                    }
+                    plugin.set_state(plugin_state)?;
+                    Ok(true)
+                })
+                .map_err(PluginCommandError::StateWrite)?;
+            if restored {
+                return Ok(None);
+            }
+        }
+
+        require_current_hosted_document(document, state)?;
+        Err(PluginCommandError::HostedRestoreSuperseded)
+    }
+
+    fn publish(
+        &self,
+        state: &AppState,
+        instance_id: &str,
+        document: &HostedPluginDocument,
+        digest: Option<String>,
+        parameters: Option<&[PluginParameter]>,
+    ) -> Result<(), PluginCommandError> {
+        let _current_document = document
+            .guard_current(state)
+            .ok_or(PluginCommandError::HostedDocumentChanged)?;
+        if !self.runtime.state_restore_is_current(self.ticket) {
+            return Err(PluginCommandError::HostedRestoreSuperseded);
+        }
+        if let Some(parameters) = parameters {
+            let mut engine_plugins = state
+                .engine_plugins
+                .lock()
+                .map_err(PluginCommandError::lock("engine_plugins"))?;
+            if let Some(instance) = engine_plugins
+                .get_mut(instance_id)
+                .filter(|instance| Arc::ptr_eq(&instance.runtime, &self.runtime))
+            {
+                self.record_accepted_state(digest)?;
+                instance.parameters = with_unchanged_text_carried(&instance.parameters, parameters);
+                return Ok(());
+            }
+        } else {
+            let plugins = state
+                .plugins
+                .lock()
+                .map_err(PluginCommandError::lock("plugins"))?;
+            if plugins
+                .get(instance_id)
+                .is_some_and(|instance| Arc::ptr_eq(&instance.plugin, &self.runtime))
+            {
+                return self.record_accepted_state(digest);
+            }
+        }
+        Err(PluginCommandError::HostedRestoreSuperseded)
+    }
+
+    fn publish_parameter_text(
+        &self,
+        state: &AppState,
+        instance_id: &str,
+        document: &HostedPluginDocument,
+        parameters: &[PluginParameter],
+    ) -> Result<(), PluginCommandError> {
+        let Some(_current_document) = document.guard_current(state) else {
+            return Ok(());
+        };
+        if !self.runtime.state_restore_is_current(self.ticket) {
+            return Ok(());
+        }
+        let mut engine_plugins = state
+            .engine_plugins
+            .lock()
+            .map_err(PluginCommandError::lock("engine_plugins"))?;
+        if let Some(instance) = engine_plugins
+            .get_mut(instance_id)
+            .filter(|instance| Arc::ptr_eq(&instance.runtime, &self.runtime))
+        {
+            merge_parameter_text(&mut instance.parameters, parameters);
+        }
+        Ok(())
+    }
+
+    fn record_accepted_state(&self, digest: Option<String>) -> Result<(), PluginCommandError> {
+        if let Some(receipt) = &self.runtime.reload_receipt {
+            receipt
+                .lock()
+                .map_err(PluginCommandError::lock("hosted reload receipt"))?
+                .accepted_state_sha256 = digest;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
 fn write_plugin_state_chunk(
     instance_id: &str,
     plugin_state: &[u8],
     state: &AppState,
 ) -> Result<(), PluginCommandError> {
-    if let Some(runtime) = dormant_plugin_runtime(state, instance_id)? {
-        return runtime
-            .with_control(std::time::Duration::from_secs(2), |plugin| {
-                plugin.set_state(plugin_state)
-            })
-            .map_err(PluginCommandError::StateWrite);
-    }
-
-    // Resolve the runtime under the map lock and release it before the restore.
-    // `set_state_invalidating_pending_parameters` waits up to 2 s for control
-    // access and then runs the plugin's own `set_state`, so holding the map lock
-    // across that work parks every other reader of this map for seconds.
-    let runtime = {
-        let engine_plugins = state
-            .engine_plugins
-            .lock()
-            .map_err(PluginCommandError::lock("engine_plugins"))?;
-        match engine_plugins.get(instance_id) {
-            Some(instance) => Arc::clone(&instance.runtime),
-            None => {
-                return Err(PluginCommandError::NoInstance {
-                    instance_id: instance_id.to_string(),
-                })
-            }
-        }
+    let document = HostedPluginDocument {
+        window_id: "fixture-window".into(),
+        document_id: "fixture-document".into(),
     };
-
-    let mut refreshed_parameters = runtime
-        .set_state_invalidating_pending_parameters(std::time::Duration::from_secs(2), plugin_state)
-        .map_err(PluginCommandError::StateWrite)?;
-
-    // The values are cached before the text pass: the pass can take half a
-    // second, and a parameter write accepted meanwhile is newer than this
-    // snapshot and must not be overwritten by it.
-    {
-        let mut engine_plugins = state
-            .engine_plugins
-            .lock()
-            .map_err(PluginCommandError::lock("engine_plugins"))?;
-        let Some(instance) = engine_plugins.get_mut(instance_id) else {
-            return Ok(());
-        };
-        // An unload+reload during the restore leaves a different runtime under
-        // the same id; the parameters the old one reported are not its values.
-        if !Arc::ptr_eq(&instance.runtime, &runtime) {
-            return Ok(());
-        }
-        instance.parameters =
-            with_unchanged_text_carried(&instance.parameters, &refreshed_parameters);
-    }
-
-    runtime.fill_parameter_text(&mut refreshed_parameters, PARAMETER_TEXT_BUDGET);
-
-    let mut engine_plugins = state
-        .engine_plugins
-        .lock()
-        .map_err(PluginCommandError::lock("engine_plugins"))?;
-    if let Some(instance) = engine_plugins.get_mut(instance_id) {
-        if Arc::ptr_eq(&instance.runtime, &runtime) {
-            merge_parameter_text(&mut instance.parameters, &refreshed_parameters);
-        }
-    }
-    Ok(())
+    state
+        .set_hosted_plugin_document(Some(document.clone()))
+        .map_err(PluginCommandError::Recorded)?;
+    crate::block_on_test(set_plugin_state_for_document(
+        instance_id,
+        plugin_state,
+        &document,
+        state,
+    ))
 }
 
 /// Read a plugin instance's opaque state chunk as raw bytes.
@@ -4749,9 +5467,47 @@ pub async fn get_plugin_state_bytes(
 pub async fn set_plugin_state_bytes(
     instance_id: String,
     plugin_state: &[u8],
+    document: HostedPluginDocument,
     state: &AppState,
 ) -> Result<(), String> {
-    write_plugin_state_chunk(&instance_id, plugin_state, state).map_err(|error| error.to_string())
+    set_plugin_state_for_document(&instance_id, plugin_state, &document, state)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn set_plugin_state_for_document(
+    instance_id: &str,
+    plugin_state: &[u8],
+    document: &HostedPluginDocument,
+    state: &AppState,
+) -> Result<(), PluginCommandError> {
+    let restore = {
+        let _runtime_guard = hold_plugin_runtime_gate().await;
+        let _lifecycle_guard = lock_plugin_lifecycle(instance_id).await;
+        PluginStateRestore::begin(state, instance_id, document)?
+    };
+    let parameters = restore.apply(state, plugin_state, document)?;
+    let digest = restore
+        .runtime
+        .reload_receipt
+        .as_ref()
+        .map(|_| state_digest(plugin_state));
+    {
+        let _runtime_guard = hold_plugin_runtime_gate().await;
+        let _lifecycle_guard = lock_plugin_lifecycle(instance_id).await;
+        restore.publish(state, instance_id, document, digest, parameters.as_deref())?;
+    }
+    if let Some(mut parameters) = parameters {
+        // The restore is already accepted. Text is optional and may wait on a
+        // vendor, so leave the lifecycle turn free and merge only current text.
+        restore
+            .runtime
+            .fill_parameter_text(&mut parameters, PARAMETER_TEXT_BUDGET);
+        let _runtime_guard = hold_plugin_runtime_gate().await;
+        let _lifecycle_guard = lock_plugin_lifecycle(instance_id).await;
+        restore.publish_parameter_text(state, instance_id, document, &parameters)?;
+    }
+    Ok(())
 }
 
 /// How long reading one instance's tail may wait for the audio thread to
@@ -5275,6 +6031,8 @@ mod tests {
                 has_gui: false,
                 chain_kind: DeviceKind::Effect,
                 load_resolution: &VettedRegistryEntry::fixture(),
+                reload_receipt: None,
+                loading_document: None,
             },
         )
         .err()
@@ -5296,6 +6054,313 @@ mod tests {
                 .expect("engine_plugins lock should be available")
                 .contains_key("mistuned-instance"),
             "a parked runtime leaves no engine registration behind"
+        );
+    }
+
+    #[test]
+    fn hosted_reload_restores_and_recovers_a_dormant_runtime() {
+        let plugins = LoadFixtureRoot::create("hosted-reload-dormant");
+        let state = AppState::default();
+        plugins.publish(
+            &state,
+            &[scanned("aaaa1111", "com.vendor.original", "clap")],
+        );
+        let saved = [48, 61, 35];
+        let request = HostedReloadRequest {
+            project_id: "aaaa4050-9999-4368-851f-c754297c6180".into(),
+            device_id: "saved-device".into(),
+            saved_state_sha256: Some(state_digest(&saved)),
+        };
+        let activate = |document: &HostedPluginDocument| {
+            crate::block_on_test(activate_plugin_with_backend(
+                PluginActivation {
+                    plugin_id: PluginId("aaaa1111".into()),
+                    instance_id: PluginInstanceId("dormant".into()),
+                    scope: Some((document, Some(&request))),
+                },
+                &NoWindowHost,
+                &state,
+                plugins.scan_policy(),
+                unexpected_rescan,
+                |_, _, _, _, _| {
+                    Ok(ClapWrapper::new_engine_owned_command_fixture(
+                        "Dormant fixture",
+                        vec![0],
+                        false,
+                    )
+                    .into())
+                },
+            ))
+        };
+        let outgoing = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "outgoing".into(),
+        };
+        state
+            .set_hosted_plugin_document(Some(outgoing.clone()))
+            .unwrap();
+        let loaded = activate(&outgoing).unwrap();
+        assert_eq!(loaded.disposition, PluginActivationDisposition::Loaded);
+        assert_eq!(loaded.instance.engine_plugin_id, None);
+
+        crate::block_on_test(set_plugin_state_bytes(
+            "dormant".into(),
+            &saved,
+            outgoing,
+            &state,
+        ))
+        .unwrap();
+        let before = dormant_plugin_runtime(&state, "dormant").unwrap().unwrap();
+        let incoming = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "incoming".into(),
+        };
+        state
+            .set_hosted_plugin_document(Some(incoming.clone()))
+            .unwrap();
+        let adopted = activate(&incoming).unwrap();
+        assert_eq!(adopted.disposition, PluginActivationDisposition::Adopted);
+        assert_eq!(adopted.instance.engine_plugin_id, None);
+        let after = dormant_plugin_runtime(&state, "dormant").unwrap().unwrap();
+        assert!(Arc::ptr_eq(&before, &after));
+        assert_eq!(read_plugin_state_chunk("dormant", &state).unwrap(), saved);
+    }
+
+    #[test]
+    fn hosted_reload_requires_the_same_runtime_and_accepted_saved_state() {
+        let plugins = LoadFixtureRoot::create("hosted-reload-receipt");
+        let state = Arc::new(AppState::default());
+        let (engine, _commands, _retired) =
+            daw_engine::engine_handle_for_command_capture(64).unwrap();
+        *state.engine.lock().unwrap() = Some(engine);
+        plugins.publish(
+            &state,
+            &[
+                scanned("aaaa1111", "com.vendor.original", "clap"),
+                scanned("bbbb2222", "com.vendor.other", "clap"),
+            ],
+        );
+        let outgoing = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "first".into(),
+        };
+        let current = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "third".into(),
+        };
+        let overtaking = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "next".into(),
+        };
+        let other_window = HostedPluginDocument {
+            window_id: "other".into(),
+            document_id: "fourth".into(),
+        };
+        let publish = |document: &HostedPluginDocument| {
+            *state.hosted_plugin_document.write().unwrap() = Some(document.clone());
+        };
+        let saved = [9, 74, 101, 3, 225];
+        let identity = |project: &str, device: &str, bytes: &[u8]| HostedReloadRequest {
+            project_id: project.into(),
+            device_id: device.into(),
+            saved_state_sha256: Some(state_digest(bytes)),
+        };
+        let project = "aaaa4050-9999-4368-851f-c754297c6180";
+        let wanted = identity(project, "device", &saved);
+        let sibling = identity(project, "sibling-device", &[57]);
+        let constructions = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let overtake_on_vendor_entry = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let activate = |document: &HostedPluginDocument,
+                        request: &HostedReloadRequest,
+                        plugin: &str,
+                        instance: &str| {
+            let observed = Arc::clone(&constructions);
+            let overtaking_document = overtaking.clone();
+            let flag = Arc::clone(&overtake_on_vendor_entry);
+            let owner = Arc::downgrade(&state);
+            crate::block_on_test(activate_plugin_with_backend(
+                PluginActivation {
+                    plugin_id: PluginId(plugin.into()),
+                    instance_id: PluginInstanceId(instance.into()),
+                    scope: Some((document, Some(request))),
+                },
+                &NoWindowHost,
+                &state,
+                plugins.scan_policy(),
+                unexpected_rescan,
+                move |_, _, _, _, _| {
+                    observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let mut fixture = ClapWrapper::new_engine_owned_command_fixture(
+                        "Receipt fixture",
+                        vec![0],
+                        false,
+                    );
+                    fixture.set_engine_owned_command_fixture_parameters(vec![
+                        plugin_parameter(7, 0.25),
+                        plugin_parameter(8, 0.4),
+                    ]);
+                    fixture.observe_engine_owned_command_fixture_vendor_calls(Box::new(
+                        move || {
+                            if flag.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                                *owner
+                                    .upgrade()
+                                    .unwrap()
+                                    .hosted_plugin_document
+                                    .write()
+                                    .unwrap() = Some(overtaking_document.clone());
+                            }
+                        },
+                    ));
+                    Ok(fixture.into())
+                },
+            ))
+        };
+        let restore = |document: &HostedPluginDocument, instance: &str, bytes: &[u8]| {
+            crate::block_on_test(set_plugin_state_bytes(
+                instance.into(),
+                bytes,
+                document.clone(),
+                &state,
+            ))
+        };
+        publish(&outgoing);
+        let first = activate(&outgoing, &wanted, "aaaa1111", "instance").unwrap();
+        assert_eq!(first.disposition, PluginActivationDisposition::Loaded);
+        activate(&outgoing, &sibling, "aaaa1111", "sibling").unwrap();
+        restore(&outgoing, "instance", &saved).unwrap();
+        restore(&outgoing, "sibling", &[57]).unwrap();
+        assert!(matches!(
+            activate(&outgoing, &wanted, "aaaa1111", "instance"),
+            Err(PluginCommandError::InstanceAlreadyExists { .. })
+        ));
+
+        publish(&other_window);
+        assert!(matches!(
+            activate(&other_window, &wanted, "aaaa1111", "instance"),
+            Err(PluginCommandError::InstanceAlreadyExists { .. })
+        ));
+        let live_runtime = engine_fixture_runtime(&state, "instance");
+        live_runtime
+            .with_control(Duration::from_secs(2), |plugin| {
+                plugin.set_engine_owned_command_fixture_parameters(vec![
+                    parameter_with_text(7, 0.9, "vendor value"),
+                    plugin_parameter(8, 0.4),
+                ])
+            })
+            .expect("the vendor can change its own value while the renderer is absent");
+        assert!(!live_runtime.has_pending_parameter_writes());
+        assert_eq!(
+            state.engine_plugins.lock().unwrap()["instance"].parameters[0].value,
+            0.25,
+            "the vendor-side change does not update the host write cache"
+        );
+        publish(&current);
+        assert!(restore(&outgoing, "instance", &[255]).is_err());
+        assert!(restore(&current, "instance", &[255]).is_err());
+        let wrong_project = identity("a0b35d77-a909-4290-8582-e2031164dc69", "device", &saved);
+        let wrong_device = identity(project, "wrong-device", &saved);
+        let wrong_chunk = identity(project, "device", &[3, 74, 101, 9, 225]);
+        for (request, plugin, instance) in [
+            (&wrong_project, "aaaa1111", "instance"),
+            (&wrong_device, "aaaa1111", "instance"),
+            (&wrong_chunk, "aaaa1111", "instance"),
+            (&wanted, "bbbb2222", "instance"),
+            (&wanted, "aaaa1111", "sibling"),
+        ] {
+            assert!(matches!(
+                activate(&current, request, plugin, instance),
+                Err(PluginCommandError::InstanceAlreadyExists { .. })
+            ));
+        }
+        let adopted = activate(&current, &wanted, "aaaa1111", "instance").unwrap();
+        assert_eq!(adopted.disposition, PluginActivationDisposition::Adopted);
+        assert_eq!(
+            adopted.instance.engine_plugin_id,
+            first.instance.engine_plugin_id
+        );
+        assert!(Arc::ptr_eq(
+            &live_runtime,
+            &engine_fixture_runtime(&state, "instance")
+        ));
+        assert_eq!(
+            adopted.instance.parameters[0].value, 0.9,
+            "adoption reports the retained runtime's live parameter"
+        );
+        assert_eq!(
+            adopted.instance.parameters[0].display_text.as_deref(),
+            Some("vendor value")
+        );
+        assert_eq!(read_plugin_state_chunk("instance", &state).unwrap(), saved);
+        assert_eq!(
+            read_plugin_state_chunk("sibling", &state).unwrap(),
+            vec![57]
+        );
+        crate::block_on_test(set_plugin_parameter(
+            PluginInstanceId("instance".into()),
+            8,
+            0.6,
+            &state,
+        ))
+        .unwrap();
+        assert!(live_runtime.has_pending_parameter_writes());
+        let current_parameters = crate::block_on_test(get_plugin_parameters(
+            PluginInstanceId("instance".into()),
+            &state,
+        ))
+        .unwrap();
+        assert_eq!(
+            current_parameters
+                .iter()
+                .map(|parameter| (parameter.id, parameter.value))
+                .collect::<Vec<_>>(),
+            [(7, 0.9), (8, 0.6)],
+            "a pending host write keeps both the adopted vendor value and the new host value"
+        );
+        assert_eq!(constructions.load(std::sync::atomic::Ordering::Relaxed), 2);
+        let loaded = activate(&current, &wanted, "aaaa1111", "new-instance").unwrap();
+        assert_eq!(loaded.disposition, PluginActivationDisposition::Loaded);
+        assert_ne!(
+            loaded.instance.engine_plugin_id,
+            first.instance.engine_plugin_id
+        );
+
+        // The vendor was already inside its load when the new document
+        // committed. Its old runtime may finish, but it cannot produce an
+        // accepted restore receipt for either the old or the changed bytes.
+        let overtaken_bytes = [255, 254];
+        overtake_on_vendor_entry.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(restore(&current, "instance", &overtaken_bytes)
+            .expect_err("a restore overtaken inside the vendor must refuse")
+            .contains("document changed"));
+        assert_eq!(
+            read_plugin_state_chunk("instance", &state).unwrap(),
+            overtaken_bytes
+        );
+        for request in [&wanted, &identity(project, "device", &overtaken_bytes)] {
+            assert!(matches!(
+                activate(&overtaking, request, "aaaa1111", "instance"),
+                Err(PluginCommandError::InstanceAlreadyExists { .. })
+            ));
+        }
+        assert_eq!(
+            read_plugin_state_chunk("sibling", &state).unwrap(),
+            vec![57]
+        );
+        write_plugin_parameter(PluginInstanceId("sibling".into()), 7, 0.6, &state).unwrap();
+        let sibling_runtime = engine_fixture_runtime(&state, "sibling");
+        assert!(sibling_runtime.has_pending_parameter_writes());
+        let adopted_sibling = activate(&overtaking, &sibling, "aaaa1111", "sibling").unwrap();
+        assert_eq!(
+            adopted_sibling.disposition,
+            PluginActivationDisposition::Adopted
+        );
+        assert!(Arc::ptr_eq(
+            &sibling_runtime,
+            &engine_fixture_runtime(&state, "sibling")
+        ));
+        assert_eq!(
+            adopted_sibling.instance.parameters[0].value, 0.6,
+            "adoption retains the accepted host value until the audio callback applies it"
         );
     }
 
@@ -6035,11 +7100,10 @@ mod tests {
         engine_plugins.remove(instance_id);
     }
 
-    /// The restore's own `set_state` is parked, the instance is unloaded, and
-    /// the restore is released. There is nothing left to refresh, and the
-    /// restore that already reached the plugin is not an error.
+    /// A vendor write on the pinned runtime is not an accepted restore if
+    /// the instance leaves the registry before the command can publish.
     #[test]
-    fn write_plugin_state_chunk_succeeds_for_an_instance_unloaded_during_the_restore() {
+    fn write_plugin_state_chunk_refuses_an_instance_unloaded_before_restore_publication() {
         let state = Arc::new(AppState::default());
         // Call 0 is set_state.
         let (set_state_started, go) =
@@ -6057,9 +7121,13 @@ mod tests {
         let outcome = restore.join().expect("the restore thread must not panic");
 
         assert!(
-            outcome.is_ok(),
-            "an unload during the restore leaves nothing to refresh: {outcome:?}"
+            matches!(outcome, Err(PluginCommandError::HostedRestoreSuperseded)),
+            "an unload before settlement leaves no resident instance to accept the restore: {outcome:?}"
         );
+        assert!(matches!(
+            read_plugin_state_chunk("instance-restore-unloaded", &state),
+            Err(PluginCommandError::NoInstance { .. })
+        ));
     }
 
     /// The restore's text pass is parked, the instance is unloaded, and the
@@ -6638,10 +7706,12 @@ mod tests {
 
             let writer = scope.spawn(move || {
                 write_plugin_state_chunk("instance-swapped-restore", &[9, 8, 7], state_ref)
-                    .map_err(|error| error.to_string())
             });
 
-            assert_eq!(writer.join().expect("writer thread"), Ok(()));
+            assert!(matches!(
+                writer.join().expect("writer thread"),
+                Err(PluginCommandError::HostedRestoreSuperseded)
+            ));
             control_holder
                 .join()
                 .expect("control holder thread")
@@ -7080,6 +8150,8 @@ mod tests {
                 has_gui: false,
                 chain_kind: DeviceKind::Effect,
                 load_resolution: &VettedRegistryEntry::fixture(),
+                reload_receipt: None,
+                loading_document: None,
             },
         )
         .err()
@@ -7146,6 +8218,8 @@ mod tests {
                 has_gui: false,
                 chain_kind: DeviceKind::Effect,
                 load_resolution: &VettedRegistryEntry::fixture(),
+                reload_receipt: None,
+                loading_document: None,
             },
         );
         let Ok(registration) = registration else {
@@ -11539,7 +12613,6 @@ mod tests {
         std::fs::write(&plugin_path, b"the plugin the helper reads").expect("fixture written");
         let state = state_with_registry_file(&root);
 
-        let swapped_path = plugin_path.clone();
         let scan = crate::block_on_test(scan_plugins_with_backend(
             vec![root.display().to_string()],
             false,
@@ -11547,11 +12620,10 @@ mod tests {
             UNCONSTRAINED_SCAN_BUDGET,
             &state,
             move |_format, path, _timeout| {
-                // The helper has read the file; now something else replaces it.
-                let replacement = swapped_path.with_extension("replacement");
-                std::fs::write(&replacement, b"a file no helper ever read")
-                    .expect("replacement written");
-                std::fs::rename(&replacement, path).expect("replacement renamed over");
+                // The helper has read the file; now an in-place write changes
+                // its bytes without changing its inode.
+                std::fs::write(path, b"a file no helper ever read")
+                    .expect("replacement written in place");
                 Ok(vec![descriptor("com.vendor.swapped")])
             },
             fake_successful_instance_scan,
@@ -11624,12 +12696,10 @@ mod tests {
             &state,
             fake_successful_descriptor_scan,
             |_format, path: &Path, _plugin_id, _timeout| {
-                // The instance helper has inspected the file; now something
-                // else replaces it.
-                let replacement = path.with_extension("replacement");
-                std::fs::write(&replacement, b"a file no helper ever read")
-                    .expect("replacement written");
-                std::fs::rename(&replacement, path).expect("replacement renamed over");
+                // The instance helper has inspected the file; now an in-place
+                // write changes its bytes without changing its inode.
+                std::fs::write(path, b"a file no helper ever read")
+                    .expect("replacement written in place");
                 Ok(scanner::ScannedInstance::default())
             },
         ))
@@ -12798,6 +13868,59 @@ mod tests {
         assert_eq!(names, vec!["Kept.clap".to_string()], "{walk_errors:?}");
     }
 
+    /// A real directory (not a link) renamed into the root's place between
+    /// authorization and open must be refused rather than opened as the root.
+    #[test]
+    fn a_real_directory_renamed_into_the_roots_place_between_authorization_and_open_is_refused() {
+        let temp_root = kept_and_planted_tree("real-dir-swap-between-auth-and-open");
+        let root = temp_root.join("root");
+        let policy = PluginScanPolicy::with_allowed_roots(vec![root.clone()]);
+
+        let (ranked, mut errors) = prepare_authorized_scan_roots(&policy, vec![root.clone()]);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(ranked.len(), 1);
+
+        std::fs::rename(&root, temp_root.join("moved")).expect("root moved aside");
+        std::fs::rename(temp_root.join("outside"), &root).expect("replacement moved into place");
+
+        let opened = open_authorized_scan_roots(&policy, ranked, &mut errors);
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert!(opened.is_empty(), "{opened:?}");
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("it no longer resolves to the authorized folder")),
+            "{errors:?}"
+        );
+    }
+
+    /// A missing root that becomes a real directory between authorization and
+    /// open was not present when authorized and must be refused.
+    #[test]
+    fn an_absent_root_replaced_by_a_real_directory_before_open_is_refused() {
+        let temp_root = kept_and_planted_tree("absent-dir-replaced-before-open");
+        let missing = temp_root.join("missing");
+        let policy = PluginScanPolicy::with_allowed_roots(vec![missing.clone()]);
+
+        let (ranked, mut errors) = prepare_authorized_scan_roots(&policy, vec![missing.clone()]);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(ranked.len(), 1);
+
+        std::fs::rename(temp_root.join("outside"), &missing).expect("replacement moved into place");
+
+        let opened = open_authorized_scan_roots(&policy, ranked, &mut errors);
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert!(opened.is_empty(), "{opened:?}");
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("it no longer resolves to the authorized folder")),
+            "{errors:?}"
+        );
+    }
+
     /// The same window one level down: a folder the walk has opened is
     /// swapped for a link before the walk lists it.
     #[test]
@@ -12860,6 +13983,826 @@ mod tests {
         assert!(
             matches!(below_the_link, Err(PinRefusal::Link | PinRefusal::Moved)),
             "{below_the_link:?}"
+        );
+    }
+
+    #[test]
+    fn a_candidate_whose_parent_was_replaced_with_another_directory_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("candidate-parent-replaced");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        let moved = temp_root.join("moved");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim = vendor.join("B-Victim.clap");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::hard_link(&victim, outside.join("B-Victim.clap")).expect("hard link created");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let vendor_path = vendor.clone();
+        let outside_path = outside.clone();
+        let moved_path = moved.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::rename(&vendor_path, &moved_path).expect("vendor moved aside");
+                    std::fs::rename(&outside_path, &vendor_path).expect("outside moved into place");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("it no longer resolves to the authorized folder")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[test]
+    fn a_candidate_whose_parent_was_swapped_for_a_link_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("candidate-parent-swapped-link");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        let moved = temp_root.join("moved");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim = vendor.join("B-Victim.clap");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::write(outside.join("B-Victim.clap"), b"planted").expect("planted written");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let vendor_path = vendor.clone();
+        let outside_path = outside.clone();
+        let moved_path = moved.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::rename(&vendor_path, &moved_path).expect("vendor moved aside");
+                    link_directory(&outside_path, &vendor_path);
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_candidate_swapped_for_a_link_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("candidate-swapped-link");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim = vendor.join("B-Victim.clap");
+        let planted = outside.join("Planted.clap");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::write(&planted, b"planted").expect("planted written");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let victim_path = victim.clone();
+        let planted_path = planted.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::remove_file(&victim_path).expect("victim removed");
+                    std::os::unix::fs::symlink(&planted_path, &victim_path)
+                        .expect("symlink planted");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[test]
+    fn a_candidate_replaced_with_a_different_file_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("candidate-replaced-file");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim = vendor.join("B-Victim.clap");
+        let replacement = outside.join("Replacement.clap");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::write(&replacement, b"replacement").expect("replacement written");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let victim_path = victim.clone();
+        let replacement_path = replacement.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::rename(&replacement_path, &victim_path)
+                        .expect("replacement renamed over victim");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("it no longer resolves to the authorized folder")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_candidate_swapped_for_a_link_during_descriptor_scan_is_refused_before_instance_scan() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("candidate-link-during-descriptor");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let victim = vendor.join("Victim.clap");
+        let planted = outside.join("Planted.clap");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::write(&planted, b"planted").expect("planted written");
+
+        let state = AppState::default();
+        let instance_calls = scan_call_log();
+        let victim_path = victim.clone();
+        let planted_path = planted.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, _timeout| {
+                if path == victim_path {
+                    std::fs::remove_file(&victim_path).expect("victim removed");
+                    std::os::unix::fs::symlink(&planted_path, &victim_path)
+                        .expect("symlink planted");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(Arc::clone(&instance_calls)),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&instance_calls, &victim), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(result.quarantined.is_empty(), "{:?}", result.quarantined);
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_candidate_swapped_for_a_link_during_instance_scan_is_refused_before_publish() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("candidate-link-during-instance");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let victim = vendor.join("Victim.clap");
+        let planted = outside.join("Planted.clap");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::write(&planted, b"planted").expect("planted written");
+
+        let state = AppState::default();
+        let victim_path = victim.clone();
+        let planted_path = planted.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, _timeout| Ok(vec![descriptor_for(path)]),
+            move |_format, path, _plugin_id, _timeout| {
+                if path == victim_path {
+                    std::fs::remove_file(&victim_path).expect("victim removed");
+                    std::os::unix::fs::symlink(&planted_path, &victim_path)
+                        .expect("symlink planted");
+                }
+                Ok(ScannedInstance::default())
+            },
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(result.quarantined.is_empty(), "{:?}", result.quarantined);
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[test]
+    fn a_cached_candidate_whose_parent_was_replaced_after_the_walk_is_not_reused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("cached-candidate-parent-replaced");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        let moved = temp_root.join("moved");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim = vendor.join("B-Victim.clap");
+        std::fs::write(&trigger, b"trigger-v1").expect("trigger written");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::hard_link(&victim, outside.join("B-Victim.clap")).expect("hard link created");
+
+        let state = state_with_registry_file(&temp_root);
+        let first_scan =
+            scan_fixture_root(&root, false, &state, &scan_call_log(), &scan_call_log());
+        assert_eq!(first_scan.plugins.len(), 2, "{:?}", first_scan.plugins);
+
+        std::fs::write(&trigger, b"trigger-version-2").expect("trigger updated");
+
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let vendor_path = vendor.clone();
+        let outside_path = outside.clone();
+        let moved_path = moved.clone();
+        let second_scan = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::rename(&vendor_path, &moved_path).expect("vendor moved aside");
+                    std::fs::rename(&outside_path, &vendor_path).expect("outside moved into place");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("second scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim), 0);
+        assert!(
+            !second_scan
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            second_scan.plugins
+        );
+        assert!(
+            second_scan
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("it no longer resolves to the authorized folder")),
+            "{:?}",
+            second_scan.errors
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_bundle_candidate_whose_module_becomes_a_symlink_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("bundle-module-symlink");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim_bundle = vendor.join("B-Victim.clap");
+        let victim_macos = victim_bundle.join("Contents").join("MacOS");
+        let victim_module = victim_macos.join("B-Victim");
+        let planted = outside.join("Planted");
+        std::fs::create_dir_all(&victim_macos).expect("bundle created");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim_module, b"victim-module").expect("victim module written");
+        std::fs::write(&planted, b"planted-module").expect("planted written");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let victim_module_path = victim_module.clone();
+        let planted_path = planted.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::remove_file(&victim_module_path).expect("module removed");
+                    std::os::unix::fs::symlink(&planted_path, &victim_module_path)
+                        .expect("module symlinked");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim_bundle), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim_bundle.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim_bundle.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_bundle_candidate_whose_module_becomes_a_dangling_symlink_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("bundle-module-dangling-symlink");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim_bundle = vendor.join("B-Victim.clap");
+        let victim_macos = victim_bundle.join("Contents").join("MacOS");
+        let victim_module = victim_macos.join("B-Victim");
+        let missing_target = outside.join("DoesNotExist");
+        std::fs::create_dir_all(&victim_macos).expect("bundle created");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim_module, b"victim-module").expect("victim module written");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let victim_module_path = victim_module.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::remove_file(&victim_module_path).expect("module removed");
+                    std::os::unix::fs::symlink(&missing_target, &victim_module_path)
+                        .expect("dangling module symlinked");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim_bundle), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim_bundle.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim_bundle.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_vst3_bundle_candidate_whose_moduleinfo_becomes_a_symlink_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("vst3-moduleinfo-symlink");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let resources_victim = vendor.join("B-ResourcesVictim.vst3");
+        let contents_victim = vendor.join("C-ContentsVictim.vst3");
+        let resources_info = resources_victim
+            .join("Contents")
+            .join("Resources")
+            .join("moduleinfo.json");
+        let contents_info = contents_victim.join("Contents").join("moduleinfo.json");
+        let outside_info = outside.join("moduleinfo.json");
+        std::fs::create_dir_all(resources_info.parent().expect("resources parent"))
+            .expect("resources bundle created");
+        std::fs::create_dir_all(contents_info.parent().expect("contents parent"))
+            .expect("contents bundle created");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&resources_info, b"{}").expect("resources moduleinfo written");
+        std::fs::write(&contents_info, b"{}").expect("contents moduleinfo written");
+        std::fs::write(&outside_info, b"{}").expect("outside moduleinfo written");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let resources_info_path = resources_info.clone();
+        let contents_info_path = contents_info.clone();
+        let outside_info_path = outside_info.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::remove_file(&resources_info_path).expect("resources info removed");
+                    std::os::unix::fs::symlink(&outside_info_path, &resources_info_path)
+                        .expect("resources info symlinked");
+                    std::fs::remove_file(&contents_info_path).expect("contents info removed");
+                    std::os::unix::fs::symlink(&outside_info_path, &contents_info_path)
+                        .expect("contents info symlinked");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &resources_victim), 0);
+        assert_eq!(scan_calls_for(&descriptor_calls, &contents_victim), 0);
+        assert!(
+            !result.plugins.iter().any(|plugin| plugin.path
+                == resources_victim.display().to_string()
+                || plugin.path == contents_victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result.errors.iter().any(|error| error
+                .contains(&resources_victim.display().to_string())
+                && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+        assert!(
+            result.errors.iter().any(|error| error
+                .contains(&contents_victim.display().to_string())
+                && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_vst3_bundle_candidate_whose_info_plist_becomes_a_symlink_after_the_walk_is_refused() {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("vst3-info-plist-symlink");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim_bundle = vendor.join("B-Victim.vst3");
+        let victim_contents = victim_bundle.join("Contents");
+        let victim_plist = victim_contents.join("Info.plist");
+        let outside_plist = outside.join("Info.plist");
+        std::fs::create_dir_all(&victim_contents).expect("bundle created");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim_plist, b"<plist/>").expect("victim plist written");
+        std::fs::write(&outside_plist, b"<plist/>").expect("outside plist written");
+
+        let state = AppState::default();
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let victim_plist_path = victim_plist.clone();
+        let outside_plist_path = outside_plist.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            false,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::remove_file(&victim_plist_path).expect("plist removed");
+                    std::os::unix::fs::symlink(&outside_plist_path, &victim_plist_path)
+                        .expect("plist symlinked");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("scan should succeed");
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim_bundle), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim_bundle.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim_bundle.display().to_string())
+                    && error.contains("Skipping symlinked plugin path: ")),
+            "{:?}",
+            result.errors
+        );
+    }
+
+    #[test]
+    fn a_quarantined_candidate_whose_parent_was_replaced_after_the_walk_stays_quarantined_on_retry()
+    {
+        let _scan_serial = SCAN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let temp_root = created_temp_scan_root("quarantined-parent-replaced-retry");
+        let root = temp_root.join("root");
+        let vendor = root.join("Vendor");
+        let outside = temp_root.join("outside");
+        let moved = temp_root.join("moved");
+        std::fs::create_dir_all(&vendor).expect("vendor created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        let trigger = vendor.join("A-Trigger.clap");
+        let victim = vendor.join("B-Victim.clap");
+        std::fs::write(&trigger, b"trigger").expect("trigger written");
+        std::fs::write(&victim, b"victim").expect("victim written");
+        std::fs::hard_link(&victim, outside.join("B-Victim.clap")).expect("hard link created");
+
+        let state = AppState::default();
+        state.plugin_registry_store.quarantine_failure(
+            &victim,
+            "Plugin scan helper timed out".to_string(),
+            1,
+        );
+
+        let descriptor_calls = scan_call_log();
+        let descriptor_log = Arc::clone(&descriptor_calls);
+        let trigger_path = trigger.clone();
+        let vendor_path = vendor.clone();
+        let outside_path = outside.clone();
+        let moved_path = moved.clone();
+        let result = crate::block_on_test(scan_plugins_with_backend(
+            vec![root.display().to_string()],
+            true,
+            PluginScanPolicy::with_allowed_roots(vec![root.clone()]),
+            UNCONSTRAINED_SCAN_BUDGET,
+            &state,
+            move |_format, path, timeout| {
+                record_scan_call(&descriptor_log, path, timeout);
+                if path == trigger_path {
+                    std::fs::rename(&vendor_path, &moved_path).expect("vendor moved aside");
+                    std::fs::rename(&outside_path, &vendor_path).expect("outside moved into place");
+                }
+                Ok(vec![descriptor_for(path)])
+            },
+            recording_instance_scan(scan_call_log()),
+        ))
+        .expect("retry scan should succeed");
+        let still_quarantined = state
+            .plugin_registry_store
+            .is_quarantined(&victim)
+            .is_some();
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert_eq!(scan_calls_for(&descriptor_calls, &victim), 0);
+        assert!(
+            !result
+                .plugins
+                .iter()
+                .any(|plugin| plugin.path == victim.display().to_string()),
+            "{:?}",
+            result.plugins
+        );
+        assert!(
+            still_quarantined,
+            "victim must stay quarantined on failed bind"
+        );
+        assert!(
+            result
+                .quarantined
+                .iter()
+                .any(|entry| entry.path == victim.display().to_string()),
+            "{:?}",
+            result.quarantined
+        );
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.contains(&victim.display().to_string())
+                    && error.contains("it no longer resolves to the authorized folder")),
+            "{:?}",
+            result.errors
         );
     }
 
@@ -14247,13 +16190,6 @@ mod tests {
 
     // ── Scan deduplication: one plugin, however many copies are installed ──
 
-    fn candidate(path: &str, format: PluginFormat) -> scanner::ScanCandidate {
-        scanner::ScanCandidate {
-            path: PathBuf::from(path),
-            format,
-        }
-    }
-
     /// The rule the VST3 specification states for its own folders, applied to
     /// the identity field every hosted format fills.
     #[test]
@@ -14304,20 +16240,51 @@ mod tests {
     /// survivor is the first sighting, which is the higher-priority root's.
     #[test]
     fn a_path_walked_under_two_roots_is_scanned_once() {
+        let temp_root = created_temp_scan_root("dedup-two-roots");
+        let user_root = temp_root.join("user");
+        let system_root = temp_root.join("system");
+        let user_reverb = user_root.join("Reverb.vst3");
+        let system_delay = system_root.join("Delay.vst3");
+        std::fs::create_dir_all(&user_reverb).expect("user reverb bundle created");
+        std::fs::create_dir_all(&system_delay).expect("system delay bundle created");
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut user_candidates = Vec::new();
+        let mut system_candidates = Vec::new();
+        let mut errors = Vec::new();
+        let mut notices = Vec::new();
+        let pinned_user = PinnedDirectory::open(&user_root).expect("user root opens");
+        let pinned_system = PinnedDirectory::open(&system_root).expect("system root opens");
+        assert!(scanner::scan_directory_bounded(
+            &pinned_user,
+            &mut user_candidates,
+            &mut errors,
+            &mut notices,
+            (MAX_SCAN_CANDIDATES, deadline),
+        ));
+        assert!(scanner::scan_directory_bounded(
+            &pinned_system,
+            &mut system_candidates,
+            &mut errors,
+            &mut notices,
+            (MAX_SCAN_CANDIDATES, deadline),
+        ));
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(user_candidates.len(), 1, "{user_candidates:?}");
+        assert_eq!(system_candidates.len(), 1, "{system_candidates:?}");
+        let expected = vec![user_candidates[0].clone(), system_candidates[0].clone()];
         let mut candidates = vec![
-            candidate("/user/Reverb.vst3", PluginFormat::Vst3),
-            candidate("/system/Delay.vst3", PluginFormat::Vst3),
-            candidate("/user/Reverb.vst3", PluginFormat::Vst3),
+            user_candidates[0].clone(),
+            system_candidates[0].clone(),
+            user_candidates[0].clone(),
         ];
 
         retain_first_candidate_per_path(&mut candidates);
 
         assert_eq!(
-            candidates,
-            vec![
-                candidate("/user/Reverb.vst3", PluginFormat::Vst3),
-                candidate("/system/Delay.vst3", PluginFormat::Vst3),
-            ],
+            candidates, expected,
             "deduplication must not reorder the roots it was given"
         );
     }
@@ -16217,6 +18184,179 @@ mod tests {
                 .map_err(|error| error.to_string()),
             Ok(()),
             "the instance must answer again once the held call has returned"
+        );
+    }
+
+    fn assert_scoped_restore_releases_teardown(keyed: bool) {
+        let _gate_serial = serialize_against_exclusive_gate_holds();
+        let (state, calls) = dormant_state_with_a_held_instance();
+        let document = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "source".into(),
+        };
+        state
+            .set_hosted_plugin_document(Some(document.clone()))
+            .unwrap();
+        let held_call = hold_a_call_inside_the_plugin(&state, &calls, move |state| {
+            crate::block_on_test(set_plugin_state_bytes(
+                "held".into(),
+                &[10, 23],
+                document,
+                state,
+            ))
+        });
+
+        let unload_state = Arc::clone(&state);
+        let unloaded = answer_within(move || {
+            crate::block_on_test(unload_plugin(
+                keyed.then(|| PluginInstanceId("held".into())),
+                &NoWindowHost,
+                &unload_state,
+            ))
+            .map(|reply| (reply.unloaded_instance_ids, reply.errors))
+        });
+        let removed_while_held = !locked_or_poisoned(&state.plugins).contains_key("held");
+        let sibling_present_while_held = locked_or_poisoned(&state.plugins).contains_key("other");
+        let teardown_while_held = !locked_or_poisoned(&calls.teardown_threads).is_empty();
+        if keyed && removed_while_held {
+            locked_or_poisoned(&state.plugins).insert(
+                "held".into(),
+                PluginInstanceData::dormant_fixture(
+                    ClapWrapper::new_engine_owned_command_fixture("Replacement", vec![38], false)
+                        .into(),
+                ),
+            );
+        }
+        drop(calls.release);
+        let late_restore = held_call
+            .join()
+            .expect("the released vendor call must return");
+
+        let expected = if keyed {
+            vec!["held"]
+        } else {
+            vec!["held", "other"]
+        };
+        assert_eq!(
+            unloaded,
+            Some(Ok((
+                expected.into_iter().map(str::to_string).collect(),
+                vec![]
+            ))),
+            "the teardown must answer while the vendor restore is held"
+        );
+        assert!(removed_while_held);
+        assert_eq!(sibling_present_while_held, keyed);
+        assert!(
+            !teardown_while_held,
+            "the pinned runtime must outlive its vendor call"
+        );
+        assert!(
+            late_restore.is_err(),
+            "a retired runtime must not publish a restore"
+        );
+        if keyed {
+            assert_eq!(read_plugin_state_chunk("held", &state).unwrap(), [38]);
+        }
+    }
+
+    #[test]
+    fn hosted_reload_scoped_restore_allows_keyed_teardown_before_vendor_returns() {
+        assert_scoped_restore_releases_teardown(true);
+    }
+
+    #[test]
+    fn hosted_reload_scoped_restore_allows_global_teardown_before_vendor_returns() {
+        assert_scoped_restore_releases_teardown(false);
+    }
+
+    #[test]
+    fn hosted_reload_metadata_read_allows_global_teardown_before_vendor_returns() {
+        let _gate_serial = serialize_against_exclusive_gate_holds();
+        let fixture = LoadFixtureRoot::create("held-hosted-recovery");
+        let (state, calls) = dormant_state_with_a_held_instance();
+        let (engine, _commands, _retired) =
+            daw_engine::engine_handle_for_command_capture(64).unwrap();
+        *state.engine.lock().unwrap() = Some(engine);
+        fixture.publish(
+            &state,
+            &[scanned("aaaa1111", "com.vendor.original", "clap")],
+        );
+        let original = crate::block_on_test(resolve_plugin_registry_entry(
+            "aaaa1111",
+            &state,
+            fixture.scan_policy(),
+            unexpected_rescan,
+        ))
+        .unwrap();
+        let outgoing = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "source".into(),
+        };
+        let current = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "successor".into(),
+        };
+        let request = HostedReloadRequest {
+            project_id: "aaaa4050-9999-4368-851f-c754297c6180".into(),
+            device_id: "saved-device".into(),
+            saved_state_sha256: Some(state_digest(&[7, 26])),
+        };
+        {
+            let mut plugins = state.plugins.lock().unwrap();
+            let held = plugins.get_mut("held").unwrap();
+            held.load_resolution = original;
+            Arc::get_mut(&mut held.plugin).unwrap().reload_receipt =
+                Some(Arc::new(Mutex::new(HostedReloadReceipt {
+                    owner: outgoing,
+                    project_id: request.project_id().unwrap(),
+                    device_id: request.device_id.clone(),
+                    plugin_id: "aaaa1111".into(),
+                    accepted_state_sha256: request.saved_state_sha256.clone(),
+                })));
+        }
+        state
+            .set_hosted_plugin_document(Some(current.clone()))
+            .unwrap();
+        let held_call = hold_a_call_inside_the_plugin(&state, &calls, move |state| {
+            crate::block_on_test(activate_plugin_with_backend(
+                PluginActivation {
+                    plugin_id: PluginId("aaaa1111".into()),
+                    instance_id: PluginInstanceId("held".into()),
+                    scope: Some((&current, Some(&request))),
+                },
+                &NoWindowHost,
+                state,
+                fixture.scan_policy(),
+                unexpected_rescan,
+                |_, _, _, _, _| panic!("recovery must use the retained instance"),
+            ))
+        });
+        let unload_state = Arc::clone(&state);
+        let unloaded = answer_within(move || {
+            crate::block_on_test(unload_plugin(None, &NoWindowHost, &unload_state))
+                .map(|reply| reply.unloaded_instance_ids)
+        });
+        let removed_while_held = locked_or_poisoned(&state.plugins).is_empty();
+        let teardown_while_held = !locked_or_poisoned(&calls.teardown_threads).is_empty();
+        drop(calls.release);
+        let late_recovery = held_call
+            .join()
+            .expect("the released metadata call must return");
+
+        assert_eq!(
+            unloaded,
+            Some(Ok(vec!["held".into(), "other".into()])),
+            "global teardown must answer while the recovery read is held in vendor code"
+        );
+        assert!(removed_while_held);
+        assert!(
+            !teardown_while_held,
+            "the pinned runtime must outlive its vendor call"
+        );
+        assert!(
+            late_recovery.is_err(),
+            "a retired runtime must not transfer ownership"
         );
     }
 

@@ -5,6 +5,8 @@ type GlueMidiClipDataInput = {
     sources: readonly {
         beatOffset: number;
         clipId: string;
+        timelineEndBeat?: number;
+        timelineStartBeat?: number;
         visibleEndBeat: number;
         visibleStartBeat: number;
     }[];

@@ -23,6 +23,26 @@ describe('applySoloLogic', () => {
         ]);
     });
 
+    it('keeps disabled tracks muted when no tracks are soloed', () => {
+        const tracks = [
+            TrackDummy.create({ id: 'a', disabled: true, muted: false }),
+            TrackDummy.create({ id: 'b', disabled: false, muted: false }),
+        ];
+
+        const result = applySoloLogic({
+            tracks,
+            soloMode: 'sip',
+            savedGains: new Map(),
+            liveStripTrackIds: new Set(['a', 'b']),
+        });
+
+        expect(result.actions).toEqual([
+            { type: 'setMute', trackId: 'a', muted: true },
+            { type: 'setMute', trackId: 'b', muted: false },
+        ]);
+        expect(result.soloGatedTrackIds).toEqual(new Set(['a']));
+    });
+
     it('keeps solo-safe and routed tracks audible in SIP mode', () => {
         const tracks = [
             TrackDummy.create({ id: 'bus', kind: 'bus', soloed: true }),
@@ -65,6 +85,91 @@ describe('applySoloLogic', () => {
             { type: 'setMute', trackId: 'a', muted: true },
             { type: 'setMute', trackId: 'b', muted: true },
         ]);
+    });
+
+    it('keeps disabled tracks muted across soloed, solo-safe, bus-routed, and PFL states', () => {
+        const tracks = [
+            TrackDummy.create({ id: 'bus', kind: 'bus', soloed: true }),
+            TrackDummy.create({ id: 'disabled-routed', disabled: true, outputId: 'bus' }),
+            TrackDummy.create({ id: 'disabled-safe', disabled: true, soloSafe: true }),
+        ];
+
+        const result = applySoloLogic({
+            tracks,
+            soloMode: 'sip',
+            savedGains: new Map(),
+            liveStripTrackIds: new Set(['bus', 'disabled-routed', 'disabled-safe']),
+        });
+
+        expect(result.actions).toEqual([
+            { type: 'setMute', trackId: 'bus', muted: false },
+            { type: 'setMute', trackId: 'disabled-routed', muted: true },
+            { type: 'setMute', trackId: 'disabled-safe', muted: true },
+        ]);
+        expect(result.soloGatedTrackIds).toEqual(new Set(['disabled-routed', 'disabled-safe']));
+
+        const savedGains = new Map([
+            ['a', 0.4],
+            ['disabled-safe', 0.5],
+            ['disabled-routed', 0.6],
+        ]);
+        const pflTracks = [
+            TrackDummy.create({ id: 'b', soloed: true }),
+            TrackDummy.create({ id: 'bus', kind: 'bus', soloed: true }),
+            TrackDummy.create({ id: 'a', disabled: true, soloed: true, gain: 0.4 }),
+            TrackDummy.create({ id: 'disabled-safe', disabled: true, soloSafe: true, gain: 0.5 }),
+            TrackDummy.create({ id: 'disabled-routed', disabled: true, outputId: 'bus', gain: 0.6 }),
+        ];
+        const pflResult = applySoloLogic({
+            tracks: pflTracks,
+            soloMode: 'pfl',
+            savedGains,
+            liveStripTrackIds: new Set(['b', 'bus', 'a', 'disabled-safe', 'disabled-routed']),
+        });
+
+        expect(pflResult.actions).toContainEqual({ type: 'setMute', trackId: 'a', muted: true });
+        expect(pflResult.actions).toContainEqual({ type: 'setGain', trackId: 'a', gain: 0.4 });
+        expect(pflResult.actions).toContainEqual({ type: 'setMute', trackId: 'disabled-safe', muted: true });
+        expect(pflResult.actions).toContainEqual({ type: 'setGain', trackId: 'disabled-safe', gain: 0.5 });
+        expect(pflResult.actions).toContainEqual({ type: 'setMute', trackId: 'disabled-routed', muted: true });
+        expect(pflResult.actions).toContainEqual({ type: 'setGain', trackId: 'disabled-routed', gain: 0.6 });
+        expect(pflResult.savedGains.has('a')).toBe(false);
+        expect(pflResult.savedGains.has('disabled-safe')).toBe(false);
+        expect(pflResult.savedGains.has('disabled-routed')).toBe(false);
+        expect(pflResult.soloGatedTrackIds).toEqual(new Set(['a', 'disabled-safe', 'disabled-routed']));
+    });
+
+    it('ignores solo state on disabled tracks and disabled routing buses', () => {
+        const tracks = [
+            TrackDummy.create({ id: 'a', disabled: true, soloed: true }),
+            TrackDummy.create({ id: 'b', disabled: false, muted: false }),
+        ];
+
+        const result = applySoloLogic({
+            tracks,
+            soloMode: 'sip',
+            savedGains: new Map(),
+            liveStripTrackIds: new Set(['a', 'b']),
+        });
+
+        expect(result.actions).toEqual([
+            { type: 'setMute', trackId: 'a', muted: true },
+            { type: 'setMute', trackId: 'b', muted: false },
+        ]);
+        expect(result.soloGatedTrackIds).toEqual(new Set(['a']));
+
+        const busTracks = [
+            TrackDummy.create({ id: 'live-solo', soloed: true }),
+            TrackDummy.create({ id: 'disabled-bus', kind: 'bus', disabled: true, soloed: true }),
+            TrackDummy.create({ id: 'feeder', outputId: 'disabled-bus' }),
+        ];
+        const busResult = applySoloLogic({
+            tracks: busTracks,
+            soloMode: 'sip',
+            savedGains: new Map(),
+            liveStripTrackIds: new Set(['live-solo', 'disabled-bus', 'feeder']),
+        });
+        expect(busResult.actions).toContainEqual({ type: 'setMute', trackId: 'feeder', muted: true });
     });
 
     it('saves and restores PFL gains without mutating the input state', () => {
@@ -179,6 +284,28 @@ describe('applySoloLogic', () => {
             });
 
             expect([...result.soloGatedTrackIds]).toEqual([]);
+        });
+
+        it('keeps disabled tracks solo-gated when no solo is engaged while leaving non-disabled muted tracks ungated', () => {
+            const tracks = [
+                TrackDummy.create({ id: 'disabled', disabled: true, muted: false }),
+                TrackDummy.create({ id: 'user-muted', disabled: false, muted: true }),
+                TrackDummy.create({ id: 'active', disabled: false, muted: false }),
+            ];
+
+            const result = applySoloLogic({
+                tracks,
+                soloMode: 'sip',
+                savedGains: new Map(),
+                liveStripTrackIds: new Set(['disabled', 'user-muted', 'active']),
+            });
+
+            expect(result.actions).toEqual([
+                { type: 'setMute', trackId: 'disabled', muted: true },
+                { type: 'setMute', trackId: 'user-muted', muted: true },
+                { type: 'setMute', trackId: 'active', muted: false },
+            ]);
+            expect(result.soloGatedTrackIds).toEqual(new Set(['disabled']));
         });
 
         it('separates a user mute from a solo gate on the same non-soloed track', () => {

@@ -13,6 +13,7 @@ import { scheduleAudioClips } from '../../scheduling/scheduleAudioClips';
 import { recordingLifecycle } from '../recordingLifecycle';
 import { toggleRecording } from '../toggleRecording';
 
+import type { EnsureTrackStripsResult } from '../../ensureTrackStrips';
 import type { startPlayheadScheduler } from '../../playheadScheduler/startPlayheadScheduler';
 
 type TestRecordingClip = {
@@ -42,7 +43,7 @@ type AudioClock = {
 const mocks = vi.hoisted(() => ({
     resumeEngine: vi.fn<() => Promise<void>>(),
     notifyUser: vi.fn<(...args: unknown[]) => void>(),
-    ensureTrackStrips: vi.fn<() => void>(),
+    ensureTrackStrips: vi.fn<() => EnsureTrackStripsResult>(() => ({ status: 'ready', externalPluginActivations: [] })),
     getAudioContext: vi.fn<() => AudioClock>(),
     getTrackStoreState: vi.fn<() => { tracks: { id: string; kind: 'audio'; armed: boolean }[] }>(),
     commitRecording: vi.fn<(clip: TestRecordingClip) => Promise<void>>(() => Promise.resolve()),

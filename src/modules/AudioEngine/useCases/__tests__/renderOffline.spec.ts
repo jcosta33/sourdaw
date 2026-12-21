@@ -187,7 +187,7 @@ describe('renderOffline', () => {
             readonly destination = {};
 
             createGain() {
-                return { gain: { value: 0 }, connect: vi.fn() };
+                return { gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
             }
         }
         vi.stubGlobal('OfflineAudioContext', TestOfflineAudioContext);
@@ -219,7 +219,7 @@ describe('renderOffline', () => {
             readonly destination = {};
 
             createGain() {
-                return { gain: { value: 0 }, connect: vi.fn() };
+                return { gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
             }
         }
         vi.stubGlobal('OfflineAudioContext', TestOfflineAudioContext);
@@ -309,7 +309,7 @@ describe('renderOffline effective audibility (OE-4)', () => {
             readonly destination = {};
 
             createGain() {
-                return { gain: { value: 0 }, connect: vi.fn() };
+                return { gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
             }
         }
         vi.stubGlobal('OfflineAudioContext', TestOfflineAudioContext);
@@ -343,7 +343,7 @@ describe('renderOffline effective audibility (OE-4)', () => {
                 readonly destination = {};
                 readonly sampleRate = 44_100;
                 createGain() {
-                    return { gain: { value: 1 }, connect: vi.fn() };
+                    return { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() };
                 }
                 createStereoPanner() {
                     return { pan: { value: 0 }, connect: vi.fn() };
@@ -911,7 +911,7 @@ describe('renderOffline effective audibility (OE-4)', () => {
                     readonly currentTime = 0;
 
                     createGain() {
-                        return { gain: { value: 0 }, connect: vi.fn() };
+                        return { gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
                     }
                 }
                 vi.stubGlobal('OfflineAudioContext', TestOfflineAudioContext);
@@ -975,7 +975,7 @@ describe('renderOffline residual branches', () => {
         class TestOfflineAudioContext {
             readonly destination = {};
             createGain() {
-                return { gain: { value: 0 }, connect: vi.fn() };
+                return { gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
             }
         }
         vi.stubGlobal('OfflineAudioContext', TestOfflineAudioContext);

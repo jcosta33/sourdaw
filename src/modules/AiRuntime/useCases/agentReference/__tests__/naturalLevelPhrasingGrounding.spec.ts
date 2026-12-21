@@ -255,6 +255,41 @@ describe('natural level phrasing grounds the call its words ask for', () => {
         ]);
     });
 
+    describe('with an indexed track whose name without the index is the send bus name', () => {
+        const vocalsSend = { busId: 'bus-reverb', level: 1, preFader: false };
+        const reverbContext: ProjectContext = {
+            ...projectContext,
+            tracks: [
+                createTrack({ id: 'track-vocals', name: 'Vocals', sends: [vocalsSend] }),
+                createTrack({ id: 'bus-reverb', name: 'Reverb', kind: 'bus' }),
+                createTrack({ id: 'track-01-reverb', name: '01 Reverb' }),
+                createTrack({ id: 'master', name: 'Master', kind: 'master' }),
+            ],
+        };
+        const expectedPayload = {
+            trackId: 'track-vocals',
+            busId: 'bus-reverb',
+            expectedLevel: 1,
+            expectedPreFader: false,
+        };
+
+        it.each([
+            ['Set the Vocals send to the Reverb to -12 dB.', { levelDb: -12 }],
+            ['set the Vocals send to Reverb to -12 dB', { levelDb: -12 }],
+            ['Lower the Vocals send to the Reverb by 4 dB.', { deltaDb: -4 }],
+            ['lower Vocals send to Reverb by 4 dB', { deltaDb: -4 }],
+        ])('grounds "%s" on the bus beside the 01 Reverb track', (prompt, figure) => {
+            const result = bridge(
+                [{ name: 'setSend', arguments: { trackId: 'track-vocals', busId: 'bus-reverb', ...figure } }],
+                prompt,
+                reverbContext
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([{ type: 'setSend', payload: { ...expectedPayload, ...figure } }]);
+        });
+    });
+
     it('grounds a send fed into a bus the same request adds', () => {
         const result = bridge(
             [

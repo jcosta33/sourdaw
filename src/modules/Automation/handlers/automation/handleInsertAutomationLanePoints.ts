@@ -7,6 +7,7 @@ import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type AutomationPointSnapshot } from '../../events/automationSnapshots';
 import { findRawAutomationLane } from '../../services/findRawAutomationLane';
+import { automationParameterUnavailableReasonPort } from '../../useCases/automation/automationParameterRangeDependencies';
 import { restoreAutomationLanePoints } from '../../useCases/automation/restoreAutomationLanePoints';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
 
@@ -28,7 +29,11 @@ const ROOT_DOCUMENT = 'root';
 // The command kernel clones materialized arguments. Authenticate the original
 // replay object at that seam, then retain the installed root for its clone.
 const replayInverses = new WeakSet<InsertAutomationLanePoints>();
-type PreparedAuthority = { rootIdentity: string; isCurrent: (() => boolean) | undefined };
+type PreparedAuthority = {
+    rootIdentity: string;
+    isCurrent: (() => boolean) | undefined;
+    recordedReplay: boolean;
+};
 const preparedAuthorities = new WeakMap<InsertAutomationLanePoints, PreparedAuthority>();
 
 function hasOwner(lane: Readonly<Record<string, unknown>>, owner: InsertionOwner): boolean {
@@ -78,10 +83,15 @@ function canReplayRedo(
     );
 }
 
-function rememberPreparedAuthority(action: InsertAutomationLanePoints, context?: HandlerMaterializationContext): void {
+function rememberPreparedAuthority(
+    action: InsertAutomationLanePoints,
+    context?: HandlerMaterializationContext,
+    recordedReplay = false
+): void {
     preparedAuthorities.set(action, {
         rootIdentity: captureProjectRootIdentity(),
         isCurrent: context?.recordedRedo?.isCurrent,
+        recordedReplay,
     });
 }
 
@@ -100,7 +110,7 @@ function materializeInsertion(action: InsertAutomationLanePoints, context?: Hand
     const payload = action.payload;
     if (Object.hasOwn(payload, 'capture') || Object.hasOwn(payload, 'direction')) {
         if (canReplay(action, context) && isCapturedLaneInsertion(payload)) {
-            rememberPreparedAuthority(action, context);
+            rememberPreparedAuthority(action, context, true);
         }
         return;
     }
@@ -132,9 +142,28 @@ function materializeInsertion(action: InsertAutomationLanePoints, context?: Hand
     }
 }
 
+function findUnavailableReasonForFreshInsertion(action: InsertAutomationLanePoints): string | null {
+    const authority = preparedAuthorities.get(action);
+    if (authority === undefined || authority.recordedReplay || action.payload.direction !== undefined) {
+        return null;
+    }
+    const { owner } = action.payload;
+    if (!isInsertionOwner(owner)) {
+        return null;
+    }
+    const reason = automationParameterUnavailableReasonPort.read()({
+        trackId: owner.trackId,
+        parameterTargetId: owner.parameterId,
+    });
+    return reason ? `Automation is unavailable: ${reason}` : null;
+}
+
 export const handleInsertAutomationLanePoints = createHandler<'insertAutomationLanePoints'>({
     materializeCommandArguments: materializeInsertion,
     materializeCommandArgumentsAt: 'execution',
+    validate: (action) => findUnavailableReasonForFreshInsertion(action) === null,
+    validationRefusalReason: findUnavailableReasonForFreshInsertion,
+    admitForwardDispatch: findUnavailableReasonForFreshInsertion,
     describe: (action) => {
         const { insertion } = action.payload;
         let label = 'Add automation point';
