@@ -28,7 +28,7 @@ import {
     registerAudioEngine,
     restoreCachedAudioBuffersFromIdb,
 } from '#/modules/AudioEngine/useCases';
-import { configureCollaborationAssetOwner } from '#/modules/Collaboration/useCases';
+import { configureCollaborationAssetOwner } from '#/modules/Collaboration/ports';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { executeAppAction } from '#/modules/Command/useCases';
 import { registerCrdtStorageRuntime, resetCrdtProjectAuthority } from '#/modules/CrdtDocument/useCases';
