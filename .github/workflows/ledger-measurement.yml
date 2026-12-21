@@ -97,9 +97,9 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Lint
-        # ESLint's auto concurrency starts one worker per pair of runner cores,
-        # and each worker builds its own full type-aware program; the duplicates
-        # exhaust the runner's memory, so full-tree lint runs in one process (#8927).
+        # ESLint auto concurrency starts worker threads that each build their own
+        # full type-aware program. One process keeps one program; the heap
+        # ceiling for it is set in scripts/runLint.ts (#8927).
         env:
           SOURDAW_LINT_CONCURRENCY: 'off'
           SOURDAW_LINT_THREADS: '0'

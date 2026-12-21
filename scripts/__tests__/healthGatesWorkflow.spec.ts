@@ -5107,7 +5107,7 @@ describe('health gates workflow contract', () => {
         });
     });
 
-    it('runs every full-tree lint in one ESLint process instead of one type-aware program per worker', () => {
+    it('runs every full-tree lint without ESLint worker threads so no worker duplicates the type-aware program', () => {
         const fullLintSteps: ReadonlyArray<readonly [string, UnknownRecord]> = [
             ['validation.yml', stepNamed(jobAt(validationWorkflow, 'lint'), 'Lint')],
             ['nightly.yml', stepNamed(jobAt(nightly, 'lint'), 'Lint')],

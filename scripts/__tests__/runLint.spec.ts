@@ -439,7 +439,7 @@ describe('linter parallelism', () => {
 
 describe('eslint heap ceiling', () => {
     it('raises the ceiling when nothing else has set one', () => {
-        expect(eslintEnvironment({}).NODE_OPTIONS).toBe('--max-old-space-size=6144');
+        expect(eslintEnvironment({}).NODE_OPTIONS).toBe('--max-old-space-size=8192');
     });
 
     it('defers to an ancestor that already set one', () => {
@@ -454,7 +454,7 @@ describe('eslint heap ceiling', () => {
 
     it('keeps unrelated node options', () => {
         expect(eslintEnvironment({ NODE_OPTIONS: '--enable-source-maps' }).NODE_OPTIONS).toBe(
-            '--enable-source-maps --max-old-space-size=6144'
+            '--enable-source-maps --max-old-space-size=8192'
         );
     });
 
