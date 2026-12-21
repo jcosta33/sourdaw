@@ -220,10 +220,12 @@ type RenderTabContent = (activeBottomTab: BottomTabValue, requestedAgentRun: { r
 
 type TabRenderer = (requestedAgentRun: { runId: string } | null) => ReactNode;
 
+const renderRoutingTab: TabRenderer = () => <RoutingMatrix />;
+
 const TAB_RENDERERS: Partial<Record<BottomTabValue, TabRenderer>> = {
     editor: () => <ClipView />,
     mixer: () => <MixerPanel style={{ height: '100%' }} />,
-    routing: () => <RoutingMatrix />,
+    routing: renderRoutingTab,
     automation: () => <AutomationBottomPanel />,
     session: () => <SessionView />,
     analysis: () => <AnalysisPanel />,
@@ -236,7 +238,7 @@ const TAB_RENDERERS: Partial<Record<BottomTabValue, TabRenderer>> = {
 };
 
 const renderBottomTabContent: RenderTabContent = (activeBottomTab, requestedAgentRun) => {
-    const renderTab = TAB_RENDERERS[activeBottomTab] ?? TAB_RENDERERS.routing;
+    const renderTab = TAB_RENDERERS[activeBottomTab] ?? renderRoutingTab;
     return renderTab(requestedAgentRun);
 };
 
