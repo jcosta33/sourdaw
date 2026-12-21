@@ -52,25 +52,33 @@ function releaseYeastVoices(noteData: ActiveNoteData): void {
 }
 
 function releaseFermenterVoice(noteData: ActiveNoteData, input: ActiveNoteReleaseInput): void {
-    if (!noteData.fermenterDeviceId) return;
+    if (!noteData.fermenterDeviceId) {
+        return;
+    }
     const strip = input.getTrackStrip(noteData.instrumentTrackId);
     findDeviceNode(strip, noteData.fermenterDeviceId)?.fermenterControls?.noteOff(noteData.note);
 }
 
 function releaseGrandBouleVoice(noteData: ActiveNoteData, input: ActiveNoteReleaseInput): void {
-    if (!noteData.grandBouleDeviceId) return;
+    if (!noteData.grandBouleDeviceId) {
+        return;
+    }
     const strip = input.getTrackStrip(noteData.instrumentTrackId);
     findDeviceNode(strip, noteData.grandBouleDeviceId)?.grandBouleControls?.noteOff(noteData.note);
 }
 
 function releaseLevainVoice(noteData: ActiveNoteData, input: ActiveNoteReleaseInput): void {
-    if (!noteData.levainDeviceId) return;
+    if (!noteData.levainDeviceId) {
+        return;
+    }
     const strip = input.getTrackStrip(noteData.instrumentTrackId);
     findDeviceNode(strip, noteData.levainDeviceId)?.levainControls?.noteOff(noteData.note);
 }
 
 function releaseCrumbsVoice(noteData: ActiveNoteData, input: ActiveNoteReleaseInput): void {
-    if (!noteData.crumbsDeviceId) return;
+    if (!noteData.crumbsDeviceId) {
+        return;
+    }
     const strip = input.getTrackStrip(noteData.instrumentTrackId);
     findDeviceNode(strip, noteData.crumbsDeviceId)?.crumbsControls?.noteOff(noteData.note);
 }
