@@ -378,6 +378,7 @@ describe('required validation plan classification', () => {
             expect.arrayContaining([
                 ...RESOURCE_GUARD_SPECS,
                 'scripts/resourceGuard.ts',
+                'scripts/resourceGuardProcessStart.ts',
                 'scripts/resourceGuardProcessTree.ts',
                 'scripts/resourceGuardStorage.ts',
                 'scripts/resourceGuardStorageProcessProof.ts',
@@ -386,7 +387,11 @@ describe('required validation plan classification', () => {
         );
         expect(closure.every((path) => path.startsWith('scripts/'))).toBe(true);
         expect(closure.filter((path) => selectValidationPlan([path]).profile !== 'broad')).toEqual([]);
-        for (const path of ['scripts/resourceGuardProcessTree.ts', 'scripts/resourceGuardStorageProcessProof.ts']) {
+        for (const path of [
+            'scripts/resourceGuardProcessStart.ts',
+            'scripts/resourceGuardProcessTree.ts',
+            'scripts/resourceGuardStorageProcessProof.ts',
+        ]) {
             expect(selectValidationPlan([path])).toMatchObject({ profile: 'broad', codeql: true });
         }
     });
