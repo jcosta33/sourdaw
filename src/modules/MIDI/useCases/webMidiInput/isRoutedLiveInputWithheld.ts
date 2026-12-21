@@ -6,9 +6,9 @@ import type { TrackStoreState } from '#/modules/Arrangement/stores';
 
 /**
  * A routed source's own strip no longer gates the voices its live input reaches:
- * the notes go to the destination instrument (or the parent Toaster), whose strip
- * is not muted. Withhold that input while the source itself or its routed
- * destination is muted or disabled.
+ * the notes go to the destination instrument (or the parent Toaster). Withhold
+ * that input while the source itself is muted or disabled, or its routed
+ * destination is disabled.
  *
  * This mirrors the scheduler's source gate: a routed MIDI source is withheld
  * outright, while a Toaster child keeps the scheduler's muted cue-send exception

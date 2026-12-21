@@ -164,8 +164,9 @@ export const handleWebMidiNoteOn = inject({
             }
 
             // The note remains registered so its recording and its future
-            // note-off survive a mute; only voicing on the routed destination
-            // is withheld while the source track is muted or disabled.
+            // note-off survive a withheld route; only voicing on the routed
+            // destination is withheld while the source is muted or disabled,
+            // or the destination itself is disabled.
             if (isRoutedLiveInputWithheld(deps.getTrackStoreState(), targetTrackId)) {
                 return;
             }
