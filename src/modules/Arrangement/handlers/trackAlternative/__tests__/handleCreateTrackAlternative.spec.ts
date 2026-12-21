@@ -41,6 +41,138 @@ describe('handleCreateTrackAlternative', () => {
         vi.restoreAllMocks();
     });
 
+    it('validate refuses an alternative id already held by a device', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    activeAlternativeId: 'alt1',
+                    clips: [{ id: 'clip1' }],
+                    alternatives: [{ id: 'alt1', name: 'Alt 1', clips: [] }],
+                    devices: [{ id: 'device-1', name: 'EQ', type: 'builtin-eq', bypassed: false, parameterValues: {} }],
+                },
+            ],
+        });
+        const action = {
+            type: 'createTrackAlternative' as const,
+            payload: {
+                trackId: 't1',
+                name: 'New Alt',
+                duplicateActive: false,
+                alternativeId: 'device-1',
+            },
+        };
+
+        expect(handleCreateTrackAlternative.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
+    });
+
+    it('refuses execute when the alternative id collides with a device id and writes nothing', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    activeAlternativeId: 'alt1',
+                    clips: [{ id: 'clip1' }],
+                    alternatives: [{ id: 'alt1', name: 'Alt 1', clips: [] }],
+                    devices: [{ id: 'device-1', name: 'EQ', type: 'builtin-eq', bypassed: false, parameterValues: {} }],
+                },
+            ],
+        });
+
+        const result = handleCreateTrackAlternative.execute({
+            type: 'createTrackAlternative',
+            payload: {
+                trackId: 't1',
+                name: 'New Alt',
+                duplicateActive: false,
+                alternativeId: 'device-1',
+            },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.setTrackStoreState).not.toHaveBeenCalled();
+    });
+
+    it('creates an alternative with an explicitly unused id', () => {
+        const action = {
+            type: 'createTrackAlternative',
+            payload: { trackId: 't1', name: 'New Alt', duplicateActive: false, alternativeId: 'alt-unused' },
+        } as const;
+
+        expect(handleCreateTrackAlternative.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(true);
+        const result = handleCreateTrackAlternative.execute(action);
+        expect(result).toEqual({ status: 'written' });
+        const newState = mocks.setTrackStoreState.mock.calls[0]?.[0];
+        expect(newState.tracks[0].activeAlternativeId).toBe('alt-unused');
+    });
+
+    it('refuses a minted clip id that collides with a device id and writes nothing', () => {
+        const uuid = '00000000-0000-4000-8000-000000000000';
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    activeAlternativeId: 'alt1',
+                    clips: [{ id: 'clip1' }],
+                    alternatives: [{ id: 'alt1', name: 'Alt 1', clips: [] }],
+                    devices: [
+                        {
+                            id: `clip-${uuid}`,
+                            name: 'EQ',
+                            type: 'builtin-eq',
+                            bypassed: false,
+                            parameterValues: {},
+                        },
+                    ],
+                },
+            ],
+        });
+        const randomUuid = vi.spyOn(crypto, 'randomUUID').mockReturnValue(uuid);
+
+        const result = handleCreateTrackAlternative.execute({
+            type: 'createTrackAlternative',
+            payload: {
+                trackId: 't1',
+                name: 'New Alt',
+                duplicateActive: true,
+                alternativeId: 'alt-unused',
+            },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(randomUuid).toHaveBeenCalledTimes(1);
+        expect(mocks.setTrackStoreState).not.toHaveBeenCalled();
+    });
+
+    it('refuses a minted clip id that repeats the new alternative id', () => {
+        const uuid = '00000000-0000-4000-8000-000000000000';
+        const duplicateId = `clip-${uuid}`;
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    activeAlternativeId: 'alt1',
+                    clips: [{ id: 'clip1' }],
+                    alternatives: [{ id: 'alt1', name: 'Alt 1', clips: [] }],
+                },
+            ],
+        });
+        vi.spyOn(crypto, 'randomUUID').mockReturnValue(uuid);
+
+        const result = handleCreateTrackAlternative.execute({
+            type: 'createTrackAlternative',
+            payload: {
+                trackId: 't1',
+                name: 'New Alt',
+                duplicateActive: true,
+                alternativeId: duplicateId,
+            },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.setTrackStoreState).not.toHaveBeenCalled();
+    });
+
     it('creates a new empty alternative and switches to it', () => {
         const result = handleCreateTrackAlternative.execute({
             type: 'createTrackAlternative',

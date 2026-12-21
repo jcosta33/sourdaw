@@ -1,6 +1,7 @@
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { hasRepeatedEntityId, projectUsesEntityId } from '../models/ProjectEntityIds';
+import { getHeldClips } from '../models/TrackAlternativeClips';
 import { trackEntityIds, trackUsesEntityId } from '../models/TrackUsesEntityId';
 import { decodeTrackSnapshot } from '../stores/trackStore';
 import { getTrackStoreState } from '../useCases/getTrackStoreState';
@@ -13,15 +14,24 @@ type BatchEntityIdState = {
     readonly introducedIds: IntroducedIdOwnership;
     readonly candidateTrackIds: Set<string>;
     readonly alternativeClips: Map<string, Set<string>>;
+    readonly freedIdsByTrack: Map<string, Set<string>>;
 };
 
 function createBatchEntityIdState(): BatchEntityIdState {
-    return { introducedIds: new Map(), candidateTrackIds: new Set(), alternativeClips: new Map() };
+    return {
+        introducedIds: new Map(),
+        candidateTrackIds: new Set(),
+        alternativeClips: new Map(),
+        freedIdsByTrack: new Map(),
+    };
 }
 
 function addIntroducedId(state: BatchEntityIdState, id: string | undefined, ownerTrackId: string | null = null): void {
     if (id !== undefined && id.length > 0) {
         state.introducedIds.set(id, ownerTrackId);
+        for (const freed of state.freedIdsByTrack.values()) {
+            freed.delete(id);
+        }
     }
 }
 
@@ -33,6 +43,36 @@ function addOwnedIds(
     for (const id of ids) {
         addIntroducedId(state, id, ownerTrackId);
     }
+}
+
+function addFreedIds(state: BatchEntityIdState, trackId: string, ids: readonly string[]): void {
+    let freed = state.freedIdsByTrack.get(trackId);
+    if (freed === undefined) {
+        freed = new Set();
+        state.freedIdsByTrack.set(trackId, freed);
+    }
+    for (const id of ids) {
+        if (id.length === 0) {
+            continue;
+        }
+        state.introducedIds.delete(id);
+        state.alternativeClips.delete(id);
+        for (const clipIds of state.alternativeClips.values()) {
+            clipIds.delete(id);
+        }
+        freed.add(id);
+    }
+}
+
+function addFreedClipIds(
+    state: BatchEntityIdState,
+    trackId: string,
+    expectedClips: readonly { readonly id: string }[],
+    replacementClips: readonly { readonly id: string }[]
+): void {
+    const replacementIds = new Set(replacementClips.map((clip) => clip.id));
+    const freedIds = expectedClips.filter((clip) => !replacementIds.has(clip.id)).map((clip) => clip.id);
+    addFreedIds(state, trackId, freedIds);
 }
 
 function rememberAlternativeClips(state: BatchEntityIdState, alternativeId: string, clipIds: readonly string[]): void {
@@ -101,6 +141,17 @@ function collectClipCreateIntroductions(action: AppAction, state: BatchEntityIdS
     }
     if (action.type === 'glueClips') {
         addIntroducedId(state, action.payload.targetClipId);
+        const { expected, replacement } = action.payload;
+        if (expected !== undefined && replacement !== undefined) {
+            addFreedClipIds(state, expected.trackId, expected.clips, replacement.clips);
+        } else {
+            const track = getTrackStoreState()?.tracks.find((candidate) =>
+                candidate.clips.some((clip) => action.payload.clipIds.includes(clip.id))
+            );
+            if (track !== undefined) {
+                addFreedIds(state, track.id, action.payload.clipIds);
+            }
+        }
         return true;
     }
     return false;
@@ -112,36 +163,34 @@ function collectClipRestoreIntroductions(action: AppAction, state: BatchEntityId
         return true;
     }
     if (action.type === 'restoreClipSplitState') {
-        addIntroducedId(state, action.payload.clipId);
-        addIntroducedId(state, action.payload.rightClipId);
+        const { expected, replacement } = action.payload;
+        const expectedClips = [expected.leftClip];
+        const replacementClips = [replacement.leftClip];
+        if (expected.rightClip !== null) {
+            expectedClips.push(expected.rightClip);
+        }
+        if (replacement.rightClip !== null) {
+            replacementClips.push(replacement.rightClip);
+        }
+        addOwnedIds(
+            state,
+            replacement.trackId,
+            replacementClips.map((clip) => clip.id)
+        );
+        addFreedClipIds(state, replacement.trackId, expectedClips, replacementClips);
         return true;
     }
     if (action.type === 'restoreClipGlueState') {
+        const { expected, replacement } = action.payload;
         addOwnedIds(
             state,
-            action.payload.replacement.trackId,
-            action.payload.replacement.clips.map((clip) => clip.id)
+            replacement.trackId,
+            replacement.clips.map((clip) => clip.id)
         );
+        addFreedClipIds(state, replacement.trackId, expected.clips, replacement.clips);
         return true;
     }
     return false;
-}
-
-function addTrackClipStateReplacement(
-    state: BatchEntityIdState,
-    action: Extract<AppAction, { type: 'restoreTrackClipStates' }>
-): void {
-    for (const entry of action.payload.replacement) {
-        addOwnedIds(state, entry.trackId, [
-            ...entry.clips.map((clip) => clip.id),
-            ...entry.trackFields.devices.map((device) => device.id),
-        ]);
-        for (const alternative of entry.trackFields.alternatives) {
-            const clipIds = alternative.clips.map((clip) => clip.id);
-            addOwnedIds(state, entry.trackId, [alternative.id, ...clipIds]);
-            rememberAlternativeClips(state, alternative.id, clipIds);
-        }
-    }
 }
 
 type AlternativeSnapshotWithClips = {
@@ -155,27 +204,88 @@ function hasAlternativeSnapshotClips(alternative: {
     return 'clips' in alternative && Array.isArray(alternative.clips);
 }
 
+type AlternativeStateSnapshot = {
+    readonly alternatives: readonly { readonly id: string }[];
+    readonly activeAlternativeId: string | null;
+    readonly clips: readonly { readonly id: string }[];
+};
+
+function alternativeSnapshotEntityIds(snapshot: AlternativeStateSnapshot): string[] {
+    const ids = snapshot.clips.map((clip) => clip.id);
+    for (const alternative of snapshot.alternatives) {
+        ids.push(alternative.id);
+        if (alternative.id === snapshot.activeAlternativeId || !hasAlternativeSnapshotClips(alternative)) {
+            continue;
+        }
+        ids.push(...alternative.clips.map((clip) => clip.id));
+    }
+    return ids;
+}
+
+type TrackClipStateEntry = Extract<AppAction, { type: 'restoreTrackClipStates' }>['payload']['replacement'][number];
+
+function trackClipStateEntityIds(entry: TrackClipStateEntry): string[] {
+    return [
+        ...entry.trackFields.devices.map((device) => device.id),
+        ...alternativeSnapshotEntityIds({
+            alternatives: entry.trackFields.alternatives,
+            activeAlternativeId: entry.trackFields.activeAlternativeId,
+            clips: entry.clips,
+        }),
+    ];
+}
+
+function addTrackClipStateReplacement(
+    state: BatchEntityIdState,
+    action: Extract<AppAction, { type: 'restoreTrackClipStates' }>
+): void {
+    const expectedByTrackId = new Map(action.payload.expected.map((entry) => [entry.trackId, entry]));
+    for (const entry of action.payload.replacement) {
+        const replacementIds = trackClipStateEntityIds(entry);
+        addOwnedIds(state, entry.trackId, replacementIds);
+        for (const alternative of entry.trackFields.alternatives) {
+            if (alternative.id === entry.trackFields.activeAlternativeId) {
+                continue;
+            }
+            rememberAlternativeClips(
+                state,
+                alternative.id,
+                alternative.clips.map((clip) => clip.id)
+            );
+        }
+        const expectedEntry = expectedByTrackId.get(entry.trackId);
+        if (expectedEntry === undefined) {
+            continue;
+        }
+        const replacementIdSet = new Set(replacementIds);
+        const freedIds = trackClipStateEntityIds(expectedEntry).filter((id) => !replacementIdSet.has(id));
+        addFreedIds(state, entry.trackId, freedIds);
+    }
+}
+
 function collectAlternativeIntroductions(action: AppAction, state: BatchEntityIdState): boolean {
     if (action.type === 'restoreTrackClipStates') {
         addTrackClipStateReplacement(state, action);
         return true;
     }
     if (action.type === 'restoreTrackAlternativeState') {
-        const { trackId, replacement } = action.payload;
+        const { trackId, expected, replacement } = action.payload;
+        const replacementIds = alternativeSnapshotEntityIds(replacement);
+        addOwnedIds(state, trackId, replacementIds);
         for (const alternative of replacement.alternatives) {
             if (alternative.id === replacement.activeAlternativeId || !hasAlternativeSnapshotClips(alternative)) {
-                addOwnedIds(state, trackId, [alternative.id]);
                 continue;
             }
             const clipIds = alternative.clips.map((clip) => clip.id);
-            addOwnedIds(state, trackId, [alternative.id, ...clipIds]);
             rememberAlternativeClips(state, alternative.id, clipIds);
         }
         const activeClipIds = replacement.clips.map((clip) => clip.id);
-        addOwnedIds(state, trackId, activeClipIds);
         if (typeof replacement.activeAlternativeId === 'string') {
             rememberAlternativeClips(state, replacement.activeAlternativeId, activeClipIds);
         }
+        const replacementIdSet = new Set(replacementIds);
+        const freedIds = alternativeSnapshotEntityIds(expected).filter((id) => !replacementIdSet.has(id));
+        addFreedIds(state, trackId, freedIds);
         return true;
     }
     if (action.type === 'createTrackAlternative') {
@@ -266,21 +376,40 @@ function collectTrackRemovalIntroductions(action: AppAction, state: BatchEntityI
     return false;
 }
 
-function removeDeletedAlternative(state: BatchEntityIdState, trackId: string, alternativeId: string): void {
+function removeDeletedAlternative(state: BatchEntityIdState, alternativeId: string): void {
     state.introducedIds.delete(alternativeId);
     for (const clipId of state.alternativeClips.get(alternativeId) ?? []) {
         state.introducedIds.delete(clipId);
     }
     state.alternativeClips.delete(alternativeId);
+}
+
+function addDeletedAlternativeFreedIds(
+    state: BatchEntityIdState,
+    action: Extract<AppAction, { type: 'deleteTrackAlternative' }>
+): void {
+    const { trackId, alternativeId, fallbackAlternativeId } = action.payload;
     const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === trackId);
-    for (const alternative of track?.alternatives ?? []) {
-        if (alternative.id !== alternativeId) {
-            continue;
-        }
-        for (const clip of alternative.clips) {
-            state.introducedIds.delete(clip.id);
-        }
+    if (track === undefined) {
+        return;
     }
+    if (track.alternatives.length <= 1 || !track.alternatives.some((alternative) => alternative.id === alternativeId)) {
+        return;
+    }
+    const remaining = track.alternatives.filter((alternative) => alternative.id !== alternativeId);
+    let afterTrack = { ...track, alternatives: remaining };
+    if (track.activeAlternativeId === alternativeId) {
+        const fallback = remaining.find((alternative) => alternative.id === fallbackAlternativeId) ?? remaining[0];
+        if (fallback === undefined) {
+            return;
+        }
+        afterTrack = { ...afterTrack, activeAlternativeId: fallback.id, clips: [...fallback.clips] };
+    }
+    const heldAfter = new Set(getHeldClips(afterTrack).map((clip) => clip.id));
+    const freedClipIds = getHeldClips(track)
+        .filter((clip) => !heldAfter.has(clip.id))
+        .map((clip) => clip.id);
+    addFreedIds(state, trackId, [alternativeId, ...freedClipIds]);
 }
 
 function collectEntityRemovalIntroductions(action: AppAction, state: BatchEntityIdState): boolean {
@@ -293,7 +422,8 @@ function collectEntityRemovalIntroductions(action: AppAction, state: BatchEntity
         return true;
     }
     if (action.type === 'deleteTrackAlternative') {
-        removeDeletedAlternative(state, action.payload.trackId, action.payload.alternativeId);
+        removeDeletedAlternative(state, action.payload.alternativeId);
+        addDeletedAlternativeFreedIds(state, action);
         return true;
     }
     return false;
@@ -418,6 +548,9 @@ function plannedTrackHoldsId(
     const candidateTrackIds = new Set<string>([...liveTrackIds, ...state.candidateTrackIds]);
     for (const trackId of candidateTrackIds) {
         if (!trackIsPresentAfterPrefix(trackId, liveTrackIds, context)) {
+            continue;
+        }
+        if (state.freedIdsByTrack.get(trackId)?.has(id) === true) {
             continue;
         }
         const planned = getPlannedTrackState(context, trackId);

@@ -1,9 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { type MidiClipDataActionSnapshot } from '#/modules/MIDI/events';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { ClipDummy } from '../../__tests__/ClipDummy';
 import { TrackDummy } from '../../__tests__/TrackDummy';
+import { type ClipGlueActionSnapshot } from '../../events/arrangementClipAppActions';
+import { type ClipSplitActionSnapshot } from '../../events/arrangementClipStateSnapshots';
+import { type TrackClipStateSnapshot } from '../../events/arrangementTrackSnapshots';
 import { defaultTrackState, type Track } from '../../stores/trackStore';
 import { setTrackStoreState } from '../../useCases/setTrackStoreState';
 import { handleAddClip } from '../clip/handleAddClip';
@@ -61,6 +65,58 @@ function restoreAlternativeStateAction(
     return {
         type: 'restoreTrackAlternativeState',
         payload: { trackId, expected: replacement, replacement },
+    };
+}
+
+const emptySplitMidi: MidiClipDataActionSnapshot = {
+    notes: { present: false, value: [] },
+    controlChanges: { present: false, value: [] },
+    pitchBends: { present: false, value: [] },
+};
+
+function glueSnapshot(trackId: string, clips: Track['clips']): ClipGlueActionSnapshot {
+    return {
+        trackId,
+        clips,
+        clipOrder: clips.map((clip) => clip.id),
+        midi: { clips: [], migratedAbsoluteNoteClipIds: { present: false, value: [] } },
+        clipSatellites: [],
+        clipAutomationLanes: [],
+    };
+}
+
+function splitSnapshot(
+    trackId: string,
+    leftClip: Track['clips'][number],
+    rightClip: Track['clips'][number] | null
+): ClipSplitActionSnapshot {
+    return {
+        trackId,
+        leftClip,
+        rightClip,
+        rightClipIndex: 1,
+        sourceMidi: emptySplitMidi,
+        rightMidi: emptySplitMidi,
+    };
+}
+
+function trackClipStateSnapshot(track: Track): TrackClipStateSnapshot {
+    return {
+        trackId: track.id,
+        clips: track.clips,
+        trackFields: {
+            kind: track.kind,
+            devices: track.devices,
+            frozen: track.frozen,
+            freezeState: track.freezeState,
+            activeAlternativeId: track.activeAlternativeId,
+            alternatives: track.alternatives,
+        },
+        midiNotesByClipId: {},
+        midiCcByClipId: {},
+        midiPitchBendByClipId: {},
+        clipSatellites: [],
+        clipAutomationLanes: [],
     };
 }
 
@@ -329,5 +385,293 @@ describe('hasProjectEntityIdCollision', () => {
         const current = clipAction('clip-other');
 
         expect(hasProjectEntityIdCollision(staleClip.id, contextFor(current, [earlier, restore, removed]))).toBe(true);
+    });
+
+    it('frees a deleted live inactive alternative and its stored clips for a later creator', () => {
+        const activeClip = ClipDummy.create({ id: 'clip-live-active', trackId: 'track-live' });
+        const inactiveClip = ClipDummy.create({ id: 'clip-live-inactive', trackId: 'track-live' });
+        seed([
+            TrackDummy.create({
+                id: 'track-live',
+                kind: 'audio',
+                clips: [activeClip],
+                activeAlternativeId: 'alt-live-active',
+                alternatives: [
+                    { id: 'alt-live-active', name: 'Active', clips: [activeClip] },
+                    { id: 'alt-live-inactive', name: 'Inactive', clips: [inactiveClip] },
+                ],
+            }),
+        ]);
+        const removed: Extract<AppAction, { type: 'deleteTrackAlternative' }> = {
+            type: 'deleteTrackAlternative',
+            payload: { trackId: 'track-live', alternativeId: 'alt-live-inactive' },
+        };
+        const reuseAlternative = clipAction('alt-live-inactive');
+        const alternativeContext = contextFor(reuseAlternative, [removed]);
+        const reuseClip = clipAction('clip-live-inactive');
+        const clipContext = contextFor(reuseClip, [removed]);
+
+        expect(hasProjectEntityIdCollision('alt-live-inactive', alternativeContext)).toBe(false);
+        expect(handleAddClip.validate?.(reuseAlternative, alternativeContext)).toBe(true);
+        expect(hasProjectEntityIdCollision('clip-live-inactive', clipContext)).toBe(false);
+        expect(handleAddClip.validate?.(reuseClip, clipContext)).toBe(true);
+        expect(hasProjectEntityIdCollision('alt-live-active', alternativeContext)).toBe(true);
+        expect(hasProjectEntityIdCollision('clip-live-active', clipContext)).toBe(true);
+    });
+
+    it('frees the deleted live active alternative and its clips while keeping its named fallback', () => {
+        const firstClip = ClipDummy.create({ id: 'clip-live-first', trackId: 'track-live' });
+        const activeClip = ClipDummy.create({ id: 'clip-live-active', trackId: 'track-live' });
+        const staleClip = ClipDummy.create({ id: 'clip-live-active-stale', trackId: 'track-live' });
+        const fallbackClip = ClipDummy.create({ id: 'clip-live-fallback', trackId: 'track-live' });
+        seed([
+            TrackDummy.create({
+                id: 'track-live',
+                kind: 'audio',
+                clips: [activeClip],
+                activeAlternativeId: 'alt-live-active',
+                alternatives: [
+                    { id: 'alt-live-first', name: 'First', clips: [firstClip] },
+                    { id: 'alt-live-active', name: 'Active', clips: [activeClip, staleClip] },
+                    { id: 'alt-live-fallback', name: 'Fallback', clips: [fallbackClip] },
+                ],
+            }),
+        ]);
+        const removed: Extract<AppAction, { type: 'deleteTrackAlternative' }> = {
+            type: 'deleteTrackAlternative',
+            payload: {
+                trackId: 'track-live',
+                alternativeId: 'alt-live-active',
+                fallbackAlternativeId: 'alt-live-fallback',
+            },
+        };
+
+        for (const freedId of ['alt-live-active', 'clip-live-active']) {
+            const current = clipAction(freedId);
+            const context = contextFor(current, [removed]);
+            expect(hasProjectEntityIdCollision(freedId, context)).toBe(false);
+            expect(handleAddClip.validate?.(current, context)).toBe(true);
+        }
+        for (const heldId of ['alt-live-fallback', 'clip-live-fallback', 'alt-live-first', 'clip-live-first']) {
+            expect(hasProjectEntityIdCollision(heldId, contextFor(clipAction('clip-unused'), [removed]))).toBe(true);
+        }
+        expect(
+            hasProjectEntityIdCollision('clip-live-active-stale', contextFor(clipAction('clip-unused'), [removed]))
+        ).toBe(false);
+    });
+
+    it('frees clips replaced by glue and the glued clip removed by its restore', () => {
+        const sourceA = ClipDummy.create({ id: 'clip-glue-a', trackId: 'track-live' });
+        const sourceB = ClipDummy.create({ id: 'clip-glue-b', trackId: 'track-live' });
+        const sibling = ClipDummy.create({ id: 'clip-glue-keep', trackId: 'track-live' });
+        const glued = ClipDummy.create({ id: 'clip-glued', trackId: 'track-live' });
+        seed([
+            TrackDummy.create({
+                id: 'track-live',
+                kind: 'midi',
+                clips: [sourceA, sourceB, sibling],
+                activeAlternativeId: 'alt-live',
+                alternatives: [{ id: 'alt-live', name: 'Active', clips: [sourceA, sourceB, sibling] }],
+            }),
+        ]);
+        const glue: Extract<AppAction, { type: 'glueClips' }> = {
+            type: 'glueClips',
+            payload: {
+                clipIds: ['clip-glue-a', 'clip-glue-b'],
+                targetClipId: 'clip-glued',
+                expected: glueSnapshot('track-live', [sourceA, sourceB]),
+                replacement: glueSnapshot('track-live', [glued]),
+            },
+        };
+        const glueContext = contextFor(clipAction('clip-glue-a'), [glue]);
+
+        expect(hasProjectEntityIdCollision('clip-glue-a', glueContext)).toBe(false);
+        expect(handleAddClip.validate?.(clipAction('clip-glue-a'), glueContext)).toBe(true);
+        expect(hasProjectEntityIdCollision('clip-glue-b', glueContext)).toBe(false);
+        expect(hasProjectEntityIdCollision('clip-glued', glueContext)).toBe(true);
+        expect(hasProjectEntityIdCollision('clip-glue-keep', glueContext)).toBe(true);
+
+        const restore: Extract<AppAction, { type: 'restoreClipGlueState' }> = {
+            type: 'restoreClipGlueState',
+            payload: {
+                expected: glueSnapshot('track-live', [glued]),
+                replacement: glueSnapshot('track-live', [sourceA, sourceB]),
+            },
+        };
+        const restoreContext = contextFor(clipAction('clip-glued'), [restore]);
+
+        expect(hasProjectEntityIdCollision('clip-glued', restoreContext)).toBe(false);
+        expect(handleAddClip.validate?.(clipAction('clip-glued'), restoreContext)).toBe(true);
+        expect(hasProjectEntityIdCollision('clip-glue-a', restoreContext)).toBe(true);
+    });
+
+    it('frees ids removed by a restoreTrackAlternativeState replacement', () => {
+        const oldActiveClip = ClipDummy.create({ id: 'clip-altstate-old-active', trackId: 'track-live' });
+        const oldInactiveClip = ClipDummy.create({ id: 'clip-altstate-old-inactive', trackId: 'track-live' });
+        const newActiveClip = ClipDummy.create({ id: 'clip-altstate-new-active', trackId: 'track-live' });
+        seed([
+            TrackDummy.create({
+                id: 'track-live',
+                kind: 'audio',
+                clips: [oldActiveClip],
+                activeAlternativeId: 'alt-state-old-active',
+                alternatives: [
+                    { id: 'alt-state-old-active', name: 'Old Active', clips: [oldActiveClip] },
+                    { id: 'alt-state-old-inactive', name: 'Old Inactive', clips: [oldInactiveClip] },
+                ],
+            }),
+        ]);
+        const restore: Extract<AppAction, { type: 'restoreTrackAlternativeState' }> = {
+            type: 'restoreTrackAlternativeState',
+            payload: {
+                trackId: 'track-live',
+                expected: {
+                    alternatives: [
+                        { id: 'alt-state-old-active', name: 'Old Active', clips: [oldActiveClip] },
+                        { id: 'alt-state-old-inactive', name: 'Old Inactive', clips: [oldInactiveClip] },
+                    ],
+                    activeAlternativeId: 'alt-state-old-active',
+                    clips: [oldActiveClip],
+                },
+                replacement: {
+                    alternatives: [{ id: 'alt-state-new-active', name: 'New Active', clips: [newActiveClip] }],
+                    activeAlternativeId: 'alt-state-new-active',
+                    clips: [newActiveClip],
+                },
+            },
+        };
+        const current = clipAction('clip-altstate-old-active');
+        const context = contextFor(current, [restore]);
+
+        for (const freedId of [
+            'clip-altstate-old-active',
+            'clip-altstate-old-inactive',
+            'alt-state-old-active',
+            'alt-state-old-inactive',
+        ]) {
+            expect(hasProjectEntityIdCollision(freedId, context)).toBe(false);
+        }
+        expect(handleAddClip.validate?.(current, context)).toBe(true);
+        expect(hasProjectEntityIdCollision('clip-altstate-new-active', context)).toBe(true);
+        expect(hasProjectEntityIdCollision('alt-state-new-active', context)).toBe(true);
+    });
+
+    it('frees the split right clip on the undo leg and marks it held again on redo', () => {
+        const leftClip = ClipDummy.create({ id: 'clip-split-left', trackId: 'track-live' });
+        const rightClip = ClipDummy.create({ id: 'clip-split-right', trackId: 'track-live' });
+        seed([
+            TrackDummy.create({
+                id: 'track-live',
+                kind: 'audio',
+                clips: [leftClip, rightClip],
+                activeAlternativeId: 'alt-live',
+                alternatives: [{ id: 'alt-live', name: 'Active', clips: [leftClip, rightClip] }],
+            }),
+        ]);
+        const undo: Extract<AppAction, { type: 'restoreClipSplitState' }> = {
+            type: 'restoreClipSplitState',
+            payload: {
+                clipId: leftClip.id,
+                rightClipId: rightClip.id,
+                expected: splitSnapshot('track-live', leftClip, rightClip),
+                replacement: splitSnapshot('track-live', leftClip, null),
+            },
+        };
+        const undoContext = contextFor(clipAction('clip-split-right'), [undo]);
+
+        expect(hasProjectEntityIdCollision('clip-split-right', undoContext)).toBe(false);
+        expect(handleAddClip.validate?.(clipAction('clip-split-right'), undoContext)).toBe(true);
+        expect(hasProjectEntityIdCollision('clip-split-left', undoContext)).toBe(true);
+
+        const redo: Extract<AppAction, { type: 'restoreClipSplitState' }> = {
+            type: 'restoreClipSplitState',
+            payload: {
+                clipId: leftClip.id,
+                rightClipId: rightClip.id,
+                expected: splitSnapshot('track-live', leftClip, null),
+                replacement: splitSnapshot('track-live', leftClip, rightClip),
+            },
+        };
+        const redoContext = contextFor(clipAction('clip-split-right'), [redo]);
+
+        expect(hasProjectEntityIdCollision('clip-split-right', redoContext)).toBe(true);
+        expect(handleAddClip.validate?.(clipAction('clip-split-right'), redoContext)).toBe(false);
+    });
+
+    it('frees ids removed by a restored track clip state while ignoring the active alternative snapshot', () => {
+        const oldClip = ClipDummy.create({ id: 'clip-state-old', trackId: 'track-live' });
+        const oldDevice = {
+            id: 'device-state-old',
+            name: 'EQ',
+            type: 'builtin-eq' as const,
+            bypassed: false,
+            parameterValues: {},
+        };
+        const keptDevice = {
+            id: 'device-state-kept',
+            name: 'EQ',
+            type: 'builtin-eq' as const,
+            bypassed: false,
+            parameterValues: {},
+        };
+        const inactiveClip = ClipDummy.create({ id: 'clip-state-inactive', trackId: 'track-live' });
+        const keptClip = ClipDummy.create({ id: 'clip-state-kept', trackId: 'track-live' });
+        const keptAlternative = { id: 'alt-state-kept', name: 'Kept', clips: [keptClip] };
+        const live = TrackDummy.create({
+            id: 'track-live',
+            kind: 'audio',
+            clips: [oldClip],
+            devices: [oldDevice, keptDevice],
+            activeAlternativeId: 'alt-state-active',
+            alternatives: [
+                { id: 'alt-state-active', name: 'Active', clips: [oldClip] },
+                { id: 'alt-state-inactive', name: 'Inactive', clips: [inactiveClip] },
+                keptAlternative,
+            ],
+        });
+        const newClip = ClipDummy.create({ id: 'clip-state-new', trackId: 'track-live' });
+        const staleActiveClip = ClipDummy.create({ id: 'clip-state-active-stale', trackId: 'track-live' });
+        const newInactiveClip = ClipDummy.create({
+            id: 'clip-state-new-inactive',
+            trackId: 'track-live',
+        });
+        const replacement = TrackDummy.create({
+            id: 'track-live',
+            kind: 'audio',
+            clips: [newClip],
+            devices: [keptDevice],
+            activeAlternativeId: 'alt-state-new',
+            alternatives: [
+                { id: 'alt-state-new', name: 'New Active', clips: [newClip, staleActiveClip] },
+                { id: 'alt-state-new-inactive', name: 'New Inactive', clips: [newInactiveClip] },
+                keptAlternative,
+            ],
+        });
+        seed([live]);
+        const restore: Extract<AppAction, { type: 'restoreTrackClipStates' }> = {
+            type: 'restoreTrackClipStates',
+            payload: {
+                expected: [trackClipStateSnapshot(live)],
+                replacement: [trackClipStateSnapshot(replacement)],
+            },
+        };
+        const current = clipAction('clip-state-old');
+        const context = contextFor(current, [restore]);
+
+        for (const freedId of [
+            'clip-state-old',
+            'device-state-old',
+            'alt-state-active',
+            'alt-state-inactive',
+            'clip-state-inactive',
+        ]) {
+            expect(hasProjectEntityIdCollision(freedId, context)).toBe(false);
+        }
+        expect(handleAddClip.validate?.(current, context)).toBe(true);
+        for (const heldId of ['clip-state-kept', 'device-state-kept', 'alt-state-kept', 'clip-state-new']) {
+            expect(hasProjectEntityIdCollision(heldId, context)).toBe(true);
+        }
+        expect(hasProjectEntityIdCollision('clip-state-active-stale', context)).toBe(false);
+        expect(hasProjectEntityIdCollision('clip-state-new-inactive', context)).toBe(true);
     });
 });

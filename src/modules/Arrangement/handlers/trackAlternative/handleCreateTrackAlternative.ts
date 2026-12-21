@@ -3,6 +3,7 @@ import { createHandler } from '#/utils/createHandler';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { setTrackStoreState } from '../../useCases/setTrackStoreState';
+import { hasAnyProjectEntityIdCollision, hasProjectEntityIdCollision } from '../projectEntityIdCollision';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 type TrackState = NonNullable<ReturnType<typeof getTrackStoreState>>;
@@ -53,6 +54,12 @@ function isValidAlternativeCollection(value: unknown): value is TrackAlternative
 }
 
 export const handleCreateTrackAlternative = createHandler<'createTrackAlternative'>({
+    validate: (action, context) => {
+        if (getTrackStoreState() === null) {
+            return false;
+        }
+        return !hasProjectEntityIdCollision(ensureAlternativeId(action), context);
+    },
     execute: (action) => {
         const { trackId, name, duplicateActive } = action.payload;
         if (typeof name !== 'string' || typeof duplicateActive !== 'boolean') {
@@ -91,10 +98,16 @@ export const handleCreateTrackAlternative = createHandler<'createTrackAlternativ
         if (targetTrack.alternatives.some((alternative) => alternative.id === newAltId)) {
             return toHandlerExecutionResult(false);
         }
+        if (hasProjectEntityIdCollision(newAltId)) {
+            return { status: 'conflict' };
+        }
 
         let newClips: Clip[] = [];
         if (duplicateActive) {
             newClips = targetTrack.clips.map((context) => ({ ...context, id: `clip-${crypto.randomUUID()}` }));
+        }
+        if (hasAnyProjectEntityIdCollision([newAltId, ...newClips.map((clip) => clip.id)])) {
+            return { status: 'conflict' };
         }
 
         const newAlternative: TrackAlternative = {
