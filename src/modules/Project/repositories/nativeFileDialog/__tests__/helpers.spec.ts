@@ -65,4 +65,23 @@ describe('openViaBrowser', () => {
 
         await expect(pending).resolves.toBeNull();
     });
+
+    it('keeps a selection whose change event lands after the window focus returns', async () => {
+        vi.useFakeTimers();
+        let input: HTMLInputElement | undefined;
+        const file = new File(['content'], 'song.sourdaw');
+        vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+            input = this;
+        });
+
+        const pending = openViaBrowser({});
+        window.dispatchEvent(new Event('focus'));
+        await vi.advanceTimersByTimeAsync(300);
+        if (input === undefined) {
+            throw new Error('openViaBrowser did not create its file input');
+        }
+        dispatchFileSelection(input, [file]);
+
+        await expect(pending).resolves.toEqual([file]);
+    });
 });
