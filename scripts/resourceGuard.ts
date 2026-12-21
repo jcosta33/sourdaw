@@ -477,18 +477,32 @@ export function psStartTimeEnvironment(source: NodeJS.ProcessEnv = process.env):
     return env;
 }
 
+export function windowsProcessStartedAtArguments(pid: number): string[] {
+    return [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `$process = Get-CimInstance Win32_Process -Filter "ProcessId = ${pid}"; if ($null -ne $process -and $null -ne $process.CreationDate) { $process.CreationDate.ToUniversalTime().ToString('O',[System.Globalization.CultureInfo]::InvariantCulture) }`,
+    ];
+}
+
+function legacyWindowsProcessStartedAt(pid: number): string | undefined {
+    const result = spawnSync(
+        'powershell.exe',
+        [
+            '-NoProfile',
+            '-NonInteractive',
+            '-Command',
+            `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o')`,
+        ],
+        { encoding: 'utf8' }
+    );
+    return result.status === 0 ? result.stdout.trim() || undefined : undefined;
+}
+
 function processStartedAt(pid: number): string | undefined {
     if (platform() === 'win32') {
-        const result = spawnSync(
-            'powershell.exe',
-            [
-                '-NoProfile',
-                '-NonInteractive',
-                '-Command',
-                `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o')`,
-            ],
-            { encoding: 'utf8' }
-        );
+        const result = spawnSync('powershell.exe', windowsProcessStartedAtArguments(pid), { encoding: 'utf8' });
         return result.status === 0 ? result.stdout.trim() || undefined : undefined;
     }
     const result = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
@@ -503,7 +517,7 @@ function processStartedAt(pid: number): string | undefined {
 
 function processStartedAtInherited(pid: number): string | undefined {
     if (platform() === 'win32') {
-        return processStartedAt(pid);
+        return legacyWindowsProcessStartedAt(pid);
     }
     const result = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8' });
     if (result.status !== 0) {

@@ -8170,6 +8170,19 @@ describe('storage identity replacement', () => {
         return { pid, parentPid: 1, processGroupId: pgid, rssBytes: 0, sessionOwned, command: 'unrelated' };
     }
 
+    it('drops undefined-start tracked identities before writing the storage owner', () => {
+        const storage = ownedStorage(fixture());
+        storage.recordProcesses(
+            undefined,
+            new Map<number, string | undefined>([
+                [200, oldStart],
+                [201, undefined],
+            ])
+        );
+        expect(readOwner(storage.tempDirectory).tracked).toEqual([{ pid: 200, startedAt: oldStart }]);
+        expect(readFileSync(join(dirname(storage.tempDirectory), 'owner.json'), 'utf8')).not.toContain('201');
+    });
+
     it.each([
         { member: 'tracked', matching: true },
         { member: 'tracked', matching: false },

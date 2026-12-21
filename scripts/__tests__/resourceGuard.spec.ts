@@ -52,6 +52,7 @@ import {
     reservationProcessTree,
     resolveDefaultMaxRssBytes,
     windowsProcessCensusArguments,
+    windowsProcessStartedAtArguments,
     writeGuardFailureReceipt,
     RESOURCE_ROOT_ENV,
     RESOURCE_SESSION_ENV,
@@ -1617,6 +1618,18 @@ describe('process table sampling', () => {
         );
     });
 
+    it('builds the Windows per-PID start query from the same CreationDate source', () => {
+        const args = windowsProcessStartedAtArguments(1234);
+        expect(args.slice(0, 3)).toEqual(['-NoProfile', '-NonInteractive', '-Command']);
+        const command = args[3] ?? '';
+        expect(command).toContain('Get-CimInstance Win32_Process');
+        expect(command).toContain('ProcessId = 1234');
+        expect(command).toContain(
+            "CreationDate.ToUniversalTime().ToString('O',[System.Globalization.CultureInfo]::InvariantCulture)"
+        );
+        expect(command).not.toContain('Get-Process');
+    });
+
     it.each([
         ['missing', { ProcessId: 400, ParentProcessId: 100, WorkingSetSize: 64 }],
         ['empty', { ProcessId: 400, ParentProcessId: 100, WorkingSetSize: 64, StartedAt: '' }],
@@ -1659,6 +1672,31 @@ describe('process table sampling', () => {
         );
         expect(compareStoredStart({}, 1, '2026-11-09T10:00:00.000Z', '2026-11-09T10:00:01.0000000Z')).toBe('mismatch');
         expect(compareStoredStart({}, 1, '2026-11-09T10:00:00.000Z', undefined)).toBe('unavailable');
+    });
+
+    it('accepts an old Get-Process start when the inherited reader exactly confirms the stored value', () => {
+        const oldWindowsStart = '2026-11-09T10:00:00.1234567Z';
+        const cimStart = '2026-11-09T10:00:00.1234570Z';
+        const inherited = (value: string | undefined) => ({ processStartedAtInherited: () => value });
+
+        expect(compareStoredStart(inherited(oldWindowsStart), 200, oldWindowsStart, cimStart)).toBe('match');
+        expect(compareStoredStart(inherited(cimStart), 200, oldWindowsStart, cimStart)).toBe('mismatch');
+        expect(compareStoredStart(inherited(undefined), 200, oldWindowsStart, cimStart)).toBe('mismatch');
+        expect(
+            compareStoredStart(
+                { processStartedAtInherited: () => 'Mon Nov  9 10:00:00 2026' },
+                200,
+                oldWindowsStart,
+                cimStart
+            )
+        ).toBe('mismatch');
+        expect(
+            observeProcessIdentity(200, oldWindowsStart, {
+                kill: () => true as const,
+                processStartedAt: () => cimStart,
+                processStartedAtInherited: () => oldWindowsStart,
+            }).state
+        ).toBe('matching');
     });
 });
 
@@ -1895,7 +1933,7 @@ describe('process identity ownership', () => {
 
     it('fails closed when a persisted tracked identity has no stored start', () => {
         const rows = [row(100, 1, 100, 1, false, originalStart), row(400, 100, 100, 64, false, replacementStart)];
-        const { host } = fixture(rows, [
+        const { host, signals } = fixture(rows, [
             [100, originalStart],
             [400, replacementStart],
         ]);
@@ -1907,6 +1945,34 @@ describe('process identity ownership', () => {
         expect(tracked.has(400)).toBe(false);
         expect(tree.invalidated.size).toBe(0);
         expect(tree.pending.size).toBe(0);
+        expect(processTreeAlive(100, tree, 'session', host)).toBe(true);
+        terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
+        expect(signals).toEqual([]);
+    });
+
+    it('keeps a missing-start tracked identity uncertain across a fresh census without a bogus replacement', () => {
+        const rows = [
+            row(100, 1, 100, 1, false, originalStart),
+            row(400, 100, 100, 64, false, replacementStart),
+            row(300, 1, 300, 4, false, replacementStart),
+        ];
+        const { host } = fixture(rows, [
+            [100, originalStart],
+            [300, replacementStart],
+            [400, replacementStart],
+        ]);
+        const tracked = new Map<number, string | undefined>([
+            [100, undefined],
+            [300, originalStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBeUndefined();
+        expect(tracked.get(100)).toBeUndefined();
+        expect(tracked.has(400)).toBe(false);
+        expect(tree.invalidated.has(100)).toBe(false);
+        expect(tree.pending.has(100)).toBe(false);
+        expect(tree.invalidated.get(300)?.has(originalStart)).toBe(true);
         expect(processTreeAlive(100, tree, 'session', host)).toBe(true);
     });
 

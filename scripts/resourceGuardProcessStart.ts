@@ -114,7 +114,14 @@ function compareStoredStartResult(
         if (currentInstant === undefined) {
             return { state: 'unavailable' };
         }
-        return { state: storedInstant === currentInstant ? 'match' : 'mismatch' };
+        if (storedInstant === currentInstant) {
+            return { state: 'match' };
+        }
+        const inheritedStartedAt = host.processStartedAtInherited?.(pid);
+        if (inheritedStartedAt === storedStartedAt) {
+            return { state: 'match', inheritedStartedAt };
+        }
+        return { state: 'mismatch', inheritedStartedAt };
     }
     const inheritedStartedAt = host.processStartedAtInherited?.(pid);
     if (inheritedStartedAt === storedStartedAt) {
@@ -226,9 +233,12 @@ export function rootTreeSignalAuthorized(
     if (tree.invalidated.has(pid)) {
         return false;
     }
+    if (!tree.identities.has(pid)) {
+        return true;
+    }
     const rootStoredStart = tree.identities.get(pid);
     if (rootStoredStart === undefined) {
-        return true;
+        return false;
     }
     const rootCurrentStart = host.processStartedAt(pid);
     const rootComparison = compareStoredStartResult(host, pid, rootStoredStart, rootCurrentStart);
