@@ -1610,7 +1610,6 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     const mutateCrdtWithMetadata = options?.mutateCrdtWithMetadata;
     const validateBeforeMutation = options?.validateBeforeMutation;
     const projectCommittedLocalState = options?.projectCommittedLocalState;
-    const reprojectCommittedOnAbort = options?.reprojectCommittedOnAbort;
     const isLocalRuntimeStateUpdate = options?.isLocalRuntimeStateUpdate;
     const preserveLocalRuntimeStateOnRecompute = options?.preserveLocalRuntimeStateOnRecompute;
     type AdapterPendingWrite = {
@@ -2167,7 +2166,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     };
 
     const reprojectCommittedValue = (): void => {
-        if (!reprojectCommittedOnAbort || committedCacheIsDeferred || committedCacheValue === null) {
+        if (!options?.reprojectCommittedOnAbort || committedCacheIsDeferred || committedCacheValue === null) {
             return;
         }
         const document = getAutomergeStoragePort()?.getDoc(docId);
