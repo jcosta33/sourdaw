@@ -22,7 +22,7 @@ const EMPTY_SEND_RETURNS = { returnTrackIds: new Set<string>(), keyTrackIds: new
 
 const mocks = vi.hoisted<RenderOfflineMocks>(() => ({
     renderTrackSubgraphOffline: vi.fn<typeof renderTrackSubgraphOffline>(),
-    getUpstreamSubgraph: vi.fn<() => Set<string>>(),
+    getUpstreamSubgraph: vi.fn<typeof getUpstreamSubgraph>(),
     getSendReturnSubgraph: vi.fn<typeof getSendReturnSubgraph>(),
     notifyUser: vi.fn<(message: string, level?: string) => void>(),
     trackStore: { value: null },
@@ -225,6 +225,27 @@ describe('renderTrackOffline', () => {
         }
     );
 
+    it('passes a MIDI-only upstream source to the freeze render as a notes-only role', async () => {
+        const target = TrackDummy.create({ id: 'destination', kind: 'midi' });
+        const midiSource = TrackDummy.create({
+            id: 'midi-source',
+            kind: 'midi',
+            midiOutputTrackId: target.id,
+        });
+        mocks.trackStore.value = {
+            tracks: [target, midiSource],
+            selectedTrackId: target.id,
+            ghostClips: [],
+        };
+        mocks.getUpstreamSubgraph.mockImplementation((_trackId, _allTracks, _routes, options) =>
+            options?.includeMidiOutput === false ? new Set<string>() : new Set([midiSource.id])
+        );
+
+        await renderTrackOffline(target, 0, 4);
+
+        expect(mocks.renderTrackSubgraphOffline.mock.calls[0]?.[0].midiOnlyTrackIds).toEqual(['midi-source']);
+    });
+
     // Freeze and bounce are the paths whose output is *persisted*: the buffer
     // becomes a frozen track or a project clip that later enters exports. A
     // device the offline chain has to drop is therefore baked in as an absence.
@@ -282,6 +303,7 @@ describe('renderTrackOffline', () => {
             renderTracks: [track],
             // No sends included: no return bus prints alongside the target.
             printTrackIds: [],
+            midiOnlyTrackIds: [],
             startBeat: 2,
             endBeat: 6,
             tailSeconds: 0,

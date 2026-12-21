@@ -139,12 +139,13 @@ export async function renderTrackOffline(
         return null;
     }
 
-    const { renderTracks, printTrackIds } = readRenderSubgraph(targetTrack, options);
+    const { renderTracks, printTrackIds, midiOnlyTrackIds } = readRenderSubgraph(targetTrack, options);
 
     const buffer = await renderTrackSubgraphOffline({
         targetTrackId: targetTrack.id,
         renderTracks,
         printTrackIds,
+        midiOnlyTrackIds,
         startBeat,
         endBeat,
         tailSeconds: options.autoTail ? AUTO_TAIL_SECONDS : (options.tailSeconds ?? 0),
