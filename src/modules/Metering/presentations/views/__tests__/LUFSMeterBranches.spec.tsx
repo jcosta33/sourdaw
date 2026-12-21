@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const analyserDouble = {
@@ -99,5 +99,79 @@ describe('LUFSMeter — canvas dimensions from props', () => {
 describe('LUFSMeter — default props', () => {
     it('renders without crashing with no props (defaults: height=160, width=48, target=-14)', () => {
         expect(() => render(<LUFSMeter />)).not.toThrow();
+    });
+});
+
+describe('LUFSMeter — canvas backing follows the delivered box on resize', () => {
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+
+    const resizeEntry = (target: Element, width: number, height: number): ResizeObserverEntry => {
+        const boxSize: ResizeObserverSize = { blockSize: height, inlineSize: width };
+        return {
+            target,
+            contentRect: DOMRectReadOnly.fromRect({ width, height }),
+            borderBoxSize: [boxSize],
+            contentBoxSize: [boxSize],
+            devicePixelContentBoxSize: [boxSize],
+        };
+    };
+    const observerDouble: ResizeObserver = {
+        observe: () => {},
+        unobserve: () => {},
+        disconnect: () => {},
+    };
+
+    it('rescales the backing store for a changed box and disconnects on unmount', () => {
+        const callbacks: ResizeObserverCallback[] = [];
+        const disconnect = vi.fn();
+        class CapturingResizeObserver {
+            constructor(callback: ResizeObserverCallback) {
+                callbacks.push(callback);
+            }
+            observe(): void {}
+            unobserve(): void {}
+            disconnect(): void {
+                disconnect();
+            }
+        }
+        globalThis.ResizeObserver = CapturingResizeObserver;
+        vi.stubGlobal('devicePixelRatio', 2);
+        const ctx = document.createElement('canvas').getContext('2d');
+        const setTransform = ctx ? vi.spyOn(ctx, 'setTransform') : null;
+        try {
+            const { unmount } = render(<LUFSMeter width={60} height={66} />);
+            const canvas = document.querySelector<HTMLCanvasElement>('canvas[aria-label^="LUFS:"]');
+            if (!canvas) {
+                throw new Error('LUFSMeter did not render its canvas');
+            }
+            expect(canvas.width).toBe(120);
+            expect(canvas.height).toBe(132);
+            expect(setTransform).toHaveBeenCalledWith(2, 0, 0, 2, 0, 0);
+
+            const callback = callbacks.at(-1);
+            if (!callback) {
+                throw new Error('LUFSMeter did not observe its canvas');
+            }
+            act(() => {
+                callback([resizeEntry(canvas, 60, 66)], observerDouble);
+            });
+            expect(canvas.width).toBe(120);
+            expect(canvas.height).toBe(132);
+            expect(setTransform).toHaveBeenCalledTimes(1);
+
+            act(() => {
+                callback([resizeEntry(canvas, 120, 44)], observerDouble);
+            });
+            expect(canvas.width).toBe(240);
+            expect(canvas.height).toBe(88);
+            expect(setTransform).toHaveBeenCalledTimes(2);
+
+            unmount();
+            expect(disconnect).toHaveBeenCalledTimes(1);
+        } finally {
+            setTransform?.mockRestore();
+            globalThis.ResizeObserver = OriginalResizeObserver;
+            vi.unstubAllGlobals();
+        }
     });
 });

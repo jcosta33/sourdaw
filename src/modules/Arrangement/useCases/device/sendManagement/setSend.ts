@@ -1,4 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
+import { getTrackStrip } from '#/modules/AudioEngine/useCases';
 import {
     getAllSidechainRoutes,
     removeSend as engineRemoveSend,
@@ -10,6 +11,8 @@ import { getAllTracks } from '../../../repositories/track/getAllTracks';
 import { getTrackById } from '../../../repositories/track/getTrackById';
 import { updateTrack } from '../../../repositories/track/updateTrack';
 import { getTrackEligibility } from '../../../stores/trackEligibility';
+
+import { ensureSendTargetLiveStrip } from './ensureSendTargetLiveStrip';
 
 type SetSendOptions = {
     deferRuntimeEffect?: boolean;
@@ -89,7 +92,10 @@ export function setSend(
         if (runtimeEffectFinalized) {
             return;
         }
-        engineSetSend(trackId, busId, level, resolvedPreFader);
+        ensureSendTargetLiveStrip(trackId, busId);
+        if (getTrackStrip(busId) !== undefined) {
+            engineSetSend(trackId, busId, level, resolvedPreFader);
+        }
         runtimeEffectFinalized = true;
     }
     function reconcileRuntimeEffect(): void {
@@ -98,7 +104,10 @@ export function setSend(
             engineRemoveSend(trackId, busId);
             return;
         }
-        engineSetSend(trackId, busId, committedSend.level, committedSend.preFader);
+        ensureSendTargetLiveStrip(trackId, busId);
+        if (getTrackStrip(busId) !== undefined) {
+            engineSetSend(trackId, busId, committedSend.level, committedSend.preFader);
+        }
     }
     if (options.deferRuntimeEffect) {
         return {

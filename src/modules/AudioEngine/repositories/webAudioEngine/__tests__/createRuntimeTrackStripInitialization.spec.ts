@@ -22,20 +22,48 @@ vi.mock('#/infra/release/deviceReleaseAdmission', () => ({
 }));
 
 const EQ: RuntimeGraphDeltaDevice = { id: 'eq-1', type: 'equalizer', parameterIds: ['gain'] };
+const COMP: RuntimeGraphDeltaDevice = { id: 'comp-1', type: 'compressor', parameterIds: ['threshold'] };
 
 function createFakeTrackNode(trackId: string, devices: readonly RuntimeGraphDeltaDevice[] = [], outputId?: string) {
+    const strip = {
+        trackId,
+        outputId,
+        deviceNodes: devices.map((device) => ({
+            deviceId: device.id,
+            type: device.type,
+            parameterIds: device.parameterIds,
+        })),
+    };
     return {
         trackId,
-        strip: {
-            trackId,
-            outputId,
-            deviceNodes: devices.map((device) => ({
-                deviceId: device.id,
-                type: device.type,
-                parameterIds: device.parameterIds,
-            })),
-        },
-        addDevice: vi.fn((_id: string, type: string) => type !== 'withheld-device'),
+        strip,
+        addDevice: vi.fn(
+            (
+                id: string,
+                type: string,
+                _externalInstanceId?: string,
+                _preceding?: readonly string[],
+                parameterIds: readonly string[] = []
+            ) => {
+                if (type === 'withheld-device') {
+                    return false;
+                }
+                strip.deviceNodes.push({
+                    deviceId: id,
+                    type,
+                    parameterIds: [...parameterIds],
+                });
+                return true;
+            }
+        ),
+        detachTransientDevice: vi.fn((deviceId: string) => {
+            const index = strip.deviceNodes.findIndex((device) => device.deviceId === deviceId);
+            if (index === -1) {
+                return false;
+            }
+            strip.deviceNodes.splice(index, 1);
+            return true;
+        }),
         dispose: vi.fn(),
     };
 }
@@ -64,8 +92,14 @@ function createFixture(initialNodes: FakeTrackNode[] = [], padBindings = new Map
     let fallback = false;
     const created: FakeTrackNode[] = [];
     const setTrackOutputTransaction = vi.fn(
-        (node: TrackNode, outputId: string, _padBinding: ToasterPadBinding | undefined) => {
+        (node: TrackNode, outputId: string, padBinding: ToasterPadBinding | undefined) => {
             calls.push(`output:${node.trackId}->${outputId}`);
+            node.strip.outputId = outputId;
+            if (padBinding) {
+                padBindings.set(node.trackId, padBinding);
+            } else {
+                padBindings.delete(node.trackId);
+            }
             return { value: undefined, changed: true };
         }
     );
@@ -333,5 +367,299 @@ describe('createRuntimeTrackStripInitialization', () => {
             '"withheld-device" is withheld from this build. Its project data is preserved, but it will remain silent.',
             'warning'
         );
+    });
+
+    it.each(['master', 'hw_out'] as const)(
+        'adopts an unrouted lazy strip with matching empty devices, binds %s, and is idempotent on replay',
+        (targetId) => {
+            const existing = createFakeTrackNode('track-1', [], undefined);
+            const { initialization, revision, ports, setTrackOutputTransaction } = createFixture([existing]);
+
+            const firstDelta = createDelta([], { targetId }, 0);
+            expect(initialization.apply(firstDelta)).toEqual({
+                acceptance: 'accepted',
+                application: 'applied',
+                correlation: firstDelta.correlation,
+                runtimeRevision: 1,
+            });
+            expect(ports.createTrackNode).not.toHaveBeenCalled();
+            expect(existing.addDevice).not.toHaveBeenCalled();
+            expect(setTrackOutputTransaction).toHaveBeenCalledExactlyOnceWith(existing, targetId, undefined);
+            expect(existing.strip.outputId).toBe(targetId);
+            expect(revision.current()).toBe(1);
+
+            const replayDelta = createDelta([], { targetId }, 1);
+            expect(initialization.apply(replayDelta)).toEqual({
+                acceptance: 'accepted',
+                application: 'applied',
+                correlation: replayDelta.correlation,
+                runtimeRevision: 1,
+            });
+            expect(setTrackOutputTransaction).toHaveBeenCalledOnce();
+            expect(revision.current()).toBe(1);
+        }
+    );
+
+    it('adopts an unrouted lazy strip with matching non-empty devices without re-adding devices', () => {
+        const existing = createFakeTrackNode('track-1', [EQ], undefined);
+        const { initialization, revision, ports, setTrackOutputTransaction } = createFixture([existing]);
+
+        const firstDelta = createDelta([EQ], { targetId: 'hw_out' }, 0);
+        expect(initialization.apply(firstDelta)).toEqual({
+            acceptance: 'accepted',
+            application: 'applied',
+            correlation: firstDelta.correlation,
+            runtimeRevision: 1,
+        });
+        expect(ports.createTrackNode).not.toHaveBeenCalled();
+        expect(existing.addDevice).not.toHaveBeenCalled();
+        expect(setTrackOutputTransaction).toHaveBeenCalledExactlyOnceWith(existing, 'hw_out', undefined);
+        expect(existing.strip.outputId).toBe('hw_out');
+        expect(revision.current()).toBe(1);
+
+        const replayDelta = createDelta([EQ], { targetId: 'hw_out' }, 1);
+        expect(initialization.apply(replayDelta)).toMatchObject({ application: 'applied', runtimeRevision: 1 });
+        expect(setTrackOutputTransaction).toHaveBeenCalledOnce();
+    });
+
+    it('hydrates an unrouted empty lazy strip with planned devices, bus output, and pad binding when destination matches', () => {
+        const existing = createFakeTrackNode('track-1', [], undefined);
+        const bus = createFakeTrackNode('bus-1', [EQ], 'master');
+        const padBindings = new Map<string, ToasterPadBinding>();
+        const { initialization, revision, ports, setTrackOutputTransaction } = createFixture(
+            [existing, bus],
+            padBindings
+        );
+        const padBinding = { toasterParentTrackId: 'toaster', padIndex: 2 };
+        const delta: RuntimeGraphTrackStripInitializationDelta = {
+            ...createDelta([EQ], { targetId: 'bus-1', padBinding }),
+            nodes: [
+                { id: 'track-1', kind: 'audio', devices: [EQ] },
+                { id: 'bus-1', kind: 'bus', devices: [EQ] },
+            ],
+        };
+
+        expect(initialization.apply(delta)).toEqual({
+            acceptance: 'accepted',
+            application: 'applied',
+            correlation: delta.correlation,
+            runtimeRevision: 1,
+        });
+        expect(ports.createTrackNode).not.toHaveBeenCalled();
+        expect(existing.addDevice).toHaveBeenCalledExactlyOnceWith('eq-1', 'equalizer', undefined, undefined, ['gain']);
+        expect(setTrackOutputTransaction).toHaveBeenCalledExactlyOnceWith(existing, 'bus-1', padBinding);
+        expect(existing.strip.outputId).toBe('bus-1');
+        expect(existing.strip.deviceNodes.map((device) => device.deviceId)).toEqual(['eq-1']);
+        expect(padBindings.get('track-1')).toEqual(padBinding);
+        expect(revision.current()).toBe(1);
+    });
+
+    it('asks for reconciliation without mutating an unrouted lazy strip when destination strip is missing', () => {
+        const existing = createFakeTrackNode('track-1', [], undefined);
+        const { initialization, revision, setTrackOutputTransaction } = createFixture([existing]);
+        const delta = createDelta([EQ], { targetId: 'bus-1' });
+
+        expect(initialization.apply(delta)).toEqual({
+            acceptance: 'accepted',
+            application: 'needs-reconcile',
+            compensation: 'not-attempted',
+            correlation: delta.correlation,
+            reason: 'Live destination strip does not match the compiled initialization snapshot',
+            runtimeRevision: 0,
+        });
+        expect(existing.addDevice).not.toHaveBeenCalled();
+        expect(setTrackOutputTransaction).not.toHaveBeenCalled();
+        expect(existing.strip.outputId).toBeUndefined();
+        expect(existing.strip.deviceNodes).toEqual([]);
+        expect(existing.dispose).not.toHaveBeenCalled();
+        expect(revision.current()).toBe(0);
+    });
+
+    it('rejects without mutating an unrouted lazy strip when destination strip does not match its snapshot', () => {
+        const existing = createFakeTrackNode('track-1', [], undefined);
+        const bus = createFakeTrackNode('bus-1', [], 'master');
+        const { initialization, revision, setTrackOutputTransaction } = createFixture([existing, bus]);
+        const delta: RuntimeGraphTrackStripInitializationDelta = {
+            ...createDelta([EQ], { targetId: 'bus-1' }),
+            nodes: [
+                { id: 'track-1', kind: 'audio', devices: [EQ] },
+                { id: 'bus-1', kind: 'bus', devices: [EQ] },
+            ],
+        };
+
+        expect(initialization.apply(delta)).toEqual({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'Live destination strip does not match the compiled initialization snapshot',
+        });
+        expect(existing.addDevice).not.toHaveBeenCalled();
+        expect(setTrackOutputTransaction).not.toHaveBeenCalled();
+        expect(existing.strip.outputId).toBeUndefined();
+        expect(existing.strip.deviceNodes).toEqual([]);
+        expect(revision.current()).toBe(0);
+    });
+
+    it('rejects an unrouted lazy strip whose non-empty devices diverge from the snapshot without mutating or disposing it', () => {
+        const existing = createFakeTrackNode('track-1', [COMP], undefined);
+        const { initialization, revision, nodes, setTrackOutputTransaction } = createFixture([existing]);
+
+        expect(initialization.apply(createDelta([EQ]))).toEqual({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'Live source strip does not match the compiled initialization snapshot',
+        });
+        expect(existing.addDevice).not.toHaveBeenCalled();
+        expect(existing.detachTransientDevice).not.toHaveBeenCalled();
+        expect(existing.dispose).not.toHaveBeenCalled();
+        expect(setTrackOutputTransaction).not.toHaveBeenCalled();
+        expect(existing.strip.deviceNodes.map((device) => device.deviceId)).toEqual(['comp-1']);
+        expect(existing.strip.outputId).toBeUndefined();
+        expect(nodes.has('track-1')).toBe(true);
+        expect(revision.current()).toBe(0);
+    });
+
+    it('rejects an unrouted lazy strip whose existing pad binding diverges from the snapshot without mutating or disposing it', () => {
+        const existing = createFakeTrackNode('track-1', [], undefined);
+        const padBindings = new Map([['track-1', { toasterParentTrackId: 'toaster', padIndex: 1 }]]);
+        const { initialization, revision, nodes, setTrackOutputTransaction } = createFixture([existing], padBindings);
+
+        expect(
+            initialization.apply(createDelta([EQ], { padBinding: { toasterParentTrackId: 'toaster', padIndex: 2 } }))
+        ).toEqual({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'Live source strip does not match the compiled initialization snapshot',
+        });
+        expect(existing.addDevice).not.toHaveBeenCalled();
+        expect(existing.dispose).not.toHaveBeenCalled();
+        expect(setTrackOutputTransaction).not.toHaveBeenCalled();
+        expect(existing.strip.outputId).toBeUndefined();
+        expect(padBindings.get('track-1')).toEqual({ toasterParentTrackId: 'toaster', padIndex: 1 });
+        expect(nodes.has('track-1')).toBe(true);
+        expect(revision.current()).toBe(0);
+    });
+
+    it('preserves strict rejection when an already-routed empty strip does not match snapshot devices', () => {
+        const existing = createFakeTrackNode('track-1', [], 'master');
+        const { initialization, revision, setTrackOutputTransaction } = createFixture([existing]);
+
+        expect(initialization.apply(createDelta([EQ]))).toEqual({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'Live source strip does not match the compiled initialization snapshot',
+        });
+        expect(existing.addDevice).not.toHaveBeenCalled();
+        expect(setTrackOutputTransaction).not.toHaveBeenCalled();
+        expect(revision.current()).toBe(0);
+    });
+
+    it('rolls back only newly added devices via detachTransientDevice when a second addDevice throws', () => {
+        const existing = createFakeTrackNode('track-1', [], undefined);
+        const defaultAddDevice = existing.addDevice.getMockImplementation()!;
+        existing.addDevice.mockImplementation((id, type, externalInstanceId, preceding, parameterIds) => {
+            if (id === 'comp-1') {
+                throw new Error('second device exploded');
+            }
+            return defaultAddDevice(id, type, externalInstanceId, preceding, parameterIds);
+        });
+        const { initialization, revision, calls, nodes } = createFixture([existing]);
+
+        expect(initialization.apply(createDelta([EQ, COMP]))).toEqual({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'Live strip initialization failed before publication: Error: second device exploded',
+        });
+        expect(existing.detachTransientDevice).toHaveBeenCalledExactlyOnceWith('eq-1');
+        expect(existing.dispose).not.toHaveBeenCalled();
+        expect(calls).toEqual([]);
+        expect(nodes.has('track-1')).toBe(true);
+        expect(existing.strip.deviceNodes).toEqual([]);
+        expect(existing.strip.outputId).toBeUndefined();
+        expect(revision.current()).toBe(0);
+    });
+
+    it('rolls back newly added admitted devices in reverse order when output routing rejects', () => {
+        const existing = createFakeTrackNode('track-1', [], undefined);
+        const withheld: RuntimeGraphDeltaDevice = { id: 'w-1', type: 'withheld-device', parameterIds: [] };
+        const { initialization, revision, calls, nodes, setTrackOutputTransaction } = createFixture([existing]);
+        setTrackOutputTransaction.mockImplementation(() => {
+            throw new RuntimeGraphMutationRejected('output restored', new Error('pad busy'));
+        });
+
+        expect(initialization.apply(createDelta([EQ, withheld, COMP]))).toEqual({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'output restored',
+        });
+        expect(existing.detachTransientDevice.mock.calls).toEqual([['comp-1'], ['eq-1']]);
+        expect(existing.dispose).not.toHaveBeenCalled();
+        expect(calls).toEqual([]);
+        expect(nodes.has('track-1')).toBe(true);
+        expect(existing.strip.deviceNodes).toEqual([]);
+        expect(existing.strip.outputId).toBeUndefined();
+        expect(revision.current()).toBe(0);
+    });
+
+    it('asks for reconciliation with failed compensation when detachTransientDevice throws during rollback', () => {
+        const existing = createFakeTrackNode('track-1', [], undefined);
+        existing.detachTransientDevice.mockImplementationOnce(() => {
+            throw new Error('detach failed');
+        });
+        const { initialization, revision, calls, nodes, setTrackOutputTransaction } = createFixture([existing]);
+        setTrackOutputTransaction.mockImplementation(() => {
+            throw new RuntimeGraphMutationRejected('output restored', new Error('pad busy'));
+        });
+
+        expect(initialization.apply(createDelta([EQ, COMP]))).toMatchObject({
+            acceptance: 'accepted',
+            application: 'needs-reconcile',
+            compensation: 'failed',
+            runtimeRevision: 0,
+        });
+        expect(existing.dispose).not.toHaveBeenCalled();
+        expect(calls).toEqual([]);
+        expect(nodes.has('track-1')).toBe(true);
+        expect(revision.current()).toBe(0);
+    });
+
+    it('asks for reconciliation with failed compensation when output routing throws RuntimeGraphMutationFailure while hydrating', () => {
+        const existing = createFakeTrackNode('track-1', [], undefined);
+        const { initialization, revision, calls, nodes, setTrackOutputTransaction } = createFixture([existing]);
+        setTrackOutputTransaction.mockImplementation(() => {
+            throw new RuntimeGraphMutationFailure(
+                { application: 'needs-reconcile', reason: 'pad half bound' },
+                new Error('pad busy'),
+                new Error('restore failed')
+            );
+        });
+
+        expect(initialization.apply(createDelta([EQ]))).toMatchObject({
+            acceptance: 'accepted',
+            application: 'needs-reconcile',
+            compensation: 'failed',
+            reason: 'pad half bound',
+            runtimeRevision: 0,
+        });
+        expect(existing.detachTransientDevice).not.toHaveBeenCalled();
+        expect(existing.dispose).not.toHaveBeenCalled();
+        expect(calls).toEqual([]);
+        expect(nodes.has('track-1')).toBe(true);
+        expect(revision.current()).toBe(0);
+    });
+
+    it('publishes no revision in fallback mode when hydrating an unrouted lazy strip', () => {
+        const existing = createFakeTrackNode('track-1', [], undefined);
+        const { initialization, revision, enterFallback, setTrackOutputTransaction } = createFixture([existing]);
+        enterFallback();
+
+        expect(initialization.apply(createDelta([EQ]))).toMatchObject({
+            acceptance: 'accepted',
+            application: 'applied',
+            runtimeRevision: 0,
+        });
+        expect(existing.addDevice).toHaveBeenCalledExactlyOnceWith('eq-1', 'equalizer', undefined, undefined, ['gain']);
+        expect(setTrackOutputTransaction).toHaveBeenCalledExactlyOnceWith(existing, 'master', undefined);
+        expect(existing.strip.outputId).toBe('master');
+        expect(revision.current()).toBe(0);
     });
 });

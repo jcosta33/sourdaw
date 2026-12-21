@@ -26,12 +26,14 @@
 
 export type VitestJsonAssertionResult = {
     status: string;
+    location?: { line: number; column: number };
 };
 
 export type VitestJsonTestResult = {
     name: string;
     status: string;
     assertionResults: readonly VitestJsonAssertionResult[];
+    hasFileFailureMessage?: boolean;
 };
 
 export type VitestJsonReport = {
@@ -116,11 +118,26 @@ export function readVitestJsonReport(source: string): VitestJsonReport {
                     `vitest JSON testResults[${index}].assertionResults[${assertionIndex}] is missing status`
                 );
             }
+            const location = assertionRecord.location;
+            if (location !== null && typeof location === 'object' && !Array.isArray(location)) {
+                const point = location as Record<string, unknown>;
+                if (
+                    Number.isSafeInteger(point.line) &&
+                    Number.isSafeInteger(point.column) &&
+                    typeof point.line === 'number' &&
+                    point.line > 0 &&
+                    typeof point.column === 'number' &&
+                    point.column > 0
+                ) {
+                    return { status: assertionRecord.status, location: { line: point.line, column: point.column } };
+                }
+            }
             return { status: assertionRecord.status };
         });
         return {
             name: file.name,
             status: file.status,
+            hasFileFailureMessage: typeof file.message === 'string' && file.message.length > 0,
             assertionResults,
         };
     });

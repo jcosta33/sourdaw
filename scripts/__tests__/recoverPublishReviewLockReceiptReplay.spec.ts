@@ -315,6 +315,8 @@ function port(root: string, gh: (args: string[]) => string): PublishReviewPort {
     return {
         ...result,
         primaryRoot: () => root,
+        liveReviewMergeBase: () => base,
+        generalReviewPolicy: () => false,
         assertApprovalContext: () => ({ pr: number, baseRefName: 'main', baseSha: base, headSha: head }),
     };
 }

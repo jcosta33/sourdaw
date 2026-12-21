@@ -1,4 +1,5 @@
 import { createStore } from '#/infra/store/createStore';
+import { createPlainJsonLocalStorage } from '#/infra/store/storage/createPlainJsonLocalStorage';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type Macro } from '../models/Macro';
@@ -66,24 +67,13 @@ function isMacro(value: unknown): value is Macro {
     );
 }
 
-function loadPersistedMacros(): Macro[] {
-    try {
-        // eslint-disable-next-line no-restricted-syntax -- Macro storage is a legacy plain JSON array; createLocalStorage would rewrite it as SuperJSON.
-        const stored = window.localStorage.getItem(STORAGE_KEY);
-        if (stored) {
-            const parsed: unknown = JSON.parse(stored);
-            if (Array.isArray(parsed)) {
-                return parsed.filter(isMacro);
-            }
-        }
-    } catch {
-        // Fallback to empty
-    }
-    return [];
-}
+const macroStorage = createPlainJsonLocalStorage<Macro[]>({
+    key: STORAGE_KEY,
+    decode: (value) => (Array.isArray(value) ? value.filter(isMacro) : null),
+});
 
 export const macroStore = createStore<MacroStoreState>({
-    initialData: { macros: loadPersistedMacros(), recording: false, currentRecording: [] },
+    initialData: { macros: macroStorage.get() ?? [], recording: false, currentRecording: [] },
 });
 
 // Coalesce persistence writes (mirrors undoStore §85.2): before this, every
@@ -106,8 +96,7 @@ macroStore.subscribe((value) => {
             return;
         }
         try {
-            // eslint-disable-next-line no-restricted-syntax -- Preserve the legacy plain JSON macro array stored under this key.
-            window.localStorage.setItem(STORAGE_KEY, JSON.stringify(trimMacrosForPersist(current.macros)));
+            macroStorage.set(trimMacrosForPersist(current.macros));
         } catch {
             // Storage full — silently degrade
         }

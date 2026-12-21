@@ -60,6 +60,7 @@ import {
     stopPlayback,
     toggleRecording,
 } from '#/modules/Transport/useCases';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type AudioEngine } from '../../../models/AudioEngineState';
 import { stoppedEngineTransportPosition } from '../../../models/EngineTransportPosition';
@@ -376,6 +377,7 @@ describe('real recorder first-frame capture placement', () => {
         }
     });
     beforeEach(async () => {
+        vi.mocked(notifyUser).mockClear();
         deferWorkletStop = undefined;
         pendingAnimationFrames.clear();
         nextAnimationFrame = 0;
@@ -629,6 +631,17 @@ describe('real recorder first-frame capture placement', () => {
             }
             admitSecond(stream);
             await vi.waitFor(() => expect(activeRecordingRef.current).toHaveLength(2), { interval: 1 });
+            expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+                'Browser recording in Arrangement captures one input channel per audio track.',
+                'info'
+            );
+            expect('sourdaw' in window).toBe(false);
+            expect(getUserMedia).toHaveBeenCalledWith(
+                expect.objectContaining({ audio: expect.objectContaining({ deviceId: { exact: 'input-a' } }) })
+            );
+            expect(getUserMedia).toHaveBeenCalledWith(
+                expect.objectContaining({ audio: expect.objectContaining({ deviceId: { exact: 'input-b' } }) })
+            );
             hardware.now = 51.4;
             await stopPlayback();
             const clips = structuredClone(trackStore.value!.tracks[0]!.clips);

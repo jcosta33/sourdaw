@@ -80,11 +80,11 @@ import { addTempoChange, getTransportHandlers, updateTempoChange } from '#/modul
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { deriveDeterministicProjectId, type ProjectData } from '../../../../models/ProjectData';
+import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import { projectStore } from '../../../../stores/projectStore';
 import { stopActiveAutoSave } from '../../helpers/stopActiveAutoSave';
 import { newProject } from '../../newProject';
 import { setProjectIdentityTransitionDependencies } from '../../projectIdentityTransitionDependencies';
-import { projectOriginalMediaPort } from '../../projectOriginalMediaPort';
 import { installMultiDatabaseIndexedDb } from '../../saveProject/__tests__/multiDatabaseIndexedDb';
 import { applyImportedProjectData } from '../applyImportedProjectData';
 import { buildProjectData } from '../buildProjectData';
@@ -408,7 +408,10 @@ describe('project export snapshot consistency integration', () => {
             expect(getProjectFileIoSaveDialogCallCount()).toBe(0);
             expect(getProjectFileIoNativeWrites()).toHaveLength(0);
             expect(notifyUser).toHaveBeenCalledWith('Failed to export project', 'error');
-            expect(notifyUser).not.toHaveBeenCalledWith('Project exported successfully', 'info');
+            expect(notifyUser).not.toHaveBeenCalledWith(
+                expect.stringContaining('Project exported successfully'),
+                'info'
+            );
         }
     );
 

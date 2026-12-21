@@ -1,7 +1,7 @@
-import { rearmCommittedTrackInputMonitoring } from '#/modules/AudioEngine/useCases';
+import { getTrackStrip, rearmCommittedTrackInputMonitoring } from '#/modules/AudioEngine/useCases';
 import { restoreAutomationLanes, restoreTrackModulationReferences } from '#/modules/Automation/useCases';
 import { restoreMidiClipData } from '#/modules/MIDI/useCases';
-import { ensureBusStrip, restoreSidechainRoutes, setBusGain, wireSidechainRoutes } from '#/modules/Routing/useCases';
+import { ensureBusStrip, restoreSidechainRoutes, wireSidechainRoutes } from '#/modules/Routing/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 import { runAllAsyncEffects } from '#/utils/runEffects';
@@ -41,7 +41,6 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
     execute: (alpha, context) => {
         const {
             trackKind,
-            trackGain,
             trackParentId,
             wasSelected,
             routingPatches,
@@ -118,14 +117,7 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                 if (undoEntryId !== undefined) {
                     forgetDiscardedPluginStates(undoEntryId);
                 }
-                const effects: Array<() => void | Promise<void>> = [];
-                if (trackKind === 'bus') {
-                    effects.push(
-                        () => ensureBusStrip(alpha.payload.trackId),
-                        () => setBusGain(alpha.payload.trackId, trackGain)
-                    );
-                }
-                effects.push(
+                const effects: Array<() => void | Promise<void>> = [
                     () => {
                         projectTrackToLiveStrip({
                             trackId: alpha.payload.trackId,
@@ -133,6 +125,15 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                             activateDormantExternalPlugins: true,
                         });
                     },
+                ];
+                if (trackKind === 'bus') {
+                    effects.push(() => {
+                        if (getTrackStrip(alpha.payload.trackId) !== undefined) {
+                            ensureBusStrip(alpha.payload.trackId);
+                        }
+                    });
+                }
+                effects.push(
                     ...routingPatches.map((patch) => () => {
                         projectTrackToLiveStrip({ trackId: patch.trackId, deferSidechainWiring: true });
                     }),
@@ -152,20 +153,22 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                     runtimeAuthority.guard(() => wireSidechainRoutes())();
                     return;
                 }
-                const effects: Array<() => void | Promise<void>> = [];
+                const effects: Array<() => void | Promise<void>> = [
+                    () => {
+                        projectTrackToLiveStrip({
+                            trackId: committedTrack.id,
+                            deferSidechainWiring: true,
+                            activateDormantExternalPlugins: true,
+                        });
+                    },
+                ];
                 if (committedTrack.kind === 'bus') {
-                    effects.push(
-                        () => ensureBusStrip(committedTrack.id),
-                        () => setBusGain(committedTrack.id, committedTrack.gain)
-                    );
-                }
-                effects.push(() => {
-                    projectTrackToLiveStrip({
-                        trackId: committedTrack.id,
-                        deferSidechainWiring: true,
-                        activateDormantExternalPlugins: true,
+                    effects.push(() => {
+                        if (getTrackStrip(committedTrack.id) !== undefined) {
+                            ensureBusStrip(committedTrack.id);
+                        }
                     });
-                });
+                }
                 for (const patch of routingPatches) {
                     if (committedState.tracks.some((track) => track.id === patch.trackId)) {
                         effects.push(() => {

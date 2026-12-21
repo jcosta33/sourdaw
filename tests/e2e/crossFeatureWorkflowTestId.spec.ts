@@ -145,10 +145,10 @@ test.describe('Cross-feature workflow — EDM template', () => {
 
     test('solo mode cycle → BPM increment → metronome → play', async ({ page }) => {
         const sip = page.getByTestId('solo-mode-sip');
-        const afl = page.getByTestId('solo-mode-afl');
+        const pfl = page.getByTestId('solo-mode-pfl');
         await expect(sip).toHaveAttribute('aria-checked', 'true');
-        await afl.click();
-        await expect(afl).toHaveAttribute('aria-checked', 'true');
+        await pfl.click();
+        await expect(pfl).toHaveAttribute('aria-checked', 'true');
         await sip.click();
         await expect(sip).toHaveAttribute('aria-checked', 'true');
 

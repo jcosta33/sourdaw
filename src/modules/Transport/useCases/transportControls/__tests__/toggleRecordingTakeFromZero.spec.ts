@@ -7,6 +7,8 @@ import { playheadPositionRef } from '../../../stores/playheadPositionRef';
 import { recordingLifecycle } from '../recordingLifecycle';
 import { toggleRecording } from '../toggleRecording';
 
+import type { EnsureTrackStripsResult } from '../../ensureTrackStrips';
+
 type TestRecordingBuffer = {
     duration: number;
 };
@@ -44,7 +46,10 @@ const mocks = vi.hoisted(() => {
         scheduleClick: vi.fn<(...args: unknown[]) => void>(),
         resumeEngine: vi.fn<() => Promise<void>>(),
         notifyUser: vi.fn<(...args: unknown[]) => void>(),
-        ensureTrackStrips: vi.fn<() => void>(),
+        ensureTrackStrips: vi.fn<() => EnsureTrackStripsResult>(() => ({
+            status: 'ready',
+            externalPluginActivations: [],
+        })),
         getAudioContext: vi.fn<() => { currentTime: number; baseLatency: number; outputLatency: number }>(),
         getTrackStoreState: vi.fn<() => TestTrackState | null>(() => ({ tracks: [] })),
         commitRecording: vi.fn<(clip: TestRecordingClip) => Promise<void>>(() => Promise.resolve()),

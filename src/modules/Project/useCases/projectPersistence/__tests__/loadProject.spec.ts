@@ -237,7 +237,7 @@ vi.mock('../helpers/autoSaveHandle', () => ({ setAutoSaveHandle: mocks.setAutoSa
 vi.mock('../migrateActiveProjectIdentity', () => ({
     migrateActiveProjectIdentity: mocks.migrateActiveProjectIdentity,
 }));
-vi.mock('../projectOriginalMediaPort', () => ({
+vi.mock('../../../ports/projectOriginalMediaPort', () => ({
     projectOriginalMediaPort: {
         restore: mocks.restoreOriginalMedia,
         activate: mocks.activateOriginalMedia,
@@ -396,7 +396,7 @@ describe('loadProject', () => {
     it('should hydrate only after collaboration exits and persistence activates', async () => {
         await expect(loadProject()).resolves.toBe(true);
 
-        expect(resetActionReplayAuthority).toHaveBeenCalledTimes(1);
+        expect(resetActionReplayAuthority).not.toHaveBeenCalled();
         expect(mocks.resetModuleStores).toHaveBeenCalledWith({
             resetGrooveTemplates: false,
             resetMidiState: false,

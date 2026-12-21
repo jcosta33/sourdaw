@@ -76,7 +76,7 @@ vi.mock('#/modules/Transport/stores', () => ({
     playheadPositionRef: { current: 0 },
     readBarStartBeat: vi.fn(),
     readBarAtBeat: vi.fn(() => ({ bar: 1, opensBar: true })),
-    captureTempoSourceOwnerValue: vi.fn(),
+    captureTempoSourceOwnerValues: vi.fn(),
     normalizeTempoSourceClockContext: vi.fn(),
     normalizeTempoSourceOwnerContext: vi.fn(),
     readTempoSourceClockValue: vi.fn(),

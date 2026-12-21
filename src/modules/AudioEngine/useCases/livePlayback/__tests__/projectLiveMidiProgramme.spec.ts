@@ -16,7 +16,7 @@
  * would leave the divergence it exists to prevent unmeasured.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
@@ -1130,6 +1130,8 @@ describe('projectLiveMidiProgramme', () => {
  */
 describe('projectLiveMidiProgramme for a take a split or Delete Time freezes, against live comp playback', () => {
     const trackId = 'track-midi';
+    // The chance roll hashes the recording clip id; pin its UUID so the 50% rolls are stable.
+    const RECORDING_CLIP_UUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const rolls: { eventId: string; occurrence: number }[] = [];
     const recordingRoll: LiveMidiProgrammeInput['selectProbability'] = (input) => {
         rolls.push({ eventId: input.eventId, occurrence: input.absoluteOccurrenceIndex });
@@ -1208,6 +1210,15 @@ describe('projectLiveMidiProgramme for a take a split or Delete Time freezes, ag
         return take.id;
     }
 
+    function startRecordingWithFixedClipId(recordPointBeat: number): ReturnType<typeof startRecording> {
+        const randomUUID = vi.spyOn(crypto, 'randomUUID').mockReturnValueOnce(RECORDING_CLIP_UUID);
+        try {
+            return startRecording(recordPointBeat);
+        } finally {
+            randomUUID.mockRestore();
+        }
+    }
+
     /**
      * Loop [8, 12) recorded from `recordPointBeat`, its first pass staged as
      * the scheduler stages it and the recording stopped one wrap later at
@@ -1222,7 +1233,7 @@ describe('projectLiveMidiProgramme for a take a split or Delete Time freezes, ag
             loopEnd: 12,
             playheadPosition: recordPointBeat,
         });
-        const [clip] = startRecording(recordPointBeat);
+        const [clip] = startRecordingWithFixedClipId(recordPointBeat);
         if (!clip) {
             throw new Error('Expected a provisional MIDI recording');
         }
