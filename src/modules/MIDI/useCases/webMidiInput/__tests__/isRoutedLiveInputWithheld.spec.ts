@@ -17,9 +17,10 @@ function create_device(input: { id: string; type: string }): Device {
 function create_track(
     input: Partial<Track> & Pick<Track, 'id'> & { parent_id?: string | null; midiOutputTrackId?: string | null }
 ): Track {
+    const { id, parent_id, midiOutputTrackId, ...overrides } = input;
     return {
-        id: input.id,
-        name: input.id,
+        id,
+        name: id,
         kind: 'midi',
         muted: false,
         soloed: false,
@@ -33,7 +34,7 @@ function create_track(
         midiFx: [],
         frozen: false,
         freezeState: { status: 'unfrozen' },
-        parentId: input.parent_id ?? null,
+        parentId: parent_id ?? null,
         collapsed: false,
         inputMonitoring: 'auto',
         hidden: false,
@@ -48,9 +49,9 @@ function create_track(
         activeAlternativeId: 'alt-1',
         alternatives: [{ id: 'alt-1', name: 'Alternative 1', clips: [] }],
         vcaGroupId: null,
-        midiOutputTrackId: input.midiOutputTrackId ?? null,
+        midiOutputTrackId: midiOutputTrackId ?? null,
         followChordTrack: false,
-        ...input,
+        ...overrides,
     };
 }
 

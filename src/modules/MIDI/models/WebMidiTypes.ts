@@ -114,9 +114,10 @@ export type ActiveNoteData = {
      */
     yeastDeviceId?: string;
     /**
-     * Set once the chain no longer holds `yeastDeviceId`: the note's idle
-     * pump voices nothing from then on, even if that Yeast comes back (an
-     * undone removal), because no rack drives this note's session any more.
+     * Set once the chain no longer holds `yeastDeviceId`, or the routed source
+     * became muted or disabled: the note's idle pump voices nothing from then
+     * on, even if the Yeast or source comes back, because no audible session
+     * drives this note any more.
      */
     yeastSessionEnded?: boolean;
     /** Release closures bound to the exact controls that voiced transformed pitches. */

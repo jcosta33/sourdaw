@@ -225,6 +225,10 @@ export const handleWebMidiNoteOn = inject({
                             if (generation !== memberExpressionGeneration.current) {
                                 return false;
                             }
+                            if (isRoutedLiveInputWithheld(deps.getTrackStoreState(), targetTrackId)) {
+                                noteData.yeastSessionEnded = true;
+                                return false;
+                            }
                             // The Yeast left the chain: its rack is still
                             // generating, but the notes are no longer the
                             // musician's to hear (#5222).
@@ -265,6 +269,10 @@ export const handleWebMidiNoteOn = inject({
                             channelToNote.delete(channel);
                         }
                     }
+                    return;
+                }
+                if (isRoutedLiveInputWithheld(deps.getTrackStoreState(), targetTrackId)) {
+                    noteData.yeastSessionEnded = true;
                     return;
                 }
                 const earliestDispatchFrame = Math.round(engine.context.currentTime * engine.context.sampleRate);

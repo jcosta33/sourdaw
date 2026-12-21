@@ -38,6 +38,10 @@ function releaseYeastVoices(noteData: ActiveNoteData): void {
         release();
     }
     if (noteData.yeastDeviceId) {
+        // The source's mute/disable transition ends the note's voicing session:
+        // its idle pump must not voice another drained batch, and its key-up
+        // still needs the device identity to send the rack its note-off.
+        noteData.yeastSessionEnded = true;
         for (const voice of noteData.yeastGeneratedVoices ?? []) {
             pendingYeastRelease.releaseEvent({
                 routeId: `${noteData.instrumentTrackId}:${noteData.yeastDeviceId}`,
@@ -126,7 +130,8 @@ function forgetReleasedVoices(noteData: ActiveNoteData): void {
     delete noteData.faustRelease;
     delete noteData.yeastVoiceReleases;
     delete noteData.yeastGeneratedVoices;
-    delete noteData.yeastDeviceId;
+    // Keep yeastDeviceId: the key-up still sends the rack its release even
+    // though the voices these lists owned are already stopped.
 }
 
 /**

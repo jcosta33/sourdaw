@@ -122,6 +122,8 @@ const { admitPitchBend } = await import('../../../repositories/webMidi/admitPitc
 const { memberExpressionState } = await import('../../../repositories/webMidi/memberExpressionState');
 const { channelPitchBendState } = await import('../../../repositories/webMidi/channelPitchBendState');
 const { ingestChannelControlChange } = await import('../../../repositories/webMidi/ingestChannelControlChange');
+const { releaseActiveNotesForSourceTrack } =
+    await import('../../../repositories/webMidi/releaseActiveNotesForSourceTrack');
 const { releaseAllActiveNotes } = await import('../../../repositories/webMidi/releaseAllActiveNotes');
 const { pendingYeastRelease } = await import('../../../repositories/webMidi/pendingYeastRelease');
 const { releaseCapturedYeastVoices } = await import('../../../repositories/webMidi/releaseCapturedYeastVoices');
@@ -2558,6 +2560,171 @@ describe('handleWebMidiNoteOn', () => {
                 expect(nodes.levain.levainControls.noteOn).toHaveBeenCalledExactlyOnceWith(69, 100, 96_240, 0);
             });
         });
+    });
+
+    describe('a routed source muted or disabled while its Yeast note is held', () => {
+        const SOURCE = 'source-track';
+        const DEST = 'dest-track';
+        type WithheldField = 'muted' | 'disabled';
+
+        function routed_yeast_fixture(
+            field: WithheldField,
+            process_note_on: (input: RealtimeMidiInput) => Promise<TestMidiEvent[]>
+        ) {
+            const levain_note_on = vi.fn();
+            const levain_note_off = vi.fn();
+            const strip = {
+                gainNode: {},
+                deviceNodes: [
+                    {
+                        type: 'levain',
+                        deviceId: 'lev-1',
+                        levainControls: { ready: true, noteOn: levain_note_on, noteOff: levain_note_off },
+                    },
+                ],
+            };
+            ensure_track_strip.mockReturnValue(strip);
+            get_track_strip.mockReturnValue(strip);
+            let withheld = false;
+            const getTrackStoreState = () => ({
+                tracks: [
+                    {
+                        id: SOURCE,
+                        kind: 'midi',
+                        midiOutputTrackId: DEST,
+                        devices: [{ id: 'yeast-1', type: 'yeast' }],
+                        clips: [],
+                        sends: [],
+                        [field]: withheld,
+                    },
+                    {
+                        id: DEST,
+                        kind: 'midi',
+                        midiOutputTrackId: null,
+                        devices: [{ id: 'lev-1', type: 'levain' }],
+                        clips: [],
+                        sends: [],
+                    },
+                ],
+                selectedTrackId: SOURCE,
+            });
+            const note_on_inputs: RealtimeMidiInput[] = [];
+            const process_note_off = vi.fn(async (_input: RealtimeMidiInput): Promise<TestMidiEvent[]> => []);
+            const noteOn = handleWebMidiNoteOn._factory(
+                make_dependencies({
+                    getTrackStoreState,
+                    processRealtimeMidiInput: (input: RealtimeMidiInput) => {
+                        note_on_inputs.push(input);
+                        return process_note_on(input);
+                    },
+                })
+            );
+            const noteOff = handleWebMidiNoteOff._factory({
+                ...make_dependencies({ getTrackStoreState, processRealtimeMidiInput: process_note_off }),
+                getCompensationDelay: () => 0,
+                stepRecordNoteOff: () => {},
+            });
+            return {
+                noteOn,
+                noteOff,
+                process_note_off,
+                note_on_inputs,
+                levain_note_on,
+                levain_note_off,
+                withhold: () => {
+                    withheld = true;
+                    releaseActiveNotesForSourceTrack(SOURCE, {
+                        getCurrentTime: () => audio_clock.currentTime,
+                        getTrackStrip: (trackId: string) => get_track_strip(trackId),
+                        releaseNativeNote: () => {},
+                    });
+                },
+            };
+        }
+
+        const generated_note = (note: number, noteInstanceId: string): TestMidiEvent => ({
+            timeSamples: 96_240,
+            noteInstanceId,
+            kind: { type: 'noteOn', channel: 0, note, velocity: 100 },
+        });
+
+        it.each(['muted', 'disabled'] as const)(
+            'stops a sounding Yeast voice and retires its pump when the routed source is %s',
+            async (field) => {
+                target_track_id.value = SOURCE;
+                const fixture = routed_yeast_fixture(field, async () => [generated_note(67, 'arp:generated:1')]);
+                await fixture.noteOn(0, 60, 100);
+
+                expect(fixture.levain_note_on).toHaveBeenCalledExactlyOnceWith(67, 100, 96_240, 0);
+                const drain = fixture.note_on_inputs[0]!.onDrainedEvents!;
+                const noteInstanceId = fixture.note_on_inputs[0]!.noteInstanceId;
+                fixture.withhold();
+
+                expect(fixture.levain_note_off).toHaveBeenCalledTimes(1);
+                expect(fixture.levain_note_off.mock.calls[0]?.[0]).toBe(67);
+                expect(drain([generated_note(69, 'arp:generated:2')])).toBe(false);
+                expect(fixture.levain_note_on).toHaveBeenCalledTimes(1);
+
+                fixture.process_note_off.mockResolvedValue([generated_note(72, 'arp:release-tail:1')]);
+                await fixture.noteOff(0, 60);
+
+                expect(fixture.process_note_off).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        rackId: 'yeast-1',
+                        routeId: DEST,
+                        trackId: DEST,
+                        note: 60,
+                        channel: 0,
+                        isNoteOn: false,
+                        noteInstanceId,
+                    })
+                );
+                expect(fixture.levain_note_on).toHaveBeenCalledTimes(1);
+            }
+        );
+
+        it.each(['muted', 'disabled'] as const)(
+            'does not voice an in-flight Yeast note-on after source %s and key-up still releases the rack',
+            async (field) => {
+                target_track_id.value = SOURCE;
+                let resolveWorker!: (events: TestMidiEvent[]) => void;
+                const fixture = routed_yeast_fixture(
+                    field,
+                    () =>
+                        new Promise<TestMidiEvent[]>((resolve) => {
+                            resolveWorker = resolve;
+                        })
+                );
+                const pending = fixture.noteOn(0, 60, 100);
+                const input = fixture.note_on_inputs[0]!;
+                fixture.withhold();
+
+                resolveWorker([generated_note(67, 'arp:in-flight:1')]);
+                await pending;
+
+                expect(fixture.levain_note_on).not.toHaveBeenCalled();
+                expect(activeNotes.has(createWebMidiNoteKey(0, 60))).toBe(true);
+                expect(input.onDrainedEvents!([generated_note(69, 'arp:in-flight:2')])).toBe(false);
+                expect(fixture.levain_note_on).not.toHaveBeenCalled();
+
+                fixture.process_note_off.mockResolvedValue([generated_note(72, 'arp:release-tail:1')]);
+                await fixture.noteOff(0, 60);
+
+                expect(fixture.process_note_off).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        rackId: 'yeast-1',
+                        routeId: DEST,
+                        trackId: DEST,
+                        note: 60,
+                        channel: 0,
+                        isNoteOn: false,
+                        noteInstanceId: input.noteInstanceId,
+                    })
+                );
+                expect(fixture.levain_note_on).not.toHaveBeenCalled();
+                expect(activeNotes.size).toBe(0);
+            }
+        );
     });
 
     // A Yeast rack topology change (a processor removed, added or reordered)

@@ -14,6 +14,7 @@ import { activeNotes, channelToNote } from '../../repositories/webMidi/state';
 
 import { createRecordedAdmittedMidiNote } from './createRecordedAdmittedMidiNote';
 import { isRecordingOnArmedTrack } from './isRecordingOnArmedTrack';
+import { isRoutedLiveInputWithheld } from './isRoutedLiveInputWithheld';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { recordingMidiAdmissionPort } from './recordingMidiAdmissionPort';
 import { releaseKeyInRemovedYeastRack } from './releaseKeyInRemovedYeastRack';
@@ -287,6 +288,11 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
                         if (generation !== memberExpressionGeneration.current) {
                             return false;
                         }
+                        if (isRoutedLiveInputWithheld(deps.getTrackStoreState(), targetTrackId)) {
+                            noteData.yeastSessionEnded = true;
+                            pendingYeastRelease.releaseAll(pendingRelease);
+                            return false;
+                        }
                         if (
                             retireDrainOfRemovedYeast({
                                 noteData,
@@ -307,7 +313,14 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
                 // idle-pump batch: a release-triggered tail's first generated
                 // note rides this batch, and the source note's own release
                 // still flows through the pending snapshot (#4870).
-                voiceYeastEvents(processedEvents);
+                if (
+                    noteData.yeastSessionEnded === true ||
+                    isRoutedLiveInputWithheld(deps.getTrackStoreState(), targetTrackId)
+                ) {
+                    pendingYeastRelease.releaseAll(pendingRelease);
+                } else {
+                    voiceYeastEvents(processedEvents);
+                }
             } catch (error: unknown) {
                 logger.warn('[MIDI] Yeast note release failed:', error);
                 pendingYeastRelease.releaseAll(pendingRelease);
