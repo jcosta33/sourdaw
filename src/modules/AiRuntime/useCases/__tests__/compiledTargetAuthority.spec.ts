@@ -5037,6 +5037,7 @@ describe('a negated state verb protects only the state it names', () => {
             false,
             bypassItem(mixKeysEq, mixKeys.id),
         ],
+        ["set Vocals volume to 75% and don't lock Keys", 'the Keys gain', false, keysGain],
         ["Don't mute Keys, mute Drums", 'the Keys mute', false, mute(mixKeys)],
         ["Don't mute Keys, mute Drums", 'the Drums mute', true, mute(mixDrums)],
         ["don't solo Keys, solo Bass", 'the Keys solo', false, solo(mixKeys)],
@@ -5054,6 +5055,12 @@ describe('a negated state verb protects only the state it names', () => {
         ["Don't mute Keys or solo Drums, mute Drums", 'the Drums mute', true, mute(mixDrums)],
         ["Don't mute Keys or solo Drums, mute Drums", 'the Drums solo', false, solo(mixDrums)],
         ["Don't mute Keys or solo Drums, mute Drums", 'the Keys mute', false, mute(mixKeys)],
+        ["Don't mute Keys nor solo Drums, mute Drums", 'the Drums mute', true, mute(mixDrums)],
+        ["Don't mute Keys nor solo Drums, mute Drums", 'the Drums solo', false, solo(mixDrums)],
+        ["Don't mute Keys nor solo Drums, mute Drums", 'the Keys mute', false, mute(mixKeys)],
+        ["Don't mute Keys, nor solo Drums, mute Drums", 'the Drums mute', true, mute(mixDrums)],
+        ["Don't mute Keys, nor solo Drums, mute Drums", 'the Drums solo', false, solo(mixDrums)],
+        ["Don't mute Keys, nor solo Drums, mute Drums", 'the Keys mute', false, mute(mixKeys)],
         ["Don't mute Drums or track 2, mute Vocals", 'the Vocals mute', true, mute(mixVocals)],
         ["Don't mute Drums or track 2, mute Vocals", 'the track 2 (Keys) mute', false, mute(mixKeys)],
         ["Don't mute Drums or track 2, mute Vocals", 'the Drums mute', false, mute(mixDrums)],
@@ -5099,6 +5106,18 @@ describe('a negated state verb protects only the state it names', () => {
 
         expect(result.actions).toEqual([]);
         expect(result.rejections.map(({ name }) => name)).toEqual([item.name]);
+    });
+
+    it.each([
+        ["Don't mute Keys nor solo Drums.", mute(mixKeys)],
+        ["Don't mute Keys nor solo Drums.", solo(mixDrums)],
+        ["Don't mute Keys, nor solo Drums.", mute(mixKeys)],
+        ["Don't mute Keys, nor solo Drums.", solo(mixDrums)],
+    ])('refuses the change "%s" forbids', (prompt, item) => {
+        const result = compileMix(prompt, [item]);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).not.toEqual([]);
     });
 
     it('grounds a state verb no negation governs in "set Vocals volume to 75% and solo Keys"', () => {
@@ -5161,6 +5180,10 @@ describe('a negated state verb ends at a rest-of-mix, quantified or role-family 
         ["Don't mute the rest, solo Keys.", mixKeys, trackItem('soloTrack', mixKeys, { soloed: true })],
         ["Don't mute the others, solo Keys.", mixKeys, trackItem('soloTrack', mixKeys, { soloed: true })],
         ["Don't mute all tracks, arm Keys.", mixKeys, trackItem('armTrack', mixKeys, { armed: true })],
+        ["Don't mute all of the tracks, arm Keys.", mixKeys, trackItem('armTrack', mixKeys, { armed: true })],
+        ["Don't mute any of the tracks, arm Keys.", mixKeys, trackItem('armTrack', mixKeys, { armed: true })],
+        ["Don't mute every one of the tracks, arm Keys.", mixKeys, trackItem('armTrack', mixKeys, { armed: true })],
+        ["Don't mute both tracks, arm Keys.", mixKeys, trackItem('armTrack', mixKeys, { armed: true })],
         ["Don't mute Keys, pan Drums.", mixDrums, trackItem('setTrackPan', mixDrums, { pan: -20 })],
     ])('admits the later instruction in "%s"', (prompt, track, item) => {
         const result = compileMix(prompt, [item]);
@@ -5179,6 +5202,33 @@ describe('a negated state verb ends at a rest-of-mix, quantified or role-family 
 
         expect(result.rejections).toEqual([]);
         expect(targetsOf(result)).toEqual([bassDi.id]);
+    });
+});
+
+describe('a coordinated instruction after a negated state prohibition', () => {
+    const panDrums = trackItem('setTrackPan', mixDrums, { pan: -20 });
+    const soloDrums = trackItem('soloTrack', mixDrums, { soloed: true });
+    const armDrums = trackItem('armTrack', mixDrums, { armed: true });
+    const muteDrums = trackItem('muteTrack', mixDrums, { muted: true });
+
+    it.each([
+        ["Don't mute Keys, pan and solo Drums.", [panDrums, soloDrums]],
+        ["Don't mute Keys, solo and arm Drums.", [soloDrums, armDrums]],
+        ["Don't mute Keys, mute and solo Drums.", [muteDrums, soloDrums]],
+    ])('admits both coordinated instructions in "%s"', (prompt, items) => {
+        const result = compileMix(prompt, items);
+
+        expect(result.rejections).toEqual([]);
+        expect(targetsOf(result)).toEqual([mixDrums.id, mixDrums.id]);
+    });
+});
+
+describe('a non-state control word inside an ordinary prohibition', () => {
+    it('refuses the prohibited pan in "don\'t change Keys, pan Drums"', () => {
+        const result = compileMix("don't change Keys, pan Drums", [trackItem('setTrackPan', mixDrums, { pan: -20 })]);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).not.toEqual([]);
     });
 });
 

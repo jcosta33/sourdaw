@@ -1964,7 +1964,43 @@ function resolveActionPromptScope({
     ) {
         return null;
     }
-    return compiledGroup ? { ...selectedScope, compilerGroupArguments: compiledGroup.arguments } : selectedScope;
+    const sharedObjectScope = extendSharedObjectControlScope(selectedScope, clauses, prompt, maskedPrompt);
+    if (compiledGroup) {
+        return { ...sharedObjectScope, compilerGroupArguments: compiledGroup.arguments };
+    }
+    return sharedObjectScope;
+}
+
+/**
+ * A bare state or control verb coordinated with another one shares its object: "pan and solo
+ * Drums" asks for both on Drums. Its own clause names only the first verb, so the scope carries the
+ * coordinated clause whose first word is another control verb as well.
+ */
+function extendSharedObjectControlScope<Scope extends PromptClauseScope>(
+    scope: Scope,
+    clauses: readonly PromptClauseSpan[],
+    prompt: string,
+    maskedPrompt: string
+): Scope {
+    const bare = scope.text.trim().toLowerCase();
+    if (/\s/u.test(bare) || !protectionObjectForms.isControl(bare)) {
+        return scope;
+    }
+    const next = clauses.find((clause) => clause.start >= scope.end);
+    if (next === undefined || !/^(?:and|then)$/u.test(maskedPrompt.slice(scope.end, next.start).trim())) {
+        return scope;
+    }
+    const first = next.masked.trim().split(/\s+/u)[0]?.toLowerCase();
+    if (first === undefined || !protectionObjectForms.isControl(first)) {
+        return scope;
+    }
+    const extended = {
+        ...scope,
+        end: next.end,
+        text: prompt.slice(scope.start, next.end),
+        masked: maskedPrompt.slice(scope.start, next.end),
+    };
+    return extended;
 }
 
 /**
@@ -2299,17 +2335,26 @@ function stripTrackControlProtectionSpans(text: string, tracks: readonly { id: s
 
 function getTrackControlTargetPrompt(
     prompt: string,
-    actionScope: ActionPromptScope,
+    actionScope: ActionPromptScope & Partial<Pick<PromptClauseScope, 'start'>>,
     catalog: GroundingCatalog,
     tracks: readonly { id: string; name: string }[]
 ): string {
     const clauses = getPromptClauses(prompt, prompt);
-    const startIndex = clauses.findIndex((clause) => clause.text === actionScope.text);
+    const startIndex = clauses.findIndex(
+        (clause) => clause.text === actionScope.text || clause.start === actionScope.start
+    );
     if (startIndex < 0) {
         return stripTrackControlProtectionSpans(prompt, tracks);
     }
+    const scopeEnd = actionScope.start === undefined ? undefined : actionScope.start + actionScope.text.length;
     let endIndex = startIndex;
-    for (let index = startIndex + 1; index < clauses.length; index += 1) {
+    if (scopeEnd !== undefined) {
+        endIndex = Math.max(
+            endIndex,
+            clauses.findLastIndex((clause) => clause.end <= scopeEnd)
+        );
+    }
+    for (let index = endIndex + 1; index < clauses.length; index += 1) {
         const clause = clauses[index];
         if (
             !clause ||

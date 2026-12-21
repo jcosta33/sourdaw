@@ -102,16 +102,17 @@ const closerAtStartPattern = new RegExp(String.raw`^(?:${CLOSER_WORDS})\b`, 'iu'
 const listJoinerAtStartPattern = /^(?:and|or|plus)\b/iu;
 const objectStartPattern = new RegExp(String.raw`^[\p{L}\p{N}${PROJECT_REFERENCE_MASK_GLYPH}]`, 'u');
 /** What separates the members of a protection list. */
-export const MEMBER_SEPARATOR = /\s*,\s*|\s+(?:and|or|as\s+well\s+as|along\s+with|together\s+with|plus)\s+|\s*&\s*/giu;
+export const MEMBER_SEPARATOR =
+    /\s*,\s*|\s+(?:and|or|nor|as\s+well\s+as|along\s+with|together\s+with|plus)\s+|\s*&\s*/giu;
 /**
- * A state verb that names its own object may give an instruction of its own where an instruction may start ("don't
- * mute Keys, mute Drums"); one a list joiner, an owner or a closing word follows is a control the list names ("do not
- * change pan, solo, and fader of Vocals").
+ * A state or control verb may give an instruction of its own where an instruction may start ("don't mute Keys, pan
+ * and solo Drums"). One an owner preposition or a closing word follows is a control the list names; a list joiner
+ * still leaves the verb in the list before an owner ("do not change pan, solo, and fader of Vocals").
  */
 const stateInstructionPattern = new RegExp(
     String.raw`\b(?:${Array.from(new Set([...CONTROL_WORDS, ...STATE_TOGGLE_VERBS]))
         .map((verb) => `${verb}s?`)
-        .join('|')})\b(?!\s*(?:$|[,;:.!?&]|(?:and|or|nor|plus|of|on|${CLOSER_WORDS})\b))`,
+        .join('|')})\b(?!\s*(?:$|[,;:.!?&]|(?:of|on|${CLOSER_WORDS})\b))`,
     'giu'
 );
 const headlessCloserPattern = new RegExp(
@@ -421,6 +422,11 @@ function continuesStateProhibition(
     if (lead?.kind !== 'prohibition' || !namesOwnerBefore(masked, lead, event.index, names)) {
         return true;
     }
+    const word = masked.slice(event.index, event.end).toLowerCase();
+    const stateToggle = STATE_TOGGLE_VERBS.some((verb) => word === verb || word === `${verb}s`);
+    if (!stateToggle && readStateVerb(lead.text) === null) {
+        return true;
+    }
     return continuesProtectionOwner(masked, event, lead);
 }
 
@@ -537,7 +543,7 @@ function findCloser(masked: string, from: number, end: number, pattern: RegExp, 
 }
 
 /** The joiners and filler a member may open with after a comma ("..., and then please mute Keys"). */
-const LEADING_CONNECTIVE = new RegExp(String.raw`^(?:(?:and|or|then|${FILLER_WORDS})\b[\s,]*)+`, 'iu');
+const LEADING_CONNECTIVE = new RegExp(String.raw`^(?:(?:and|or|nor|then|${FILLER_WORDS})\b[\s,]*)+`, 'iu');
 
 /**
  * A member that opens with an instruction verb or a control word used as a verb states a change, not a protection,
