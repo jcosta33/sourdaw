@@ -164,7 +164,7 @@ function errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
-function verifyAppliedRow(row: TrackerMigrationRow, after: IssueNativeState): void {
+export function verifyAppliedRow(row: TrackerMigrationRow, after: IssueNativeState): void {
     if (after.state !== 'OPEN') {
         fail(`issue #${row.number} is ${after.state} after applying; expected OPEN`);
     }
@@ -196,13 +196,14 @@ function verifyAppliedRow(row: TrackerMigrationRow, after: IssueNativeState): vo
 export function applyTrackerStatusMigration(
     plan: TrackerMigrationPlan,
     gh: Gh,
-    log: (message: string) => void
+    log: (message: string) => void,
+    only?: number
 ): TrackerMigrationApplyResult {
     const applied: TrackerMigrationAppliedRow[] = [];
     const changed: TrackerMigrationChangedRow[] = [];
     const failed: TrackerMigrationFailedRow[] = [];
     for (const row of plan.rows) {
-        if (row.writes.length === 0) {
+        if (row.writes.length === 0 || (only !== undefined && row.number !== only)) {
             continue;
         }
         let state: IssueNativeState;
@@ -290,9 +291,10 @@ export type TrackerMigrationConflictApplyResult = {
 export function applyReadyConflictResolutions(
     plan: TrackerMigrationPlan,
     gh: Gh,
-    log: (message: string) => void
+    log: (message: string) => void,
+    only?: number
 ): TrackerMigrationConflictApplyResult {
-    const candidates = readyConflictCandidates(plan);
+    const candidates = readyConflictCandidates(plan).filter((row) => only === undefined || row.number === only);
     const applied: TrackerMigrationAppliedRow[] = [];
     const changed: TrackerMigrationChangedRow[] = [];
     const failed: TrackerMigrationFailedRow[] = [];

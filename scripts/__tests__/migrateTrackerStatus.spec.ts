@@ -9,9 +9,9 @@ import { ORCHESTRATOR_USER_NODE_ID } from '../githubAppIdentity.ts';
 import {
     runMigrateTrackerStatusCli,
     parseLegacyAllowlist,
-    parseMigrateStatusArgs,
     type MigrateStatusCliDeps,
 } from '../migrateTrackerStatus.ts';
+import { parseMigrateStatusArgs } from '../migrateTrackerStatusArgs.ts';
 import { RETIRED_STATUS_LABELS } from '../trackerStatusMigration.ts';
 import {
     applyPreparedLegacyAllowlist,
@@ -36,21 +36,25 @@ const STATUS_ROWS: StatusRow[] = [
 
 type WorldNative = { kind: 'workflow'; name: WorkflowStatusName } | { kind: 'unrecognized'; name: string };
 
+type WorldLinkedPullRequest = { number: number; state: 'OPEN' | 'CLOSED' | 'MERGED'; isDraft: boolean };
+
 type WorldIssue = {
     number: number;
     state: 'OPEN' | 'CLOSED';
     labels: string[];
     native: WorldNative | null;
     timeline: TimelineEntry[];
+    linkedPullRequests: WorldLinkedPullRequest[];
 };
 
 function issue(
     number: number,
     labels: string[],
     native: WorldNative | null,
-    timeline: TimelineEntry[] = []
+    timeline: TimelineEntry[] = [],
+    linkedPullRequests: WorldLinkedPullRequest[] = []
 ): WorldIssue {
-    return { number, state: 'OPEN', labels, native, timeline };
+    return { number, state: 'OPEN', labels, native, timeline, linkedPullRequests };
 }
 
 function activeClaimTimeline(): TimelineEntry[] {
@@ -157,6 +161,25 @@ class FakeWorld {
         const found = this.issues.find((entry) => entry.number === number);
         if (found === undefined) {
             throw new Error(`unknown issue read: ${args.join(' ')}`);
+        }
+        if (query.includes('willCloseTarget')) {
+            const nodes = found.linkedPullRequests.map((pullRequest) => ({
+                willCloseTarget: true,
+                source: { __typename: 'PullRequest', ...pullRequest },
+            }));
+            return JSON.stringify({
+                data: {
+                    repository: {
+                        issue: {
+                            timelineItems: {
+                                totalCount: nodes.length,
+                                pageInfo: { hasNextPage: false },
+                                nodes,
+                            },
+                        },
+                    },
+                },
+            });
         }
         const labelNodes = found.labels.map((name) => ({ name }));
         return JSON.stringify({
@@ -291,6 +314,23 @@ function mixedWorld(): FakeWorld {
         ],
         ['bug', 'tracking', 'needs-evidence', ...RETIRED_STATUS_LABELS],
         42
+    );
+}
+
+function activeClaimWorld(): FakeWorld {
+    return new FakeWorld(
+        [
+            issue(1, ['status:active'], null, activeClaimTimeline(), [{ number: 101, state: 'OPEN', isDraft: false }]),
+            issue(2, ['status:active'], null, activeClaimTimeline(), [{ number: 202, state: 'OPEN', isDraft: true }]),
+            issue(3, ['status:active'], { kind: 'workflow', name: 'Backlog' }, activeClaimTimeline(), [
+                { number: 103, state: 'OPEN', isDraft: false },
+            ]),
+            issue(4, ['status:active'], { kind: 'workflow', name: 'In review' }, activeClaimTimeline()),
+            issue(5, ['status:active'], { kind: 'workflow', name: 'In progress' }, activeClaimTimeline()),
+            issue(6, ['status:active'], { kind: 'workflow', name: 'Backlog' }, activeClaimTimeline()),
+            issue(7, ['status:ready'], null),
+        ],
+        ['bug', ...RETIRED_STATUS_LABELS]
     );
 }
 
@@ -755,6 +795,182 @@ describe('issue:migrate-status CLI', () => {
         expect(report.after.rows[0]).toMatchObject({ number: 1, class: 'conflict-labels' });
     });
 
+    it('reports and applies only the opt-in active-claim status repairs', async () => {
+        const world = activeClaimWorld();
+        const dry = makeDeps(world);
+        await expect(runMigrateTrackerStatusCli(['--resolve-active-claims', '--json'], dry.deps)).resolves.toBe(0);
+        expect(world.writes).toEqual([]);
+        const dryReport = reportOf(dry.output());
+        expect(dryReport.mode).toBe('dry-run');
+        expect(
+            dryReport.activeClaimCandidates.map((candidate: any) => [
+                candidate.row.number,
+                candidate.target,
+                candidate.linkedReadyPullRequests,
+            ])
+        ).toEqual([
+            [1, 'In review', [101]],
+            [2, 'In progress', []],
+            [3, 'In review', [103]],
+            [6, 'In progress', []],
+        ]);
+        expect(dryReport).not.toHaveProperty('activeClaimApplied');
+        expect(dryReport.counts['active-claim']).toBe(6);
+
+        const wire = makeDeps(world);
+        await expect(
+            runMigrateTrackerStatusCli(['--apply', '--resolve-active-claims', '--json'], wire.deps)
+        ).resolves.toBe(0);
+        expect(world.writes).toHaveLength(4);
+        expect(world.issues[0]?.labels).toEqual(['status:active']);
+        expect(world.issues[0]?.timeline).toHaveLength(1);
+        expect(world.issues.map((entry) => (entry.native?.kind === 'workflow' ? entry.native.name : null))).toEqual([
+            'In review',
+            'In progress',
+            'In review',
+            'In review',
+            'In progress',
+            'In progress',
+            null,
+        ]);
+        const report = reportOf(wire.output());
+        expect(report.mode).toBe('apply-active-claims');
+        expect(report.activeClaimApplied.resolved).toBe(4);
+        expect(report.activeClaimApplied.applied.map((row: { number: number }) => row.number)).toEqual([1, 2, 3, 6]);
+        expect(report.activeClaimApplied.changed).toEqual([]);
+        expect(report.activeClaimApplied.failed).toEqual([]);
+        expect(report.after.rows.find((row: { number: number }) => row.number === 2)).toMatchObject({
+            class: 'active-claim',
+            nativeStatus: 'In progress',
+        });
+
+        const repeat = makeDeps(world);
+        await expect(
+            runMigrateTrackerStatusCli(['--apply', '--resolve-active-claims', '--json'], repeat.deps)
+        ).resolves.toBe(0);
+        const repeatReport = reportOf(repeat.output());
+        expect(repeatReport.activeClaimCandidates).toEqual([]);
+        expect(repeatReport.activeClaimApplied.resolved).toBe(0);
+        expect(world.writes).toHaveLength(4);
+    });
+
+    it('limits the active-claim batch to one eligible repair with --only', async () => {
+        const world = activeClaimWorld();
+        const wire = makeDeps(world);
+        await expect(
+            runMigrateTrackerStatusCli(['--apply', '--resolve-active-claims', '--only', '2', '--json'], wire.deps)
+        ).resolves.toBe(0);
+        expect(world.writes).toHaveLength(1);
+        expect(world.issues[1]?.native).toEqual({ kind: 'workflow', name: 'In progress' });
+        expect(world.issues[0]?.native).toBeNull();
+        expect(world.issues[2]?.native).toEqual({ kind: 'workflow', name: 'Backlog' });
+        const report = reportOf(wire.output());
+        expect(report.only).toBe(2);
+        expect(report.activeClaimCandidates).toHaveLength(4);
+        expect(report.activeClaimApplied.applied.map((row: { number: number }) => row.number)).toEqual([2]);
+
+        const refused = makeDeps(world);
+        await expect(
+            runMigrateTrackerStatusCli(['--apply', '--resolve-active-claims', '--only', '4', '--json'], refused.deps)
+        ).rejects.toThrow(/not an eligible active-claim status repair/);
+        expect(world.writes).toHaveLength(1);
+    });
+
+    it('narrows ordinary and conflict applies only from an accepted eligible class', async () => {
+        const world = new FakeWorld(
+            [
+                issue(1, ['status:ready'], null),
+                issue(2, ['status:ready'], null),
+                issue(3, ['status:ready'], { kind: 'workflow', name: 'Backlog' }),
+                issue(4, ['status:active'], null),
+            ],
+            [...RETIRED_STATUS_LABELS]
+        );
+        const unacceptedConflict = makeDeps(world);
+        await expect(
+            runMigrateTrackerStatusCli(['--apply', '--only', '3', '--json'], unacceptedConflict.deps)
+        ).rejects.toThrow(/not eligible for this apply batch/);
+        const legacy = makeDeps(world);
+        await expect(runMigrateTrackerStatusCli(['--apply', '--only', '4', '--json'], legacy.deps)).rejects.toThrow(
+            /not eligible for this apply batch/
+        );
+        expect(world.writes).toEqual([]);
+
+        const ordinary = makeDeps(world);
+        await expect(runMigrateTrackerStatusCli(['--apply', '--only', '1', '--json'], ordinary.deps)).resolves.toBe(0);
+        expect(world.issues[0]?.native).toEqual({ kind: 'workflow', name: 'Todo' });
+        expect(world.issues[1]?.native).toBeNull();
+        expect(world.writes).toHaveLength(1);
+
+        const conflict = makeDeps(world);
+        await expect(
+            runMigrateTrackerStatusCli(['--apply', '--resolve-ready-conflicts', '--only', '3', '--json'], conflict.deps)
+        ).resolves.toBe(0);
+        expect(world.issues[2]?.native).toEqual({ kind: 'workflow', name: 'Todo' });
+        expect(world.issues[1]?.native).toBeNull();
+        expect(world.issues[3]?.native).toBeNull();
+        expect(world.writes).toHaveLength(2);
+    });
+
+    it('skips an active-claim repair when the linked-PR target changes after the plan', async () => {
+        const world = activeClaimWorld();
+        let linkedPullRequestReads = 0;
+        const gh: Gh = (args) => {
+            const query = args.find((arg) => arg.startsWith('query=')) ?? '';
+            const isLinkedPullRequestRead =
+                args[0] === 'api' && args[1] === 'graphql' && query.includes('willCloseTarget');
+            const result = world.gh(args);
+            if (isLinkedPullRequestRead) {
+                linkedPullRequestReads += 1;
+                if (linkedPullRequestReads === 2) {
+                    world.issues[1]?.linkedPullRequests.push({ number: 555, state: 'OPEN', isDraft: false });
+                }
+            }
+            return result;
+        };
+        const wire = makeDeps(world, gh);
+        await expect(
+            runMigrateTrackerStatusCli(['--apply', '--resolve-active-claims', '--json'], wire.deps)
+        ).resolves.toBe(1);
+        const report = reportOf(wire.output());
+        expect(report.activeClaimApplied.changed).toHaveLength(1);
+        expect(report.activeClaimApplied.changed[0]).toMatchObject({ number: 2, currentClass: 'active-claim' });
+        expect(report.activeClaimApplied.changed[0].detail).toMatch(/linked pull request state changed/);
+        expect(world.issues[1]?.native).toBeNull();
+        expect(world.writes).toHaveLength(3);
+    });
+
+    it('refuses the active-claim batch on an unexpected state or ambiguous claim token', async () => {
+        const unexpected = new FakeWorld(
+            [issue(1, ['status:active'], { kind: 'workflow', name: 'Todo' }, activeClaimTimeline())],
+            [...RETIRED_STATUS_LABELS]
+        );
+        await expect(
+            runMigrateTrackerStatusCli(['--apply', '--resolve-active-claims', '--json'], makeDeps(unexpected).deps)
+        ).rejects.toThrow(/unexpected native status Todo/);
+        expect(unexpected.writes).toEqual([]);
+
+        const secondToken = '33333333-3333-4333-8333-333333333333';
+        const ambiguous = new FakeWorld(
+            [
+                issue(1, ['status:active'], null, [
+                    ...activeClaimTimeline(),
+                    {
+                        event: 'commented',
+                        id: 902,
+                        body: claimCommentBody(secondToken, 'v2'),
+                        user: { node_id: ORCHESTRATOR_USER_NODE_ID },
+                    },
+                ]),
+            ],
+            [...RETIRED_STATUS_LABELS]
+        );
+        await expect(
+            runMigrateTrackerStatusCli(['--apply', '--resolve-active-claims', '--json'], makeDeps(ambiguous).deps)
+        ).rejects.toThrow(/ambiguous current-epoch active claim/);
+        expect(ambiguous.writes).toEqual([]);
+    });
+
     it('refuses a legacy allowlist without --apply and validates its JSON strictly', async () => {
         const world = new FakeWorld([issue(1, ['status:active'], null)], []);
         await expect(
@@ -951,7 +1167,7 @@ describe('issue:migrate-status CLI', () => {
             await expect(runMigrateTrackerStatusCli(['--help'])).resolves.toBe(0);
             const lines = log.mock.calls.map((call) => call.join(' ')).join('\n');
             expect(lines).toContain(
-                'issue:migrate-status [--apply] [--resolve-ready-conflicts] [--legacy-allowlist <path>] [--retire-labels] [--json]'
+                'issue:migrate-status [--apply] [--resolve-active-claims] [--only <issue>] [--resolve-ready-conflicts] [--legacy-allowlist <path>] [--retire-labels] [--json]'
             );
         } finally {
             log.mockRestore();
@@ -961,6 +1177,7 @@ describe('issue:migrate-status CLI', () => {
             apply: false,
             retireLabels: false,
             json: false,
+            resolveActiveClaims: false,
             resolveReadyConflicts: false,
         });
         expect(parseMigrateStatusArgs(['--apply', '--retire-labels', '--json'])).toEqual({
@@ -968,6 +1185,7 @@ describe('issue:migrate-status CLI', () => {
             apply: true,
             retireLabels: true,
             json: true,
+            resolveActiveClaims: false,
             resolveReadyConflicts: false,
         });
         expect(parseMigrateStatusArgs(['--apply', '--legacy-allowlist', ' /tmp/issues.json '])).toEqual({
@@ -975,8 +1193,26 @@ describe('issue:migrate-status CLI', () => {
             apply: true,
             retireLabels: false,
             json: false,
+            resolveActiveClaims: false,
             resolveReadyConflicts: false,
             legacyAllowlist: '/tmp/issues.json',
+        });
+        expect(parseMigrateStatusArgs(['--apply', '--only', ' 12 '])).toEqual({
+            help: false,
+            apply: true,
+            retireLabels: false,
+            json: false,
+            resolveActiveClaims: false,
+            resolveReadyConflicts: false,
+            only: 12,
+        });
+        expect(parseMigrateStatusArgs(['--resolve-active-claims', '--json'])).toEqual({
+            help: false,
+            apply: false,
+            retireLabels: false,
+            json: true,
+            resolveActiveClaims: true,
+            resolveReadyConflicts: false,
         });
         expect(() => parseMigrateStatusArgs(['--apply', '--apply'])).toThrow(/duplicate option: --apply/);
         expect(() => parseMigrateStatusArgs(['--retire-labels', '--retire-labels'])).toThrow(
@@ -985,5 +1221,21 @@ describe('issue:migrate-status CLI', () => {
         expect(() => parseMigrateStatusArgs(['--json', '--json'])).toThrow(/duplicate option: --json/);
         expect(() => parseMigrateStatusArgs(['--help', '--apply'])).toThrow(/--help takes no other arguments/);
         expect(() => parseMigrateStatusArgs(['--force'])).toThrow(/unknown option: --force/);
+        expect(() => parseMigrateStatusArgs(['--only', '12'])).toThrow(/--only requires --apply/);
+        expect(() => parseMigrateStatusArgs(['--apply', '--only', '0'])).toThrow(/positive issue number/);
+        expect(() => parseMigrateStatusArgs(['--apply', '--only', 'abc'])).toThrow(/positive issue number/);
+        expect(() => parseMigrateStatusArgs(['--apply', '--only', '1', '--only', '2'])).toThrow(
+            /duplicate option: --only/
+        );
+        expect(() => parseMigrateStatusArgs(['--apply', '--only', '1', '--retire-labels'])).toThrow(
+            /--only cannot be combined/
+        );
+        for (const other of [
+            ['--resolve-ready-conflicts'],
+            ['--apply', '--legacy-allowlist', '/tmp/issues.json'],
+            ['--retire-labels'],
+        ]) {
+            expect(() => parseMigrateStatusArgs(['--resolve-active-claims', ...other])).toThrow(/active-claim batch/);
+        }
     });
 });

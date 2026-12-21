@@ -10,10 +10,13 @@ import {
     originMainBlob,
     spawnCapture,
 } from './githubAppIdentity.ts';
+import { MIGRATE_STATUS_USAGE, parseMigrateStatusArgs, type MigrateStatusArgs } from './migrateTrackerStatusArgs.ts';
 import { fail } from './prContract.ts';
 import { withRepositoryTrackerMutationLease } from './reconcileTrackerIssue.ts';
+import { runActiveClaimBatch } from './trackerActiveClaimMigration.ts';
 import {
     conflictAppliedPostcondition,
+    isReadyConflictCandidate,
     legacyClearedPostcondition,
     ordinaryAppliedPostcondition,
     readyConflictCandidates,
@@ -38,84 +41,6 @@ import {
     type TrackerMigrationRetireBlocked,
     type TrackerMigrationRetireResult,
 } from './trackerStatusMigrationGh.ts';
-
-export const MIGRATE_STATUS_USAGE =
-    'usage: pnpm issue:migrate-status [--apply] [--resolve-ready-conflicts] [--legacy-allowlist <path>] [--retire-labels] [--json]';
-
-export type MigrateStatusArgs = {
-    help: boolean;
-    apply: boolean;
-    retireLabels: boolean;
-    json: boolean;
-    resolveReadyConflicts: boolean;
-    legacyAllowlist?: string;
-};
-
-const MIGRATE_STATUS_BOOLEAN_FLAGS = new Set<string>([
-    '--apply',
-    '--retire-labels',
-    '--json',
-    '--resolve-ready-conflicts',
-]);
-
-function parseLegacyAllowlistValue(value: string | undefined): string {
-    if (value === undefined || value.startsWith('--')) {
-        fail('missing value for --legacy-allowlist');
-    }
-    const path = value.trim();
-    if (path === '') {
-        fail('--legacy-allowlist is empty');
-    }
-    return path;
-}
-
-export function parseMigrateStatusArgs(args: string[]): MigrateStatusArgs {
-    if (args[0] === '--help') {
-        if (args.length !== 1) {
-            fail('--help takes no other arguments');
-        }
-        return { help: true, apply: false, retireLabels: false, json: false, resolveReadyConflicts: false };
-    }
-    const selected = new Set<string>();
-    let legacyAllowlist: string | undefined;
-    for (let index = 0; index < args.length; index += 1) {
-        const arg = args[index];
-        if (arg === undefined) {
-            fail(`unknown option: ${String(arg)}\n${MIGRATE_STATUS_USAGE}`);
-        }
-        if (arg === '--legacy-allowlist') {
-            if (selected.has(arg)) {
-                fail('duplicate option: --legacy-allowlist');
-            }
-            selected.add(arg);
-            legacyAllowlist = parseLegacyAllowlistValue(args[index + 1]);
-            index += 1;
-            continue;
-        }
-        if (!MIGRATE_STATUS_BOOLEAN_FLAGS.has(arg)) {
-            fail(`unknown option: ${arg}\n${MIGRATE_STATUS_USAGE}`);
-        }
-        if (selected.has(arg)) {
-            fail(`duplicate option: ${arg}`);
-        }
-        selected.add(arg);
-    }
-    const apply = selected.has('--apply');
-    if (legacyAllowlist !== undefined && !apply) {
-        fail('--legacy-allowlist requires --apply');
-    }
-    const result: MigrateStatusArgs = {
-        help: false,
-        apply,
-        retireLabels: selected.has('--retire-labels'),
-        json: selected.has('--json'),
-        resolveReadyConflicts: selected.has('--resolve-ready-conflicts'),
-    };
-    if (legacyAllowlist !== undefined) {
-        result.legacyAllowlist = legacyAllowlist;
-    }
-    return result;
-}
 
 /** Parses the operator-confirmed allowlist: a non-empty JSON array of unique positive issue numbers. */
 export function parseLegacyAllowlist(source: string): number[] {
@@ -154,8 +79,10 @@ export type MigrateStatusRunOptions = {
     apply: boolean;
     retireLabels: boolean;
     json: boolean;
+    resolveActiveClaims?: boolean;
     resolveReadyConflicts?: boolean;
     legacyAllowlist?: readonly number[];
+    only?: number;
 };
 
 type LegacyAllowlistReport = {
@@ -450,11 +377,11 @@ function applyRun(
         legacyAllowlist = buildLegacyAllowlistReport(before, options.legacyAllowlist, gh, human);
     }
     const legacyAllowlistReport = legacyAllowlist?.report;
-    const result = applyTrackerStatusMigration(before, gh, human);
+    const result = applyTrackerStatusMigration(before, gh, human, options.only);
     let after = result.after;
     let conflictResult: TrackerMigrationConflictApplyResult | undefined;
     if (resolveReadyConflicts) {
-        conflictResult = applyReadyConflictResolutions(after, gh, human);
+        conflictResult = applyReadyConflictResolutions(after, gh, human, options.only);
         after = conflictResult.after;
     }
     verifyFinalAppliedRows({
@@ -485,6 +412,21 @@ function applyRun(
     return batchFailed || retireOutcome.exitCode !== 0 ? 1 : 0;
 }
 
+function assertOnlyEligibleForApply(before: TrackerMigrationPlan, options: MigrateStatusRunOptions): void {
+    if (options.only === undefined) {
+        return;
+    }
+    const row = before.rows.find((candidate) => candidate.number === options.only);
+    if (row === undefined) {
+        fail(`--only issue #${options.only} is not an open issue in the migration plan`);
+    }
+    const ordinary = row.writes.length > 0;
+    const conflict = options.resolveReadyConflicts === true && isReadyConflictCandidate(row);
+    if (!ordinary && !conflict) {
+        fail(`--only issue #${options.only} is not eligible for this apply batch (class ${row.class})`);
+    }
+}
+
 export function runTrackerStatusMigration(
     options: MigrateStatusRunOptions,
     gh: Gh,
@@ -497,13 +439,25 @@ export function runTrackerStatusMigration(
         fail('--legacy-allowlist requires --apply');
     }
     const before = readTrackerStatusMigrationPlan(gh);
+    if (options.resolveActiveClaims === true) {
+        if (resolveReadyConflicts || options.legacyAllowlist !== undefined || options.retireLabels) {
+            fail(
+                '--resolve-active-claims selects only the active-claim batch and cannot be combined with another batch'
+            );
+        }
+        return runActiveClaimBatch(options, before, gh, human, writeStdout);
+    }
     const candidates = resolveReadyConflicts ? readyConflictCandidates(before) : undefined;
+    if (options.only !== undefined && !options.apply) {
+        fail('--only requires --apply');
+    }
     if (!options.apply) {
         if (options.retireLabels) {
             return retireOnly(options, before, candidates, gh, human, writeStdout);
         }
         return dryRun(options, before, candidates, human, writeStdout);
     }
+    assertOnlyEligibleForApply(before, options);
     return applyRun(options, before, candidates, resolveReadyConflicts, gh, human, writeStdout);
 }
 
@@ -590,6 +544,12 @@ function migrateTrackerStatusFromCli(args: string[], deps?: MigrateStatusCliDeps
         console.log('--apply writes only unambiguous set-status/add-label rows; --retire-labels deletes');
         console.log('the four retired status labels once the plan is clean; --json prints machine-readable JSON.');
         console.log(
+            '--resolve-active-claims reports or (with --apply) repairs only the active-claim batch: set-status for current-epoch single-token claims whose native state is unset or Backlog; In review only with an open ready linked PR.'
+        );
+        console.log(
+            '--only <issue> (with --apply) narrows an already eligible batch to that issue; it never makes an ineligible class or target eligible.'
+        );
+        console.log(
             '--resolve-ready-conflicts reports or (with --apply) resolves only Backlog conflict rows whose only status label is status:ready to Todo.'
         );
         console.log(
@@ -601,10 +561,14 @@ function migrateTrackerStatusFromCli(args: string[], deps?: MigrateStatusCliDeps
         apply: parsed.apply,
         retireLabels: parsed.retireLabels,
         json: parsed.json,
+        resolveActiveClaims: parsed.resolveActiveClaims,
         resolveReadyConflicts: parsed.resolveReadyConflicts,
     };
     if (parsed.legacyAllowlist !== undefined) {
         runOptions.legacyAllowlist = readLegacyAllowlist(parsed.legacyAllowlist);
+    }
+    if (parsed.only !== undefined) {
+        runOptions.only = parsed.only;
     }
     const wired = deps ?? realMigrateStatusCliDeps(parsed);
     if (parsed.apply || parsed.retireLabels) {

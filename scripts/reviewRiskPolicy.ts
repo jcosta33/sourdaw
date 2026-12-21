@@ -182,6 +182,8 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/laneStackForkMarkers.ts',
     'scripts/lintLedgerCrossing.ts',
     'scripts/migrateTrackerStatus.ts',
+    'scripts/migrateTrackerStatusArgs.ts',
+    'scripts/trackerActiveClaimMigration.ts',
     'scripts/measurementRevisionHolders.ts',
     'scripts/pnpmModulesPreflight.ts',
     'scripts/prContract.ts',
