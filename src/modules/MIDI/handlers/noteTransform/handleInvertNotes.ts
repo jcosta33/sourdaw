@@ -5,6 +5,7 @@ import { invertMidiNotes } from '../../transformers/invertMidiNotes';
 import { invertNotes } from '../../useCases/midiNoteTransforms/invertNotes';
 import { getWritableMidiClipReplayGuardForBatch } from '../getWritableMidiClipReplayGuard';
 
+import { isMidiNoteTransformSessionEntry } from './isMidiNoteTransformSessionEntry';
 import { prepareMidiNoteTransformUndo } from './prepareMidiNoteTransformUndo';
 
 function prepareInvertNotes(action: Extract<AppAction, { type: 'invertNotes' }>) {
@@ -25,5 +26,16 @@ export const handleInvertNotes = createHandler<'invertNotes'>({
     },
     describe: (action) => prepareInvertNotes(action).description,
     isNoop: (action) => prepareInvertNotes(action).isNoop,
+    validateSessionEntry: (entry) => {
+        const { action } = entry;
+        if (action.type !== 'invertNotes') {
+            return false;
+        }
+        return isMidiNoteTransformSessionEntry({
+            entry,
+            clipId: action.payload.clipId,
+            transform: invertMidiNotes,
+        });
+    },
     undoable: true,
 });

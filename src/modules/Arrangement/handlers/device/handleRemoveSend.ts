@@ -2,14 +2,16 @@ import { createHandler } from '#/utils/createHandler';
 
 import { removeSend } from '../../useCases/device/sendManagement/removeSend';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
+import { getPlannedTrackState } from '../getPlannedTrackState';
+import { readPlannedDisplayTrack } from '../track/readPlannedDisplayTrack';
 
 export const handleRemoveSend = createHandler<'removeSend'>({
     canReapplyAfterDivergence: (action) =>
         action.payload.expectedLevel !== undefined && action.payload.expectedPreFader !== undefined,
-    validate: (action) => {
-        const existing = getTrackStoreState()
-            ?.tracks.find((track) => track.id === action.payload.trackId)
-            ?.sends.find((send) => send.busId === action.payload.busId);
+    validate: (action, context) => {
+        const existing = getPlannedTrackState(context, action.payload.trackId)?.sends.find(
+            (send) => send.busId === action.payload.busId
+        );
         return (
             (action.payload.expectedLevel === undefined || existing?.level === action.payload.expectedLevel) &&
             (action.payload.expectedPreFader === undefined || existing?.preFader === action.payload.expectedPreFader)
@@ -37,24 +39,24 @@ export const handleRemoveSend = createHandler<'removeSend'>({
             afterAmbiguousCommit: runtimeEffect.afterAmbiguousCommit,
         };
     },
-    describe: (alpha) => {
-        const existing = getTrackStoreState()
-            ?.tracks.find((time) => time.id === alpha.payload.trackId)
-            ?.sends.find((state) => state.busId === alpha.payload.busId);
+    describe: (alpha, context) => {
+        const track = readPlannedDisplayTrack(alpha.payload.trackId, context);
+        const existing = track?.sends.find((state) => state.busId === alpha.payload.busId);
+        if (!existing) {
+            return { label: 'Remove send', inverseAction: null };
+        }
         return {
             label: 'Remove send',
-            inverseAction: existing
-                ? {
-                      type: 'addSend',
-                      payload: {
-                          trackId: alpha.payload.trackId,
-                          busId: alpha.payload.busId,
-                          level: existing.level,
-                          preFader: existing.preFader,
-                          expectedAbsent: true,
-                      },
-                  }
-                : null,
+            inverseAction: {
+                type: 'addSend',
+                payload: {
+                    trackId: alpha.payload.trackId,
+                    busId: alpha.payload.busId,
+                    level: existing.level,
+                    preFader: existing.preFader,
+                    expectedAbsent: true,
+                },
+            },
         };
     },
     previewExecution: 'isolated-project',

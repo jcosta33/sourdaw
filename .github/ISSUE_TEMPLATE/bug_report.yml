@@ -1,7 +1,7 @@
 name: Bug report
 description: Unspecced defect, crash, or audit finding. Spec-governed work is a Task.
 title: "fix(scope): "
-labels: ["bug", "status:ready"]
+labels: ["bug"]
 body:
   - type: markdown
     attributes:
@@ -9,6 +9,7 @@ body:
         Spec-governed work is a Task. Secrets stay in the artifact workspace (`AGENTS.md`, Artifacts).
 
         After create, add `priority:P*`.
+        The native issue status is Todo (`issue:file` sets it; choose Todo when filing in GitHub, whose UI defaults to Backlog).
 
   - type: dropdown
     id: scope

@@ -290,6 +290,22 @@ function scheduledIn(index: number): AudioGraphMidiNoteEvent[] {
         .flatMap((command) => command.notes.filter(isMidiNoteEvent));
 }
 
+/** Every entry a batch schedules, channel messages included. */
+function entriesScheduledIn(index: number): AudioGraphScheduledMidiEvent[] {
+    return (batches()[index]?.commands ?? [])
+        .filter((command): command is AudioGraphScheduleMidiCommand => command.kind === 'schedule-midi')
+        .flatMap((command) => command.notes);
+}
+
+/** One controller move per frame group, 0.5 ms apart, each costing the store one entry. */
+function controllerRows(count: number, startSeconds: number): (typeof mocks.events)[number][] {
+    return Array.from({ length: count }, (_unused, index) => ({
+        time: startSeconds + index * 0.0005,
+        note: 0,
+        message: { kind: 'control-change', controller: 1, value: 1 },
+    }));
+}
+
 function clearsIn(index: number): AudioGraphClearMidiCommand[] {
     return (batches()[index]?.commands ?? []).filter(
         (command): command is AudioGraphClearMidiCommand => command.kind === 'clear-midi'
@@ -1145,6 +1161,28 @@ describe('the live MIDI writer', () => {
         expect(nativeLiveMidiWriter.pass?.targets[0]?.held).toBe(MIDI_NOTE_STORE_CAPACITY);
         await pump(0);
         expect(mocks.warn).not.toHaveBeenCalled();
+    });
+
+    // A release a key owes at the arm position is reserved outside the half-store
+    // lookahead budget, so each case sits exactly one entry inside it.
+    it('reserves an off on the arm frame of a key struck before it outside the lookahead budget', async () => {
+        mocks.events = [
+            { time: 0.5, note: 60, isNoteOn: true },
+            { time: 1, note: 60, isNoteOn: false, noteOnTime: 0.5 },
+            ...controllerRows(MIDI_NOTE_STORE_CAPACITY / 2, 1.1),
+        ];
+        await arm(1);
+        expect(entriesScheduledIn(0)).toHaveLength(1 + MIDI_NOTE_STORE_CAPACITY / 2);
+    });
+
+    it('counts a key struck on the arm frame and its off inside the lookahead budget', async () => {
+        mocks.events = [
+            { time: 1, note: 60, isNoteOn: true },
+            { time: 1.5, note: 60, isNoteOn: false },
+            ...controllerRows(MIDI_NOTE_STORE_CAPACITY / 2 - 1, 1.6),
+        ];
+        await arm(1);
+        expect(entriesScheduledIn(0)).toHaveLength(MIDI_NOTE_STORE_CAPACITY / 2);
     });
 
     it('defers an independently representable paired group without warning until earlier residents can clear', async () => {

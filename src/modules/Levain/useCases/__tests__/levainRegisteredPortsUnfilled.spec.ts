@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { configuredLevainZoneTableBuilder } from '../../ports/configureLevainZoneTableBuilder';
 import { getLevainDeviceStateProjectAccess } from '../../stores/levainDeviceStateProjectAccess';
-import { configuredLevainZoneTableBuilder } from '../configureLevainZoneTableBuilder';
 import { coordinateLevainDeviceState } from '../coordinateLevainDeviceState';
 
 import type { executeUserAppAction } from '#/modules/Command/useCases';

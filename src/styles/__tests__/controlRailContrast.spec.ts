@@ -13,7 +13,9 @@ const sliderSource = readSource('src/components/ui/slider.tsx');
 const hammondSource = readSource(
     'src/modules/TimelineEditor/presentations/views/Inspector/layouts/HammondB3Layout.tsx'
 );
-const keyboardSource = readSource('src/modules/WorkspaceShell/presentations/views/VirtualKeyboard.tsx');
+const keyboardSource = readSource(
+    'src/modules/WorkspaceShell/presentations/views/virtualKeyboard/VirtualKeyboardToolbar.tsx'
+);
 
 const readToken = (name: string): string => {
     const match = new RegExp(`${name}:\\s*([^;]+);`).exec(tokensCss);
