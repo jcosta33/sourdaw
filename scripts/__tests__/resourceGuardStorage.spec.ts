@@ -466,8 +466,8 @@ function guarded(root: string, input: Partial<Parameters<typeof runGuardedComman
 // catalogs on a busy host, so a case running one cannot use the five-second default.
 const GUARDED_CASE_TIMEOUT_MS = 15_000;
 
-const fakeOwner = { pid: 999990, startedAt: 'original-start' };
-const fakeReclaimer = { pid: 999991, startedAt: 'reclaimer-start' };
+const fakeOwner = { pid: 999990, startedAt: '2026-11-08T09:00:00.000Z' };
+const fakeReclaimer = { pid: 999991, startedAt: '2026-11-09T09:00:00.000Z' };
 const deadPorts: StorageRecoveryPorts = { identityState: () => 'dead', sessionState: () => 'dead' };
 
 function ownedStorage(root: string, ports: StorageRecoveryPorts = deadPorts) {
@@ -7084,29 +7084,29 @@ describe('disk reserve contract', () => {
 
 describe('unproved guard storage', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
     it.each([
-        { status: 'reused', current: 'replacement-private-start', errno: undefined, verdict: 'replaced', reads: 1 },
+        { status: 'reused', current: '2026-11-10T10:00:00.000Z', errno: undefined, verdict: 'replaced', reads: 1 },
         { status: 'start-unavailable', current: undefined, errno: undefined, verdict: 'unknown', reads: 1 },
         {
             status: 'probe-unavailable',
-            current: 'matching-private-start',
+            current: '2026-11-09T10:00:00.000Z',
             errno: 'EPERM',
             verdict: 'unknown',
             reads: 1,
         },
         {
             status: 'probe-unavailable',
-            current: 'matching-private-start',
+            current: '2026-11-09T10:00:00.000Z',
             errno: 'EACCES',
             verdict: 'unknown',
             reads: 1,
         },
-        { status: 'matching', current: 'matching-private-start', errno: undefined, verdict: 'alive', reads: 1 },
-        { status: 'absent', current: 'matching-private-start', errno: 'ESRCH', verdict: 'dead', reads: 0 },
+        { status: 'matching', current: '2026-11-09T10:00:00.000Z', errno: undefined, verdict: 'alive', reads: 1 },
+        { status: 'absent', current: '2026-11-09T10:00:00.000Z', errno: 'ESRCH', verdict: 'dead', reads: 0 },
     ] as const)('captures the original storage identity observation for $status $errno', (item) => {
         const reports: string[] = [];
         let reads = 0;
         const verdict = storageIdentityState(
-            { pid: 200, startedAt: 'matching-private-start' },
+            { pid: 200, startedAt: '2026-11-09T10:00:00.000Z' },
             (reason) => reports.push(reason),
             {
                 kill: (_pid, signal) => {
@@ -8122,8 +8122,8 @@ describe('unproved guard storage', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
 });
 
 describe('storage identity replacement', () => {
-    const oldStart = 'stored-old-start';
-    const newStart = 'current-new-start';
+    const oldStart = '2026-11-09T10:00:00.000Z';
+    const newStart = '2026-11-10T10:00:00.000Z';
     function proofFixture() {
         const state: {
             starts: Map<number, string | undefined>;
