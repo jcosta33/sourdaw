@@ -11,7 +11,7 @@ import {
     unlinkSync,
     writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { assertPublicationSafeEvidence } from './evidenceSafety.ts';
 
@@ -181,7 +181,8 @@ export function pathWithinWorktree(
 ): boolean {
     const root = identityOf(worktree);
     if (root === undefined) {
-        return false;
+        const offset = relative(resolve(worktree), resolve(store));
+        return offset === '' || (offset !== '..' && !offset.startsWith(`..${sep}`) && !isAbsolute(offset));
     }
     let current = store;
     for (;;) {

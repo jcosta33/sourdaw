@@ -636,23 +636,23 @@ try {
             ) {
                 fail('invalid PR binding');
             }
-            const pending = Object.values(tree.dispatches).filter(
-                (dispatch) => dispatch.sliceId === s.id && dispatch.kind === 'blind' && dispatch.status === 'pending'
+            const blind = Object.values(tree.dispatches).filter(
+                (dispatch) => dispatch.sliceId === s.id && dispatch.kind === 'blind'
             );
-            if (pending.length > 0) {
+            if (blind.length > 0) {
                 const now = current(s);
                 if (!s.signoff || !same(s.signoff, now)) {
                     fail('fresh exact-head worker signoff required');
                 }
-                for (const dispatch of pending) {
+                for (const dispatch of blind) {
                     if (
                         dispatch.baseSha !== now.baseSha ||
                         dispatch.headSha !== now.headSha ||
                         dispatch.bundle === undefined
                     ) {
-                        fail('pending blind ticket does not match the current signoff');
+                        fail('blind ticket does not match the current signoff');
                     }
-                    verifyBundle(input.pr, now, now.digest, dispatch.bundle);
+                    dispatch.bundle = verifyBundle(input.pr, now, now.digest, dispatch.bundle);
                 }
             }
             s.pr = input.pr;

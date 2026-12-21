@@ -1,4 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
     existsSync,
     mkdtempSync,
@@ -7,11 +8,13 @@ import {
     readdirSync,
     realpathSync,
     rmSync,
+    statSync,
     symlinkSync,
+    utimesSync,
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
@@ -49,7 +52,8 @@ function cli(
     actor: string,
     input: object = {},
     target = store,
-    env?: NodeJS.ProcessEnv
+    env?: NodeJS.ProcessEnv,
+    cwd = primary
 ): any {
     return JSON.parse(
         run(
@@ -65,7 +69,7 @@ function cli(
                 '--input',
                 JSON.stringify(input),
             ],
-            primary,
+            cwd,
             env === undefined ? undefined : { ...process.env, ...env }
         )
     );
@@ -73,11 +77,12 @@ function cli(
 function writeBundle(
     directory: string,
     pr: number,
-    range: { baseSha: string; headSha: string; patch: string },
-    options: { generated?: string[]; patch?: string; manifest?: object } = {}
+    range: { baseSha: string; headSha: string },
+    patch: Buffer,
+    options: { generated?: string[]; manifest?: object } = {}
 ): void {
     mkdirSync(join(directory, 'contracts'), { recursive: true });
-    writeFileSync(join(directory, 'diff.patch'), options.patch ?? range.patch);
+    writeFileSync(join(directory, 'diff.patch'), patch);
     writeFileSync(join(directory, 'pr.md'), '# Review bundle\n');
     writeFileSync(join(directory, 'review-size.json'), '{}\n');
     writeFileSync(join(directory, 'risk-plan.json'), '{}\n');
@@ -123,7 +128,90 @@ function concurrent(input: object): Promise<any> {
         child.on('close', (code) => (code === 0 ? resolve(JSON.parse(out)) : reject(new Error(err))));
     });
 }
+function rawDiff(lanePath: string, range: { baseSha: string; headSha: string }): Buffer {
+    return execFileSync('git', ['-C', lanePath, 'diff', `${range.baseSha}...${range.headSha}`], {
+        maxBuffer: 128 * 1024 * 1024,
+    });
+}
+function expectRawDiff(
+    lanePath: string,
+    range: { baseSha: string; headSha: string; digest: string; patch: string }
+): Buffer {
+    const raw = rawDiff(lanePath, range);
+    expect(raw.toString('utf8')).toBe(range.patch);
+    expect(createHash('sha256').update(raw).digest('hex')).toBe(range.digest);
+    return raw;
+}
+function createFixtureRepository(name: string): { repository: string; worktree: string } {
+    const repository = join(temp, `${name}-primary`);
+    const worktree = join(temp, `${name}-lane`);
+    mkdirSync(repository);
+    writeFileSync(
+        join(repository, 'package.json'),
+        JSON.stringify({
+            scripts: Object.fromEntries(
+                ['manager', 'lead', 'worker', 'coder'].map((role) => [
+                    `delivery:${role}`,
+                    `node ${join(root, 'scripts/deliveryTreeCli.ts')} ${role}`,
+                ])
+            ),
+        })
+    );
+    git(repository, 'init', '-b', 'main');
+    git(repository, 'config', 'user.name', 'Fixture');
+    git(repository, 'config', 'user.email', 'fixture@example.invalid');
+    writeFileSync(join(repository, 'example'), 'base\n');
+    git(repository, 'add', 'example', 'package.json');
+    git(repository, 'commit', '-m', 'base');
+    git(repository, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    git(repository, 'worktree', 'add', '-b', `feat/${name}`, worktree);
+    git(repository, 'worktree', 'lock', '--reason', 'active:sourdaw-author', worktree);
+    return { repository, worktree };
+}
+function editLatestStore(storeDirectory: string, edit: (tree: any) => void): void {
+    const latest = readdirSync(storeDirectory)
+        .filter((name) => /^\d{12}\.json$/u.test(name))
+        .sort()
+        .at(-1);
+    if (!latest) {
+        throw new Error('fixture revision missing');
+    }
+    const tree = JSON.parse(readFileSync(join(storeDirectory, latest), 'utf8'));
+    edit(tree);
+    writeFileSync(join(storeDirectory, latest), JSON.stringify(tree));
+}
+function beginIndexRefresh(path: string, year: number): void {
+    const past = new Date(year, 0, 1);
+    utimesSync(path, past, past);
+}
 afterAll(() => rmSync(temp, { recursive: true, force: true }));
+writeFileSync(join(temp, 'case-probe'), '');
+const caseInsensitive = existsSync(join(temp, 'CASE-PROBE'));
+function findOffDeviceMount(): string | undefined {
+    let listing: string;
+    try {
+        listing = run('df', ['-Pk']);
+    } catch {
+        return undefined;
+    }
+    const device = statSync(temp).dev;
+    for (const line of listing.split('\n').slice(1)) {
+        const columns = line.trim().split(/\s+/u);
+        if (columns.length < 6) {
+            continue;
+        }
+        const mount = columns.slice(5).join(' ');
+        try {
+            if (statSync(mount).dev !== device) {
+                return mount;
+            }
+        } catch {
+            continue;
+        }
+    }
+    return undefined;
+}
+const offDeviceMount = findOffDeviceMount();
 describe('store location predicates', () => {
     it('treats case-variant typed paths as the same registered worktree', () => {
         const identities = new Map<string, string>([
@@ -134,6 +222,13 @@ describe('store location predicates', () => {
         ]);
         const identityOf = (path: string) => identities.get(path);
         expect(pathWithinWorktree('/base/LANE/store', '/base/lane', identityOf)).toBe(true);
+        expect(pathWithinWorktree('/base/other/store', '/base/lane', identityOf)).toBe(false);
+    });
+    it('falls back to lexical containment when the registered worktree identity is unavailable', () => {
+        const identityOf = () => undefined;
+        expect(pathWithinWorktree('/base/lane', '/base/lane', identityOf)).toBe(true);
+        expect(pathWithinWorktree('/base/lane/store', '/base/lane', identityOf)).toBe(true);
+        expect(pathWithinWorktree('/base/lane-other/store', '/base/lane', identityOf)).toBe(false);
         expect(pathWithinWorktree('/base/other/store', '/base/lane', identityOf)).toBe(false);
     });
     it('requires the nearest existing ancestor to share the repository device', () => {
@@ -276,16 +371,39 @@ describe('delivery entry points', () => {
         const fsmonitorMarker = join(temp, 'fsmonitor-ran');
         const fsmonitor = join(temp, 'fsmonitor.sh');
         writeFileSync(fsmonitor, `#!/bin/sh\nprintf '%s' "$GH_TOKEN" > '${fsmonitorMarker}'\n`, { mode: 0o755 });
+        const credentialRan = join(temp, 'credential-probe-ran');
+        const credentialLeaked = join(temp, 'credential-probe-leaked');
+        const credentialProbe = join(temp, 'credential-probe.sh');
+        writeFileSync(
+            credentialProbe,
+            `#!/bin/sh\nprintf ran > '${credentialRan}'\nif [ -n "$GH_TOKEN" ]; then printf leaked > '${credentialLeaked}'; fi\n`,
+            { mode: 0o755 }
+        );
+        git(lane, 'config', 'hook.delivery-probe.event', 'post-index-change');
+        git(lane, 'config', 'hook.delivery-probe.command', credentialProbe);
+        beginIndexRefresh(join(lane, 'example'), 2000);
+        run('git', ['status', '--porcelain'], lane, { ...process.env, GH_TOKEN: syntheticToken });
+        expect(existsSync(credentialRan)).toBe(true);
+        expect(existsSync(credentialLeaked)).toBe(true);
+        rmSync(credentialRan, { force: true });
+        rmSync(credentialLeaked, { force: true });
         git(lane, 'config', 'core.fsmonitor', fsmonitor);
+        beginIndexRefresh(join(lane, 'example'), 2001);
         let diff: any;
         try {
             diff = cli('worker', 'review-diff', 'worker', { sliceId: 'slice' }, store, {
                 GH_TOKEN: syntheticToken,
             });
+            expect(existsSync(credentialRan)).toBe(true);
+            expect(existsSync(credentialLeaked)).toBe(false);
         } finally {
             git(lane, 'config', '--unset', 'core.fsmonitor');
+            git(lane, 'config', '--unset', 'hook.delivery-probe.event');
+            git(lane, 'config', '--unset', 'hook.delivery-probe.command');
+            rmSync(credentialProbe, { force: true });
         }
         expect(existsSync(fsmonitorMarker)).toBe(false);
+        expectRawDiff(lane, diff);
         expect(diff.patch).toContain('+change');
         expect(() =>
             cli('worker', 'signoff', 'intruder', {
@@ -310,6 +428,7 @@ describe('delivery entry points', () => {
             });
         expect(() => signoffAttempt({ digest: tamperedDigest })).toThrow('exact full diff attestation required');
         expect(() => signoffAttempt({ baseSha: '0'.repeat(40) })).toThrow('exact full diff attestation required');
+        expect(() => signoffAttempt({ headSha: 'f'.repeat(40) })).toThrow('exact full diff attestation required');
         expect(() => signoffAttempt({ reviewedFullDiff: false })).toThrow('exact full diff attestation required');
         expect(() => signoffAttempt({ reviewedFullDiff: undefined })).toThrow('exact full diff attestation required');
         expect(cli('worker', 'resume', 'worker').slices[0].signoff).toBeUndefined();
@@ -350,6 +469,7 @@ describe('delivery entry points', () => {
             'fresh exact-head worker signoff required'
         );
         const newDiff = cli('worker', 'review-diff', 'worker', { sliceId: 'slice' });
+        expectRawDiff(lane, newDiff);
         expect(newDiff.headSha).toBe(currentHead);
         cli('worker', 'signoff', 'worker', {
             sliceId: 'slice',
@@ -461,6 +581,10 @@ describe('delivery entry points', () => {
         for (const duplicate of [
             { sliceId: 'duplicate-worker', worker: 'duplicate', lead: 'duplicate', coder: 'coder' },
             { sliceId: 'duplicate-manager', worker: 'worker-x', lead: 'manager', coder: 'coder-x' },
+            { sliceId: 'duplicate-coder-worker', worker: 'duplicate-cw', lead: 'lead-cw', coder: 'duplicate-cw' },
+            { sliceId: 'duplicate-coder-lead', worker: 'worker-cl', lead: 'duplicate-cl', coder: 'duplicate-cl' },
+            { sliceId: 'duplicate-coder-manager', worker: 'worker-cm', lead: 'lead-cm', coder: 'manager' },
+            { sliceId: 'duplicate-worker-manager', worker: 'manager', lead: 'lead-wm', coder: 'coder-wm' },
         ]) {
             expect(() =>
                 cli(
@@ -539,6 +663,7 @@ describe('delivery entry points', () => {
         ).toThrow();
         cli('manager', 'attach-pr', 'manager', { sliceId: 'managed-slice', pr: 42 }, managed);
         const next = cli('worker', 'review-diff', 'worker', { sliceId: 'managed-slice' }, managed);
+        const nextPatch = expectRawDiff(lane, next);
         const nextHead: unknown = next.headSha;
         if (typeof nextHead !== 'string') {
             throw new TypeError('fixture review head is missing');
@@ -584,21 +709,21 @@ describe('delivery entry points', () => {
         expect(() => cli('worker', 'blind', 'worker', blind, managed)).toThrow(
             'review bundle is missing generated artifact'
         );
-        writeBundle(bundle, 42, next);
-        writeFileSync(join(bundle, 'diff.patch'), `${next.patch} `);
+        writeBundle(bundle, 42, next, nextPatch);
+        writeFileSync(join(bundle, 'diff.patch'), `${nextPatch.toString('utf8')} `);
         expect(() => cli('worker', 'blind', 'worker', blind, managed)).toThrow(
             'bundle diff.patch differs from the signed diff'
         );
-        writeBundle(bundle, 42, next, { generated: requiredBundleArtifacts.slice(0, -1) });
+        writeBundle(bundle, 42, next, nextPatch, { generated: requiredBundleArtifacts.slice(0, -1) });
         expect(() => cli('worker', 'blind', 'worker', blind, managed)).toThrow(
             'review bundle is missing required artifacts'
         );
-        writeBundle(bundle, 42, next);
+        writeBundle(bundle, 42, next, nextPatch);
         rmSync(join(bundle, 'review-size.json'));
         expect(() => cli('worker', 'blind', 'worker', blind, managed)).toThrow(
             'review bundle is missing generated artifact'
         );
-        writeBundle(bundle, 42, next);
+        writeBundle(bundle, 42, next, nextPatch);
         const bundleAlias = join(temp, 'managed-bundle-alias');
         symlinkSync(bundle, bundleAlias);
         const granted = cli('worker', 'blind', 'worker', { ...blind, bundle: bundleAlias }, managed);
@@ -662,6 +787,7 @@ describe('delivery entry points', () => {
             'dependency incomplete'
         );
         const dependencyDiff = cli('worker', 'review-diff', 'worker', { sliceId: 'c' }, ordered);
+        expectRawDiff(lane, dependencyDiff);
         cli(
             'worker',
             'signoff',
@@ -756,6 +882,24 @@ describe('delivery entry points', () => {
             'invalid tree version or revision'
         );
         assertInvalidStore(
+            seedStore('invalid-manager-worker', (tree) => {
+                tree.slices.a.worker = tree.manager;
+            }),
+            'invalid tree version or revision'
+        );
+        assertInvalidStore(
+            seedStore('invalid-lead-worker', (tree) => {
+                tree.slices.a.lead = tree.slices.a.worker;
+            }),
+            'invalid tree version or revision'
+        );
+        assertInvalidStore(
+            seedStore('invalid-lead-coder', (tree) => {
+                tree.slices.a.lead = tree.slices.a.coder;
+            }),
+            'invalid tree version or revision'
+        );
+        assertInvalidStore(
             seedStore('invalid-credential', (tree) => {
                 tree.slices.a.priority = syntheticToken;
             }),
@@ -801,6 +945,7 @@ describe('delivery entry points', () => {
             attachStore
         );
         const attachDiff = cli('worker', 'review-diff', 'worker', { sliceId: 'attach-slice' }, attachStore);
+        expectRawDiff(lane, attachDiff);
         cli(
             'worker',
             'signoff',
@@ -852,6 +997,7 @@ describe('delivery entry points', () => {
             boundStore
         );
         const boundDiff = cli('worker', 'review-diff', 'worker', { sliceId: 'bound-slice' }, boundStore);
+        const boundPatch = expectRawDiff(lane, boundDiff);
         cli(
             'worker',
             'signoff',
@@ -867,7 +1013,7 @@ describe('delivery entry points', () => {
             boundStore
         );
         const boundBundle = join(primary, '.agents', 'review-bundles', `44-${boundDiff.headSha}`);
-        writeBundle(boundBundle, 44, boundDiff);
+        writeBundle(boundBundle, 44, boundDiff, boundPatch);
         expect(
             cli(
                 'worker',
@@ -888,5 +1034,228 @@ describe('delivery entry points', () => {
                 (slice: { id: string }) => slice.id === 'bound-slice'
             ).pr
         ).toBe(44);
+    }, 60000);
+    it('refuses a store inside a deleted registered worktree', () => {
+        const fixture = createFixtureRepository('deleted-worktree');
+        const deletedWorktree = join(temp, 'deleted-lane');
+        git(fixture.repository, 'worktree', 'add', '-b', 'feat/deleted', deletedWorktree);
+        git(fixture.repository, 'worktree', 'lock', '--reason', 'active:sourdaw-author', deletedWorktree);
+        rmSync(deletedWorktree, { recursive: true, force: true });
+        const registeredDeleted = join(realpathSync(temp), 'deleted-lane');
+        expect(git(fixture.repository, 'worktree', 'list', '--porcelain')).toContain(`worktree ${registeredDeleted}`);
+        const deletedStore = join(deletedWorktree, 'store');
+        expect(() =>
+            cli(
+                'manager',
+                'init',
+                'manager',
+                { projectId: 'deleted-project' },
+                deletedStore,
+                undefined,
+                fixture.repository
+            )
+        ).toThrow('store must be outside all registered worktrees');
+        expect(existsSync(join(registeredDeleted, 'store'))).toBe(false);
+        expect(existsSync(deletedStore)).toBe(false);
+    });
+    it.skipIf(!caseInsensitive)('refuses a case-variant spelling of a registered worktree through the CLI', () => {
+        const fixture = createFixtureRepository('case-lane');
+        const variantLane = join(dirname(fixture.worktree), basename(fixture.worktree).toUpperCase());
+        expect(variantLane).not.toBe(fixture.worktree);
+        expect(existsSync(variantLane)).toBe(true);
+        const caseStore = join(variantLane, 'case-store');
+        expect(() =>
+            cli('manager', 'init', 'manager', { projectId: 'case-project' }, caseStore, undefined, fixture.repository)
+        ).toThrow('store must be outside all registered worktrees');
+        expect(existsSync(join(fixture.worktree, 'case-store'))).toBe(false);
+    });
+    it.skipIf(offDeviceMount === undefined)('refuses an off-device store through the CLI', () => {
+        const mount = offDeviceMount;
+        if (mount === undefined) {
+            throw new Error('fixture off-device mount is missing');
+        }
+        const fixture = createFixtureRepository('volume-lane');
+        expect(statSync(mount).dev).not.toBe(statSync(temp).dev);
+        const offDeviceStore = join(mount, 'sourdaw-delivery-tree-off-device-store');
+        expect(() =>
+            cli(
+                'manager',
+                'init',
+                'manager',
+                { projectId: 'volume-project' },
+                offDeviceStore,
+                undefined,
+                fixture.repository
+            )
+        ).toThrow('store must be on the repository volume');
+        expect(existsSync(offDeviceStore)).toBe(false);
+    });
+    it('revalidates every blind ticket when attaching a PR', () => {
+        const fixture = createFixtureRepository('revalidation');
+        const repository = fixture.repository;
+        const lanePath = fixture.worktree;
+        const branch = 'feat/revalidation';
+        const revalidationStore = join(temp, 'revalidation-store');
+        cli(
+            'manager',
+            'init',
+            'manager',
+            { projectId: 'revalidation-project' },
+            revalidationStore,
+            undefined,
+            repository
+        );
+        for (const sliceId of ['alias-pending', 'unbound', 'stale-pending', 'stale-signoff']) {
+            cli(
+                'manager',
+                'register',
+                'manager',
+                {
+                    sliceId,
+                    worker: 'worker',
+                    lead: 'lead',
+                    coder: 'coder',
+                    lane: lanePath,
+                    branch,
+                    priority: 'high',
+                    budget: 'small',
+                },
+                revalidationStore,
+                undefined,
+                repository
+            );
+        }
+        const first = cli(
+            'worker',
+            'review-diff',
+            'worker',
+            { sliceId: 'alias-pending' },
+            revalidationStore,
+            undefined,
+            repository
+        );
+        const firstPatch = expectRawDiff(lanePath, first);
+        const signoff = (sliceId: string, range: any, evidence: string): void => {
+            cli(
+                'worker',
+                'signoff',
+                'worker',
+                {
+                    sliceId,
+                    baseSha: range.baseSha,
+                    headSha: range.headSha,
+                    digest: range.digest,
+                    reviewedFullDiff: true,
+                    evidence,
+                },
+                revalidationStore,
+                undefined,
+                repository
+            );
+        };
+        const blind = (sliceId: string, headSha: string, bundle: string): any =>
+            cli(
+                'worker',
+                'blind',
+                'worker',
+                { sliceId, headSha, stance: 'correctness', bundle },
+                revalidationStore,
+                undefined,
+                repository
+            );
+        const attach = (sliceId: string, pr: number): any =>
+            cli('manager', 'attach-pr', 'manager', { sliceId, pr }, revalidationStore, undefined, repository);
+        const workerView = (): any => cli('worker', 'resume', 'worker', {}, revalidationStore, undefined, repository);
+
+        const canonicalBundle = join(repository, '.agents', 'review-bundles', `201-${first.headSha}`);
+        writeBundle(canonicalBundle, 201, first, firstPatch);
+        signoff('alias-pending', first, 'read full diff');
+        const aliasTicket = blind('alias-pending', first.headSha, canonicalBundle).ticket;
+        const aliasBundle = join(temp, 'revalidation-bundle-alias');
+        symlinkSync(canonicalBundle, aliasBundle);
+        editLatestStore(revalidationStore, (tree) => {
+            tree.dispatches[aliasTicket.id].bundle = aliasBundle;
+        });
+        attach('alias-pending', 201);
+        expect(workerView().slices.find((slice: any) => slice.id === 'alias-pending').pr).toBe(201);
+        expect(workerView().dispatches.find((dispatch: any) => dispatch.id === aliasTicket.id).bundle).toBe(
+            realpathSync(canonicalBundle)
+        );
+
+        signoff('unbound', first, 'read full diff');
+        const unboundTicket = blind('unbound', first.headSha, temp).ticket;
+        cli(
+            'worker',
+            'record-dispatch',
+            'worker',
+            {
+                sliceId: 'unbound',
+                id: unboundTicket.id,
+                outcome: 'session',
+                sessionId: 'unbound-session',
+                model: 'fixture-model',
+            },
+            revalidationStore,
+            undefined,
+            repository
+        );
+        editLatestStore(revalidationStore, (tree) => {
+            const dispatch = tree.dispatches[unboundTicket.id];
+            delete dispatch.baseSha;
+            delete dispatch.headSha;
+            delete dispatch.bundle;
+        });
+        for (const status of ['session', 'handoff-only', 'pending']) {
+            editLatestStore(revalidationStore, (tree) => {
+                tree.dispatches[unboundTicket.id].status = status;
+            });
+            expect(() => attach('unbound', 203)).toThrow('blind ticket does not match the current signoff');
+        }
+        editLatestStore(revalidationStore, (tree) => {
+            delete tree.slices.unbound.signoff;
+            tree.dispatches[unboundTicket.id].status = 'session';
+        });
+        expect(() => attach('unbound', 203)).toThrow('fresh exact-head worker signoff required');
+
+        signoff('stale-pending', first, 'read full diff');
+        blind('stale-pending', first.headSha, temp);
+        signoff('stale-signoff', first, 'read full diff');
+        const staleSignoffTicket = blind('stale-signoff', first.headSha, temp).ticket;
+        cli(
+            'worker',
+            'record-dispatch',
+            'worker',
+            {
+                sliceId: 'stale-signoff',
+                id: staleSignoffTicket.id,
+                outcome: 'session',
+                sessionId: 'stale-signoff-session',
+                model: 'fixture-model',
+            },
+            revalidationStore,
+            undefined,
+            repository
+        );
+
+        writeFileSync(join(lanePath, 'example'), 'second head\n');
+        git(lanePath, 'add', 'example');
+        git(lanePath, 'commit', '-m', 'second head');
+        const second = cli(
+            'worker',
+            'review-diff',
+            'worker',
+            { sliceId: 'stale-pending' },
+            revalidationStore,
+            undefined,
+            repository
+        );
+        expectRawDiff(lanePath, second);
+        signoff('stale-pending', second, 'read second full diff');
+        expect(() => attach('stale-pending', 204)).toThrow('blind ticket does not match the current signoff');
+        expect(() => attach('stale-signoff', 205)).toThrow('fresh exact-head worker signoff required');
+        const finalView = workerView();
+        for (const sliceId of ['unbound', 'stale-pending', 'stale-signoff']) {
+            expect(finalView.slices.find((slice: any) => slice.id === sliceId).pr).toBeUndefined();
+        }
     }, 60000);
 });
