@@ -181,7 +181,7 @@ export function judgeExportText(text: string, previous: ExportProgress, nowMs: n
     return { kind: 'waiting', progress };
 }
 
-async function waitForExportOutcome(dialog: Locator, note: (line: string) => void): Promise<void> {
+export async function waitForExportOutcome(dialog: Locator, note: (line: string) => void): Promise<void> {
     const startedAt = Date.now();
     let nextHeartbeat = startedAt + HEARTBEAT_MS;
     let progress: ExportProgress = { text: '', changedAtMs: startedAt };

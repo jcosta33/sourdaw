@@ -172,7 +172,15 @@ export async function recordStep<Result>(
         error: null,
     };
     record.steps.push(entry);
-    progress.step(entry, 'start');
+    try {
+        progress.step(entry, 'start');
+    } catch (error) {
+        const failedAt = new Date();
+        entry.finishedAt = failedAt.toISOString();
+        entry.durationMs = failedAt.getTime() - startedAt.getTime();
+        entry.error = error instanceof Error ? error.message : String(error);
+        throw error;
+    }
     // Promise.resolve().then also turns a synchronous throw from `run` into a rejection.
     const outcome = await Promise.resolve()
         .then(run)
@@ -188,9 +196,17 @@ export async function recordStep<Result>(
     } else {
         entry.error = outcome.error instanceof Error ? outcome.error.message : String(outcome.error);
     }
-    progress.step(entry, 'end');
+    let endProgressError: unknown = null;
+    try {
+        progress.step(entry, 'end');
+    } catch (error) {
+        endProgressError = error;
+    }
     if (!outcome.ok) {
         throw outcome.error;
+    }
+    if (endProgressError !== null) {
+        throw endProgressError;
     }
     return outcome.value;
 }

@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import type { Locator } from 'playwright';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { EXPORT_NO_PROGRESS_MS, judgeExportText } from '../listening/runner/exportDriver.ts';
+import { EXPORT_NO_PROGRESS_MS, judgeExportText, waitForExportOutcome } from '../listening/runner/exportDriver.ts';
 
 const START = { text: 'Rendering 0%', changedAtMs: 0 };
 
@@ -46,5 +47,42 @@ describe('export wait', () => {
 
     it('recognises a completed export', () => {
         expect(judgeExportText('Export complete.', START, 1000)).toEqual({ kind: 'complete' });
+    });
+});
+
+type FakeExportDialog = {
+    text: string;
+    progressValue: string | null;
+};
+
+function fakeExportDialog(state: FakeExportDialog): Locator {
+    return {
+        textContent: () => Promise.resolve(state.text),
+        evaluate: () => Promise.resolve(state.progressValue),
+    } as unknown as Locator;
+}
+
+describe('export wait heartbeat', () => {
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it('notes elapsed time, percent and status at 30 s, and does not heartbeat when completion is due', async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date(0));
+        const dialog: FakeExportDialog = { text: 'Export audio\nRendering 40%…', progressValue: '40' };
+        const notes: string[] = [];
+
+        const waiting = waitForExportOutcome(fakeExportDialog(dialog), (line) => notes.push(line));
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(notes).toEqual(['30 s: 40%, "Rendering 40%…"']);
+
+        await vi.advanceTimersByTimeAsync(29_500);
+        expect(notes).toEqual(['30 s: 40%, "Rendering 40%…"']);
+
+        dialog.text = 'Export complete.';
+        await vi.advanceTimersByTimeAsync(500);
+        await waiting;
+        expect(notes).toEqual(['30 s: 40%, "Rendering 40%…"']);
     });
 });

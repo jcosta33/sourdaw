@@ -14,7 +14,7 @@ export function formatStepLine(scenarioId: string, entry: StepRecord, phase: 'st
     const seconds = (entry.durationMs / 1000).toFixed(1);
     return entry.error === null
         ? `${head} ok after ${seconds} s: ${entry.description}`
-        : `${head} FAILED after ${seconds} s: ${entry.description}: ${entry.error}`;
+        : `${head} FAILED after ${seconds} s: ${entry.description}: ${entry.error.replace(/\s+/gu, ' ').trim()}`;
 }
 
 /**
