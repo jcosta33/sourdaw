@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { asBaseAudioContext, createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import { type Track } from '#/modules/Arrangement/stores';
+import { registeredParameterChase } from '#/modules/AudioEngine/ports';
 import {
     builtinSynthVoice,
     configureOfflineMidiEventProjection,
@@ -577,6 +578,8 @@ vi.mock('#/modules/Automation/stores', () => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        isNativeProgrammeOutputOwned: () => false,
+        requestNativeLiveClipMove: vi.fn(),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         acceptsSidechainInput: actual.acceptsSidechainInput,
@@ -859,6 +862,7 @@ describe('connected stem export output ownership', () => {
             },
             resolveTempoAtBeat: ({ defaultTempo }) => defaultTempo,
         });
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector:
                 () =>

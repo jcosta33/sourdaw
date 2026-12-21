@@ -1,3 +1,4 @@
+import { getLevainPortCloseSignal, levainPortCloseReason } from '#/infra/audioWorklet/levainPortLifetime';
 import { LEVAIN_SAMPLE_CHUNK_FLOATS, LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT } from '#/infra/audioWorklet/levainSampleChunk';
 import { LEVAIN_ZONE_DESCRIPTOR_CHUNK_SIZE } from '#/infra/audioWorklet/levainZoneDescriptorChunk';
 import { LEVAIN_ZONE_TABLE_CHUNK_ENTRIES } from '#/infra/audioWorklet/levainZoneTableChunk';
@@ -5,10 +6,14 @@ import { raceAbortSignal } from '#/infra/audioWorklet/raceAbortSignal';
 
 import { decodedBankResource } from './decodedBankResource';
 import { describeZoneDescriptor } from './describeZoneDescriptor';
+import { getProcessorEndedError } from './getProcessorEndedError';
 import { type SampleLodConfig } from './helpers';
+import { isRecord } from './isRecord';
+import { portLoadsOf } from './sampleBankPortLifecycle';
 import { SharedBankOwnerEndedError } from './sharedBankOwnerEnded';
 
 import type { LevainZoneDescriptor } from '#/infra/audioWorklet/levainZoneDescriptorChunk';
+import type { LevainZoneSpan, LevainZoneTableBuilder, LevainZoneTables } from '../../models/LevainZoneTables';
 import type { DecodedBank, DecodedBankLease } from './createDecodedBankResource';
 
 export type { ManifestArticulation, ManifestZone, SampleManifest } from './sampleManifest';
@@ -29,7 +34,7 @@ const sharedShipments = new Map<number, SharedShipment>();
 type SampleBankHandshake = {
     uploadRequired: Promise<UploadDecision>;
     completed: Promise<void>;
-    /** Cancel the load on the worklet; false when the abort could not be posted because the port is closed. */
+    /** Request cancellation; true when retirement is safe to request. */
     cancel: () => boolean;
     /**
      * Tell the handshake that `commitSampleBank` has been posted for this load —
@@ -40,56 +45,12 @@ type SampleBankHandshake = {
     markCommitPosted: () => void;
 };
 
-/** One zone's place in the lookup tables, numbered as its descriptor is. */
-export type LevainZoneSpan = {
-    zoneId: number;
-    articulationId: number;
-    micId: number;
-    loKey: number;
-    hiKey: number;
-    loVel: number;
-    hiVel: number;
-    isRelease?: boolean;
-};
-
-/** The LUT as interleaved (offset, count) words, and the arena of zone ids it indexes. */
-export type LevainZoneTables = { lut: Uint32Array; arena: Uint32Array };
-
-/**
- * Computes a bank's zone tables away from the render thread (in production, a
- * Worker running its own daw-dsp instance). Rejects when the build fails, and
- * at once on `signal`.
- */
-export type LevainZoneTableBuilder = (
-    request: {
-        zones: readonly LevainZoneSpan[];
-        numArticulations: number;
-        numMics: number;
-        velocityFallback?: boolean;
-    },
-    signal?: AbortSignal
-) => Promise<LevainZoneTables>;
-
 function allocateBankLoadToken(): number {
     if (bankLoadSequence >= Number.MAX_SAFE_INTEGER) {
         throw new Error('Levain sample-bank load token capacity exhausted');
     }
     bankLoadSequence += 1;
     return bankLoadSequence;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null;
-}
-
-/** The worklet's own end-of-life messages: `error` after a fault, `disposed` after teardown. */
-function isProcessorEnd(message: Record<string, unknown>): boolean {
-    return message.type === 'disposed' || message.type === 'error';
-}
-
-function processorEndedError(message: Record<string, unknown>): Error {
-    const detail = typeof message.message === 'string' ? `: ${message.message}` : '';
-    return new Error(`Levain processor ended during sample-bank loading${detail}`);
 }
 
 /** The worklet's refusal of a load; `ownerEnded` marks a follower failed only because the load it waited on ended. */
@@ -104,6 +65,7 @@ function createSampleBankHandshake(
     loadToken: number,
     signal?: AbortSignal
 ): SampleBankHandshake {
+    const portClosed = getLevainPortCloseSignal(nodePort);
     function ignoreUploadDecision(_decision: UploadDecision): void {}
     function ignoreError(_error: Error): void {}
     function ignoreCompletion(): void {}
@@ -114,6 +76,7 @@ function createSampleBankHandshake(
     // `markCommitPosted`) — from that point the worklet may already be
     // committing, so `onAbort` stops settling this handshake locally.
     let commitPosted = false;
+    let bankRetired = false;
     // Set once `onAbort` has deferred to the worklet instead of rejecting
     // locally, so a later `sampleBankError` for this token is known to be the
     // abort's own answer (reject with the abort's reason) rather than an
@@ -138,6 +101,10 @@ function createSampleBankHandshake(
     function cleanup(): void {
         nodePort.removeEventListener('message', onMessage);
         signal?.removeEventListener('abort', onAbort);
+        portClosed.removeEventListener('abort', onPortClosed);
+    }
+    function onPortClosed(): void {
+        reject(levainPortCloseReason(portClosed));
     }
     function resolveAbortReason(): Error {
         const reason: unknown = signal?.reason;
@@ -159,8 +126,9 @@ function createSampleBankHandshake(
         if (!isRecord(message)) {
             return;
         }
-        if (isProcessorEnd(message)) {
-            reject(processorEndedError(message));
+        const processorError = getProcessorEndedError(message);
+        if (processorError) {
+            reject(processorError);
             return;
         }
         if (message.loadToken !== loadToken) {
@@ -198,6 +166,9 @@ function createSampleBankHandshake(
             return;
         }
         if (message.type === 'sampleBankError') {
+            if (commitPosted) {
+                bankRetired = true;
+            }
             if (awaitingWorkletAfterAbort) {
                 // This load's own abort matched a still-pending token on the
                 // worklet (levainProcessor.ts `abortSampleBank` case,
@@ -210,23 +181,26 @@ function createSampleBankHandshake(
             reject(sampleBankFailure(message));
         }
     }
-    // False once an `abortSampleBank` post found the port closed.
-    let abortDelivered = true;
+    // A failed post does not establish that the port or processor ended.
+    let abortPosted = true;
     function onAbort(): void {
         if (uploadSettled && completedSettled) {
             return;
         }
-        let delivered = true;
+        let posted = true;
+        if (portClosed.aborted) {
+            abortPosted = false;
+            reject(levainPortCloseReason(portClosed));
+            return;
+        }
         try {
             nodePort.postMessage({ type: 'abortSampleBank', loadToken });
         } catch {
-            // The port is already closed: no terminal message can ever
-            // arrive, so local cancellation must settle here regardless of
-            // whether `commitSampleBank` was posted.
-            delivered = false;
-            abortDelivered = false;
+            // A failed post is not evidence that earlier messages were lost.
+            posted = false;
+            abortPosted = false;
         }
-        if (commitPosted && delivered) {
+        if (commitPosted) {
             // Once `commitSampleBank` is posted the worklet may already be
             // committing: `_commitSampleBank`/`_completeSampleBankLoad`
             // (levainProcessor.ts) clear `_bankLoadToken` and reply before
@@ -237,13 +211,17 @@ function createSampleBankHandshake(
             // `sampleBankLoaded` (resolve), or `sampleBankError`/`error`/
             // `disposed` (reject, all handled above) — may settle it from
             // here on.
-            awaitingWorkletAfterAbort = true;
+            awaitingWorkletAfterAbort = posted;
             return;
         }
         reject(resolveAbortReason());
     }
 
     nodePort.addEventListener('message', onMessage);
+    portClosed.addEventListener('abort', onPortClosed, { once: true });
+    if (portClosed.aborted) {
+        onPortClosed();
+    }
     signal?.addEventListener('abort', onAbort, { once: true });
     if (signal?.aborted) {
         onAbort();
@@ -254,7 +232,7 @@ function createSampleBankHandshake(
         completed,
         cancel: () => {
             onAbort();
-            return abortDelivered;
+            return abortPosted || bankRetired;
         },
         markCommitPosted: () => {
             commitPosted = true;
@@ -262,97 +240,11 @@ function createSampleBankHandshake(
     };
 }
 
-/**
- * What a port's loads have in common. `tail` settles when the newest load that
- * registered is over, and every load registers before it posts
- * `beginSampleBank`, so a load that waits on `tail` waits for every load that
- * can still commit. A load is over when the worklet has given its terminal
- * answer for a bank that did not commit, or when the release loop of a bank
- * that did has finished. `processorEnded` keeps the first end-of-life message:
- * a processor that faulted or was disposed gives no later bank answer (a
- * disposed one posts nothing for a load's messages, a faulted one posts its
- * `error` again), so no later load can complete. ADR 0052's Message contract
- * tables every answer by state.
- */
-type PortLoads = {
-    tail: Promise<void>;
-    processorEnded: Error | null;
-};
-
-const portLoads = new WeakMap<MessagePort, PortLoads>();
-
-function portLoadsOf(nodePort: MessagePort): PortLoads {
-    const known = portLoads.get(nodePort);
-    if (known) {
-        return known;
-    }
-    const created: PortLoads = { tail: Promise.resolve(), processorEnded: null };
-    nodePort.addEventListener('message', (event: MessageEvent<unknown>) => {
-        const message = event.data;
-        if (isRecord(message) && isProcessorEnd(message)) {
-            created.processorEnded ??= processorEndedError(message);
-        }
-    });
-    portLoads.set(nodePort, created);
-    return created;
-}
-
-/**
- * Ask the worklet to free the bank this load retired, one bounded step per
- * message, re-asking while it answers that more is left, then call `onOver`.
- * The retired bank is the one a commit displaced, or the staged bank an abort
- * discarded; neither the commit nor the abort frees anything, and the load
- * that started this does not wait on the loop: it has already settled. The
- * port delivers this after any `abortSampleBank` the load posted, so the
- * request always finds the bank retired. A closed port, or a processor that
- * has ended or ends meanwhile, stops the loop too: it gives no
- * `retiredBankReleased`, so no answer would come and every later load on the
- * port would wait for it.
- */
-function releaseRetiredBank(nodePort: MessagePort, loads: PortLoads, loadToken: number, onOver: () => void): void {
-    function stop(): void {
-        nodePort.removeEventListener('message', onMessage);
-        onOver();
-    }
-    function request(): void {
-        try {
-            nodePort.postMessage({ type: 'releaseRetiredBank', loadToken });
-        } catch {
-            stop();
-        }
-    }
-    function onMessage(event: MessageEvent<unknown>): void {
-        const message = event.data;
-        if (!isRecord(message)) {
-            return;
-        }
-        if (isProcessorEnd(message)) {
-            stop();
-            return;
-        }
-        if (message.type !== 'retiredBankReleased' || message.loadToken !== loadToken) {
-            return;
-        }
-        if (message.done === true) {
-            stop();
-            return;
-        }
-        request();
-    }
-
-    if (loads.processorEnded) {
-        onOver();
-        return;
-    }
-    nodePort.addEventListener('message', onMessage);
-    request();
-}
-
 type ChunkReservation = { kind: 'sample'; sampleId: number } | { kind: 'zone' } | { kind: 'descriptor'; start: number };
 
 type ChunkPacer = {
     /** Resolve when a chunk may be posted; reject if the load was aborted, the worklet refused it or the processor ended. */
-    reserve: (reservation: ChunkReservation) => Promise<void>;
+    reserve: (reservation: ChunkReservation) => Promise<(send: () => void) => void>;
     hasOutstandingZoneChunks: () => boolean;
     /**
      * Aborts, with the error, once the worklet refuses the load, the processor
@@ -364,10 +256,10 @@ type ChunkPacer = {
     /**
      * The load is over. Its unacknowledged chunks are still queued on the
      * worklet's port, ahead of any abort, so it keeps their credits until the
-     * worklet has passed them (see `createChunkPacer`); `abortDelivered` false
-     * means the port is closed and nothing more will be answered.
+     * worklet has passed them (see `createChunkPacer`) or its lifetime ends.
      */
-    dispose: (abortDelivered: boolean) => void;
+    dispose: () => void;
+    allowRetirement: () => void;
 };
 
 type BudgetWaiter = { resolve: (granted: boolean) => void; granted: boolean };
@@ -440,16 +332,23 @@ function createChunkPacer(
     onDescriptorActivity: () => void,
     onZoneActivity: () => void
 ): ChunkPacer {
+    const portClosed = getLevainPortCloseSignal(nodePort);
     const held: ChunkReservation[] = [];
     let failure: Error | null = null;
     let queued: BudgetWaiter | null = null;
     let ended = false;
+    let retirementRequested = false;
     const stop = new AbortController();
 
     function stopListeningWhenDone(): void {
         if (ended && held.length === 0) {
             nodePort.removeEventListener('message', onMessage);
+            portClosed.removeEventListener('abort', onPortClosed);
         }
+    }
+    function onPortClosed(): void {
+        fail(levainPortCloseReason(portClosed));
+        passedAllChunks();
     }
     function fail(error: Error): void {
         failure ??= error;
@@ -476,8 +375,9 @@ function createChunkPacer(
         if (!isRecord(message)) {
             return;
         }
-        if (isProcessorEnd(message)) {
-            fail(processorEndedError(message));
+        const processorError = getProcessorEndedError(message);
+        if (processorError) {
+            fail(processorError);
             passedAllChunks();
             return;
         }
@@ -518,16 +418,32 @@ function createChunkPacer(
             fail(sampleBankFailure(message));
             return;
         }
-        if (message.type === 'retiredBankReleased') {
+        if (message.type === 'retiredBankReleased' && retirementRequested) {
             passedAllChunks();
         }
     }
-    async function reserve(reservation: ChunkReservation): Promise<void> {
+    function sender(reservation: ChunkReservation): (send: () => void) => void {
+        return (send) => {
+            try {
+                throwIfStopped();
+                send();
+            } catch (error) {
+                const index = held.indexOf(reservation);
+                if (index !== -1) {
+                    held.splice(index, 1);
+                    giveBackChunkCredit();
+                    stopListeningWhenDone();
+                }
+                throw error;
+            }
+        };
+    }
+    async function reserve(reservation: ChunkReservation): Promise<(send: () => void) => void> {
         throwIfStopped();
         if (chunkBudget.credits > 0 && chunkBudget.waiters.length === 0) {
             chunkBudget.credits -= 1;
             held.push(reservation);
-            return;
+            return sender(reservation);
         }
         const answered = Promise.withResolvers<boolean>();
         const waiter: BudgetWaiter = { resolve: answered.resolve, granted: false };
@@ -551,20 +467,25 @@ function createChunkPacer(
             queued = null;
         }
         held.push(reservation);
+        return sender(reservation);
     }
 
     nodePort.addEventListener('message', onMessage);
+    portClosed.addEventListener('abort', onPortClosed, { once: true });
+    if (portClosed.aborted) {
+        onPortClosed();
+    }
     return {
         reserve,
         hasOutstandingZoneChunks: () =>
             held.some((reservation) => reservation.kind === 'zone' || reservation.kind === 'descriptor'),
         stopped: stop.signal,
-        dispose: (abortDelivered) => {
+        allowRetirement: () => {
+            retirementRequested = true;
+        },
+        dispose: () => {
             ended = true;
             fail(new Error('Levain sample upload ended'));
-            if (!abortDelivered) {
-                passedAllChunks();
-            }
             stopListeningWhenDone();
         },
     };
@@ -601,9 +522,11 @@ async function uploadSampleInChunks(
         sampleRate: decoded.sampleRate,
     });
     for (let offset = 0; offset < decoded.data.length; offset += LEVAIN_SAMPLE_CHUNK_FLOATS) {
-        await pacer.reserve({ kind: 'sample', sampleId });
-        const data = decoded.data.slice(offset, offset + LEVAIN_SAMPLE_CHUNK_FLOATS);
-        nodePort.postMessage({ type: 'sampleChunk', loadToken, sampleId, data }, [data.buffer]);
+        const post = await pacer.reserve({ kind: 'sample', sampleId });
+        post(() => {
+            const data = decoded.data.slice(offset, offset + LEVAIN_SAMPLE_CHUNK_FLOATS);
+            nodePort.postMessage({ type: 'sampleChunk', loadToken, sampleId, data }, [data.buffer]);
+        });
     }
     nodePort.postMessage({ type: 'sealSample', loadToken, sampleId });
 }
@@ -662,11 +585,13 @@ async function uploadZoneTableInChunks(
 ): Promise<void> {
     const chunkWords = LEVAIN_ZONE_TABLE_CHUNK_ENTRIES * wordsPerEntry;
     for (let offset = 0; offset < words.length; offset += chunkWords) {
-        await pacer.reserve({ kind: 'zone' });
-        const data = words.slice(offset, offset + chunkWords);
-        nodePort.postMessage({ type: 'zoneTableChunk', loadToken, table, start: offset / wordsPerEntry, data }, [
-            data.buffer,
-        ]);
+        const post = await pacer.reserve({ kind: 'zone' });
+        post(() => {
+            const data = words.slice(offset, offset + chunkWords);
+            nodePort.postMessage({ type: 'zoneTableChunk', loadToken, table, start: offset / wordsPerEntry, data }, [
+                data.buffer,
+            ]);
+        });
     }
 }
 
@@ -710,15 +635,19 @@ async function uploadZoneDescriptors({
         zoneId++;
         if (descriptors.length === LEVAIN_ZONE_DESCRIPTOR_CHUNK_SIZE) {
             const start = zoneId - descriptors.length;
-            await pacer.reserve({ kind: 'descriptor', start });
-            nodePort.postMessage({ type: 'zoneDescriptorChunk', loadToken, start, descriptors });
+            const post = await pacer.reserve({ kind: 'descriptor', start });
+            post(() => {
+                nodePort.postMessage({ type: 'zoneDescriptorChunk', loadToken, start, descriptors });
+            });
             descriptors = [];
         }
     }
     if (descriptors.length > 0) {
         const start = zoneId - descriptors.length;
-        await pacer.reserve({ kind: 'descriptor', start });
-        nodePort.postMessage({ type: 'zoneDescriptorChunk', loadToken, start, descriptors });
+        const post = await pacer.reserve({ kind: 'descriptor', start });
+        post(() => {
+            nodePort.postMessage({ type: 'zoneDescriptorChunk', loadToken, start, descriptors });
+        });
     }
     return zoneSpans;
 }
@@ -739,6 +668,35 @@ export type LoadInstrumentFromManifestInput = {
 // ---------------------------------------------------------------------------
 // Manifest loader
 // ---------------------------------------------------------------------------
+
+async function acquireBankForPort(
+    input: Parameters<typeof decodedBankResource.acquire>[0],
+    portClosed: AbortSignal
+): Promise<DecodedBankLease | undefined> {
+    let combined = portClosed;
+    if (input.signal) {
+        combined = AbortSignal.any([input.signal, portClosed]);
+    }
+    let lease: DecodedBankLease;
+    try {
+        lease = await decodedBankResource.acquire({ ...input, signal: combined });
+    } catch (error) {
+        if (input.signal?.aborted) {
+            return undefined;
+        }
+        portClosed.throwIfAborted();
+        throw error;
+    }
+    if (input.signal?.aborted) {
+        lease.release();
+        return undefined;
+    }
+    if (portClosed.aborted) {
+        lease.release();
+        portClosed.throwIfAborted();
+    }
+    return lease;
+}
 
 /**
  * Load a complete instrument from a manifest file.
@@ -775,27 +733,16 @@ export async function loadInstrumentFromManifest({
     onProgress,
     signal,
 }: LoadInstrumentFromManifestInput): Promise<DecodedBank | undefined> {
-    let lease: DecodedBankLease;
-    try {
-        lease = await decodedBankResource.acquire({
-            manifestUrl,
-            basePath,
-            expectedInstrumentId,
-            lod,
-            onProgress,
-            signal,
-        });
-    } catch (error) {
-        if (signal?.aborted) {
-            return undefined;
-        }
-        throw error;
-    }
-    if (signal?.aborted) {
-        lease.release();
+    const portClosed = getLevainPortCloseSignal(nodePort);
+    portClosed.throwIfAborted();
+    const acquiredLease = await acquireBankForPort(
+        { manifestUrl, basePath, expectedInstrumentId, lod, onProgress, signal },
+        portClosed
+    );
+    if (!acquiredLease) {
         return undefined;
     }
-
+    const lease: DecodedBankLease = acquiredLease;
     const bank = lease.bank;
     // Register with the port before anything is posted, so a load that starts
     // while this one may still commit waits for it (see `PortLoads`).
@@ -842,6 +789,7 @@ export async function loadInstrumentFromManifest({
         if (signal?.aborted) {
             return undefined;
         }
+        portClosed.throwIfAborted();
         if (loads.processorEnded) {
             // The processor gives no bank answer from here on, so a begin
             // would never be answered.
@@ -956,17 +904,20 @@ export async function loadInstrumentFromManifest({
         lease.reportActivity();
         completed = true;
         releaseStarted = true;
-        releaseRetiredBank(nodePort, loads, loadToken, over.resolve);
+        pacer.allowRetirement();
+        loads.releaseRetiredBank(loadToken, { onOver: over.resolve });
         return bank;
     } finally {
         lease.setSharedShipmentGroup(undefined);
         if (registeredLoadToken !== undefined && sharedShipments.get(registeredLoadToken) === shipment) {
             sharedShipments.delete(registeredLoadToken);
         }
-        // The abort goes out before the pacer is told the load is over: it
-        // learns from it whether the worklet will still answer.
-        const abortDelivered = handshake && !completed ? handshake.cancel() : true;
-        chunkPacer?.dispose(abortDelivered);
+        // A failed abort post leaves the bank fenced until the processor ends.
+        const canRequestRetirement = handshake && !completed ? handshake.cancel() : true;
+        if (canRequestRetirement) {
+            chunkPacer?.allowRetirement();
+        }
+        chunkPacer?.dispose();
         if (!releaseStarted) {
             if (postedLoadToken === null) {
                 // It never posted a begin: it is over once the loads before it are.
@@ -976,7 +927,10 @@ export async function loadInstrumentFromManifest({
                 // it, or committed it before the abort arrived. Either way the
                 // load is over only once that bank is freed, and the port
                 // delivers this request after the abort.
-                releaseRetiredBank(nodePort, loads, postedLoadToken, over.resolve);
+                loads.releaseRetiredBank(postedLoadToken, {
+                    onOver: over.resolve,
+                    canRequest: canRequestRetirement,
+                });
             }
         }
         lease.release();

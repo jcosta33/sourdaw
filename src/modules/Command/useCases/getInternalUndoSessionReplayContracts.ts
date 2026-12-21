@@ -74,7 +74,7 @@ function createCapturedDeviceReplayContract(
 function createOwnerEntryReplayContract(
     actionType:
         | 'addChordEvent'
-        | 'addTimeSignatureChange'
+        | 'appendOverdubControllers'
         | 'clearChordTrack'
         | 'commitRecording'
         | 'createPatternInstance'
@@ -84,11 +84,13 @@ function createOwnerEntryReplayContract(
         | 'editTempoMap'
         | 'humanizeNotes'
         | 'insertTime'
-        | 'removeTimeSignatureChange'
+        | 'moveChordEvent'
+        | 'removeChordEvent'
         | 'reverseClip'
         | 'scaleVelocities'
         | 'toggleChordTrack'
         | 'unfreezeTrack'
+        | 'updateChordEvent'
         | 'zoomTracksVertical'
         | 'toggleLoop'
         | 'toggleSoloSafe'
@@ -162,6 +164,14 @@ function createLoopAndSoloSafeReplayContracts(): readonly SessionActionContract[
     ];
 }
 
+function createRecordingReplayContracts(): readonly SessionActionContract[] {
+    return [
+        createOwnerEntryReplayContract('commitRecording'),
+        createOwnerEntryReplayContract('appendOverdubControllers'),
+        createInternalReplayContract('removeOverdubControllers'),
+    ];
+}
+
 /**
  * Local actions and internal inverse actions are replayable session state, not
  * provider operations. Keep these contracts separate from executable discovery
@@ -169,7 +179,7 @@ function createLoopAndSoloSafeReplayContracts(): readonly SessionActionContract[
  */
 export function getInternalUndoSessionReplayContracts(): readonly SessionActionContract[] {
     return [
-        createOwnerEntryReplayContract('commitRecording'),
+        ...createRecordingReplayContracts(),
         {
             actionType: 'insertAutomationLanePoints',
             operationVersion: 1,
@@ -201,15 +211,16 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createOwnerEntryReplayContract('addChordEvent'),
         createOwnerEntryReplayContract('humanizeNotes'),
         createOwnerEntryReplayContract('scaleVelocities'),
-        // Not agent commands either: a person's time edits, meter changes, chord-track edits, pattern
-        // instance edits, clip reversal and unfreeze undo across a reload through their own entry validators.
+        // Not agent commands either: a person's time edits, chord-track edits, pattern instance edits, clip
+        // reversal and unfreeze undo across a reload through their own entry validators.
         createOwnerEntryReplayContract('deleteTime'),
         createOwnerEntryReplayContract('insertTime'),
         createOwnerEntryReplayContract('duplicateTimeRange'),
-        createOwnerEntryReplayContract('addTimeSignatureChange'),
-        createOwnerEntryReplayContract('removeTimeSignatureChange'),
         createOwnerEntryReplayContract('clearChordTrack'),
         createOwnerEntryReplayContract('toggleChordTrack'),
+        createOwnerEntryReplayContract('moveChordEvent'),
+        createOwnerEntryReplayContract('updateChordEvent'),
+        createOwnerEntryReplayContract('removeChordEvent'),
         createOwnerEntryReplayContract('createPatternInstance'),
         createOwnerEntryReplayContract('detachPatternInstance'),
         createOwnerEntryReplayContract('reverseClip'),

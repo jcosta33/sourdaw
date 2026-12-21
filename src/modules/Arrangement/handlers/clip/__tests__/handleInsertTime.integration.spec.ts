@@ -34,6 +34,7 @@ import {
     setupProjectionBridge,
 } from '#/modules/CrdtDocument/useCases';
 import {
+    getChordTrackHandlers,
     getMidiGrooveHandlers,
     getMidiNoteTransformHandlers,
     isValidMidiTimeStateRestorePlan,
@@ -41,7 +42,7 @@ import {
     prepareMidiTimeStateRestore,
 } from '#/modules/MIDI/useCases';
 import { getProjectHandlers } from '#/modules/Project/useCases';
-import { readBarStartBeat, tempoMapStore, timeSignatureMapStore } from '#/modules/Transport/stores';
+import { readBarStartBeat, readTempoAtBeat, tempoMapStore, timeSignatureMapStore } from '#/modules/Transport/stores';
 import {
     getTransportHandlers,
     isValidTimelineMapStateRestorePlan,
@@ -89,6 +90,7 @@ function hydrateProductionContracts(): void {
         getAutomationHandlers(),
         getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
         getMidiNoteTransformHandlers(),
+        getChordTrackHandlers(),
         getMidiGrooveHandlers(),
         getProjectHandlers(),
         getTransportHandlers(),
@@ -361,6 +363,177 @@ describe('Insert Time moves each tempo and meter change with the material on its
             expect(afterReloadUndo.track2.map((clip) => [clip.id, clip.startBeat, clip.endBeat])).toEqual([
                 ['after', 8, 12],
             ]);
+        });
+
+        it('Duplicate Time Range repeats tempo and meter transitions inside [8, 16) at 16 and 20, shifts 32 to 40, and survives undo/redo/reload', async () => {
+            const clipInside = ClipDummy.create({
+                id: 'inside',
+                trackId: 'track-1',
+                type: 'midi',
+                startBeat: 8,
+                endBeat: 16,
+            });
+            const clipAfter = ClipDummy.create({
+                id: 'after',
+                trackId: 'track-1',
+                type: 'midi',
+                startBeat: 32,
+                endBeat: 36,
+            });
+            trackStore.set({
+                tracks: [TrackDummy.create({ id: 'track-1', kind: 'midi', clips: [clipInside, clipAfter] })],
+                selectedTrackId: 'track-1',
+                ghostClips: [],
+            });
+            const initialTempo = [
+                { id: 't-0', beat: 0, tempo: 120, curve: 'instant' as const },
+                { id: 't-8', beat: 8, tempo: 90, curve: 'instant' as const },
+                { id: 't-12', beat: 12, tempo: 140, curve: 'instant' as const },
+                { id: 't-32', beat: 32, tempo: 110, curve: 'instant' as const },
+            ];
+            const initialMeters = [
+                { id: 'm-0', beat: 0, numerator: 4, denominator: 4 },
+                { id: 'm-8', beat: 8, numerator: 3, denominator: 4 },
+                { id: 'm-12', beat: 12, numerator: 6, denominator: 8 },
+                { id: 'm-32', beat: 32, numerator: 4, denominator: 4 },
+            ];
+            tempoMapStore.set({ changes: structuredClone(initialTempo) });
+            timeSignatureMapStore.set({ changes: structuredClone(initialMeters) });
+            flushAutomergeStorageWrites();
+
+            await executeAppAction({ type: 'duplicateTimeRange', payload: { startBeat: 8, endBeat: 16 } });
+
+            const afterTempos = structuredClone(tempoMapStore.value?.changes ?? []);
+            expect(afterTempos.map(({ beat, tempo, curve }) => [beat, tempo, curve])).toEqual([
+                [0, 120, 'instant'],
+                [8, 90, 'instant'],
+                [12, 140, 'instant'],
+                [16, 90, 'instant'],
+                [20, 140, 'instant'],
+                [40, 110, 'instant'],
+            ]);
+            expect(afterTempos[5]?.id).toBe('t-32');
+            expect(new Set(afterTempos.map(({ id }) => id)).size).toBe(6);
+
+            const afterMeters = structuredClone(timeSignatureMapStore.value?.changes ?? []);
+            expect(afterMeters.map(({ beat, numerator, denominator }) => [beat, numerator, denominator])).toEqual([
+                [0, 4, 4],
+                [8, 3, 4],
+                [12, 6, 8],
+                [16, 3, 4],
+                [20, 6, 8],
+                [40, 4, 4],
+            ]);
+            expect(afterMeters[5]?.id).toBe('m-32');
+            expect(new Set(afterMeters.map(({ id }) => id)).size).toBe(6);
+
+            await undo();
+            expect(tempoMapStore.value?.changes).toEqual(initialTempo);
+            expect(timeSignatureMapStore.value?.changes).toEqual(initialMeters);
+
+            await redo();
+            expect(tempoMapStore.value?.changes).toEqual(afterTempos);
+            expect(timeSignatureMapStore.value?.changes).toEqual(afterMeters);
+
+            await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+            projectCrdtToStores({ resetProjections: true });
+            hydrateProductionContracts();
+            expect(tempoMapStore.value?.changes).toEqual(afterTempos);
+            expect(timeSignatureMapStore.value?.changes).toEqual(afterMeters);
+
+            await undo();
+            expect(tempoMapStore.value?.changes).toEqual(initialTempo);
+            expect(timeSignatureMapStore.value?.changes).toEqual(initialMeters);
+        });
+
+        it('Duplicate Time Range handles off-grid tempo and meter transitions inside [startBeat, endBeat) and after endBeat', async () => {
+            const clipInside = ClipDummy.create({
+                id: 'inside',
+                trackId: 'track-1',
+                type: 'midi',
+                startBeat: 9,
+                endBeat: 15,
+            });
+            const clipAfter = ClipDummy.create({
+                id: 'after',
+                trackId: 'track-1',
+                type: 'midi',
+                startBeat: 20,
+                endBeat: 24,
+            });
+            trackStore.set({
+                tracks: [TrackDummy.create({ id: 'track-1', kind: 'midi', clips: [clipInside, clipAfter] })],
+                selectedTrackId: 'track-1',
+                ghostClips: [],
+            });
+            const initialTempo = [
+                { id: 't-0', beat: 0, tempo: 100, curve: 'linear' as const },
+                { id: 't-12', beat: 12, tempo: 160, curve: 'instant' as const },
+                { id: 't-20', beat: 20, tempo: 130, curve: 'instant' as const },
+            ];
+            const initialMeters = [
+                { id: 'm-0', beat: 0, numerator: 4, denominator: 4 },
+                { id: 'm-12', beat: 12, numerator: 3, denominator: 4 },
+                { id: 'm-20', beat: 20, numerator: 4, denominator: 4 },
+            ];
+            tempoMapStore.set({ changes: structuredClone(initialTempo) });
+            timeSignatureMapStore.set({ changes: structuredClone(initialMeters) });
+            flushAutomergeStorageWrites();
+
+            await executeAppAction({ type: 'duplicateTimeRange', payload: { startBeat: 9, endBeat: 15 } });
+
+            const clips = trackStore.value?.tracks[0]?.clips ?? [];
+            expect(clips.map((clip) => [clip.startBeat, clip.endBeat])).toEqual([
+                [9, 15],
+                [26, 30],
+                [15, 21],
+            ]);
+
+            const afterTempos = structuredClone(tempoMapStore.value?.changes ?? []);
+            expect(afterTempos.map(({ beat, tempo, curve }) => [beat, tempo, curve])).toEqual([
+                [0, 100, 'linear'],
+                [12, 160, 'instant'],
+                [15, 145, 'linear'],
+                [18, 160, 'instant'],
+                [26, 130, 'instant'],
+            ]);
+            expect(readTempoAtBeat({ beat: 15 })).toBe(145);
+            expect(readTempoAtBeat({ beat: 18 })).toBe(160);
+            expect(readTempoAtBeat({ beat: 26 })).toBe(130);
+
+            const afterMeters = structuredClone(timeSignatureMapStore.value?.changes ?? []);
+            expect(afterMeters.map(({ beat, numerator, denominator }) => [beat, numerator, denominator])).toEqual([
+                [0, 4, 4],
+                [12, 3, 4],
+                [15, 4, 4],
+                [18, 3, 4],
+                [26, 4, 4],
+            ]);
+            expect(new Set(afterTempos.map(({ id }) => id)).size).toBe(5);
+            expect(new Set(afterMeters.map(({ id }) => id)).size).toBe(5);
+            expect(readBarStartBeat({ bar: 4 })).toBe(12);
+            expect(readBarStartBeat({ bar: 5 })).toBe(15);
+            expect(readBarStartBeat({ bar: 6 })).toBe(21);
+            expect(readBarStartBeat({ bar: 7 })).toBe(24);
+            expect(readBarStartBeat({ bar: 8 })).toBe(30);
+
+            await undo();
+            expect(tempoMapStore.value?.changes).toEqual(initialTempo);
+            expect(timeSignatureMapStore.value?.changes).toEqual(initialMeters);
+
+            await redo();
+            expect(tempoMapStore.value?.changes).toEqual(afterTempos);
+            expect(timeSignatureMapStore.value?.changes).toEqual(afterMeters);
+
+            await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+            projectCrdtToStores({ resetProjections: true });
+            hydrateProductionContracts();
+            expect(tempoMapStore.value?.changes).toEqual(afterTempos);
+            expect(timeSignatureMapStore.value?.changes).toEqual(afterMeters);
+
+            await undo();
+            expect(tempoMapStore.value?.changes).toEqual(initialTempo);
+            expect(timeSignatureMapStore.value?.changes).toEqual(initialMeters);
         });
     });
 

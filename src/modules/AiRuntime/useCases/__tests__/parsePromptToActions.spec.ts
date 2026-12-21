@@ -143,9 +143,9 @@ vi.mock('../agentReference/bridgeGroundedLlmToolCalls', async (importOriginal) =
     };
 });
 
-vi.mock('../../transformers/llmActionBridge', async () => {
-    const actual = await vi.importActual<typeof import('../../transformers/llmActionBridge')>(
-        '../../transformers/llmActionBridge'
+vi.mock('../../transformers/llmActionMessages', async () => {
+    const actual = await vi.importActual<typeof import('../../transformers/llmActionMessages')>(
+        '../../transformers/llmActionMessages'
     );
     return {
         ...actual,
@@ -840,6 +840,20 @@ describe('parsePromptToActions', () => {
             trackId: 'track-vocals',
             gain: 1,
         });
+        expect(generateToolCalls).not.toHaveBeenCalled();
+    });
+
+    it('names the fader ceiling when the fast path asks for a level above it', async () => {
+        vi.mocked(tryParameterizedPath).mockImplementation(actualParsing.tryParameterizedPath);
+        const context: ProjectContext = { ...createMixerContext(), selectedTrackId: 'track-vocals' };
+        vi.mocked(getProjectContext).mockReturnValue(context);
+
+        const result = await parsePromptToActions({ prompt: 'set volume to 300', context });
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejectionReason).toBe(
+            "Recognized command failed runtime validation: setTrackGain: 9.5 dB is above this control's ceiling of 6.0 dB"
+        );
         expect(generateToolCalls).not.toHaveBeenCalled();
     });
 
@@ -3325,6 +3339,25 @@ describe('parsePromptToActions', () => {
 
         expect(result.rejectionReason).toBeUndefined();
         expect(result.actions).toEqual([{ type: 'setMasterGain', payload: { gain: 1.5 } }]);
+    });
+
+    it('names the level law reason when a provider setTrackGain asks for a level above the fader ceiling', async () => {
+        mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeGroundedLlmToolCalls);
+        vi.mocked(generateToolCalls).mockResolvedValue(
+            completePlan(
+                [{ name: 'setTrackGain', arguments: { trackId: 'track-guitar', gainDb: 9.5 } }],
+                literalMetricIntakeTurn
+            )
+        );
+
+        const result = await parsePromptToActions({
+            prompt: 'set Guitar gain to 9.5 dB',
+            context: createMixerContext(),
+        });
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejectionReason).toContain("setTrackGain: 9.5 dB is above this control's ceiling of 6.0 dB");
+        expect(result.rejectionReason).not.toContain('6.0 dB.');
     });
 
     it('does not partially accept a provider batch containing a rejected call', async () => {

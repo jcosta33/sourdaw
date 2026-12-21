@@ -5,6 +5,8 @@ import { appendRecordedMidiControllers } from '../../useCases/recordedController
 import { readControllerListPresence } from '../../useCases/recordedControllerTake/readControllerListPresence';
 import { readOverdubRowsToAppend } from '../../useCases/recordedControllerTake/readOverdubRowsToAppend';
 
+import { isOverdubControllerSessionEntry } from './isOverdubControllerSessionEntry';
+
 /**
  * Land one overdub pass's controller and pitch-bend rows as a single history
  * entry. The rows come in the payload with the ids they keep, so Redo replays
@@ -13,6 +15,7 @@ import { readOverdubRowsToAppend } from '../../useCases/recordedControllerTake/r
  */
 export const handleAppendOverdubControllers = createHandler<'appendOverdubControllers'>({
     validate: (action) => isOverdubControllerRowsPayload(action.payload),
+    validateSessionEntry: isOverdubControllerSessionEntry,
     execute: (action) => {
         const toAppend = readOverdubRowsToAppend(action.payload.clips);
         for (const clip of toAppend) {
@@ -21,7 +24,9 @@ export const handleAppendOverdubControllers = createHandler<'appendOverdubContro
         return { status: toAppend.length > 0 ? 'written' : 'no-write' };
     },
     describe: (action) => {
-        const label = 'Record overdub controllers';
+        const label = action.payload.clips.some((clip) => (clip.notes?.length ?? 0) > 0)
+            ? 'Record overdub'
+            : 'Record overdub controllers';
         const toAppend = readOverdubRowsToAppend(action.payload.clips);
         if (toAppend.length === 0) {
             return { label, inverseAction: null };
@@ -33,20 +38,36 @@ export const handleAppendOverdubControllers = createHandler<'appendOverdubContro
                 payload: {
                     clips: toAppend.map((clip) => {
                         const present = readControllerListPresence(clip.clipId);
-                        return {
+                        const clipIds: {
+                            clipId: string;
+                            noteIds?: string[];
+                            notesListExisted?: boolean;
+                            ccIds: string[];
+                            pitchBendIds: string[];
+                            ccListExisted: boolean;
+                            pitchBendListExisted: boolean;
+                        } = {
                             clipId: clip.clipId,
                             ccIds: clip.cc.map((row) => row.id),
                             pitchBendIds: clip.pitchBend.map((row) => row.id),
                             ccListExisted: present.cc,
                             pitchBendListExisted: present.pitchBend,
                         };
+                        if (clip.notes && clip.notes.length > 0) {
+                            clipIds.noteIds = clip.notes.map((note) => note.id);
+                            clipIds.notesListExisted = present.notes;
+                        }
+                        return clipIds;
                     }),
                 },
             },
         };
     },
     undoable: true,
-    isNoop: (action) => action.payload.clips.every((clip) => clip.cc.length === 0 && clip.pitchBend.length === 0),
+    isNoop: (action) =>
+        action.payload.clips.every(
+            (clip) => (clip.notes?.length ?? 0) === 0 && clip.cc.length === 0 && clip.pitchBend.length === 0
+        ),
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
 });

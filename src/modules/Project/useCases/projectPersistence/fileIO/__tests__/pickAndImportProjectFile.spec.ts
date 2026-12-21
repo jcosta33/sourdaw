@@ -1,9 +1,9 @@
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
 import { pendingProjectReplacements } from '../../pendingProjectReplacements';
-import { projectOriginalMediaPort } from '../../projectOriginalMediaPort';
 import { pickAndImportProjectFile } from '../pickAndImportProjectFile';
 
 import type { ProjectLoadTransaction } from '../../helpers/runProjectLoadTransaction';

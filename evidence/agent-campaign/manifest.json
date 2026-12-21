@@ -171,7 +171,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/commandRegistryCompleteness.spec.ts",
-                    "digest": "f25c16ae81f248c6a03512ad105a70b37150d211322d4e9d03155a11e70596b9"
+                    "digest": "b8216abeb102894de146ff88d9524e4f8d3ea6d6245b350b191aa9598a981a0d"
                 }
             ]
         },
@@ -183,7 +183,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/agentCommandCoverage.spec.ts",
-                    "digest": "7aba054881784449938a21f42003e23100caabf1be36ad86638703734d16ae65"
+                    "digest": "4a86d1a362a155ae0ffb3c957a9517ef4b0bdc156fafb7c7787a2ea92f6f89a8"
                 }
             ]
         },
@@ -527,7 +527,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/buildAgentContext.spec.ts",
-                    "digest": "176f24452dc0e134ab2e246014f86b4f12f1ba4b5a1fedfee8ae99d0f2ec80d6"
+                    "digest": "4d3d3c8e7ebdd047108bbc4344ae76d13edc003d692611e05803cef9e1fad24a"
                 }
             ]
         },
@@ -551,7 +551,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/compileArbitraryCommandList.spec.ts",
-                    "digest": "6fbdb737be8600b711eefe4422ca92e9046804a0eb1d935fe6ef50102857a542"
+                    "digest": "61c9a6aa6cb62e0f19335879f88f2b604a8c659010c87bb4b7dbe07eea9f9436"
                 }
             ]
         },
@@ -563,7 +563,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/agentTransformSandbox.spec.ts",
-                    "digest": "fe51f040094ba8405c876326fe7bc002ed6bbc167c4c092595e6c4af450a6a33"
+                    "digest": "600db380761f676217dbc09c5b1983892b11bb2178cf512b3485a19f412cecc3"
                 }
             ]
         },
@@ -827,7 +827,7 @@
                 },
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts",
-                    "digest": "8082ab1018c6a446a5f66a815c23c9a688f7ea1823032d05b5c2c7c606ca9158"
+                    "digest": "8bb0f00ef824e854b72048b17bdc8719e8d6baf5dfe3c39f448612aa878f7ece"
                 }
             ]
         },
@@ -867,7 +867,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/commandExecutionOutcome.spec.ts",
-                    "digest": "b5f4af2a504b54ea4185c87b6f0d223b565336cde57ade07b30a63e3aa9eac82"
+                    "digest": "ac9904128dfb4a5282721c56049001669d4411571544e71257f3f01413324838"
                 }
             ]
         },

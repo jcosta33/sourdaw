@@ -731,6 +731,24 @@ pub enum GraphCommandPayload {
         channel: i16,
         message: MidiChannelMessagePayload,
     },
+    /// Controller, pedal and bend state in force at a transport edge, restored
+    /// to a hosted instrument.
+    ///
+    /// Stored material, not the player's hands: it is banked by the drain and
+    /// queued at the head of the next block behind everything the drain's
+    /// edges owe, a pedal it presses is owed a lift by the next stop, locate or
+    /// loop wrap, a later live message supersedes the chase it outdates, and a
+    /// later edge in the drain drops it ([`GraphCommand::ChaseMidi`]).
+    /// Refused for any device that is not an engine-hosted plugin.
+    #[serde(rename_all = "camelCase")]
+    ChaseMidiChannel {
+        track_id: String,
+        device_id: String,
+        // Wide enough that a channel outside 0..=15 decodes and is refused by
+        // name, as `send-midi-channel` refuses one.
+        channel: i16,
+        message: MidiChannelMessagePayload,
+    },
     /// Let go the pedals and the wheel the player holds live, when input stops
     /// reaching the hosted instrument that took it.
     ///
@@ -3139,6 +3157,25 @@ fn build_channel_event(
         }
     };
     Ok(MidiNoteEvent::channel_message(channel, message))
+}
+
+/// Controllers 120 through 127 are channel mode messages; they act on the
+/// instrument rather than describe state, so a chase refuses them.
+fn refuse_chased_channel_mode(
+    event: &MidiNoteEvent,
+    command: &'static str,
+) -> Result<(), GraphRefusal> {
+    match event.message {
+        MidiChannelMessage::ControlChange { controller, .. }
+            if (120..=127).contains(&controller) =>
+        {
+            Err(GraphRefusal::ChasedChannelMode {
+                command,
+                controller: u16::from(controller),
+            })
+        }
+        _ => Ok(()),
+    }
 }
 
 /// The engine plugin id of a device the engine hosts as a plugin, refused by
@@ -6429,6 +6466,20 @@ fn map_command(
             Ok(())
         }
 
+        GraphCommandPayload::ChaseMidiChannel {
+            track_id,
+            device_id,
+            channel,
+            message,
+        } => {
+            let plugin_id =
+                hosted_device_plugin_id(registry, track_id, device_id, "chase-midi-channel")?;
+            let event = build_channel_event(*channel, *message, "chase-midi-channel")?;
+            refuse_chased_channel_mode(&event, "chase-midi-channel")?;
+            ops.push(GraphCommand::ChaseMidi(plugin_id, event));
+            Ok(())
+        }
+
         GraphCommandPayload::ReleaseLiveHolds(payload) => {
             let (channels, holds) = map_release_live_holds(payload)?;
             // No budget charge, for the reason `send-midi-note` states. It
@@ -8753,6 +8804,7 @@ pub(crate) async fn render_graph_offline_with(
 mod tests {
     mod channel_messages;
     mod fader_parity;
+    mod render_invariance;
 
     use super::*;
     use crate::block_on_test;

@@ -6,7 +6,8 @@ import { createPunchRegionPatch } from '#/modules/Transport/useCases';
 import { FADER_MAX_GAIN, toLevelDb } from '#/utils/audioLevelLaw';
 
 import { type ProjectContext, type ProjectContextClip } from '../../models/ProjectContext';
-import { bridgeLlmToolCalls, buildLlmActionSystemPrompt, buildLlmActionUserMessage } from '../llmActionBridge';
+import { bridgeLlmToolCalls } from '../llmActionBridge';
+import { buildLlmActionSystemPrompt, buildLlmActionUserMessage } from '../llmActionMessages';
 
 const projectContext: ProjectContext = {
     tempo: 120,
@@ -4619,7 +4620,7 @@ describe('level arguments in decibels', () => {
 
         expect(result.actions).toEqual([]);
         expect(result.rejections[0]?.reason).toBe(
-            'Expected an available source, a distinct bus without an existing send, and a finite level from 0 through 1'
+            "A change of 40.0 dB from 0.0 dB lands out of range: 40.0 dB is above this control's ceiling of 0.0 dB"
         );
     });
 

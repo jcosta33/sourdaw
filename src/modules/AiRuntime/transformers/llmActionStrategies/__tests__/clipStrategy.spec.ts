@@ -536,6 +536,33 @@ describe('clipStrategy', () => {
         ).toEqual({ type: 'setClipGain', payload: { clipId: 'clip-midi-a', gain: 1.5 } });
     });
 
+    it('setClipGain names the level law reason above the clip ceiling and keeps the generic text otherwise', () => {
+        const reject = (args: Record<string, unknown>) =>
+            bridgeClipToolCall({ call: { name: 'setClipGain', arguments: args }, context: projectContext, index: 17 });
+        expect(reject({ clipId: 'clip-midi-a', gainDb: 9.5 })).toEqual({
+            index: 17,
+            name: 'setClipGain',
+            reason: "9.5 dB is above this control's ceiling of 6.02 dB",
+        });
+        expect(reject({ clipId: 'clip-midi-a', gain: 2.01 })).toEqual({
+            index: 17,
+            name: 'setClipGain',
+            reason: "6.1 dB is above this control's ceiling of 6.02 dB",
+        });
+        expect(reject({ clipId: 'missing', gainDb: -6 })).toEqual({
+            index: 17,
+            name: 'setClipGain',
+            reason: 'Expected an unlocked clipId and finite gain from 0 through 2',
+        });
+        // A relative change has no level to start from on a missing clip; resolved from unity it
+        // would read as a 12 dB ceiling refusal that blames the level for a missing clip.
+        expect(reject({ clipId: 'missing', deltaDb: 12 })).toEqual({
+            index: 17,
+            name: 'setClipGain',
+            reason: 'Expected an unlocked clipId and finite gain from 0 through 2',
+        });
+    });
+
     it('muteClip changes the muted state of an unlocked clip', () => {
         expect(
             bridgeClipToolCall({
