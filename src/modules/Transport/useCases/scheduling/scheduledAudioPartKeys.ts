@@ -1,5 +1,5 @@
 import { gainEnvelopeStore } from '#/modules/Arrangement/stores';
-import { resolveClipsWithComping } from '#/modules/Arrangement/useCases';
+import type { resolveClipsWithComping } from '#/modules/Arrangement/useCases';
 import { getCachedAudioBuffer, getCompensationDelay } from '#/modules/AudioEngine/useCases';
 import { valuesEqual } from '#/utils/structuralEquality';
 
