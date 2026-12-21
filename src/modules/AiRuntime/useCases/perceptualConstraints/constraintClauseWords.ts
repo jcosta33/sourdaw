@@ -642,24 +642,6 @@ function objectMembers(member: string): string {
 export const OBJECT_MEMBERS = objectMembers(OBJECT_MEMBER);
 export const OBJECT_LIST = String.raw`(?<object>${OBJECT_MEMBERS})`;
 /**
- * The negations that follow a subject and state a clause of its own: a modal negation, either reading of
- * an ability's ("mustn't", "can't"), "doesn't" and a subject's "never". A plain "don't" is left out: no
- * reader takes a subject from it, so a list left to its clause would lose that clause.
- */
-const SUBJECT_NEGATION = String.raw`(?:${FORBIDDING_NEGATION}|${ABILITY_WORD}|${DOES_NOT}|${SUBJECT_NEVER})`;
-/**
- * The members of a subject list, joined by a word or an ampersand and never by a comma: a comma ends the
- * member before it ("nor the bass, and the drums mustn't get louder" shares the bass), so only a list the
- * words alone join is one subject.
- */
-const SUBJECT_MEMBERS = String.raw`${OBJECT_MEMBER}(?:(?:\s+${LIST_JOINER}\s+|\s*${AMPERSAND}\s*)${OBJECT_MEMBER})*`;
-/**
- * Not right after "and" or "&" before an object list that a negation follows: in ", and the vocal and the
- * bass mustn't get louder" that list is the subject of a clause of its own. After "or", "nor", "plus" and
- * "as well as" the object joined still shares the move before it, as main reads them.
- */
-export const NOT_A_SUBJECT_AFTER_AND = String.raw`(?!(?<=(?:\b${AND}|${AMPERSAND})\s+)${SUBJECT_MEMBERS}\s+${SUBJECT_NEGATION})`;
-/**
  * An aside naming nothing but an object, closed or not, which a clause before it never holds as its own
  * object: "don't touch the low end (vocal)", "don't make it louder (the vocal)".
  */

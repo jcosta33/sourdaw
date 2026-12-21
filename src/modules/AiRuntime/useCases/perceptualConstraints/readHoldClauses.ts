@@ -27,7 +27,6 @@ import {
     MODAL_NEGATION,
     MOVE_LEAD_VERB,
     NEGATION,
-    NOT_A_SUBJECT_AFTER_AND,
     NOT_PERMITTED,
     OBJECT_LIST,
     OBJECT_MEMBERS,
@@ -172,12 +171,10 @@ const VERB_CONTINUATION = new RegExp(
 );
 /**
  * A later object with no move of its own, which takes the move before it: "don't make the drums louder,
- * nor the vocal", "don't make the vocal louder, plus the drums". Only after "and" or "&" is a list a
- * negation follows left to its own clause; after any other joiner the object stands whatever follows it, so
- * "nor the bass and the drums mustn't get harsher" shares the move with the bass.
+ * nor the vocal", "don't make the vocal louder, plus the drums".
  */
 const SHARED_CONTINUATION = new RegExp(
-    String.raw`${COMMA_LISTED_JOIN}(?!${ANY}\b)${NOT_A_SUBJECT_AFTER_AND}${OBJECT_LIST}(?<shared>)${MOVE_CLAUSE_END}`,
+    String.raw`${COMMA_LISTED_JOIN}(?!${ANY}\b)${OBJECT_LIST}(?<shared>)${MOVE_CLAUSE_END}`,
     'dyiu'
 );
 /** A later object whose level verb is gapped, its particle its own: "don't turn the vocal up and the drums down". */
