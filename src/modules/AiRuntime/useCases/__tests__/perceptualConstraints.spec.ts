@@ -5264,14 +5264,17 @@ describe('reading make-sure subjects, stressed adverbs, wishes and level verbs',
     ])('reads "%s"', readsAs);
 });
 
-describe('reading one unmeasured move on one object', () => {
-    // one lone unmeasured move records nothing, and a second object after it records it once; main reads both so
-    it.each<ReadingRow>([
-        ["don't make the drums punchier", [], []],
-        [
-            "don't make the drums punchier, nor the vocal",
-            [],
-            [unread("don't make the drums punchier, nor the vocal", unmeasured('punchier'))],
-        ],
-    ])('reads "%s" as main reads it', readsAs);
+describe('reading a clause that states one unmeasured move and nothing else', () => {
+    it.each([
+        "don't make the drums punchier",
+        "the drums mustn't get punchier",
+        "don't make the drums and the vocal punchier",
+    ])('records nothing for "%s"', (prompt) => {
+        readsAs(prompt, [], []);
+    });
+
+    it('records a kept clause that prevents a named quality', () => {
+        const prompt = 'keep the drums from getting punchier';
+        readsAs(prompt, [], [unread(prompt, unmeasured('punchier'))]);
+    });
 });
