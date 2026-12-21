@@ -527,7 +527,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/buildAgentContext.spec.ts",
-                    "digest": "176f24452dc0e134ab2e246014f86b4f12f1ba4b5a1fedfee8ae99d0f2ec80d6"
+                    "digest": "4d3d3c8e7ebdd047108bbc4344ae76d13edc003d692611e05803cef9e1fad24a"
                 }
             ]
         },
