@@ -314,14 +314,37 @@ fn a_live_pressure_queued_later_supersedes_the_chased_pressure() {
 
 #[test]
 fn a_live_reset_all_controllers_keeps_the_chase_of_an_exempted_controller() {
+    let exempt = [0, 32, 7, 10].into_iter().chain(70..=79).chain(91..=95);
+    for controller in exempt {
+        let (mut harness, received) = playing_harness();
+        harness.send_in_one_drain([chase(controller, 100), live_control(121, 0)]);
+        harness.render(BLOCK);
+
+        assert_eq!(
+            delivered(&received),
+            vec![
+                Delivered::Control(121, 0),
+                Delivered::Control(controller, 100)
+            ],
+            "RP-015 leaves controller {controller} standing, so the reset must not drop its chase"
+        );
+    }
+}
+
+#[test]
+fn a_live_reset_all_controllers_drops_a_chased_bend_and_channel_pressure() {
     let (mut harness, received) = playing_harness();
-    harness.send_in_one_drain([chase(74, 100), live_control(121, 0)]);
+    harness.send_in_one_drain([
+        chased(MidiChannelMessage::PitchBend { value: 9_000 }),
+        chased(MidiChannelMessage::ChannelPressure { value: 40 }),
+        live_control(121, 0),
+    ]);
     harness.render(BLOCK);
 
     assert_eq!(
-        delivered(&received),
-        vec![Delivered::Control(121, 0), Delivered::Control(74, 100)],
-        "RP-015 leaves the sound controller 74 standing, so the reset must not drop its chase"
+        handed(&received),
+        vec![control(121, 0)],
+        "the reset covers the pitch bend and channel pressure the chase restored"
     );
 }
 

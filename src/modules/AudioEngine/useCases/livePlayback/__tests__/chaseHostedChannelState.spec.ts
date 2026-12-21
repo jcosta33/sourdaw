@@ -205,6 +205,14 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
         expect(chased).toEqual([cc(4, 1, 0), cc(4, 119, 0), cc(4, 101, 127), cc(4, 100, 127)]);
     });
 
+    it('keeps the controller written before channel-mode messages that are not Reset All Controllers', () => {
+        expect(chase([cc(1, 1, 90), cc(2, 120, 127), cc(2, 122, 127), cc(2, 123, 127)], 4)).toEqual([cc(4, 1, 90)]);
+    });
+
+    it('does not read a channel-mode message sent with value zero as a reset', () => {
+        expect(chase([cc(1, 1, 90), cc(2, 120, 0), cc(2, 123, 0)], 4)).toEqual([cc(4, 1, 90)]);
+    });
+
     it('chases no data increment or decrement as a controller, with no parameter selected', () => {
         expect(chase([cc(1, 96, 0), cc(2, 97, 0)], 3)).toEqual([]);
     });
