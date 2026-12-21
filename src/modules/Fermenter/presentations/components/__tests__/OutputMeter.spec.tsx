@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 
-import { setFermenterTelemetry } from '../../../stores/fermenterTelemetryStore';
+import { setFermenterTelemetry } from '../../../__tests__/telemetryFixture';
 import { OutputMeter } from '../OutputMeter';
 
 const DEVICE = 'device-meter';

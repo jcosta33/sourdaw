@@ -1545,6 +1545,356 @@ describe('an explicit protection naming a reference that binds to nothing refuse
         });
     });
 
+    describe('a held state closes a protection at the clause end (#7463)', () => {
+        const kick = createTrack({ id: 'track-kick', name: 'Kick' });
+        const tracks = [drums, bass, kick, master];
+        const bassSelected: ProjectContext = { ...projectContext, tracks, selectedTrackId: bass.id };
+        const drumsSelected: ProjectContext = { ...projectContext, tracks, selectedTrackId: drums.id };
+        const nothingSelected: ProjectContext = { ...projectContext, tracks };
+        const drumsSecond: ProjectContext = { ...projectContext, tracks: [bass, drums, kick, master] };
+
+        const withVocals: ProjectContext = { ...projectContext, tracks: [drums, bass, kick, vocals, keys, master] };
+
+        /** The reasons the compiled routes give for a protected target, never the target authority a cut meets first. */
+        const PROTECTION_REASON =
+            /protected or excluded|protected or unresolved target|a protection in it leaves alone/u;
+
+        function compiledRouteReasons(prompt: string, target: ProjectTrack, context: ProjectContext): string[] {
+            const atomic = groundGainList(prompt, [target], context, true);
+            return [
+                ...bridgeCompiledGainList(prompt, [target], context).rejections.map(({ reason }) => reason),
+                atomic.status === 'rejected' ? atomic.rejectionReason : 'grounded',
+            ];
+        }
+
+        /** What every route does with a cut of the target: the compiled routes' reasons, the direct status and the bridge. */
+        function readRouteOutcomes(prompt: string, target: ProjectTrack, context: ProjectContext) {
+            const reasons = compiledRouteReasons(prompt, target, context);
+            const result = bridge([gainCall(target.id, { deltaDb: -3 })], prompt, context);
+            return {
+                compiledRouteCount: reasons.length,
+                unprotectedReasons: reasons.filter((reason) => !PROTECTION_REASON.test(reason)),
+                directStatus: groundGainList(prompt, [target], context).status,
+                actions: result.actions,
+                rejections: result.rejections,
+            };
+        }
+
+        /** The request refuses on every route, and the compiled routes refuse for its protection. */
+        function refusedOnEveryRoute(target: ProjectTrack) {
+            return {
+                compiledRouteCount: 2,
+                unprotectedReasons: [],
+                directStatus: 'rejected',
+                actions: [],
+                rejections: [
+                    { index: 0, name: '<batch>', reason: expect.stringContaining(`Request changes "${target.name}"`) },
+                ],
+            };
+        }
+
+        it.each([
+            ['turn the Drums down 3 dB and keep this track frozen', drums, drumsSelected],
+            ['turn the Kick down 3 dB and keep the Kick fader locked', kick, bassSelected],
+            ['turn the Drums down 3 dB and keep the Drums as it was', drums, bassSelected],
+            ['turn the Drums down 3 dB and keep the Drums safe', drums, bassSelected],
+            ['turn the Drums down 3 dB; the Drums stay locked', drums, bassSelected],
+            ['turn the Drums down 3 dB; the Drums remain fixed', drums, bassSelected],
+        ])('refuses the protected track on every route in "%s"', (prompt, target, context) => {
+            expect(readRouteOutcomes(prompt, target, context)).toEqual(refusedOnEveryRoute(target));
+        });
+
+        it.each([
+            'turn the Vocals down 3 dB (keep the Vocals locked)',
+            'turn the Vocals down 3 dB [keep the Vocals locked]',
+            'turn the Vocals down 3 dB and keep the Vocals locked...',
+            'turn the Vocals down 3 dB and keep the Vocals locked\u2026',
+        ])('refuses the cut when closing marks follow the held state in "%s"', (prompt) => {
+            expect(readRouteOutcomes(prompt, vocals, withVocals)).toEqual(refusedOnEveryRoute(vocals));
+        });
+
+        it.each([
+            'turn the Vocals down 3 dB and the Vocals stay locked and Keys stay locked',
+            'turn the Vocals down 3 dB; the Vocals stays locked, the Keys stays locked',
+        ])('refuses the cut when a stay clause precedes another in "%s"', (prompt) => {
+            expect(readRouteOutcomes(prompt, vocals, withVocals)).toEqual(refusedOnEveryRoute(vocals));
+        });
+
+        it('refuses the cut of a last member that has a stay verb', () => {
+            const prompt = 'turn the Bass down 3 dB and keep Drums locked and Bass stays locked';
+
+            expect(readRouteOutcomes(prompt, bass, bassSelected)).toEqual(refusedOnEveryRoute(bass));
+        });
+
+        it('refuses the cut of a member a closed list reaches only through a later closer', () => {
+            const prompt = 'turn the Bass down 3 dB and keep Drums unchanged and Bass locked';
+
+            expect(readRouteOutcomes(prompt, bass, bassSelected)).toEqual(refusedOnEveryRoute(bass));
+        });
+
+        it('admits the Bass mute a list member states, beside a closed member before and after it', () => {
+            const prompt = 'lower the Keys and keep Drums unchanged and mute Bass and Vocals unchanged';
+            const result = bridge(
+                [{ name: 'muteTrack', arguments: { trackId: bass.id, muted: true } }],
+                prompt,
+                bassSelected
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions.map((action) => action.type)).toEqual(['muteTrack']);
+        });
+
+        it('admits the Keys mute and refuses the Bass cut beside a held word and a comma-and action', () => {
+            const prompt = 'lower the Drums and keep Bass locked, and mute Keys';
+            const keysSelected = { ...projectContext, selectedTrackId: keys.id };
+            const mute = bridge(
+                [{ name: 'muteTrack', arguments: { trackId: keys.id, muted: true } }],
+                prompt,
+                keysSelected
+            );
+
+            expect(mute.rejections.map((rejection) => rejection.reason)).toEqual([]);
+            expect(mute.actions.map((action) => action.type)).toEqual(['muteTrack']);
+
+            const cut = bridge(
+                [gainCall(bass.id, { deltaDb: -3 })],
+                'turn the Bass down 3 dB and keep Bass locked, and mute Keys',
+                bassSelected
+            );
+
+            expect(cut.actions).toEqual([]);
+            expect(cut.rejections).toHaveLength(1);
+            expect(cut.rejections[0]?.reason).toMatch(PROTECTION_REASON);
+        });
+
+        const UNREAD_HELD_REASON =
+            /Could not tell which tracks the protections? .* keeps? unchanged, so the request is refused\. Name each track to leave alone, for example "keep <track name> unchanged"$/u;
+
+        it.each([
+            ['turn the Drums down 3 dB and keep Bass locked yet mute Keys', drums],
+            ['turn the Drums down 3 dB and keep Bass locked while muting Keys', drums],
+            ['turn the Drums down 3 dB and keep the drums locked to the grid and mute the bass', drums],
+        ])('refuses on every route with the unread held clause reason in "%s"', (prompt, target) => {
+            const outcome = readRouteOutcomes(prompt, target, bassSelected);
+
+            expect(compiledRouteReasons(prompt, target, bassSelected)).toEqual([
+                expect.stringMatching(UNREAD_HELD_REASON),
+                expect.stringMatching(UNREAD_HELD_REASON),
+            ]);
+            expect(outcome.directStatus).toBe('rejected');
+            expect(outcome.actions).toEqual([]);
+            expect(outcome.rejections.map((rejection) => rejection.reason)).toEqual([
+                expect.stringMatching(UNREAD_HELD_REASON),
+            ]);
+        });
+
+        it.each([
+            ['turn the Bass down 3 dB; keep the Overall Level locked', bass],
+            ['turn the Bass down 3 dB; keep the Overall Level frozen', bass],
+        ])('refuses on every route a held word closing a protection that names nothing in "%s"', (prompt, target) => {
+            const outcome = readRouteOutcomes(prompt, target, bassSelected);
+
+            expect(compiledRouteReasons(prompt, target, bassSelected)).toEqual([
+                expect.stringMatching(UNREAD_HELD_REASON),
+                expect.stringMatching(UNREAD_HELD_REASON),
+            ]);
+            expect(outcome.directStatus).toBe('rejected');
+            expect(outcome.actions).toEqual([]);
+            expect(outcome.rejections.map((rejection) => rejection.reason)).toEqual([
+                expect.stringMatching(UNREAD_HELD_REASON),
+            ]);
+        });
+
+        it('still grounds the same cut when the Overall Level is kept unchanged', () => {
+            const prompt = 'turn the Bass down 3 dB; keep the Overall Level unchanged';
+            const outcome = readRouteOutcomes(prompt, bass, bassSelected);
+
+            expect(outcome.directStatus).toBe('grounded');
+            expect(outcome.rejections).toEqual([]);
+        });
+
+        it('protects the Kick level kept locked exactly as one kept unchanged, and grounds the Bass cut', () => {
+            const locked = 'turn the Bass down 3 dB; keep the Kick level locked';
+            const unchanged = 'turn the Bass down 3 dB; keep the Kick level unchanged';
+
+            expect(readRouteOutcomes(locked, bass, bassSelected)).toEqual(
+                readRouteOutcomes(unchanged, bass, bassSelected)
+            );
+            expect(readRouteOutcomes(locked, bass, bassSelected)).toMatchObject({
+                directStatus: 'grounded',
+                actions: [gainAction(bass.id, { deltaDb: -3 })],
+                rejections: [],
+            });
+            expect(readRouteOutcomes(locked, kick, bassSelected)).toEqual(
+                readRouteOutcomes(unchanged, kick, bassSelected)
+            );
+            expect(readRouteOutcomes(locked, kick, bassSelected)).toMatchObject({
+                directStatus: 'rejected',
+                actions: [],
+            });
+        });
+
+        it('refuses a Bass cut named between a held word and an action with the unread held clause reason', () => {
+            const prompt = 'turn the Bass down 3 dB and keep Drums locked and Bass and mute Keys';
+            const result = bridge([gainCall(bass.id, { deltaDb: -3 })], prompt, bassSelected);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toHaveLength(1);
+            expect(result.rejections[0]?.reason).toMatch(UNREAD_HELD_REASON);
+        });
+
+        it('admits the Bass mute a line break after a held state leaves unprotected', () => {
+            const prompt = 'keep Drums locked\nmute Bass';
+            const result = bridge(
+                [{ name: 'muteTrack', arguments: { trackId: bass.id, muted: true } }],
+                prompt,
+                bassSelected
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions.map((action) => action.type)).toEqual(['muteTrack']);
+        });
+
+        it('refuses the Drums cut beside the same list', () => {
+            const prompt = 'turn the Drums down 3 dB and keep Drums unchanged and mute Bass and Vocals unchanged';
+
+            expect(readRouteOutcomes(prompt, drums, bassSelected)).toEqual(refusedOnEveryRoute(drums));
+        });
+
+        it('refuses a position the resolver does not bind, as "alone" does, on every route', () => {
+            const prompt = 'turn the Drums down 3 dB and keep the second track fixed';
+            const result = bridge([gainCall(drums.id, { deltaDb: -3 })], prompt, drumsSecond);
+
+            expectRefusedNamingReference(result, 'second track');
+            expect(groundGainList(prompt, [drums], drumsSecond).status).toBe('rejected');
+            expect(groundGainList(prompt, [drums], drumsSecond, true).status).toBe('rejected');
+            expect(bridgeCompiledGainList(prompt, [drums], drumsSecond).actions).toEqual([]);
+        });
+
+        it('reads a bare "it" kept locked as it reads one kept unchanged', () => {
+            const call = [gainCall(drums.id, { deltaDb: -3 })];
+            const locked = bridge(call, 'turn the Drums down 3 dB and keep it locked', bassSelected);
+            const unchanged = bridge(call, 'turn the Drums down 3 dB and keep it unchanged', bassSelected);
+
+            expect(locked).toEqual(unchanged);
+        });
+
+        it.each([
+            ['turn the Drums down 3 dB and keep the Drums locked and the Kick locked', drums],
+            ['turn the Kick down 3 dB and keep the Drums locked, the Kick fixed', kick],
+        ])('refuses a cut of a member listed before the last held state in "%s"', (prompt, target) => {
+            expect(readRouteOutcomes(prompt, target, bassSelected)).toEqual(refusedOnEveryRoute(target));
+        });
+
+        it('protects the named Kick fader, not the Drums cut', () => {
+            const prompt = 'turn the Drums down 3 dB and keep the Kick fader locked';
+            const drumsOnly = bridge([gainCall(drums.id, { deltaDb: -3 })], prompt, bassSelected);
+            expect(drumsOnly.rejections).toEqual([]);
+            expect(drumsOnly.actions).toEqual([gainAction(drums.id, { deltaDb: -3 })]);
+
+            const withKick = bridge(
+                [gainCall(drums.id, { deltaDb: -3 }), gainCall(kick.id, { deltaDb: -3 })],
+                prompt,
+                bassSelected
+            );
+            expect(withKick.actions).toEqual([]);
+            expect(withKick.rejections).not.toEqual([]);
+        });
+
+        it('protects the selected Bass, not the Drums cut', () => {
+            const prompt = 'turn the Drums down 3 dB and keep this track frozen';
+            const drumsOnly = bridge([gainCall(drums.id, { deltaDb: -3 })], prompt, bassSelected);
+            expect(drumsOnly.rejections).toEqual([]);
+            expect(drumsOnly.actions).toEqual([gainAction(drums.id, { deltaDb: -3 })]);
+
+            const withBass = bridge(
+                [gainCall(drums.id, { deltaDb: -3 }), gainCall(bass.id, { deltaDb: -3 })],
+                prompt,
+                bassSelected
+            );
+            expect(withBass.actions).toEqual([]);
+            expect(withBass.rejections).not.toEqual([]);
+        });
+
+        it('refuses an unbound selection phrase closed by a held state', () => {
+            const result = bridge(
+                [gainCall(drums.id, { deltaDb: -3 })],
+                'turn the Drums down 3 dB; keep this track locked',
+                nothingSelected
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                { index: 0, name: '<batch>', reason: expect.stringContaining('"this track"') },
+            ]);
+        });
+
+        it.each([
+            ['turn the Bass down 3 dB; keep the Drums locked to the grid', 'keep the Drums locked'],
+            ['turn the Bass down 3 dB; keep the Bass fixed at -6 dB', 'keep the Bass fixed'],
+        ])('refuses the held word it cannot read as a protection in "%s"', (prompt, clause) => {
+            const result = bridge([gainCall(bass.id, { deltaDb: -3 })], prompt, bassSelected);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                {
+                    index: 0,
+                    name: '<batch>',
+                    reason: `Could not tell which tracks the protection "${clause}" keeps unchanged, so the request is refused. Name each track to leave alone, for example "keep <track name> unchanged"`,
+                },
+            ]);
+        });
+
+        it('shows the placeholder, never the first project track, when that track is the one the request changes', () => {
+            // Drums is the first project track and the request's own target: suggesting "keep Drums unchanged"
+            // would block the requested cut.
+            expect(projectContext.tracks[0]).toBe(drums);
+
+            const result = bridge(
+                [gainCall(drums.id, { deltaDb: -3 })],
+                'turn the Drums down 3 dB; keep Bass locked to the grid',
+                bassSelected
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                {
+                    index: 0,
+                    name: '<batch>',
+                    reason: 'Could not tell which tracks the protection "keep Bass locked" keeps unchanged, so the request is refused. Name each track to leave alone, for example "keep <track name> unchanged"',
+                },
+            ]);
+        });
+
+        it('refuses two unread held clauses in the plural, quoting both', () => {
+            const result = bridge(
+                [gainCall(bass.id, { deltaDb: -3 })],
+                'turn the Bass down 3 dB; keep Drums locked to the grid; keep Keys locked to the grid',
+                bassSelected
+            );
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                {
+                    index: 0,
+                    name: '<batch>',
+                    reason: `Could not tell which tracks the protections "keep Drums locked", "keep Keys locked" keep unchanged, so the request is refused. Name each track to leave alone, for example "keep <track name> unchanged"`,
+                },
+            ]);
+        });
+
+        it.each([
+            'turn the Bass down 3 dB; the Drums are frozen',
+            'turn the Bass down 3 dB; put the Drums back as it was',
+            'turn the Bass down 3 dB; the Bass is locked',
+        ])('does not read a protection in "%s"', (prompt) => {
+            const result = bridge([gainCall(bass.id, { deltaDb: -3 })], prompt, bassSelected);
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([gainAction(bass.id, { deltaDb: -3 })]);
+        });
+    });
+
     describe('a protection verb after a semicolon or colon is a request', () => {
         it.each(['turn the Keys down 3 dB; Leave Strings alone', 'turn the Keys down 3 dB: Keep Strings unchanged'])(
             'refuses a change to a group member in "%s"',
@@ -1910,6 +2260,8 @@ describe('a protection grounds what main grounds outside its object forms', () =
             'turn the Drums down 3 dB and keep "Clip Art" punchy; keep Loop A unchanged',
             // The clip noun another clause states leaves this one inert.
             'turn the Drums down 3 dB and keep the Kick level punchy; leave the Loop A clip alone',
+            // The clip an earlier clause protects stays out of the quality clause after it.
+            'turn the Drums down 3 dB; keep Loop A unchanged; keep the Kick level punchy',
         ])('grounds "%s" on the compiled bridge and batch routes', (prompt) => {
             expect(bridgeCompiledGainList(prompt, [drums], context)).toMatchObject({
                 actions: [gainAction(drums.id, { deltaDb: -3 })],

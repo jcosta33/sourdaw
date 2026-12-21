@@ -9,6 +9,7 @@ import {
 import { defaultSoloModeState, soloModeStore, trackStore, type Track } from '#/modules/Arrangement/stores';
 import {
     createTrack,
+    ensureSendTargetLiveStrip,
     projectTrackToLiveStrip,
     restoreTrackSnapshot,
     runtimeGraphTopology,
@@ -28,6 +29,7 @@ import {
     removeCrdtDoc,
 } from '#/modules/CrdtDocument/useCases';
 import { sidechainStore } from '#/modules/Routing/stores';
+import { sendTargetStripProjection } from '#/modules/Routing/useCases';
 
 import { createMockAudioContext } from '../../../../helpers/__tests__/audioContext.mock';
 import { ensureTrackStrips } from '../ensureTrackStrips';
@@ -210,6 +212,7 @@ describe('project strip initialization before bus facade and send publication', 
         });
         configureRuntimeGraphProjectRevisionValidator((revision) => revision === captureProjectRevision());
         configureRuntimeGraphTopologyValidator(runtimeGraphTopology.matchesCurrentProject);
+        sendTargetStripProjection.configure(ensureSendTargetLiveStrip);
         initEngineDeviceCollaborators();
         soloModeStore.set({ ...defaultSoloModeState, soloMode: 'sip' });
     });

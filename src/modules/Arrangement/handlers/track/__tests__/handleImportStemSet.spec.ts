@@ -42,6 +42,7 @@ beforeEach(() => {
 
 const mocks = vi.hoisted(() => ({
     activateExternalPlugin: vi.fn<() => void>(),
+    getTrackStrip: vi.fn(() => undefined),
     initializeTrackStripFromSnapshot: vi.fn(() => ({ acceptance: 'accepted', application: 'applied' })),
     promoteDurableStagedAsset: vi.fn(),
     promoteStagedAsset: vi.fn<(leaseId: string) => boolean>(),
@@ -77,6 +78,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         startFaustNote: vi.fn(),
         takesCarriedNativeNotes: vi.fn(() => false),
         writeNativeBuiltinParameters: vi.fn(),
+        getTrackStrip: mocks.getTrackStrip,
         initializeTrackStripFromSnapshot: mocks.initializeTrackStripFromSnapshot,
         removeBusStrip: mocks.removeBusStrip,
         removeTrackStrip: mocks.removeTrackStrip,

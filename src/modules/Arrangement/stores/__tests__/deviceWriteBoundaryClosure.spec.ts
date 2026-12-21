@@ -312,6 +312,9 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // writes the engine through `GrandBouleEngineHandle.setParam`, which is
         // the `direct-built-in` family, not this one.
         // 'src/modules/GrandBoule/useCases/grandBouleParamBridge/helpers.ts': removed (0),
+        // One injected runtime binding and the preview and restore calls.
+        // Committed coordinates go through setDeviceParameter in a single batch.
+        'src/modules/Grinder/useCases/grinderParamBridge/beginMicDrag.ts': 3,
         'src/modules/Grinder/useCases/grinderParamBridge/grinderParamBridgeDependencies.ts': 5,
         'src/modules/Grinder/useCases/grinderParamBridge/helpers.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/loadGrinderPatchWithAudio.ts': 3,
@@ -320,6 +323,11 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/Grinder/useCases/grinderParamBridge/setGrinderMicParamWithAudio.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/setGrinderParamWithAudio.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/setGrinderPedalParamWithAudio.ts': 2,
+        // Count provenance: measured 2 — `updateDevicePatch` import and its single
+        // runtime hydration call pushing a persisted imported `.nam` model (or
+        // atomically reverting to built-in + slot on dual or web-only channels)
+        // onto a live Grinder.
+        'src/modules/Grinder/useCases/hydrateGrinderNeuralModelFromProject.ts': 2,
         // Count provenance: 0 in code, was 1 lexical — a doc-comment mention of
         // `persistDevicePatch` as the reason this codec for Levain's
         // `Device.deviceState` chunk exists: it keeps only finite numbers, so
@@ -341,7 +349,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // one patch, so a natively carried Proof's module order matches a panel
         // drag instead of hearing only the worklet-bridge reorder message.
         'src/modules/Proof/useCases/proofParamBridge/sendProofChainOrder.ts': 2,
-        'src/modules/Proof/useCases/proofParamBridge/setProofParam.ts': 2,
         'src/modules/Proof/useCases/proofParamBridge/setProofParamWithPatch.ts': 3,
         // Count provenance: measured 2 in code — the `updateDeviceParam`
         // import plus the single canonical call on the tick path (#746/#760
@@ -803,6 +810,9 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Grand Boule engine; neither writes project truth.
         'src/modules/GrandBoule/useCases/grandBouleSubscriber.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/loadGrinderPatchWithAudio.ts': 2,
+        // Event contract and subscription hydrate persisted imported `.nam`
+        // models onto newly loaded Grinder nodes; neither writes project truth.
+        'src/modules/Grinder/useCases/grinderSubscriber.ts': 2,
         'src/modules/Grinder/useCases/index.ts': 1,
         'src/modules/Grinder/presentations/views/GrinderPanel.tsx': 3,
         // The declaration and call compile a selection for the guarded Command write.
@@ -1307,7 +1317,9 @@ const DEVICE_DATA_COUNTS = {
         // Each parameter mutation returns its updated shorthand map alongside the
         // explicit device-chain replacement.
         'src/modules/Arrangement/useCases/device/setDeviceParameter/persistDevicePatch.ts': 2,
-        'src/modules/Arrangement/useCases/device/setDeviceParameter/setDeviceParameter.ts': 2,
+        // Two existing device-data writes remain; the third match is the `devices:` type
+        // in the recording-admission helper's track argument, not a write.
+        'src/modules/Arrangement/useCases/device/setDeviceParameter/setDeviceParameter.ts': 3,
         // Count provenance: PH-3 (#730) — setExternalPluginState maps track
         // devices to store the captured native-plugin state chunk; the single
         // `devices:` is the reviewed CRDT-backed write through executeAppAction.
@@ -1408,6 +1420,8 @@ const DEVICE_DATA_COUNTS = {
         'src/modules/Project/useCases/projectTemplates/templateHelpers/setMasterChain.ts': 1,
     },
     static: {
+        // The resolver's `devices:` match is a readonly parameter type, not a write.
+        'src/modules/Arrangement/useCases/getDeviceAutomationUnavailableReason.ts': 1,
         // Count provenance: measured 1 — the `expectedBefore.devices` guard type on
         // the `reorderDevices` payload, moved from `src/utils/handlerContract.ts`
         // (outside this census) when the device action types joined their module.
@@ -1521,6 +1535,7 @@ const GUARDED_EXECUTABLE_PATHS = [
     'src/modules/Gluten/useCases/glutenParamBridge/createFlushHandlers.ts',
     'src/modules/Gluten/useCases/glutenParamBridge/loadGlutenPatchWithAudio.ts',
     'src/modules/Gluten/useCases/glutenParamBridge/setGlutenParamWithAudio.ts',
+    'src/modules/Grinder/useCases/grinderParamBridge/beginMicDrag.ts',
     'src/modules/Grinder/useCases/grinderParamBridge/createFlushParam.ts',
     'src/modules/Grinder/useCases/grinderParamBridge/loadGrinderPatchWithAudio.ts',
     'src/modules/Grinder/useCases/grinderParamBridge/moveGrinderPedalInChainWithAudio.ts',
@@ -1529,11 +1544,12 @@ const GUARDED_EXECUTABLE_PATHS = [
     'src/modules/Grinder/useCases/grinderParamBridge/setGrinderParamWithAudio.ts',
     'src/modules/Grinder/useCases/grinderParamBridge/setGrinderPedalParamWithAudio.ts',
     'src/modules/Grinder/useCases/grinderParamBridge/syncGrinderPatchToAudio.ts',
+    'src/modules/Grinder/useCases/hydrateGrinderNeuralModelFromProject.ts',
     'src/modules/Levain/useCases/commitLevainIdentity.ts',
     'src/modules/Levain/useCases/levainParamBridge/helpers.ts',
     'src/modules/Proof/useCases/proofParamBridge/loadProofPatchWithAudio.ts',
     'src/modules/Proof/useCases/readProofPatchSelectionOwner.ts',
-    'src/modules/Proof/useCases/proofParamBridge/setProofParam.ts',
+    'src/modules/Proof/useCases/proofParamBridge/helpers.ts',
     'src/modules/Proof/useCases/proofParamBridge/setProofParamWithPatch.ts',
     'src/modules/Proof/useCases/proofParamBridge/syncFullPatch.ts',
     'src/modules/Toaster/useCases/setPadParamImmediate.ts',
@@ -2288,6 +2304,23 @@ describe('device write boundary closure', () => {
 
     it('classifies every production sink by family, path, and exact count', () => {
         expect(() => assertProductionClosure(productionFiles)).not.toThrow();
+    });
+
+    it('rejects a persistence writer added to the Proof A/B operation', () => {
+        const path = 'src/modules/Proof/useCases/proofParamBridge/setProofAbCompare.ts';
+        const source = productionFiles.find((file) => file.path === path);
+        if (!source) {
+            throw new Error(`missing production source: ${path}`);
+        }
+        const files = productionFiles.map((file) => {
+            if (file !== source) {
+                return file;
+            }
+            return productionSource(path, `${source.source}\npersistDeviceParam('device', 'ab_bypass', 1);`);
+        });
+        expect(() => assertProductionClosure(files)).toThrow(
+            `persistence-runtime sink census changed: ${path}: expected 0, received 1`
+        );
     });
 
     it('rejects an immediate device writer added to the classified offline scheduler', () => {

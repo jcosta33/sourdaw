@@ -97,6 +97,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     pushUndoEntry: vi.fn(),
     executeUserAppAction: vi.fn().mockResolvedValue(undefined),
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
     isAppActionCommittedError: vi.fn(() => false),
     resetActionReplayAuthority: vi.fn(),
     syncActionReplayMetadata: vi.fn(),

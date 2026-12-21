@@ -9,6 +9,7 @@ import {
     AUTHOR_BOT_COMMIT_NAME,
     AUTHOR_LOCK_REASON,
     assertTrustedImportClosure,
+    githubAuthorizationGitEnv,
     resolvePrimaryRoot,
     spawnCapture,
     spawnRun,
@@ -34,6 +35,9 @@ import { snapshotImportSpecifiers } from './trustedGithubWriteBootstrap.ts';
 
 export const OPEN_LANE_USAGE =
     'usage: pnpm lane:open [issue-number] [slug] --type <type> --model <model> [--stack-on <absolute-parent-lane>] [--path <absolute-checkout-path>]';
+
+export const FIRST_INSTALL_COMMAND =
+    'node scripts/resourceGuard.ts --profile focused -- pnpm install --offline --frozen-lockfile';
 
 const DEFAULT_LANE_SLUG = 'work';
 
@@ -324,6 +328,7 @@ export function openLane(
     if (issue !== undefined) {
         port.log(`claim the issue before starting work: pnpm issue:claim ${issue}`);
     }
+    port.log(`install dependencies before pnpm scripts: ${FIRST_INSTALL_COMMAND}`);
     port.log(lanePath);
     return lanePath;
 }
@@ -444,10 +449,14 @@ function inspectStackParent(
 }
 
 export function shellPort(
-    capture: typeof spawnCapture = spawnCapture,
-    run: typeof spawnRun = spawnRun,
+    rawCapture: typeof spawnCapture = spawnCapture,
+    rawRun: typeof spawnRun = spawnRun,
     cwd: string = process.cwd()
 ): OpenLanePort {
+    const capture: typeof spawnCapture = (command, args, options) =>
+        rawCapture(command, args, { ...options, env: githubAuthorizationGitEnv(options?.env) });
+    const run: typeof spawnRun = (command, args, options) =>
+        rawRun(command, args, { ...options, env: githubAuthorizationGitEnv(options?.env) });
     const primaryRoot = resolvePrimaryRoot(
         (command, args, directory) => capture(command, args, { cwd: directory }),
         cwd

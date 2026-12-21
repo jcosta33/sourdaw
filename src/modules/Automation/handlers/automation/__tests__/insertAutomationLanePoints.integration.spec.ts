@@ -14,7 +14,11 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { installTransactionalIndexedDb } from '#/infra/testing/installTransactionalIndexedDb';
 import { defaultTrackState, trackStore, type TrackStoreState } from '#/modules/Arrangement/stores';
-import { createTrack } from '#/modules/Arrangement/useCases';
+import {
+    createTrack,
+    getAutomationParameterRange,
+    getAutomationParameterUnavailableReason,
+} from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, macroStore, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -69,11 +73,13 @@ import { isRecord } from '#/utils/structuralEquality';
 
 import { type AutomationLane, type AutomationPoint } from '../../../models/Automation';
 import { automationStore, type AutomationStoreState } from '../../../stores/automationStore';
+import { setAutomationParameterRangeResolver } from '../../../useCases';
 import { insertAutomationLanePoints } from '../../../useCases/automation/insertAutomationLanePoints';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
     fillCrdtDocumentRegisteredPorts();
+    setAutomationParameterRangeResolver(getAutomationParameterRange, getAutomationParameterUnavailableReason);
 });
 
 type Root = { automation: AutomationStoreState; tracks: TrackStoreState };
@@ -350,6 +356,238 @@ describe('local automation lane insertion', () => {
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
     });
+
+    it.each(['gain', 'pan', 'send:bus-1'])('adds %s points without consulting device policy', async (parameterId) => {
+        const resolver = vi.fn(() => {
+            throw new Error('Device policy should not be read');
+        });
+        setAutomationParameterRangeResolver(getAutomationParameterRange, resolver);
+        automationStore.set({ lanes: [lane('track-control', parameterId, [])] });
+        await executeAppAction({
+            type: 'addAutomationPoint',
+            payload: { laneId: 'track-control', beat: 1, value: 0.5 },
+        });
+        expect(automationStore.value?.lanes[0]?.points).toMatchObject([{ beat: 1, value: 0.5 }]);
+        expect(resolver).not.toHaveBeenCalled();
+    });
+
+    it('admits a safe lane and its point in the same fresh batch', async () => {
+        automationStore.set({ lanes: [] });
+        const result = await executeAppActionBatch([
+            {
+                type: 'addAutomationLane',
+                payload: { trackId: TRACK_ID, parameterId: 'gain', parameterName: 'Gain', laneId: 'new-gain' },
+            },
+            { type: 'addAutomationPoint', payload: { laneId: 'new-gain', beat: 2, value: 0.5 } },
+        ]);
+        expect(result.status).toBe('committed');
+        expect(automationStore.value?.lanes.find((item) => item.id === 'new-gain')?.points).toMatchObject([
+            { beat: 2, value: 0.5 },
+        ]);
+    });
+
+    it.each([
+        ['grinder', 'grinder-1:channel'],
+        ['grinder', 'grinder-1:engineMode'],
+        ['crust', 'crust-1:truePeak'],
+        ['crust', 'truePeak'],
+    ] as const)(
+        'refuses new %s %s points and strokes without changing a saved lane, while Gain remains editable',
+        async (deviceType, parameterTargetId) => {
+            const deviceId = `${deviceType}-1`;
+            const oldPoints: AutomationPoint[] = [
+                { id: 'saved-start', beat: 0, value: 0, curve: 'step', tension: 0 },
+                { id: 'saved-end', beat: 8, value: 1, curve: 'step', tension: 0 },
+            ];
+            const restrictedLane = lane('restricted-lane', parameterTargetId, oldPoints);
+            let parameterValues: Record<string, number> = { channel: 0, engineMode: 0, gain: 1 };
+            if (deviceType === 'crust') {
+                parameterValues = { truePeak: 1, gain: 1 };
+            }
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: trackStore.value!.tracks.map((track) => ({
+                    ...track,
+                    devices: [
+                        {
+                            id: deviceId,
+                            name: deviceType,
+                            type: deviceType,
+                            bypassed: false,
+                            parameterValues,
+                        },
+                    ],
+                })),
+            });
+            let unavailable = false;
+            setAutomationParameterRangeResolver(getAutomationParameterRange, (input) =>
+                unavailable ? getAutomationParameterUnavailableReason(input) : null
+            );
+            automationStore.set({ lanes: [restrictedLane] });
+            flushAutomergeStorageWrites();
+            clearUndoHistory();
+            reconcileSessionUndoForProject({ projectId: PROJECT_ID, captureWitness: captureDurableDocumentWitness });
+
+            await executeAppAction({
+                type: 'insertAutomationLanePoints',
+                payload: {
+                    laneId: restrictedLane.id,
+                    owner: { trackId: TRACK_ID, parameterId: restrictedLane.parameterId },
+                    insertion: {
+                        kind: 'point',
+                        point: { beat: 2, value: 0.35, curve: 'linear', tension: 0 },
+                    },
+                },
+            });
+            const historicalPoints = structuredClone(automationStore.value?.lanes[0]?.points);
+            const historicalEntry = readHistory()?.past.at(-1);
+            expect(historicalEntry).toBeDefined();
+            unavailable = true;
+            expect(await undo({ stepOverConflicts: false })).toEqual({ headConsumed: true });
+            expect(automationStore.value?.lanes[0]?.points).toStrictEqual(oldPoints);
+            expect(readHistory()).toMatchObject({ past: [], future: [historicalEntry] });
+            await redo({ stepOverConflicts: false });
+            expect(automationStore.value?.lanes[0]?.points).toStrictEqual(historicalPoints);
+            expect(readHistory()).toMatchObject({ past: [historicalEntry], future: [] });
+
+            await executeAppAction({
+                type: 'removeAutomationPoint',
+                payload: { laneId: restrictedLane.id, pointIndex: 0, pointId: 'saved-start' },
+            });
+            const singleRemoved = structuredClone(automationStore.value?.lanes[0]?.points);
+            await undo({ stepOverConflicts: false });
+            expect(automationStore.value?.lanes[0]?.points).toStrictEqual(historicalPoints);
+            await redo({ stepOverConflicts: false });
+            expect(automationStore.value?.lanes[0]?.points).toStrictEqual(singleRemoved);
+            await undo({ stepOverConflicts: false });
+
+            const removal = await executeAppActionBatch(
+                [
+                    {
+                        type: 'removeAutomationPoint',
+                        payload: { laneId: restrictedLane.id, pointIndex: 0, pointId: 'saved-start' },
+                    },
+                    {
+                        type: 'removeAutomationPoint',
+                        payload: { laneId: restrictedLane.id, pointIndex: 2, pointId: 'saved-end' },
+                    },
+                ],
+                { groupId: 'restricted-point-removals' }
+            );
+            expect(removal.status).toBe('committed');
+            const grouped = readHistory()?.past.slice(-2);
+            expect(grouped?.[0]?.groupId).toBeTruthy();
+            expect(grouped?.[1]?.groupId).toBe(grouped?.[0]?.groupId);
+            const removedPoints = structuredClone(automationStore.value?.lanes[0]?.points);
+            await undo({ stepOverConflicts: false });
+            expect(automationStore.value?.lanes[0]?.points).toStrictEqual(historicalPoints);
+            await redo({ stepOverConflicts: false });
+            expect(automationStore.value?.lanes[0]?.points).toStrictEqual(removedPoints);
+            await undo({ stepOverConflicts: false });
+
+            const savedState = refusalState();
+            await expect(
+                executeAppAction({
+                    type: 'addAutomationPoint',
+                    payload: { laneId: restrictedLane.id, beat: 3, value: 1 },
+                })
+            ).rejects.toThrow('processing latency');
+            expect(refusalState()).toEqual(savedState);
+            const directBatch = await executeAppActionBatch([
+                {
+                    type: 'addAutomationLane',
+                    payload: {
+                        trackId: TRACK_ID,
+                        parameterId: `${deviceId}:gain`,
+                        parameterName: 'Gain',
+                        laneId: 'batch-gain',
+                    },
+                },
+                { type: 'addAutomationPoint', payload: { laneId: restrictedLane.id, beat: 3, value: 1 } },
+            ]);
+            expect(directBatch).toMatchObject({
+                status: 'conflicted',
+                reason: expect.stringContaining('processing latency'),
+            });
+            expect(refusalState()).toEqual(savedState);
+            const batchResult = await executeAppActionBatch([
+                {
+                    type: 'insertAutomationLanePoints',
+                    payload: {
+                        laneId: restrictedLane.id,
+                        owner: { trackId: TRACK_ID, parameterId: restrictedLane.parameterId },
+                        insertion: {
+                            kind: 'point',
+                            point: { beat: 3, value: 0.5, curve: 'linear', tension: 0 },
+                        },
+                    },
+                },
+            ]);
+            expect(batchResult).toMatchObject({
+                status: 'conflicted',
+                reason: expect.stringContaining('processing latency'),
+            });
+            expect(refusalState()).toEqual(savedState);
+
+            await insertAutomationLanePoints(restrictedLane, {
+                kind: 'point',
+                point: { beat: 4, value: 0.5, curve: 'linear', tension: 0 },
+            });
+            await insertAutomationLanePoints(restrictedLane, {
+                kind: 'stroke',
+                points: [
+                    { beat: 4, value: 0.4, curve: 'linear', tension: 0 },
+                    { beat: 5, value: 0.6, curve: 'linear', tension: 0 },
+                ],
+            });
+            expect(refusalState()).toEqual(savedState);
+            expect(notices).toHaveLength(2);
+            expect(notices.map((notice) => notice.message)).toEqual(
+                expect.arrayContaining([expect.stringContaining('processing latency')])
+            );
+
+            await executeAppAction({
+                type: 'addAutomationLane',
+                payload: { trackId: TRACK_ID, parameterId: `${deviceId}:gain`, parameterName: 'Gain' },
+            });
+            const gainLane = automationStore.value?.lanes.find(
+                (candidate) => candidate.parameterId === `${deviceId}:gain`
+            );
+            if (!gainLane) {
+                throw new Error('Expected the safe Grinder Gain lane to be created');
+            }
+            const gainStartingPoints = structuredClone(gainLane.points);
+            await insertAutomationLanePoints(gainLane, {
+                kind: 'stroke',
+                points: [
+                    { beat: 4, value: 0.4, curve: 'linear', tension: 0 },
+                    { beat: 5, value: 0.6, curve: 'linear', tension: 0 },
+                ],
+            });
+            const gainPoints = automationStore.value?.lanes.find(
+                (candidate) => candidate.parameterId === `${deviceId}:gain`
+            )?.points;
+            expect(gainPoints).toHaveLength(gainStartingPoints.length + 2);
+            expect(readHistory()?.past.map((entry) => entry.label)).toEqual([
+                'Add automation point',
+                'Add automation: Gain',
+                'Draw automation',
+            ]);
+
+            await reloadFromIndexedDb();
+            expect(
+                automationStore.value?.lanes.find((candidate) => candidate.parameterId === `${deviceId}:gain`)?.points
+            ).toStrictEqual(gainPoints);
+            expect(await undo({ stepOverConflicts: false })).toEqual({ headConsumed: true });
+            expect(
+                automationStore.value?.lanes.find((candidate) => candidate.parameterId === `${deviceId}:gain`)?.points
+            ).toStrictEqual(gainStartingPoints);
+            await redo({ stepOverConflicts: false });
+            expect(
+                automationStore.value?.lanes.find((candidate) => candidate.parameterId === `${deviceId}:gain`)?.points
+            ).toStrictEqual(gainPoints);
+        }
+    );
 
     it('keeps one exact shape entry, the previous point, and color across past and future reloads', async () => {
         await executeAppAction({ type: 'setTrackColor', payload: { trackId: TRACK_ID, color: EDITED_COLOR } });

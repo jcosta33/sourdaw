@@ -1,16 +1,5 @@
 import { type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process';
-import {
-    existsSync,
-    mkdirSync,
-    mkdtempSync,
-    readdirSync,
-    readFileSync,
-    realpathSync,
-    rmSync,
-    statSync,
-    symlinkSync,
-    writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -96,9 +85,6 @@ const SCOPE_OUTPUT_REFERENCES = {
 const CODE_CONDITION = "needs.decide.outputs.code == 'true'";
 // Every Gate member reading a pull request keys off the payload, never the event name.
 const PULL_REQUEST_PAYLOAD_CONDITION = 'github.event.pull_request != null';
-const SMOKE_CONDITION = `${PULL_REQUEST_PAYLOAD_CONDITION} && needs.decide.outputs.e2e == 'true'`;
-const EVENT_GATED_SMOKE_CONDITION = "github.event_name == 'pull_request' && needs.decide.outputs.e2e == 'true'";
-const SMOKE_COMMAND = 'pnpm test:e2e tests/e2e/smoke.spec.ts --retries=0';
 const INSTALL_DRAIN_SECONDS = 15;
 // Every remaining root apt route must retain the signed-source filter.
 const APT_FEED_FILTER = 'bash scripts/aptWithoutMicrosoftFeed.sh';
@@ -111,7 +97,6 @@ const ALSA_ATTEMPT_CAP_MINUTES = 8;
 const FILTERED_ALSA_INSTALL = `${APT_FEED_FILTER} --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev'`;
 const ALSA_INSTALL_COMMAND = `sudo env "PATH=$PATH" ${FILTERED_ALSA_INSTALL}`;
 const ALSA_INSTALL_WORST_CASE_SECONDS = ALSA_ATTEMPT_CAP_MINUTES * 60 + INSTALL_DRAIN_SECONDS;
-const SMOKE_JOB_MINUTES = 45;
 const E2E_JOB_MINUTES = 75;
 const PULL_REQUEST_CONCURRENCY_GROUP = 'health-gates-${{ github.event.pull_request.number }}';
 const PULL_REQUEST_CONCURRENCY_CANCELLATION = true;
@@ -119,15 +104,11 @@ const PULL_REQUEST_CONCURRENCY_CANCELLATION = true;
 // accepts skipped required checks, so the summary and its sole step use always().
 const GATE_CONDITION = '${{ always() }}';
 const INTERMEDIATE_GATE_CONDITION = '${{ !cancelled() }}';
-const AFFECTED_ADMISSION =
-    "${{ github.event.pull_request.draft == false && !cancelled() && needs.scope.result == 'success' && ((fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] != null && needs.e2e-build.result == 'success') || (fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] == null && needs.e2e-build.result == 'skipped')) }}";
 const HEALTH_GATES_TRIGGERS = ['pull_request'] as const;
-const HEAVY_GATES_TRIGGERS = ['workflow_call'] as const;
 const NIGHTLY_TRIGGERS = ['schedule', 'workflow_dispatch'] as const;
 const VALIDATION_TRIGGERS = ['workflow_call'] as const;
 const VALIDATION_CALL = './.github/workflows/validation.yml';
 const REQUIRED_CHECK_NAME = 'Gate';
-const HEAVY_SUMMARY_NAME = 'HeavyGate';
 const NIGHTLY_CRON = '23 3 * * *';
 const NIGHTLY_CONCURRENCY_GROUP = 'nightly-${{ github.run_id }}';
 const NIGHTLY_HEAVY_CONDITION = "needs.decide.outputs.heavy == 'true'";
@@ -207,39 +188,15 @@ const SCAN_TARGET_REF = '${{ github.event.pull_request.head.sha || github.sha }}
 const TOKEN_REFERENCE = /GITHUB_TOKEN|GH_TOKEN|github\.token|\$\{\{\s*secrets\./i;
 const BROWSER_AI_WEBGPU_JOB = 'browser-ai-webgpu';
 const BROWSER_AI_WEBGPU_JOB_NAME = 'Browser AI WebGPU admission';
-const BROWSER_AI_WEBGPU_CONDITION = 'inputs.browser-ai';
 const BROWSER_AI_WEBGPU_RUNNER = 'macos-15';
 const BROWSER_AI_WEBGPU_SCRIPT_NAME = 'test:e2e:browser-ai-webgpu-admission';
 const BROWSER_AI_WEBGPU_COMMAND = 'pnpm test:e2e:browser-ai-webgpu-admission';
-const BROWSER_AI_WEBGPU_LOG = 'browser-ai-webgpu-admission.log';
 const BROWSER_AI_WEBGPU_GLOBAL_TIMEOUT_MS = 19 * 60_000;
-const BROWSER_AI_WEBGPU_STEP_TIMEOUT_MINUTES = 20;
-const BROWSER_AI_WEBGPU_JOB_TIMEOUT_MINUTES = 42;
 // Four admission tests run serially, each bounded at 180 seconds.
 const BROWSER_AI_WEBGPU_TESTS_MS = 4 * 180_000;
 // Dev-server start, two browser launches and teardown need this much beyond
 // the cold warmup and the tests.
 const BROWSER_AI_WEBGPU_RUN_OVERHEAD_MS = 2 * 60_000;
-const BROWSER_AI_WEBGPU_DIAGNOSTIC_PATHS = [
-    BROWSER_AI_WEBGPU_LOG,
-    'test-results/**/trace.zip',
-    'test-results/**/error-context.md',
-    'test-results/.last-run.json',
-    '${{ steps.webgpu-admission.outputs.crash-summary }}',
-];
-const BROWSER_AI_WEBGPU_STEP_CAPS = new Map([
-    // A slow merge-ref fetch timed out a 1-minute checkout (run 39588034702).
-    ['Checkout', 3],
-    ['Enable Corepack', 1],
-    // The pnpm self-installer took about 5 minutes on macOS during a registry
-    // slowdown that killed 1-minute admissions (run 39703602835).
-    ['Set up pnpm', 7],
-    ['Set up Node', 3],
-    ['Install dependencies', 2],
-    ['Install Chromium', 2],
-    ['Run Browser AI WebGPU admission', 20],
-    ['Upload Browser AI WebGPU diagnostics', 2],
-]);
 const BROWSER_AI_WEBGPU_PACKAGE_SCRIPT =
     'playwright test --config tests/e2e/browserAiWebGpuAdmission.playwright.config.ts';
 // Exact, ordered, and length-checked. This leg is the only runner that reaches
@@ -250,7 +207,7 @@ const BROWSER_AI_WEBGPU_TEST_MATCH = ['browserAiWebGpuAdmission.spec.ts', 'brows
 const BROWSER_AI_WEBGPU_ORIGIN = 'http://localhost:5188';
 const BROWSER_AI_WEBGPU_SERVER_COMMAND = 'node scripts/e2eDevServer.ts --browser-ai-admission';
 const BROWSER_AI_WEBGPU_GLOBAL_SETUP = './firstPaintWarmup.ts';
-const GATE_MEMBERS = ['scope', 'e2e-build', 'validation', 'affected', 'codeql'] as const;
+const GATE_MEMBERS = ['scope', 'validation', 'codeql'] as const;
 // Exact and ordered. `Gate` is a required status check, so a leg dropped from
 // this lane stops deciding merges while every check still reads green.
 const VALIDATION_JOBS = [
@@ -261,7 +218,6 @@ const VALIDATION_JOBS = [
     'unit',
     'unit-coverage',
     'tooling-unit',
-    'smoke',
     'build',
     'rust',
     'native-macos',
@@ -273,7 +229,6 @@ const VALIDATION_JOBS = [
     'pr-secrets',
     'validation-gate',
 ] as const;
-const HEAVY_GATE_MEMBERS = ['e2e', 'e2e-report', 'browser-ai-webgpu'] as const;
 const DEPLOY_WEB_JOB = 'deploy-web';
 const DEPLOY_WEB_JOB_NAME = 'Daily web deploy';
 // A dispatch runs on whichever ref the person firing it chose, so the branch
@@ -346,8 +301,6 @@ const NIGHTLY_REPORT_NEEDS = [
     'desktop-measure',
     'e2e',
     'e2e-report',
-    'e2e-coverage',
-    'e2e-coverage-map',
     'browser-ai-webgpu',
     'codeql',
     'secrets',
@@ -387,16 +340,12 @@ const RELEASE_SIDE_EFFECTS = [
     /release:propose/u,
     /release:cut/u,
 ] as const;
-// Unit and selected E2E both reach the required Gate through reusable callers.
-const SUITE_JOB_WIRING: Record<string, Readonly<{ workflow: 'validation' | 'heavy'; needs?: string; if: string }>> = {
+// The unit suite reaches the required Gate through the reusable validation caller.
+const SUITE_JOB_WIRING: Record<string, Readonly<{ workflow: 'validation'; needs?: string; if: string }>> = {
     unit: {
         workflow: 'validation',
         needs: 'decide',
         if: "(needs.decide.outputs.web == 'true')",
-    },
-    e2e: {
-        workflow: 'heavy',
-        if: 'fromJSON(inputs.matrix).include[0] != null',
     },
 };
 // The four scope conditions no other pin reads. Each is the whole definition
@@ -523,10 +472,8 @@ const { document: workflowDocument, parsed: workflow } = loadWorkflow('health-ga
 const { parsed: validationWorkflow } = loadWorkflow('validation.yml');
 const { parsed: cargoDependencySeed } = loadWorkflow('cargo-dependency-seed.yml');
 const { parsed: guestKernelCache } = loadWorkflow('guest-kernel-cache.yml');
-const { parsed: heavyWorkflow } = loadWorkflow('heavy-gates.yml');
 const { document: nightlyDocument, parsed: nightly } = loadWorkflow('nightly.yml');
 const { parsed: nightlyEvidenceReporter } = loadWorkflow('nightly-evidence-report.yml');
-const { parsed: projectFields } = loadWorkflow('project-fields.yml');
 const { parsed: hostedQuantumMeasurement } = loadWorkflow('quantum-measurements.yml');
 const { parsed: hostedWasm } = loadWorkflow('wasm-artifacts.yml');
 const { parsed: desktopPackageSmoke } = loadWorkflow('desktop-package-smoke.yml');
@@ -596,12 +543,12 @@ function assertWorkflowPermissions(candidate: UnknownRecord): void {
 function assertRequiredScopePlan(candidate: UnknownRecord): void {
     const scope = jobAt(candidate, 'scope');
     const outputs = recordAt(scope, 'outputs');
-    for (const name of ['profile', 'matrix', 'browser', 'browser-ai', 'codeql', 'lint']) {
+    for (const name of ['profile', 'codeql', 'lint']) {
         if (outputs[name] !== `\${{ steps.plan.outputs.${name} }}`) {
             throw new Error(`required scope must export ${name} from its plan`);
         }
     }
-    if (Object.keys(outputs).length !== 6) {
+    if (Object.keys(outputs).length !== 3) {
         throw new Error('required scope must export exactly the selected checks');
     }
     const checkout = recordAt(stepNamed(scope, 'Checkout'), 'with');
@@ -632,6 +579,7 @@ function assertRequiredScopePlan(candidate: UnknownRecord): void {
         'Set up pnpm',
         'Set up Node',
         'Install dependencies',
+        'Check changed files early',
         'Plan affected checks',
     ];
     if (!Array.isArray(steps)) {
@@ -646,6 +594,16 @@ function assertRequiredScopePlan(candidate: UnknownRecord): void {
             throw new Error('required scope must install dependencies before planning');
         }
         previous = index;
+    }
+    const preflight = stepNamed(scope, 'Check changed files early');
+    if (
+        preflight.run !== 'node scripts/prChangedFilePreflight.ts' ||
+        preflight.if !== undefined ||
+        preflight['continue-on-error'] !== undefined ||
+        recordAt(preflight, 'env').BASE_SHA !== '${{ github.event.pull_request.base.sha }}' ||
+        recordAt(preflight, 'env').HEAD_SHA !== '${{ github.event.pull_request.head.sha }}'
+    ) {
+        throw new Error('required scope must block on changed-file preflight using immutable revisions');
     }
     const plan = stepNamed(scope, 'Plan affected checks');
     if (
@@ -676,7 +634,6 @@ function runScopeScript(
             env: {
                 ...process.env,
                 EVENT: eventName,
-                BROWSER: 'false',
                 PROFILE: 'broad',
                 MODE: 'full',
                 RUST: 'false',
@@ -711,13 +668,11 @@ function selectedPrValidationJobs(outputs: UnknownRecord, candidate: UnknownReco
     const web = outputs.web === 'true';
     const rust = outputs.rust === 'true';
     const server = outputs.server === 'true';
-    const e2e = outputs.e2e === 'true';
     const tooling = outputs.tooling === 'true';
     const selected: Record<string, boolean> = {
         [CODE_CONDITION]: code,
         [BUILD_CONDITION]: web,
         "needs.decide.outputs.tooling == 'true'": tooling,
-        [SMOKE_CONDITION]: e2e,
         [RUST_CONDITION]: rust || server,
         [NATIVE_MACOS_CONDITION]: rust,
         [NATIVE_PARITY_CONDITION]: rust || web,
@@ -742,8 +697,8 @@ function selectedPrValidationJobs(outputs: UnknownRecord, candidate: UnknownReco
 
 function assertScopeContract(candidate: UnknownRecord): string {
     const callerInputs = recordAt(recordAt(recordAt(candidate, 'on'), 'workflow_call'), 'inputs');
-    if (JSON.stringify(Object.keys(callerInputs).sort()) !== JSON.stringify(['browser', 'lint', 'profile'])) {
-        throw new Error('shared validation must expose browser, lint, and affected profile inputs');
+    if (JSON.stringify(Object.keys(callerInputs).sort()) !== JSON.stringify(['lint', 'profile'])) {
+        throw new Error('shared validation must expose lint and affected profile inputs');
     }
     const decide = jobAt(candidate, 'decide');
     if (decide.if !== undefined) {
@@ -771,9 +726,6 @@ function assertScopeContract(candidate: UnknownRecord): string {
     const scope = stepNamed(decide, 'Resolve scope');
     if (scope.id !== 'scope') {
         throw new Error('Resolve scope must retain the scope step id');
-    }
-    if (recordAt(scope, 'env').BROWSER !== '${{ inputs.browser }}') {
-        throw new Error('shared validation must receive the selected browser decision');
     }
     if (recordAt(scope, 'env').PROFILE !== '${{ inputs.profile }}') {
         throw new Error('shared validation must consume the affected profile input');
@@ -978,17 +930,9 @@ function assertContainerBrowserRuntime(job: UnknownRecord, label: string, jobMin
             throw new Error(`${label} must preserve bash in its container`);
         }
     }
-    const run = stepNamed(job, label === 'the offline smoke job' ? 'Run offline smoke set' : 'Run shard');
+    const run = stepNamed(job, 'Run shard');
     if (
-        steps.indexOf(proof) !==
-            steps.findIndex(
-                (step) =>
-                    step.name ===
-                    (label === 'the offline smoke job' || label === 'the nightly end-to-end job'
-                        ? 'Install dependencies'
-                        : 'Download shared E2E build')
-            ) +
-                1 ||
+        steps.indexOf(proof) !== steps.findIndex((step) => step.name === 'Install dependencies') + 1 ||
         steps.indexOf(run) !== steps.indexOf(proof) + 1 ||
         run.if !== undefined ||
         run['continue-on-error'] !== undefined ||
@@ -1095,19 +1039,61 @@ function assertLintTimeBudgets(candidate: UnknownRecord): void {
     }
 }
 
-function assertOfflineSmokeJob(candidate: UnknownRecord): void {
-    const smoke = jobAt(candidate, 'smoke');
-    if (smoke.needs !== 'decide' || smoke.if !== SMOKE_CONDITION) {
-        throw new Error('the offline smoke job must run on every pull-request run that touches the browser surface');
+function assertJobStepTimeouts(workflowFile: string, jobId: string, job: UnknownRecord): number {
+    let stepTotal = 0;
+    for (const step of jobSteps(workflowFile, jobId, job)) {
+        const timeout = step['timeout-minutes'];
+        if (typeof timeout !== 'number' || !Number.isSafeInteger(timeout) || timeout <= 0) {
+            throw new Error(
+                `${workflowFile} job ${jobId} step ${String(step.name)} must declare a positive integer timeout-minutes`
+            );
+        }
+        stepTotal += timeout;
     }
-    assertContainerBrowserRuntime(smoke, 'the offline smoke job', SMOKE_JOB_MINUTES);
-    if (stringAt(stepNamed(smoke, 'Run offline smoke set'), 'run') !== SMOKE_COMMAND) {
-        throw new Error('the offline smoke job must run the smoke spec without retries');
+    return stepTotal;
+}
+
+function stepTimeoutMinutes(job: UnknownRecord, stepName: string): number {
+    const timeout = stepNamed(job, stepName)['timeout-minutes'];
+    if (typeof timeout !== 'number' || !Number.isSafeInteger(timeout) || timeout <= 0) {
+        throw new TypeError(`${stepName} timeout-minutes must be a positive integer`);
+    }
+    return timeout;
+}
+
+function assertScopeTimeBudgets(candidate: UnknownRecord): void {
+    const scopeJob = jobAt(candidate, 'scope');
+    const stepTotal = assertJobStepTimeouts('health-gates.yml', 'scope', scopeJob);
+    const checkoutStep = stepNamed(scopeJob, 'Checkout');
+    if (stepTimeoutMinutes(scopeJob, 'Checkout') < 5) {
+        throw new Error('scope checkout must declare timeout-minutes >= 5');
+    }
+    const env = recordAt(checkoutStep, 'env');
+    if (env.GIT_HTTP_LOW_SPEED_LIMIT !== '1000' || env.GIT_HTTP_LOW_SPEED_TIME !== '60') {
+        throw new Error('scope checkout must configure low-speed transport limits');
+    }
+    if (stepTimeoutMinutes(scopeJob, 'Check changed files early') > 2) {
+        throw new Error('Check changed files early timeout-minutes must be <= 2');
+    }
+    const jobTimeout = scopeJob['timeout-minutes'];
+    if (typeof jobTimeout !== 'number' || !Number.isSafeInteger(jobTimeout) || jobTimeout < stepTotal + 4) {
+        throw new Error('scope job must include >= 4 minutes of runner/cleanup headroom above step budgets');
     }
 }
 
-function assertBoundedHeavyE2eInstall(candidate: UnknownRecord): void {
-    assertContainerBrowserRuntime(jobAt(candidate, 'e2e'), 'the heavy E2E job', E2E_JOB_MINUTES);
+function assertDecideTimeBudgets(candidate: UnknownRecord): void {
+    const decideJob = jobAt(candidate, 'decide');
+    const stepTotal = assertJobStepTimeouts('validation.yml', 'decide', decideJob);
+    if (stepTimeoutMinutes(decideJob, 'Filter changed paths') > 2) {
+        throw new Error('Filter changed paths timeout-minutes must be <= 2');
+    }
+    if (stepTimeoutMinutes(decideJob, 'Retry changed-paths filter after a transient API failure') > 2) {
+        throw new Error('Retry changed-paths filter timeout-minutes must be <= 2');
+    }
+    const jobTimeout = decideJob['timeout-minutes'];
+    if (typeof jobTimeout !== 'number' || !Number.isSafeInteger(jobTimeout) || jobTimeout < stepTotal + 3) {
+        throw new Error('decide job must include >= 3 minutes of runner headroom above step budgets');
+    }
 }
 
 function fixtureGit(directory: string, args: string[]): string {
@@ -1921,10 +1907,8 @@ type WorkflowSet = {
     validation: UnknownRecord;
     cargoDependencySeed: UnknownRecord;
     guestKernelCache: UnknownRecord;
-    heavy: UnknownRecord;
     nightly: UnknownRecord;
     nightlyEvidenceReporter: UnknownRecord;
-    projectFields: UnknownRecord;
     hostedQuantumMeasurement: UnknownRecord;
     hostedWasm: UnknownRecord;
     desktopPackageSmoke: UnknownRecord;
@@ -1937,10 +1921,8 @@ function workflowSet(): WorkflowSet {
         validation: validationWorkflow,
         cargoDependencySeed,
         guestKernelCache,
-        heavy: heavyWorkflow,
         nightly,
         nightlyEvidenceReporter,
-        projectFields,
         hostedQuantumMeasurement,
         hostedWasm,
         desktopPackageSmoke,
@@ -1955,10 +1937,8 @@ function cloneWorkflows(label: string): WorkflowSet {
         validation: asRecord(clone.validation, `${label} validation`),
         cargoDependencySeed: asRecord(clone.cargoDependencySeed, `${label} cargo dependency seed`),
         guestKernelCache: asRecord(clone.guestKernelCache, `${label} guest kernel cache`),
-        heavy: asRecord(clone.heavy, `${label} heavy`),
         nightly: asRecord(clone.nightly, `${label} nightly`),
         nightlyEvidenceReporter: asRecord(clone.nightlyEvidenceReporter, `${label} nightly evidence reporter`),
-        projectFields: asRecord(clone.projectFields, `${label} project fields`),
         hostedQuantumMeasurement: asRecord(clone.hostedQuantumMeasurement, `${label} hosted quantum measurement`),
         hostedWasm: asRecord(clone.hostedWasm, `${label} hosted WASM`),
         desktopPackageSmoke: asRecord(clone.desktopPackageSmoke, `${label} desktop package smoke`),
@@ -1966,7 +1946,7 @@ function cloneWorkflows(label: string): WorkflowSet {
     };
 }
 
-// Both suites owe a scope condition that makes a skip legitimate and a run
+// The suite owes a scope condition that makes a skip legitimate and a run
 // step that fails its job. Each reaches the required Gate through a caller.
 function assertBlockingSuites(set: WorkflowSet): void {
     for (const [job, expectedWiring] of Object.entries(SUITE_JOB_WIRING)) {
@@ -1989,10 +1969,8 @@ function workflowFiles(set: WorkflowSet): ReadonlyArray<readonly [string, Unknow
         ['validation.yml', set.validation],
         ['cargo-dependency-seed.yml', set.cargoDependencySeed],
         ['guest-kernel-cache.yml', set.guestKernelCache],
-        ['heavy-gates.yml', set.heavy],
         ['nightly.yml', set.nightly],
         ['nightly-evidence-report.yml', set.nightlyEvidenceReporter],
-        ['project-fields.yml', set.projectFields],
         ['quantum-measurements.yml', set.hostedQuantumMeasurement],
         ['wasm-artifacts.yml', set.hostedWasm],
         ['desktop-package-smoke.yml', set.desktopPackageSmoke],
@@ -2190,7 +2168,7 @@ function workflowByFile(set: WorkflowSet, file: string): UnknownRecord {
 
 // A shrunk shard list still reports green: every shard that ran passed, and
 // the dropped shards never ran at all. The unit suite decides the required
-// Gate and the e2e suite decides HeavyGate, so both pin their full inventory.
+// Gate and the nightly e2e suite feeds the nightly report, so both pin their full inventory.
 function assertShardMatrices(set: WorkflowSet): void {
     for (const [file, jobId, shards] of SHARD_MATRIX_JOBS) {
         const matrix = recordAt(recordAt(jobAt(workflowByFile(set, file), jobId), 'strategy'), 'matrix');
@@ -2268,16 +2246,11 @@ function withWorkflowFiles(files: readonly string[]): () => void {
 // The SARIF upload is the only write this job needs: `contents: write` would
 // hand the pull-request workflow a token that can push,
 // and dropping `security-events: write` would fail the upload on the head.
-// The planner reads the nightly coverage map artifact, so it alone adds a read-only actions grant.
-const SCOPE_PERMISSIONS = JSON.stringify({ contents: 'read', 'pull-requests': 'read', actions: 'read' });
 
 function assertRequiredCodeQlPermissions(candidate: UnknownRecord): void {
     for (const [jobId, value] of Object.entries(recordAt(candidate, 'jobs'))) {
         const permissions = asRecord(value, jobId).permissions;
-        if (jobId === 'scope' && JSON.stringify(permissions) !== SCOPE_PERMISSIONS) {
-            throw new Error('the scope job must grant exactly contents: read, pull-requests: read, and actions: read');
-        }
-        if (jobId !== 'codeql' && jobId !== 'scope' && permissions !== undefined) {
+        if (jobId !== 'codeql' && permissions !== undefined) {
             throw new Error(`the ${jobId} job must inherit read-only workflow permissions`);
         }
     }
@@ -2322,9 +2295,6 @@ function assertValidationScopeConditions(candidate: UnknownRecord): void {
 // must fail for a draft, a cancellation, or any failed selected check.
 function assertRequiredCheckIsolation(set: WorkflowSet): void {
     assertPullRequestGateWorkflows(Object.fromEntries(workflowFiles(set)));
-    if (JSON.stringify(Object.keys(recordAt(set.heavy, 'on')).sort()) !== JSON.stringify([...HEAVY_GATES_TRIGGERS])) {
-        throw new Error('heavy-gates.yml must be reusable-only');
-    }
     if (JSON.stringify(Object.keys(recordAt(set.validation, 'on'))) !== JSON.stringify([...VALIDATION_TRIGGERS])) {
         throw new Error('validation.yml must be reusable-only');
     }
@@ -2334,6 +2304,41 @@ function assertRequiredCheckIsolation(set: WorkflowSet): void {
     const schedule = arrayAt(recordAt(set.nightly, 'on'), 'schedule');
     if (asRecord(schedule[0], 'nightly cron').cron !== NIGHTLY_CRON) {
         throw new Error('the nightly cron must survive the move to nightly.yml');
+    }
+}
+
+// Pull-request CI runs no Playwright test: the nightly owns every end-to-end and
+// Browser AI hardware proof. Typechecking the end-to-end sources stays, because
+// it executes no test.
+const PULL_REQUEST_PLAYWRIGHT_EXECUTION =
+    /playwright\s+test|test:e2e|playwright\/test|verifyPlaywrightRuntime|mcr\.microsoft\.com\/playwright/u;
+
+function assertNoPullRequestEndToEnd(set: Pick<WorkflowSet, 'health' | 'validation'>): void {
+    for (const [file, candidate] of [
+        ['health-gates.yml', set.health],
+        ['validation.yml', set.validation],
+    ] as const) {
+        for (const [jobId, value] of Object.entries(recordAt(candidate, 'jobs'))) {
+            const job = asRecord(value, jobId);
+            if (typeof job.uses === 'string' && job.uses !== VALIDATION_CALL) {
+                throw new Error(`${file} job ${jobId} calls ${job.uses}: pull requests may call only validation.yml`);
+            }
+            if (job.container !== undefined && JSON.stringify(job.container).includes('playwright')) {
+                throw new Error(
+                    `${file} job ${jobId} runs in a Playwright image: pull requests run no end-to-end tests`
+                );
+            }
+            for (const step of Array.isArray(job.steps) ? job.steps : []) {
+                const run = asRecord(step, `${file} ${jobId} step`).run;
+                if (
+                    typeof run === 'string' &&
+                    PULL_REQUEST_PLAYWRIGHT_EXECUTION.test(run) &&
+                    run.trim() !== 'pnpm typecheck:e2e'
+                ) {
+                    throw new Error(`${file} job ${jobId} executes Playwright: pull requests run no end-to-end tests`);
+                }
+            }
+        }
     }
 }
 
@@ -2354,60 +2359,28 @@ function assertJobGraph(set: WorkflowSet): void {
         throw new Error('required validation must follow scope and carry no extra condition');
     }
     if (
-        recordAt(jobAt(health, 'validation'), 'with').browser !== "${{ needs.scope.outputs.browser == 'true' }}" ||
+        Object.keys(recordAt(jobAt(health, 'validation'), 'with'))
+            .sort()
+            .join() !== 'lint,profile' ||
         recordAt(jobAt(health, 'validation'), 'with').profile !== '${{ needs.scope.outputs.profile }}' ||
         recordAt(jobAt(health, 'validation'), 'with').mode !== undefined
     ) {
-        throw new Error('required browser smoke must consume the affected scope');
+        throw new Error('required validation must consume the affected profile');
     }
     if (recordAt(jobAt(health, 'validation'), 'with').lint !== '${{ needs.scope.outputs.lint }}') {
         throw new Error('required lint must consume the affected scope');
     }
-    const e2eBuild = jobAt(health, 'e2e-build');
-    if (
-        e2eBuild.needs !== 'scope' ||
-        e2eBuild.if !==
-            "${{ github.event.pull_request.draft == false && needs.scope.result == 'success' && fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] != null }}"
-    ) {
-        throw new Error('shared E2E build must start from validated scope before validation finishes');
+    const validationInputs = recordAt(recordAt(recordAt(set.validation, 'on'), 'workflow_call'), 'inputs');
+    if (validationInputs.browser !== undefined) {
+        throw new Error('shared validation must not take a browser decision: pull requests run no end-to-end tests');
     }
-    const browserInput = recordAt(recordAt(recordAt(set.validation, 'on'), 'workflow_call'), 'inputs');
-    if (
-        JSON.stringify(browserInput.browser) !==
-        JSON.stringify({
-            description: 'Whether the affected plan requires browser smoke.',
-            required: true,
-            type: 'boolean',
-        })
-    ) {
-        throw new Error('shared validation must require the affected browser decision');
-    }
-    if (browserInput.mode !== undefined) {
+    if (validationInputs.mode !== undefined) {
         throw new Error('shared validation must not offer a mode that can skip required jobs');
     }
-    const affected = jobAt(health, 'affected');
-    const affectedAdmission = typeof affected.if === 'string' ? affected.if.replaceAll(/\s+/gu, ' ') : '';
-    if (
-        affected.uses !== './.github/workflows/heavy-gates.yml' ||
-        JSON.stringify(affected.needs) !== JSON.stringify(['scope', 'e2e-build']) ||
-        affectedAdmission !== AFFECTED_ADMISSION
-    ) {
-        throw new Error(
-            'required affected E2E must wait for scope and the selected shared build independently of validation'
-        );
-    }
-    if (
-        recordAt(affected, 'with').matrix !== '${{ needs.scope.outputs.matrix }}' ||
-        recordAt(affected, 'with')['browser-ai'] !== "${{ needs.scope.outputs.browser-ai == 'true' }}"
-    ) {
-        throw new Error('required affected E2E must consume the selected matrix and hardware scope');
-    }
+    assertNoPullRequestEndToEnd(set);
     const codeql = jobAt(health, 'codeql');
     if (codeql.needs !== 'scope' || codeql.if !== "needs.scope.outputs.codeql == 'true'") {
         throw new Error('required CodeQL must answer to the selected security scope');
-    }
-    if (Object.keys(recordAt(set.heavy, 'jobs')).some((job) => ['validation', 'codeql', 'secrets'].includes(job))) {
-        throw new Error('reusable browser checks must not repeat validation or security scans');
     }
     if (JSON.stringify(Object.keys(recordAt(set.validation, 'jobs'))) !== JSON.stringify([...VALIDATION_JOBS])) {
         throw new Error('validation.yml must hold exactly the pinned job list, in order');
@@ -2504,13 +2477,6 @@ function assertSummaryMembership(set: WorkflowSet): void {
     if (gateNeeds.length !== GATE_MEMBERS.length) {
         throw new Error('gate must depend on exactly the pinned member list');
     }
-    const heavyGate = jobAt(set.heavy, 'heavy-gate');
-    if (heavyGate.name !== HEAVY_SUMMARY_NAME || heavyGate.if !== INTERMEDIATE_GATE_CONDITION) {
-        throw new Error('the reusable browser summary must retain its cancellation condition');
-    }
-    if (JSON.stringify(arrayAt(heavyGate, 'needs')) !== JSON.stringify([...HEAVY_GATE_MEMBERS])) {
-        throw new Error('HeavyGate must depend on exactly the pinned member list');
-    }
 }
 
 function assertUnitProvenanceHistory(candidate: UnknownRecord): void {
@@ -2556,86 +2522,6 @@ function assertCampaignFixtureCommand(job: UnknownRecord): void {
 function assertBrowserAiChromiumInstallBounded(job: UnknownRecord): void {
     if (stepNamed(job, 'Install Chromium')['timeout-minutes'] !== 5) {
         throw new Error('Browser AI WebGPU job must bound its Chromium install so a stalled download fails fast');
-    }
-}
-
-function assertBrowserAiWebGpuStepBudget(job: UnknownRecord): void {
-    const steps = arrayAt(job, 'steps');
-    let declaredMinutes = 0;
-    for (const rawStep of steps) {
-        const step = asRecord(rawStep, 'Browser AI WebGPU step');
-        const minutes = step['timeout-minutes'];
-        if (typeof minutes !== 'number' || !Number.isSafeInteger(minutes) || minutes < 1) {
-            throw new Error('Browser AI WebGPU must bound every named step');
-        }
-        declaredMinutes += minutes;
-    }
-    if (declaredMinutes > BROWSER_AI_WEBGPU_JOB_TIMEOUT_MINUTES - 2) {
-        throw new Error('Browser AI WebGPU step budgets must leave two minutes for runner overhead');
-    }
-    if (steps.length !== BROWSER_AI_WEBGPU_STEP_CAPS.size) {
-        throw new Error('Browser AI WebGPU step budget must cover exactly the selected hardware job');
-    }
-    for (const [name, minutes] of BROWSER_AI_WEBGPU_STEP_CAPS) {
-        if (stepNamed(job, name)['timeout-minutes'] !== minutes) {
-            throw new Error(`Browser AI WebGPU ${name} must retain its ${minutes}-minute cap`);
-        }
-    }
-}
-
-function assertBrowserAiWebGpuJob(candidate: UnknownRecord): void {
-    const job = jobAt(candidate, BROWSER_AI_WEBGPU_JOB);
-    if (job.name !== BROWSER_AI_WEBGPU_JOB_NAME) {
-        throw new Error('Browser AI WebGPU job must retain its stable name');
-    }
-    if (job.needs !== undefined || job.if !== BROWSER_AI_WEBGPU_CONDITION) {
-        throw new Error('Browser AI WebGPU job must retain its selected hardware condition');
-    }
-    if (job['runs-on'] !== BROWSER_AI_WEBGPU_RUNNER) {
-        throw new Error('Browser AI WebGPU job must use the standard macos-15 runner');
-    }
-    if (job['timeout-minutes'] !== BROWSER_AI_WEBGPU_JOB_TIMEOUT_MINUTES) {
-        throw new Error(
-            `Browser AI WebGPU job must retain its ${BROWSER_AI_WEBGPU_JOB_TIMEOUT_MINUTES}-minute failure limit`
-        );
-    }
-    if (stringAt(stepNamed(job, 'Install Chromium'), 'run') !== 'pnpm exec playwright install chromium') {
-        throw new Error('Browser AI WebGPU job must install Chromium directly');
-    }
-    const admission = stepNamed(job, 'Run Browser AI WebGPU admission');
-    if (!stringAt(admission, 'run').includes(BROWSER_AI_WEBGPU_COMMAND)) {
-        throw new Error('Browser AI WebGPU job must run the dedicated hardware command');
-    }
-    if (
-        admission['timeout-minutes'] !== BROWSER_AI_WEBGPU_STEP_TIMEOUT_MINUTES ||
-        admission.id !== 'webgpu-admission' ||
-        admission.shell !== 'bash' ||
-        recordAt(admission, 'env').DEBUG !== 'pw:api,pw:browser'
-    ) {
-        throw new Error('Browser AI WebGPU admission must fail before the job limit with Playwright diagnostics');
-    }
-    const upload = stepNamed(job, 'Upload Browser AI WebGPU diagnostics');
-    const uploadOptions = recordAt(upload, 'with');
-    const uploadPaths = stringAt(uploadOptions, 'path')
-        .trim()
-        .split('\n')
-        .map((path) => path.trim());
-    if (
-        upload.if !== '${{ always() }}' ||
-        uploadOptions.name !== 'browser-ai-webgpu-diagnostics' ||
-        uploadOptions['retention-days'] !== 7 ||
-        uploadOptions['if-no-files-found'] !== 'warn' ||
-        JSON.stringify(uploadPaths) !== JSON.stringify(BROWSER_AI_WEBGPU_DIAGNOSTIC_PATHS)
-    ) {
-        throw new Error(
-            'Browser AI WebGPU diagnostics must upload only the log, failure traces and exact crash summary'
-        );
-    }
-    assertBrowserAiWebGpuStepBudget(job);
-    // The browser summary observes this job, then reaches the required Gate
-    // through the pull-request workflow's affected caller.
-    if (!arrayAt(jobAt(candidate, 'heavy-gate'), 'needs').includes(BROWSER_AI_WEBGPU_JOB)) {
-        throw new Error('the heavy summary must depend on the Browser AI WebGPU job');
     }
 }
 
@@ -2925,38 +2811,31 @@ function assertDailyDeployTrain(candidate: UnknownRecord): string {
     return stringAt(guardStep, 'run');
 }
 
-// Promotion is not validation. It must not be able to fail either summary, and
-// the required `Gate` lives in another workflow entirely now.
+// Promotion is not validation. It must not be able to fail the required Gate.
 function assertDeployOutsideSummaries(set: WorkflowSet): void {
-    if (arrayAt(jobAt(set.heavy, 'heavy-gate'), 'needs').includes(DEPLOY_WEB_JOB)) {
-        throw new Error('the daily deploy train must stay outside the heavy summary');
-    }
     if (arrayAt(jobAt(set.health, 'gate'), 'needs').includes(DEPLOY_WEB_JOB)) {
         throw new Error('the daily deploy train must stay outside the required Gate');
     }
 }
 
-function assertGateContract(candidate: UnknownRecord, jobId: string, expectedName: string, expectedIf: string): string {
-    const gate = jobAt(candidate, jobId);
-    if (gate.name !== expectedName || gate.if !== expectedIf) {
-        throw new Error(`the ${expectedName} job must retain its stable name and cancellation condition`);
+function assertGateContract(candidate: UnknownRecord): string {
+    const gate = jobAt(candidate, 'gate');
+    if (gate.name !== 'Gate' || gate.if !== GATE_CONDITION) {
+        throw new Error('the Gate job must retain its stable name and cancellation condition');
     }
     // Job-level `continue-on-error` concludes the required check success over
     // red needs: GitHub reports the job successful whatever the guard ran.
     if (gate['continue-on-error'] !== undefined) {
-        throw new Error(`the ${expectedName} job must not continue on error`);
+        throw new Error('the Gate job must not continue on error');
     }
-    const stepName =
-        jobId === 'gate' ? 'Require selected checks to succeed' : 'Require selected browser jobs to succeed';
-    const step = stepNamed(gate, stepName);
-    if (step.if !== expectedIf) {
-        throw new Error(`the ${jobId} guard step must use its job's cancellation condition`);
+    const step = stepNamed(gate, 'Require selected checks to succeed');
+    if (step.if !== GATE_CONDITION) {
+        throw new Error("the gate guard step must use its job's cancellation condition");
     }
     if (recordAt(step, 'env').RESULTS !== '${{ toJSON(needs) }}') {
-        throw new Error(`${jobId} must receive all dependency results through its environment`);
+        throw new Error('gate must receive all dependency results through its environment');
     }
-    const script = stringAt(step, 'run');
-    return script;
+    return stringAt(step, 'run');
 }
 
 function runResultsGuard(
@@ -3412,7 +3291,7 @@ describe('health gates workflow contract', () => {
         }
 
         function gateWorkflows(set: WorkflowSet): Record<string, unknown> {
-            return { 'health-gates.yml': set.health, 'validation.yml': set.validation, 'heavy-gates.yml': set.heavy };
+            return { 'health-gates.yml': set.health, 'validation.yml': set.validation };
         }
 
         describe('ledger readers', () => {
@@ -3456,7 +3335,7 @@ describe('health gates workflow contract', () => {
             }
 
             function readsLive(reader: LedgerReader | undefined): boolean {
-                return reader?.kind === 'step' || reader?.kind === 'helper';
+                return reader?.kind === 'step' || reader?.kind === 'partial' || reader?.kind === 'helper';
             }
 
             /**
@@ -3522,7 +3401,10 @@ describe('health gates workflow contract', () => {
                 expect([...LEDGER_CONSISTENCY_SPECS].sort()).toEqual(specs.sort());
                 const readers = Object.values(LEDGER_READERS);
                 const readerSteps = readers
-                    .filter((reader): reader is Extract<LedgerReader, { kind: 'step' }> => reader.kind === 'step')
+                    .filter(
+                        (reader): reader is Extract<LedgerReader, { kind: 'step' | 'partial' }> =>
+                            reader.kind === 'step' || reader.kind === 'partial'
+                    )
                     .map((reader) => reader.step);
                 const reasons = readers
                     .filter(
@@ -4139,13 +4021,8 @@ describe('health gates workflow contract', () => {
         expect(workflowDocument.errors).toEqual([]);
         expect(nightlyDocument.errors).toEqual([]);
         expect(Object.keys(recordAt(workflow, 'on'))).toEqual([...HEALTH_GATES_TRIGGERS]);
-        expect(Object.keys(recordAt(heavyWorkflow, 'on')).sort()).toEqual([...HEAVY_GATES_TRIGGERS]);
         expect(Object.keys(recordAt(validationWorkflow, 'on'))).toEqual([...VALIDATION_TRIGGERS]);
         expect(Object.keys(recordAt(nightly, 'on')).sort()).toEqual([...NIGHTLY_TRIGGERS]);
-        expect(recordAt(recordAt(heavyWorkflow, 'on'), 'workflow_call').inputs).toMatchObject({
-            matrix: { required: true, type: 'string' },
-            'browser-ai': { required: true, type: 'boolean' },
-        });
         expect(nightly.name).toBe('Nightly');
         expect(() => assertRequiredCheckIsolation(workflowSet())).not.toThrow();
         expect(() => assertPullRequestWorkflowIsolation(workflow)).not.toThrow();
@@ -4190,10 +4067,10 @@ describe('health gates workflow contract', () => {
             'Gate must fail when the pull request is a draft'
         );
 
-        const ungatedHeavyRun = cloneWorkflows('ungated heavy run');
-        delete jobAt(ungatedHeavyRun.health, 'scope').if;
-        expect(() => assertRequiredCheckIsolation(ungatedHeavyRun)).toThrow(
-            'the heavy checks must run only for a non-draft pull request'
+        const ungatedCheckRun = cloneWorkflows('ungated check run');
+        delete jobAt(ungatedCheckRun.health, 'scope').if;
+        expect(() => assertRequiredCheckIsolation(ungatedCheckRun)).toThrow(
+            'the selected checks must run only for a non-draft pull request'
         );
 
         const bypassingCodeql = cloneWorkflows('bypassing CodeQL');
@@ -4201,10 +4078,6 @@ describe('health gates workflow contract', () => {
         expect(() => assertRequiredCheckIsolation(bypassingCodeql)).toThrow(
             'health-gates.yml job codeql must wait for the non-draft scope'
         );
-
-        const shadowedGate = cloneWorkflows('shadowed gate');
-        jobAt(shadowedGate.heavy, 'heavy-gate').name = REQUIRED_CHECK_NAME;
-        expect(() => assertRequiredCheckIsolation(shadowedGate)).toThrow('heavy-gates.yml must not name a job Gate');
 
         const strandedCron = cloneWorkflows('stranded cron');
         arrayAt(recordAt(strandedCron.nightly, 'on'), 'schedule')[0] = { cron: '0 4 * * *' };
@@ -4215,10 +4088,6 @@ describe('health gates workflow contract', () => {
         const shadowedNightlyGate = cloneWorkflows('shadowed nightly gate');
         jobAt(shadowedNightlyGate.nightly, 'secrets').name = REQUIRED_CHECK_NAME;
         expect(() => assertRequiredCheckIsolation(shadowedNightlyGate)).toThrow('nightly.yml must not name a job Gate');
-
-        const scheduleInHeavy = cloneWorkflows('schedule in heavy');
-        recordAt(scheduleInHeavy.heavy, 'on').schedule = [{ cron: NIGHTLY_CRON }];
-        expect(() => assertRequiredCheckIsolation(scheduleInHeavy)).toThrow('heavy-gates.yml must be reusable-only');
 
         const leakingDeploy = asRecord(structuredClone(workflow), 'leaking deploy workflow');
         recordAt(leakingDeploy, 'jobs')[DEPLOY_WEB_JOB] = jobAt(nightly, DEPLOY_WEB_JOB);
@@ -4242,12 +4111,6 @@ describe('health gates workflow contract', () => {
         // unnamed `Gate`-keyed job mints the required context exactly as a
         // `name: Gate` declaration would. The isolation sweep must read the id
         // as the name in every file, not only in nightly.yml.
-        const namelessGateIdInHeavy = cloneWorkflows('nameless-gate-id heavy');
-        recordAt(namelessGateIdInHeavy.heavy, 'jobs').Gate = { needs: ['validation'] };
-        expect(() => assertRequiredCheckIsolation(namelessGateIdInHeavy)).toThrow(
-            'heavy-gates.yml must not name a job Gate'
-        );
-
         const namelessGateIdInValidation = cloneWorkflows('nameless-gate-id validation');
         recordAt(namelessGateIdInValidation.validation, 'jobs').Gate = { needs: ['decide'] };
         expect(() => assertRequiredCheckIsolation(namelessGateIdInValidation)).toThrow(
@@ -4271,12 +4134,9 @@ describe('health gates workflow contract', () => {
 
         expect(() => assertWorkflowPermissions(workflow)).not.toThrow();
         expect(() => assertWorkflowPermissions(validationWorkflow)).not.toThrow();
-        expect(() => assertWorkflowPermissions(heavyWorkflow)).not.toThrow();
         expect(() => assertConcurrencyContract(workflow)).not.toThrow();
-        expect(heavyWorkflow.concurrency).toBeUndefined();
         expect(() => assertNoJobLevelConcurrency(workflow, 'health-gates.yml')).not.toThrow();
         expect(() => assertNoJobLevelConcurrency(validationWorkflow, 'validation.yml')).not.toThrow();
-        expect(() => assertNoJobLevelConcurrency(heavyWorkflow, 'heavy-gates.yml')).not.toThrow();
         expect(() => assertNoJobLevelConcurrency(nightly, 'nightly.yml', DEPLOY_WEB_JOB)).not.toThrow();
 
         const missingPullRequestAccess = asRecord(structuredClone(workflow), 'missing pull-request permission');
@@ -4290,6 +4150,36 @@ describe('health gates workflow contract', () => {
         expect(() => assertWorkflowPermissions(widenedPullRequestAccess)).toThrow(
             'workflow must grant only read access to contents and pull requests'
         );
+    });
+
+    it('runs no end-to-end test in any pull-request workflow', () => {
+        expect(() => assertNoPullRequestEndToEnd(workflowSet())).not.toThrow();
+        // The end-to-end sources are still typechecked: that executes no test.
+        expect(stringAt(stepNamed(jobAt(validationWorkflow, 'static'), 'End-to-end types'), 'run')).toBe(
+            'pnpm typecheck:e2e'
+        );
+
+        const smoke = cloneWorkflows('smoke job in validation');
+        recordAt(smoke.validation, 'jobs').smoke = {
+            'runs-on': 'ubuntu-latest',
+            steps: [{ name: 'Run offline smoke set', run: 'pnpm test:e2e tests/e2e/smoke.spec.ts --retries=0' }],
+        };
+        expect(() => assertNoPullRequestEndToEnd(smoke)).toThrow('executes Playwright');
+
+        const playwrightImage = cloneWorkflows('playwright container in the gate workflow');
+        recordAt(playwrightImage.health, 'jobs').shard = {
+            container: { image: 'mcr.microsoft.com/playwright:v1.65.1-noble' },
+            steps: [],
+        };
+        expect(() => assertNoPullRequestEndToEnd(playwrightImage)).toThrow('runs in a Playwright image');
+
+        const reusableE2e = cloneWorkflows('reusable end-to-end caller');
+        recordAt(reusableE2e.health, 'jobs').affected = { needs: 'scope', uses: './.github/workflows/heavy-gates.yml' };
+        expect(() => assertNoPullRequestEndToEnd(reusableE2e)).toThrow('pull requests may call only validation.yml');
+
+        const directRun = cloneWorkflows('direct playwright run in the gate workflow');
+        recordAt(directRun.health, 'jobs').shard = { steps: [{ name: 'Run', run: 'pnpm exec playwright test' }] };
+        expect(() => assertNoPullRequestEndToEnd(directRun)).toThrow('executes Playwright');
     });
 
     it('uses HTTP/1.1 for the Rust and server health gate step', () => {
@@ -4320,16 +4210,10 @@ describe('health gates workflow contract', () => {
         expect(() => assertNightlyConcurrencyContract(cancellingNightly)).toThrow(
             'nightly must not cancel an in-progress train'
         );
-        // A constant job-level group with cancellation on the e2e matrix would
-        // let queued shards cancel the in-progress ones: GitHub evaluates a
+        // A constant job-level group with cancellation on the nightly e2e matrix
+        // would let queued shards cancel the in-progress ones: GitHub evaluates a
         // job-level `concurrency` as its own group, independent of the
         // workflow-level one this lane serializes on.
-        const shardCancelling = asRecord(structuredClone(heavyWorkflow), 'shard-cancelling heavyWorkflow');
-        jobAt(shardCancelling, 'e2e').concurrency = { group: 'e2e-shards', 'cancel-in-progress': true };
-        expect(() => assertNoJobLevelConcurrency(shardCancelling, 'heavy-gates.yml')).toThrow(
-            'heavy-gates.yml job e2e must not carry job-level concurrency'
-        );
-        // The nightly e2e matrix carries the same shard-cancellation hazard.
         // Only deploy-web is allowlisted, so a job-level group anywhere else
         // in nightly must trip the sweep.
         const shardCancellingNightly = asRecord(structuredClone(nightly), 'shard-cancelling nightly');
@@ -4384,17 +4268,39 @@ describe('health gates workflow contract', () => {
         });
     });
 
+    it('requires an unconditional blocking preflight before planning', () => {
+        assertRequiredScopePlan(workflow);
+        for (const change of ['if', 'continue-on-error'] as const) {
+            const candidate = asRecord(structuredClone(workflow), 'softened preflight');
+            stepNamed(jobAt(candidate, 'scope'), 'Check changed files early')[change] =
+                change === 'if' ? 'false' : true;
+            expect(() => assertRequiredScopePlan(candidate)).toThrow(
+                'required scope must block on changed-file preflight'
+            );
+        }
+        const missing = asRecord(structuredClone(workflow), 'missing preflight');
+        const steps = arrayAt(jobAt(missing, 'scope'), 'steps');
+        steps.splice(
+            steps.findIndex((step) => asRecord(step, 'step').name === 'Check changed files early'),
+            1
+        );
+        expect(() => assertRequiredScopePlan(missing)).toThrow();
+    });
+
     it('keeps the required scope and full nightly train separate', () => {
         const scopeScript = assertScopeContract(validationWorkflow);
+        // A broad profile no path filter claims (a non-Markdown file under docs/) is still code, so
+        // lint and boundaries run; only the documentation profile answers no.
         expect(runScopeScript(scopeScript, 'pull_request')).toEqual({
             heavy: 'false',
             rust: 'false',
             server: 'false',
             e2e: 'false',
             web: 'false',
-            code: 'false',
+            code: 'true',
             tooling: 'false',
         });
+        expect(runScopeScript(scopeScript, 'pull_request', { PROFILE: 'docs' })).toMatchObject({ code: 'false' });
         const nightlyScope = assertNightlyScopeContract(nightly);
         expect(runScopeScript(nightlyScope, 'schedule')).toEqual(FORCED_SCOPE_OUTPUTS);
         expect(runScopeScript(nightlyScope, 'workflow_dispatch')).toEqual(FORCED_SCOPE_OUTPUTS);
@@ -4428,7 +4334,7 @@ describe('health gates workflow contract', () => {
         expect(() => assertProseSkippingJobs(validationWorkflow)).not.toThrow();
         expect(() => assertGateScriptScopeClaims(validationWorkflow)).not.toThrow();
 
-        expect(runScopeScript(scopeScript, 'pull_request', { UNCLASSIFIED: 'true', BROWSER: 'true' })).toEqual({
+        expect(runScopeScript(scopeScript, 'pull_request', { UNCLASSIFIED: 'true' })).toEqual({
             heavy: 'false',
             rust: 'true',
             server: 'true',
@@ -4441,7 +4347,24 @@ describe('health gates workflow contract', () => {
             rust: 'false',
             code: 'true',
         });
-        expect(runScopeScript(scopeScript, 'pull_request', { UNCLASSIFIED: 'true' }).e2e).toBe('false');
+        // The e2e verdict means only "the head touches the browser surface": it
+        // selects lint and boundaries, never an end-to-end test run. A head that
+        // changes only browser sources therefore still carries code.
+        expect(runScopeScript(scopeScript, 'pull_request', { E2E: 'true' })).toEqual({
+            heavy: 'false',
+            rust: 'false',
+            server: 'false',
+            e2e: 'true',
+            web: 'false',
+            code: 'true',
+            tooling: 'false',
+        });
+        expect(selectedPrValidationJobs(runScopeScript(scopeScript, 'pull_request', { E2E: 'true' }))).toEqual(
+            expect.arrayContaining(['lint', 'boundaries'])
+        );
+        expect(selectedPrValidationJobs(runScopeScript(scopeScript, 'pull_request', { E2E: 'true' }))).not.toContain(
+            'smoke'
+        );
 
         const exemptMetadata = asRecord(structuredClone(validationWorkflow), 'metadata-exempt validationWorkflow');
         const filterOptions = recordAt(stepNamed(jobAt(exemptMetadata, 'decide'), 'Filter changed paths'), 'with');
@@ -4494,7 +4417,6 @@ describe('health gates workflow contract', () => {
             PROFILE: 'tooling',
             WEB: 'true',
             UNCLASSIFIED: 'true',
-            BROWSER: 'false',
         });
         expect(tooling).toEqual({
             heavy: 'false',
@@ -4517,7 +4439,6 @@ describe('health gates workflow contract', () => {
         const docs = runScopeScript(scopeScript, 'pull_request', {
             PROFILE: 'docs',
             UNCLASSIFIED: 'true',
-            BROWSER: 'false',
         });
         expect(docs).toEqual({
             heavy: 'false',
@@ -4529,18 +4450,14 @@ describe('health gates workflow contract', () => {
             tooling: 'false',
         });
         expect(selectedPrValidationJobs(docs)).toEqual(['decide', 'static', 'dependency-review', 'pr-secrets']);
-        expect(() =>
-            runScopeScript(scopeScript, 'pull_request', {
-                PROFILE: 'tooling',
-                WEB: 'true',
-                BROWSER: 'true',
-            })
-        ).toThrow('Narrow profile conflicts with browser selection');
+        // A narrow profile still forces every product scope off, browser surface included.
+        expect(
+            runScopeScript(scopeScript, 'pull_request', { PROFILE: 'tooling', WEB: 'true', E2E: 'true' })
+        ).toMatchObject({ e2e: 'false', web: 'false', code: 'true', tooling: 'true' });
         const review = runScopeScript(scopeScript, 'pull_request_review', {
             PROFILE: 'tooling',
             WEB: 'true',
             UNCLASSIFIED: 'true',
-            BROWSER: 'true',
         });
         expect(review).toMatchObject({
             heavy: 'true',
@@ -4601,13 +4518,12 @@ describe('health gates workflow contract', () => {
             server: 'false',
             e2e: 'false',
             web: 'false',
-            code: 'false',
+            code: 'true',
             tooling: 'false',
         });
         for (const [name] of PATHS_FILTER_VERDICT_ENV) {
             expect(() => runScopeScript(scopeScript, 'pull_request', { [name]: '' })).toThrow('No scope verdict');
         }
-        expect(() => runScopeScript(scopeScript, 'pull_request', { BROWSER: '' })).toThrow('No scope verdict');
 
         // Mutation-kill: a first attempt that fails the job on a transient 500
         // blocks Gate again, and a retry carrying its own softening would
@@ -4687,12 +4603,11 @@ describe('health gates workflow contract', () => {
     }, 70_000);
 
     it('uses the locked preinstalled runtime and rejects browser acquisition in every Linux browser job', () => {
-        for (const [label, workflow, job] of [
-            ['the offline smoke job', validationWorkflow, 'smoke'],
-            ['the affected end-to-end job', heavyWorkflow, 'e2e'],
-            ['the nightly end-to-end job', nightly, 'e2e'],
-        ] as const) {
-            const minutes = job === 'smoke' ? SMOKE_JOB_MINUTES : E2E_JOB_MINUTES;
+        {
+            const label = 'the nightly end-to-end job';
+            const workflow = nightly;
+            const job = 'e2e';
+            const minutes = E2E_JOB_MINUTES;
             const check = (candidate: UnknownRecord) =>
                 assertContainerBrowserRuntime(jobAt(candidate, job), label, minutes);
             expect(() => check(workflow)).not.toThrow();
@@ -4840,21 +4755,8 @@ describe('health gates workflow contract', () => {
         });
     }, 510_000);
 
-    it('gives every pull request an offline smoke set and a diff secret scan', () => {
-        expect(() => assertOfflineSmokeJob(validationWorkflow)).not.toThrow();
+    it('gives every pull request a diff secret scan', () => {
         expect(() => assertPullRequestSecretScan(validationWorkflow)).not.toThrow();
-
-        const retryingSmoke = asRecord(structuredClone(validationWorkflow), 'retrying smoke validationWorkflow');
-        stepNamed(jobAt(retryingSmoke, 'smoke'), 'Run offline smoke set').run = 'pnpm test:e2e tests/e2e/smoke.spec.ts';
-        expect(() => assertOfflineSmokeJob(retryingSmoke)).toThrow(
-            'the offline smoke job must run the smoke spec without retries'
-        );
-
-        const eventGatedSmoke = asRecord(structuredClone(validationWorkflow), 'event-gated smoke validationWorkflow');
-        jobAt(eventGatedSmoke, 'smoke').if = EVENT_GATED_SMOKE_CONDITION;
-        expect(() => assertOfflineSmokeJob(eventGatedSmoke)).toThrow(
-            'the offline smoke job must run on every pull-request run that touches the browser surface'
-        );
 
         const eventGatedDiffScan = asRecord(
             structuredClone(validationWorkflow),
@@ -4886,57 +4788,8 @@ describe('health gates workflow contract', () => {
         );
     });
 
-    it('requires the heavy browser runtime proof before its unchanged shard command', () => {
-        expect(() => assertBoundedHeavyE2eInstall(heavyWorkflow)).not.toThrow();
-        const bypassed = cloneWorkflows('bypassed heavy runtime proof');
-        stepNamed(jobAt(bypassed.heavy, 'e2e'), 'Run shard').if = 'always()';
-        expect(() => assertBoundedHeavyE2eInstall(bypassed.heavy)).toThrow('without conditional admission');
-    });
-
-    it('transports the integration build once to each selected shard', () => {
-        const producer = jobAt(workflow, 'e2e-build');
-        const shard = jobAt(heavyWorkflow, 'e2e');
-        const artifact = 'e2e-build-${{ github.run_id }}-${{ github.run_attempt }}';
-        expect(producer.name).toBe('Shared E2E build');
-        expect(producer.needs).toBe('scope');
-        expect(producer.if).toBe(
-            "${{ github.event.pull_request.draft == false && needs.scope.result == 'success' && fromJSON(needs.scope.outputs.matrix || '{\"include\":[]}').include[0] != null }}"
-        );
-        expect(producer.container).toEqual(shard.container);
-        expect(producer.defaults).toEqual(shard.defaults);
-        expect(shard.needs).toBeUndefined();
-        for (const job of [producer, shard]) {
-            expect(recordAt(stepNamed(job, 'Checkout'), 'with')).toMatchObject({
-                ref: '${{ github.sha }}',
-                'persist-credentials': false,
-            });
-        }
-        expect(stepNamed(producer, 'Build shared E2E app').run).toBe('node scripts/sharedE2eBuild.ts build');
-        const upload = stepNamed(producer, 'Upload shared E2E build');
-        expect(upload.uses).toBe('actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9');
-        expect(recordAt(upload, 'with')).toMatchObject({ name: artifact, path: 'dist/', 'if-no-files-found': 'error' });
-        const download = stepNamed(shard, 'Download shared E2E build');
-        expect(download.uses).toBe('actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333');
-        expect(recordAt(download, 'with')).toMatchObject({ name: artifact, path: 'dist/' });
-        expect(recordAt(stepNamed(shard, 'Run shard'), 'env')).toMatchObject({
-            E2E_SPECS: '${{ toJSON(matrix.specs) }}',
-            SOURDAW_SHARED_E2E_BUILD: '1',
-        });
-        expect(stepNamed(shard, 'Run shard').run).toBe('node scripts/prValidationScope.ts run');
-    });
-
-    it.each(['Restore Kokoro fixtures', 'Prefetch Kokoro fixtures'])(
-        'runs %s only for a shard containing the real-model spec',
-        (step) => {
-            const shard = jobAt(heavyWorkflow, 'e2e');
-            expect(stepNamed(shard, step).if).toBe(
-                "${{ contains(matrix.specs, 'tests/e2e/kokoroNeuralPipeline.spec.ts') }}"
-            );
-        }
-    );
-
-    it('shares the verified Kokoro fixtures directory between restore, prefetch, and the shard', () => {
-        const e2e = jobAt(heavyWorkflow, 'e2e');
+    it('shares the verified Kokoro fixtures directory between restore, prefetch, and the nightly shard', () => {
+        const e2e = jobAt(nightly, 'e2e');
         const fixtureDirectory = '${{ runner.temp }}/kokoro-fixtures';
         const restore = stepNamed(e2e, 'Restore Kokoro fixtures');
         expect(restore.uses).toMatch(/^actions\/cache@[a-f0-9]{40}$/);
@@ -4951,112 +4804,12 @@ describe('health gates workflow contract', () => {
         expect(recordAt(stepNamed(e2e, 'Run shard'), 'env').SOURDAW_KOKORO_FIXTURE_DIR).toBe(fixtureDirectory);
     });
 
-    it('stops affected browser matrix siblings after a failure and preserves the failed shard report', () => {
-        const shard = jobAt(heavyWorkflow, 'e2e');
-        expect(recordAt(shard, 'strategy')['fail-fast']).toBe(true);
+    it('keeps the nightly end-to-end matrix from stopping at the first failed shard', () => {
         expect(recordAt(jobAt(nightly, 'e2e'), 'strategy')['fail-fast']).toBe(false);
-        expect(shard['continue-on-error']).toBeUndefined();
-        const runShard = stepNamed(shard, 'Run shard');
-        expect(runShard.id).toBe('run_shard');
-        expect(runShard['continue-on-error']).toBeUndefined();
-        expect(stepNamed(shard, 'Report shard failure').if).toBe(
-            "${{ !cancelled() && steps.run_shard.outcome == 'failure' }}"
-        );
-        expect(stepNamed(shard, 'Upload blob report')).toMatchObject({
-            if: '${{ !cancelled() }}',
-            with: { name: 'e2e-blob-${{ matrix.id }}', path: 'blob-report/', 'if-no-files-found': 'error' },
-        });
-
-        const report = jobAt(heavyWorkflow, 'e2e-report');
-        expect(report.needs).toBe('e2e');
-        expect(report.if).toBe("${{ !cancelled() && needs.e2e.result != 'skipped' }}");
-        expect(stepNamed(report, 'Download blob reports').with).toEqual({
-            pattern: 'e2e-blob-*',
-            path: 'all-blob-reports',
-            'merge-multiple': true,
-        });
-        expect(stepNamed(report, 'Merge into one report').run).toBe(
-            'pnpm exec playwright merge-reports --reporter=html all-blob-reports'
-        );
+        expect(jobAt(nightly, 'e2e')['continue-on-error']).toBeUndefined();
     });
 
-    // Timeout: 10 spawns x SPAWN_CEILING_MS.
-    it('requires the selected shared build in the parent Gate', () => {
-        const script = assertGateContract(workflow, 'gate', 'Gate', GATE_CONDITION);
-        const selected = JSON.stringify({ include: [{ id: 1, specs: ['tests/e2e/export.spec.ts'] }] });
-        const empty = JSON.stringify({ include: [] });
-        expect(recordAt(stepNamed(jobAt(workflow, 'gate'), 'Require selected checks to succeed'), 'env').MATRIX).toBe(
-            '${{ needs.scope.outputs.matrix }}'
-        );
-        const results = (
-            matrix: string,
-            build: JobResult,
-            affected: JobResult,
-            codeql: JobResult,
-            validation: JobResult
-        ) =>
-            JSON.stringify({
-                scope: {
-                    result: 'success',
-                    outputs: { matrix, browser: 'true', 'browser-ai': 'false', codeql: 'true' },
-                },
-                'e2e-build': { result: build },
-                validation: { result: validation },
-                affected: { result: affected },
-                codeql: { result: codeql },
-            });
-        expect(
-            runResultsGuard(script, results(selected, 'success', 'success', 'success', 'success'), {
-                MATRIX: selected,
-                DRAFT: 'false',
-            })
-        ).toBe(0);
-        expect(
-            runResultsGuard(script, results(empty, 'skipped', 'success', 'success', 'success'), {
-                MATRIX: empty,
-                DRAFT: 'false',
-            })
-        ).toBe(0);
-        for (const result of ['failure', 'cancelled', 'skipped'] as const) {
-            expect(
-                runResultsGuard(script, results(selected, result, 'success', 'success', 'success'), {
-                    MATRIX: selected,
-                    DRAFT: 'false',
-                })
-            ).not.toBe(0);
-        }
-        expect(
-            runResultsGuard(script, results(empty, 'success', 'success', 'success', 'success'), {
-                MATRIX: empty,
-                DRAFT: 'false',
-            })
-        ).not.toBe(0);
-        expect(
-            runResultsGuard(
-                script,
-                JSON.stringify({
-                    scope: {
-                        result: 'success',
-                        outputs: { matrix: selected, browser: 'true', 'browser-ai': 'false', codeql: 'true' },
-                    },
-                    validation: { result: 'success' },
-                    affected: { result: 'success' },
-                    codeql: { result: 'success' },
-                }),
-                { MATRIX: selected, DRAFT: 'false' }
-            )
-        ).not.toBe(0);
-        for (const matrix of ['not-json', '{"include":null}', '{"include":[{"id":"1","specs":[]}]}']) {
-            expect(
-                runResultsGuard(script, results(matrix, 'skipped', 'success', 'success', 'success'), {
-                    MATRIX: matrix,
-                    DRAFT: 'false',
-                })
-            ).not.toBe(0);
-        }
-    }, 100_000);
-
-    it('makes selected validation, E2E and CodeQL decisive for the required Gate', () => {
+    it('makes selected validation and CodeQL decisive for the required Gate', () => {
         expect(() => assertJobGraph(workflowSet())).not.toThrow();
 
         const eventGatedDependencyReview = cloneWorkflows('event-gated dependency review');
@@ -5114,42 +4867,6 @@ describe('health gates workflow contract', () => {
         ungatedNeeds.splice(ungatedNeeds.indexOf('validation'), 1);
         expect(() => assertJobGraph(ungatedValidation)).toThrow('gate must depend on validation');
 
-        const disconnectedAffected = cloneWorkflows('disconnected affected E2E');
-        jobAt(disconnectedAffected.health, 'affected').needs = 'validation';
-        expect(() => assertJobGraph(disconnectedAffected)).toThrow(
-            'required affected E2E must wait for scope and the selected shared build independently of validation'
-        );
-
-        const serializedAffected = cloneWorkflows('validation-gated affected E2E');
-        arrayAt(jobAt(serializedAffected.health, 'affected'), 'needs').push('validation');
-        expect(() => assertJobGraph(serializedAffected)).toThrow(
-            'required affected E2E must wait for scope and the selected shared build independently of validation'
-        );
-
-        const permissiveAffected = cloneWorkflows('permissive affected admission');
-        jobAt(permissiveAffected.health, 'affected').if = '${{ always() }}';
-        expect(() => assertJobGraph(permissiveAffected)).toThrow(
-            'required affected E2E must wait for scope and the selected shared build independently of validation'
-        );
-
-        // When workflow cancellation is true while all predecessors succeeded, always() admits the
-        // expensive caller but !cancelled() rejects it. This source-bound mutation must fail the guard.
-        const cancellationAdmissionBypass = cloneWorkflows('cancelled affected admission bypass');
-        const affectedIf = jobAt(cancellationAdmissionBypass.health, 'affected').if;
-        if (typeof affectedIf !== 'string') {
-            throw new TypeError('affected admission must be an expression');
-        }
-        jobAt(cancellationAdmissionBypass.health, 'affected').if = affectedIf.replace('!cancelled()', 'always()');
-        expect(() => assertJobGraph(cancellationAdmissionBypass)).toThrow(
-            'required affected E2E must wait for scope and the selected shared build independently of validation'
-        );
-
-        const validationGatedBuild = cloneWorkflows('validation-gated shared E2E build');
-        jobAt(validationGatedBuild.health, 'e2e-build').needs = 'validation';
-        expect(() => assertJobGraph(validationGatedBuild)).toThrow(
-            'shared E2E build must start from validated scope before validation finishes'
-        );
-
         const unselectedCodeql = cloneWorkflows('unselected CodeQL');
         jobAt(unselectedCodeql.health, 'codeql').if = 'false';
         expect(() => assertJobGraph(unselectedCodeql)).toThrow(
@@ -5172,35 +4889,23 @@ describe('health gates workflow contract', () => {
         delete jobAt(inlinedLane.health, 'validation').uses;
         expect(() => assertJobGraph(inlinedLane)).toThrow('required validation must consume the affected scope');
 
-        const wrongBrowserScope = cloneWorkflows('wrong browser scope');
+        const browserInput = cloneWorkflows('validation browser decision');
+        recordAt(recordAt(recordAt(browserInput.validation, 'on'), 'workflow_call'), 'inputs').browser = {
+            required: true,
+            type: 'boolean',
+        };
+        expect(() => assertJobGraph(browserInput)).toThrow('shared validation must not take a browser decision');
+
+        const wrongBrowserScope = cloneWorkflows('browser forwarded to validation');
         recordAt(jobAt(wrongBrowserScope.health, 'validation'), 'with').browser = false;
         expect(() => assertJobGraph(wrongBrowserScope)).toThrow(
-            'required browser smoke must consume the affected scope'
-        );
-
-        const renamedHeavySummary = cloneWorkflows('renamed heavy summary');
-        jobAt(renamedHeavySummary.heavy, 'heavy-gate').name = 'Heavy summary';
-        expect(() => assertJobGraph(renamedHeavySummary)).toThrow(
-            'the reusable browser summary must retain its cancellation condition'
-        );
-
-        const narrowedHeavySummary = cloneWorkflows('narrowed heavy summary');
-        const heavyNeeds = arrayAt(jobAt(narrowedHeavySummary.heavy, 'heavy-gate'), 'needs');
-        heavyNeeds.splice(heavyNeeds.indexOf('e2e'), 1);
-        expect(() => assertJobGraph(narrowedHeavySummary)).toThrow(
-            'HeavyGate must depend on exactly the pinned member list'
+            'required validation must consume the affected profile'
         );
 
         const disconnectedUnit = cloneWorkflows('disconnected unit');
         jobAt(disconnectedUnit.validation, 'unit').needs = 'static';
         expect(() => assertJobGraph(disconnectedUnit)).toThrow(
             'unit must retain its current dependency and scope condition'
-        );
-
-        const ungatedE2eScope = cloneWorkflows('ungated e2e scope');
-        jobAt(ungatedE2eScope.heavy, 'e2e').if = "needs.validation.outputs.e2e == 'true'";
-        expect(() => assertJobGraph(ungatedE2eScope)).toThrow(
-            'e2e must retain its current dependency and scope condition'
         );
 
         // Softening a shard step reports a failing suite as a passing summary —
@@ -5232,7 +4937,6 @@ describe('health gates workflow contract', () => {
         const scope = runScopeScript(assertScopeContract(validationWorkflow), 'pull_request', {
             PROFILE: 'tooling',
             WEB: 'true',
-            BROWSER: 'false',
         });
         expect(scope.tooling).toBe('true');
         expect(selectedPrValidationJobs(scope)).toContain('static');
@@ -5273,7 +4977,6 @@ describe('health gates workflow contract', () => {
         );
         const scope = runScopeScript(assertScopeContract(validationWorkflow), 'pull_request', {
             RUST: 'true',
-            BROWSER: 'false',
         });
         expect(scope.web).toBe('false');
         expect(scope.e2e).toBe('false');
@@ -5402,6 +5105,67 @@ describe('health gates workflow contract', () => {
             SOURDAW_LINT_THREADS: '0',
             PR_LINT_PLAN: '${{ inputs.lint }}',
         });
+    });
+
+    it('enforces robust time budgets and transport limits on scope and decide jobs', () => {
+        const { health, validation } = workflowSet();
+        expect(() => assertScopeTimeBudgets(health)).not.toThrow();
+        expect(() => assertDecideTimeBudgets(validation)).not.toThrow();
+
+        const missingStep = structuredClone(health);
+        delete stepNamed(jobAt(missingStep, 'scope'), 'Plan affected checks')['timeout-minutes'];
+        expect(() => assertScopeTimeBudgets(missingStep)).toThrow(
+            'health-gates.yml job scope step Plan affected checks must declare a positive integer timeout-minutes'
+        );
+
+        const badCheckout = structuredClone(health);
+        stepNamed(jobAt(badCheckout, 'scope'), 'Checkout')['timeout-minutes'] = 4;
+        expect(() => assertScopeTimeBudgets(badCheckout)).toThrow('scope checkout must declare timeout-minutes >= 5');
+
+        const missingLowSpeedLimit = structuredClone(health);
+        delete recordAt(stepNamed(jobAt(missingLowSpeedLimit, 'scope'), 'Checkout'), 'env').GIT_HTTP_LOW_SPEED_LIMIT;
+        expect(() => assertScopeTimeBudgets(missingLowSpeedLimit)).toThrow(
+            'scope checkout must configure low-speed transport limits'
+        );
+
+        const missingLowSpeedTime = structuredClone(health);
+        delete recordAt(stepNamed(jobAt(missingLowSpeedTime, 'scope'), 'Checkout'), 'env').GIT_HTTP_LOW_SPEED_TIME;
+        expect(() => assertScopeTimeBudgets(missingLowSpeedTime)).toThrow(
+            'scope checkout must configure low-speed transport limits'
+        );
+
+        const slowPreflight = structuredClone(health);
+        stepNamed(jobAt(slowPreflight, 'scope'), 'Check changed files early')['timeout-minutes'] = 3;
+        jobAt(slowPreflight, 'scope')['timeout-minutes'] = 33;
+        expect(() => assertScopeTimeBudgets(slowPreflight)).toThrow(
+            'Check changed files early timeout-minutes must be <= 2'
+        );
+
+        const tightScopeJob = structuredClone(health);
+        jobAt(tightScopeJob, 'scope')['timeout-minutes'] = 27;
+        expect(() => assertScopeTimeBudgets(tightScopeJob)).toThrow(
+            'scope job must include >= 4 minutes of runner/cleanup headroom above step budgets'
+        );
+
+        const slowFilter = structuredClone(validation);
+        stepNamed(jobAt(slowFilter, 'decide'), 'Filter changed paths')['timeout-minutes'] = 3;
+        jobAt(slowFilter, 'decide')['timeout-minutes'] = 11;
+        expect(() => assertDecideTimeBudgets(slowFilter)).toThrow('Filter changed paths timeout-minutes must be <= 2');
+
+        const slowRetryFilter = structuredClone(validation);
+        stepNamed(jobAt(slowRetryFilter, 'decide'), 'Retry changed-paths filter after a transient API failure')[
+            'timeout-minutes'
+        ] = 3;
+        jobAt(slowRetryFilter, 'decide')['timeout-minutes'] = 11;
+        expect(() => assertDecideTimeBudgets(slowRetryFilter)).toThrow(
+            'Retry changed-paths filter timeout-minutes must be <= 2'
+        );
+
+        const tightDecideJob = structuredClone(validation);
+        jobAt(tightDecideJob, 'decide')['timeout-minutes'] = 9;
+        expect(() => assertDecideTimeBudgets(tightDecideJob)).toThrow(
+            'decide job must include >= 3 minutes of runner headroom above step budgets'
+        );
     });
 
     it('runs focused lint only for a plan bound to the checkout and keeps lint failures visible', () => {
@@ -5609,7 +5373,7 @@ describe('health gates workflow contract', () => {
         const widenedScope = cloneWorkflows('widened scope permissions');
         jobAt(widenedScope.health, 'scope').permissions = { contents: 'write' };
         expect(() => assertRequiredCodeQlPermissions(widenedScope.health)).toThrow(
-            'the scope job must grant exactly contents: read, pull-requests: read, and actions: read'
+            'the scope job must inherit read-only workflow permissions'
         );
         const widenedValidation = cloneWorkflows('widened validation permissions');
         jobAt(widenedValidation.health, 'validation').permissions = { contents: 'read' };
@@ -5756,9 +5520,9 @@ describe('health gates workflow contract', () => {
 
         // Each mutation below passed every other pin once the whole-file
         // snapshot was gone; each must fail here on its own.
-        const widenedHeavyLeg = cloneWorkflows('widened heavy e2e permissions');
-        jobAt(widenedHeavyLeg.heavy, 'e2e').permissions = { contents: 'write' };
-        expect(surface(widenedHeavyLeg)).toThrow('heavy-gates.yml job e2e must inherit the workflow-level permissions');
+        const widenedScope = cloneWorkflows('widened scope permissions');
+        jobAt(widenedScope.health, 'scope').permissions = { contents: 'write' };
+        expect(surface(widenedScope)).toThrow('health-gates.yml job scope must inherit the workflow-level permissions');
 
         const widenedReporter = cloneWorkflows('widened nightly reporter permissions');
         recordAt(jobAt(widenedReporter.nightly, 'nightly-report'), 'permissions').contents = 'write';
@@ -5772,7 +5536,7 @@ describe('health gates workflow contract', () => {
             TOKEN: '${{ secrets.VERCEL_TOKEN }}',
         };
         expect(surface(leakedStepSecret)).toThrow(
-            'health-gates.yml job scope must read exactly its pinned secrets: GITHUB_TOKEN'
+            'health-gates.yml job scope must read exactly its pinned secrets: none'
         );
 
         const jobToken = cloneWorkflows('job token on static');
@@ -5808,10 +5572,8 @@ describe('health gates workflow contract', () => {
         expect(surface(leakedWorkflowSecret)).toThrow('validation.yml must not read a secret outside a pinned job');
 
         const wholeContext = cloneWorkflows('whole secrets context');
-        jobAt(wholeContext.heavy, 'heavy-gate').if = 'always() && toJSON(secrets) != null';
-        expect(surface(wholeContext)).toThrow(
-            'heavy-gates.yml job heavy-gate must read exactly its pinned secrets: none'
-        );
+        jobAt(wholeContext.health, 'gate').if = 'always() && toJSON(secrets) != null';
+        expect(surface(wholeContext)).toThrow('health-gates.yml job gate must read exactly its pinned secrets: none');
 
         const extraDeploySecret = cloneWorkflows('extra deploy secret');
         jobAt(extraDeploySecret.nightly, 'deploy-web').env = { EXTRA: '${{ secrets.JEV_KEY }}' };
@@ -5948,7 +5710,7 @@ describe('health gates workflow contract', () => {
             const candidate = loadWorkflow(file).parsed;
             callers += assertVerifiedPnpmCallers(candidate, file === 'wasm-artifacts.yml');
         }
-        expect(callers).toBe(31);
+        expect(callers).toBe(24);
 
         const oldBootstrap = structuredClone(validationWorkflow);
         stepNamed(jobAt(oldBootstrap, 'lint'), PNPM_SETUP_STEP).uses =
@@ -5967,9 +5729,8 @@ describe('health gates workflow contract', () => {
         expect(() => assertVerifiedPnpmCallers(sourceAction, true)).toThrow('verified pnpm acquisition');
     });
 
-    it('requires Set up pnpm immediately before Set up Node on every pnpm-cached nightly and heavy-lane job', () => {
+    it('requires Set up pnpm immediately before Set up Node on every pnpm-cached nightly job', () => {
         expect(() => assertPnpmBeforeNodeOrder(nightly)).not.toThrow();
-        expect(() => assertPnpmBeforeNodeOrder(heavyWorkflow)).not.toThrow();
 
         const missingPnpmSetup = asRecord(structuredClone(nightly), 'missing pnpm setup nightly');
         removeStepNamed(jobAt(missingPnpmSetup, 'build'), PNPM_SETUP_STEP);
@@ -5987,12 +5748,6 @@ describe('health gates workflow contract', () => {
         swapStepsNamed(jobAt(reversedDeploySetup, DEPLOY_WEB_JOB), PNPM_SETUP_STEP, NODE_SETUP_STEP);
         expect(() => assertPnpmBeforeNodeOrder(reversedDeploySetup)).toThrow(
             `${DEPLOY_WEB_JOB} must run ${PNPM_SETUP_STEP} immediately before ${NODE_SETUP_STEP} when setup-node caches pnpm`
-        );
-
-        const reversedHeavySetup = asRecord(structuredClone(heavyWorkflow), 'reversed pnpm setup heavyWorkflow');
-        swapStepsNamed(jobAt(reversedHeavySetup, 'e2e'), PNPM_SETUP_STEP, NODE_SETUP_STEP);
-        expect(() => assertPnpmBeforeNodeOrder(reversedHeavySetup)).toThrow(
-            `e2e must run ${PNPM_SETUP_STEP} immediately before ${NODE_SETUP_STEP} when setup-node caches pnpm`
         );
     });
 
@@ -6420,7 +6175,6 @@ describe('health gates workflow contract', () => {
 
     // Timeout: 7 spawns x SPAWN_CEILING_MS.
     it('gates the dedicated Browser AI WebGPU and admitted-presentation proofs on a standard macOS runner', async () => {
-        expect(() => assertBrowserAiWebGpuJob(heavyWorkflow)).not.toThrow();
         expect(() => assertNightlyBrowserAiWebGpuJob(nightly)).not.toThrow();
         expect(() => assertBrowserAiWebGpuProofChain(packageManifest, browserAiWebGpuConfig)).not.toThrow();
         // The whole-run limit must still fit the tests' own bounds after the
@@ -6428,187 +6182,11 @@ describe('health gates workflow contract', () => {
         expect(
             BROWSER_AI_WEBGPU_GLOBAL_TIMEOUT_MS - COLD_FIRST_PAINT_TIMEOUT_MS - BROWSER_AI_WEBGPU_TESTS_MS
         ).toBeGreaterThanOrEqual(BROWSER_AI_WEBGPU_RUN_OVERHEAD_MS);
-        expect(BROWSER_AI_WEBGPU_GLOBAL_TIMEOUT_MS / 60_000).toBeLessThan(BROWSER_AI_WEBGPU_STEP_TIMEOUT_MINUTES);
-        expect(BROWSER_AI_WEBGPU_STEP_TIMEOUT_MINUTES).toBeLessThan(BROWSER_AI_WEBGPU_JOB_TIMEOUT_MINUTES);
-
-        const unboundedSetup = asRecord(structuredClone(heavyWorkflow), 'unbounded Browser AI setup');
-        delete stepNamed(jobAt(unboundedSetup, BROWSER_AI_WEBGPU_JOB), 'Set up Node')['timeout-minutes'];
-        expect(() => assertBrowserAiWebGpuJob(unboundedSetup)).toThrow('Browser AI WebGPU must bound every named step');
-
-        const exhaustedBudget = asRecord(structuredClone(heavyWorkflow), 'exhausted Browser AI budget');
-        stepNamed(jobAt(exhaustedBudget, BROWSER_AI_WEBGPU_JOB), 'Install dependencies')['timeout-minutes'] = 10;
-        expect(() => assertBrowserAiWebGpuJob(exhaustedBudget)).toThrow(
-            'Browser AI WebGPU step budgets must leave two minutes for runner overhead'
-        );
-
-        // Execute the workflow's actual shell block with a fake pnpm. A
-        // pipeline that reports tee's success instead of pnpm's failure would
-        // turn a failed hardware proof into a passing required Gate.
-        const admissionRun = stringAt(
-            stepNamed(jobAt(heavyWorkflow, BROWSER_AI_WEBGPU_JOB), 'Run Browser AI WebGPU admission'),
-            'run'
-        );
-        for (const [commandExit, teeExit, footerExit, expected, allowStaging, summaryMode] of [
-            [0, 0, 0, 0, true, 'missing'],
-            [0, 0, 71, 71, true, 'missing'],
-            [7, 0, 71, 7, true, 'missing'],
-            [0, 4, 71, 4, true, 'missing'],
-            [7, 4, 71, 7, true, 'fresh'],
-            [7, 4, 71, 7, true, 'existing'],
-            [7, 4, 71, 7, false, 'missing'],
-        ] as const) {
-            const directory = mkdtempSync(join(tmpdir(), 'sourdaw-browser-ai-webgpu-diagnostics-'));
-            try {
-                writeFileSync(
-                    join(directory, 'pnpm'),
-                    '#!/bin/sh\nprintf "pnpm called: %s; DEBUG=%s\\n" "$*" "$DEBUG"\nprintf "%s" "$SOURDAW_BROWSER_AI_CRASH_DIRECTORY" > child-directory\nexit "$FAKE_PNPM_EXIT"\n',
-                    { mode: 0o755 }
-                );
-                writeFileSync(
-                    join(directory, 'node'),
-                    `#!/bin/sh
-printf '%s\\n%s' "$*" "$SOURDAW_BROWSER_AI_CRASH_DIRECTORY" > collector
-if [ "$FAKE_SUMMARY" = missing ]; then exit 99; fi
-printf '%s' "$FIXTURE_SUMMARY" > "$SOURDAW_BROWSER_AI_CRASH_DIRECTORY/vite-native-crash.json"
-printf 'private launch receipt' > "$SOURDAW_BROWSER_AI_CRASH_DIRECTORY/start.json"
-printf 'private exit receipt' > "$SOURDAW_BROWSER_AI_CRASH_DIRECTORY/exit.json"
-exec "$NODE_BINARY" --input-type=module -e '
-    const { exportBrowserAiMacCrashSummary } = await import(process.env.FIXTURE_COLLECTOR_MODULE);
-    exportBrowserAiMacCrashSummary(process.env.SOURDAW_BROWSER_AI_CRASH_DIRECTORY);
-' 2> collector-error
-`,
-                    { mode: 0o755 }
-                );
-                writeFileSync(
-                    join(directory, 'tee'),
-                    '#!/bin/sh\nbody=$(cat)\nprintf "%s\\n" "$body" | /usr/bin/tee "$@"\ncase "$body" in\n  "[browser-ai-webgpu] completed "*) exit "$FAKE_FOOTER_EXIT" ;;\n  "pnpm called: "*) exit "$FAKE_TEE_EXIT" ;;\nesac\n',
-                    { mode: 0o755 }
-                );
-                const runnerTemp = join(directory, 'runner temp');
-                if (allowStaging) {
-                    mkdirSync(runnerTemp);
-                }
-                const runnerLink = join(directory, 'runner-link');
-                symlinkSync(runnerTemp, runnerLink, 'dir');
-                const githubOutput = join(directory, 'output');
-                const summaryFile = 'vite-native-crash.json';
-                const summaryBytes = '{"signal":"SIGSEGV","frames":[{"imageOffset":33}]}\n';
-                const original = 'a previous checkout file';
-                if (summaryMode === 'existing') {
-                    writeFileSync(join(directory, summaryFile), original);
-                }
-                const result = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', admissionRun], {
-                    cwd: directory,
-                    encoding: 'utf8',
-                    env: {
-                        ...process.env,
-                        DEBUG: 'pw:api,pw:browser',
-                        FAKE_PNPM_EXIT: String(commandExit),
-                        FAKE_TEE_EXIT: String(teeExit),
-                        FAKE_FOOTER_EXIT: String(footerExit),
-                        FAKE_SUMMARY: summaryMode,
-                        FIXTURE_SUMMARY: summaryBytes,
-                        FIXTURE_COLLECTOR_MODULE: pathToFileURL(
-                            join(repositoryRoot, 'scripts/browserAiMacCrashSummary.ts')
-                        ).href,
-                        NODE_BINARY: process.execPath,
-                        RUNNER_TEMP: runnerLink,
-                        GITHUB_OUTPUT: githubOutput,
-                        PATH: `${directory}${delimiter}${process.env.PATH ?? ''}`,
-                    },
-                    timeout: 10_000,
-                });
-                expect(result.error).toBeUndefined();
-                expect(result.status).toBe(expected);
-                const log = readFileSync(join(directory, BROWSER_AI_WEBGPU_LOG), 'utf8');
-                expect(log).toContain('pnpm called: test:e2e:browser-ai-webgpu-admission; DEBUG=pw:api,pw:browser');
-                expect(log).toMatch(/\[browser-ai-webgpu\] started \d{4}-\d{2}-\d{2}T/);
-                expect(log).toContain(`command=${commandExit} log=${teeExit}`);
-                const staging = readFileSync(join(directory, 'child-directory'), 'utf8');
-                const rootFiles = readdirSync(directory);
-                const readIfWritten = (name: string): string | undefined =>
-                    rootFiles.includes(name) ? readFileSync(join(directory, name), 'utf8') : undefined;
-                expect(Boolean(staging)).toBe(allowStaging);
-                expect(dirname(staging)).toBe(allowStaging ? realpathSync(runnerTemp) : '.');
-                expect(staging ? statSync(staging).mode & 0o777 : undefined).toBe(allowStaging ? 0o700 : undefined);
-                expect(readIfWritten('collector')).toBe(
-                    commandExit && allowStaging ? `scripts/browserAiMacCrashSummary.ts\n${staging}` : undefined
-                );
-                expect(readIfWritten('output'), readIfWritten('collector-error')).toBe(
-                    summaryMode === 'fresh' ? 'crash-summary=vite-native-crash.json\n' : undefined
-                );
-                const expectedSummary = { missing: undefined, fresh: summaryBytes, existing: original };
-                expect(readIfWritten(summaryFile)).toBe(expectedSummary[summaryMode]);
-                expect(rootFiles).not.toEqual(expect.arrayContaining(['start.json']));
-                expect(rootFiles).not.toEqual(expect.arrayContaining(['exit.json']));
-            } finally {
-                rmSync(directory, { recursive: true, force: true });
-            }
-        }
-
-        for (const runner of ['self-hosted', 'macos-14', 'macos-15-large', 'macos-15-xlarge']) {
-            const premiumRunner = asRecord(structuredClone(heavyWorkflow), `${runner} Browser AI heavyWorkflow`);
-            jobAt(premiumRunner, BROWSER_AI_WEBGPU_JOB)['runs-on'] = runner;
-            expect(() => assertBrowserAiWebGpuJob(premiumRunner)).toThrow(
-                'Browser AI WebGPU job must use the standard macos-15 runner'
-            );
-        }
-
-        const fastLane = asRecord(structuredClone(heavyWorkflow), 'fast-lane Browser AI heavyWorkflow');
-        jobAt(fastLane, BROWSER_AI_WEBGPU_JOB).if = "needs.decide.outputs.e2e == 'true'";
-        expect(() => assertBrowserAiWebGpuJob(fastLane)).toThrow(
-            'Browser AI WebGPU job must retain its selected hardware condition'
-        );
-
-        const defaultMatrix = asRecord(structuredClone(heavyWorkflow), 'default-matrix Browser AI heavyWorkflow');
-        stepNamed(jobAt(defaultMatrix, BROWSER_AI_WEBGPU_JOB), 'Run Browser AI WebGPU admission').run =
-            'pnpm test:e2e tests/e2e/browserAiWebGpuAdmission.spec.ts';
-        expect(() => assertBrowserAiWebGpuJob(defaultMatrix)).toThrow(
-            'Browser AI WebGPU job must run the dedicated hardware command'
-        );
-
-        const unboundedAdmission = asRecord(structuredClone(heavyWorkflow), 'unbounded Browser AI admission');
-        delete stepNamed(jobAt(unboundedAdmission, BROWSER_AI_WEBGPU_JOB), 'Run Browser AI WebGPU admission')[
-            'timeout-minutes'
-        ];
-        expect(() => assertBrowserAiWebGpuJob(unboundedAdmission)).toThrow(
-            'Browser AI WebGPU admission must fail before the job limit with Playwright diagnostics'
-        );
-
-        const skippedDiagnostics = asRecord(structuredClone(heavyWorkflow), 'skipped Browser AI diagnostics');
-        stepNamed(jobAt(skippedDiagnostics, BROWSER_AI_WEBGPU_JOB), 'Upload Browser AI WebGPU diagnostics').if =
-            '${{ success() }}';
-        expect(() => assertBrowserAiWebGpuJob(skippedDiagnostics)).toThrow(
-            'Browser AI WebGPU diagnostics must upload only the log, failure traces and exact crash summary'
-        );
-
-        const broadDiagnostics = asRecord(structuredClone(heavyWorkflow), 'broad Browser AI diagnostics');
-        const broadUpload = stepNamed(
-            jobAt(broadDiagnostics, BROWSER_AI_WEBGPU_JOB),
-            'Upload Browser AI WebGPU diagnostics'
-        );
-        recordAt(broadUpload, 'with').path = [...BROWSER_AI_WEBGPU_DIAGNOSTIC_PATHS, 'test-results/**'].join('\n');
-        expect(() => assertBrowserAiWebGpuJob(broadDiagnostics)).toThrow(
-            'Browser AI WebGPU diagnostics must upload only the log, failure traces and exact crash summary'
-        );
-
-        const unboundedHeavyInstall = asRecord(structuredClone(heavyWorkflow), 'unbounded Browser AI heavyWorkflow');
-        delete stepNamed(jobAt(unboundedHeavyInstall, BROWSER_AI_WEBGPU_JOB), 'Install Chromium')['timeout-minutes'];
-        expect(() => assertBrowserAiWebGpuJob(unboundedHeavyInstall)).toThrow(
-            'Browser AI WebGPU must bound every named step'
-        );
 
         const unboundedNightlyInstall = asRecord(structuredClone(nightly), 'unbounded Browser AI nightly');
         delete stepNamed(jobAt(unboundedNightlyInstall, BROWSER_AI_WEBGPU_JOB), 'Install Chromium')['timeout-minutes'];
         expect(() => assertNightlyBrowserAiWebGpuJob(unboundedNightlyInstall)).toThrow(
             'Browser AI WebGPU job must bound its Chromium install so a stalled download fails fast'
-        );
-
-        const disconnectedGate = asRecord(structuredClone(heavyWorkflow), 'disconnected Browser AI heavy workflow');
-        const heavyGateNeeds = arrayAt(jobAt(disconnectedGate, 'heavy-gate'), 'needs');
-        heavyGateNeeds.splice(heavyGateNeeds.indexOf(BROWSER_AI_WEBGPU_JOB), 1);
-        expect(() => assertBrowserAiWebGpuJob(disconnectedGate)).toThrow(
-            'the heavy summary must depend on the Browser AI WebGPU job'
         );
 
         const indirectPackageScript = asRecord(structuredClone(packageManifest), 'indirect package manifest');
@@ -6718,8 +6296,13 @@ exec "$NODE_BINARY" --input-type=module -e '
                         '  process.exit(0);',
                         '}',
                         "if (args[0] === 'issue' && args[1] === 'create' && process.env.GH_LOOKUP_RESULT === '') {",
-                        "  if (args.length !== 14 || args[2] !== '--repo' || args[3] !== 'owner/repository' || args[4] !== '--title' || args[5] !== 'ci(nightly): health gates red on main' || args[6] !== '--body' || args[8] !== '--label' || args[9] !== 'bug' || args[10] !== '--label' || args[11] !== 'status:ready' || args[12] !== '--label' || args[13] !== 'priority:P1') fail();",
+                        "  if (args.length !== 12 || args[2] !== '--repo' || args[3] !== 'owner/repository' || args[4] !== '--title' || args[5] !== 'ci(nightly): health gates red on main' || args[6] !== '--body' || args[8] !== '--label' || args[9] !== 'bug' || args[10] !== '--label' || args[11] !== 'priority:P1') fail();",
                         "  if (!args[7].includes('Failing jobs: e2e-report') || !args[7].includes('https://github.com/owner/repository/actions/runs/1')) fail();",
+                        '  append();',
+                        "  process.stdout.write('https://github.com/owner/repository/issues/88\\n');",
+                        '  process.exit(0);',
+                        '}',
+                        "if (args[0] === 'api' && args[1] === '--method' && args[2] === 'PATCH' && args[3] === 'repos/owner/repository/issues/88' && args[4] === '-f' && args[5] === 'status=Todo') {",
                         '  append();',
                         '  process.exit(0);',
                         '}',
@@ -6756,13 +6339,22 @@ exec "$NODE_BINARY" --input-type=module -e '
         };
 
         const createCalls = runReporter('');
-        expect(createCalls).toHaveLength(2);
+        expect(createCalls).toHaveLength(3);
         expect(createCalls[0]).toEqual(expect.arrayContaining(['issue', 'list']));
+        expect(createCalls[2]).toEqual([
+            'api',
+            '--method',
+            'PATCH',
+            'repos/owner/repository/issues/88',
+            '-f',
+            'status=Todo',
+        ]);
         const createCall = createCalls[1];
         if (createCall === undefined) {
             throw new Error('nightly issue create call was not captured');
         }
         expect(createCall.slice(0, 2)).toEqual(['issue', 'create']);
+        expect(createCall).not.toContain('status:ready');
         const createdBody = createCall[7];
         expect(createdBody).toContain('Failing jobs: e2e-report');
         expect(createdBody).toContain('https://github.com/owner/repository/actions/runs/1');
@@ -6779,35 +6371,35 @@ exec "$NODE_BINARY" --input-type=module -e '
         expect(updateCall[6]).toContain('https://github.com/owner/repository/actions/runs/1');
     });
 
-    // Timeout: 32 spawns x SPAWN_CEILING_MS.
-    it('requires selected PR and browser checks to succeed, including after cancellation', () => {
-        const gateScript = assertGateContract(workflow, 'gate', 'Gate', GATE_CONDITION);
-        const selectedMatrix = JSON.stringify({ include: [{ id: 1, specs: ['tests/e2e/export.spec.ts'] }] });
+    // Timeout: 20 spawns x SPAWN_CEILING_MS.
+    it('requires selected PR checks to succeed, including after cancellation', () => {
+        const gateScript = assertGateContract(workflow);
         const requiredResults = (codeql: 'true' | 'false', overrides: Record<string, JobResult> = {}) =>
             JSON.stringify({
                 scope: {
                     result: overrides.scope ?? 'success',
-                    outputs: { matrix: selectedMatrix, browser: 'true', 'browser-ai': 'false', codeql },
+                    outputs: { codeql },
                 },
-                'e2e-build': { result: overrides['e2e-build'] ?? 'success' },
                 validation: { result: overrides.validation ?? 'success' },
-                affected: { result: overrides.affected ?? 'success' },
                 codeql: { result: overrides.codeql ?? (codeql === 'true' ? 'success' : 'skipped') },
             });
-        const gateStatus = (results: string, draft = 'false') =>
-            runResultsGuard(gateScript, results, { MATRIX: selectedMatrix, DRAFT: draft });
+        const gateStatus = (results: string, draft = 'false') => runResultsGuard(gateScript, results, { DRAFT: draft });
         expect(gateStatus(requiredResults('true'))).toBe(0);
         expect(gateStatus(requiredResults('false'))).toBe(0);
-        for (const dependency of ['scope', 'e2e-build', 'validation', 'affected', 'codeql']) {
+        for (const dependency of ['scope', 'validation', 'codeql']) {
             for (const result of ['failure', 'cancelled', 'skipped'] as const) {
                 expect(gateStatus(requiredResults('true', { [dependency]: result }))).not.toBe(0);
             }
         }
+        const failedPreflight = JSON.stringify({
+            scope: { result: 'failure', outputs: {} },
+            validation: { result: 'skipped' },
+            codeql: { result: 'skipped' },
+        });
+        expect(runResultsGuard(gateScript, failedPreflight, { DRAFT: 'false' })).not.toBe(0);
         const draft = JSON.stringify({
             scope: { result: 'skipped', outputs: {} },
-            'e2e-build': { result: 'skipped' },
             validation: { result: 'skipped' },
-            affected: { result: 'skipped' },
             codeql: { result: 'skipped' },
         });
         expect(gateStatus(draft, 'true')).not.toBe(0);
@@ -6817,7 +6409,6 @@ exec "$NODE_BINARY" --input-type=module -e '
                 ...process.env,
                 RESULTS: requiredResults('false'),
                 DRAFT: 'true',
-                MATRIX: selectedMatrix,
             },
         });
         expect(passingDraft.status).not.toBe(0);
@@ -6825,15 +6416,45 @@ exec "$NODE_BINARY" --input-type=module -e '
         expect(
             spawnSync('bash', ['-c', gateScript], {
                 encoding: 'utf8',
-                env: { ...process.env, RESULTS: draft, DRAFT: 'true', MATRIX: '' },
+                env: { ...process.env, RESULTS: draft, DRAFT: 'true' },
             }).stdout
         ).toMatch(/^::error title=Gate refused::pull request is a draft\n/u);
         expect(gateStatus(requiredResults('false', { codeql: 'success' }))).not.toBe(0);
-        expect(gateStatus(requiredResults('true').replace('"browser":"true"', '"browser":""'))).not.toBe(0);
+        // A successful scope that publishes no CodeQL verdict, or one that is not exactly
+        // true or false, must refuse: the planner's answer decides whether CodeQL may skip.
+        const withCodeqlOutput = (output: unknown): string =>
+            JSON.stringify({
+                scope: { result: 'success', outputs: output === undefined ? {} : { codeql: output } },
+                validation: { result: 'success' },
+                codeql: { result: 'skipped' },
+            });
+        const unpublishedVerdicts = [undefined, '', 'TRUE', 'yes'];
+        for (const verdict of unpublishedVerdicts) {
+            expect(gateStatus(withCodeqlOutput(verdict)), JSON.stringify(verdict)).not.toBe(0);
+        }
+        expect(
+            gateStatus(
+                JSON.stringify({
+                    scope: { result: 'success' },
+                    validation: { result: 'success' },
+                    codeql: { result: 'skipped' },
+                })
+            )
+        ).not.toBe(0);
+        // The cases bite: a Gate that read an unknown verdict as "may skip" would pass them.
+        expect(gateScript).toContain('else false end');
+        const permissiveGate = gateScript.replace('else false end', 'else true end');
+        expect(permissiveGate).not.toBe(gateScript);
+        expect(runResultsGuard(permissiveGate, withCodeqlOutput(''), { DRAFT: 'false' })).toBe(0);
+        expect(runResultsGuard(permissiveGate, withCodeqlOutput(undefined), { DRAFT: 'false' })).toBe(0);
+        // An end-to-end job smuggled back into the needs is refused: the key set is exact.
+        expect(
+            gateStatus(requiredResults('true').replace('"validation"', '"affected":{"result":"success"},"validation"'))
+        ).not.toBe(0);
         expect(gateStatus('{}')).not.toBe(0);
         const renamedGate = asRecord(structuredClone(workflow), 'renamed gate workflow');
         jobAt(renamedGate, 'gate').name = 'Health summary';
-        expect(() => assertGateContract(renamedGate, 'gate', 'Gate', GATE_CONDITION)).toThrow(
+        expect(() => assertGateContract(renamedGate)).toThrow(
             'the Gate job must retain its stable name and cancellation condition'
         );
 
@@ -6842,103 +6463,15 @@ exec "$NODE_BINARY" --input-type=module -e '
         // guard observed.
         const softenedGate = asRecord(structuredClone(workflow), 'softened gate workflow');
         jobAt(softenedGate, 'gate')['continue-on-error'] = true;
-        expect(() => assertGateContract(softenedGate, 'gate', 'Gate', GATE_CONDITION)).toThrow(
-            'the Gate job must not continue on error'
-        );
+        expect(() => assertGateContract(softenedGate)).toThrow('the Gate job must not continue on error');
 
         // A conditional guard step can skip, and a skipped step fails
         // nothing: the job then succeeds unconditionally.
         const conditionalGateGuard = asRecord(structuredClone(workflow), 'conditional-guard gate workflow');
         stepNamed(jobAt(conditionalGateGuard, 'gate'), 'Require selected checks to succeed').if = 'false';
-        expect(() => assertGateContract(conditionalGateGuard, 'gate', 'Gate', GATE_CONDITION)).toThrow(
+        expect(() => assertGateContract(conditionalGateGuard)).toThrow(
             "the gate guard step must use its job's cancellation condition"
         );
-
-        const heavyGateScript = assertGateContract(
-            heavyWorkflow,
-            'heavy-gate',
-            'HeavyGate',
-            INTERMEDIATE_GATE_CONDITION
-        );
-        const browserResults = (e2e: JobResult, report: JobResult, hardware: JobResult) =>
-            JSON.stringify({
-                e2e: { result: e2e },
-                'e2e-report': { result: report },
-                'browser-ai-webgpu': { result: hardware },
-            });
-        const emptyMatrix = JSON.stringify({ include: [] });
-        expect(
-            runResultsGuard(heavyGateScript, browserResults('success', 'success', 'skipped'), {
-                MATRIX: selectedMatrix,
-                BROWSER_AI: 'false',
-            })
-        ).toBe(0);
-        expect(
-            runResultsGuard(heavyGateScript, browserResults('skipped', 'skipped', 'skipped'), {
-                MATRIX: emptyMatrix,
-                BROWSER_AI: 'false',
-            })
-        ).toBe(0);
-        expect(
-            runResultsGuard(heavyGateScript, browserResults('success', 'success', 'success'), {
-                MATRIX: selectedMatrix,
-                BROWSER_AI: 'true',
-            })
-        ).toBe(0);
-        for (const result of ['failure', 'cancelled', 'skipped'] as const) {
-            expect(
-                runResultsGuard(heavyGateScript, browserResults(result, 'success', 'skipped'), {
-                    MATRIX: selectedMatrix,
-                    BROWSER_AI: 'false',
-                })
-            ).not.toBe(0);
-        }
-        expect(
-            runResultsGuard(heavyGateScript, browserResults('success', 'skipped', 'skipped'), {
-                MATRIX: selectedMatrix,
-                BROWSER_AI: 'false',
-            })
-        ).not.toBe(0);
-        expect(
-            runResultsGuard(heavyGateScript, browserResults('success', 'success', 'skipped'), {
-                MATRIX: selectedMatrix,
-                BROWSER_AI: 'true',
-            })
-        ).not.toBe(0);
-        expect(
-            runResultsGuard(heavyGateScript, browserResults('skipped', 'skipped', 'skipped'), {
-                MATRIX: '{"include":[{"id":1,"specs":[]}]}',
-                BROWSER_AI: 'false',
-            })
-        ).not.toBe(0);
-
-        const cancelledHeavyJob = asRecord(structuredClone(heavyWorkflow), 'cancelled heavy job');
-        jobAt(cancelledHeavyJob, 'heavy-gate').if = GATE_CONDITION;
-        expect(() =>
-            assertGateContract(cancelledHeavyJob, 'heavy-gate', 'HeavyGate', INTERMEDIATE_GATE_CONDITION)
-        ).toThrow();
-        const cancelledHeavyStep = asRecord(structuredClone(heavyWorkflow), 'cancelled heavy step');
-        stepNamed(jobAt(cancelledHeavyStep, 'heavy-gate'), 'Require selected browser jobs to succeed').if =
-            GATE_CONDITION;
-        expect(() =>
-            assertGateContract(cancelledHeavyStep, 'heavy-gate', 'HeavyGate', INTERMEDIATE_GATE_CONDITION)
-        ).toThrow();
-
-        const softenedHeavyGate = asRecord(structuredClone(heavyWorkflow), 'softened heavy gate heavyWorkflow');
-        jobAt(softenedHeavyGate, 'heavy-gate')['continue-on-error'] = true;
-        expect(() =>
-            assertGateContract(softenedHeavyGate, 'heavy-gate', 'HeavyGate', INTERMEDIATE_GATE_CONDITION)
-        ).toThrow('the HeavyGate job must not continue on error');
-
-        const conditionalHeavyGateGuard = asRecord(
-            structuredClone(heavyWorkflow),
-            'conditional-guard heavy gate heavyWorkflow'
-        );
-        stepNamed(jobAt(conditionalHeavyGateGuard, 'heavy-gate'), 'Require selected browser jobs to succeed').if =
-            'false';
-        expect(() =>
-            assertGateContract(conditionalHeavyGateGuard, 'heavy-gate', 'HeavyGate', INTERMEDIATE_GATE_CONDITION)
-        ).toThrow("the heavy-gate guard step must use its job's cancellation condition");
     }, 320_000);
 
     // Timeout: 37 spawns x SPAWN_CEILING_MS.
@@ -6967,7 +6500,6 @@ exec "$NODE_BINARY" --input-type=module -e '
             PROFILE: 'tooling',
             WEB: 'true',
             UNCLASSIFIED: 'true',
-            BROWSER: 'false',
         });
         const selected = new Set(selectedPrValidationJobs(scope));
         const results: Record<string, { result: string; outputs?: UnknownRecord }> = Object.fromEntries(
@@ -6990,7 +6522,6 @@ exec "$NODE_BINARY" --input-type=module -e '
             RUST: 'true',
             SERVER: 'true',
             WEB: 'true',
-            BROWSER: 'true',
         });
         const broadSelected = new Set(selectedPrValidationJobs(broadScope));
         const full: Record<string, { result: string; outputs?: UnknownRecord }> = Object.fromEntries(
@@ -7020,10 +6551,39 @@ exec "$NODE_BINARY" --input-type=module -e '
             delete missingJob[job];
             expect(run(missingJob)).not.toBe(0);
         }
+        // Lint, boundaries and static are selected on every code-bearing head, so the result must refuse a
+        // failed, cancelled, skipped or missing run of each, in the tooling fixture and the broad one.
+        for (const fixture of [results, full]) {
+            for (const job of ['lint', 'boundaries', 'static']) {
+                expect(fixture[job]?.result, `${job} must be selected in the fixture`).toBe('success');
+                for (const outcome of ['failure', 'cancelled', 'skipped']) {
+                    expect(run({ ...fixture, [job]: { result: outcome } }), `${job} ${outcome}`).not.toBe(0);
+                }
+                const withoutJob = Object.fromEntries(Object.entries(fixture).filter(([name]) => name !== job));
+                expect(run(withoutJob), `${job} missing`).not.toBe(0);
+            }
+        }
+        // A head that carries only prose selects neither lint nor boundaries; running them is refused.
+        const docsScope = runScopeScript(assertScopeContract(validationWorkflow), 'pull_request', {
+            PROFILE: 'docs',
+        });
+        expect(docsScope.code).toBe('false');
+        const docsSelected = new Set(selectedPrValidationJobs(docsScope));
+        const docs: Record<string, { result: string; outputs?: UnknownRecord }> = Object.fromEntries(
+            VALIDATION_JOBS.filter((job) => job !== 'validation-gate').map((job) => [
+                job,
+                { result: docsSelected.has(job) ? 'success' : 'skipped' },
+            ])
+        );
+        docs.decide = { result: 'success', outputs: docsScope };
+        expect(run(docs)).toBe(0);
+        for (const job of ['lint', 'boundaries']) {
+            expect(run({ ...docs, [job]: { result: 'success' } }), `${job} ran on a docs head`).not.toBe(0);
+        }
         const wrongRequiredMode = cloneWorkflows('preliminary required validation');
         recordAt(jobAt(wrongRequiredMode.health, 'validation'), 'with').mode = 'preliminary';
         expect(() => assertJobGraph(wrongRequiredMode)).toThrow(
-            'required browser smoke must consume the affected scope'
+            'required validation must consume the affected profile'
         );
     }, 370_000);
 
@@ -7293,7 +6853,7 @@ exec "$NODE_BINARY" --input-type=module -e '
         expect(() => assertDailyDeployTrain(unvalidatedTrain)).toThrow('the daily deploy train must depend on codeql');
 
         const widenedTrain = asRecord(structuredClone(nightly), 'widened deploy train');
-        arrayAt(jobAt(widenedTrain, DEPLOY_WEB_JOB), 'needs').push('smoke');
+        arrayAt(jobAt(widenedTrain, DEPLOY_WEB_JOB), 'needs').push('collab-server');
         expect(() => assertDailyDeployTrain(widenedTrain)).toThrow(
             'the daily deploy train must depend on exactly the scheduled validation legs'
         );
@@ -7459,9 +7019,9 @@ exec "$NODE_BINARY" --input-type=module -e '
         );
 
         const gatingTrain = cloneWorkflows('gating deploy train');
-        arrayAt(jobAt(gatingTrain.heavy, 'heavy-gate'), 'needs').push(DEPLOY_WEB_JOB);
+        arrayAt(jobAt(gatingTrain.health, 'gate'), 'needs').push(DEPLOY_WEB_JOB);
         expect(() => assertDeployOutsideSummaries(gatingTrain)).toThrow(
-            'the daily deploy train must stay outside the heavy summary'
+            'the daily deploy train must stay outside the required Gate'
         );
     }, 70_000);
     describe('bounded child process trees', () => {

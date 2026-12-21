@@ -28,7 +28,7 @@ describe('NotificationToast', () => {
         injectDependencies(onNotification, { eventBus: mockEventBus });
     });
 
-    it('should show a toast anchored to top-right with inert pass-through when ui.notify fires', async () => {
+    it('should show a toast bottom-center above the status bar with inert pass-through when ui.notify fires', async () => {
         notifyHandlerRef.current = null;
         render(<NotificationToast />);
         await waitFor(() => {
@@ -39,8 +39,11 @@ describe('NotificationToast', () => {
         });
         const alert = screen.getByText('Hello', { selector: 'p' }).closest('div[class*=fixed]')!;
         expect(screen.getByRole('status')).toHaveTextContent('Hello');
-        expect(alert.className).toContain('top-14');
-        expect(alert.className).toContain('right-4');
+        expect(alert.className).toContain('bottom-16');
+        expect(alert.className).toContain('left-1/2');
+        expect(alert.className).toContain('-translate-x-1/2');
+        expect(alert.className).not.toContain('top-14');
+        expect(alert.className).not.toContain('right-4');
         expect(alert.className).toContain('pointer-events-none');
         expect(alert.className).toContain('z-[10000]');
 

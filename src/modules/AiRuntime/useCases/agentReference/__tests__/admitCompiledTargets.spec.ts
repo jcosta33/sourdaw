@@ -164,6 +164,38 @@ describe('compiled target admission across one batch', () => {
             { batch: ADMITTED, fresh: ADMITTED },
         ]);
     });
+
+    it('reads the dependency track alone when the request neither selects nor narrows to an owner', () => {
+        const equalizers: CompiledSelectorTerms = { targetArgument: 'deviceId', where: { name: 'EQ' } };
+        const eqTrack = (id: string, name: string) =>
+            createTrack(id, name, {
+                devices: [{ id: `${id}-eq`, name: 'EQ', type: 'builtin-eq', bypassed: false }],
+            });
+        const context = createProjectContext([eqTrack('track-vocals', 'Vocals'), eqTrack('track-keys', 'Keys')]);
+        const call = (targetId: string): CompiledTargetCallTerms => ({
+            argument: 'deviceId',
+            capability: 'device',
+            context,
+            dependencyId: 'track-keys',
+            referenceResolved: false,
+            selectorTerms: equalizers,
+            targetIds: [targetId],
+        });
+
+        // "the EQ" is read on the Keys track the call depends on, never on the Vocals track beside it.
+        expect(admitInOneBatch('Bypass the EQ', [call('track-keys-eq'), call('track-vocals-eq')])).toEqual([
+            { batch: ADMITTED, fresh: ADMITTED },
+            { batch: UNAUTHORIZED, fresh: UNAUTHORIZED },
+        ]);
+    });
+
+    it('reads a singular stated name as the plural track it names, so "leave the drum alone" refuses Drums', () => {
+        const context = createProjectContext([createTrack('track-drums', 'Drums'), createTrack('track-keys', 'Keys')]);
+        const prompt = 'Mute every track; leave the drum alone';
+
+        expect(createAdmission(prompt)(muteTerms(context, 'track-drums'))).toEqual(UNAUTHORIZED);
+        expect(createAdmission(prompt)(muteTerms(context, 'track-keys'))).toEqual(ADMITTED);
+    });
 });
 
 const vocals = createTrack('track-vocals', 'Vocals');

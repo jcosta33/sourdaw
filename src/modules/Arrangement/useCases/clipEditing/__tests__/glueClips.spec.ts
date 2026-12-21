@@ -326,8 +326,22 @@ describe('glueClips', () => {
         const [midiInput] = midiCall;
         expect(midiInput).toEqual({
             sources: [
-                { clipId: 'b', beatOffset: 0, visibleStartBeat: 0, visibleEndBeat: 4 },
-                { clipId: 'a', beatOffset: 4, visibleStartBeat: 0, visibleEndBeat: 4 },
+                {
+                    clipId: 'b',
+                    beatOffset: 0,
+                    timelineStartBeat: 0,
+                    timelineEndBeat: 4,
+                    visibleStartBeat: 0,
+                    visibleEndBeat: 4,
+                },
+                {
+                    clipId: 'a',
+                    beatOffset: 4,
+                    timelineStartBeat: 4,
+                    timelineEndBeat: 8,
+                    visibleStartBeat: 0,
+                    visibleEndBeat: 4,
+                },
             ],
             targetClipId: 'merged-clip',
         });

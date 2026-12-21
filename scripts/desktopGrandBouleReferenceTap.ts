@@ -1,13 +1,16 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type Readable } from 'node:stream';
+import { performance } from 'node:perf_hooks';
+import { Readable } from 'node:stream';
 
 import { type Page } from 'playwright';
 
 import { compareGrandBouleReferencePair, MAX_REFERENCE_CAPTURE_BYTES } from './desktopGrandBouleReferencePair.ts';
 import { readStableRegularFile } from './proveDesktopFermenter.ts';
 
+// Matches ReturnChannelFD in the helper and the fourth stdio slot below.
+const RETURN_PIPE_FD = 3;
 const TOOL_TIMEOUT_MS = 12000;
 const STOP_TIMEOUT_MS = 5000;
 const INFO = `<?xml version="1.0" encoding="UTF-8"?>
@@ -142,13 +145,28 @@ function parseObservation(line: string): StartupObservation | null {
     return { operation, phase: 'returned', elapsedMs, status };
 }
 
-function readStartup(stdout: Readable) {
+const NATIVE_CHANNEL_FAULTS = [
+    'unavailable',
+    'nonblocking-failure',
+    'signal-safety-failure',
+    'entry-dropped',
+    'return-dropped',
+] as const;
+type NativeChannelFault = (typeof NATIVE_CHANNEL_FAULTS)[number];
+
+function readStartup(stdout: Readable | null) {
     const ready = Promise.withResolvers<'ready'>();
     let pending = '';
     let discarding = false;
     let stageCount = 0;
     const startupTrace: StartupObservation[] = [];
+    const channelFaults: NativeChannelFault[] = [];
     function acceptLine(line: string) {
+        const fault = NATIVE_CHANNEL_FAULTS.find((candidate) => line === `return-channel ${candidate}`);
+        if (fault && !channelFaults.includes(fault)) {
+            channelFaults.push(fault);
+            return;
+        }
         if (line === `stage ${stageCount + 1}` && stageCount < STARTUP_STAGES.length) {
             stageCount += 1;
             return;
@@ -162,8 +180,8 @@ function readStartup(stdout: Readable) {
             startupTrace.push(observation);
         }
     }
-    stdout.setEncoding('utf8');
-    stdout.on('data', (part: string) => {
+    stdout?.setEncoding('utf8');
+    stdout?.on('data', (part: string) => {
         for (const character of part) {
             if (character === '\n') {
                 if (!discarding) {
@@ -185,8 +203,61 @@ function readStartup(stdout: Readable) {
     });
     return {
         ready: ready.promise,
-        snapshot: () => ({ lastStartupStage: STARTUP_STAGES[stageCount - 1] ?? null, trace: startupTrace.slice() }),
+        snapshot: () => ({
+            lastStartupStage: STARTUP_STAGES[stageCount - 1] ?? null,
+            trace: startupTrace.slice(),
+            channelFaults: channelFaults.slice(),
+        }),
     };
+}
+
+type ChannelState = 'open' | 'closed' | 'unavailable' | 'malformed' | 'read-error';
+type IndependentEvidence = {
+    sourceCreateEntry: 'observed' | 'unknown';
+    sourceCreateReturn: 'observed' | 'unknown';
+    channelState: ChannelState;
+    nativeChannelFaults: NativeChannelFault[];
+    exitObservedBeforeDeadline: boolean;
+};
+
+type IndependentChannelSnapshot = Pick<
+    IndependentEvidence,
+    'sourceCreateEntry' | 'sourceCreateReturn' | 'channelState'
+>;
+
+function readIndependentReturn(stream: Readable | null, deadline: number): () => IndependentChannelSnapshot {
+    const expected = 'entered\nreturned\n';
+    let matched = 0;
+    let channelState: ChannelState = stream ? 'open' : 'unavailable';
+    stream?.setEncoding('utf8');
+    stream?.on('data', (part: string) => {
+        if (performance.now() > deadline || channelState !== 'open') {
+            return;
+        }
+        for (const character of part) {
+            if (matched >= expected.length || character !== expected[matched]) {
+                channelState = 'malformed';
+                break;
+            }
+            matched += 1;
+        }
+    });
+    stream?.on('error', () => {
+        if (performance.now() <= deadline) {
+            channelState = 'read-error';
+        }
+    });
+    stream?.on('end', () => {
+        if (performance.now() <= deadline && channelState === 'open') {
+            channelState =
+                matched === 0 || matched === 'entered\n'.length || matched === expected.length ? 'closed' : 'malformed';
+        }
+    });
+    return () => ({
+        sourceCreateEntry: matched >= 'entered\n'.length ? ('observed' as const) : ('unknown' as const),
+        sourceCreateReturn: matched === expected.length ? ('observed' as const) : ('unknown' as const),
+        channelState,
+    });
 }
 
 type CaptureResult =
@@ -196,6 +267,7 @@ type CaptureResult =
           reason: 'tap-admission';
           startupFailure: StartupFailure;
           startupTrace: StartupObservation[];
+          independentEvidence?: IndependentEvidence;
       }
     | {
           state: 'unavailable';
@@ -203,6 +275,7 @@ type CaptureResult =
           startupFailure: 'timeout';
           lastStartupStage: StartupStage | null;
           startupTrace: StartupObservation[];
+          independentEvidence: IndependentEvidence;
       }
     | { state: 'unavailable'; reason: 'process-id' | 'tap-ended-early' | 'tap-exit' | 'capture-files' };
 
@@ -220,14 +293,28 @@ export async function captureReferencePair(
     const source = join(directory, 'source.bin');
     const input = join(directory, 'input.bin');
     const child = spawn(helper, [String(pid), realpathSync(binary), source, input], {
-        stdio: ['ignore', 'pipe', 'ignore'],
+        stdio: ['ignore', 'pipe', 'ignore', 'pipe'],
     });
     const exited = Promise.withResolvers<{ code: number | null }>();
     child.once('error', () => exited.resolve({ code: null }));
     child.once('close', (code) => exited.resolve({ code }));
+    const observationDeadline = performance.now() + TOOL_TIMEOUT_MS;
+    let exitObserved = false;
+    child.once('exit', () => {
+        exitObserved = performance.now() <= observationDeadline;
+    });
+    const independentReturn = readIndependentReturn(
+        child.stdio[RETURN_PIPE_FD] instanceof Readable ? child.stdio[RETURN_PIPE_FD] : null,
+        observationDeadline
+    );
     const reader = readStartup(child.stdout);
     const startup = await within(Promise.race([reader.ready, exited.promise]), TOOL_TIMEOUT_MS);
-    const { lastStartupStage, trace } = reader.snapshot();
+    const { lastStartupStage, trace, channelFaults } = reader.snapshot();
+    const independentEvidence: IndependentEvidence = {
+        ...independentReturn(),
+        nativeChannelFaults: channelFaults,
+        exitObservedBeforeDeadline: exitObserved,
+    };
     let endedEarly = false;
     let exit: { code: number | null } | null;
     try {
@@ -250,11 +337,25 @@ export async function captureReferencePair(
             startupFailure: 'timeout',
             lastStartupStage,
             startupTrace: trace,
+            independentEvidence,
         };
     }
     if (startup !== 'ready') {
         const failure = STARTUP_FAILURE_BY_EXIT[startup.code ?? 0] ?? 'child-failure';
-        return { state: 'unavailable', reason: 'tap-admission', startupFailure: failure, startupTrace: trace };
+        const result: Extract<CaptureResult, { startupFailure: StartupFailure }> = {
+            state: 'unavailable',
+            reason: 'tap-admission',
+            startupFailure: failure,
+            startupTrace: trace,
+        };
+        if (
+            independentEvidence.sourceCreateEntry === 'observed' ||
+            (independentEvidence.channelState !== 'open' && independentEvidence.channelState !== 'closed') ||
+            channelFaults.length > 0
+        ) {
+            result.independentEvidence = independentEvidence;
+        }
+        return result;
     }
     if (endedEarly) {
         return { state: 'unavailable', reason: 'tap-ended-early' };

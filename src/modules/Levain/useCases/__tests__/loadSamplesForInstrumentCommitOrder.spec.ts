@@ -19,10 +19,10 @@ vi.mock('../../repositories/sampleLoader/fetchAndDecode', () => {
 });
 
 import { createDefaultPatch, type MicPositionType } from '../../models/LevainPatch';
+import { configureLevainZoneTableBuilder } from '../../ports/configureLevainZoneTableBuilder';
 import { decodedBankResource } from '../../repositories/sampleLoader/decodedBankResource';
 import { defaultLevainState, levainStore } from '../../stores/levainStore';
 import { autoLoadLevainSamples } from '../autoLoadSamples';
-import { configureLevainZoneTableBuilder } from '../configureLevainZoneTableBuilder';
 import { createLevainBridge } from '../levainParamBridge/helpers';
 
 // ---------------------------------------------------------------------------
@@ -136,6 +136,12 @@ function makeSequencedPort(replies: ReplyMode[]): {
     }
     const postMessage = vi.fn((message: unknown) => {
         if (!isRecord(message) || typeof message.loadToken !== 'number') {
+            return;
+        }
+        if (message.type === 'zoneDescriptorChunk') {
+            queueMicrotask(() =>
+                emit({ type: 'zoneDescriptorChunkWritten', loadToken: message.loadToken, start: message.start })
+            );
             return;
         }
         if (message.type === 'sampleChunk' || message.type === 'zoneTableChunk') {
@@ -301,7 +307,12 @@ describe('loadSamplesForInstrument — real autoLoadLevainSamples + real loader,
 
         await expect(bridge.loadSamplesForInstrument(deviceId, 'trumpet')).resolves.toBe('ready');
         expect(levainStore.value?.[deviceId]?.loadedMicPositions).toEqual([null, 'room']);
-        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'addZone', micId: 1 }));
+        expect(port.postMessage).toHaveBeenCalledWith(
+            expect.objectContaining({
+                type: 'zoneDescriptorChunk',
+                descriptors: expect.arrayContaining([expect.objectContaining({ micId: 1 })]),
+            })
+        );
         expect(port.postMessage).toHaveBeenCalledWith(
             expect.objectContaining({ type: 'reserveZoneTables', numMics: 2 })
         );

@@ -4,6 +4,7 @@ import {
     appendFileSync,
     chmodSync,
     existsSync,
+    lstatSync,
     mkdtempSync,
     mkdirSync,
     readFileSync,
@@ -82,7 +83,7 @@ const atomicJsonMarkerPath = resolve('scripts/__tests__/fixtures/atomicJsonMarke
 const { publishJson: publishFixtureJson } = createRequire(import.meta.url)(atomicJsonMarkerPath);
 const guardReadinessMarkersPath = resolve('scripts/__tests__/fixtures/guardReadinessMarkers.cjs');
 const fixtureTracePath = resolve('scripts/__tests__/fixtures/guardFixtureTrace.cjs');
-const { mark: markFixtureTrace } = createRequire(import.meta.url)(fixtureTracePath);
+const { mark: markFixtureTrace, collectMonotonic, renameWithTrace } = createRequire(import.meta.url)(fixtureTracePath);
 const { publishDescendantReady, publishRootPid } = createRequire(import.meta.url)(guardReadinessMarkersPath);
 
 function fixture(): string {
@@ -142,13 +143,19 @@ function isAlive(pid: number): boolean {
 async function waitUntil(
     predicate: () => boolean,
     timeoutMs = 10_000,
-    onStart?: (startedAt: number) => void
+    onStart?: (startedAt: number) => void,
+    onDeadline?: (start: bigint, end: bigint, expired: boolean) => void
 ): Promise<void> {
     const startedAt = Date.now();
     const deadline = startedAt + timeoutMs;
     onStart?.(startedAt);
     while (!predicate()) {
-        if (Date.now() >= deadline) {
+        const deadlineReadStart = onDeadline === undefined ? undefined : process.hrtime.bigint();
+        const expired = Date.now() >= deadline;
+        if (deadlineReadStart !== undefined) {
+            onDeadline?.(deadlineReadStart, process.hrtime.bigint(), expired);
+        }
+        if (expired) {
             throw new Error('storage fixture condition timed out');
         }
         await new Promise((resolve) => setTimeout(resolve, 20));
@@ -211,6 +218,107 @@ afterEach(async () => {
         rmSync(root, { recursive: true, force: true });
     }
     roots.length = 0;
+});
+
+describe('readiness timing evidence', () => {
+    it('accepts a marker visible when a delayed waiter resumes after its deadline', async () => {
+        const root = fixture();
+        const marker = join(root, 'ready.json');
+        const baseline = process.hrtime.bigint();
+        vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+        vi.setSystemTime(0);
+        const clock = vi.spyOn(Date, 'now');
+        try {
+            const waiting = waitUntil(() => existsSync(marker));
+            publishFixtureJson(
+                marker,
+                { ready: true },
+                {
+                    writeFileSync,
+                    renameSync: (...args: Parameters<typeof renameSync>) =>
+                        renameWithTrace(root, { renameSync }, ...args),
+                }
+            );
+            vi.setSystemTime(10_020);
+            await vi.advanceTimersByTimeAsync(20);
+            await expect(waiting).resolves.toBeUndefined();
+            expect(clock).toHaveBeenCalledTimes(2);
+            const evidence = collectMonotonic(root, baseline);
+            expect(evidence.markerRename.result).toBe('return');
+            expect(BigInt(evidence.markerRename.start)).toBeGreaterThanOrEqual(0n);
+            expect(evidence.parentTimerEntry).toBe('unknown');
+        } finally {
+            clock.mockRestore();
+            vi.useRealTimers();
+        }
+    });
+
+    it('times out on a false lookup even if the marker appears before the deadline comparison', async () => {
+        const root = fixture();
+        const marker = join(root, 'ready.json');
+        const baseline = process.hrtime.bigint();
+        const clock = vi.spyOn(Date, 'now').mockReturnValueOnce(0).mockReturnValueOnce(10_000);
+        let compared: boolean | undefined;
+        const brackets: { start: bigint; end: bigint }[] = [];
+        try {
+            await expect(
+                waitUntil(
+                    () => {
+                        const present = existsSync(marker);
+                        publishFixtureJson(
+                            marker,
+                            { ready: true },
+                            {
+                                writeFileSync,
+                                renameSync: (...args: Parameters<typeof renameSync>) =>
+                                    renameWithTrace(root, { renameSync }, ...args),
+                            }
+                        );
+                        return present;
+                    },
+                    10_000,
+                    undefined,
+                    (start, end, expired) => {
+                        compared = expired;
+                        brackets.push({ start, end });
+                    }
+                )
+            ).rejects.toThrow('storage fixture condition timed out');
+            expect(compared).toBe(true);
+            expect(brackets).toHaveLength(1);
+            const bracket = brackets[0];
+            if (bracket === undefined) {
+                throw new Error('missing deadline bracket');
+            }
+            expect(bracket.end >= bracket.start).toBe(true);
+            expect(existsSync(marker)).toBe(true);
+            expect(collectMonotonic(root, baseline).markerRename.result).toBe('return');
+        } finally {
+            clock.mockRestore();
+        }
+    });
+
+    it('times out before a genuinely late marker is published', async () => {
+        const root = fixture();
+        const marker = join(root, 'ready.json');
+        const clock = vi.spyOn(Date, 'now').mockReturnValueOnce(0).mockReturnValueOnce(10_000);
+        try {
+            await expect(waitUntil(() => existsSync(marker))).rejects.toThrow('storage fixture condition timed out');
+            expect(existsSync(marker)).toBe(false);
+            publishFixtureJson(marker, { ready: true });
+            expect(existsSync(marker)).toBe(true);
+        } finally {
+            clock.mockRestore();
+        }
+    });
+
+    it('reports missing and malformed timing records as unknown', () => {
+        const root = fixture();
+        const baseline = process.hrtime.bigint();
+        expect(collectMonotonic(root, baseline).markerRename).toBe('unknown');
+        writeFileSync(join(root, 'marker-rename-span'), '{bad');
+        expect(collectMonotonic(root, baseline).markerRename).toBe('unknown');
+    });
 });
 
 describe('atomic JSON fixture markers', () => {
@@ -535,11 +643,30 @@ async function runMarkedGuard(
     };
 }
 
+const storageTokenPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const recoveryCursorFiles = {
+    direct: '.recovery-cursor.direct',
+    claims: '.recovery-cursor.claims',
+} as const;
+
+function removeRecoveryCursors(root: string): void {
+    for (const name of Object.values(recoveryCursorFiles)) {
+        rmSync(join(root, name), { force: true });
+    }
+}
+
+// Map a chosen candidate offset to a random value in [0, 1), the inverse of the fallback's
+// Math.floor(value * count) selection.
+function randomAtOffset(count: number, offset: number): () => number {
+    return () => (offset + 0.5) / count;
+}
+
 function retainedStorageTokens(root: string): { direct: string[]; claims: string[] } {
     const storageRoot = join(root, 'storage');
     const direct = readdirSync(storageRoot)
-        .filter((name) => name !== '.claims')
+        .filter((name) => name !== '.claims' && !name.startsWith('.recovery-cursor.'))
         .map((token) => {
+            expect(storageTokenPattern.test(token)).toBe(true);
             expect(readOwner(join(storageRoot, token, 'tmp')).token).toBe(token);
             return token;
         });
@@ -1357,6 +1484,7 @@ setInterval(() => {}, 1000);
             mkdirSync(trace);
             writeFileSync(lifetime, 'alive');
             const observationStartedAt = Date.now();
+            const monotonicStartedAt = process.hrtime.bigint();
             // Every variable part reaches both programs by argv, never by program-text construction:
             // the descendant runs from its own file, so the spec builds no code from values.
             const descendantPath = join(root, 'descendant.cjs');
@@ -1368,7 +1496,7 @@ setInterval(() => {}, 1000);
                     'const mark = (stage) => require(traceWriter).mark(trace, stage);',
                     'mark("descendant-entry");',
                     'if (!fs.existsSync(lifetime)) process.exit(0);',
-                    'try { require(markerWriter).publishJson(marker, { pid: process.pid, tmp: require("node:os").tmpdir() }); mark("marker-published"); } catch { mark("marker-error"); process.exit(1); }',
+                    'try { const renameWithTrace = require(traceWriter).renameWithTrace; require(markerWriter).publishJson(marker, { pid: process.pid, tmp: require("node:os").tmpdir() }, { ...fs, renameSync: (...args) => renameWithTrace(trace, fs, ...args) }); mark("marker-published"); } catch { mark("marker-error"); process.exit(1); }',
                     'setInterval(() => { if (!fs.existsSync(lifetime)) process.exit(0); }, 1000);',
                 ].join(program === 'multiline program' ? '\n' : ' ')
             );
@@ -1387,11 +1515,13 @@ setInterval(() => {}, 1000);
                 'mark("parent-entry");',
                 'if (!fs.existsSync(lifetime)) process.exit(0);',
                 'fs.writeFileSync(rootMarker, String(process.pid));',
+                'const spawn = require("node:child_process").spawn;',
                 'setTimeout(() => {',
+                'require(traceWriter).markMonotonic(trace, "parent-timer-entry");',
                 'if (!fs.existsSync(lifetime)) return;',
                 'try {',
-                'const child = require("node:child_process").spawn(process.execPath, [descendantPath, marker, programExtra, markerWriter, trace, lifetime, traceWriter],',
-                '{ detached: true, stdio: "ignore", env: { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP, PATH: process.env.PATH } });',
+                'const child = require(traceWriter).launchWithTrace(trace, () => spawn(process.execPath, [descendantPath, marker, programExtra, markerWriter, trace, lifetime, traceWriter],',
+                '{ detached: true, stdio: "ignore", env: { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP, PATH: process.env.PATH } }));',
                 'child.on("spawn", () => mark("descendant-spawned"));',
                 'child.on("error", () => mark("descendant-spawn-error"));',
                 'child.unref();',
@@ -1490,17 +1620,28 @@ setInterval(() => {}, 1000);
             let lastPollAt = observationStartedAt;
             let observationEndedAt = observationStartedAt;
             let lastMarkerPresent = false;
+            let lookup: { start: bigint; end: bigint; present: boolean } | undefined;
+            let previousLookup: typeof lookup;
+            let deadlineRead: { start: bigint; end: bigint; expired: boolean } | undefined;
             let outcome = 'ready';
+            let emittedReceipt: unknown;
             try {
                 await waitUntil(
                     () => {
+                        previousLookup = lookup;
+                        const start = process.hrtime.bigint();
                         lastMarkerPresent = existsSync(marker);
+                        const end = process.hrtime.bigint();
+                        lookup = { start, end, present: lastMarkerPresent };
                         lastPollAt = Date.now();
                         return lastMarkerPresent;
                     },
                     readinessTimeoutMs,
                     (startedAt) => {
                         waitStartedAt = startedAt;
+                    },
+                    (start, end, expired) => {
+                        deadlineRead = { start, end, expired };
                     }
                 );
                 observationEndedAt = Date.now();
@@ -1527,22 +1668,55 @@ setInterval(() => {}, 1000);
                         return [];
                     }
                 });
-                console.log(
-                    JSON.stringify({
-                        fixtureReadiness: {
-                            scenario,
-                            program,
-                            outcome,
-                            deadlineMs: readinessTimeoutMs,
-                            waitStartedMs: waitStartedAt - observationStartedAt,
-                            lastPollMs: lastPollAt - observationStartedAt,
-                            observationEndedMs: observationEndedAt - observationStartedAt,
-                            lastMarkerPresent,
-                            observations,
-                            traceReadErrors,
+                const relativeNs = (value: unknown): string => {
+                    if (typeof value !== 'string' || !/^[0-9]{1,24}$/.test(value)) {
+                        return 'unknown';
+                    }
+                    const elapsed = BigInt(value) - monotonicStartedAt;
+                    return elapsed >= 0n && elapsed <= 60_000_000_000n ? String(elapsed) : 'unknown';
+                };
+                const relativeSpan = (span: { start: bigint; end: bigint } | undefined) => {
+                    if (span === undefined) {
+                        return 'unknown';
+                    }
+                    const start = relativeNs(String(span.start));
+                    const end = relativeNs(String(span.end));
+                    if (start === 'unknown' || end === 'unknown' || span.start > span.end) {
+                        return 'unknown';
+                    }
+                    return { start, end };
+                };
+                const output = JSON.stringify({
+                    fixtureReadiness: {
+                        scenario,
+                        program,
+                        outcome,
+                        deadlineMs: readinessTimeoutMs,
+                        lookup: { span: relativeSpan(lookup), present: lookup?.present ?? 'unknown' },
+                        previousLookup: {
+                            span: relativeSpan(previousLookup),
+                            present: previousLookup?.present ?? 'unknown',
                         },
-                    })
-                );
+                        deadlineRead: {
+                            span: relativeSpan(deadlineRead),
+                            expired: deadlineRead?.expired ?? 'unknown',
+                        },
+                        monotonicNs: collectMonotonic(trace, monotonicStartedAt),
+                        waitStartedMs: waitStartedAt - observationStartedAt,
+                        lastPollMs: lastPollAt - observationStartedAt,
+                        observationEndedMs: observationEndedAt - observationStartedAt,
+                        lastMarkerPresent,
+                        observations,
+                        traceReadErrors,
+                    },
+                });
+                const log = vi.spyOn(console, 'log');
+                try {
+                    console.log(output);
+                    emittedReceipt = log.mock.calls[0]?.[0];
+                } finally {
+                    log.mockRestore();
+                }
             }
             const started: { pid: number; tmp: string } = JSON.parse(readFileSync(marker, 'utf8'));
             const rootPid = Number(readFileSync(rootMarker, 'utf8'));
@@ -1583,6 +1757,48 @@ setInterval(() => {}, 1000);
             const recovery = await runMarkedGuard(root, 'provedFileState');
             expect(isAlive(started.pid)).toBe(false);
             expectMarkedRecovery(root, prior, recovery);
+            {
+                const receipt = JSON.parse(String(emittedReceipt));
+                expect(receipt).toMatchObject({
+                    fixtureReadiness: {
+                        deadlineMs: 10_000,
+                        lookup: { span: expect.anything(), present: true },
+                        previousLookup: { span: expect.anything(), present: expect.anything() },
+                        deadlineRead: { span: expect.anything(), expired: expect.anything() },
+                        monotonicNs: {
+                            parentTimerEntry: expect.any(String),
+                            parentLaunchIntent: expect.any(String),
+                            parentLaunch: expect.anything(),
+                            markerRenameIntent: expect.any(String),
+                            markerRename: expect.anything(),
+                            traceWriteError: expect.any(Boolean),
+                        },
+                    },
+                });
+                const { lookup, previousLookup, deadlineRead } = receipt.fixtureReadiness;
+                const validSpan = (span: unknown): boolean => {
+                    if (span === 'unknown') {
+                        return true;
+                    }
+                    if (typeof span !== 'object' || span === null || !('start' in span) || !('end' in span)) {
+                        return false;
+                    }
+                    if (
+                        Object.keys(span).length !== 2 ||
+                        typeof span.start !== 'string' ||
+                        typeof span.end !== 'string'
+                    ) {
+                        return false;
+                    }
+                    if (!/^\d+$/.test(span.start) || !/^\d+$/.test(span.end)) {
+                        return false;
+                    }
+                    return BigInt(span.start) <= BigInt(span.end) && BigInt(span.end) <= 60_000_000_000n;
+                };
+                expect([lookup.span, previousLookup.span, deadlineRead.span].every(validSpan)).toBe(true);
+                expect([true, false, 'unknown']).toContain(previousLookup.present);
+                expect([true, false, 'unknown']).toContain(deadlineRead.expired);
+            }
         },
         15_000
     );
@@ -1756,7 +1972,7 @@ setInterval(() => {}, 1000);
             `#!${process.execPath}
 const fs=require('node:fs');const {execFileSync}=require('node:child_process');
 const args=process.argv.slice(2),marker=${JSON.stringify(marker)},rootMarker=${JSON.stringify(rootMarker)},childMarker=${JSON.stringify(childMarker)};
-if(!args.includes('pid=,ppid=,pgid=,rss=,command=')){
+if(!args.includes('pid=,ppid=,pgid=,rss=,lstart=,command=')){
  process.stdout.write(execFileSync('/bin/ps',args,{encoding:'utf8',maxBuffer:16*1024*1024}));
 }else if(fs.existsSync(marker)){
  fs.appendFileSync(${JSON.stringify(samplesPath)},JSON.stringify({empty:true})+'\\n');
@@ -1840,9 +2056,10 @@ cp.execFileSync=(file,args,options)=>{
         'forwards a valid process catalog above one MiB through the %s fixture route',
         (route) => {
             const input = emptyProcessCensusFixture(false);
-            const catalog = `${process.pid} 1 ${process.pid} 1 ${'synthetic-opaque-command '.repeat(50_000)}end\n`;
+            const catalog = `${process.pid} 1 ${process.pid} 1 Thu Dec 17 23:34:00 2026 ${'synthetic-opaque-command '.repeat(50_000)}end\n`;
             expect(Buffer.byteLength(catalog)).toBeGreaterThan(1024 * 1024);
-            const args = route === 'catalog' ? ['-axo', 'pid=,ppid=,pgid=,rss=,command='] : ['-p', String(process.pid)];
+            const args =
+                route === 'catalog' ? ['-axo', 'pid=,ppid=,pgid=,rss=,lstart=,command='] : ['-p', String(process.pid)];
             const result = syntheticProcessCatalog(input, catalog, args);
             expect(result.error).toBeUndefined();
             expect(result.status, result.stderr.slice(0, 512)).toBe(0);
@@ -1856,8 +2073,9 @@ cp.execFileSync=(file,args,options)=>{
         'refuses an over-ceiling process catalog without forwarding partial %s output',
         (route) => {
             const input = emptyProcessCensusFixture(false);
-            const catalog = `${process.pid} 1 ${process.pid} 1 ${'x'.repeat(16 * 1024 * 1024 + 65_536)}\n`;
-            const args = route === 'catalog' ? ['-axo', 'pid=,ppid=,pgid=,rss=,command='] : ['-p', String(process.pid)];
+            const catalog = `${process.pid} 1 ${process.pid} 1 Thu Dec 17 23:34:00 2026 ${'x'.repeat(16 * 1024 * 1024 + 65_536)}\n`;
+            const args =
+                route === 'catalog' ? ['-axo', 'pid=,ppid=,pgid=,rss=,lstart=,command='] : ['-p', String(process.pid)];
             const result = syntheticProcessCatalog(input, catalog, args);
             expect(result.error).toBeUndefined();
             expect(result.status).not.toBe(0);
@@ -1870,7 +2088,7 @@ cp.execFileSync=(file,args,options)=>{
         const input = emptyProcessCensusFixture(false);
         const result = syntheticProcessCatalog(input, 'not a process catalog\n', [
             '-axo',
-            'pid=,ppid=,pgid=,rss=,command=',
+            'pid=,ppid=,pgid=,rss=,lstart=,command=',
         ]);
         expect(result.error).toBeUndefined();
         expect(result.status).not.toBe(0);
@@ -1895,7 +2113,7 @@ cp.execFileSync=(file,args,options)=>{
             bin,
         } = emptyProcessCensusFixture(holdPreparedRecord);
         const descendant = `
-const fs=require('node:fs');const {execFileSync}=require('node:child_process');
+const fs=require('node:fs');const {execFileSync}=require('node:child_process');const {publishJson}=require(${JSON.stringify(atomicJsonMarkerPath)});
 fs.writeFileSync(${JSON.stringify(childMarker)},String(process.pid));
 const watch=fs.watch(${JSON.stringify(root)},()=>ready());
 function ready(){
@@ -1903,7 +2121,7 @@ function ready(){
  const admission=JSON.parse(fs.readFileSync(${JSON.stringify(admitted)},'utf8'));
  if(admission.childPid!==process.pid)return;
  watch.close();
- fs.writeFileSync(${JSON.stringify(marker)},JSON.stringify({pid:process.pid,tmp:require('node:os').tmpdir(),group:Number(execFileSync('/bin/ps',['-p',String(process.pid),'-o','pgid='],{encoding:'utf8'})),sessionPresent:process.env.SOURDAW_PROCESS_SESSION!==undefined}));
+ publishJson(${JSON.stringify(marker)},{pid:process.pid,tmp:require('node:os').tmpdir(),group:Number(execFileSync('/bin/ps',['-p',String(process.pid),'-o','pgid='],{encoding:'utf8'})),sessionPresent:process.env.SOURDAW_PROCESS_SESSION!==undefined});
  setInterval(()=>{},1000);
 }
 ready();
@@ -1924,7 +2142,7 @@ ready();
             [
                 '--input-type=module',
                 '-e',
-                `const {writeFileSync}=await import('node:fs');const {runGuardedCommand}=await import(${JSON.stringify(guardPath)});const result=await runGuardedCommand(${JSON.stringify(options)});writeFileSync(${JSON.stringify(resultPath)},JSON.stringify(result));`,
+                `const {createRequire}=await import('node:module');const {publishJson}=createRequire(import.meta.url)(${JSON.stringify(atomicJsonMarkerPath)});const {runGuardedCommand}=await import(${JSON.stringify(guardPath)});const result=await runGuardedCommand(${JSON.stringify(options)});publishJson(${JSON.stringify(resultPath)},result);`,
             ],
             { stdio: 'ignore', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } }
         );
@@ -5902,6 +6120,915 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
         expect(readFileSync(join(foreign, 'keep'), 'utf8')).toBe('foreign');
         expect(claimPayloads(root)).toEqual([]);
     });
+
+    it('bounds startup recovery proof work across many retained directories', () => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        const tokens: string[] = [];
+        for (let index = 0; index < 12; index += 1) {
+            tokens.push(basename(dirname(ownedStorage(root, retainedPorts).tempDirectory)));
+        }
+        let clock = 0;
+        const proved: string[] = [];
+        const ports: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: (owner) => {
+                clock += 400;
+                proved.push(owner.token);
+                return 'unknown';
+            },
+        };
+        recoverGuardStorage(root, ports, fakeReclaimer, { now: () => clock, budgetMs: 1_000 });
+        expect(proved.length).toBeGreaterThan(0);
+        // Three 400 ms proofs fit the one second budget; the proof in flight may overrun it.
+        expect(proved.length).toBeLessThanOrEqual(3);
+        expect(proved.length).toBeLessThan(tokens.length);
+        expect(tokens.every((token) => existsSync(join(root, token, 'tmp')))).toBe(true);
+    });
+
+    it('bounds startup recovery proof work in the claimed-payload pass', () => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        for (let index = 0; index < 12; index += 1) {
+            const storage = ownedStorage(root, retainedPorts);
+            let checks = 0;
+            expect(
+                reclaimGuardStorage({
+                    root,
+                    owner: readOwner(storage.tempDirectory),
+                    reclaimer: fakeReclaimer,
+                    canRemove: () => checks++ === 0,
+                })
+            ).toBe(false);
+        }
+        const payloads = claimPayloads(root);
+        expect(payloads).toHaveLength(12);
+        let clock = 0;
+        const proved: string[] = [];
+        const ports: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: (owner) => {
+                clock += 400;
+                proved.push(owner.token);
+                return 'unknown';
+            },
+        };
+        recoverGuardStorage(root, ports, fakeReclaimer, { now: () => clock, budgetMs: 1_000 });
+        expect(proved.length).toBeGreaterThan(0);
+        expect(proved.length).toBeLessThanOrEqual(3);
+        expect(proved.length).toBeLessThan(payloads.length);
+        expect(payloads.every((payload) => existsSync(join(payload, 'tmp')))).toBe(true);
+    });
+
+    it('gives the claimed-payload pass its own bounded window after the direct pass', () => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        for (let index = 0; index < 4; index += 1) {
+            ownedStorage(root, retainedPorts);
+        }
+        const claimed = ownedStorage(root, retainedPorts);
+        let checks = 0;
+        expect(
+            reclaimGuardStorage({
+                root,
+                owner: readOwner(claimed.tempDirectory),
+                reclaimer: fakeReclaimer,
+                canRemove: () => checks++ === 0,
+            })
+        ).toBe(false);
+        const claimPayload = claimPayloads(root)[0];
+        expect(claimPayload).toBeDefined();
+        const claimToken = readOwner(join(claimPayload ?? '', 'tmp')).token;
+        let clock = 0;
+        const proved = new Set<string>();
+        recoverGuardStorage(
+            root,
+            {
+                identityState: () => 'dead',
+                sessionState: (owner) => {
+                    clock += 400;
+                    proved.add(owner.token);
+                    return 'unknown';
+                },
+            },
+            fakeReclaimer,
+            { now: () => clock, budgetMs: 1_000 }
+        );
+        expect(proved.has(claimToken)).toBe(true);
+    });
+
+    it('rotates the bounded recovery window across repeated starts', () => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        const tokens = Array.from({ length: 7 }, () =>
+            basename(dirname(ownedStorage(root, retainedPorts).tempDirectory))
+        );
+        removeRecoveryCursors(root);
+        const sorted = [...tokens].sort();
+        const fallback = 2;
+        const rotated = [...sorted.slice(fallback), ...sorted.slice(0, fallback)];
+        const visited: string[] = [];
+        for (let attempt = 0; attempt < tokens.length; attempt += 1) {
+            recoverGuardStorage(
+                root,
+                {
+                    identityState: () => 'dead',
+                    sessionState: (owner) => {
+                        visited.push(owner.token);
+                        return 'unknown';
+                    },
+                },
+                fakeReclaimer,
+                { now: () => 0, budgetMs: 0, random: randomAtOffset(tokens.length, fallback) }
+            );
+        }
+        // The fresh root starts at its injected random fallback; the persisted cursor then carries the
+        // same reclaimer identity through every candidate in the rotated sorted order.
+        expect(visited).toEqual(rotated);
+        expect(tokens.every((token) => existsSync(join(root, token, 'tmp')))).toBe(true);
+    });
+
+    it('advances the durable recovery cursor across distinct reclaimers sharing a PID remainder', () => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        const tokens = Array.from({ length: 5 }, () =>
+            basename(dirname(ownedStorage(root, retainedPorts).tempDirectory))
+        );
+        removeRecoveryCursors(root);
+        const sorted = [...tokens].sort();
+        const visited: string[] = [];
+        const remainder = 1;
+        const rotated = [...sorted.slice(remainder), ...sorted.slice(0, remainder)];
+        const firstPid = 100_000 - (100_000 % tokens.length) + remainder;
+        for (let attempt = 0; attempt < tokens.length; attempt += 1) {
+            const pid = firstPid + attempt * tokens.length;
+            expect(pid % tokens.length).toBe(remainder);
+            recoverGuardStorage(
+                root,
+                {
+                    identityState: () => 'dead',
+                    sessionState: (owner) => {
+                        visited.push(owner.token);
+                        return 'unknown';
+                    },
+                },
+                { pid, startedAt: fakeReclaimer.startedAt },
+                { now: () => 0, budgetMs: 0, random: randomAtOffset(tokens.length, remainder) }
+            );
+        }
+        // The shared injected random fallback chooses the first candidate; the durable token cursor then
+        // advances through the rest of the rotation regardless of the shared PID remainder.
+        expect(visited).toEqual(rotated);
+        expect(tokens.every((token) => existsSync(join(root, token, 'tmp')))).toBe(true);
+    });
+
+    it('continues a partial recovery cursor window and wraps the token-keyed cursor', () => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        const tokens = Array.from({ length: 5 }, () =>
+            basename(dirname(ownedStorage(root, retainedPorts).tempDirectory))
+        );
+        removeRecoveryCursors(root);
+        const sorted = [...tokens].sort();
+        const fallback = 2;
+        const rotated = [...sorted.slice(fallback), ...sorted.slice(0, fallback)];
+        let clock = 0;
+        const visited: string[] = [];
+        const passes: string[][] = [];
+        for (let attempt = 0; attempt < 4; attempt += 1) {
+            const pass: string[] = [];
+            recoverGuardStorage(
+                root,
+                {
+                    identityState: () => 'dead',
+                    sessionState: (owner) => {
+                        clock += 600;
+                        pass.push(owner.token);
+                        visited.push(owner.token);
+                        return 'unknown';
+                    },
+                },
+                fakeReclaimer,
+                { now: () => clock, budgetMs: 1_000, random: randomAtOffset(tokens.length, fallback) }
+            );
+            expect(pass.length).toBeGreaterThan(0);
+            expect(pass.length).toBeLessThan(tokens.length);
+            expect(readFileSync(join(root, recoveryCursorFiles.direct), 'utf8')).toBe(pass.at(-1));
+            passes.push(pass);
+        }
+        // Two 600 ms proofs fit the 1000 ms window; the fresh root starts at the injected random fallback,
+        // then the cursor continues after the last attempted token, covers the rotated sorted set,
+        // wraps to its start and continues.
+        expect(visited).toEqual([...rotated, ...rotated.slice(0, 3)]);
+        expect(passes.at(-1)).toEqual(rotated.slice(1, 3));
+        expect(tokens.every((token) => existsSync(join(root, token, 'tmp')))).toBe(true);
+    });
+
+    it.each([
+        { input: 'malformed text' },
+        { input: 'symlinked UUID content' },
+        { input: 'oversized content' },
+    ] as const)('ignores $input recovery cursor input and starts at its random fallback token', ({ input }) => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        const tokens = Array.from({ length: 4 }, () =>
+            basename(dirname(ownedStorage(root, retainedPorts).tempDirectory))
+        );
+        removeRecoveryCursors(root);
+        const sorted = [...tokens].sort();
+        const nextToken = sorted[1] ?? '';
+        const fallbackIndex = 1;
+        const fallbackToken = sorted[fallbackIndex] ?? '';
+        expect(nextToken).not.toBe('');
+        expect(fallbackToken).not.toBe('');
+        const cursorPath = join(root, recoveryCursorFiles.direct);
+        const targetPath = join(root, 'uuid-cursor-target');
+        if (input === 'malformed text') {
+            writeFileSync(cursorPath, 'not-a-recovery-token\n');
+        } else if (input === 'symlinked UUID content') {
+            symlinkSync(targetPath, cursorPath);
+        } else {
+            writeFileSync(cursorPath, nextToken.repeat(256));
+        }
+        writeFileSync(targetPath, nextToken);
+        const visited: string[] = [];
+        expect(() =>
+            recoverGuardStorage(
+                root,
+                {
+                    identityState: () => 'dead',
+                    sessionState: (owner) => {
+                        visited.push(owner.token);
+                        return owner.token === fallbackToken ? 'alive' : 'unknown';
+                    },
+                },
+                fakeReclaimer,
+                { now: () => 0, budgetMs: 0, random: randomAtOffset(tokens.length, fallbackIndex) }
+            )
+        ).not.toThrow();
+        expect(visited).toEqual([fallbackToken]);
+        expect(tokens.every((token) => existsSync(join(root, token, 'tmp')))).toBe(true);
+        expect(readFileSync(cursorPath, 'utf8')).toBe(fallbackToken);
+        expect(lstatSync(cursorPath).isSymbolicLink()).toBe(false);
+        expect(readFileSync(targetPath, 'utf8')).toBe(nextToken);
+    });
+
+    it('reclaims a dead candidate within three session censuses and does not start the next candidate', () => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        const tokens = Array.from({ length: 2 }, () =>
+            basename(dirname(ownedStorage(root, retainedPorts).tempDirectory))
+        );
+        removeRecoveryCursors(root);
+        const sorted = [...tokens].sort();
+        const deadToken = sorted[0] ?? '';
+        const nextToken = sorted[1] ?? '';
+        expect(deadToken).not.toBe('');
+        expect(nextToken).not.toBe('');
+        // The injected random fallback chooses the first sorted candidate.
+        let clock = 0;
+        const proved: string[] = [];
+        recoverGuardStorage(
+            root,
+            {
+                identityState: () => 'dead',
+                sessionState: (owner) => {
+                    clock += 400;
+                    proved.push(owner.token);
+                    return owner.token === deadToken ? 'dead' : 'unknown';
+                },
+            },
+            fakeReclaimer,
+            { now: () => clock, budgetMs: 1_000, random: randomAtOffset(tokens.length, 0) }
+        );
+        expect(proved).toHaveLength(3);
+        expect(proved).toEqual([deadToken, deadToken, deadToken]);
+        expect(proved.length).toBeLessThanOrEqual(3);
+        expect(proved).not.toContain(nextToken);
+        expect(existsSync(join(root, deadToken))).toBe(false);
+        expect(existsSync(join(root, nextToken, 'tmp'))).toBe(true);
+        expect(claimPayloads(root)).toEqual([]);
+    });
+
+    it('continues a partial claimed recovery cursor window and wraps the token-keyed claims cursor', () => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        const tokens = Array.from({ length: 5 }, () => {
+            const storage = ownedStorage(root, retainedPorts);
+            const owner = readOwner(storage.tempDirectory);
+            let checks = 0;
+            expect(
+                reclaimGuardStorage({
+                    root,
+                    owner,
+                    reclaimer: fakeReclaimer,
+                    canRemove: () => checks++ === 0,
+                })
+            ).toBe(false);
+            return owner.token;
+        });
+        removeRecoveryCursors(root);
+        const pairs = claimPayloads(root)
+            .map((payload) => ({
+                claimToken: basename(dirname(payload)),
+                payloadToken: basename(payload),
+            }))
+            .sort((left, right) => left.claimToken.localeCompare(right.claimToken));
+        expect(pairs).toHaveLength(tokens.length);
+        const claimTokenByPayload = new Map(pairs.map((pair) => [pair.payloadToken, pair.claimToken]));
+        const payloadByClaimToken = new Map(pairs.map((pair) => [pair.claimToken, pair.payloadToken]));
+        const orderedClaimTokens = pairs.map((pair) => pair.claimToken);
+        const fallback = 2;
+        const rotatedClaimTokens = [...orderedClaimTokens.slice(fallback), ...orderedClaimTokens.slice(0, fallback)];
+        const rotatedPayloadTokens = rotatedClaimTokens.map((token) => payloadByClaimToken.get(token) ?? '');
+        let clock = 0;
+        const visited: string[] = [];
+        const passes: string[][] = [];
+        for (let attempt = 0; attempt < 4; attempt += 1) {
+            const pass: string[] = [];
+            recoverGuardStorage(
+                root,
+                {
+                    identityState: () => 'dead',
+                    sessionState: (owner) => {
+                        clock += 600;
+                        const claimToken = claimTokenByPayload.get(owner.token);
+                        expect(claimToken).toBeDefined();
+                        pass.push(claimToken ?? '');
+                        visited.push(owner.token);
+                        return 'unknown';
+                    },
+                },
+                fakeReclaimer,
+                { now: () => clock, budgetMs: 1_000, random: randomAtOffset(pairs.length, fallback) }
+            );
+            expect(pass.length).toBeGreaterThan(0);
+            expect(pass.length).toBeLessThan(tokens.length);
+            expect(readFileSync(join(root, recoveryCursorFiles.claims), 'utf8')).toBe(pass.at(-1));
+            passes.push(pass);
+        }
+        expect(visited).toEqual([...rotatedPayloadTokens, ...rotatedPayloadTokens.slice(0, 3)]);
+        expect(passes.at(-1)).toEqual(rotatedClaimTokens.slice(1, 3));
+        expect(claimPayloads(root)).toHaveLength(tokens.length);
+    });
+
+    it('rotates claimed recovery past a precreated claims cursor directory', () => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        const tokens = Array.from({ length: 5 }, () => {
+            const storage = ownedStorage(root, retainedPorts);
+            const owner = readOwner(storage.tempDirectory);
+            let checks = 0;
+            expect(
+                reclaimGuardStorage({
+                    root,
+                    owner,
+                    reclaimer: fakeReclaimer,
+                    canRemove: () => checks++ === 0,
+                })
+            ).toBe(false);
+            return owner.token;
+        });
+        removeRecoveryCursors(root);
+        const cursorPath = join(root, recoveryCursorFiles.claims);
+        mkdirSync(cursorPath);
+        const pairs = claimPayloads(root)
+            .map((payload) => ({
+                claimToken: basename(dirname(payload)),
+                payloadToken: basename(payload),
+            }))
+            .sort((left, right) => left.claimToken.localeCompare(right.claimToken));
+        expect(pairs).toHaveLength(tokens.length);
+        const fallback = 2;
+        const rotatedClaimTokens = [
+            ...pairs.slice(fallback).map((pair) => pair.claimToken),
+            ...pairs.slice(0, fallback).map((pair) => pair.claimToken),
+        ];
+        const rotatedPayloadTokens = [
+            ...pairs.slice(fallback).map((pair) => pair.payloadToken),
+            ...pairs.slice(0, fallback).map((pair) => pair.payloadToken),
+        ];
+        const visited: string[] = [];
+        for (let attempt = 0; attempt < tokens.length; attempt += 1) {
+            recoverGuardStorage(
+                root,
+                {
+                    identityState: () => 'dead',
+                    sessionState: (owner) => {
+                        visited.push(owner.token);
+                        return 'unknown';
+                    },
+                },
+                fakeReclaimer,
+                { now: () => 0, budgetMs: 0, random: randomAtOffset(pairs.length, fallback) }
+            );
+        }
+        expect(visited).toEqual(rotatedPayloadTokens);
+        expect(readFileSync(cursorPath, 'utf8')).toBe(rotatedClaimTokens.at(-1));
+        expect(lstatSync(cursorPath).isFile()).toBe(true);
+        expect(claimPayloads(root)).toHaveLength(tokens.length);
+    });
+
+    it('rotates both recovery passes past precreated direct and claims cursor directories', () => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        const directTokens = Array.from({ length: 3 }, () =>
+            basename(dirname(ownedStorage(root, retainedPorts).tempDirectory))
+        );
+        const claimTokens = Array.from({ length: 3 }, () => {
+            const storage = ownedStorage(root, retainedPorts);
+            const owner = readOwner(storage.tempDirectory);
+            let checks = 0;
+            expect(
+                reclaimGuardStorage({
+                    root,
+                    owner,
+                    reclaimer: fakeReclaimer,
+                    canRemove: () => checks++ === 0,
+                })
+            ).toBe(false);
+            return owner.token;
+        });
+        removeRecoveryCursors(root);
+        mkdirSync(join(root, recoveryCursorFiles.direct));
+        mkdirSync(join(root, recoveryCursorFiles.claims));
+        const claims = new Set(claimTokens);
+        const visitedDirect: string[] = [];
+        const visitedClaims: string[] = [];
+        const fallback = 1;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+            recoverGuardStorage(
+                root,
+                {
+                    identityState: () => 'dead',
+                    sessionState: (owner) => {
+                        (claims.has(owner.token) ? visitedClaims : visitedDirect).push(owner.token);
+                        return 'unknown';
+                    },
+                },
+                fakeReclaimer,
+                { now: () => 0, budgetMs: 0, random: randomAtOffset(directTokens.length, fallback) }
+            );
+        }
+        const sortedDirect = [...directTokens].sort();
+        const rotatedDirect = [...sortedDirect.slice(fallback), ...sortedDirect.slice(0, fallback)];
+        const orderedClaimPairs = claimPayloads(root)
+            .map((payload) => ({
+                claimToken: basename(dirname(payload)),
+                payloadToken: basename(payload),
+            }))
+            .sort((left, right) => left.claimToken.localeCompare(right.claimToken));
+        const orderedClaimPayloads = orderedClaimPairs.map((pair) => pair.payloadToken);
+        expect(orderedClaimPayloads).toHaveLength(claimTokens.length);
+        const rotatedClaims = [...orderedClaimPayloads.slice(fallback), ...orderedClaimPayloads.slice(0, fallback)];
+        expect(visitedDirect).toEqual(rotatedDirect);
+        expect(visitedClaims).toEqual(rotatedClaims);
+        expect(lstatSync(join(root, recoveryCursorFiles.direct)).isFile()).toBe(true);
+        expect(lstatSync(join(root, recoveryCursorFiles.claims)).isFile()).toBe(true);
+    });
+
+    it.each([
+        { clock: 'frozen', stride: 0 },
+        { clock: 'periodic', stride: 4 },
+    ] as const)('rotates both recovery passes past non-empty cursor directories under a $clock clock', ({ stride }) => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        const directTokens = Array.from({ length: 4 }, () =>
+            basename(dirname(ownedStorage(root, retainedPorts).tempDirectory))
+        );
+        const claimTokens = new Set<string>();
+        for (let index = 0; index < 4; index += 1) {
+            const storage = ownedStorage(root, retainedPorts);
+            const owner = readOwner(storage.tempDirectory);
+            claimTokens.add(owner.token);
+            let checks = 0;
+            expect(
+                reclaimGuardStorage({
+                    root,
+                    owner,
+                    reclaimer: fakeReclaimer,
+                    canRemove: () => checks++ === 0,
+                })
+            ).toBe(false);
+        }
+        removeRecoveryCursors(root);
+        for (const name of Object.values(recoveryCursorFiles)) {
+            const path = join(root, name);
+            mkdirSync(path);
+            writeFileSync(join(path, 'keep'), 'foreign content');
+        }
+        const orderedClaimPairs = claimPayloads(root)
+            .map((payload) => ({
+                claimToken: basename(dirname(payload)),
+                payloadToken: basename(payload),
+            }))
+            .sort((left, right) => left.claimToken.localeCompare(right.claimToken));
+        const orderedClaimPayloads = orderedClaimPairs.map((pair) => pair.payloadToken);
+        expect(orderedClaimPayloads).toHaveLength(4);
+        let clock = 0;
+        const visitedDirect: string[] = [];
+        const visitedClaims: string[] = [];
+        for (let attempt = 0; attempt < directTokens.length; attempt += 1) {
+            recoverGuardStorage(
+                root,
+                {
+                    identityState: () => 'dead',
+                    sessionState: (owner) => {
+                        (claimTokens.has(owner.token) ? visitedClaims : visitedDirect).push(owner.token);
+                        return 'unknown';
+                    },
+                },
+                fakeReclaimer,
+                { now: () => clock, budgetMs: 0, random: randomAtOffset(directTokens.length, attempt) }
+            );
+            clock += stride;
+        }
+        // A frozen clock, or a stride that is a multiple of the candidate count, pins the old
+        // clock-and-PID offset to one candidate. Random starts cover every candidate in both
+        // passes instead.
+        expect(visitedDirect).toEqual([...directTokens].sort());
+        expect(visitedClaims).toEqual(orderedClaimPayloads);
+        for (const name of Object.values(recoveryCursorFiles)) {
+            const path = join(root, name);
+            expect(lstatSync(path).isDirectory()).toBe(true);
+            expect(readFileSync(join(path, 'keep'), 'utf8')).toBe('foreign content');
+        }
+    });
+
+    it('varies the recovery start from the injected random value when the cursor path cannot be persisted', () => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        const directTokens = Array.from({ length: 4 }, () =>
+            basename(dirname(ownedStorage(root, retainedPorts).tempDirectory))
+        );
+        const claimTokens = Array.from({ length: 4 }, () => {
+            const storage = ownedStorage(root, retainedPorts);
+            const owner = readOwner(storage.tempDirectory);
+            let checks = 0;
+            expect(
+                reclaimGuardStorage({
+                    root,
+                    owner,
+                    reclaimer: fakeReclaimer,
+                    canRemove: () => checks++ === 0,
+                })
+            ).toBe(false);
+            return owner.token;
+        });
+        removeRecoveryCursors(root);
+        for (const name of Object.values(recoveryCursorFiles)) {
+            const path = join(root, name);
+            mkdirSync(path);
+            writeFileSync(join(path, 'keep'), 'foreign content');
+        }
+        const claims = new Set(claimTokens);
+        const visitedDirect: string[] = [];
+        const visitedClaims: string[] = [];
+        let clock = 0;
+        for (let attempt = 0; attempt < 4; attempt += 1) {
+            clock += 1;
+            recoverGuardStorage(
+                root,
+                {
+                    identityState: () => 'dead',
+                    sessionState: (owner) => {
+                        (claims.has(owner.token) ? visitedClaims : visitedDirect).push(owner.token);
+                        return 'unknown';
+                    },
+                },
+                fakeReclaimer,
+                { now: () => clock, budgetMs: 0, random: randomAtOffset(directTokens.length, attempt) }
+            );
+        }
+        // Four starts with distinct injected random offsets cover every candidate in both passes.
+        expect(new Set(visitedDirect)).toEqual(new Set(directTokens));
+        expect(new Set(visitedClaims)).toEqual(new Set(claimTokens));
+        expect(visitedDirect).toHaveLength(4);
+        expect(visitedClaims).toHaveLength(4);
+        for (const name of Object.values(recoveryCursorFiles)) {
+            const path = join(root, name);
+            expect(lstatSync(path).isDirectory()).toBe(true);
+            expect(readFileSync(join(path, 'keep'), 'utf8')).toBe('foreign content');
+        }
+    });
+
+    it('rotates partial recovery windows under a periodic clock until every candidate is attempted', () => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        const directTokens = Array.from({ length: 6 }, () =>
+            basename(dirname(ownedStorage(root, retainedPorts).tempDirectory))
+        );
+        const claimTokens = new Set<string>();
+        for (let index = 0; index < 6; index += 1) {
+            const storage = ownedStorage(root, retainedPorts);
+            const owner = readOwner(storage.tempDirectory);
+            claimTokens.add(owner.token);
+            let checks = 0;
+            expect(
+                reclaimGuardStorage({
+                    root,
+                    owner,
+                    reclaimer: fakeReclaimer,
+                    canRemove: () => checks++ === 0,
+                })
+            ).toBe(false);
+        }
+        removeRecoveryCursors(root);
+        for (const name of Object.values(recoveryCursorFiles)) {
+            const path = join(root, name);
+            mkdirSync(path);
+            writeFileSync(join(path, 'keep'), 'foreign content');
+        }
+        const orderedClaimPairs = claimPayloads(root)
+            .map((payload) => ({
+                claimToken: basename(dirname(payload)),
+                payloadToken: basename(payload),
+            }))
+            .sort((left, right) => left.claimToken.localeCompare(right.claimToken));
+        const orderedClaimPayloads = orderedClaimPairs.map((pair) => pair.payloadToken);
+        expect(orderedClaimPayloads).toHaveLength(6);
+        let clock = 0;
+        const visitedDirect: string[] = [];
+        const visitedClaims: string[] = [];
+        const windows: { direct: number; claims: number }[] = [];
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+            let directAttempts = 0;
+            let claimAttempts = 0;
+            recoverGuardStorage(
+                root,
+                {
+                    identityState: () => 'dead',
+                    sessionState: (owner) => {
+                        clock += 600;
+                        if (claimTokens.has(owner.token)) {
+                            claimAttempts += 1;
+                            visitedClaims.push(owner.token);
+                        } else {
+                            directAttempts += 1;
+                            visitedDirect.push(owner.token);
+                        }
+                        return 'unknown';
+                    },
+                },
+                fakeReclaimer,
+                {
+                    now: () => clock,
+                    budgetMs: 1_000,
+                    random: randomAtOffset(directTokens.length, attempt * 2),
+                }
+            );
+            windows.push({ direct: directAttempts, claims: claimAttempts });
+        }
+        // Pass starts advance by 1200 ms, a multiple of the six-candidate count, so the old
+        // clock-and-PID offset retries the same two candidates each time. Rotating random starts
+        // move the two-candidate window across all six candidates in both passes.
+        expect(windows).toEqual([
+            { direct: 2, claims: 2 },
+            { direct: 2, claims: 2 },
+            { direct: 2, claims: 2 },
+        ]);
+        expect(visitedDirect).toEqual([...directTokens].sort());
+        expect(visitedClaims).toEqual(orderedClaimPayloads);
+        expect(claimPayloads(root)).toHaveLength(6);
+    });
+
+    it('trusts a stored recovery cursor only while its destination can be rewritten', () => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        const tokens = Array.from({ length: 4 }, () =>
+            basename(dirname(ownedStorage(root, retainedPorts).tempDirectory))
+        );
+        removeRecoveryCursors(root);
+        const sorted = [...tokens].sort();
+        const cursorToken = sorted[0] ?? '';
+        expect(cursorToken).not.toBe('');
+        const cursorPath = join(root, recoveryCursorFiles.direct);
+        writeFileSync(cursorPath, cursorToken);
+        const visited: string[] = [];
+        let clock = 0;
+        try {
+            chmodSync(root, 0o500);
+            for (let attempt = 0; attempt < 4; attempt += 1) {
+                clock += 1;
+                recoverGuardStorage(
+                    root,
+                    {
+                        identityState: () => 'dead',
+                        sessionState: (owner) => {
+                            visited.push(owner.token);
+                            return 'unknown';
+                        },
+                    },
+                    fakeReclaimer,
+                    { now: () => clock, budgetMs: 0, random: randomAtOffset(tokens.length, attempt) }
+                );
+            }
+        } finally {
+            chmodSync(root, 0o700);
+        }
+        // The stored token is readable but cannot be atomically replaced while the root is
+        // read-only; the injected random fallback must still cover every candidate.
+        expect(visited).toEqual(sorted);
+        expect(readFileSync(cursorPath, 'utf8')).toBe(sorted[0]);
+    });
+
+    it('persists the recovery cursor before a candidate proof can be interrupted', () => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        const tokens = Array.from({ length: 3 }, () =>
+            basename(dirname(ownedStorage(root, retainedPorts).tempDirectory))
+        );
+        removeRecoveryCursors(root);
+        const sorted = [...tokens].sort();
+        const chosenIndex = fakeReclaimer.pid % tokens.length;
+        const chosen = sorted[chosenIndex] ?? '';
+        expect(chosen).not.toBe('');
+        const cursorPath = join(root, recoveryCursorFiles.direct);
+        const persistedDuringProof: (string | undefined)[] = [];
+        recoverGuardStorage(
+            root,
+            {
+                identityState: () => 'dead',
+                sessionState: (owner) => {
+                    persistedDuringProof.push(
+                        owner.token === chosen && existsSync(cursorPath) ? readFileSync(cursorPath, 'utf8') : undefined
+                    );
+                    return 'unknown';
+                },
+            },
+            fakeReclaimer,
+            { now: () => 0, budgetMs: 0, random: randomAtOffset(tokens.length, chosenIndex) }
+        );
+        expect(persistedDuringProof).toEqual([chosen]);
+        expect(readFileSync(cursorPath, 'utf8')).toBe(chosen);
+        expect(tokens.every((token) => existsSync(join(root, token, 'tmp')))).toBe(true);
+    });
+
+    it('covers every claim by random fallback when a stored claims cursor cannot be rewritten', () => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        for (let index = 0; index < 4; index += 1) {
+            const storage = ownedStorage(root, retainedPorts);
+            const owner = readOwner(storage.tempDirectory);
+            let checks = 0;
+            expect(
+                reclaimGuardStorage({
+                    root,
+                    owner,
+                    reclaimer: fakeReclaimer,
+                    canRemove: () => checks++ === 0,
+                })
+            ).toBe(false);
+        }
+        removeRecoveryCursors(root);
+        const pairs = claimPayloads(root)
+            .map((payload) => ({
+                claimToken: basename(dirname(payload)),
+                payloadToken: basename(payload),
+            }))
+            .sort((left, right) => left.claimToken.localeCompare(right.claimToken));
+        expect(pairs).toHaveLength(4);
+        const claimTokens = pairs.map((pair) => pair.claimToken);
+        const claimTokenByPayload = new Map(pairs.map((pair) => [pair.payloadToken, pair.claimToken]));
+        const cursorPath = join(root, recoveryCursorFiles.claims);
+        writeFileSync(cursorPath, claimTokens[0] ?? '');
+        const visitedClaims: string[] = [];
+        try {
+            chmodSync(root, 0o500);
+            for (let attempt = 0; attempt < claimTokens.length; attempt += 1) {
+                recoverGuardStorage(
+                    root,
+                    {
+                        identityState: () => 'dead',
+                        sessionState: (owner) => {
+                            const claimToken = claimTokenByPayload.get(owner.token);
+                            expect(claimToken).toBeDefined();
+                            visitedClaims.push(claimToken ?? '');
+                            return 'unknown';
+                        },
+                    },
+                    fakeReclaimer,
+                    { now: () => 0, budgetMs: 0, random: randomAtOffset(claimTokens.length, attempt) }
+                );
+            }
+        } finally {
+            chmodSync(root, 0o700);
+        }
+        // The valid stored cursor is readable but cannot be atomically replaced while the root
+        // is read-only, so each start uses the injected random fallback instead.
+        expect(visitedClaims).toEqual(claimTokens);
+        expect(readFileSync(cursorPath, 'utf8')).toBe(claimTokens[0]);
+        expect(lstatSync(cursorPath).isFile()).toBe(true);
+        expect(claimPayloads(root)).toHaveLength(4);
+    });
+
+    it('persists the claims recovery cursor before a claim proof can be interrupted', () => {
+        const root = fixture();
+        const retainedPorts: StorageRecoveryPorts = {
+            identityState: () => 'dead',
+            sessionState: () => 'unknown',
+        };
+        for (let index = 0; index < 3; index += 1) {
+            const storage = ownedStorage(root, retainedPorts);
+            const owner = readOwner(storage.tempDirectory);
+            let checks = 0;
+            expect(
+                reclaimGuardStorage({
+                    root,
+                    owner,
+                    reclaimer: fakeReclaimer,
+                    canRemove: () => checks++ === 0,
+                })
+            ).toBe(false);
+        }
+        removeRecoveryCursors(root);
+        const pairs = claimPayloads(root)
+            .map((payload) => ({
+                claimToken: basename(dirname(payload)),
+                payloadToken: basename(payload),
+            }))
+            .sort((left, right) => left.claimToken.localeCompare(right.claimToken));
+        expect(pairs).toHaveLength(3);
+        const chosenIndex = 1;
+        const chosen = pairs[chosenIndex];
+        expect(chosen).toBeDefined();
+        if (chosen === undefined) {
+            throw new Error('chosen claim missing');
+        }
+        const claimTokenByPayload = new Map(pairs.map((pair) => [pair.payloadToken, pair.claimToken]));
+        const cursorPath = join(root, recoveryCursorFiles.claims);
+        const persistedDuringProof: (string | undefined)[] = [];
+        recoverGuardStorage(
+            root,
+            {
+                identityState: () => 'dead',
+                sessionState: (owner) => {
+                    if (claimTokenByPayload.get(owner.token) === chosen.claimToken) {
+                        persistedDuringProof.push(
+                            existsSync(cursorPath) ? readFileSync(cursorPath, 'utf8') : undefined
+                        );
+                    }
+                    return 'unknown';
+                },
+            },
+            fakeReclaimer,
+            { now: () => 0, budgetMs: 0, random: randomAtOffset(pairs.length, chosenIndex) }
+        );
+        expect(persistedDuringProof).toEqual([chosen.claimToken]);
+        expect(readFileSync(cursorPath, 'utf8')).toBe(chosen.claimToken);
+        expect(claimPayloads(root)).toHaveLength(3);
+    });
 });
 
 describe('disk reserve contract', () => {
@@ -6099,6 +7226,123 @@ describe('unproved guard storage', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
             }
         }
     }
+
+    it('retains the actual storage owner linkage in a new stop receipt', async () => {
+        const root = fixture();
+        let observedOwner: { token: string; directoryIdentity: string; owner: unknown; phase: string } | undefined;
+        const { code, result } = await runCli(root, {
+            args: ['-e', 'process.exitCode=0'],
+            storageHost: censusReporting('alive'),
+            storageFactory: (input) => {
+                const storage = createGuardStorage(input);
+                return {
+                    ...storage,
+                    release: (stopped) => {
+                        observedOwner = JSON.parse(readFileSync(join(storage.payloadPath(), 'owner.json'), 'utf8'));
+                        return storage.release(stopped);
+                    },
+                };
+            },
+        });
+        expect(code).toBe(1);
+        expect(result?.reason).toBe('leak');
+        expect(observedOwner).toBeDefined();
+        const receipt = JSON.parse(readFileSync(guardFailureReceiptPath(root, 'agent-1-lane'), 'utf8'));
+        expect(receipt.original).toMatchObject({
+            reason: 'leak',
+            phase: observedOwner?.phase,
+            run: {
+                token: observedOwner?.token,
+                supervisor: observedOwner?.owner,
+                directoryIdentity: observedOwner?.directoryIdentity,
+            },
+            process: 'exited',
+            storage: 'held',
+        });
+    });
+
+    it('records actual removal and original identity on a timed-out guarded run', async () => {
+        const root = fixture();
+        let written: { token: string; directoryIdentity: string; owner: unknown } | undefined;
+        const { code, result } = await runCli(root, {
+            args: ['-e', 'setInterval(() => {}, 1000)'],
+            timeoutMs: 200,
+            storageHost: censusReporting('dead'),
+            storageFactory: (input) => {
+                const storage = createGuardStorage(input);
+                return {
+                    ...storage,
+                    release: (stopped) => {
+                        written ??= JSON.parse(readFileSync(join(storage.payloadPath(), 'owner.json'), 'utf8'));
+                        return storage.release(stopped);
+                    },
+                };
+            },
+        });
+        expect(code).toBe(1);
+        expect(result?.reason).toBe('timeout');
+        const receipt = JSON.parse(readFileSync(guardFailureReceiptPath(root, 'agent-1-lane'), 'utf8'));
+        expect(receipt.original).toMatchObject({
+            reason: 'timeout',
+            process: 'exited',
+            storage: 'removed',
+            run: { token: written?.token, supervisor: written?.owner, directoryIdentity: written?.directoryIdentity },
+        });
+    });
+
+    it('retains original writer identity without adopting a replaced owner on a stopped run', async () => {
+        const root = fixture();
+        let written: { token: string; directoryIdentity: string; owner: unknown } | undefined;
+        const { code } = await runCli(root, {
+            args: ['-e', 'process.exitCode=0'],
+            storageHost: censusReporting('dead'),
+            storageFactory: (input) => {
+                const storage = createGuardStorage(input);
+                return {
+                    ...storage,
+                    release: (stopped) => {
+                        const path = join(storage.payloadPath(), 'owner.json');
+                        const current = JSON.parse(readFileSync(path, 'utf8'));
+                        written ??= current;
+                        writeFileSync(path, JSON.stringify({ ...current, token: randomUUID() }));
+                        return storage.release(stopped);
+                    },
+                };
+            },
+        });
+        expect(code).toBe(1);
+        const receipt = JSON.parse(readFileSync(guardFailureReceiptPath(root, 'agent-1-lane'), 'utf8'));
+        expect(receipt.original.run).toEqual({
+            token: written?.token,
+            supervisor: written?.owner,
+            directoryIdentity: written?.directoryIdentity,
+        });
+        expect(receipt.original.storage).toBe('unknown');
+    });
+
+    it('does not report removal when a claimed payload disappears before a later release', async () => {
+        const root = fixture();
+        let calls = 0;
+        const storage = ownedStorage(join(root, 'storage'), {
+            identityState: () => 'dead',
+            sessionState: () => (++calls === 2 ? 'unknown' : 'dead'),
+        });
+        expect(await storage.release(true)).toBe(false);
+        const captured = storage.evidence();
+        expect(captured.owner).toBeDefined();
+        rmSync(storage.payloadPath(), { recursive: true });
+        expect(await storage.release(true)).toBe(true);
+        expect(storage.evidence()).toEqual({ owner: captured.owner, removed: false });
+    });
+
+    it('records observed disposal for this run and preserves its original owner evidence', async () => {
+        const root = fixture();
+        const storage = ownedStorage(join(root, 'storage'));
+        const before = storage.evidence().owner;
+        expect(await storage.release(true)).toBe(true);
+        expect(storage.evidence()).toEqual({ owner: before, removed: true });
+        expect(existsSync(storage.payloadPath())).toBe(false);
+    });
 
     function proofOutput(result: Awaited<ReturnType<typeof runGuardedCommand>> | undefined): string {
         if (result === undefined) {
@@ -6507,7 +7751,9 @@ describe('unproved guard storage', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
             expect(code).toBe(retained ? 0 : 1);
             expect(result?.reason).toBe(retained ? undefined : 'leak');
             expect(existsSync(guardFailureReceiptPath(root, 'agent-1-lane'))).toBe(!retained);
-            const paths = readdirSync(join(root, 'storage')).filter((name) => name !== '.claims');
+            const paths = readdirSync(join(root, 'storage')).filter(
+                (name) => name !== '.claims' && !name.startsWith('.recovery-cursor.')
+            );
             expect(paths).toHaveLength(1);
             const payload = join(root, 'storage', paths[0] ?? 'missing');
             expect(existsSync(join(payload, 'tmp', 'package.json'))).toBe(true);
@@ -6775,7 +8021,11 @@ describe('unproved guard storage', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
         expect(result?.retainedStorage).toBeUndefined();
         expect(code).toBe(0);
         expect(claimPayloads(join(root, 'storage'))).toEqual([]);
-        expect(readdirSync(join(root, 'storage')).filter((name) => name !== '.claims')).toEqual([]);
+        expect(
+            readdirSync(join(root, 'storage')).filter(
+                (name) => name !== '.claims' && !name.startsWith('.recovery-cursor.')
+            )
+        ).toEqual([]);
     });
 
     it.each(['available', 'unavailable'] as const)(

@@ -1,4 +1,4 @@
-import { getGainEnvelopeSeries, trackStore } from '#/modules/Arrangement/stores';
+import { type Track, getGainEnvelopeSeries, trackStore } from '#/modules/Arrangement/stores';
 import { collaborationAssetTransfer, resolveClipsWithComping } from '#/modules/Arrangement/useCases';
 import {
     createBufferSource,
@@ -46,6 +46,19 @@ const {
     recordScheduledPartKey,
     retireSupersededKeys,
 } = scheduledAudioPartKeys;
+
+function collectEnabledBusIds(tracks: readonly Track[]): ReadonlySet<string> {
+    return new Set(
+        tracks.filter((candidate) => candidate.kind === 'bus' && !candidate.disabled).map((candidate) => candidate.id)
+    );
+}
+
+function canScheduleTrackAudio(track: Track, busTrackIds: ReadonlySet<string>): boolean {
+    if (track.disabled) {
+        return false;
+    }
+    return !track.muted || track.sends.some((send) => send.preFader && busTrackIds.has(send.busId));
+}
 
 function acquireGainNode(ctx: BaseAudioContext): GainNode {
     const node = gainNodePool.pop();
@@ -577,9 +590,7 @@ export function scheduleAudioClips(
     // stronger exclusion law in the engine: `setSoloGate` closes `preFaderTap`
     // itself, upstream of every send tap, so a solo-gated track feeds nothing
     // even when scheduled — the scheduler stays solo-blind, as it always has.
-    const busTrackIds = new Set(
-        tracks.filter((candidate) => candidate.kind === 'bus').map((candidate) => candidate.id)
-    );
+    const busTrackIds = collectEnabledBusIds(tracks);
 
     // The window floor below (#4784) names a boundary the playhead stands at or
     // behind: a wrap handover — the window opening at loopStart while the
@@ -631,7 +642,7 @@ export function scheduleAudioClips(
             // replaces frozenBufferId, and a bare-id key would keep the dedup
             // entry and leave the refrozen track silent for the whole session.
             const frozenKey = `${track.id}:${track.freezeState.frozenBufferId}`;
-            const maySound = !track.muted || track.sends.some((send) => send.preFader && busTrackIds.has(send.busId));
+            const maySound = canScheduleTrackAudio(track, busTrackIds);
             if (track.kind === 'audio' && maySound && !scheduledFrozenTracks.has(frozenKey)) {
                 const scheduled = scheduleFrozenTrack(
                     track,
@@ -657,7 +668,7 @@ export function scheduleAudioClips(
         }
 
         unfrozenTracks.push(track);
-        if (track.muted && !track.sends.some((send) => send.preFader && busTrackIds.has(send.busId))) {
+        if (!canScheduleTrackAudio(track, busTrackIds)) {
             continue;
         }
         const parts = resolveClipsWithComping(track.id, track.clips);
@@ -756,24 +767,20 @@ export function scheduleAudioClips(
             if (reachesTransportLoopEnd(emission, clip.startBeat)) {
                 continue;
             }
+            if (clip.startBeat > toBeat || clip.endBeat < emission.fromBeat) {
+                continue;
+            }
             const bufferId = playableAudioBufferId(clip);
             if (bufferId === null) {
                 continue;
             }
             const clipKey = partKeyForPass(clip, bufferId, partKeysByPart);
-            const outsideWindow = clip.startBeat > toBeat || clip.endBeat < emission.fromBeat;
             if (scheduledAudioClipsSet.has(clipKey)) {
                 // Emitted by an earlier pass: what continues it may have been
                 // replaced since by an edit this pass's reconciliation cut.
-                if (!outsideWindow) {
-                    emitContinuingParts(emission, resolvedAudioClips, clip, windowTiming);
-                }
+                emitContinuingParts(emission, resolvedAudioClips, clip, windowTiming);
                 continue;
             }
-            if (outsideWindow) {
-                continue;
-            }
-
             const buffer = getCachedAudioBuffer({ bufferId });
             if (!buffer) {
                 const isRecordingClip = bufferId.startsWith('rec-');

@@ -28,6 +28,7 @@ A module exposes only these surfaces, and only the ones it needs:
 - `#/modules/<M>/stores` — **read** contract for domain/UI working state
 - `#/modules/<M>/events` — typed cross-module payloads
 - `#/modules/<M>/presentations/views` — composable view entry points
+- `#/modules/<M>/ports` — registered-port fills, importable only from `src/app/` and test helpers (ADR 0075, `ports-barrel-composition-root-only`). A new fill goes in `ports/`, never `useCases/`; a reader foreign modules need goes through a `useCases/` function that calls it, never a re-export (`no-port-reexports-outside-ports`).
 
 There is **no** module-root `index.ts`; the architecture checker rejects one even when empty. Deep imports into private paths (`models/`, `repositories/`, `handlers/`, `engine/`, …) are forbidden, including from tests and shared/app/route code.
 
@@ -69,8 +70,9 @@ presentations/  →  useCases/  →  repositories/ | stores/ | services/
 
 - Business/IO never imports `presentations/` (`business-no-presentations`).
 - Only `useCases/` orchestrate `repositories/` (`usecases-only-write-boundary-to-repositories`).
+- One-shot file read or extraction workers acting as I/O adapters belong to a repository, with cancellation, deadline and teardown. The use case supplies business authority ([worker ownership](../../../docs/architecture/03-typescript-module.md#workers)).
 - Repositories never import any module's `useCases|handlers|presentations` (`repositories-no-business`), and avoid foreign stores/events; same-module store access stays a thin adapter.
-- Models, events, services, validators, and transformers stay pure (`*-are-pure` / `*-must-stay-pure`).
+- Models, events, services, validators, and transformers stay pure (`*-are-pure` / `*-must-stay-pure`). Keep vendor and library runtime handles out of them and public data payloads; a module may call the library it owns. Type-only references inside that module are allowed, as are React types in presentation.
 - Replay and projection computations use recorded identities, times and seeds; creation boundaries may
   mint values once and carry them in the resulting data. The static guard rejects direct property reads
   of ambient clock and random APIs, `Date()` with any arguments, and `new Date()` with no arguments
@@ -97,11 +99,13 @@ Never `export type` from `useCases/index.ts` (`no-usecase-type-exports-on-index`
 
 ### 7. Repositories touch metal; engine does not import repositories
 
-Use cases reach owner-private repositories for storage. An eager store may compose an existing infrastructure storage adapter with an owner-local codec and cache in its stores layer. Preserve keys, formats, validation, and failure behavior unless deliberately revising the contract; update persisted-state path classification when a durable owner moves.
+Use cases reach owner-private repositories for storage. An eager store may compose a domain-free adapter under `src/infra/store/storage/` with an owner-local codec and cache in its stores layer. Each caller owns its key, data scope, validation and failure policy. Preserve keys, formats, validation, and failure behavior unless deliberately revising the contract; update persisted-state path classification when a durable owner moves.
+
+A completion marker for multiple writes must follow successful commit of every required transaction; request success alone is not a commit.
 
 Storage reads that authorize automatic reconciliation distinguish failure from an empty success; callers do not reconcile after a failed read.
 
-I/O (storage, Web Audio setup, desktop bridge calls) belongs in the module-root `src/modules/<M>/repositories/` layer. Nested `useCases/repositories` and `presentations/repositories` folders are not repository layers. Desktop bridge confinement (allowlist, mock rules, `desktop-ipc-only-in-repositories` **error**) is canonical in `desktop-platform` rule 4. The engine receives deps from use cases and never imports repositories (**error** `usecases-only-write-boundary-to-repositories`).
+I/O (storage, Web Audio setup, desktop bridge calls) belongs in the module-root `src/modules/<M>/repositories/` layer. Nested `useCases/repositories` and `presentations/repositories` folders are not repository layers. Desktop bridge confinement (allowlist, mock rules, `desktop-ipc-only-in-repositories` **error**) is canonical in `desktop-platform` rule 4. The engine receives deps from use cases and never imports repositories (**error** `usecases-only-write-boundary-to-repositories`). AudioEngine's engine receives PluginHost commands and registry facts through collaborators (**error** `audio-engine-no-plugin-host-usecases`).
 
 Model artifact HTTP and platform hashing belong in repositories. Keep consent, admission,
 integrity decisions, cancellation and operation state at the use case; an artifact repository may
@@ -116,6 +120,8 @@ The Metering WebGPU spectrum factory returns null on admission failure. Analysis
 Panel uses the normal Canvas spectrum separately.
 
 **Why:** engine → repository couples graph/RT code to I/O and breaks the use-case write boundary.
+
+One-shot worker clients retire on reply, send failure, crash, unreadable message, or a timeout or abort supplied by the caller. First settlement clears the timer and handlers and terminates once; callers own authorization to apply results to project state.
 
 Infra worker entries and their local helper closure must resolve and remain independent of `src/app`,
 `src/modules`, `src/helpers` and desktop IPC. The worker-spawn gate follows helper imports, re-exports
