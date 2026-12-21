@@ -5,6 +5,7 @@ import * as synthVoices from '#/modules/Synth/useCases';
 import { gainToDb } from '#/utils/audioLevelLaw';
 
 import { builtinSynthVoice } from '../../scheduling/builtinSynthVoice';
+import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { renderTrackSubgraphOffline } from '../renderTrackSubgraphOffline';
 
 // The voices this spec's notes sound through, as the composition root registers them.
@@ -383,8 +384,8 @@ describe('frozen print / replay mixer parity', () => {
                 };
             },
         });
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
-            projectChasedRegisteredParameters: () => [],
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
             createChordPitchProjector: () => (input) => input.pitch,

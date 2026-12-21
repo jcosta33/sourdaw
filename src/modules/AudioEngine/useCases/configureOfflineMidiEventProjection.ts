@@ -1,5 +1,3 @@
-import { type OfflineRegisteredParameterChaseProjector } from '../models/RegisteredParameterChase';
-import { registeredParameterChase } from '../ports/registeredParameterChase';
 import { setOfflineMidiEventProjector } from '../repositories/offlineScheduler/setOfflineMidiEventProjector';
 
 import { offlineRenderCapturePorts } from './offlineRender/offlineRenderCapturePorts';
@@ -11,7 +9,6 @@ type ConfigureOfflineMidiEventProjectionInput = Omit<
     createProjector: NonNullable<typeof offlineRenderCapturePorts.createMidiProjector>;
     createChordPitchProjector: NonNullable<typeof offlineRenderCapturePorts.createChordProjector>;
     createAutomationValueEvaluator?: NonNullable<typeof offlineRenderCapturePorts.createAutomationEvaluator>;
-    projectChasedRegisteredParameters: OfflineRegisteredParameterChaseProjector;
 };
 
 export function configureOfflineMidiEventProjection({
@@ -23,12 +20,10 @@ export function configureOfflineMidiEventProjection({
     resolveArticulationId,
     projectClipControllers,
     projectChannelBend,
-    projectChasedRegisteredParameters,
 }: ConfigureOfflineMidiEventProjectionInput): void {
     offlineRenderCapturePorts.createMidiProjector = createProjector;
     offlineRenderCapturePorts.createChordProjector = createChordPitchProjector;
     offlineRenderCapturePorts.createAutomationEvaluator = createAutomationValueEvaluator ?? null;
-    registeredParameterChase.fill(projectChasedRegisteredParameters);
     setOfflineMidiEventProjector({
         createProjector,
         selectProbability,

@@ -9,6 +9,7 @@ import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRunti
 import { configureOfflineMidiEventProjection } from '../../configureOfflineMidiEventProjection';
 import { configureOfflinePpqEndpointProjection } from '../../configureOfflinePpqEndpointProjection';
 import { configureOfflineYeastMidiProcessing } from '../../configureOfflineYeastMidiProcessing';
+import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { buildOfflineWebAudioGraph } from '../buildOfflineWebAudioGraph';
 import { captureOfflineRenderInput } from '../captureOfflineRenderInput';
 import { createWebAudioOfflineBackend } from '../createWebAudioOfflineBackend';
@@ -158,8 +159,8 @@ describe('buildOfflineWebAudioGraph adjustment layer independence', () => {
             resolveTempoAtBeat,
             beatAtSecondsFromAnchor,
         });
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
-            projectChasedRegisteredParameters: () => [],
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
             createChordPitchProjector: () => (input) => input.pitch,

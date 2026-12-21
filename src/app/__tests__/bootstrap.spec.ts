@@ -1255,7 +1255,6 @@ describe('bootstrap', () => {
             expect.objectContaining({
                 projectClipControllers: offlineMidiProjections.projectClipControllerEvents,
                 projectChannelBend: offlineMidiProjections.projectChannelBend,
-                projectChasedRegisteredParameters: offlineMidiProjections.projectChasedRegisteredParameters,
             })
         );
         expect(configureOfflineMidiProjectionMock.mock.invocationCallOrder[0] ?? Infinity).toBeLessThan(

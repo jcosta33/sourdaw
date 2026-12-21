@@ -11,6 +11,7 @@ import {
 
 import { offlineMidiEventProjectorState } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { configureOfflineMidiEventProjection } from '../../configureOfflineMidiEventProjection';
 import { configureOfflinePpqEndpointProjection } from '../../configureOfflinePpqEndpointProjection';
 import { resolveRenderContext } from '../resolveRenderContext';
@@ -120,8 +121,8 @@ describe('resolveRenderContext', () => {
 
     it('carries the channel bend projection the composition root injected, which a render places stored bend with', () => {
         const projectChannelBend = () => [];
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
-            projectChasedRegisteredParameters: () => [],
             createProjector:
                 () =>
                 ({ events }) =>

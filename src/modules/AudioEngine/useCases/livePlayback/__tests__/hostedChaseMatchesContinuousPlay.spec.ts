@@ -47,6 +47,7 @@ import {
 } from '../../../models/AudioGraphBackend';
 import { type OfflineClipControllerProjector } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { type OfflinePpqEndpointProjector } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { configureOfflineMidiEventProjection } from '../../configureOfflineMidiEventProjection';
 import { configureOfflinePpqEndpointProjection } from '../../configureOfflinePpqEndpointProjection';
 import { armNativeLiveMidiWriter } from '../armNativeLiveMidiWriter';
@@ -792,6 +793,7 @@ const projectClipControllers: OfflineClipControllerProjector = (input) =>
 beforeEach(() => {
     disarmNativeLiveMidiWriter();
     configureOfflinePpqEndpointProjection({ project: rollingProjector, resolveTempoAtBeat: () => TEMPO_BPM });
+    registeredParameterChase.fill(projectChasedRegisteredParameters);
     configureOfflineMidiEventProjection({
         createProjector: () => (input) => input.events,
         selectProbability: () => true,
@@ -802,7 +804,6 @@ beforeEach(() => {
         evaluateAutomationValue: () => null,
         projectClipControllers,
         projectChannelBend,
-        projectChasedRegisteredParameters,
     });
     nativeLiveGraphSession.rolling = true;
     nativeLiveGraphSession.pending = Promise.resolve();

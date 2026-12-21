@@ -24,6 +24,7 @@ import { type DeviceNodeEntry } from '../../buildDeviceChain';
 import { clearAllReportedLatency } from '../../latencyCompensation/compensation/externalLatencyRegistry';
 import { reportLatency } from '../../latencyCompensation/compensation/reportLatency';
 import { builtinSynthVoice } from '../../scheduling/builtinSynthVoice';
+import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { type OfflineRenderProjectSource } from '../OfflineRenderSource';
 import { renderTrackSubgraphOffline } from '../renderTrackSubgraphOffline';
 
@@ -476,8 +477,8 @@ describe('renderTrackSubgraphOffline', () => {
                 };
             },
         });
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
-            projectChasedRegisteredParameters: () => [],
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
             createChordPitchProjector: () => (input) => input.pitch,
@@ -609,8 +610,8 @@ describe('renderTrackSubgraphOffline', () => {
             pitchBendByClipId: {},
         });
         const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
-            projectChasedRegisteredParameters: () => [],
             createProjector: () => (input) => {
                 abortController.abort();
                 return input.events;
@@ -751,8 +752,8 @@ describe('renderTrackSubgraphOffline', () => {
 
     it('bends the baked notes by the channel bend projection the render was configured with', async () => {
         const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
-            projectChasedRegisteredParameters: () => [],
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
             createChordPitchProjector: () => (input) => input.pitch,
@@ -1355,8 +1356,8 @@ describe('renderTrackSubgraphOffline', () => {
             // starting at or past the clip's own length. Presence in the store
             // is not scheduling, and the tally must agree with the scheduler.
             const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
+            registeredParameterChase.fill(() => []);
             configureOfflineMidiEventProjection({
-                projectChasedRegisteredParameters: () => [],
                 createProjector: () => () => [],
                 selectProbability: () => true,
                 createChordPitchProjector: () => (input) => input.pitch,
@@ -1394,8 +1395,8 @@ describe('renderTrackSubgraphOffline', () => {
 
         it('counts nothing when every note loses its probability roll', async () => {
             const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
+            registeredParameterChase.fill(() => []);
             configureOfflineMidiEventProjection({
-                projectChasedRegisteredParameters: () => [],
                 createProjector: () => (input) => input.events,
                 selectProbability: () => false,
                 createChordPitchProjector: () => (input) => input.pitch,

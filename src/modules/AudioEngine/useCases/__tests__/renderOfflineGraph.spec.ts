@@ -35,6 +35,7 @@ import { type NativeGraphWireCommand } from '../../repositories/nativeGraph/seri
 import { type DeviceNodeEntry } from '../buildDeviceChain';
 import { configureOfflineMidiEventProjection } from '../configureOfflineMidiEventProjection';
 import { configureOfflinePpqEndpointProjection } from '../configureOfflinePpqEndpointProjection';
+import { registeredParameterChase } from '../../ports/registeredParameterChase';
 import { acquireRenderLock } from '../offlineRender/acquireRenderLock';
 import { captureOfflineRenderInput } from '../offlineRender/captureOfflineRenderInput';
 import { exportCancellationState } from '../offlineRender/exportCancellationState';
@@ -901,8 +902,8 @@ describe('renderOffline — graph construction and lifecycle', () => {
     it('constructs an alternate document with its own tempo and automation without borrowing live project state', async () => {
         mocks.realContext = true;
         configureOfflinePpqEndpointProjection({ project: projectPpqEndpoints, resolveTempoAtBeat });
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
-            projectChasedRegisteredParameters: () => [],
             createProjector: createGrooveMidiEventProjector,
             createChordPitchProjector,
             selectProbability: shouldPlayMidiEvent,
@@ -1011,8 +1012,8 @@ describe('renderOffline — graph construction and lifecycle', () => {
         async ({ changes, secondsAtBeatSix }) => {
             mocks.realContext = true;
             configureOfflinePpqEndpointProjection({ project: projectPpqEndpoints, resolveTempoAtBeat });
+            registeredParameterChase.fill(() => []);
             configureOfflineMidiEventProjection({
-                projectChasedRegisteredParameters: () => [],
                 createProjector: createGrooveMidiEventProjector,
                 createChordPitchProjector,
                 selectProbability: shouldPlayMidiEvent,

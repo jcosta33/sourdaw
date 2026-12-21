@@ -11,6 +11,7 @@ import {
     configureOfflinePpqEndpointProjection,
     configureOfflineYeastMidiProcessing,
 } from '#/modules/AudioEngine/useCases';
+import { registeredParameterChase } from '#/modules/AudioEngine/ports';
 import { createOfflineAutomationEvaluator, getAutomationValueAtBeat } from '#/modules/Automation/useCases';
 import {
     createChordPitchProjector,
@@ -57,6 +58,7 @@ const createOfflineYeastProcessor: Parameters<typeof configureOfflineYeastMidiPr
  * of them. Called by `bootstrapApplication`.
  */
 export function configureOfflineRenderProjections(): void {
+    registeredParameterChase.fill(projectChasedRegisteredParameters);
     configureOfflineMidiEventProjection({
         createProjector: createGrooveMidiEventProjector,
         selectProbability: shouldPlayMidiEvent,
@@ -66,7 +68,6 @@ export function configureOfflineRenderProjections(): void {
         resolveArticulationId: resolveMidiNoteArticulationId,
         projectClipControllers: projectClipControllerEvents,
         projectChannelBend,
-        projectChasedRegisteredParameters,
     });
     // The offline render and the native live automation producer enforce the same
     // device-parameter law the live apply path does; only the composition root sees

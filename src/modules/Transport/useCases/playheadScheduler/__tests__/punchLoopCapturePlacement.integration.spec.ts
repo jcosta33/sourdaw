@@ -37,6 +37,7 @@ import {
     stageRecordingTake,
     takeOwnsRecordingRoot,
 } from '#/modules/Arrangement/useCases';
+import { registeredParameterChase } from '#/modules/AudioEngine/ports';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import {
     builtinSynthVoice,
@@ -3006,8 +3007,8 @@ describe('punch audio capture loop placement', () => {
                 }
             );
             configureOfflinePpqEndpointProjection({ project: projectPpqEndpoints, resolveTempoAtBeat });
+            registeredParameterChase.fill(() => []);
             configureOfflineMidiEventProjection({
-                projectChasedRegisteredParameters: () => [],
                 createProjector: () => () => [],
                 selectProbability: () => true,
                 createChordPitchProjector:

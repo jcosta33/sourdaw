@@ -19,6 +19,7 @@ import {
     isDeviceParameterAutomatable,
     quantiseDeviceParameterValue,
 } from '#/modules/Arrangement/useCases';
+import { registeredParameterChase } from '#/modules/AudioEngine/ports';
 import {
     cacheAudioBuffer,
     configureOfflineDeviceParameterLaw,
@@ -216,8 +217,8 @@ function makeNativeHarness(fixtureDirectory: string, workDirectory: string) {
 
 function configureRenderPorts(): void {
     setNotificationEventBus(createEventBus<NotificationEvents>());
+    registeredParameterChase.fill(() => []);
     configureOfflineMidiEventProjection({
-        projectChasedRegisteredParameters: () => [],
         createProjector: createGrooveMidiEventProjector,
         selectProbability: shouldPlayMidiEvent,
         createChordPitchProjector,

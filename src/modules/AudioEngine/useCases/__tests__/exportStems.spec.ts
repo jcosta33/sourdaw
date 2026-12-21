@@ -14,6 +14,7 @@ import {
 import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
 import { configureOfflineMidiEventProjection } from '../configureOfflineMidiEventProjection';
 import { configureOfflinePpqEndpointProjection } from '../configureOfflinePpqEndpointProjection';
+import { registeredParameterChase } from '../../ports/registeredParameterChase';
 import { exportStems } from '../exportStems';
 import { clearAllReportedLatency } from '../latencyCompensation/compensation/externalLatencyRegistry';
 import { reportLatency } from '../latencyCompensation/compensation/reportLatency';
@@ -327,8 +328,8 @@ describe('exportStems', () => {
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext(null));
         offlineRenderMocks.sidechainStore.value = { routes: [] };
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
-            projectChasedRegisteredParameters: () => [],
             createProjector:
                 () =>
                 ({ events }) =>
@@ -1438,8 +1439,8 @@ describe('exportStems — option parsing, validation & control flow', () => {
         exportCancellationState.renderLock = null;
         exportCancellationState.queuedMusicianExport = null;
         offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext(null));
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
-            projectChasedRegisteredParameters: () => [],
             createProjector:
                 () =>
                 ({ events }) =>

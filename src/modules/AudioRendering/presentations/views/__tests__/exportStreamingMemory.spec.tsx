@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { asBaseAudioContext, createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import { type Track } from '#/modules/Arrangement/stores';
+import { registeredParameterChase } from '#/modules/AudioEngine/ports';
 import {
     builtinSynthVoice,
     configureOfflineMidiEventProjection,
@@ -861,8 +862,8 @@ describe('connected stem export output ownership', () => {
             },
             resolveTempoAtBeat: ({ defaultTempo }) => defaultTempo,
         });
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
-            projectChasedRegisteredParameters: () => [],
             createProjector:
                 () =>
                 ({ events }) =>

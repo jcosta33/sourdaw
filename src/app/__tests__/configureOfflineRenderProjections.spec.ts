@@ -50,6 +50,7 @@ const mocks = vi.hoisted(() => ({
     readYeastRack: vi.fn(),
     yeastDeviceIdsInProjectOrder: vi.fn<() => string[]>(),
     externalPluginParameterStore: ((): { value: Record<string, unknown> } => ({ value: {} }))(),
+    registeredParameterChase: { fill: vi.fn() },
 }));
 
 vi.mock('#/modules/Arrangement/useCases', () => ({
@@ -65,6 +66,10 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     configureOfflineMidiEventProjection: mocks.configureOfflineMidiEventProjection,
     configureOfflinePpqEndpointProjection: mocks.configureOfflinePpqEndpointProjection,
     configureOfflineYeastMidiProcessing: mocks.configureOfflineYeastMidiProcessing,
+}));
+
+vi.mock('#/modules/AudioEngine/ports', () => ({
+    registeredParameterChase: mocks.registeredParameterChase,
 }));
 
 vi.mock('#/modules/Automation/useCases', () => ({
@@ -137,8 +142,16 @@ describe('configureOfflineRenderProjections', () => {
             resolveArticulationId: mocks.resolveMidiNoteArticulationId,
             projectClipControllers: mocks.projectClipControllerEvents,
             projectChannelBend: mocks.projectChannelBend,
-            projectChasedRegisteredParameters: mocks.projectChasedRegisteredParameters,
         });
+    });
+
+    it('fills the registered-parameter chase port before configuring the MIDI projection', () => {
+        expect(mocks.registeredParameterChase.fill).toHaveBeenCalledExactlyOnceWith(
+            mocks.projectChasedRegisteredParameters
+        );
+        expect(mocks.registeredParameterChase.fill.mock.invocationCallOrder[0] ?? Infinity).toBeLessThan(
+            mocks.configureOfflineMidiEventProjection.mock.invocationCallOrder[0] ?? Infinity
+        );
     });
 
     describe('offline Yeast processor creation', () => {

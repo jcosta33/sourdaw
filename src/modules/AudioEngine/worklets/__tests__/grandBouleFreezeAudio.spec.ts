@@ -9,6 +9,7 @@ import {
     createOfflineWorkletRenderHarness,
     harnessRmsBetween,
 } from '../../../../helpers/__tests__/offlineWorkletRenderHarness';
+import { registeredParameterChase } from '../../ports/registeredParameterChase';
 import { audioBufferCache } from '../../stores/audioBufferCache';
 import { configureAudioDeviceRuntimeSink } from '../../useCases/configureAudioDeviceRuntimeSink';
 import { builtinSynthVoice } from '../../useCases/scheduling/builtinSynthVoice';
@@ -220,8 +221,8 @@ describe('freezing a Grand Boule track', () => {
                 };
             },
         });
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
-            projectChasedRegisteredParameters: () => [],
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
             createChordPitchProjector: () => (input) => input.pitch,

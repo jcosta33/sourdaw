@@ -8,7 +8,7 @@ Owns the WebAudio runtime graph (`AudioContext`, track/bus strips, send/sidechai
 
 ## Public Contract Surface
 
-Public surface: `useCases/index.ts`, `stores/index.ts`, `events/index.ts`, `presentations/views/index.ts`.
+Public surface: `useCases/index.ts`, `stores/index.ts`, `events/index.ts`, `presentations/views/index.ts`. `ports/index.ts` carries the registered-port fills, for the composition root only (ADR 0075).
 
 ## Key Subsystems
 
