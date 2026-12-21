@@ -17,7 +17,15 @@ const handleRemoveDevice = readFileSync(
     'utf8'
 );
 const instrumentsTab = readFileSync(
-    join(modulesDirectory, 'ContentBrowser', 'presentations', 'views', 'Sidebar', 'InstrumentsTab.tsx'),
+    join(
+        modulesDirectory,
+        'ContentBrowser',
+        'presentations',
+        'views',
+        'Sidebar',
+        'instrumentsTab',
+        'useInstrumentPresetActions.ts'
+    ),
     'utf8'
 );
 const nebulaDriftDemo = readFileSync(

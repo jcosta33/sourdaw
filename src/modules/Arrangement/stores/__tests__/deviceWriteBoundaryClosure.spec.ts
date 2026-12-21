@@ -857,8 +857,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Count provenance (#3471, #3476): 5 from `setPadParamImmediate`
         // (2 lexical from import identifier and module path, 3 runtime immediate
         // parameter writes for 16-levels note repeat auditioning on tune, decay,
-        // and filterCutoff).
-        'src/modules/Toaster/presentations/views/ToasterPanel.tsx': 5,
+        // and filterCutoff), moved from ToasterPanel.tsx by #8902.
+        'src/modules/Toaster/presentations/views/toaster/useToasterPanel.ts': 5,
         // Count provenance: 0 in code, was 1 lexical — a doc-comment
         // cross-reference to the sibling offline compiler
         // `compileAutomationEvents` from the AU-1 shared curve kernel (#747) —
@@ -1138,7 +1138,11 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // into live project/device state. The device-data census below is scoped
         // to Arrangement/Project; this foreign request-local projection writes neither.
         'src/modules/ContentBrowser/useCases/renderPresetPreview.ts': 4,
-        'src/modules/ContentBrowser/presentations/views/Sidebar/InstrumentsTab.tsx': 4,
+        // Count provenance: moved from InstrumentsTab.tsx by #8902 — the
+        // compileLoadPresetActions and compileToasterTrackStackActions import
+        // and call pairs. Compiled actions commit through executePresetLoad;
+        // the file names no direct store or device write.
+        'src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/useInstrumentPresetActions.ts': 4,
         // Count provenance: 0 in code, was 2 — addDeviceThroughAction now
         // delegates to `executeAddDeviceAction`; no compiler named.
         // 'src/modules/ContentBrowser/presentations/views/Sidebar/effectsTabHelpers.tsx': removed (0),

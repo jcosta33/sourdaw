@@ -536,20 +536,6 @@
       "count": 1
     }
   },
-  "src/modules/SampleLibrary/presentations/views/LibraryBrowser.tsx": {
-    "@eslint-react/exhaustive-deps": {
-      "count": 1
-    },
-    "no-void": {
-      "count": 4
-    },
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    },
-    "react-hooks/refs": {
-      "count": 1
-    }
-  },
   "src/modules/SampleLibrary/repositories/libraryPersistence/persistSamples.ts": {
     "no-restricted-syntax": {
       "count": 2
