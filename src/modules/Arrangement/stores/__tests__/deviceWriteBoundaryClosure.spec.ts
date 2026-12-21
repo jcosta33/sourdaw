@@ -323,6 +323,11 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/Grinder/useCases/grinderParamBridge/setGrinderMicParamWithAudio.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/setGrinderParamWithAudio.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/setGrinderPedalParamWithAudio.ts': 2,
+        // Count provenance: measured 2 — `updateDevicePatch` import and its single
+        // runtime hydration call pushing a persisted imported `.nam` model (or
+        // atomically reverting to built-in + slot on dual or web-only channels)
+        // onto a live Grinder.
+        'src/modules/Grinder/useCases/hydrateGrinderNeuralModelFromProject.ts': 2,
         // Count provenance: 0 in code, was 1 lexical — a doc-comment mention of
         // `persistDevicePatch` as the reason this codec for Levain's
         // `Device.deviceState` chunk exists: it keeps only finite numbers, so
@@ -805,6 +810,9 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Grand Boule engine; neither writes project truth.
         'src/modules/GrandBoule/useCases/grandBouleSubscriber.ts': 2,
         'src/modules/Grinder/useCases/grinderParamBridge/loadGrinderPatchWithAudio.ts': 2,
+        // Event contract and subscription hydrate persisted imported `.nam`
+        // models onto newly loaded Grinder nodes; neither writes project truth.
+        'src/modules/Grinder/useCases/grinderSubscriber.ts': 2,
         'src/modules/Grinder/useCases/index.ts': 1,
         'src/modules/Grinder/presentations/views/GrinderPanel.tsx': 3,
         // The declaration and call compile a selection for the guarded Command write.
@@ -857,8 +865,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Count provenance (#3471, #3476): 5 from `setPadParamImmediate`
         // (2 lexical from import identifier and module path, 3 runtime immediate
         // parameter writes for 16-levels note repeat auditioning on tune, decay,
-        // and filterCutoff).
-        'src/modules/Toaster/presentations/views/ToasterPanel.tsx': 5,
+        // and filterCutoff), moved from ToasterPanel.tsx by #8902.
+        'src/modules/Toaster/presentations/views/toaster/useToasterPanel.ts': 5,
         // Count provenance: 0 in code, was 1 lexical — a doc-comment
         // cross-reference to the sibling offline compiler
         // `compileAutomationEvents` from the AU-1 shared curve kernel (#747) —
@@ -948,12 +956,20 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // execution; no device hydration or write.
         'src/modules/AiRuntime/useCases/agentRequestOrchestration/readAdoptedRecipeMetricState.ts': 3,
         'src/modules/AiRuntime/useCases/aiRuntimeQueries/runLocalModelTextCompletion.ts': 1,
-        // Count provenance: measured 3 — the exported batch compiler's
-        // declaration, plus the declaration and one call of
-        // `compileMidiTransformItem`, which expands a MIDI transform into
-        // immutable `addNotes` command metadata. Nothing here hydrates or
-        // writes a device.
-        'src/modules/AiRuntime/useCases/compileArbitraryCommandList.ts': 3,
+        // Count provenance: new file entry, measured 1 — the exported
+        // `compileMidiTransformItem` declaration. It expands a MIDI transform
+        // into immutable `addNotes` command metadata; no device hydration or write.
+        'src/modules/AiRuntime/useCases/arbitraryCommandList/commandListMidiTransform.ts': 1,
+        // Count provenance: new file entry, measured 3 — the
+        // `compileCommandListSelector` declaration and call plus the exported
+        // `compileSelectedCommandListItem` declaration. It expands a selected
+        // list item into immutable command metadata; no device hydration or write.
+        'src/modules/AiRuntime/useCases/arbitraryCommandList/commandListSelector.ts': 3,
+        // Count provenance: measured 5, was 3 — the exported batch compiler's
+        // declaration plus the imported `compileMidiTransformItem` and
+        // `compileSelectedCommandListItem` names and their calls. Nothing here
+        // hydrates or writes a device.
+        'src/modules/AiRuntime/useCases/compileArbitraryCommandList.ts': 5,
         // Count provenance: new file entry, measured 4 — the
         // `compileRecipeBatchSteps` import identifier and its module path, plus
         // its one call that expands the adopted recipe's batch steps. The
@@ -975,15 +991,44 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // The grounding extracted from parsePromptToActions builds immutable actions;
         // no device hydration or write.
         'src/modules/AiRuntime/useCases/groundCompiledCommandBatch.ts': 1,
-        'src/modules/AiRuntime/useCases/llmOrchestration/inference.ts': 1,
-        'src/modules/AiRuntime/useCases/modelProviderProtocol.ts': 3,
-        // Count provenance: three new matches are the preview-proposal
-        // compiler's import identifier, module path and call. It prepares
-        // immutable Command metadata for proof, not device hydration or a write.
-        // Three further matches (6 to 9) are the `compileAdoptedRecipeMetricAuthority`
-        // import identifier, its module path, and its one call that derives the
-        // adopted recipe's metric authority. Pure compilation; no device write.
-        'src/modules/AiRuntime/useCases/parsePromptToActions.ts': 9,
+        // Count provenance: 0 in code, was 1 lexical — the planning execution moved
+        // into the planning modules below, leaving this facade with no
+        // compile/load/hydration name. Row removed rather than zeroed, since this
+        // census only records files that match.
+        // 'src/modules/AiRuntime/useCases/llmOrchestration/inference.ts': removed (0),
+        // Count provenance: new file entry, measured 9 — the
+        // `compilePlanningProviderRequest` declaration and call (2), `compileInput`
+        // bindings and assignments (6), and the protocol's `compileRequest` call.
+        // It builds the request input only; no device hydration or write.
+        'src/modules/AiRuntime/useCases/llmOrchestration/planning/prepareProviderTurnRequest.ts': 9,
+        // Count provenance: measured 4, was 3 — the `compileRequest` protocol
+        // member now joins the `compileProviderRequest` import identifier, module
+        // path and call. Pure request compilation; no device hydration or write.
+        'src/modules/AiRuntime/useCases/modelProviderProtocol.ts': 4,
+        // Count provenance: measured 3, was 9 — after prompt planning moved out,
+        // this file names only `compilePromptProposal` (import identifier, module
+        // path and one call). It orchestrates immutable compilation only; no
+        // device hydration or write.
+        'src/modules/AiRuntime/useCases/parsePromptToActions.ts': 3,
+        // Count provenance: new file entry, measured 14 — `compilePromptProposal`'s
+        // declaration, the local `compileOrdinaryCommandList`,
+        // `compileInput`, `compileStemImportWithoutScope` and
+        // `compileStemImportProposal` references, plus the
+        // `compileArbitraryCommandList` import/path/type/call. It compiles a prompt
+        // proposal into immutable command metadata; no device hydration or write.
+        'src/modules/AiRuntime/useCases/promptPlanning/compilePromptProposal.ts': 14,
+        // Count provenance: new file entry, measured 3 — the
+        // `compileAdoptedRecipeMetricAuthority` import identifier, module path and
+        // call. It compiles immutable metric authority; no device hydration or write.
+        'src/modules/AiRuntime/useCases/promptPlanning/fastPromptPlanning.ts': 3,
+        // Count provenance: new file entry, measured 3 — the
+        // `compilePreviewMeasurementProposal` import identifier, module path and
+        // call. It compiles an isolated preview; no device hydration or write.
+        'src/modules/AiRuntime/useCases/promptPlanning/groundPromptProposal.ts': 3,
+        // Count provenance: new file entry, measured 1 — the exported
+        // `compileProviderRequest` declaration. Pure request compilation; no device
+        // hydration or write.
+        'src/modules/AiRuntime/useCases/providerProtocol/compileProviderRequest.ts': 1,
         // Count provenance: new file entry, measured 1 — the module path in the
         // compiled-evidence type import from compileArbitraryCommandList. The file
         // splits immutable compiled evidence into slices; no device hydration or write.
@@ -1138,7 +1183,11 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // into live project/device state. The device-data census below is scoped
         // to Arrangement/Project; this foreign request-local projection writes neither.
         'src/modules/ContentBrowser/useCases/renderPresetPreview.ts': 4,
-        'src/modules/ContentBrowser/presentations/views/Sidebar/InstrumentsTab.tsx': 4,
+        // Count provenance: moved from InstrumentsTab.tsx by #8902 — the
+        // compileLoadPresetActions and compileToasterTrackStackActions import
+        // and call pairs. Compiled actions commit through executePresetLoad;
+        // the file names no direct store or device write.
+        'src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/useInstrumentPresetActions.ts': 4,
         // Count provenance: 0 in code, was 2 — addDeviceThroughAction now
         // delegates to `executeAddDeviceAction`; no compiler named.
         // 'src/modules/ContentBrowser/presentations/views/Sidebar/effectsTabHelpers.tsx': removed (0),
@@ -1536,6 +1585,7 @@ const GUARDED_EXECUTABLE_PATHS = [
     'src/modules/Grinder/useCases/grinderParamBridge/setGrinderParamWithAudio.ts',
     'src/modules/Grinder/useCases/grinderParamBridge/setGrinderPedalParamWithAudio.ts',
     'src/modules/Grinder/useCases/grinderParamBridge/syncGrinderPatchToAudio.ts',
+    'src/modules/Grinder/useCases/hydrateGrinderNeuralModelFromProject.ts',
     'src/modules/Levain/useCases/commitLevainIdentity.ts',
     'src/modules/Levain/useCases/levainParamBridge/helpers.ts',
     'src/modules/Proof/useCases/proofParamBridge/loadProofPatchWithAudio.ts',

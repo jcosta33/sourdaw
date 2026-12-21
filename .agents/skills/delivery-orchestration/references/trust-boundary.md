@@ -9,18 +9,21 @@ Lanes predating the launcher or trailing `main` can publish and deliver without 
 ## Identities and permissions
 
 - Manual `gh` writes are limited to operator corrections of an issue's state, labels, milestone,
-  project membership or sub-issue links and backfilling a PR's labels, milestone or project
-  membership when it predates the publisher's metadata assertion.
+  project membership or sub-issue links and backfilling a PR's labels or milestone when it
+  predates the publisher's metadata assertion.
 - Only the designated script role loads its gitignored `.env.sourdaw-author` or
   `.env.sourdaw-reviewer` from the primary root, the parent of `git rev-parse --git-common-dir`.
   Authenticate App roles by immutable actor node IDs in `scripts/githubAppIdentity.ts`.
   Mutable slugs and logins are display only. Never load the other role's credentials or commit
   credentials. `deliver` never mints the reviewer.
 - The verified `jcosta33` credential serves the trusted ruleset change, `issue:claim` tracker
-  claim, `issue:handback` tracker handback, `lane:publish` project membership reads and edits, and legacy `review:accept` and its
-  recovery. The ruleset command selects it on `github.com` and verifies actor type `User` and
-  immutable node ID `MDQ6VXNlcjg5NzgyNzA=` in an isolated API session. Never add credentials or
-  grant this role to workers. Merge, receipts, and tracker completion retain the author App's identity.
+  claim, `issue:release` claim release, `issue:migrate-status` status migration, `issue:handback`
+  tracker handback, and legacy `review:accept` and its recovery. The ruleset command selects it on
+  `github.com` and verifies actor type `User` and immutable node ID `MDQ6VXNlcjg5NzgyNzA=` in an
+  isolated API session. Never add credentials or grant this role to workers. Merge, receipts, and
+  tracker completion retain the author App's identity. `lane:publish` reads or writes project
+  membership only for an explicit `--project <title>` PR link, through the verified operator
+  credential.
 
 ## Measurement branch writes
 

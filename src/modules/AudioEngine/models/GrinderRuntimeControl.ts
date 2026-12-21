@@ -112,7 +112,11 @@ export function isGrinderRuntimeParameter(id: string): boolean {
     return GRINDER_PARAMETER_IDS.has(id);
 }
 
-const GRINDER_AUDIO_PARAM_NAMES = new Set(grinderAudioParamContract.map(({ name }) => name));
+export const GRINDER_AUDIO_PARAM_NAMES: readonly string[] = grinderAudioParamContract.map(({ name }) => name);
+const GRINDER_AUDIO_PARAM_NAME_SET = new Set(GRINDER_AUDIO_PARAM_NAMES);
+export function isGrinderAudioParam(name: string): boolean {
+    return GRINDER_AUDIO_PARAM_NAME_SET.has(name);
+}
 
 /**
  * Write one port parameter into a Grinder engine: the worklet's write and the
@@ -124,7 +128,7 @@ const GRINDER_AUDIO_PARAM_NAMES = new Set(grinderAudioParamContract.map(({ name 
  * beside. None of those names moves the engine's latency.
  */
 export function applyGrinderParam(engine: ParamEngine, parameterId: string, value: number): void {
-    if (!isGrinderRuntimeParameter(parameterId) || GRINDER_AUDIO_PARAM_NAMES.has(parameterId)) {
+    if (!isGrinderRuntimeParameter(parameterId) || isGrinderAudioParam(parameterId)) {
         return;
     }
     if (!Number.isFinite(value)) {

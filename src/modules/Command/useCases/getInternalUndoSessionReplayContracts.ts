@@ -73,6 +73,7 @@ function createCapturedDeviceReplayContract(
 /** A forward command whose own handler validates the whole undo entry it recorded. */
 function createOwnerEntryReplayContract(
     actionType:
+        | 'appendOverdubControllers'
         | 'clearChordTrack'
         | 'commitRecording'
         | 'createPatternInstance'
@@ -82,10 +83,13 @@ function createOwnerEntryReplayContract(
         | 'editTempoMap'
         | 'humanizeNotes'
         | 'insertTime'
+        | 'moveChordEvent'
+        | 'removeChordEvent'
         | 'reverseClip'
         | 'scaleVelocities'
         | 'toggleChordTrack'
         | 'unfreezeTrack'
+        | 'updateChordEvent'
         | 'zoomTracksVertical'
         | 'toggleLoop'
         | 'toggleSoloSafe'
@@ -159,6 +163,14 @@ function createLoopAndSoloSafeReplayContracts(): readonly SessionActionContract[
     ];
 }
 
+function createRecordingReplayContracts(): readonly SessionActionContract[] {
+    return [
+        createOwnerEntryReplayContract('commitRecording'),
+        createOwnerEntryReplayContract('appendOverdubControllers'),
+        createInternalReplayContract('removeOverdubControllers'),
+    ];
+}
+
 /**
  * Local actions and internal inverse actions are replayable session state, not
  * provider operations. Keep these contracts separate from executable discovery
@@ -166,7 +178,7 @@ function createLoopAndSoloSafeReplayContracts(): readonly SessionActionContract[
  */
 export function getInternalUndoSessionReplayContracts(): readonly SessionActionContract[] {
     return [
-        createOwnerEntryReplayContract('commitRecording'),
+        ...createRecordingReplayContracts(),
         {
             actionType: 'insertAutomationLanePoints',
             operationVersion: 1,
@@ -204,6 +216,9 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createOwnerEntryReplayContract('duplicateTimeRange'),
         createOwnerEntryReplayContract('clearChordTrack'),
         createOwnerEntryReplayContract('toggleChordTrack'),
+        createOwnerEntryReplayContract('moveChordEvent'),
+        createOwnerEntryReplayContract('updateChordEvent'),
+        createOwnerEntryReplayContract('removeChordEvent'),
         createOwnerEntryReplayContract('createPatternInstance'),
         createOwnerEntryReplayContract('detachPatternInstance'),
         createOwnerEntryReplayContract('reverseClip'),

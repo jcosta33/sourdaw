@@ -51,8 +51,15 @@ function selectBrowserFile(file: File | null) {
     return vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
         expect(this.type).toBe('file');
         expect(this.accept).toBe('.scl');
-        Object.defineProperty(this, 'files', { configurable: true, value: file ? [file] : [] });
-        this.dispatchEvent(new Event(file ? 'change' : 'cancel'));
+        if (file) {
+            Object.defineProperty(this, 'files', { configurable: true, value: [file] });
+            this.dispatchEvent(new Event('change'));
+            return;
+        }
+        // The dialog took the window's focus before the user cancelled it.
+        window.dispatchEvent(new Event('blur'));
+        Object.defineProperty(this, 'files', { configurable: true, value: [] });
+        this.dispatchEvent(new Event('cancel'));
     });
 }
 

@@ -527,7 +527,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/buildAgentContext.spec.ts",
-                    "digest": "176f24452dc0e134ab2e246014f86b4f12f1ba4b5a1fedfee8ae99d0f2ec80d6"
+                    "digest": "4d3d3c8e7ebdd047108bbc4344ae76d13edc003d692611e05803cef9e1fad24a"
                 }
             ]
         },
@@ -827,7 +827,7 @@
                 },
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts",
-                    "digest": "8082ab1018c6a446a5f66a815c23c9a688f7ea1823032d05b5c2c7c606ca9158"
+                    "digest": "8bb0f00ef824e854b72048b17bdc8719e8d6baf5dfe3c39f448612aa878f7ece"
                 }
             ]
         },
@@ -867,7 +867,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/commandExecutionOutcome.spec.ts",
-                    "digest": "b5f4af2a504b54ea4185c87b6f0d223b565336cde57ade07b30a63e3aa9eac82"
+                    "digest": "ac9904128dfb4a5282721c56049001669d4411571544e71257f3f01413324838"
                 }
             ]
         },

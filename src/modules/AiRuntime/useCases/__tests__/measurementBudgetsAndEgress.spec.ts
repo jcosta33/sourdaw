@@ -2144,6 +2144,18 @@ const HOSTED_BODY_COVERAGE: Readonly<Record<string, CoverageRow>> = {
         kind: 'forwards',
         via: [`${USE_CASES}/llmOrchestration/inference.ts`],
     },
+    [`${USE_CASES}/llmOrchestration/planning/completeProviderTurn.ts`]: {
+        kind: 'forwards',
+        via: [`${USE_CASES}/llmOrchestration/inference.ts`],
+    },
+    [`${USE_CASES}/llmOrchestration/planning/runToolPlanningTurn.ts`]: {
+        kind: 'forwards',
+        via: [`${USE_CASES}/llmOrchestration/inference.ts`],
+    },
+    [`${USE_CASES}/promptPlanning/runProviderPlanning.ts`]: {
+        kind: 'forwards',
+        via: [`${USE_CASES}/llmOrchestration/inference.ts`],
+    },
     [`${USE_CASES}/parsePromptToActions.ts`]: { kind: 'composes', cases: [EXPLAIN_CASE] },
     [`${USE_CASES}/planPromptActions.ts`]: { kind: 'forwards', via: [`${USE_CASES}/parsePromptToActions.ts`] },
     [`${USE_CASES}/submitAdmittedPromptRequest.ts`]: {
@@ -2238,7 +2250,7 @@ const HOSTED_BODY_COVERAGE: Readonly<Record<string, CoverageRow>> = {
         kind: 'forwards',
         via: [`${AI}/repositories/probeProviderGatewaySession.ts`],
     },
-    'modules/TimelineEditor/presentations/views/Inspector/ClipMidiAiSection.tsx': {
+    'modules/TimelineEditor/presentations/views/Inspector/clipMidiAi/clipMidiAiActions.ts': {
         kind: 'forwards',
         via: [`${AI_GENERATION}/useCases/generateMidiVariations.ts`],
     },

@@ -47,9 +47,19 @@
  * through, untouched: that is the engine's stated meaning of a locate past the
  * loop end (`repositionNativeLiveGraphSession.ts`), and the region cannot pull
  * a playhead into itself that never entered it.
+ *
+ * ── The fold is on whole frames ───────────────────────────────────────────
+ *
+ * The engine rolls from a whole frame and loops on the region's rounded
+ * frames, and the chase the roll carries is folded at the frame it lands on.
+ * So the projection becomes a frame once, is compared with and folded over the
+ * region's frames, and is returned as that frame's seconds: a projection a
+ * float step short of the loop end is not left a frame behind the seam.
  */
 
 import { type EngineLoopRegion } from '../../models/EngineTransportPosition';
+
+import { secondsToFrames } from './secondsToFrames';
 
 export type RollProjectionInput = Readonly<{
     /** Where the transport stood when this session was asked for, on the engine's clock. */
@@ -62,24 +72,32 @@ export type RollProjectionInput = Readonly<{
     loopRegion: EngineLoopRegion | null;
     /** Whether the engine answered that it will actually wrap at that region. */
     loopEnabled: boolean;
+    /** The engine's rate, whose whole frames the roll lands on. */
+    sampleRate: number;
 }>;
 
 export function projectRollPosition(input: RollProjectionInput): number {
     const elapsedSeconds = Math.max(input.nowContextSeconds - input.anchoredAtContextSeconds, 0);
-    const projectedSeconds = input.positionSeconds + elapsedSeconds;
+    const projectedFrame = secondsToFrames(input.positionSeconds + elapsedSeconds, input.sampleRate);
+    return foldIntoLoop(input, projectedFrame) / input.sampleRate;
+}
+
+function foldIntoLoop(input: RollProjectionInput, projectedFrame: number): number {
     const region = input.loopRegion;
     if (!input.loopEnabled || region === null) {
-        return projectedSeconds;
+        return projectedFrame;
     }
-    const loopLengthSeconds = region.endSeconds - region.startSeconds;
-    if (loopLengthSeconds <= 0) {
-        return projectedSeconds;
+    const startFrame = secondsToFrames(region.startSeconds, input.sampleRate);
+    const endFrame = secondsToFrames(region.endSeconds, input.sampleRate);
+    const lengthFrames = endFrame - startFrame;
+    if (lengthFrames <= 0) {
+        return projectedFrame;
     }
-    if (input.positionSeconds >= region.endSeconds) {
-        return projectedSeconds;
+    if (secondsToFrames(input.positionSeconds, input.sampleRate) >= endFrame) {
+        return projectedFrame;
     }
-    if (projectedSeconds < region.endSeconds) {
-        return projectedSeconds;
+    if (projectedFrame < endFrame) {
+        return projectedFrame;
     }
-    return region.startSeconds + ((projectedSeconds - region.startSeconds) % loopLengthSeconds);
+    return startFrame + ((projectedFrame - startFrame) % lengthFrames);
 }

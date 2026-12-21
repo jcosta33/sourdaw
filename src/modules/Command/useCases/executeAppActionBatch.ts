@@ -57,6 +57,7 @@ import { recordedHistoryExecutionContext } from './recordedHistoryExecutionConte
 import { registerHandlerCommitValidation } from './registerHandlerCommitValidation';
 import { rollbackAbortedActions } from './rollbackAbortedActions';
 import { traceAppAction } from './traceAppAction';
+import { withBatchRestoreTracks } from './withBatchRestoreTracks';
 
 type ExecutedBatchAction = {
     action: AppAction;
@@ -337,11 +338,12 @@ async function executeRuntimeAction(
     authorizeFirstHandler: (() => string | null) | undefined,
     signal: AbortSignal | undefined,
     onDeferredEffectAttempt: ExecuteOptions['onDeferredEffectAttempt'] | undefined,
-    workOwner: ExecuteOptions['workOwner'] | undefined
+    workOwner: ExecuteOptions['workOwner'] | undefined,
+    undoEntryIds: readonly string[] | undefined
 ): Promise<ExecuteAppActionBatchResult> {
     try {
         assertExecutionAuthorized(shouldExecute);
-        if (prepared.handler.isNoop?.(prepared.action)) {
+        if (prepared.handler.isNoop?.(prepared.action, recordedHistoryExecutionContext(undoEntryIds))) {
             return { status: 'no-op', actions: [] };
         }
         const approvalFailure = authorizeFirstHandler?.() ?? null;
@@ -426,7 +428,7 @@ async function executePreparedBatch(
     try {
         for (const [actionIndex, prepared] of preparedActions.entries()) {
             assertExecutionAuthorized(shouldExecute);
-            if (prepared.handler.isNoop?.(prepared.action)) {
+            if (prepared.handler.isNoop?.(prepared.action, replayContext)) {
                 continue;
             }
             if (!approvalConsumed) {
@@ -585,7 +587,7 @@ function recordCommittedBatch(
         inverseAction: AppAction | null;
         undoEntry: ReturnType<typeof createUndoEntry>;
     }> = [];
-    for (const prepared of historyActions) {
+    for (const [preparedIndex, prepared] of historyActions.entries()) {
         const { action, description, envelope, handler } = prepared;
         if (!description) {
             throw new Error(`Missing history description for ${action.type}`);
@@ -593,20 +595,13 @@ function recordCommittedBatch(
 
         const entryId = envelope.commandId;
         const historyGroupId = handler.batchExecution === 'singleton' ? undefined : options?.groupId;
-        let inverseAction = description.inverseAction ?? null;
-        if (
-            inverseAction?.type === 'restoreTrack' &&
-            historyGroupId === stableHistoryGroupId &&
-            batchRestoreTracks.length > 1
-        ) {
-            inverseAction = {
-                ...inverseAction,
-                payload: {
-                    ...inverseAction.payload,
-                    batchRestoreTracks,
-                },
-            };
-        }
+        let inverseAction = withBatchRestoreTracks(description.inverseAction ?? null, {
+            historyGroupId,
+            stableHistoryGroupId,
+            preparedIndex,
+            historyActions,
+            batchRestoreTracks,
+        });
         if (inverseAction?.type === 'restoreDevice' && historyGroupId === stableHistoryGroupId) {
             const restoreDeviceTrackId = inverseAction.payload.trackId;
             const siblingDevices = batchRestoreDevices.filter(
@@ -867,7 +862,7 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                     options?.requireCompensation &&
                     handler.executionKind !== 'runtime' &&
                     !description?.inverseAction &&
-                    !handler.isNoop?.(action)
+                    !handler.isNoop?.(action, recordedHistoryExecutionContext(undoEntryIds))
                 ) {
                     const refusal = handler.compensationRefusalReason?.(action, context);
                     let reason = `Action is not compensable inside an atomic batch: ${action.type}`;
@@ -967,7 +962,8 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                     options?.authorizeFirstHandler,
                     options?.signal,
                     options?.onDeferredEffectAttempt,
-                    options?.workOwner
+                    options?.workOwner,
+                    options?.undoEntryIds
                 );
             }
 

@@ -6,6 +6,8 @@
 /// sound of a real helical spring reverberator.
 use std::f32::consts::TAU;
 
+use crate::predelay_transition::PredelayTransition;
+
 // A spring's tone controls are not part of its physical model — a real tank is
 // followed by an amplifier's tone stack, and every spring emulation puts its
 // filters after the tank for the same reason. Shared with the plate and the
@@ -63,7 +65,7 @@ pub struct SpringReverb {
     /// retunes inside that capacity, because `set_param` is audio-thread work.
     predelay_buf: Vec<f32>,
     predelay_pos: usize,
-    predelay_len: usize,
+    predelay_transition: PredelayTransition,
 
     // Feedback and damping
     feedback: f32,
@@ -120,7 +122,10 @@ impl SpringReverb {
             predelay_pos: 0,
             // The descriptor's default, and what every project carries until
             // something writes the control.
-            predelay_len: ((15.0 / 1000.0) * sample_rate) as usize,
+            predelay_transition: PredelayTransition::new(
+                ((15.0 / 1000.0) * sample_rate) as usize,
+                sample_rate,
+            ),
             feedback: 0.7,
             damp_state: 0.0,
             damping: 0.3,
@@ -154,7 +159,10 @@ impl SpringReverb {
         self.delay_len = (self.sample_rate * 0.15) as usize;
         self.predelay_buf.fill(0.0);
         self.predelay_pos = 0;
-        self.predelay_len = ((15.0 / 1000.0) * self.sample_rate) as usize;
+        self.predelay_transition = PredelayTransition::new(
+            ((15.0 / 1000.0) * self.sample_rate) as usize,
+            self.sample_rate,
+        );
         self.feedback = 0.7;
         self.damp_state = 0.0;
         self.damping = 0.3;
@@ -184,8 +192,9 @@ impl SpringReverb {
             "width" => self.output.set_width(value),
             "mix" => self.mix = value.clamp(0.0, 1.0),
             "predelay" => {
-                self.predelay_len = ((value / 1000.0) * self.sample_rate) as usize;
-                self.predelay_len = self.predelay_len.min(self.predelay_buf.len() - 1);
+                let delay = (((value / 1000.0) * self.sample_rate) as usize)
+                    .min(self.predelay_buf.len() - 1);
+                self.predelay_transition.set(delay);
             }
             "decay" | "feedback" => {
                 self.feedback = value.clamp(0.0, 0.95);
@@ -254,8 +263,11 @@ impl SpringReverb {
             // was given rather than the oldest one in the buffer (#1547).
             let pd_len = self.predelay_buf.len();
             self.predelay_buf[self.predelay_pos % pd_len] = mono;
-            let pd_read = (self.predelay_pos + pd_len - self.predelay_len) % pd_len;
-            let predelayed = self.predelay_buf[pd_read];
+            let buffer = &self.predelay_buf;
+            let pos = self.predelay_pos;
+            let predelayed = self
+                .predelay_transition
+                .read(|delay| buffer[(pos + pd_len - delay) % pd_len]);
             self.predelay_pos = (self.predelay_pos + 1) % pd_len;
 
             // Detect transients for drip emphasis. Measured on the delayed

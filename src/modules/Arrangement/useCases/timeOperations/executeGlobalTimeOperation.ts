@@ -3,11 +3,11 @@ import { continuesLoopingMidiPhase, loopingMidiLengthEntry, shiftLoopOriginEntry
 import { hasExactAudioSourceFields } from '#/utils/hasExactAudioSourceFields';
 
 import { type Clip, type Track } from '../../models/Track';
+import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { getTrackState, type TrackState } from '../../repositories/track/getTrackState';
 import { setTrackState } from '../../repositories/track/setTrackState';
 import { type ClipSatelliteMigration, type ClipSatelliteTransition } from '../../stores/clipSatelliteState';
 import { markerStore, type MarkerStoreState } from '../../stores/markerStore';
-import { createClipWriteTargetIndex } from '../../stores/resolveEligibleClipWriteTarget';
 import { removeClipSatelliteData } from '../clip/removeClipSatelliteData';
 import { prepareAudioClipCutFields } from '../clipEditing/prepareAudioClipCutFields';
 import { applyTakeReKeyTransitions } from '../comping/applyTakeReKeyTransitions';
@@ -21,6 +21,7 @@ import { createTakeLaneTransitionPlan } from './createTakeLaneTransitionPlan';
 import { deletedRightContentEntry } from './deletedRightContentEntry';
 import { insertAudioSplitHelpers, type SplitAudioInsertRecord } from './insertAudioSplitHelpers';
 import { prepareClipSatelliteStateRestore } from './prepareClipSatelliteStateRestore';
+import { timeOperationAlternativeOwners } from './timeOperationAlternativeOwners';
 import { timeOperationDependencies, type TimeOperationDependencies } from './timeOperationDependencies';
 import { timeOperationStateCodec } from './timeOperationStateCodec';
 
@@ -309,19 +310,19 @@ function validateClip(value: unknown): value is Clip {
 }
 
 function validateOwners(state: TrackState): readonly NormalizedOwner[] | null {
-    const normalized = createClipWriteTargetIndex(state);
-    if (normalized.status !== 'valid') {
+    const owners = timeOperationAlternativeOwners.normalizeTimeOperationOwners(state);
+    if (!owners) {
         return null;
     }
 
-    for (const owner of normalized.tracks) {
+    for (const owner of owners) {
         for (const normalizedClip of owner.clips) {
             if (!validateClip(normalizedClip.source)) {
                 return null;
             }
         }
     }
-    return normalized.tracks;
+    return owners;
 }
 
 function isValidComputedTime(value: number): boolean {
@@ -418,6 +419,23 @@ function hasValidDeletedClipTimes(clip: Clip, operation: DeleteGlobalTimeOperati
 function hasValidInsertedMarkerTimes(state: MarkerStoreState, operation: InsertGlobalTimeOperation): boolean {
     for (const marker of state.markers) {
         if (marker.beat >= operation.atBeat && !isValidComputedTime(marker.beat + operation.durationBeats)) {
+            return false;
+        }
+    }
+    for (const section of state.sections) {
+        if (section.endBeat <= operation.atBeat) {
+            continue;
+        }
+        if (section.startBeat >= operation.atBeat) {
+            if (!isValidComputedTime(section.startBeat + operation.durationBeats)) {
+                return false;
+            }
+            if (!isValidComputedTime(section.endBeat + operation.durationBeats)) {
+                return false;
+            }
+            continue;
+        }
+        if (!isValidComputedTime(section.endBeat + operation.durationBeats)) {
             return false;
         }
     }
@@ -722,7 +740,7 @@ function captureDeleteTakeReKeyTransitions(
 ): readonly TakeReKeyLaneTransition[] {
     return captureTrackTakeReKeyTransitions({
         owners: owners.filter((owner) => owner.acceptsClipUpdate),
-        afterTracks: nextTrackState.tracks,
+        afterTracks: nextTrackState.tracks.map((track) => ({ ...track, clips: getHeldClips(track) })),
         reKeyTargets: new Map(
             identities
                 .filter((identity) => identity.role === 'delete-right')
@@ -732,16 +750,6 @@ function captureDeleteTakeReKeyTransitions(
         deleteStartBeat: operation.startBeat,
         deleteEndBeat: operation.endBeat,
     });
-}
-
-function collectTrackStateClipIds(state: TrackState): ReadonlySet<string> {
-    const clipIds = new Set<string>();
-    for (const track of state.tracks) {
-        for (const clip of track.clips) {
-            clipIds.add(clip.id);
-        }
-    }
-    return clipIds;
 }
 
 /**
@@ -756,7 +764,7 @@ function clipIdentityTransitionMatchesPreparedState(
     existingClipIds: ReadonlySet<string>,
     nextTrackState: TrackState
 ): boolean {
-    const survivingClipIds = collectTrackStateClipIds(nextTrackState);
+    const survivingClipIds = timeOperationAlternativeOwners.collectTrackStateClipIds(nextTrackState);
     const retiredClipIds = collectRetiredClipIds(transition);
     const retired = new Set(retiredClipIds);
     if (retired.size !== retiredClipIds.length) {
@@ -1160,18 +1168,38 @@ function prepareDuplicatedTracks(
 }
 
 function prepareInsertedMarkerState(state: MarkerStoreState, operation: InsertGlobalTimeOperation): MarkerStoreState {
+    let changed = false;
     const markers = [];
     for (const marker of state.markers) {
         if (marker.beat < operation.atBeat) {
             markers.push(marker);
             continue;
         }
+        changed = true;
         markers.push({ ...marker, beat: marker.beat + operation.durationBeats });
     }
-    if (markers.every((marker, index) => marker === state.markers[index])) {
+    const sections = [];
+    for (const section of state.sections) {
+        if (section.endBeat <= operation.atBeat) {
+            sections.push(section);
+            continue;
+        }
+        if (section.startBeat >= operation.atBeat) {
+            changed = true;
+            sections.push({
+                ...section,
+                startBeat: section.startBeat + operation.durationBeats,
+                endBeat: section.endBeat + operation.durationBeats,
+            });
+            continue;
+        }
+        changed = true;
+        sections.push({ ...section, endBeat: section.endBeat + operation.durationBeats });
+    }
+    if (!changed) {
         return state;
     }
-    return { ...state, markers };
+    return { ...state, markers, sections };
 }
 
 function allocateRightSectionFragmentId(input: {
@@ -1278,11 +1306,16 @@ function prepareLocalState(
     retainWindowsFor: (clip: Clip) => readonly { start: number; end: number }[]
 ): PlannedLocalState | null {
     if (operation.type === 'insert') {
-        const inserted = insertAudioSplitHelpers.prepareInsertedTracks({
+        const inserted = timeOperationAlternativeOwners.runAlternativeBucketGeometry({
             state: trackState,
             owners,
-            operation,
-            identities: clipIdentities,
+            run: (bucketOwners) =>
+                insertAudioSplitHelpers.prepareInsertedTracks({
+                    state: trackState,
+                    owners: bucketOwners,
+                    operation,
+                    identities: clipIdentities,
+                }),
         });
         if (!inserted) {
             return null;
@@ -1296,7 +1329,14 @@ function prepareLocalState(
         };
     }
     if (operation.type === 'duplicate') {
-        const duplicated = prepareDuplicatedTracks(trackState, owners, operation, clipIdentities);
+        const duplicated = timeOperationAlternativeOwners.runAlternativeBucketGeometry({
+            state: trackState,
+            owners,
+            run: (bucketOwners) => prepareDuplicatedTracks(trackState, bucketOwners, operation, clipIdentities),
+        });
+        if (!duplicated) {
+            return null;
+        }
         const insertOperation: InsertGlobalTimeOperation = {
             type: 'insert',
             atBeat: operation.endBeat,
@@ -1314,7 +1354,12 @@ function prepareLocalState(
         };
     }
 
-    const deleted = prepareDeletedTracks(trackState, owners, operation, clipIdentities, retainWindowsFor);
+    const deleted = timeOperationAlternativeOwners.runAlternativeBucketGeometry({
+        state: trackState,
+        owners,
+        run: (bucketOwners) =>
+            prepareDeletedTracks(trackState, bucketOwners, operation, clipIdentities, retainWindowsFor),
+    });
     if (!deleted) {
         return null;
     }
@@ -1441,16 +1486,6 @@ function asPreparedHandle(
         apply: preparation.apply,
         revert: preparation.revert,
     };
-}
-
-function collectExistingClipIds(owners: readonly NormalizedOwner[]): ReadonlySet<string> {
-    const ids = new Set<string>();
-    for (const owner of owners) {
-        for (const clip of owner.clips) {
-            ids.add(clip.id);
-        }
-    }
-    return ids;
 }
 
 function compensateAppliedHandles(applied: readonly PreparedHandle[]): unknown[] {
@@ -1604,13 +1639,13 @@ export function executeGlobalTimeOperation(input: ExecuteGlobalTimeOperationInpu
 
     const ownerOperation = toOwnerTimeOperation(validatedInput.operation);
     const transportPreparation = deps.prepareTimelineMapTimeOperation({
-        operation: ownerOperation,
+        operation: validatedInput.operation,
     });
     if (transportPreparation.status !== 'ready') {
         return rejectResult();
     }
 
-    const existingClipIds = collectExistingClipIds(owners);
+    const existingClipIds = timeOperationAlternativeOwners.collectExistingClipIds(owners);
     const clipRequests = createClipIdentityRequests(owners, validatedInput.operation);
     let clipIdentities: readonly ClipReplayIdentity[];
     let suppliedReplayPlan: GlobalTimeReplayPlan | null = null;

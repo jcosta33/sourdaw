@@ -115,7 +115,6 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
     'scripts/__tests__/prValidationScope.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/__tests__/deliverPullRequest.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/__tests__/healthGatesWorkflow.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
-    'scripts/repositoryToolingPaths.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/agent-campaign/evidenceGateContract.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/lintLedgerCrossing.ts': {
         kind: 'excluded',
@@ -128,7 +127,7 @@ export const LEDGER_CONSISTENCY_SPECS: readonly string[] = Object.entries(LEDGER
     .filter(([, reader]) => reader.kind === 'spec')
     .map(([path]) => path);
 
-export const GATE_WORKFLOW_FILES = ['health-gates.yml', 'validation.yml', 'heavy-gates.yml'] as const;
+export const GATE_WORKFLOW_FILES = ['health-gates.yml', 'validation.yml'] as const;
 
 function record(value: unknown, label: string): UnknownRecord {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) {
