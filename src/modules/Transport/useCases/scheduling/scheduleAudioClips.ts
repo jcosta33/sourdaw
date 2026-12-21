@@ -210,6 +210,7 @@ type ScheduledPartMeta = ScheduledPartSpan & {
     trackId: string;
     partKey: string;
     buffer: AudioBuffer;
+    compensation: number;
 };
 
 const scheduledPartMetadataBySet = new WeakMap<Set<string>, Map<string, ScheduledPartMeta>>();
@@ -231,13 +232,12 @@ function collectTrackAudioKeys(
     audioTracks: readonly { track: { id: string }; parts: readonly ResolvedAudioPart[] }[]
 ): {
     activeTrackKeys: Map<string, Map<string, AudioBuffer | null>>;
-    playableParts: Map<string, ScheduledPartSpan[]>;
+    playableParts: ScheduledPartSpan[];
 } {
     const activeTrackKeys = new Map<string, Map<string, AudioBuffer | null>>();
-    const playableParts = new Map<string, ScheduledPartSpan[]>();
+    const playableParts: ScheduledPartSpan[] = [];
     for (const { track, parts } of audioTracks) {
         const partKeys = new Map<string, AudioBuffer | null>();
-        const playable: ScheduledPartSpan[] = [];
         for (const part of parts) {
             const bufferId = playableAudioBufferId(part);
             if (bufferId === null) {
@@ -246,11 +246,10 @@ function collectTrackAudioKeys(
             const buffer = getCachedAudioBuffer({ bufferId });
             partKeys.set(audioPartKey(part, bufferId), buffer);
             if (buffer !== null) {
-                playable.push({ startBeat: part.startBeat, endBeat: part.endBeat });
+                playableParts.push({ startBeat: part.startBeat, endBeat: part.endBeat });
             }
         }
         activeTrackKeys.set(track.id, partKeys);
-        playableParts.set(track.id, playable);
     }
     return { activeTrackKeys, playableParts };
 }
@@ -259,9 +258,9 @@ function collectTrackAudioKeys(
  * Retire dedup keys recorded for an earlier or faster source that already
  * ended (`onended` emptied `activeAudioSources`) once the track's current
  * resolution no longer holds that `partKey` with the same cached AudioBuffer.
- * Returns true when a current playable part overlaps a retired part's span so
- * its replacement rejoins at the playhead; never-emitted parts have no
- * recorded key and stay unaffected.
+ * Returns true when a current playable part on any track overlaps a retired
+ * part's span so its replacement rejoins at the playhead; never-emitted parts
+ * have no recorded key and stay unaffected.
  */
 function retireSupersededKeys(
     audioTracks: readonly { track: { id: string }; parts: readonly ResolvedAudioPart[] }[],
@@ -282,13 +281,12 @@ function retireSupersededKeys(
         if (!trackKeys) {
             continue;
         }
-        if (trackKeys.get(meta.partKey) === meta.buffer) {
+        if (trackKeys.get(meta.partKey) === meta.buffer && getCompensationDelay(meta.trackId) === meta.compensation) {
             continue;
         }
         scheduledAudioClipsSet.delete(scheduledKey);
         metadata.delete(scheduledKey);
-        const playable = playableParts.get(meta.trackId) ?? [];
-        if (playable.some((part) => part.startBeat < meta.endBeat && part.endBeat > meta.startBeat)) {
+        if (playableParts.some((part) => part.startBeat < meta.endBeat && part.endBeat > meta.startBeat)) {
             supersededPlayable = true;
         }
     }
@@ -331,6 +329,8 @@ type TrackAudioEmission = {
     ctx: BaseAudioContext;
     changes: readonly TempoChange[];
     transport: TransportState;
+    /** Window start before the compensated rejoin shift; the loop seam gate reads it. */
+    loopGateFromBeat: number;
     fromBeat: number;
     toBeat: number;
     floorsToWindowStart: boolean;
@@ -348,8 +348,8 @@ type EmissionTiming = {
 
 /** The transport loop's seam: the pass after it belongs to the seam handover, never to this window. */
 function reachesTransportLoopEnd(emission: TrackAudioEmission, beat: number): boolean {
-    const { transport, fromBeat } = emission;
-    return transport.isLooping === true && fromBeat < transport.loopEnd && beat >= transport.loopEnd;
+    const { transport, loopGateFromBeat } = emission;
+    return transport.isLooping === true && loopGateFromBeat < transport.loopEnd && beat >= transport.loopEnd;
 }
 
 /**
@@ -472,6 +472,7 @@ function emitAudioPart(
             trackId,
             partKey: clipKey,
             buffer,
+            compensation,
             startBeat: clip.startBeat,
             endBeat: clip.endBeat,
         });
@@ -885,19 +886,21 @@ export function scheduleAudioClips(
         // The rejoining window starts at the beat audible at the clock once the
         // track's compensation is accounted for; the raw accumulated beat could
         // begin a loop pass after its still-audible tail already ends.
-        const emissionFromBeat = rejoinsAtPlayhead
-            ? beatAtSecondsFromAnchor(
-                  changes,
-                  accumulatedPosition,
-                  getCurrentTime() - beatToAudioTime(accumulatedPosition),
-                  transport.tempo
-              )
-            : fromBeat;
+        let emissionFromBeat = fromBeat;
+        if (rejoinsAtPlayhead) {
+            emissionFromBeat = beatAtSecondsFromAnchor(
+                changes,
+                accumulatedPosition,
+                getCurrentTime() - beatToAudioTime(accumulatedPosition),
+                transport.tempo
+            );
+        }
         const emission: TrackAudioEmission = {
             trackId: track.id,
             ctx,
             changes,
             transport,
+            loopGateFromBeat: rejoinsAtPlayhead ? accumulatedPosition : fromBeat,
             fromBeat: emissionFromBeat,
             toBeat,
             floorsToWindowStart,

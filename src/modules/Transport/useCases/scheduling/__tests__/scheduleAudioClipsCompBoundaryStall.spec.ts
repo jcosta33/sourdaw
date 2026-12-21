@@ -8,6 +8,7 @@ import {
 } from '#/modules/AudioEngine/useCases';
 
 import { type TransportState, defaultTransportState } from '../../../models/TransportState';
+import { tempoMapStore } from '../../../stores/tempoMapStore';
 import { schedulerSession, stopActiveSources } from '../../playheadScheduler/schedulerSession';
 import { disposeAudioClipScheduling } from '../disposeAudioClipScheduling';
 import { scheduleAudioClips } from '../scheduleAudioClips';
@@ -187,6 +188,7 @@ describe('scheduleAudioClips — comp parts', () => {
         schedulerSession.pendingSeam = null;
         schedulerSession.lastLoopSeamAudioTime = null;
         vi.mocked(getCompensationDelay).mockReturnValue(0);
+        tempoMapStore.value = { changes: [] };
         disposeAudioClipScheduling();
         resolvedParts.byTrack = {};
         vi.mocked(createBufferSource).mockImplementation(() => makeFakeSource() as unknown as AudioBufferSourceNode);
@@ -956,6 +958,123 @@ describe('scheduleAudioClips — comp parts', () => {
             expect(restarted).toHaveLength(1);
             expectStart(restarted[0], { when: 4.2, offset: 0.2, duration: 1.55 });
         });
+
+        it('rejoins the audible loop tail at the playhead when compensation changes after the iteration ended', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0, { loopEnabled: true, loopLength: 1 })];
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4, offset: 0, duration: 0.5 });
+            sources[0]!.onended?.();
+
+            vi.mocked(getCompensationDelay).mockReturnValue(0.25);
+            const restarted = steadyWindow(playback, 9.02);
+
+            expect(restarted).toHaveLength(2);
+            expectStart(restarted[0], { when: 4.51, offset: 0.26, duration: 0.24 });
+            expectStart(restarted[1], { when: 4.75, offset: 0, duration: 0.5 });
+        });
+
+        it('rejoins the changed ratio after the clip moved to another track and its old source ended', () => {
+            const playback = newPlayback();
+            const trackOf = (id: string) => ({
+                id,
+                kind: 'audio',
+                muted: false,
+                sends: [],
+                clips: [],
+                freezeState: { status: 'active', frozenBufferId: null },
+            });
+            trackStoreState.value = { tracks: ['track-a', 'track-b'].map(trackOf) };
+            resolvedParts.byTrack = {
+                'track-a': [compPart(8, 9.6, 0, { stretchMode: 'timestretch', stretchRatio: 2 })],
+                'track-b': [],
+            };
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4, offset: 0, duration: 1.6 });
+            sources[0]!.onended?.();
+
+            resolvedParts.byTrack = {
+                'track-a': [],
+                'track-b': [compPart(8, 9.6, 0, { stretchMode: 'timestretch', stretchRatio: 0.5 })],
+            };
+            const restarted = steadyWindow(playback, 9.5);
+
+            expect(restarted).toHaveLength(1);
+            expectStart(restarted[0], { when: 4.75, offset: 0.375, duration: 0.025 });
+        });
+
+        it('rejoins a new clip-id replacement on another track after the old clip ended', () => {
+            const playback = newPlayback();
+            const trackOf = (id: string) => ({
+                id,
+                kind: 'audio',
+                muted: false,
+                sends: [],
+                clips: [],
+                freezeState: { status: 'active', frozenBufferId: null },
+            });
+            trackStoreState.value = { tracks: ['track-a', 'track-b'].map(trackOf) };
+            resolvedParts.byTrack = { 'track-a': [compPart(8, 12, 0)], 'track-b': [] };
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4, offset: 0, duration: 2 });
+            sources[0]!.onended?.();
+
+            resolvedParts.byTrack = {
+                'track-a': [],
+                'track-b': [compPart(8, 12, 0, { id: 'clip-2' })],
+            };
+            const restarted = steadyWindow(playback, 11.95);
+
+            expect(restarted).toHaveLength(1);
+            expectStart(restarted[0], { when: 5.975, offset: 1.975, duration: 0.025 });
+        });
+
+        it('selects the loop iteration from the integrated inverse under a non-flat tempo map', () => {
+            tempoMapStore.value = {
+                changes: [
+                    { id: 'a', beat: 0, tempo: 120, curve: 'instant' },
+                    { id: 'b', beat: 9, tempo: 480, curve: 'instant' },
+                ],
+            };
+            vi.mocked(getCompensationDelay).mockReturnValue(0.25);
+            const playback = newPlayback();
+            resolvedParts.value = [
+                compPart(8, 12, 0, { loopEnabled: true, loopLength: 1, stretchMode: 'timestretch', stretchRatio: 1 }),
+            ];
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4.25, offset: 0, duration: 0.5 });
+            sources[0]!.onended?.();
+
+            resolvedParts.value = [
+                compPart(8, 12, 0, { loopEnabled: true, loopLength: 1, stretchMode: 'timestretch', stretchRatio: 2 }),
+            ];
+            const restarted = steadyWindow(playback, 9.6);
+
+            expect(restarted).toHaveLength(2);
+            expectStart(restarted[0], { when: 4.8, offset: 0.65, duration: 0.35 });
+            expect(restarted[0]!.playbackRate.value).toBe(2);
+            expectStart(restarted[1], { when: 4.975, offset: 0, duration: 0.25 });
+            expect(restarted[1]!.playbackRate.value).toBe(2);
+        });
+
+        it('rejoins after a gain edit past loopEnd without treating the compensated beat as the seam gate', () => {
+            vi.mocked(getCompensationDelay).mockReturnValue(0.25);
+            const playback = newPlayback({
+                ...defaultTransportState,
+                isLooping: true,
+                loopStart: 0,
+                loopEnd: 4,
+            });
+            resolvedParts.value = [compPart(4, 8, 0)];
+            runWindow(playback, 4, 4.2, 4);
+            expectStart(sources[0], { when: 2.25, offset: 0, duration: 2 });
+
+            resolvedParts.value = [compPart(4, 8, 0, { gain: 0.5 })];
+            const restarted = steadyWindow(playback, 4.2);
+
+            expect(restarted).toHaveLength(1);
+            expectStart(restarted[0], { when: 2.25, offset: 0, duration: 2 });
+        });
     });
 
     describe('a cut on one track rejoins its replacement on another', () => {
@@ -1038,6 +1157,43 @@ describe('scheduleAudioClips — comp parts', () => {
             resolvedParts.value = [compPart(8, 9.6, 0, { gain: 0.5 }), otherClip];
 
             expect(steadyWindow(playback, 9.9)).toEqual([]);
+        });
+
+        it('does not pull a decoded part ending before the retired span forward to the playhead', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(10, 12, 0)];
+            runWindow(playback, 9.8, 10.2, 9.8);
+            expectStart(sources[0], { when: 5, offset: 0, duration: 1 });
+            sources[0]!.onended?.();
+
+            const decoded = { duration: 20 } as AudioBuffer;
+            vi.mocked(getCachedAudioBuffer).mockImplementation(({ bufferId }) =>
+                bufferId === 'buf-2' ? decoded : null
+            );
+            const beforeClip = compPart(9.86, 10, 0, { id: 'clip-2', audioBufferId: 'buf-2' });
+            resolvedParts.value = [compPart(10, 12, 0, { gain: 0.5 }), beforeClip];
+
+            expect(steadyWindow(playback, 9.9)).toEqual([]);
+        });
+
+        it('rejoins a decoded part that overlaps the retired span after the old source ended', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(10, 12, 0)];
+            runWindow(playback, 9.8, 10.2, 9.8);
+            expectStart(sources[0], { when: 5, offset: 0, duration: 1 });
+            sources[0]!.onended?.();
+
+            const decoded = { duration: 20 } as AudioBuffer;
+            vi.mocked(getCachedAudioBuffer).mockImplementation(({ bufferId }) =>
+                bufferId === 'buf-2' ? decoded : null
+            );
+            const overlappingClip = compPart(9.86, 10.05, 0, { id: 'clip-2', audioBufferId: 'buf-2' });
+            resolvedParts.value = [compPart(10, 12, 0, { gain: 0.5 }), overlappingClip];
+
+            const restarted = steadyWindow(playback, 9.9);
+
+            expect(restarted).toHaveLength(1);
+            expectStart(restarted[0], { when: 4.95, offset: 0.02, duration: 0.075 });
         });
     });
 
