@@ -18,6 +18,7 @@ import { defaultTransportState } from '#/modules/Transport/stores';
 import { beatAtSecondsFromAnchor, projectPpqEndpoints, resolveTempoAtBeat } from '#/modules/Transport/useCases';
 
 import { setAudioDeviceRuntimeSink } from '../../../engine/audioDeviceRuntimeSink';
+import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { type AudioDeviceStrategy } from '../../../repositories/deviceStrategy/setupDeviceStrategies';
 import { UnsupportedDeviceTypeError } from '../../../repositories/deviceStrategy/unsupportedDeviceTypeError';
 import { type DeviceNodeEntry } from '../../buildDeviceChain';
@@ -476,6 +477,7 @@ describe('renderTrackSubgraphOffline', () => {
                 };
             },
         });
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
@@ -608,6 +610,7 @@ describe('renderTrackSubgraphOffline', () => {
             pitchBendByClipId: {},
         });
         const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector: () => (input) => {
                 abortController.abort();
@@ -749,6 +752,7 @@ describe('renderTrackSubgraphOffline', () => {
 
     it('bends the baked notes by the channel bend projection the render was configured with', async () => {
         const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
@@ -1352,6 +1356,7 @@ describe('renderTrackSubgraphOffline', () => {
             // starting at or past the clip's own length. Presence in the store
             // is not scheduling, and the tally must agree with the scheduler.
             const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
+            registeredParameterChase.fill(() => []);
             configureOfflineMidiEventProjection({
                 createProjector: () => () => [],
                 selectProbability: () => true,
@@ -1390,6 +1395,7 @@ describe('renderTrackSubgraphOffline', () => {
 
         it('counts nothing when every note loses its probability roll', async () => {
             const { configureOfflineMidiEventProjection } = await import('../../configureOfflineMidiEventProjection');
+            registeredParameterChase.fill(() => []);
             configureOfflineMidiEventProjection({
                 createProjector: () => (input) => input.events,
                 selectProbability: () => false,

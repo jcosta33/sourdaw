@@ -74,6 +74,7 @@ function createCapturedDeviceReplayContract(
 function createOwnerEntryReplayContract(
     actionType:
         | 'addChordEvent'
+        | 'appendOverdubControllers'
         | 'clearChordTrack'
         | 'commitRecording'
         | 'createPatternInstance'
@@ -163,6 +164,14 @@ function createLoopAndSoloSafeReplayContracts(): readonly SessionActionContract[
     ];
 }
 
+function createRecordingReplayContracts(): readonly SessionActionContract[] {
+    return [
+        createOwnerEntryReplayContract('commitRecording'),
+        createOwnerEntryReplayContract('appendOverdubControllers'),
+        createInternalReplayContract('removeOverdubControllers'),
+    ];
+}
+
 /**
  * Local actions and internal inverse actions are replayable session state, not
  * provider operations. Keep these contracts separate from executable discovery
@@ -170,7 +179,7 @@ function createLoopAndSoloSafeReplayContracts(): readonly SessionActionContract[
  */
 export function getInternalUndoSessionReplayContracts(): readonly SessionActionContract[] {
     return [
-        createOwnerEntryReplayContract('commitRecording'),
+        ...createRecordingReplayContracts(),
         {
             actionType: 'insertAutomationLanePoints',
             operationVersion: 1,

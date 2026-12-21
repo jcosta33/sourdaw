@@ -37,15 +37,28 @@ impl DynamicCrossfader {
         self.cc1.set_target(normalized);
     }
 
-    /// Advance one CC1 smoothing step and return the smoothed position.
-    pub(super) fn tick(&mut self) -> f32 {
-        self.cc1.tick()
+    pub(super) fn set_crossfade_time(&mut self, seconds: f32) {
+        self.cc1.set_time_constant(seconds);
+    }
+
+    /// Advance the CC1 smooth over `frames` rendered samples and return the
+    /// smoothed position.
+    pub(super) fn advance(&mut self, frames: usize) -> f32 {
+        self.cc1.advance(frames)
+    }
+
+    /// The CC1 position `frames` samples after `start` moving toward
+    /// `target`, without changing this crossfader's state.
+    pub(super) fn value_after(&self, start: f32, target: f32, frames: usize) -> f32 {
+        self.cc1.value_after(start, target, frames)
     }
 
     pub(super) fn cc1_target(&self) -> f32 {
         self.cc1.target
     }
 
+    /// Snap the smoothed position, the production seam #8756's layer tests
+    /// use to settle the weighting without waiting out the time constant.
     pub(super) fn reset_cc1_step(&mut self, current: f32) {
         self.cc1.current = current;
     }

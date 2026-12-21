@@ -77,11 +77,11 @@ import {
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 
 import { deriveDeterministicProjectId, type ProjectData } from '../../../../models/ProjectData';
+import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import { projectStore } from '../../../../stores/projectStore';
 import { buildProjectData } from '../../fileIO/buildProjectData';
 import { newProject } from '../../newProject';
 import { setProjectIdentityTransitionDependencies } from '../../projectIdentityTransitionDependencies';
-import { projectOriginalMediaPort } from '../../projectOriginalMediaPort';
 import { installMultiDatabaseIndexedDb } from '../../saveProject/__tests__/multiDatabaseIndexedDb';
 import { replaceProjectData } from '../replaceProjectData';
 import { runProjectLoadTransaction } from '../runProjectLoadTransaction';

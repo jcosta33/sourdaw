@@ -9,6 +9,7 @@ import {
     beatAtSecondsFromAnchor,
 } from '#/modules/Transport/useCases';
 
+import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { offlineMidiEventProjectorState } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { configureOfflineMidiEventProjection } from '../../configureOfflineMidiEventProjection';
@@ -120,6 +121,7 @@ describe('resolveRenderContext', () => {
 
     it('carries the channel bend projection the composition root injected, which a render places stored bend with', () => {
         const projectChannelBend = () => [];
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector:
                 () =>

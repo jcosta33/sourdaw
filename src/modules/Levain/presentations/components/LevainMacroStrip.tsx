@@ -42,12 +42,12 @@ export const LevainMacroStrip = ({
                             disabled={spaceUnavailable}
                             title={spaceUnavailable ? 'Space requires a loaded Room microphone position.' : undefined}
                         />
+                        {spaceUnavailable ? (
+                            <span className="text-caption text-text-secondary">Requires a Room mic</span>
+                        ) : null}
                     </div>
                 );
             })}
         </Grid>
-        <span className="text-caption text-muted-foreground" aria-hidden={spaceAvailable || undefined}>
-            {spaceAvailable ? '\u00A0' : 'Requires a Room mic'}
-        </span>
     </Stack>
 );

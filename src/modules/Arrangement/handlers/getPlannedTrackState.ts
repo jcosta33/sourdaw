@@ -41,7 +41,8 @@ function planAddedTrack(
             withoutDefaultDevice: action.payload.withoutDefaultDevice,
         }),
         context,
-        actionIndex + 1
+        actionIndex + 1,
+        getPlannedTrackState
     );
 }
 
@@ -64,7 +65,8 @@ function planCreatedBus(
             ...identity,
         }),
         context,
-        actionIndex + 1
+        actionIndex + 1,
+        getPlannedTrackState
     );
 }
 
@@ -86,7 +88,8 @@ function planCreatedFolder(
             ...pinCreationIdentity(action.payload),
         }),
         context,
-        actionIndex + 1
+        actionIndex + 1,
+        getPlannedTrackState
     );
 }
 
@@ -105,7 +108,10 @@ function planDuplicatedTrack(
         return null;
     }
     const copy = createPlannedDuplicate(source, trackId);
-    return copy === null ? null : projectTrackThroughPriorBatchActions(copy, context, actionIndex + 1);
+    if (copy === null) {
+        return null;
+    }
+    return projectTrackThroughPriorBatchActions(copy, context, actionIndex + 1, getPlannedTrackState);
 }
 
 function planRestoredTrack(
@@ -118,7 +124,10 @@ function planRestoredTrack(
         return null;
     }
     const restored = decodeTrackSnapshot(action.payload.trackSnapshot);
-    return restored === null ? null : projectTrackThroughPriorBatchActions(restored, context, actionIndex + 1);
+    if (restored === null) {
+        return null;
+    }
+    return projectTrackThroughPriorBatchActions(restored, context, actionIndex + 1, getPlannedTrackState);
 }
 
 // Every action type states whether it creates the planned track: a new action does not compile until it does.
@@ -567,5 +576,8 @@ export function getPlannedTrackState(context: HandlerValidationContext, trackId:
         return planned;
     }
     const current = present ? getTrackStoreState()?.tracks.find((track) => track.id === trackId) : undefined;
-    return current ? projectTrackThroughPriorBatchActions(current, context) : null;
+    if (!current) {
+        return null;
+    }
+    return projectTrackThroughPriorBatchActions(current, context, 0, getPlannedTrackState);
 }

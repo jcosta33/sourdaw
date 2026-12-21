@@ -44,6 +44,7 @@ import {
 } from '#/modules/MIDI/stores';
 import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { defaultSidechainStoreState, sidechainStore, type SidechainStoreState } from '#/modules/Routing/stores';
+import { createDefaultToasterDeviceState, hydrateToasterKitFromProject } from '#/modules/Toaster/useCases';
 import {
     defaultTransportState,
     timeSignatureMapStore,
@@ -94,8 +95,8 @@ const TOASTER_PAD_NAMES = [
     'Toaster Cowbell',
     'Toaster Clave',
     'Toaster Shaker',
-    'Toaster Perc 1',
-    'Toaster Perc 2',
+    'Toaster FM Block',
+    'Toaster FM Bell',
 ] as const;
 
 const UNUSED_TOASTER_PADS = new Set([
@@ -105,8 +106,8 @@ const UNUSED_TOASTER_PADS = new Set([
     'Toaster Ride',
     'Toaster Cowbell',
     'Toaster Clave',
-    'Toaster Perc 1',
-    'Toaster Perc 2',
+    'Toaster FM Block',
+    'Toaster FM Bell',
 ]);
 
 const FLAGSHIP_DEVICE_TYPES = [
@@ -551,8 +552,8 @@ it('loads Amber Crumb as a complete editable lo-fi boom-bap performance', async 
         ['Toaster Cowbell', 'midi'],
         ['Toaster Clave', 'midi'],
         ['Toaster Shaker', 'midi'],
-        ['Toaster Perc 1', 'midi'],
-        ['Toaster Perc 2', 'midi'],
+        ['Toaster FM Block', 'midi'],
+        ['Toaster FM Bell', 'midi'],
         ['Bass & Keys', 'folder'],
         ['Warm Sub Bass', 'midi'],
         ['Amped Rhodes', 'midi'],
@@ -592,6 +593,25 @@ it('loads Amber Crumb as a complete editable lo-fi boom-bap performance', async 
             parameterValues: { masterGain: 1.1, reverbMix: 0.14, delayMix: 0.06, swing: 0 },
         },
     ]);
+    const toasterDevice = toasterFolder.devices[0];
+    assert.isDefined(toasterDevice, 'Toaster device');
+    expect(toasterDevice.deviceState).toEqual(createDefaultToasterDeviceState());
+    const hydratedToasterKit = hydrateToasterKitFromProject(toasterDevice.id);
+    if (hydratedToasterKit === null) {
+        throw new Error('The Toaster device did not hydrate from its seeded project state.');
+    }
+    expect(hydratedToasterKit.pads[9]?.engineParams.cymbal_articulation).toBe(2);
+    expect(hydratedToasterKit.pads[10]?.engineParams.cymbal_articulation).toBe(1);
+    expect(hydratedToasterKit.pads[13]?.engineParams.hand_percussion_articulation).toBe(4);
+    expect(hydratedToasterKit.pads.slice(0, 6).map((pad) => pad.volume)).toEqual([
+        0.475, 0.641, 0.514, 0.514, 0.589, 0.641,
+    ]);
+    expect(hydratedToasterKit.pads.slice(14).map((pad) => pad.name)).toEqual(['FM Block', 'FM Bell']);
+    const seededToasterPadTracks = tracks.filter((track) => track.parentId === toasterFolder.id);
+    expect(seededToasterPadTracks).toHaveLength(16);
+    expect(seededToasterPadTracks.map((track) => track.name)).toEqual(
+        hydratedToasterKit.pads.map((pad) => `Toaster ${pad.name}`)
+    );
     expect(toasterFolder.sends).toEqual([
         { busId: springRoom.id, level: 0.14, preFader: false },
         { busId: dustBus.id, level: 0.22, preFader: false },
