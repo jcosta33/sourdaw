@@ -95,7 +95,8 @@ export const RANGE_JOIN_DIRECTION_WORDS: readonly string[] = ['down', 'up'];
 
 /**
  * Words that soften or qualify a figure and may stand between a change word and it ("by about
- * 5%", "lower Vocals a good 5%"). Only the percent reader reads this table.
+ * 5%", "lower Vocals a good 5%"), or between a landing connector and its figure ("to about
+ * 3 dB"). The percent and decibel readers share this closed table.
  */
 export const REACH_HEDGE_WORDS: ReadonlySet<string> = new Set([
     'a',
@@ -106,6 +107,7 @@ export const REACH_HEDGE_WORDS: ReadonlySet<string> = new Set([
     'roughly',
     'approximately',
     'approx',
+    'exactly',
     'nearly',
     'almost',
     'some',
