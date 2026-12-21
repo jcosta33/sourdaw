@@ -134,19 +134,15 @@ type AutomergeStoragePort = {
     /**
      * Apply `changeFn` to the document at `docId`.
      *
-     * **Durability contract the flush path relies on.** `changeFn` must run
-     * inside an all-or-nothing document transaction: if it throws, the document
-     * is left exactly as it was. The only production port
-     * (`registerCrdtStorageRuntime` → `automergeRepository.changeDoc`) satisfies
-     * this because Automerge's `change()` rolls its transaction back and
-     * rethrows when the callback throws, and the repository publishes the
-     * returned document only once `change()` has returned.
+     * **Durability contract the flush path relies on.** `changeFn` must run inside an all-or-nothing document
+     * transaction: if it throws, the document is left exactly as it was. The only production port
+     * (`registerCrdtStorageRuntime` → `automergeRepository.changeDoc`) satisfies this because Automerge's `change()`
+     * rolls its transaction back and rethrows when the callback throws, and the repository publishes the returned
+     * document only once `change()` has returned.
      *
-     * A throw raised *after* `changeFn` returns is therefore the one case where
-     * durability is genuinely unknown — by then the new document is published
-     * and whatever failed next (listener notification, sync fan-out) ran on
-     * committed truth. `flushMatchingAutomergeStorageWrites` treats exactly that
-     * case as committed.
+     * A throw raised *after* `changeFn` returns is therefore the one case where durability is genuinely unknown — by
+     * then the new document is published and whatever failed next (listener notification, sync fan-out) ran on
+     * committed truth. `flushMatchingAutomergeStorageWrites` treats exactly that case as committed.
      */
     mutateDoc(input: AutomergeStoragePortMutationInput): void;
     /** Validate the exact materialized candidate before publication, acknowledging only its installation. */
@@ -169,15 +165,13 @@ type AutomergeStoragePort = {
 };
 
 /**
- * Decoder state an adapter keeps in its own closure between `fromCrdt`,
- * `resolveCrdtConflicts` and `mutateCrdt` calls — a decode mirror, a collapsed
- * conflict, a rejected-authority marker. A command-preview scope runs those
- * hooks against the preview's document, so state they write would otherwise
- * replace what the live document's next decode or write reads.
+ * Decoder state an adapter keeps in its own closure between `fromCrdt`, `resolveCrdtConflicts` and `mutateCrdt` calls —
+ * a decode mirror, a collapsed conflict, a rejected-authority marker. A command-preview scope runs those hooks against
+ * the preview's document, so state they write would otherwise replace what the live document's next decode or write
+ * reads.
  *
- * `capture` returns the current state and `restore` reinstates a captured one;
- * both must treat the state as an immutable snapshot (replace, never mutate in
- * place), and must not throw.
+ * `capture` returns the current state and `restore` reinstates a captured one; both must treat the state as an
+ * immutable snapshot (replace, never mutate in place), and must not throw.
  */
 export type AutomergeStorageDecoderState<State> = {
     capture(): State;
@@ -235,42 +229,34 @@ type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
      */
     mutateCrdtWithMetadata?: MetadataMutation<TData, TWriteMetadata>;
     /**
-     * Whether an exact raw slot value is written in this adapter's own wire
-     * encoding rather than the store's shape.
+     * Whether an exact raw slot value is written in this adapter's own wire encoding rather than the store's shape.
      *
-     * `findAutomergeStorageRawProjectionLosses` asks whether the projection
-     * still contains everything the raw slot held, which presumes the document
-     * carries the store's own shape. An adapter owning its encoding writes a
-     * form the store never has — entity maps keyed by id, tombstones, a schema
-     * version — and `fromCrdt` decodes back out of it. Containment then fails on
-     * every such value, and a permanent false loss holds the project in
-     * repair-required. Detecting real loss there needs the inverse encoding,
-     * which only the adapter has; until it offers one, such a value opts out.
+     * `findAutomergeStorageRawProjectionLosses` asks whether the projection still contains everything the raw slot
+     * held, which presumes the document carries the store's own shape. An adapter owning its encoding writes a form the
+     * store never has — entity maps keyed by id, tombstones, a schema version — and `fromCrdt` decodes back out of it.
+     * Containment then fails on every such value, and a permanent false loss holds the project in repair-required.
+     * Detecting real loss there needs the inverse encoding, which only the adapter has; until it offers one, such a
+     * value opts out.
      *
-     * The opt-out is per value, not per adapter: an encoding is adopted when the
-     * slot is next written, so a document saved by an older build still carries
-     * the store's shape in that slot, where containment is a real question and
-     * a real loss is observable.
+     * The opt-out is per value, not per adapter: an encoding is adopted when the slot is next written, so a document
+     * saved by an older build still carries the store's shape in that slot, where containment is a real question and a
+     * real loss is observable.
      */
     ownsCrdtEncoding?: (raw: unknown) => boolean;
     /**
-     * The raw slot value with the content this store discards on purpose
-     * removed. `findAutomergeStorageRawProjectionLosses` compares the
-     * projection against that pre-image rather than the document itself.
-     * Defaults to identity.
+     * The raw slot value with the content this store discards on purpose removed.
+     * `findAutomergeStorageRawProjectionLosses` compares the projection against that pre-image rather than the document
+     * itself. Defaults to identity.
      *
-     * The detector's contract — anything the projection cannot return is loss —
-     * has to stay exactly that strict, because an undeclared dropped key is how
-     * a real projection defect announces itself. A store nevertheless drops some
-     * keys by contract: transient view state an older build persisted by
-     * mistake, a field retired from the model. There the projection is right and
-     * the document is stale, but the detector cannot tell that from a defect,
-     * and a document carrying such a key is held in repair-required forever —
-     * which refuses every action and every save, including the save that would
-     * have rewritten the document without it.
+     * The detector's contract — anything the projection cannot return is loss — has to stay exactly that strict,
+     * because an undeclared dropped key is how a real projection defect announces itself. A store nevertheless drops
+     * some keys by contract: transient view state an older build persisted by mistake, a field retired from the model.
+     * There the projection is right and the document is stale, but the detector cannot tell that from a defect, and a
+     * document carrying such a key is held in repair-required forever — which refuses every action and every save,
+     * including the save that would have rewritten the document without it.
      *
-     * A hook removes only what its sanitizer removes by contract, and only from
-     * the raw side: applying it to the projection would hide real loss instead.
+     * A hook removes only what its sanitizer removes by contract, and only from the raw side: applying it to the
+     * projection would hide real loss instead.
      */
     discardsRaw?: (raw: unknown) => unknown;
     /**
@@ -337,6 +323,11 @@ export type AutomergeStorageAdapter<TData, TWriteMetadata = never> = StorageAdap
      * preview's journal.
      */
     readPendingWriteMetadata(): readonly TWriteMetadata[];
+    /**
+     * Every pending write's metadata regardless of the caller's transaction owner, oldest revision first.
+     * View builders use this to see other owners' uncommitted edits; it never authorizes a write.
+     */
+    readAllPendingWriteMetadata(): readonly TWriteMetadata[];
     prepareSet?(
         scope: object | undefined,
         value: TData,
@@ -2240,6 +2231,12 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             logger.warn('[AutomergeStorage] pending view base decode failed:', error);
             setPendingView(value, undefined);
         }
+        // Promote older pending revisions above the view: a later commit must not eclipse this projection.
+        for (const pending of pendingWritesByOwner.values()) {
+            if (pending.revision < cachedRevision) {
+                pending.revision = ++nextRevision;
+            }
+        }
     };
     const projectCachedValue = (value: TData | null, notify: boolean, options?: ProjectCachedValueOptions): void => {
         const visibleBefore = cachedValue;
@@ -3105,6 +3102,17 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 }
             }
             return visible
+                .toSorted((left, right) => left.revision - right.revision)
+                .flatMap((pending) => (pending.metadata === null ? [] : [pending.metadata]));
+        },
+
+        readAllPendingWriteMetadata(): readonly TWriteMetadata[] {
+            if (activeAutomergeStoragePreview) {
+                const previewJournal = (activeAutomergeStoragePreview.metadata.get(previewIdentity) ??
+                    null) as TWriteMetadata | null;
+                return previewJournal === null ? [] : [previewJournal];
+            }
+            return [...pendingWritesByOwner.values()]
                 .toSorted((left, right) => left.revision - right.revision)
                 .flatMap((pending) => (pending.metadata === null ? [] : [pending.metadata]));
         },

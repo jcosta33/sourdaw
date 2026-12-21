@@ -624,7 +624,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         },
         // Re-decode on abort and rebuild pending views from the current racks and remaining journals.
         reprojectCommittedOnAbort: true,
-        reprojectPendingView: () => buildRebasedPendingView(projectedDeviceId ?? null),
+        reprojectPendingView: () => buildStoredViewState(projectedDeviceId ?? null),
         // Audit CC-2 — projection default for a document without this slot, so
         // hydrate never writes the previous project's cache back into truth.
         hydrateMissing: () => {
@@ -726,31 +726,18 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
      * carries another open transaction's uncommitted edit (the viewed device's live store value is shared
      * by every owner and is not filtered here); outside every transaction (a selection change during an
      * action's `await`) they are every owner's, which also survives a later write that journals nothing
-     * becoming the visible one.
+     * becoming the visible one. `allOwners` widens a read projection to every owner's journals, never authoring.
      */
-    function pendingRackWrites(): readonly RackWriteIntent[] {
+    function pendingRackWrites(allOwners = false): readonly RackWriteIntent[] {
         // The storage orders journals by each owner's latest revision, so one owner's older write can sort
         // after another's newer one; the authoring sequence restores the order the writes happened in.
-        return storage
-            .readPendingWriteMetadata()
-            .flat()
-            .toSorted((left, right) => left.sequence - right.sequence);
+        const metadata = allOwners ? storage.readAllPendingWriteMetadata() : storage.readPendingWriteMetadata();
+        return metadata.flat().toSorted((left, right) => left.sequence - right.sequence);
     }
 
-    /** The rack the newest pending write put under `deviceId`, if one is still pending. */
-    function lastPendingRackWrite(deviceId: string): readonly YeastProcessorInfo[] | undefined {
-        return lastDeviceRackWrite(pendingRackWrites(), deviceId);
-    }
-
-    /** A device's rack as stored, with its still-pending write laid over it. */
+    /** A device's rack as stored, with its pending writes rebased over the current decoded racks. */
     function buildStoredViewState(deviceId: string | null): YeastState {
-        const pending = deviceId === null ? undefined : lastPendingRackWrite(deviceId);
-        return buildViewState(pending ? encodeRack(pending) : resolveRackFor(deviceId));
-    }
-
-    /** Rebuild the pending view over the current decoded racks for the abort projection. */
-    function buildRebasedPendingView(deviceId: string | null): YeastState {
-        const rebased = rebaseRackWriteIntents(pendingRackWrites(), (id) => decodeProcessors(resolveRackFor(id)));
+        const rebased = rebaseRackWriteIntents(pendingRackWrites(true), (id) => decodeProcessors(resolveRackFor(id)));
         const pending = deviceId === null ? undefined : lastDeviceRackWrite(rebased, deviceId);
         return buildViewState(pending ? encodeRack(pending) : resolveRackFor(deviceId));
     }
@@ -793,7 +780,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             }
         },
         listRackDeviceIds: () => {
-            // The same journals `lastPendingRackWrite` reads, so a device whose only rack is a pending
+            // The same journals `pendingRackWrites` reads, so a device whose only rack is a pending
             // write is listed from outside its owner's scope too, and inside a transaction only its own.
             const writtenIds = writtenRackDeviceIds(pendingRackWrites());
             const firstDeviceId = resolveFirstYeastDeviceId();
