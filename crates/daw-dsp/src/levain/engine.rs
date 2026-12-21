@@ -1328,13 +1328,9 @@ impl LevainEngine {
                 self.expression.vibrato.onset_delay = value.clamp(0.0, 2.0)
             }
             "expression_dynamic_crossfade_time" => {
-                // Reconfigure the crossfader alpha — rebuild it at the new time.
-                let curve = self.expression.crossfader.curve;
-                self.expression.crossfader = super::expression::DynamicCrossfader::new(
-                    self.sample_rate,
-                    value.clamp(0.001, 2.0),
-                );
-                self.expression.crossfader.curve = curve;
+                self.expression
+                    .crossfader
+                    .set_crossfade_time(value.clamp(0.001, 2.0));
             }
 
             // ── Performance intelligence ─────────────────────────────
@@ -2021,8 +2017,8 @@ mod tests {
     use super::{LevainEngine, RetiredBank};
     use crate::levain::legato::LegatoTransitionStore;
     use crate::levain::types::{
-        AdsrParams, Dynamic, KeyRange, LegatoTransition, LoopMode, SampleRef, TransitionType,
-        VelRange, Zone, MAX_ARTICULATIONS,
+        AdsrParams, CcCurve, Dynamic, KeyRange, LegatoTransition, LoopMode, SampleRef,
+        TransitionType, VelRange, Zone, MAX_ARTICULATIONS,
     };
     use crate::levain::voice::crossfade_rate_for;
     use crate::levain::zone::ZoneMap;
@@ -3532,6 +3528,79 @@ mod tests {
             right[..frames].fill(0.0);
             engine.process_block(&mut left[..frames], &mut right[..frames], &[]);
             remaining -= frames;
+        }
+    }
+
+    #[test]
+    fn crossfade_time_preserves_settled_held_note_layers() {
+        for cc1 in [0, 127] {
+            let mut changed = two_velocity_layer_engine();
+            let mut control = two_velocity_layer_engine();
+            for engine in [&mut changed, &mut control] {
+                engine.set_param("expression_dynamic_crossfade_time", 0.1);
+                engine.handle_cc(1, cc1);
+                render_frames_in_blocks(engine, 48_000, 128);
+                engine.note_on(60, 32);
+                render(engine, 75);
+            }
+            let before = changed.expression.crossfader.current_cc1();
+            changed.set_param("expression_dynamic_crossfade_time", 0.2);
+            assert_eq!(changed.expression.crossfader.current_cc1(), before);
+            assert_eq!(
+                changed.expression.crossfader.cc1_target(),
+                control.expression.crossfader.cc1_target()
+            );
+            let actual = render(&mut changed, 75);
+            let expected = render(&mut control, 75);
+            assert_eq!(changed.active_voice_count(), 1);
+            assert!(rms(&actual) > 1e-3);
+            let error: f32 = actual
+                .iter()
+                .zip(&expected)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0, f32::max);
+            assert!(
+                error < 1e-4,
+                "held layer changed at CC1 {cc1}: peak error {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn crossfade_time_preserves_inflight_target_and_uses_new_time_constant() {
+        for block in [64, 128, 512] {
+            for repeat in [false, true] {
+                let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+                engine.expression.crossfader.curve = CcCurve::Linear;
+                engine.handle_cc(1, 0);
+                render_frames_in_blocks(&mut engine, 48_000, block);
+                engine.handle_cc(1, 127);
+                render_frames_in_blocks(&mut engine, 4_800, block);
+                let before = engine.expression.crossfader.current_cc1();
+                assert!(before > 0.6 && before < 0.65, "initial step: {before}");
+                engine.set_param("expression_dynamic_crossfade_time", 0.2);
+                assert_eq!(engine.expression.crossfader.current_cc1(), before);
+                assert_eq!(engine.expression.crossfader.cc1_target(), 1.0);
+                assert!(matches!(
+                    engine.expression.crossfader.curve,
+                    CcCurve::Linear
+                ));
+                let mut remaining = 9_600;
+                while remaining > 0 {
+                    let frames = block.min(remaining);
+                    if repeat {
+                        engine.set_param("expression_dynamic_crossfade_time", 0.2);
+                    }
+                    render_frames_in_blocks(&mut engine, frames, block);
+                    remaining -= frames;
+                }
+                let expected = 1.0 - (1.0 - before) * (-1.0_f32).exp();
+                let actual = engine.expression.crossfader.current_cc1();
+                assert!(
+                    (actual - expected).abs() < 1e-4,
+                    "block {block}, repeat {repeat}: {actual} vs {expected}"
+                );
+            }
         }
     }
 

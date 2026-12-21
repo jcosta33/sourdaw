@@ -1,0 +1,43 @@
+{
+    "schema": "sourdaw.listening-scenario/v1",
+    "id": "concrete-pulse-render-twice",
+    "description": "Concrete Pulse (132 BPM, constant 4/4): loop bars 69 to 77, where the end bar is exclusive, so beats 272 to 304 and eight bars long (14.5 s at 132 BPM, plus the export tail). That is the start of the Redline section, the densest stretch of the demo: drums, cowbell, percussion, bass, sequence, chords, metal, atmosphere and the Toaster pads all play. Export the loop region twice with no change in between. A loop region stands in for the whole song because an export renders from timeline zero and crops the history, so its cost follows the region's end beat, not its length: a whole-song export was still rendering after 600 s, while two loop exports ending on beat 304 took 393 s and 425 s, which fits both inside the broad guard profile. Offline rendering must repeat exactly, so the second export nulls strictly against the first (lag 0, no length difference) at -100 dB; the Amber Crumb pilot measured about -112 dB. Both renders must be free of clipping and non-finite samples, peak at or below 0 dBTP and land within the loudness bounds. A miss means the demo or the offline path is not deterministic. Thresholds are first-pilot bounds, not acceptance truth.",
+    "fixture": { "kind": "template", "template": "demo-concrete-pulse" },
+    "steps": [
+        { "kind": "setLoop", "startBar": 69, "endBar": 77 },
+        { "kind": "capture", "id": "mix-a", "capture": { "kind": "export", "range": "loop" } },
+        { "kind": "capture", "id": "mix-b", "capture": { "kind": "export", "range": "loop" } }
+    ],
+    "expectations": [
+        {
+            "kind": "null",
+            "id": "second-render-nulls",
+            "capture": "mix-b",
+            "reference": "mix-a",
+            "maxResidualDb": -100,
+            "strict": true
+        },
+        { "kind": "absent", "id": "mix-a-no-clipping", "capture": "mix-a", "event": "clipping" },
+        { "kind": "absent", "id": "mix-a-no-non-finite", "capture": "mix-a", "event": "nonFinite" },
+        { "kind": "threshold", "id": "mix-a-true-peak", "capture": "mix-a", "metric": "truePeakDbtp", "max": 0 },
+        {
+            "kind": "threshold",
+            "id": "mix-a-integrated-loudness",
+            "capture": "mix-a",
+            "metric": "integratedLufs",
+            "min": -30,
+            "max": -8
+        },
+        { "kind": "absent", "id": "mix-b-no-clipping", "capture": "mix-b", "event": "clipping" },
+        { "kind": "absent", "id": "mix-b-no-non-finite", "capture": "mix-b", "event": "nonFinite" },
+        { "kind": "threshold", "id": "mix-b-true-peak", "capture": "mix-b", "metric": "truePeakDbtp", "max": 0 },
+        {
+            "kind": "threshold",
+            "id": "mix-b-integrated-loudness",
+            "capture": "mix-b",
+            "metric": "integratedLufs",
+            "min": -30,
+            "max": -8
+        }
+    ]
+}
