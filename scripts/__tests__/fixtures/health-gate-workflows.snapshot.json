@@ -465,7 +465,7 @@
             "name": "Lint",
             "timeout-minutes": 20,
             "env": {
-              "SOURDAW_LINT_CONCURRENCY": "auto",
+              "SOURDAW_LINT_CONCURRENCY": "off",
               "SOURDAW_LINT_THREADS": "0",
               "PR_LINT_PLAN": "${{ inputs.lint }}"
             },
