@@ -4,7 +4,7 @@ Real-time P2P and LAN collaboration sessions over Automerge CRDTs, owning networ
 
 ## Public Contract Surface
 
-Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/index.ts`. `ports/index.ts` carries the registered-port fills, for the composition root only (ADR 0074).
+Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/index.ts`. `ports/index.ts` carries the registered-port fills, for the composition root only (ADR 0075).
 
 ## Key Subsystems
 

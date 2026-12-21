@@ -28,7 +28,7 @@ A module exposes only these surfaces, and only the ones it needs:
 - `#/modules/<M>/stores` — **read** contract for domain/UI working state
 - `#/modules/<M>/events` — typed cross-module payloads
 - `#/modules/<M>/presentations/views` — composable view entry points
-- `#/modules/<M>/ports` — registered-port fills, importable only from `src/app/` and test helpers (ADR 0074, `ports-barrel-composition-root-only`). A new fill goes in `ports/`, never `useCases/`; a reader foreign modules need goes through a `useCases/` function that calls it, never a re-export (`no-port-reexports-outside-ports`).
+- `#/modules/<M>/ports` — registered-port fills, importable only from `src/app/` and test helpers (ADR 0075, `ports-barrel-composition-root-only`). A new fill goes in `ports/`, never `useCases/`; a reader foreign modules need goes through a `useCases/` function that calls it, never a re-export (`no-port-reexports-outside-ports`).
 
 There is **no** module-root `index.ts`; the architecture checker rejects one even when empty. Deep imports into private paths (`models/`, `repositories/`, `handlers/`, `engine/`, …) are forbidden, including from tests and shared/app/route code.
 
@@ -70,6 +70,7 @@ presentations/  →  useCases/  →  repositories/ | stores/ | services/
 
 - Business/IO never imports `presentations/` (`business-no-presentations`).
 - Only `useCases/` orchestrate `repositories/` (`usecases-only-write-boundary-to-repositories`).
+- One-shot file read or extraction workers acting as I/O adapters belong to a repository, with cancellation, deadline and teardown. The use case supplies business authority ([worker ownership](../../../docs/architecture/03-typescript-module.md#workers)).
 - Repositories never import any module's `useCases|handlers|presentations` (`repositories-no-business`), and avoid foreign stores/events; same-module store access stays a thin adapter.
 - Models, events, services, validators, and transformers stay pure (`*-are-pure` / `*-must-stay-pure`). Keep vendor and library runtime handles out of them and public data payloads; a module may call the library it owns. Type-only references inside that module are allowed, as are React types in presentation.
 - Replay and projection computations use recorded identities, times and seeds; creation boundaries may

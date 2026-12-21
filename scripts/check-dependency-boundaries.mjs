@@ -1599,7 +1599,7 @@ const contractReexportRule = {
     severity: 'error',
     name: 'no-models-repos-transformers-in-contract-folders',
 };
-// A ports/ file holds a registered-port fill that only the composition root may reach (ADR 0074).
+// A ports/ file holds a registered-port fill that only the composition root may reach (ADR 0075).
 // Re-exported from any other production file, the fill could be relayed onto a contract barrel
 // and reach every importer, so only the module's own ports/ folder and test helpers may re-export it.
 const portsFolderPath = /^src\/modules\/[^/]+\/ports\//;

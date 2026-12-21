@@ -29,7 +29,7 @@
 //     import { trackStore }      from '#/modules/Arrangement/stores';
 //     import type { FooEvent }   from '#/modules/Arrangement/events';
 //     import { ArrangementView } from '#/modules/Arrangement/presentations/views';
-//     import { configureX }      from '#/modules/Arrangement/ports'; // src/app and tests only (ADR 0074)
+//     import { configureX }      from '#/modules/Arrangement/ports'; // src/app and tests only (ADR 0075)
 //
 //   cross-module-index-only accepts ONLY the contract-folder form
 //   (<module>/<contract>/index.ts). The old root-barrel form (<module>/index.ts,
@@ -129,7 +129,7 @@ module.exports = {
             comment:
                 'Cross-module imports must target a contract-folder barrel: ' +
                 '<module>/useCases/index.ts, <module>/stores/index.ts, ' +
-                '<module>/events/index.ts, <module>/ports/index.ts (composition root only, ADR 0074), ' +
+                '<module>/events/index.ts, <module>/ports/index.ts (composition root only, ADR 0075), ' +
                 'or <module>/presentations/views/index.ts. ' +
                 'Direct imports into models/, repositories/, handlers/, or any non-barrel path are forbidden.',
             from: {
@@ -801,7 +801,7 @@ module.exports = {
             severity: 'error',
             comment:
                 "A module's ports/ barrel exports the fills of its registered ports. Only the composition root " +
-                'fills a port (ADR 0065, ADR 0074), so only src/app and test helpers may import a ports barrel; ' +
+                'fills a port (ADR 0065, ADR 0075), so only src/app and test helpers may import a ports barrel; ' +
                 'any other importer could replace a collaborator the composition root registered.',
             from: {
                 path: '^src/',
@@ -867,7 +867,7 @@ module.exports = {
             comment:
                 'Production code must not depend on test helpers under __tests__/ or testing/. Those helpers are ' +
                 'exempt from the ports-barrel and re-export checks, so a production import would let one carry a ' +
-                'registered-port fill onto a contract barrel (ADR 0074).',
+                'registered-port fill onto a contract barrel (ADR 0075).',
             from: {
                 path: '^src/',
                 pathNot: [SPEC_FILE_RE, '/__tests__/', '/testing/'],

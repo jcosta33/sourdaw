@@ -212,6 +212,7 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/resourceGuardLsofCensus.ts',
     'scripts/resourceGuardLsofDiagnostics.ts',
     'scripts/resourceGuardLsofRefusals.ts',
+    'scripts/resourceGuardProcessStart.ts',
     'scripts/resourceGuardProcessTree.ts',
     'scripts/resourceGuardProofReasons.ts',
     'scripts/resourceGuardStorage.ts',

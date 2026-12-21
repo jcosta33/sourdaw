@@ -71,7 +71,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const sourceRoot = join(repoRoot, 'src');
 
 /**
- * The five contract-folder barrels (ADR 0006, ADR 0074). A module's public surface
+ * The five contract-folder barrels (ADR 0006, ADR 0075). A module's public surface
  * is only ever one of these, so this list is the population definition, not a sample.
  */
 export const allBarrelKinds = ['useCases', 'stores', 'events', 'ports', 'presentations/views'] as const;

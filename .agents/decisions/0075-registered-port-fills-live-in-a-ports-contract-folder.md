@@ -1,6 +1,6 @@
 ---
 type: adr
-id: 0074
+id: 0075
 title: Registered-port fills live in a ports contract folder that only the composition root imports
 status: accepted
 date: 2026-12-10
@@ -12,7 +12,7 @@ sources:
     - .dependency-cruiser.cjs
 ---
 
-# 0074 - Registered-port fills live in a ports contract folder that only the composition root imports
+# 0075 - Registered-port fills live in a ports contract folder that only the composition root imports
 
 ## Context
 
