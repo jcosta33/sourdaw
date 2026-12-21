@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { nextUp } from '#/helpers/__tests__/floatSteps';
 import { getBuiltinPlugins } from '#/modules/Arrangement/useCases';
 import { acceptsSidechainInput } from '#/modules/AudioEngine/useCases';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
@@ -368,6 +369,52 @@ describe('track, routing, and device strategy guards (issue #4110)', () => {
         );
     });
 
+    it('setTrackGain names the level law reason for a level outside the fader range', () => {
+        const ceilingReason = "9.5 dB is above this control's ceiling of 6.0 dB";
+        const name = 'setTrackGain';
+        expect(bridgeCall(name, { trackId: 'track-vox', gainDb: 9.5 })).toEqual({
+            index: 0,
+            name,
+            reason: ceilingReason,
+        });
+        expect(bridgeCall(name, { trackId: 'track-vox', gain: 3 })).toEqual({ index: 0, name, reason: ceilingReason });
+        expect(bridgeCall(name, { trackId: 'track-vox', gainDb: -70 })).toEqual({
+            index: 0,
+            name,
+            reason: "-70.0 dB is below this control's floor of -60.0 dB",
+        });
+        expect(bridgeCall(name, { trackId: 'missing', gainDb: 9.5 })).toEqual({
+            index: 0,
+            name,
+            reason: ceilingReason,
+        });
+    });
+
+    it('setTrackGain names the ceiling for a linear gain one ulp above the fader maximum', () => {
+        const name = 'setTrackGain';
+        expect(bridgeCall(name, { trackId: 'track-vox', gain: nextUp(FADER_MAX_GAIN) })).toEqual({
+            index: 0,
+            name,
+            reason: "A level just above this control's ceiling of 6.0 dB",
+        });
+    });
+
+    it('setTrackGain keeps the generic text for a malformed call with an in-range or absent level', () => {
+        const name = 'setTrackGain';
+        const reason = `Expected an available trackId and finite gain from 0 through ${String(FADER_MAX_GAIN)}`;
+        expect(bridgeCall(name, { trackId: 'missing', gainDb: -6 })).toEqual({ index: 0, name, reason });
+        expect(bridgeCall(name, { trackId: 'track-vox' })).toEqual({ index: 0, name, reason });
+        expect(bridgeCall(name, { trackId: 'track-vox', gain: 0.5, gainDb: 20 })).toEqual({ index: 0, name, reason });
+        expect(bridgeCall(name, { trackId: 'missing', gain: FADER_MAX_GAIN })).toEqual({ index: 0, name, reason });
+        // A relative change has no level to start from on a missing track; resolved from unity it
+        // would read as a 12 dB ceiling refusal that blames the level for a missing track.
+        expect(bridgeCall(name, { trackId: 'missing', deltaDb: 12 })).toEqual({ index: 0, name, reason });
+        expect(bridgeCall(name, { trackId: 'track-vox', gainDb: -6 })).toEqual({
+            type: 'setTrackGain',
+            payload: expect.objectContaining({ trackId: 'track-vox' }),
+        });
+    });
+
     it('setTrackPan rejects an above-50 pan while accepting the 50 upper bound', () => {
         expectAccepted(
             'setTrackPan',
@@ -440,8 +487,47 @@ describe('track, routing, and device strategy guards (issue #4110)', () => {
         expectRejected(
             'setSend',
             { trackId: 'track-vox', busId: 'bus-drums', level: 1.01 },
-            'Expected an available source track, distinct bus track, and finite level from 0 through 1'
+            "0.1 dB is above this control's ceiling of 0.0 dB"
         );
+    });
+
+    it('setSend and addSend name the level law reason for a level outside the send range', () => {
+        const rows = [
+            [
+                'setSend',
+                { trackId: 'track-vox', busId: 'bus-drums', levelDb: 3 },
+                "3.0 dB is above this control's ceiling of 0.0 dB",
+            ],
+            [
+                'addSend',
+                { trackId: 'track-vox', busId: 'bus-empty', levelDb: 3 },
+                "3.0 dB is above this control's ceiling of 0.0 dB",
+            ],
+            [
+                'setSend',
+                { trackId: 'track-vox', busId: 'bus-drums', levelDb: -70 },
+                "-70.0 dB is below this control's floor of -60.0 dB",
+            ],
+        ] as const;
+        const results = rows.map(([name, args]) => bridgeCall(name, args));
+        expect(results).toEqual(rows.map(([name, , reason]) => ({ index: 0, name, reason })));
+    });
+
+    it('keeps the generic send text when the level is in range or absent', () => {
+        const setSendReason =
+            'Expected an available source track, distinct bus track, and finite level from 0 through 1';
+        const addSendReason =
+            'Expected an available source, a distinct bus without an existing send, and a finite level from 0 through 1';
+        const results = [
+            bridgeCall('setSend', { trackId: 'track-vox', busId: 'bus-drums', levelDb: -6, preFader: true }),
+            bridgeCall('setSend', { trackId: 'track-vox', busId: 'bus-drums' }),
+            bridgeCall('addSend', { trackId: 'track-vox', busId: 'master', levelDb: -6 }),
+        ];
+        expect(results).toEqual([
+            { index: 0, name: 'setSend', reason: setSendReason },
+            { index: 0, name: 'setSend', reason: setSendReason },
+            { index: 0, name: 'addSend', reason: addSendReason },
+        ]);
     });
 
     it('addSend treats a master target as non-bus while accepting a distinct bus', () => {

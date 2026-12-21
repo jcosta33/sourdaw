@@ -9,16 +9,12 @@ vi.mock('#/components/daw/DawMicroBadge', () => ({
     ),
 }));
 
-vi.mock('../../../helpers/automationLaneConstants', () => ({
-    formatParameterValue: (value: number, _paramId: string) => `${value.toFixed(2)}`,
-}));
-
 describe('AutomationLaneHeader', () => {
     const defaultProps = {
         parameterName: 'Volume',
         parameterId: 'volume',
         curveColor: '#ff0000',
-        currentValue: 75,
+        currentValue: 0.75,
         isDrawMode: false,
         isYZoomed: false,
         viewMin: 0,
@@ -40,13 +36,13 @@ describe('AutomationLaneHeader', () => {
     });
 
     it('should display current value when provided', () => {
-        render(<AutomationLaneHeader {...defaultProps} currentValue={75} />);
-        expect(screen.getByText('75.00')).toBeInTheDocument();
+        render(<AutomationLaneHeader {...defaultProps} currentValue={0.75} />);
+        expect(screen.getByText('75%')).toBeInTheDocument();
     });
 
     it('should not display current value badge when currentValue is null', () => {
         render(<AutomationLaneHeader {...defaultProps} currentValue={null} />);
-        expect(screen.queryByText('75.00')).not.toBeInTheDocument();
+        expect(screen.queryByText('75%')).not.toBeInTheDocument();
     });
 
     it('should show DRAW badge when in draw mode', () => {
@@ -67,6 +63,60 @@ describe('AutomationLaneHeader', () => {
     it('should show Y-zoom badge when Y-zoomed', () => {
         render(<AutomationLaneHeader {...defaultProps} isYZoomed={true} viewMin={0.2} viewMax={0.8} />);
         expect(screen.getByText('Y:20–80%')).toBeInTheDocument();
+    });
+
+    it('should display the current value in the parameter unit', () => {
+        render(
+            <AutomationLaneHeader
+                {...defaultProps}
+                parameterId="device-filter:filter-cutoff"
+                parameterUnit="Hz"
+                currentValue={7442.13}
+            />
+        );
+        expect(screen.getByText('7.4 kHz')).toBeInTheDocument();
+    });
+
+    it('should display the Y-zoom range in the parameter unit', () => {
+        render(
+            <AutomationLaneHeader
+                {...defaultProps}
+                parameterId="device-filter:filter-cutoff"
+                parameterUnit="Hz"
+                isYZoomed={true}
+                viewMin={20}
+                viewMax={20000}
+            />
+        );
+        expect(screen.getByText('Y:20 Hz–20.0 kHz')).toBeInTheDocument();
+    });
+
+    it('should display a unitless gain Y-zoom range in dB', () => {
+        render(
+            <AutomationLaneHeader
+                {...defaultProps}
+                parameterId="gain"
+                currentValue={1}
+                isYZoomed={true}
+                viewMin={0.5}
+                viewMax={2}
+            />
+        );
+        expect(screen.getByText('Y:-6.0 dB–6.0 dB')).toBeInTheDocument();
+    });
+
+    it('should display a unitless pan Y-zoom range in L/R', () => {
+        render(
+            <AutomationLaneHeader
+                {...defaultProps}
+                parameterId="pan"
+                currentValue={0}
+                isYZoomed={true}
+                viewMin={-1}
+                viewMax={1}
+            />
+        );
+        expect(screen.getByText('Y:100L–100R')).toBeInTheDocument();
     });
 
     it('should not show Y-zoom badge when not Y-zoomed', () => {

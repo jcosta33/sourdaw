@@ -12,6 +12,7 @@
 pub mod audio_thread;
 pub mod capture;
 mod capture_clock;
+mod project_take;
 #[cfg(feature = "command-capture-fixture")]
 pub use audio_thread::CaptureLifecycleDriver;
 pub use audio_thread::{
@@ -390,7 +391,111 @@ pub struct EngineHandle {
     retrospective: crate::retrospective::RetrospectiveControl,
 }
 
+/// A bounded native input request in engine frames.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectTakeRequest {
+    pub first_frame: u64,
+    pub frame_count: u32,
+    pub endpoints: Vec<ProjectTakeEndpoint>,
+}
+
+/// A stereo selection from a named input endpoint.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectTakeEndpoint {
+    pub endpoint: String,
+    pub left: u32,
+    pub right: u32,
+}
+
+/// A completed take, in request endpoint order.
+#[derive(Debug, PartialEq)]
+pub struct ProjectTake {
+    pub first_frame: u64,
+    pub channels: Vec<Vec<f32>>,
+}
+
+/// Why a project take could not be captured.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ProjectTakeError {
+    InvalidRequest,
+    UnqualifiedClock,
+    Interrupted,
+    Deadline,
+    InputFailed,
+    Overflow,
+    Busy,
+}
+
+pub struct ProjectTakeTicket {
+    receiver: std::sync::mpsc::Receiver<Result<ProjectTake, ProjectTakeError>>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl ProjectTakeTicket {
+    pub fn wait(self) -> Result<ProjectTake, ProjectTakeError> {
+        self.receiver
+            .recv()
+            .unwrap_or(Err(ProjectTakeError::Interrupted))
+    }
+}
+
+impl Drop for ProjectTakeTicket {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+    }
+}
+
+const PROJECT_TAKE_MAX_ROUTES: usize = 2;
+const PROJECT_TAKE_MAX_FRAMES: u32 = 65_536;
+const MAX_SAFE_JS_INTEGER: u64 = 9_007_199_254_740_991;
+
+fn validate_project_take(request: &ProjectTakeRequest) -> Result<(), ProjectTakeError> {
+    if request.frame_count == 0
+        || request.frame_count > PROJECT_TAKE_MAX_FRAMES
+        || request.endpoints.is_empty()
+        || request.endpoints.len() > PROJECT_TAKE_MAX_ROUTES
+        || request
+            .first_frame
+            .checked_add(u64::from(request.frame_count))
+            .is_none_or(|end| end > MAX_SAFE_JS_INTEGER)
+    {
+        return Err(ProjectTakeError::InvalidRequest);
+    }
+    for (index, endpoint) in request.endpoints.iter().enumerate() {
+        if endpoint.endpoint.is_empty()
+            || endpoint.left == endpoint.right
+            || request.endpoints[..index]
+                .iter()
+                .any(|previous| previous.endpoint == endpoint.endpoint)
+        {
+            return Err(ProjectTakeError::InvalidRequest);
+        }
+    }
+    Ok(())
+}
+
 impl EngineHandle {
+    /// Enqueue a bounded take; dropping its ticket cancels the capture.
+    pub fn request_project_take(
+        &mut self,
+        request: ProjectTakeRequest,
+    ) -> Result<ProjectTakeTicket, ProjectTakeError> {
+        validate_project_take(&request)?;
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let pending = project_take::PendingProjectTake {
+            request,
+            engine_epoch: self.instance_id,
+            result: sender,
+            cancel: Arc::clone(&cancel),
+            active: Arc::new(AtomicBool::new(true)),
+            deadline,
+        };
+        self.audio_thread.request_project_take(pending)?;
+        Ok(ProjectTakeTicket { receiver, cancel })
+    }
+
     pub fn instance_id(&self) -> u64 {
         self.instance_id
     }

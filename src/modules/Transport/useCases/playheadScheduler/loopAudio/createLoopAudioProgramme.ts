@@ -59,13 +59,10 @@ function readProgramme(state: LoopAudioScheduleState, transport: TransportState)
         const frozen = track.freezeState.status === 'frozen' ? track.freezeState.frozenBufferId : undefined;
         let parts: ReturnType<typeof resolveClipsWithComping> = [];
         if (!frozen) {
-            parts = resolveClipsWithComping(track.id, track.clips).filter(
-                (part) =>
-                    part.type === 'audio' &&
-                    !part.muted &&
-                    part.startBeat < transport.loopEnd &&
-                    part.endBeat > Math.min(state.anchor?.beat ?? transport.loopStart, transport.loopStart)
-            );
+            parts = resolveClipsWithComping(track.id, track.clips, {
+                fromBeat: Math.min(state.anchor?.beat ?? transport.loopStart, transport.loopStart),
+                toBeat: transport.loopEnd,
+            }).filter((part) => part.type === 'audio' && !part.muted);
         }
         const media = frozen ? [frozen] : parts.flatMap((part) => (part.audioBufferId ? [part.audioBufferId] : []));
         for (const bufferId of media) {

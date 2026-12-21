@@ -108,6 +108,13 @@ const GRINDER_DESCRIPTOR_DATA: PluginDescriptor = {
     format: 'builtin',
     category: 'effect',
     hasCustomUI: true,
+    // The panel projects these coordinates from DEFAULT_PATCH until the first edit.
+    undeclaredParameterDefaults: {
+        mic1PositionX: 0.3,
+        mic1PositionY: 0.1,
+        mic2PositionX: 0.6,
+        mic2PositionY: 0.1,
+    },
     parameters: GRINDER_PARAMS.map((param) => {
         const latencyChangesWithParameter = GRINDER_LATENCY_CHANGING_PARAMETERS.has(param.id);
         const parameter: DeviceParameter = {
