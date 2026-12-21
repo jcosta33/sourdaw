@@ -82,6 +82,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { tempoProjectRevisionStore } from '#/modules/Transport/stores';
 
+import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import references from '../../../../services/__tests__/fixtures/scalaParity.json';
 import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
 import { importSclFile } from '../../../importSclFile';
@@ -94,7 +95,6 @@ import { loadProject } from '../../loadProject';
 import { newProject } from '../../newProject';
 import { type PreparedProjectDirectoryRead } from '../../projectDirectoryRead';
 import { setProjectIdentityTransitionDependencies } from '../../projectIdentityTransitionDependencies';
-import { projectOriginalMediaPort } from '../../projectOriginalMediaPort';
 import { initProjectDirtyTracking } from '../initProjectDirtyTracking';
 
 const reference = references.parsed.find((entry) => entry.id === 'mixed')!;
