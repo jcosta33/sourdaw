@@ -1565,6 +1565,116 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
             expect(result.current.getCursor()).toBe(cursor);
         });
 
+        /** One act around several events, so no render happens between them. */
+        const beforeAnyRender = (
+            result: ReturnType<typeof renderInteractions>['result'],
+            fire: (handlers: ReturnType<typeof useTimelineInteractions>) => void
+        ) =>
+            act(() => {
+                fire(result.current);
+            });
+        const pointer = (clientX: number, clientY: number) => ({ button: 0, clientX, clientY }) as any;
+        const earlierRange = { startBeat: 7, endBeat: 8, trackIds: ['t2'] };
+
+        const setupMarqueeWithEarlierRange = () => {
+            mocks.workspaceStoreValue.value = { activeTool: 'marquee', automationVisibility: 'hidden' };
+            setupClipUnderPointer();
+            clipSelectionStore.set({ ...defaultClipSelectionState, marqueeSelection: earlierRange });
+        };
+
+        it('ends the range at the last of several moves that have not rendered', () => {
+            setupMarqueeWithEarlierRange();
+            const { result } = renderInteractions();
+
+            beforeAnyRender(result, (handlers) => {
+                handlers.handleMouseDown(pointer(100, 20));
+                handlers.handleMouseMove(pointer(300, 120));
+                handlers.handleMouseMove(pointer(600, 120));
+                handlers.handleMouseUp(pointer(600, 120));
+            });
+
+            expect(clipSelectionStore.value?.marqueeSelection).toEqual({ ...draggedRange, endBeat: 6 });
+            expect(result.current.rubberBand).toBeNull();
+        });
+
+        it('ends the range at the release when only an earlier move has rendered', () => {
+            setupMarqueeWithEarlierRange();
+            const { result } = renderInteractions();
+            mouseDown(result, 100, 20);
+            mouseMove(result, 300, 120);
+
+            beforeAnyRender(result, (handlers) => {
+                handlers.handleMouseMove(pointer(600, 120));
+                handlers.handleMouseUp(pointer(600, 120));
+            });
+
+            expect(clipSelectionStore.value?.marqueeSelection).toEqual({ ...draggedRange, endBeat: 6 });
+        });
+
+        it('treats one unrendered move past the threshold as a drag, not a click', () => {
+            setupMarqueeWithEarlierRange();
+            const { result } = renderInteractions();
+
+            beforeAnyRender(result, (handlers) => {
+                handlers.handleMouseDown(pointer(100, 20));
+                handlers.handleMouseMove(pointer(300, 120));
+                handlers.handleMouseUp(pointer(300, 120));
+            });
+
+            expect(clipSelectionStore.value?.marqueeSelection).toEqual(draggedRange);
+        });
+
+        it('commits the last unrendered move when the pointer leaves the canvas', () => {
+            setupMarqueeWithEarlierRange();
+            const { result } = renderInteractions();
+
+            beforeAnyRender(result, (handlers) => {
+                handlers.handleMouseDown(pointer(100, 20));
+                handlers.handleMouseMove(pointer(300, 120));
+                handlers.handleMouseMove(pointer(600, 120));
+                handlers.handleMouseLeave();
+            });
+
+            expect(clipSelectionStore.value?.marqueeSelection).toEqual({ ...draggedRange, endBeat: 6 });
+            expect(result.current.rubberBand).toBeNull();
+        });
+
+        it('selects the clips under the last unrendered move of a Select lasso', () => {
+            setupClipUnderPointer();
+            clipSelectionStore.set({ ...defaultClipSelectionState });
+            mocks.hitTestClip.mockReturnValue(null);
+            mocks.beginClipDrag.mockReturnValue(null);
+            const { result } = renderInteractions();
+
+            // The first move stops short of c1's end at beat 4; the second covers it.
+            beforeAnyRender(result, (handlers) => {
+                handlers.handleMouseDown(pointer(500, 20));
+                handlers.handleMouseMove(pointer(450, 120));
+                handlers.handleMouseMove(pointer(200, 120));
+                handlers.handleMouseUp(pointer(200, 120));
+            });
+
+            expect(clipSelectionStore.value?.selectedClipIds).toEqual(['c1']);
+        });
+
+        it.each([
+            { name: 'no move', moves: [] },
+            { name: 'a move under the threshold', moves: [103] },
+        ])('clears the time selection on a click with $name', ({ moves }) => {
+            setupMarqueeWithEarlierRange();
+            const { result } = renderInteractions();
+
+            beforeAnyRender(result, (handlers) => {
+                handlers.handleMouseDown(pointer(100, 20));
+                for (const clientX of moves) {
+                    handlers.handleMouseMove(pointer(clientX, 20));
+                }
+                handlers.handleMouseUp(pointer(100, 20));
+            });
+
+            expect(clipSelectionStore.value?.marqueeSelection).toBeNull();
+        });
+
         it('does not paint an overlaid automation lane', () => {
             mocks.workspaceStoreValue.value = { activeTool: 'marquee', automationVisibility: 'overlay' };
             setupClipUnderPointer();
