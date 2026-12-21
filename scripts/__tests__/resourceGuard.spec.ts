@@ -1,5 +1,6 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
+    chmodSync,
     existsSync,
     type linkSync,
     lstatSync,
@@ -18,7 +19,7 @@ import {
 } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { basename, delimiter, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterAll, describe, expect, it, type TestContext, vi } from 'vitest';
@@ -40,8 +41,10 @@ import {
     parseCgroupAvailableBytes,
     parseCliArgs,
     parseMemAvailableBytes,
+    parsePsProcessCensus,
     pnpmScriptName,
     psSamplingArgs,
+    psStartTimeEnvironment,
     readGuardFailureReceipt,
     reservationRssBytes,
     reservationIsLive,
@@ -60,6 +63,7 @@ import {
 import {
     createProcessTreeState,
     isSameProcess,
+    observeProcessIdentity,
     processTreeAlive,
     sampleProcessTree,
     terminateProcessTree,
@@ -67,6 +71,7 @@ import {
     type ProcessTreeHost,
     type ProcessTreeObservation,
 } from '../resourceGuardProcessTree';
+import { storageIdentityState } from '../resourceGuardStorageProcessProof';
 import { parseArgs as parseLintArgs } from '../runLint';
 
 import { collectRelativeImportClosure, inspectModuleSpecifiers } from './fixtures/resourceGuardImportClosure';
@@ -126,13 +131,14 @@ function startMarkerServer(
 
 // The bound is only a fail-safe against a hung condition; each caller waits on an event.
 async function waitUntil(predicate: () => boolean, timeoutMs = 60_000): Promise<void> {
-    const deadline = Date.now() + timeoutMs;
-    while (!predicate()) {
-        if (Date.now() >= deadline) {
-            throw new Error('condition timed out');
-        }
-        await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+    await vi.waitFor(
+        () => {
+            if (!predicate()) {
+                throw new Error('condition timed out');
+            }
+        },
+        { interval: 20, timeout: timeoutMs }
+    );
 }
 
 function isAlive(pid: number): boolean {
@@ -150,10 +156,21 @@ async function killAndWait(pid: number | undefined): Promise<void> {
     }
     try {
         process.kill(pid, 'SIGKILL');
-    } catch {
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
+            throw error;
+        }
         return;
     }
     await waitUntil(() => !isAlive(pid));
+}
+
+function lockOwnerToken(lockPath: string): string {
+    const owner: unknown = JSON.parse(readFileSync(join(lockPath, 'owner.json'), 'utf8'));
+    if (typeof owner !== 'object' || owner === null || !('token' in owner) || typeof owner.token !== 'string') {
+        throw new Error('lock owner token is missing');
+    }
+    return owner.token;
 }
 
 // Each real guarded command ends in a storage file proof that can spend its whole
@@ -242,11 +259,15 @@ describe('resource admission', () => {
                 availableMemoryBytes: 3 * 1024 ** 3,
             });
             let admitted = false;
+            let memorySamples = 0;
             const waits: string[] = [];
             const secondPromise = enterResourceSession({
                 root,
                 requiredRssBytes: 1024 ** 3,
-                availableMemoryBytes: 3 * 1024 ** 3,
+                memorySampler: () => {
+                    memorySamples += 1;
+                    return 3 * 1024 ** 3;
+                },
                 waitIntervalMs: 10,
                 onWait: (message) => waits.push(message),
             }).then((session) => {
@@ -254,7 +275,7 @@ describe('resource admission', () => {
                 return session;
             });
 
-            await new Promise((resolve) => setTimeout(resolve, 30));
+            await vi.waitFor(() => expect(memorySamples).toBeGreaterThanOrEqual(3));
             expect(admitted).toBe(false);
             expect(waits).toHaveLength(1);
             expect(waits[0]).toMatch(/need 4096 MiB, 3072 MiB available/);
@@ -710,17 +731,21 @@ describe('resource admission', () => {
             const owner = JSON.parse(readFileSync(first.reservationPath, 'utf8')) as Record<string, unknown>;
             writeFileSync(first.reservationPath, JSON.stringify({ ...owner, pid: 2_147_483_647 }));
             let admitted = false;
+            let memorySamples = 0;
             const secondPromise = enterResourceSession({
                 root,
                 requiredRssBytes: 1024 ** 3,
-                availableMemoryBytes: 3 * 1024 ** 3,
+                memorySampler: () => {
+                    memorySamples += 1;
+                    return 3 * 1024 ** 3;
+                },
                 waitIntervalMs: 10,
             }).then((session) => {
                 admitted = true;
                 return session;
             });
 
-            await new Promise((resolve) => setTimeout(resolve, 30));
+            await vi.waitFor(() => expect(memorySamples).toBeGreaterThanOrEqual(3));
             expect(admitted).toBe(false);
             first.release();
 
@@ -771,6 +796,229 @@ describe('resource admission', () => {
         }
     });
 
+    it('keeps a live validation lock held by an old localized identity', () => {
+        const root = fixtureRoot('legacy-lock');
+        const previous = {
+            LANG: process.env.LANG,
+            LC_ALL: process.env.LC_ALL,
+            LC_TIME: process.env.LC_TIME,
+            LC_CTYPE: process.env.LC_CTYPE,
+        };
+        const restore = (name: keyof typeof previous) => {
+            const value = previous[name];
+            if (value === undefined) {
+                delete process.env[name];
+            } else {
+                process.env[name] = value;
+            }
+        };
+        try {
+            process.env.LANG = 'de_DE.UTF-8';
+            delete process.env.LC_ALL;
+            delete process.env.LC_TIME;
+            delete process.env.LC_CTYPE;
+            const oldStart = spawnSync('ps', ['-o', 'lstart=', '-p', String(process.pid)], {
+                encoding: 'utf8',
+            }).stdout.trim();
+            expect(oldStart).not.toBe('');
+            const lockPath = join(root, 'sourdaw-validation.lock');
+            mkdirSync(lockPath);
+            writeFileSync(
+                join(lockPath, 'owner.json'),
+                JSON.stringify({
+                    token: 'old-localized-owner',
+                    pid: process.pid,
+                    cwd: '/tmp',
+                    command: 'old guard',
+                    startedAt: '2020-01-01',
+                    processStartedAt: oldStart,
+                })
+            );
+
+            expect(() => acquireResourceLock({ root })).toThrow(/validation is busy/);
+
+            const currentStart = spawnSync('ps', ['-o', 'lstart=', '-p', String(process.pid)], {
+                encoding: 'utf8',
+                env: psStartTimeEnvironment(),
+            }).stdout.trim();
+            writeFileSync(
+                join(lockPath, 'owner.json'),
+                JSON.stringify({
+                    token: 'current-owner',
+                    pid: process.pid,
+                    cwd: '/tmp',
+                    command: 'current guard',
+                    startedAt: '2020-01-01',
+                    processStartedAt: currentStart,
+                })
+            );
+            expect(() => acquireResourceLock({ root })).toThrow(/validation is busy/);
+        } finally {
+            restore('LANG');
+            restore('LC_ALL');
+            restore('LC_TIME');
+            restore('LC_CTYPE');
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('keeps an old localized lock busy when its inherited start probe is unavailable', () => {
+        const root = fixtureRoot('legacy-lock-unavailable');
+        const bin = join(root, 'bin');
+        const lockPath = join(root, 'sourdaw-validation.lock');
+        const previous = {
+            PATH: process.env.PATH,
+            LANG: process.env.LANG,
+            LC_ALL: process.env.LC_ALL,
+            LC_TIME: process.env.LC_TIME,
+            LC_CTYPE: process.env.LC_CTYPE,
+        };
+        const restore = (name: keyof typeof previous) => {
+            const value = previous[name];
+            if (value === undefined) {
+                delete process.env[name];
+            } else {
+                process.env[name] = value;
+            }
+        };
+        try {
+            process.env.LANG = 'de_DE.UTF-8';
+            delete process.env.LC_ALL;
+            delete process.env.LC_TIME;
+            delete process.env.LC_CTYPE;
+            const oldStart = spawnSync('ps', ['-o', 'lstart=', '-p', String(process.pid)], {
+                encoding: 'utf8',
+            }).stdout.trim();
+            expect(oldStart).not.toBe('');
+            mkdirSync(bin);
+            const fakePs = join(bin, 'ps');
+            writeFileSync(
+                fakePs,
+                `#!${process.execPath}
+const cp = require('node:child_process');
+if (process.env.LC_TIME !== 'C') process.exit(1);
+process.stdout.write(cp.execFileSync('/bin/ps', process.argv.slice(2), { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }));
+`,
+                { mode: 0o700 }
+            );
+            chmodSync(fakePs, 0o700);
+            process.env.PATH = `${bin}${delimiter}${process.env.PATH ?? ''}`;
+            mkdirSync(lockPath);
+            writeFileSync(
+                join(lockPath, 'owner.json'),
+                JSON.stringify({
+                    token: 'old-localized-owner',
+                    pid: process.pid,
+                    cwd: '/tmp',
+                    command: 'old guard',
+                    startedAt: '2020-01-01',
+                    processStartedAt: oldStart,
+                })
+            );
+
+            expect(() => acquireResourceLock({ root })).toThrow(/validation is busy/);
+            expect(lockOwnerToken(lockPath)).toBe('old-localized-owner');
+
+            restore('PATH');
+            expect(() => acquireResourceLock({ root })).toThrow(/validation is busy/);
+            expect(lockOwnerToken(lockPath)).toBe('old-localized-owner');
+        } finally {
+            restore('PATH');
+            restore('LANG');
+            restore('LC_ALL');
+            restore('LC_TIME');
+            restore('LC_CTYPE');
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('keeps a C-format validation lock busy when its pinned start probe is unreadable', async () => {
+        const root = fixtureRoot('c-lock-unavailable');
+        const bin = join(root, 'bin');
+        const lockPath = join(root, 'sourdaw-validation.lock');
+        const previous = {
+            PATH: process.env.PATH,
+            LANG: process.env.LANG,
+            LC_ALL: process.env.LC_ALL,
+            LC_TIME: process.env.LC_TIME,
+            LC_CTYPE: process.env.LC_CTYPE,
+        };
+        const restore = (name: keyof typeof previous) => {
+            const value = previous[name];
+            if (value === undefined) {
+                delete process.env[name];
+            } else {
+                process.env[name] = value;
+            }
+        };
+        let childPid: number | undefined;
+        try {
+            process.env.LANG = 'de_DE.UTF-8';
+            delete process.env.LC_ALL;
+            delete process.env.LC_TIME;
+            delete process.env.LC_CTYPE;
+            const child = spawn('/bin/sleep', ['30'], { stdio: 'ignore' });
+            const pid = child.pid;
+            if (pid === undefined) {
+                throw new Error('localized owner process did not start');
+            }
+            childPid = pid;
+            const psArgs = ['-o', 'lstart=', '-p', String(pid)];
+            const perPidStart = (env?: NodeJS.ProcessEnv) => {
+                if (env === undefined) {
+                    return spawnSync('ps', psArgs, { encoding: 'utf8' }).stdout.trim();
+                }
+                return spawnSync('ps', psArgs, { encoding: 'utf8', env }).stdout.trim();
+            };
+            await waitUntil(() => perPidStart(psStartTimeEnvironment()) !== '', 5_000);
+            const storedStart = perPidStart(psStartTimeEnvironment());
+            expect(storedStart).not.toBe('');
+
+            mkdirSync(bin);
+            const fakePs = join(bin, 'ps');
+            writeFileSync(
+                fakePs,
+                `#!${process.execPath}
+const cp = require('node:child_process');
+const args = process.argv.slice(2);
+if (process.env.LC_TIME === 'C' && args.includes('-p') && args[args.length - 1] === '${pid}') process.exit(1);
+const result = cp.spawnSync('/bin/ps', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+process.stdout.write(result.stdout);
+process.exit(result.status ?? 1);
+`,
+                { mode: 0o700 }
+            );
+            chmodSync(fakePs, 0o700);
+            process.env.PATH = `${bin}${delimiter}${process.env.PATH ?? ''}`;
+            mkdirSync(lockPath);
+            writeFileSync(
+                join(lockPath, 'owner.json'),
+                JSON.stringify({
+                    token: 'c-format-owner',
+                    pid,
+                    cwd: '/tmp',
+                    command: 'new guard',
+                    startedAt: '2020-01-01',
+                    processStartedAt: storedStart,
+                })
+            );
+
+            expect(() => acquireResourceLock({ root })).toThrow(/validation is busy/);
+            expect(lockOwnerToken(lockPath)).toBe('c-format-owner');
+
+            restore('PATH');
+            expect(() => acquireResourceLock({ root })).toThrow(/validation is busy/);
+        } finally {
+            await killAndWait(childPid);
+            restore('PATH');
+            restore('LANG');
+            restore('LC_ALL');
+            restore('LC_TIME');
+            restore('LC_CTYPE');
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     it('never reclaims while another process owns recovery', () => {
         const root = fixtureRoot('reaper');
         try {
@@ -790,6 +1038,248 @@ describe('resource admission', () => {
 
             expect(() => acquireResourceLock({ root })).toThrow(/recovery is busy/);
             expect(readFileSync(join(first.path, 'owner.json'), 'utf8')).toContain('stale');
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it.each(['stale', 'corrupt'])(
+        'waits for %s lock recovery and rechecks capacity and reservations',
+        async (shape) => {
+            const root = fixtureRoot('recovery-wait');
+            const path = join(root, 'sourdaw-validation.lock');
+            const reservations = join(root, 'sourdaw-validation.reservations');
+            const waits: string[] = [];
+            let available = 0;
+            let admission:
+                Promise<{ session: Awaited<ReturnType<typeof enterResourceSession>> } | { error: unknown }> | undefined;
+            let firstPath: string | undefined;
+            try {
+                const first = await enterResourceSession({
+                    root,
+                    requiredRssBytes: 1024 ** 3,
+                    availableMemoryBytes: abundantMemoryBytes,
+                });
+                firstPath = first.reservationPath;
+                const savedReservation = readFileSync(first.reservationPath, 'utf8');
+                first.release();
+                admission = enterResourceSession({
+                    root,
+                    requiredRssBytes: 1024 ** 3,
+                    memorySampler: () => available,
+                    activeRssSampler: () => 0,
+                    waitIntervalMs: 10,
+                    onWait: (message) => waits.push(message),
+                }).then(
+                    (session) => ({ session }),
+                    (error: unknown) => ({ error })
+                );
+                expect(waits[0]).toContain('waiting for validation capacity');
+                mkdirSync(path);
+                let owner = '{';
+                if (shape !== 'corrupt') {
+                    owner = JSON.stringify({
+                        token: 'stale',
+                        pid: 2_147_483_647,
+                        cwd: '/gone',
+                        command: 'gone',
+                        startedAt: '2020-01-01',
+                        processStartedAt: 'gone',
+                    });
+                }
+                writeFileSync(join(path, 'owner.json'), owner);
+                mkdirSync(`${path}.reaper`);
+                await vi.waitFor(() => expect(waits.some((message) => message.includes('lock recovery'))).toBe(true));
+                expect(readFileSync(join(path, 'owner.json'), 'utf8')).toBe(owner);
+                expect(existsSync(`${path}.reaper`)).toBe(true);
+                expect(readdirSync(root).some((name) => name.includes('.candidate-'))).toBe(false);
+                expect(readdirSync(reservations)).toEqual([]);
+                const fixtureRecordPath = join(reservations, basename(first.reservationPath));
+                writeFileSync(fixtureRecordPath, savedReservation, { flag: 'wx', mode: 0o600 });
+                available = 3 * 1024 ** 3;
+                rmSync(`${path}.reaper`, { recursive: true });
+                await vi.waitFor(() => expect(existsSync(path)).toBe(false));
+                expect(readdirSync(reservations)).toEqual([basename(first.reservationPath)]);
+                rmSync(first.reservationPath);
+                const outcome = await admission;
+                if ('error' in outcome) {
+                    throw outcome.error;
+                }
+                expect(existsSync(outcome.session.reservationPath)).toBe(true);
+                outcome.session.release();
+            } finally {
+                rmSync(`${path}.reaper`, { recursive: true, force: true });
+                available = abundantMemoryBytes;
+                if (firstPath !== undefined) {
+                    rmSync(firstPath, { force: true });
+                }
+                try {
+                    if (admission !== undefined) {
+                        const outcome = await admission;
+                        if ('session' in outcome) {
+                            outcome.session.release();
+                        }
+                    }
+                } finally {
+                    rmSync(root, { recursive: true, force: true });
+                }
+            }
+        }
+    );
+
+    it('starts the guarded child once after recovery clears', async () => {
+        const root = fixtureRoot('recovery-child');
+        const path = join(root, 'sourdaw-validation.lock');
+        const marker = join(root, 'child-marker');
+        let result: Promise<{ value: GuardedCommandResult } | { error: unknown }> | undefined;
+        const errorLog = vi.spyOn(console, 'error');
+        try {
+            mkdirSync(path);
+            writeFileSync(join(path, 'owner.json'), '{');
+            mkdirSync(`${path}.reaper`);
+            result = runGuardedCommand({
+                command: process.execPath,
+                args: ['-e', "require('node:fs').appendFileSync(process.argv[1], 'started\\n')", marker],
+                profile: 'focused',
+                admissionRoot: root,
+                storageRoot: join(root, 'storage'),
+                availableMemoryBytes: abundantMemoryBytes,
+                admissionWaitIntervalMs: 10,
+            }).then(
+                (value) => ({ value }),
+                (error: unknown) => ({ error })
+            );
+            await vi.waitFor(() =>
+                expect(errorLog).toHaveBeenCalledWith(expect.stringContaining('waiting for validation lock recovery'))
+            );
+            expect(existsSync(marker)).toBe(false);
+            expect(existsSync(`${path}.reaper`)).toBe(true);
+            rmSync(`${path}.reaper`, { recursive: true });
+            const outcome = await result;
+            if ('error' in outcome) {
+                throw outcome.error;
+            }
+            expect(outcome.value.code).toBe(0);
+            expect(readFileSync(marker, 'utf8')).toBe('started\n');
+        } finally {
+            rmSync(`${path}.reaper`, { recursive: true, force: true });
+            try {
+                if (result !== undefined) {
+                    await result;
+                }
+            } finally {
+                errorLog.mockRestore();
+                rmSync(root, { recursive: true, force: true });
+            }
+        }
+    });
+
+    it('bounds persistent recovery contention without disturbing its owner', async () => {
+        const root = fixtureRoot('recovery-timeout');
+        const path = join(root, 'sourdaw-validation.lock');
+        const rejected = vi.fn();
+        let settled: Promise<void> | undefined;
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+        try {
+            mkdirSync(path);
+            writeFileSync(join(path, 'owner.json'), '{');
+            mkdirSync(`${path}.reaper`);
+            settled = enterResourceSession({
+                root,
+                waitIntervalMs: 1_000,
+                availableMemoryBytes: abundantMemoryBytes,
+            }).then((session) => session.release(), rejected);
+            await vi.advanceTimersByTimeAsync(30_000);
+            expect(rejected).toHaveBeenCalledOnce();
+            expect(rejected).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    message: expect.stringContaining('timed out after 30 seconds'),
+                    cause: expect.objectContaining({ message: expect.stringContaining(`${path}.reaper`) }),
+                })
+            );
+            expect(readFileSync(join(path, 'owner.json'), 'utf8')).toBe('{');
+            expect(existsSync(`${path}.reaper`)).toBe(true);
+            expect(readdirSync(root).some((name) => name.includes('.candidate-'))).toBe(false);
+            expect(existsSync(join(root, 'sourdaw-validation.reservations'))).toBe(false);
+        } finally {
+            try {
+                rmSync(`${path}.reaper`, { recursive: true, force: true });
+                await vi.advanceTimersByTimeAsync(1_000);
+                await settled;
+            } finally {
+                vi.useRealTimers();
+                rmSync(root, { recursive: true, force: true });
+            }
+        }
+    });
+
+    it('restarts the recovery deadline after a live owner', async () => {
+        const root = fixtureRoot('recovery-episodes');
+        const path = join(root, 'sourdaw-validation.lock');
+        const owner = acquireResourceLock({ root });
+        const liveOwner = readFileSync(join(path, 'owner.json'), 'utf8');
+        owner.release();
+        const rejected = vi.fn();
+        const waits: string[] = [];
+        let settled: Promise<void> | undefined;
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+        try {
+            mkdirSync(path);
+            writeFileSync(join(path, 'owner.json'), '{');
+            mkdirSync(`${path}.reaper`);
+            settled = enterResourceSession({
+                root,
+                waitIntervalMs: 1_000,
+                availableMemoryBytes: abundantMemoryBytes,
+                onWait: (message) => waits.push(message),
+            }).then((session) => session.release(), rejected);
+            await vi.advanceTimersByTimeAsync(20_000);
+            rmSync(`${path}.reaper`, { recursive: true });
+            writeFileSync(join(path, 'owner.json'), liveOwner);
+            await vi.advanceTimersByTimeAsync(20_000);
+            expect(rejected).not.toHaveBeenCalled();
+            writeFileSync(join(path, 'owner.json'), '{');
+            mkdirSync(`${path}.reaper`);
+            await vi.advanceTimersByTimeAsync(1_000);
+            expect(rejected).not.toHaveBeenCalled();
+            expect(waits.filter((message) => message.includes('lock recovery'))).toHaveLength(2);
+            await vi.advanceTimersByTimeAsync(29_000);
+            expect(rejected).not.toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(1_000);
+            expect(rejected).toHaveBeenCalledOnce();
+            expect(readFileSync(join(path, 'owner.json'), 'utf8')).toBe('{');
+            expect(existsSync(`${path}.reaper`)).toBe(true);
+            expect(readdirSync(root).some((name) => name.includes('.candidate-'))).toBe(false);
+            expect(existsSync(join(root, 'sourdaw-validation.reservations'))).toBe(false);
+        } finally {
+            try {
+                rmSync(`${path}.reaper`, { recursive: true, force: true });
+                rmSync(path, { recursive: true, force: true });
+                await vi.advanceTimersByTimeAsync(1_000);
+                await settled;
+            } finally {
+                vi.useRealTimers();
+                rmSync(root, { recursive: true, force: true });
+            }
+        }
+    });
+
+    it('propagates unrelated acquisition and post-acquisition errors', async () => {
+        const root = fixtureRoot('recovery-unrelated');
+        const error = new Error('validation is busy: unrelated sampler failure');
+        try {
+            const file = join(root, 'file');
+            writeFileSync(file, 'fixture');
+            await expect(enterResourceSession({ root: file })).rejects.toMatchObject({ code: 'ENOTDIR' });
+            await expect(
+                enterResourceSession({
+                    root,
+                    memorySampler: () => {
+                        throw error;
+                    },
+                })
+            ).rejects.toBe(error);
+            expect(existsSync(join(root, 'sourdaw-validation.lock'))).toBe(false);
         } finally {
             rmSync(root, { recursive: true, force: true });
         }
@@ -847,7 +1337,7 @@ describe('linux memory sampling', () => {
 });
 
 describe('process table sampling', () => {
-    const psColumns = 'pid=,ppid=,pgid=,rss=,command=';
+    const psColumns = 'pid=,ppid=,pgid=,rss=,lstart=,command=';
 
     it.each([
         ['darwin session', 'darwin', 'session-token', ['eww', '-axo', psColumns]],
@@ -864,16 +1354,108 @@ describe('process table sampling', () => {
         const linux = psSamplingArgs('linux', 'session-token');
         expect(darwin).toEqual([linux[0], `-${linux[1]}`, ...linux.slice(2)]);
     });
+
+    it('pins only the ps time locale while preserving timezone and character set', () => {
+        expect(
+            psStartTimeEnvironment({
+                PATH: '/usr/bin:/bin',
+                LANG: 'de_DE.UTF-8',
+                LC_TIME: 'de_DE.UTF-8',
+                TZ: 'Europe/Zurich',
+            })
+        ).toEqual({
+            PATH: '/usr/bin:/bin',
+            LANG: 'de_DE.UTF-8',
+            LC_TIME: 'C',
+            TZ: 'Europe/Zurich',
+        });
+
+        expect(
+            psStartTimeEnvironment({
+                PATH: '/usr/bin:/bin',
+                LANG: 'fr_FR.UTF-8',
+                LC_ALL: 'de_DE.UTF-8',
+                LC_CTYPE: 'ja_JP.UTF-8',
+                LC_TIME: 'ru_RU.UTF-8',
+                TZ: 'America/Los_Angeles',
+            })
+        ).toEqual({
+            PATH: '/usr/bin:/bin',
+            LANG: 'fr_FR.UTF-8',
+            LC_CTYPE: 'de_DE.UTF-8',
+            LC_TIME: 'C',
+            TZ: 'America/Los_Angeles',
+        });
+    });
+
+    it('parses the fixed-width C-locale start from each ps census row', () => {
+        const output = [
+            '    1     0     1  22080 Thu Dec 17 23:34:00 2026     /sbin/launchd',
+            '  400   100   400     64 Mon Nov  9 10:00:00 2026     SOURDAW_PROCESS_SESSION=session-token node child.mjs --flag 42',
+            '  401   100   400     32 Fri Dec 18 00:01:02 2026     node 世界.mjs --flag 42',
+        ].join('\n');
+
+        expect(parsePsProcessCensus(output, 'session-token')).toEqual([
+            {
+                pid: 1,
+                parentPid: 0,
+                processGroupId: 1,
+                rssBytes: 22080 * 1024,
+                startedAt: 'Thu Dec 17 23:34:00 2026',
+                sessionOwned: false,
+                command: '/sbin/launchd',
+            },
+            {
+                pid: 400,
+                parentPid: 100,
+                processGroupId: 400,
+                rssBytes: 64 * 1024,
+                startedAt: 'Mon Nov  9 10:00:00 2026',
+                sessionOwned: true,
+                command: 'SOURDAW_PROCESS_SESSION=session-token node child.mjs --flag 42',
+            },
+            {
+                pid: 401,
+                parentPid: 100,
+                processGroupId: 400,
+                rssBytes: 32 * 1024,
+                startedAt: 'Fri Dec 18 00:01:02 2026',
+                sessionOwned: false,
+                command: 'node 世界.mjs --flag 42',
+            },
+        ]);
+    });
+
+    it.skipIf(process.platform === 'win32')(
+        'reads the same C-locale start from the census and per-PID ps under the ps environment',
+        () => {
+            const env = psStartTimeEnvironment();
+            const census = spawnSync('ps', psSamplingArgs(process.platform, undefined), { encoding: 'utf8', env });
+            const ownRow = parsePsProcessCensus(census.stdout).find((candidate) => candidate.pid === process.pid);
+            const perPid = spawnSync('ps', ['-o', 'lstart=', '-p', String(process.pid)], { encoding: 'utf8', env });
+
+            expect(census.status).toBe(0);
+            expect(ownRow?.startedAt).toMatch(/^[A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2} \d{4}$/);
+            expect(ownRow?.startedAt).toBe(perPid.stdout.trim());
+        }
+    );
 });
 
 describe('process identity ownership', () => {
     type ProcessRows = NonNullable<ReturnType<ProcessTreeHost['processTable']>>;
 
-    function fixture(rows: ProcessRows, starts: Array<[number, string]>, probeErrors = new Map<number, string>()) {
+    function fixture(
+        rows: ProcessRows,
+        starts: Array<[number, string]>,
+        probeErrors = new Map<number, string>(),
+        inheritedStarts?: Array<[number, string]>
+    ) {
         const identities = new Map(starts);
+        const inheritedIdentities = new Map(inheritedStarts ?? []);
         const signals: Array<[number, Parameters<typeof process.kill>[1]]> = [];
         const windowsTrees: number[] = [];
         const identityQueries: number[] = [];
+        const inheritedQueries: number[] = [];
         const host: ProcessTreeHost = {
             platform: () => 'linux',
             processTable: () => rows,
@@ -900,15 +1482,40 @@ describe('process identity ownership', () => {
                 return true;
             },
         };
-        return { host, signals, windowsTrees, identityQueries };
+        if (inheritedStarts !== undefined) {
+            host.processStartedAtInherited = (pid) => {
+                inheritedQueries.push(pid);
+                return inheritedIdentities.get(pid);
+            };
+        }
+        return { host, signals, windowsTrees, identityQueries, inheritedQueries };
     }
 
-    function row(pid: number, parentPid: number, processGroupId: number, rssBytes: number, sessionOwned = false) {
-        return { pid, parentPid, processGroupId, rssBytes, sessionOwned, command: 'fixture' };
+    function row(
+        pid: number,
+        parentPid: number,
+        processGroupId: number,
+        rssBytes: number,
+        sessionOwned = false,
+        startedAt?: string
+    ): ProcessRows[number] {
+        const processRow: ProcessRows[number] = {
+            pid,
+            parentPid,
+            processGroupId,
+            rssBytes,
+            sessionOwned,
+            command: 'fixture',
+        };
+        if (startedAt !== undefined) {
+            processRow.startedAt = startedAt;
+        }
+        return processRow;
     }
 
     const originalStart = 'Mon Nov  9 10:00:00 2026';
     const replacementStart = 'Tue Nov 10 10:00:00 2026';
+    const legacyLocalizedStart = 'So. 20 Dez. 13:47:40 2026';
 
     function reusedDescendant() {
         const rows = [
@@ -1023,6 +1630,189 @@ describe('process identity ownership', () => {
         expect(identityQueries).toEqual([100]);
     });
 
+    it('recognizes a legacy localized stored start through the inherited ps read', () => {
+        const { host } = fixture([row(200, 1, 200, 30)], [[200, originalStart]], undefined, [
+            [200, legacyLocalizedStart],
+        ]);
+
+        expect(observeProcessIdentity(200, legacyLocalizedStart, host)).toMatchObject({
+            storedStartedAt: legacyLocalizedStart,
+            currentStartedAt: originalStart,
+            state: 'matching',
+        });
+        expect(isSameProcess(200, legacyLocalizedStart, host)).toBe(true);
+        expect(storageIdentityState({ pid: 200, startedAt: legacyLocalizedStart }, undefined, host)).toBe('alive');
+        expect(observeProcessIdentity(200, originalStart, host).state).toBe('matching');
+        expect(isSameProcess(200, originalStart, host)).toBe(true);
+        expect(storageIdentityState({ pid: 200, startedAt: originalStart }, undefined, host)).toBe('alive');
+
+        const withoutInherited = fixture([row(200, 1, 200, 30)], [[200, originalStart]]);
+        expect(observeProcessIdentity(200, legacyLocalizedStart, withoutInherited.host).state).toBe('reused');
+        expect(isSameProcess(200, legacyLocalizedStart, withoutInherited.host)).toBe(false);
+    });
+
+    it('keeps legacy localized tracked identities live without replacements or uncertainty', () => {
+        const rows = [row(100, 1, 100, 1, false, originalStart), row(200, 100, 100, 30, false, originalStart)];
+        const { host, signals } = fixture(
+            rows,
+            [
+                [100, originalStart],
+                [200, originalStart],
+            ],
+            undefined,
+            [
+                [100, legacyLocalizedStart],
+                [200, legacyLocalizedStart],
+            ]
+        );
+        const tracked = new Map([
+            [100, legacyLocalizedStart],
+            [200, legacyLocalizedStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBe(31);
+        expect(tracked.get(100)).toBe(legacyLocalizedStart);
+        expect(tracked.get(200)).toBe(legacyLocalizedStart);
+        expect(tree.invalidated.size).toBe(0);
+        expect(tree.pending.size).toBe(0);
+        expect(processTreeAlive(100, tree, 'session', host)).toBe(true);
+
+        const owner = {
+            token: 'fixture',
+            pid: 100,
+            cwd: 'fixture',
+            command: 'fixture',
+            startedAt: originalStart,
+            processStartedAt: legacyLocalizedStart,
+            reservedRssBytes: 1024,
+            processToken: 'session',
+            childPid: 100,
+            childStartedAt: legacyLocalizedStart,
+            trackedProcesses: [{ pid: 100, startedAt: legacyLocalizedStart }],
+            invalidatedProcesses: [],
+            pendingProcesses: [],
+            orphanUntil: 0,
+        };
+        expect(reservationRssBytes(owner, host)).toBe(31);
+        expect(reservationIsLive(owner, host)).toBe(true);
+
+        terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
+        expect(signals.map(([pid]) => pid).sort((left, right) => left - right)).toEqual([-100, 100, 200]);
+    });
+
+    it('treats an unavailable inherited start probe as unknown rather than replacement', () => {
+        const rows = [row(100, 1, 100, 1, false, originalStart), row(200, 100, 100, 30, false, originalStart)];
+        const { host, signals } = fixture(
+            rows,
+            [
+                [100, originalStart],
+                [200, originalStart],
+            ],
+            undefined,
+            [
+                [100, legacyLocalizedStart],
+                [200, legacyLocalizedStart],
+            ]
+        );
+        const inheritedReader = host.processStartedAtInherited;
+        host.processStartedAtInherited = () => undefined;
+
+        expect(observeProcessIdentity(200, legacyLocalizedStart, host)).toMatchObject({
+            storedStartedAt: legacyLocalizedStart,
+            currentStartedAt: originalStart,
+            state: 'unknown',
+        });
+        expect(isSameProcess(200, legacyLocalizedStart, host)).toBe(true);
+        expect(storageIdentityState({ pid: 200, startedAt: legacyLocalizedStart }, undefined, host)).toBe('unknown');
+
+        const tracked = new Map([
+            [100, legacyLocalizedStart],
+            [200, legacyLocalizedStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+        expect(sampleProcessTree(100, tree, 'session', host)).toBe(31);
+        expect(tracked.get(100)).toBe(legacyLocalizedStart);
+        expect(tracked.get(200)).toBe(legacyLocalizedStart);
+        expect(tree.invalidated.size).toBe(0);
+        expect(tree.pending.size).toBe(0);
+        expect(processTreeAlive(100, tree, 'session', host)).toBe(true);
+        terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
+        expect(signals).toEqual([]);
+
+        host.processStartedAtInherited = inheritedReader;
+        expect(observeProcessIdentity(200, legacyLocalizedStart, host).state).toBe('matching');
+        expect(isSameProcess(200, legacyLocalizedStart, host)).toBe(true);
+        expect(storageIdentityState({ pid: 200, startedAt: legacyLocalizedStart }, undefined, host)).toBe('alive');
+        expect(sampleProcessTree(100, tree, 'session', host)).toBe(31);
+        terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
+        expect(signals.map(([pid]) => pid).sort((left, right) => left - right)).toEqual([-100, 100, 200]);
+    });
+
+    it('treats a C-format stored start with a differing inherited read as unknown', () => {
+        const { host, signals } = fixture([row(200, 1, 200, 30)], [], undefined, [[200, legacyLocalizedStart]]);
+
+        expect(observeProcessIdentity(200, originalStart, host)).toMatchObject({
+            storedStartedAt: originalStart,
+            currentStartedAt: undefined,
+            state: 'unknown',
+        });
+        expect(isSameProcess(200, originalStart, host)).toBe(true);
+        expect(storageIdentityState({ pid: 200, startedAt: originalStart }, undefined, host)).toBe('unknown');
+
+        const tracked = new Map([[200, originalStart]]);
+        const tree = createProcessTreeState(tracked);
+        expect(sampleProcessTree(200, tree, 'session', host)).toBe(30);
+        expect(tracked.get(200)).toBe(originalStart);
+        expect(tree.invalidated.size).toBe(0);
+        expect(tree.pending.size).toBe(0);
+        expect(processTreeAlive(200, tree, 'session', host)).toBe(true);
+        terminateProcessTree(200, 'SIGTERM', tree, 'session', host);
+        expect(signals).toEqual([]);
+    });
+
+    it('treats a readable C-format start mismatch as reused when the inherited reader is unavailable', () => {
+        const { host } = fixture([row(200, 1, 200, 30)], [[200, replacementStart]], undefined, []);
+
+        expect(observeProcessIdentity(200, originalStart, host)).toMatchObject({
+            storedStartedAt: originalStart,
+            currentStartedAt: replacementStart,
+            state: 'reused',
+        });
+        expect(isSameProcess(200, originalStart, host)).toBe(false);
+        expect(storageIdentityState({ pid: 200, startedAt: originalStart }, undefined, host)).toBe('replaced');
+        expect(observeProcessIdentity(200, legacyLocalizedStart, host).state).toBe('unknown');
+        expect(isSameProcess(200, legacyLocalizedStart, host)).toBe(true);
+    });
+
+    it('records a C-format tracked root replacement from the census snapshot without fresh probe evidence', () => {
+        const snapshotMismatchStart = 'Mon Nov  9 10:05:00 2026';
+        const { host, signals } = fixture([row(100, 1, 100, 1, false, snapshotMismatchStart)], [], undefined, []);
+        const tracked = new Map([[100, originalStart]]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBeUndefined();
+        expect(tree.invalidated.get(100)?.has(originalStart)).toBe(true);
+        expect(tree.pending.has(100)).toBe(true);
+        expect(tracked.get(100)).toBe(originalStart);
+        terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
+        expect(signals).toEqual([]);
+    });
+
+    it('withholds the root group signal for a legacy stored start with mismatching snapshot evidence', () => {
+        const snapshotMismatchStart = 'Mon Nov  9 10:05:00 2026';
+        const { host, signals } = fixture([row(100, 1, 100, 1, false, snapshotMismatchStart)], [], undefined, []);
+        const tracked = new Map([[100, legacyLocalizedStart]]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBe(1);
+        expect(tracked.get(100)).toBe(legacyLocalizedStart);
+        expect(tree.invalidated.size).toBe(0);
+        expect(tree.pending.size).toBe(0);
+        terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
+        expect(signals).toEqual([]);
+    });
+
     it.each(['RSS sampling', 'termination', 'liveness'] as const)(
         'rejects replacement readmission from a parent edge observed before its identity change: %s',
         (route) => {
@@ -1062,6 +1852,76 @@ describe('process identity ownership', () => {
         }
     );
 
+    it('does not bind or signal a PID reused after a census through its stale parent edge', () => {
+        const oldChildStart = 'Mon Nov  9 10:00:05 2026';
+        const rows = [
+            row(100, 1, 100, 1, false, originalStart),
+            row(300, 100, 100, 2, false, originalStart),
+            row(400, 300, 100, 64, false, oldChildStart),
+        ];
+        const { host, signals } = fixture(
+            rows,
+            [
+                [100, originalStart],
+                [400, replacementStart],
+            ],
+            new Map([[300, 'ESRCH']])
+        );
+        const tracked = new Map([
+            [100, originalStart],
+            [300, originalStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBe(67);
+        expect(tracked.get(400)).toBe(oldChildStart);
+        expect(tracked.get(400)).not.toBe(replacementStart);
+
+        terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
+        expect(signals.map(([pid]) => pid).sort((left, right) => left - right)).toEqual([-100, 100]);
+    });
+
+    it('does not treat a later start read as a replacement when the snapshot row matches the tracked identity', () => {
+        const rows = [row(100, 1, 100, 1, false, originalStart), row(200, 100, 200, 2, false, originalStart)];
+        const { host, signals, identityQueries } = fixture(rows, [
+            [100, originalStart],
+            [200, replacementStart],
+        ]);
+        const tracked = new Map([
+            [100, originalStart],
+            [200, originalStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBe(3);
+        expect(tracked.get(200)).toBe(originalStart);
+        expect(tree.invalidated.size).toBe(0);
+        expect(tree.pending.size).toBe(0);
+        expect(identityQueries).toEqual([]);
+
+        terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
+        expect(tracked.get(200)).toBe(originalStart);
+        expect(signals.some(([pid]) => pid === 200)).toBe(false);
+    });
+
+    it('tracks and signals a legitimate new row from its snapshot start', () => {
+        const newStart = 'Mon Nov  9 10:00:05 2026';
+        const rows = [row(100, 1, 100, 1, false, originalStart), row(101, 100, 100, 4, false, newStart)];
+        const { host, signals, identityQueries } = fixture(rows, [
+            [100, originalStart],
+            [101, newStart],
+        ]);
+        const tracked = new Map([[100, originalStart]]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBe(5);
+        expect(identityQueries).toEqual([]);
+        expect(tracked.get(101)).toBe(newStart);
+
+        terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
+        expect(signals.map(([pid]) => pid).sort((left, right) => left - right)).toEqual([-100, 100, 101]);
+    });
+
     it.each(['census', 'identity'] as const)(
         'retains replacement uncertainty across unreadable probes after failed %s revalidation',
         (failure) => {
@@ -1074,9 +1934,10 @@ describe('process identity ownership', () => {
                 if (phase === 'failed refresh' && censusCalls === 2 && failure === 'census') {
                     return undefined;
                 }
-                return phase === 'unreadable'
-                    ? [row(100, 1, 100, 1), row(200, 1, 200, 2), row(201, 200, 200, 4)]
-                    : originalRows;
+                if (phase === 'unreadable') {
+                    return [row(100, 1, 100, 1), row(200, 1, 200, 2), row(201, 200, 200, 4)];
+                }
+                return originalRows;
             };
             host.processStartedAt = (pid) => {
                 if (pid === 100) {
@@ -1837,11 +2698,11 @@ describe('resource enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
                 writeFileSync(join(fixture.root, 'admit-publication'), 'admit');
                 await fixture.barrier(() => existsSync(recordPath) && fixture.child() !== undefined);
                 const child = fixture.child()!;
-                expect(readSignalAcknowledgement(recordPath)).toEqual(
-                    acknowledgement === 'ready'
-                        ? { pid: child.pid, tmp: child.tempDirectory }
-                        : { pid: child.pid, tempExists: true }
-                );
+                let expected: object = { pid: child.pid, tempExists: true };
+                if (acknowledgement === 'ready') {
+                    expected = { pid: child.pid, tmp: child.tempDirectory };
+                }
+                expect(readSignalAcknowledgement(recordPath)).toEqual(expected);
             } finally {
                 const cleanup = await fixture.cleanup();
                 expect(cleanup, cleanup.diagnostic).toMatchObject({ removedRoot: true, childExitProved: true });
@@ -2905,9 +3766,10 @@ describe('guard failure stop enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS },
                     const sourcePath = String(source);
                     const targetPathStr = String(target);
                     const candidateExistedBeforeRename = existsSync(source);
-                    const candidateContentBeforeRename = candidateExistedBeforeRename
-                        ? readFileSync(source, 'utf8')
-                        : '';
+                    let candidateContentBeforeRename = '';
+                    if (candidateExistedBeforeRename) {
+                        candidateContentBeforeRename = readFileSync(source, 'utf8');
+                    }
                     const targetExistedBeforeRename = existsSync(target);
                     renameCalls.push({
                         source: sourcePath,

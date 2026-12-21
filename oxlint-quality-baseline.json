@@ -405,17 +405,8 @@
         }
     },
     "scripts/__tests__/resourceGuard.spec.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
-        },
         "sourdaw-craft/no-external-data-assertion": {
             "count": 7
-        },
-        "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 3
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
         },
         "vitest/no-conditional-expect": {
             "count": 12
@@ -925,7 +916,7 @@
             "count": 4
         },
         "sourdaw-craft/no-long-array-chain": {
-            "count": 2
+            "count": 1
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 16
@@ -17820,7 +17811,7 @@
     },
     "src/modules/Transport/useCases/transportControls/toggleRecording.ts": {
         "eslint/complexity": {
-            "count": 3
+            "count": 2
         },
         "eslint/max-lines-per-function": {
             "count": 2
