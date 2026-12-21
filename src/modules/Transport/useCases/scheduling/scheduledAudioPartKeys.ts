@@ -166,7 +166,6 @@ type ScheduledPartMeta = ScheduledPartSpan & {
 };
 
 type ScheduledPartRecord = ScheduledPartMeta & { scheduledKeys: Set<string> };
-type PlayablePartSpan = ScheduledPartSpan & { trackId: string; clipId: string };
 
 const scheduledPartMetadataBySet = new WeakMap<Set<string>, Map<string, ScheduledPartRecord>>();
 
@@ -220,66 +219,128 @@ function forgetMissingScheduledKeys(record: ScheduledPartRecord, scheduledAudioC
     }
 }
 
-function recordStillScheduled(
-    record: ScheduledPartRecord,
-    trackKeys: Map<string, AudioBuffer | null>,
-    compensationByTrack: Map<string, number>
-): boolean {
-    return (
-        trackKeys.get(record.partKey) === record.buffer &&
-        compensationAt(compensationByTrack, record.trackId) === record.compensation
-    );
-}
-
 function overlapsOrAbutsRecord(part: ScheduledPartSpan, record: ScheduledPartSpan): boolean {
     return part.startBeat <= record.endBeat && part.endBeat > record.startBeat;
 }
+type CandidatePart = { trackId: string; part: ResolvedAudioPart };
+type SchedulableAudioTrack = { track: { id: string }; parts: readonly ResolvedAudioPart[] };
 
-function replacesPlayableSpan(record: ScheduledPartRecord, playableParts: readonly PlayablePartSpan[]): boolean {
-    return playableParts.some((part) => {
-        if (part.clipId === record.clipId) {
-            return true;
+function indexCandidatePartsByClipId(
+    audioTracks: readonly SchedulableAudioTrack[],
+    metadata: ReadonlyMap<string, ScheduledPartRecord>
+): Map<string, CandidatePart[]> {
+    const clipIds = new Set<string>();
+    for (const record of metadata.values()) {
+        clipIds.add(record.clipId);
+    }
+    const candidatesByClipId = new Map<string, CandidatePart[]>();
+    for (const { track, parts } of audioTracks) {
+        for (const part of parts) {
+            if (!clipIds.has(part.id)) {
+                continue;
+            }
+            let candidates = candidatesByClipId.get(part.id);
+            if (!candidates) {
+                candidates = [];
+                candidatesByClipId.set(part.id, candidates);
+            }
+            candidates.push({ trackId: track.id, part });
         }
-        if (part.trackId === record.trackId) {
-            return overlapsOrAbutsRecord(part, record);
+    }
+    return candidatesByClipId;
+}
+
+function recordStillScheduled(
+    record: ScheduledPartRecord,
+    candidates: readonly CandidatePart[],
+    compensationByTrack: Map<string, number>,
+    partKeysByPart: WeakMap<ResolvedAudioPart, string>
+): boolean {
+    if (compensationAt(compensationByTrack, record.trackId) !== record.compensation) {
+        return false;
+    }
+    return candidates.some(({ trackId, part }) => {
+        if (trackId !== record.trackId) {
+            return false;
         }
-        // A new clip id on another track replaces the retired part only when
-        // it covers the retired span; a partial overlap there is unrelated
-        // material and must not widen the rejoin window.
-        return part.startBeat <= record.startBeat && part.endBeat >= record.endBeat;
+        const bufferId = playableAudioBufferId(part);
+        if (bufferId === null) {
+            return false;
+        }
+        return (
+            partKeyForPass(part, bufferId, partKeysByPart) === record.partKey &&
+            getCachedAudioBuffer({ bufferId }) === record.buffer
+        );
     });
 }
 
-function collectTrackAudioKeys(
-    audioTracks: readonly { track: { id: string }; parts: readonly ResolvedAudioPart[] }[],
-    partKeysByPart: WeakMap<ResolvedAudioPart, string>
-): {
-    activeTrackKeys: Map<string, Map<string, AudioBuffer | null>>;
-    playableParts: PlayablePartSpan[];
-} {
-    const activeTrackKeys = new Map<string, Map<string, AudioBuffer | null>>();
-    const playableParts: PlayablePartSpan[] = [];
+function isPlayablePart(part: ResolvedAudioPart): boolean {
+    const bufferId = playableAudioBufferId(part);
+    return bufferId !== null && getCachedAudioBuffer({ bufferId }) !== null;
+}
+
+function recordHasPlayableReplacement(
+    record: ScheduledPartRecord,
+    audioTracks: readonly SchedulableAudioTrack[],
+    candidatesByClipId: ReadonlyMap<string, readonly CandidatePart[]>
+): boolean {
+    const sameClipCandidates = candidatesByClipId.get(record.clipId) ?? [];
+    if (sameClipCandidates.some(({ part }) => isPlayablePart(part))) {
+        return true;
+    }
     for (const { track, parts } of audioTracks) {
-        const partKeys = new Map<string, AudioBuffer | null>();
         for (const part of parts) {
-            const bufferId = playableAudioBufferId(part);
-            if (bufferId === null) {
+            if (part.id === record.clipId) {
                 continue;
             }
-            const buffer = getCachedAudioBuffer({ bufferId });
-            partKeys.set(partKeyForPass(part, bufferId, partKeysByPart), buffer);
-            if (buffer !== null) {
-                playableParts.push({
-                    trackId: track.id,
-                    clipId: part.id,
-                    startBeat: part.startBeat,
-                    endBeat: part.endBeat,
-                });
+            if (track.id === record.trackId) {
+                if (!overlapsOrAbutsRecord(part, record)) {
+                    continue;
+                }
+            } else if (part.startBeat > record.startBeat || part.endBeat < record.endBeat) {
+                continue;
+            }
+            if (isPlayablePart(part)) {
+                return true;
             }
         }
-        activeTrackKeys.set(track.id, partKeys);
     }
-    return { activeTrackKeys, playableParts };
+    return false;
+}
+
+/** A frozen-media handoff already booked the retiring source its future compensated stop. */
+function hasFutureMediaOwnerStop(
+    activeAudioSources: readonly AudioBufferSourceNode[],
+    trackId: string,
+    now: number
+): boolean {
+    return activeAudioSources.some((candidate) => {
+        const source = candidate as ScheduledPartSource;
+        return (
+            source.scheduledTrackId === trackId &&
+            source.scheduledStopTime !== undefined &&
+            source.scheduledStopTime > now &&
+            source.scheduledMediaOwnerStopTime === source.scheduledStopTime
+        );
+    });
+}
+
+function cutAbsentTrackSources(
+    trackId: string,
+    activeAudioSources: AudioBufferSourceNode[],
+    scheduledAudioClipsSet: Set<string>,
+    ctx: BaseAudioContext
+): boolean {
+    if (hasFutureMediaOwnerStop(activeAudioSources, trackId, ctx.currentTime)) {
+        return false;
+    }
+    return cutSupersededParts({
+        trackId,
+        parts: [],
+        scheduledAudioClipsSet,
+        activeAudioSources,
+        ctx,
+    });
 }
 
 /**
@@ -289,8 +350,11 @@ function collectTrackAudioKeys(
  * One record spans every scheduled key a part's loop iterations hold. A full
  * pass also retires records whose track is no longer scheduled (muted, frozen
  * or deleted), cutting any source that still owns their keys first; an
- * onlyTrackId pass leaves those records alone. Returns whether it cut a
- * source and whether a replacement playable part reopens the playhead window.
+ * onlyTrackId pass leaves those records alone. A source already handed off to
+ * frozen media keeps its future media-owner stop instead of receiving another
+ * cut; otherwise sources still owning the keys are cut first. Returns whether
+ * it cut a source and whether a replacement playable part reopens the playhead
+ * window.
  * Compensation is read once per track per pass and compared with the amount
  * recorded when the keys were emitted.
  */
@@ -321,26 +385,20 @@ function retireSupersededKeys(input: RetireSupersededKeysInput): {
     if (!metadata || metadata.size === 0) {
         return { cutAny: false, supersededPlayable: false };
     }
-    const { activeTrackKeys, playableParts } = collectTrackAudioKeys(audioTracks, partKeysByPart);
+    const audioTrackIds = new Set(audioTracks.map(({ track }) => track.id));
+    const candidatesByClipId = indexCandidatePartsByClipId(audioTracks, metadata);
     let cutAny = false;
     let supersededPlayable = false;
     for (const [partKey, record] of metadata) {
-        const trackKeys = activeTrackKeys.get(record.trackId);
-        if (trackKeys && recordStillScheduled(record, trackKeys, compensationByTrack)) {
-            continue;
-        }
-        if (!trackKeys) {
+        const trackIsScheduled = audioTrackIds.has(record.trackId);
+        const candidates = candidatesByClipId.get(record.clipId) ?? [];
+        if (!trackIsScheduled) {
             if (!retireAbsentTracks) {
                 continue;
             }
-            cutAny =
-                cutSupersededParts({
-                    trackId: record.trackId,
-                    parts: [],
-                    scheduledAudioClipsSet,
-                    activeAudioSources,
-                    ctx,
-                }) || cutAny;
+            cutAny = cutAbsentTrackSources(record.trackId, activeAudioSources, scheduledAudioClipsSet, ctx) || cutAny;
+        } else if (recordStillScheduled(record, candidates, compensationByTrack, partKeysByPart)) {
+            continue;
         }
         forgetMissingScheduledKeys(record, scheduledAudioClipsSet);
         if (record.scheduledKeys.size === 0) {
@@ -351,7 +409,7 @@ function retireSupersededKeys(input: RetireSupersededKeysInput): {
             scheduledAudioClipsSet.delete(scheduledKey);
         }
         metadata.delete(partKey);
-        if (replacesPlayableSpan(record, playableParts)) {
+        if (recordHasPlayableReplacement(record, audioTracks, candidatesByClipId)) {
             supersededPlayable = true;
         }
     }

@@ -21,7 +21,7 @@ const { audioClock, resolvedParts, gainEnvelopeReads } = vi.hoisted(() => {
     return {
         audioClock: { seconds: 0 },
         resolvedParts: { value: [] as unknown[], byTrack },
-        gainEnvelopeReads: { count: 0, value: null as unknown },
+        gainEnvelopeReads: { count: 0, value: null },
     };
 });
 vi.mock('#/modules/Arrangement/stores', () => ({
@@ -1268,6 +1268,22 @@ describe('scheduleAudioClips — comp parts', () => {
             expect(steadyWindow(playback, 8.4)).toEqual([]);
             expect(hasCalls).toBeLessThan(64);
             expect(gainEnvelopeReads.count).toBe(1);
+        });
+
+        it('does not build keys or buffers for distant clips on an unchanged tick', () => {
+            const playback = newPlayback();
+            const distant = Array.from({ length: 2000 }, (_, index) =>
+                compPart(1000 + index * 2, 1001 + index * 2, 0, { id: `distant-${index}` })
+            );
+            resolvedParts.value = [compPart(8, 12, 0), ...distant];
+            runWindow(playback, 8, 8.2, 8);
+            expect(sources).toHaveLength(1);
+            vi.mocked(getCachedAudioBuffer).mockClear();
+            gainEnvelopeReads.count = 0;
+
+            expect(steadyWindow(playback, 8.4)).toEqual([]);
+            expect(vi.mocked(getCachedAudioBuffer).mock.calls.length).toBe(2);
+            expect(gainEnvelopeReads.count).toBe(3);
         });
     });
 
