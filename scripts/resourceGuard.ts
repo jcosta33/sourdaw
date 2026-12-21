@@ -54,7 +54,7 @@ import {
 import { isVerifiedE2eServerStop } from './resourceGuardE2eStop.ts';
 import { parseLsofCensus } from './resourceGuardLsofCensus.ts';
 import { classifyLsofRefusals, type LsofRefusal } from './resourceGuardLsofRefusals.ts';
-import { parseCLocaleStartTime, parseIsoInstantSeconds } from './resourceGuardProcessStart.ts';
+import { parseCLocaleStartTime, parseIsoInstantMicros } from './resourceGuardProcessStart.ts';
 import {
     boundedProcessTreeObservation,
     createProcessTreeState,
@@ -724,7 +724,7 @@ function reservationWithState(path: string): ReservationRecord {
 }
 
 export function reservationProcessTree(owner: ReservationRecord): ProcessTreeState {
-    const tracked = new Map<number, string>();
+    const tracked = new Map<number, string | undefined>();
     for (const processIdentity of owner.trackedProcesses ?? []) {
         tracked.set(processIdentity.pid, processIdentity.startedAt);
     }
@@ -1199,6 +1199,9 @@ export function parseWindowsProcessCensus(stdout: string): ProcessRow[] | undefi
         if (candidate === undefined) {
             return undefined;
         }
+        if (candidate.ProcessId === 0) {
+            continue;
+        }
         const { ProcessId, ParentProcessId, WorkingSetSize, StartedAt } = candidate;
         if (
             typeof ProcessId !== 'number' ||
@@ -1211,7 +1214,7 @@ export function parseWindowsProcessCensus(stdout: string): ProcessRow[] | undefi
             !Number.isSafeInteger(WorkingSetSize) ||
             WorkingSetSize < 0 ||
             typeof StartedAt !== 'string' ||
-            parseIsoInstantSeconds(StartedAt) === undefined
+            parseIsoInstantMicros(StartedAt) === undefined
         ) {
             return undefined;
         }
@@ -1228,18 +1231,23 @@ export function parseWindowsProcessCensus(stdout: string): ProcessRow[] | undefi
     return rows;
 }
 
+export function windowsProcessCensusArguments(): string[] {
+    const startedAt =
+        "@{Name='StartedAt';Expression={$_.CreationDate.ToUniversalTime().ToString('O',[System.Globalization.CultureInfo]::InvariantCulture)}}";
+    return [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `Get-CimInstance Win32_Process -Filter "ProcessId <> 0" | Select-Object ProcessId,ParentProcessId,WorkingSetSize,${startedAt} | ConvertTo-Json -Compress`,
+    ];
+}
+
 function processCensus(sessionToken?: string): { rows: ProcessRow[]; rawOutput?: string } | undefined {
     if (platform() === 'win32') {
-        const result = spawnSync(
-            'powershell.exe',
-            [
-                '-NoProfile',
-                '-NonInteractive',
-                '-Command',
-                "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,WorkingSetSize,@{Name='StartedAt';Expression={$_.CreationDate.ToUniversalTime().ToString('O',[System.Globalization.CultureInfo]::InvariantCulture)}} | ConvertTo-Json -Compress",
-            ],
-            { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }
-        );
+        const result = spawnSync('powershell.exe', windowsProcessCensusArguments(), {
+            encoding: 'utf8',
+            maxBuffer: 8 * 1024 * 1024,
+        });
         if (result.status !== 0 || result.stdout.trim() === '') {
             return undefined;
         }

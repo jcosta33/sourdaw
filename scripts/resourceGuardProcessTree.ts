@@ -1,4 +1,10 @@
-import { compareStoredStart, readTrackedStarts, rootTreeSignalAuthorized } from './resourceGuardProcessStart.ts';
+import {
+    addUnresolvedUncertainty,
+    changedTrackedStarts,
+    compareStoredStart,
+    readTrackedStarts,
+    rootTreeSignalAuthorized,
+} from './resourceGuardProcessStart.ts';
 
 export type ProcessRow = {
     pid: number;
@@ -16,7 +22,7 @@ export type ProcessRow = {
 export type ProcessTreeSnapshot = {
     childPid?: number;
     childStartedAt?: string;
-    trackedProcesses?: Array<{ pid: number; startedAt: string }>;
+    trackedProcesses?: Array<{ pid: number; startedAt?: string }>;
     invalidatedProcesses?: Array<{ pid: number; startedAt: string }>;
     pendingProcesses?: Array<{ pid: number; startedAt: string; replacementStartedAt?: string }>;
 };
@@ -35,13 +41,13 @@ export type ProcessTreeHost = {
 // Engine/runtime state owned by one guarded command. Retired identity facts outlive
 // an unreadable probe; only fresh independent ownership may bind a new identity.
 export type ProcessTreeState = {
-    identities: Map<number, string>;
+    identities: Map<number, string | undefined>;
     invalidated: Map<number, Set<string>>;
     pending: Map<number, { startedAt: string; replacementStartedAt?: string }>;
 };
 
 export function createProcessTreeState(
-    identities = new Map<number, string>(),
+    identities: Map<number, string | undefined> = new Map<number, string | undefined>(),
     snapshot: Pick<ProcessTreeSnapshot, 'pendingProcesses' | 'childPid' | 'childStartedAt'> & {
         invalidatedProcesses?: Array<{ pid: number; startedAt?: string }>;
     } = {}
@@ -98,16 +104,6 @@ export function sampleProcessTree(
         return undefined;
     }
     return sampleProcessRows(rootPid, tree, rows, sessionToken, host).rssBytes;
-}
-
-function changedTrackedStarts(tracked: Map<number, string>, starts: Map<number, string | undefined>) {
-    const changed = new Map<number, string>();
-    for (const [pid, startedAt] of starts) {
-        if (startedAt !== undefined && startedAt !== tracked.get(pid)) {
-            changed.set(pid, startedAt);
-        }
-    }
-    return changed;
 }
 
 function selectProcessRows(rows: ProcessRow[], seeds: number[], blocked: Set<number>): Set<number> {
@@ -221,7 +217,8 @@ function readmitFreshReplacements(
     host: ProcessTreeHost
 ): Set<number> {
     const tracked = tree.identities;
-    const freshStarts = readTrackedStarts(tracked, freshRows, host).starts;
+    const freshRead = readTrackedStarts(tracked, freshRows, host);
+    const freshStarts = freshRead.starts;
     const snapshotStarts = snapshotStartsByPid(freshRows);
     for (const pid of replacements.keys()) {
         if (!freshStarts.has(pid)) {
@@ -260,6 +257,7 @@ function readmitFreshReplacements(
         uncertain,
         host
     );
+    addUnresolvedUncertainty(uncertain, freshRead.unresolved, replaced);
     const seeds = [rootPid, ...tracked.keys()].filter((pid) => !replaced.has(pid));
     const potential = selectProcessRows(freshRows, seeds, new Set());
     const authority = selectProcessRows(freshRows, [...anchors], authorityBlocked);
@@ -298,14 +296,6 @@ function retireAbsentTrackedProcesses(
         tree.identities.delete(pid);
         tree.invalidated.delete(pid);
         tree.pending.delete(pid);
-    }
-}
-
-function addUnresolvedUncertainty(uncertain: Set<number>, unresolved: Set<number>, replaced: Set<number>): void {
-    for (const pid of unresolved) {
-        if (!replaced.has(pid)) {
-            uncertain.add(pid);
-        }
     }
 }
 
@@ -403,7 +393,11 @@ function sampleProcessRows(
     };
 }
 
-function processIdentityReplaced(pid: number, tracked: Map<number, string>, host: ProcessTreeHost): boolean {
+function processIdentityReplaced(
+    pid: number,
+    tracked: ReadonlyMap<number, string | undefined>,
+    host: ProcessTreeHost
+): boolean {
     const storedStart = tracked.get(pid);
     if (storedStart === undefined) {
         return false;
@@ -496,7 +490,11 @@ export function terminateProcessTree(
         }
     }
     for (const [trackedPid, startedAt] of [...tracked.entries()].reverse()) {
-        if (sampled?.uncertain.has(trackedPid) || processIdentityInvalidated(tree, trackedPid)) {
+        if (
+            startedAt === undefined ||
+            sampled?.uncertain.has(trackedPid) ||
+            processIdentityInvalidated(tree, trackedPid)
+        ) {
             continue;
         }
         const currentStart = host.processStartedAt(trackedPid);
@@ -523,7 +521,11 @@ function trackedProcessAlive(
             continue;
         }
         const blockingTracked = observeProcessIdentity(trackedPid, startedAt, host);
-        if (blockingTracked.state === 'reused' && blockingTracked.currentStartedAt !== undefined) {
+        if (
+            blockingTracked.state === 'reused' &&
+            blockingTracked.currentStartedAt !== undefined &&
+            startedAt !== undefined
+        ) {
             recordProcessReplacement(tree, trackedPid, startedAt, blockingTracked.currentStartedAt);
             report?.({ census: 'available', processGroupProbe, blockedBy: 'ownership', ownedPid: trackedPid });
             return true;

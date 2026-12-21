@@ -8,7 +8,7 @@ type StoredStartComparisonResult = {
 
 const cLocaleStartTimePattern =
     /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) ( [1-9]|[12]\d|3[01]) (\d{2}):(\d{2}):(\d{2}) (\d{4})$/;
-const isoInstantPattern = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+const isoInstantPattern = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})$/;
 const cLocaleMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export function parseCLocaleStartTime(value: string): string | undefined {
@@ -62,7 +62,7 @@ function isValidCalendarInstant(
     );
 }
 
-export function parseIsoInstantSeconds(value: string): number | undefined {
+export function parseIsoInstantMicros(value: string): bigint | undefined {
     const match = isoInstantPattern.exec(value);
     if (match === null) {
         return undefined;
@@ -73,7 +73,8 @@ export function parseIsoInstantSeconds(value: string): number | undefined {
     const hour = Number(match[4]);
     const minute = Number(match[5]);
     const second = Number(match[6]);
-    const zone = match[7] ?? '';
+    const fraction = (match[7] ?? '').padEnd(6, '0').slice(0, 6);
+    const zone = match[8] ?? '';
     if (!isValidCalendarInstant(year, month, day, hour, minute, second)) {
         return undefined;
     }
@@ -86,12 +87,15 @@ export function parseIsoInstantSeconds(value: string): number | undefined {
         }
         offsetSeconds = (zone.startsWith('-') ? -1 : 1) * (offsetHours * 3600 + offsetMinutes * 60);
     }
-    return Date.UTC(year, month - 1, day, hour, minute, second) / 1000 - offsetSeconds;
+    const wholeSeconds = Date.UTC(year, month - 1, day, hour, minute, second) / 1000 - offsetSeconds;
+    return BigInt(wholeSeconds) * 1_000_000n + BigInt(fraction);
 }
 
-// A persisted canonical instant is compared at whole-second resolution, the
-// precision of both ps lstart and CreationDate. Legacy lstart text depends on
-// the locale that produced it, so only the inherited reader can confirm it.
+// A persisted canonical instant is compared at microsecond resolution: a
+// Windows CreationDate and its Get-Process round-trip carry sub-second
+// precision, while POSIX lstart is whole-second ('.000Z'). Legacy lstart text
+// depends on the locale that produced it, so only the inherited reader can
+// confirm it.
 function compareStoredStartResult(
     host: Pick<ProcessTreeHost, 'processStartedAtInherited'>,
     pid: number,
@@ -101,12 +105,12 @@ function compareStoredStartResult(
     if (currentStartedAt === storedStartedAt) {
         return { state: 'match' };
     }
-    const storedInstant = parseIsoInstantSeconds(storedStartedAt);
+    const storedInstant = parseIsoInstantMicros(storedStartedAt);
     if (storedInstant !== undefined) {
         if (currentStartedAt === undefined) {
             return { state: 'unavailable' };
         }
-        const currentInstant = parseIsoInstantSeconds(currentStartedAt);
+        const currentInstant = parseIsoInstantMicros(currentStartedAt);
         if (currentInstant === undefined) {
             return { state: 'unavailable' };
         }
@@ -135,7 +139,7 @@ export type TrackedStartRead = {
 };
 
 export function readTrackedStarts(
-    tracked: Map<number, string>,
+    tracked: ReadonlyMap<number, string | undefined>,
     rows: ProcessRow[],
     host: ProcessTreeHost
 ): TrackedStartRead {
@@ -156,7 +160,8 @@ export function readTrackedStarts(
         const storedStartedAt = tracked.get(pid);
         const currentStartedAt = rowsByPid.get(pid)?.startedAt ?? host.processStartedAt(pid);
         if (storedStartedAt === undefined) {
-            starts.set(pid, currentStartedAt);
+            starts.set(pid, undefined);
+            unresolved.add(pid);
             continue;
         }
         const comparison = compareStoredStart(host, pid, storedStartedAt, currentStartedAt);
@@ -172,6 +177,31 @@ export function readTrackedStarts(
         }
     }
     return { starts, anchors, unresolved };
+}
+
+export function changedTrackedStarts(
+    tracked: ReadonlyMap<number, string | undefined>,
+    starts: ReadonlyMap<number, string | undefined>
+): Map<number, string> {
+    const changed = new Map<number, string>();
+    for (const [pid, startedAt] of starts) {
+        if (startedAt !== undefined && startedAt !== tracked.get(pid)) {
+            changed.set(pid, startedAt);
+        }
+    }
+    return changed;
+}
+
+export function addUnresolvedUncertainty(
+    uncertain: Set<number>,
+    unresolved: Iterable<number>,
+    replaced: Set<number>
+): void {
+    for (const pid of unresolved) {
+        if (!replaced.has(pid)) {
+            uncertain.add(pid);
+        }
+    }
 }
 
 function comparisonHasUnreadableEvidence(
