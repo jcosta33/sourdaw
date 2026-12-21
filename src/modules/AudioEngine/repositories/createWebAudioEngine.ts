@@ -78,13 +78,16 @@ export type WebAudioEngineInternals = {
  * is read only after composition returns. The AudioContext opens inside the
  * lifecycle unit, before any other unit builds a node.
  */
-export function composeWebAudioEngine(providedContext?: AudioContext): {
+export function composeWebAudioEngine(
+    isFaustModule: (deviceType: string) => boolean,
+    providedContext?: AudioContext
+): {
     engine: AudioEngine;
     internals: WebAudioEngineInternals;
 } {
     const runtimeGraph = createRuntimeGraphRevision();
     const deviceReadinessDiagnostics = createDeviceReadinessDiagnostics();
-    const deviceCollaborators = createEngineDeviceCollaborators();
+    const deviceCollaborators = createEngineDeviceCollaborators(isFaustModule);
     const transportClock = createTransportClock({ readSampleRate: () => lifecycle.context().sampleRate });
     const lifecycle = createEngineLifecycle({
         providedContext,
@@ -169,9 +172,6 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
         deviceCollaborators: deviceCollaborators.collaborators,
         readTransportBuffer: transportClock.sharedBuffer,
         getAdjustmentBusForTrack: (trackId) => adjustmentRuntime.getBusInputForTrack(trackId),
-        ensureTrackStripThroughEngine: (trackId) => {
-            engine.ensureTrackStrip(trackId);
-        },
     });
     const { trackNodes, busNodes } = strips;
 

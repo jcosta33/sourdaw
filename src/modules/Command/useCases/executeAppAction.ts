@@ -23,15 +23,8 @@ import {
     AppActionNotDispatchedError,
     AppActionProtectionRefusedError,
 } from '../errors/AppActionExecutionError';
-import { isActionEntry } from '../models/UndoEntry';
-import { undoEntryStoresCommandIdByActionType } from '../models/UndoEntryCommandIdPolicy';
 import { type VersionedCommandEnvelope } from '../models/VersionedCommandEnvelope';
-import {
-    registerActionReplayCapability,
-    revokeActionReplayCapability,
-    runActionHistoryStaging,
-} from '../stores/actionReplayCapabilities';
-import { undoStore } from '../stores/undoStore';
+import { runActionHistoryStaging } from '../stores/actionReplayCapabilities';
 
 import { actionHistoryMetadataPort, type ActionHistoryMetadata } from './actionHistoryMetadataPort';
 import { admitAppAction } from './admitAppAction';
@@ -40,16 +33,15 @@ import { bindCanonicalRedoAction } from './bindCanonicalRedoAction';
 import { captureDeviceHistoryRebind } from './captureDeviceHistoryRebind';
 import { captureRecordedRedoContext } from './captureRecordedRedoContext';
 import { commitRedoInverseCapture } from './commitRedoInverseCapture';
-import { commitUndoEntry } from './commitUndoEntry';
 import { type AbortCompensation, compensateAbortedActions } from './compensateAbortedActions';
 import { createExecutionCommandEnvelope } from './createExecutionCommandEnvelope';
-import { createUndoEntry } from './createUndoEntry';
 import { getCommandHandler } from './getCommandHandler';
 import { getProjectMutationAdmissionFailure } from './getProjectMutationAdmissionFailure';
 import { getVersionedCommandArgumentsDigest } from './getVersionedCommandArgumentsDigest';
 import { recordAction } from './macro/recording/recordAction';
 import { materializeCommandApplicationIds } from './materializeCommandApplicationIds';
 import { materializeCommandHandlerArguments } from './materializeCommandHandlerArguments';
+import { publishCommittedUndo } from './publishCommittedUndo';
 import { recordedHistoryExecutionContext } from './recordedHistoryExecutionContext';
 import { registerHandlerCommitValidation } from './registerHandlerCommitValidation';
 import { rollbackAbortedActions } from './rollbackAbortedActions';
@@ -131,51 +123,6 @@ function withAbortFailures(error: unknown, failures: AbortFailures | null): unkn
 }
 
 /**
- * The singular `*Id` fields a payload names its target by. Same-type actions
- * share one payload schema, so the ids present decide the comparison; a value
- * that is not a primitive id (arrays, nested snapshots) names no direct target.
- */
-function coalesceTargetIds(action: AppAction): Map<string, string | number> {
-    const payload: Record<string, unknown> = action.payload ?? {};
-    const targets = new Map<string, string | number>();
-    for (const [field, value] of Object.entries(payload)) {
-        if (!field.endsWith('Id')) {
-            continue;
-        }
-        if (typeof value === 'string' || typeof value === 'number') {
-            targets.set(field, value);
-        }
-    }
-    return targets;
-}
-
-/**
- * Whether a coalescing action may merge into the previous entry's action.
- *
- * Matching the action type alone let a double-click reset on one track join an
- * older, unrelated fader move on another (#4616): the reset adopted that
- * entry's group and one Undo reverted both. The ids must name the same target,
- * and an id field only one side carries refuses the merge. A payload with no
- * id field targets a singleton (the master fader) and stays type-only.
- */
-function coalesceTargetsMatch(previous: AppAction, next: AppAction): boolean {
-    if (previous.type !== next.type) {
-        return false;
-    }
-    const previousTargets = coalesceTargetIds(previous);
-    const nextTargets = coalesceTargetIds(next);
-    if (previousTargets.size !== nextTargets.size) {
-        return false;
-    }
-    for (const [field, value] of previousTargets) {
-        if (nextTargets.get(field) !== value) {
-            return false;
-        }
-    }
-    return true;
-}
-
-/**
  * Refuses a new request that would write a locked clip, a clip on a frozen track or another protected
  * target its handler declares, before it is described or written. A request the handler reports as a
  * no-op writes nothing and returns as silently as it always did; a replay of recorded history is exempt.
@@ -185,7 +132,11 @@ function assertHandlerAdmitsForwardDispatch(
     handler: ActionHandler,
     options: ExecuteAppActionOptions | undefined
 ): void {
-    if (options?.replaysRecordedAction === true || !handler.admitForwardDispatch || handler.isNoop?.(action)) {
+    if (
+        options?.replaysRecordedAction === true ||
+        !handler.admitForwardDispatch ||
+        handler.isNoop?.(action, recordedHistoryExecutionContext(options?.undoEntryId))
+    ) {
         return;
     }
     const refusal = handler.admitForwardDispatch(action);
@@ -260,7 +211,7 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
 
                 assertHandlerAdmitsForwardDispatch(action, handler, options);
                 options?.observeMaterializedAction?.(structuredClone(action));
-                if (handler.isNoop?.(action)) {
+                if (handler.isNoop?.(action, recordedHistoryExecutionContext(undoEntryId))) {
                     return;
                 }
 
@@ -352,7 +303,7 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
 
             assertHandlerAdmitsForwardDispatch(action, handler, options);
             options?.observeMaterializedAction?.(structuredClone(action));
-            if (handler.isNoop?.(action)) {
+            if (handler.isNoop?.(action, recordedHistoryExecutionContext(undoEntryId))) {
                 return;
             }
 
@@ -574,65 +525,44 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
             }
 
             commitRedoInverseCapture({ phase: 'published', actions: [action] });
-            let committed_failure: unknown;
+            const committed_failures: unknown[] = [];
+            let publication_settled = false;
             try {
                 execution_result?.commitValidation?.afterPublication?.();
-                options?.onCommitted?.();
+                publication_settled = true;
+            } catch (error) {
+                committed_failures.push(error);
+            }
+
+            if (publication_settled) {
+                try {
+                    publishCommittedUndo({
+                        action,
+                        commandId: command.envelope.commandId,
+                        evictedEntryIds,
+                        historyMetadata,
+                        undoResult,
+                        historyGroupId,
+                        historyGroupLabel,
+                        options,
+                    });
+                } catch (error) {
+                    committed_failures.push(error);
+                }
+
+                try {
+                    options?.onCommitted?.();
+                } catch (error) {
+                    committed_failures.push(error);
+                }
 
                 if (!options?.skipMacroRecording) {
-                    // Record to macro playback
-                    recordAction(action);
-                }
-
-                if (!options?.skipUndo) {
-                    // Record undoable actions to global history (skip UI-only actions like panel toggles)
-                    if (historyMetadata) {
-                        const entry_id = command.envelope.commandId;
-                        const inverse_action = undoResult?.inverseAction ?? null;
-                        const metadata = historyMetadata;
-                        for (const evicted_entry_id of evictedEntryIds) {
-                            revokeActionReplayCapability(evicted_entry_id);
-                        }
-                        if (inverse_action) {
-                            registerActionReplayCapability({
-                                entryId: entry_id,
-                                inverseAction: inverse_action,
-                                metadata,
-                            });
-                        }
-                    }
-
-                    if (undoResult) {
-                        const entry = createUndoEntry(
-                            undoResult.label,
-                            action,
-                            undoResult.inverseAction ?? null,
-                            options?.source ?? 'manual',
-                            undoResult.redoAction,
-                            undoEntryStoresCommandIdByActionType[action.type] ? command.envelope.commandId : undefined
-                        );
-                        const previousEntry = undoStore.value?.past.at(-1);
-                        if (
-                            options?.coalesceWithPrevious &&
-                            previousEntry &&
-                            isActionEntry(previousEntry) &&
-                            coalesceTargetsMatch(previousEntry.action, action)
-                        ) {
-                            const groupId = previousEntry.groupId ?? `group-${crypto.randomUUID().slice(0, 8)}`;
-                            previousEntry.groupId = groupId;
-                            entry.groupId = groupId;
-                            if (previousEntry.groupLabel) {
-                                entry.groupLabel = previousEntry.groupLabel;
-                            }
-                        } else if (historyGroupId) {
-                            entry.groupId = historyGroupId;
-                            entry.groupLabel = historyGroupLabel;
-                        }
-                        commitUndoEntry(entry);
+                    try {
+                        recordAction(action);
+                    } catch (error) {
+                        committed_failures.push(error);
                     }
                 }
-            } catch (error) {
-                committed_failure ??= error;
             }
 
             try {
@@ -640,30 +570,28 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
             } catch (effect_error) {
                 const reconcile_runtime = execution_result?.afterAmbiguousCommit;
                 if (!reconcile_runtime) {
-                    committed_failure ??= effect_error;
+                    committed_failures.push(effect_error);
                 } else {
                     try {
                         await reconcile_runtime();
                     } catch (reconciliation_error) {
-                        const runtime_failure = new AggregateError(
-                            [effect_error, reconciliation_error],
-                            'Post-commit effect and runtime reconciliation both failed'
+                        committed_failures.push(
+                            new AggregateError(
+                                [effect_error, reconciliation_error],
+                                'Post-commit effect and runtime reconciliation both failed'
+                            )
                         );
-                        if (committed_failure) {
-                            committed_failure = new AggregateError(
-                                [committed_failure, runtime_failure],
-                                'Post-commit processing and runtime recovery failed'
-                            );
-                        } else {
-                            committed_failure = runtime_failure;
-                        }
                     }
                 }
             }
 
             commitRedoInverseCapture({ phase: 'settle', actions: [action] });
-            if (committed_failure) {
-                const committed_error = new AppActionCommittedError(action.type, committed_failure);
+            if (committed_failures.length > 0) {
+                const committed_cause = collapseCommittedFailures(
+                    committed_failures,
+                    'Post-commit processing and runtime recovery failed'
+                );
+                const committed_error = new AppActionCommittedError(action.type, committed_cause);
                 logger.error(committed_error);
                 throw committed_error;
             }

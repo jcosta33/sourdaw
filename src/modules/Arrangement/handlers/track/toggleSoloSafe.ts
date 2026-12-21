@@ -3,6 +3,7 @@ import { createHandler } from '#/utils/createHandler';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { setSoloSafe } from '../../useCases/toggleTrackState/setSoloSafe';
 
+import { isToggleSoloSafeSessionEntry } from './isSoloSafeSessionEntry';
 import { toSoloStateExecutionResult } from './toSoloStateExecutionResult';
 
 /**
@@ -28,30 +29,31 @@ export const handleToggleSoloSafe = createHandler<'toggleSoloSafe'>({
         );
     },
     describe: (action) => {
+        const label = 'Toggle solo safe';
         const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
+        if (!track) {
+            return { label, inverseAction: null, redoAction: action };
+        }
         return {
-            label: 'Toggle solo safe',
-            inverseAction: track
-                ? {
-                      type: 'restoreSoloSafe',
-                      payload: {
-                          trackId: track.id,
-                          expected: !track.soloSafe,
-                          replacement: track.soloSafe,
-                      },
-                  }
-                : null,
-            redoAction: track
-                ? {
-                      type: 'restoreSoloSafe',
-                      payload: {
-                          trackId: track.id,
-                          expected: track.soloSafe,
-                          replacement: !track.soloSafe,
-                      },
-                  }
-                : action,
+            label,
+            inverseAction: {
+                type: 'restoreSoloSafe',
+                payload: {
+                    trackId: track.id,
+                    expected: !track.soloSafe,
+                    replacement: track.soloSafe,
+                },
+            },
+            redoAction: {
+                type: 'restoreSoloSafe',
+                payload: {
+                    trackId: track.id,
+                    expected: track.soloSafe,
+                    replacement: !track.soloSafe,
+                },
+            },
         };
     },
     undoable: true,
+    validateSessionEntry: isToggleSoloSafeSessionEntry,
 });

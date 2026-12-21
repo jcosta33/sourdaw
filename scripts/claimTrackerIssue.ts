@@ -22,6 +22,7 @@ import {
     TRUSTED_PRIMARY_ROOT_ENV,
     fail,
 } from './prContract.ts';
+import { withRepositoryTrackerMutationLease } from './reconcileTrackerIssue.ts';
 
 export const CLAIM_USAGE = 'usage: pnpm issue:claim <issue-number>';
 
@@ -318,11 +319,14 @@ function postClaimToken(issue: number, token: string, gh: Gh): number {
     return comment.id;
 }
 
-type TimelineEntry = {
+export type TimelineEntry = {
     event?: unknown;
     id?: unknown;
     body?: unknown;
     html_url?: unknown;
+    created_at?: unknown;
+    updated_at?: unknown;
+    actor?: { node_id?: unknown } | null;
     user?: { node_id?: unknown } | null;
     label?: { name?: unknown } | null;
 };
@@ -394,7 +398,7 @@ function readTimeline(issue: number, gh: Gh): TimelineEntry[] {
     return timelineEntries(parseJson<unknown>(gh(issueTimelineArgs(issue)), `issue #${issue} timeline`), issue);
 }
 
-function readSettledTimeline(issue: number, gh: Gh): TimelineEntry[] {
+export function readSettledTimeline(issue: number, gh: Gh): TimelineEntry[] {
     let previous = readTimeline(issue, gh);
     for (let read = 2; read <= TIMELINE_READ_LIMIT; read += 1) {
         const current = readTimeline(issue, gh);
@@ -596,6 +600,7 @@ export type ClaimCliDeps = {
     bindLauncher: () => void;
     createGh: (session: ClaimAuthentication['session']) => Gh;
     log: (message: string) => void;
+    withLease: (operation: () => void) => void;
 };
 
 function realClaimCliDeps(runtime: TrustedClaimRuntime): ClaimCliDeps {
@@ -618,6 +623,7 @@ function realClaimCliDeps(runtime: TrustedClaimRuntime): ClaimCliDeps {
             }),
         createGh: (session) => (ghArgs) => spawnCapture('gh', ghArgs, { cwd: runtime.primaryRoot, env: session.env }),
         log: (message) => console.log(message),
+        withLease: (operation) => withRepositoryTrackerMutationLease(runtime.primaryRoot, operation),
     };
 }
 
@@ -642,7 +648,9 @@ function claimTrackerIssueFromCli(args: string[], deps?: ClaimCliDeps): number {
     wired.bindLauncher();
     const auth = wired.authenticate();
     try {
-        claimTrackerIssue(parsed.issue, wired.createGh(auth.session), wired.log);
+        const issue = parsed.issue;
+        const operation = () => claimTrackerIssue(issue, wired.createGh(auth.session), wired.log);
+        wired.withLease(operation);
         return 0;
     } finally {
         auth.session.dispose();

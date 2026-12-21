@@ -342,7 +342,7 @@ function publicationPort(root: string, gh: (args: string[]) => string): PublishR
         undefined,
         captureBytes
     );
-    return { ...port, primaryRoot: () => root };
+    return { ...port, primaryRoot: () => root, liveReviewMergeBase: () => base, generalReviewPolicy: () => false };
 }
 
 function runGit(root: string, args: string[]): void {

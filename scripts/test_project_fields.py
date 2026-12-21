@@ -189,6 +189,34 @@ class Checks(unittest.TestCase):
             self.assertEqual(self.apply(), 4)
             self.assertEqual(self.writes[-3:], [("Kind", "Epic"), ("Priority", "P2"), ("Status", "Tracking")])
 
+    def test_pull_request_event_never_plans_or_writes(self):
+        response = {"repository": {"issueOrPullRequest": {"__typename": "PullRequest"}}}
+        with patch.object(r, "api", return_value=response) as api, \
+                patch.object(r, "schema", return_value=self.options), \
+                patch.object(r, "write") as write, patch.object(r, "plan") as plan, \
+                patch("sys.argv", ["project_fields.py", "--issue", "8334", "--apply"]):
+            self.assertEqual(r.main(), 0)
+            api.assert_called_once()
+            query = api.call_args.args[0]
+            self.assertIn("issueOrPullRequest(number:$n)", query)
+            self.assertIn("__typename", query)
+            self.assertIn("... on Issue{", query)
+            self.assertEqual(api.call_args.kwargs, {"n": 8334})
+            plan.assert_not_called()
+            write.assert_not_called()
+
+    def test_issue_event_reads_metadata_and_rejects_incomplete_results(self):
+        issue = dict(self.live, __typename="Issue")
+        with patch.object(r, "api", return_value={"repository": {"issueOrPullRequest": issue}}):
+            self.assertEqual(r.event_issue(1), {1: issue})
+        for item in (None, {}, {"__typename": "Unknown"}, {"__typename": "Issue"}):
+            with self.subTest(item=item), patch.object(r, "api", return_value={"repository": {"issueOrPullRequest": item}}):
+                with self.assertRaises((ValueError, KeyError)):
+                    r.event_issue(1)
+        with patch.object(r, "api", side_effect=RuntimeError("access denied")):
+            with self.assertRaisesRegex(RuntimeError, "access denied"):
+                r.event_issue(1)
+
     def test_delayed_event_and_closed_issue(self):
         delayed = deepcopy(self.live)
         delayed["projectItems"] = connection()

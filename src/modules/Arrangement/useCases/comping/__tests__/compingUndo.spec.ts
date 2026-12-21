@@ -36,6 +36,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     executeUserAppAction: executeUserAppActionMock,
     pushUndoEntry: pushUndoEntryMock,
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
 }));
 
 vi.mock('../../../stores/takeLaneStore', () => ({

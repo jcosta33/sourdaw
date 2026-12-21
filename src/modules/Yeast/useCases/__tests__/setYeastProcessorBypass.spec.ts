@@ -26,7 +26,8 @@ const store = vi.hoisted(() => ({
 
 const commit = vi.hoisted(() => vi.fn<(processors: readonly YeastProcessorInfo[]) => boolean>());
 
-vi.mock('../../stores/yeastStore', () => ({ yeastStore: store }));
+// Every edit addresses the active rack the mocked store holds.
+vi.mock('../../stores/yeastStore', () => ({ yeastStore: store, nonActiveYeastDeviceId: () => null }));
 vi.mock('../commitYeastProjection', () => ({ commitYeastProjection: commit }));
 
 const { setYeastProcessorBypass } = await import('../setYeastProcessorBypass');
@@ -38,7 +39,7 @@ describe('setYeastProcessorBypass', () => {
 
     it('commits the processor list with the target processor bypassed', () => {
         commit.mockReturnValueOnce(true);
-        expect(setYeastProcessorBypass('arp-1', true)).toBe(true);
+        expect(setYeastProcessorBypass(null, 'arp-1', true)).toBe(true);
 
         expect(commit).toHaveBeenCalledTimes(1);
         const committed = commit.mock.calls[0]?.[0];
@@ -47,14 +48,14 @@ describe('setYeastProcessorBypass', () => {
     });
 
     it('re-enables a bypassed processor', () => {
-        setYeastProcessorBypass('trans-1', false);
+        setYeastProcessorBypass(null, 'trans-1', false);
 
         const committed = commit.mock.calls[0]?.[0];
         expect(committed).toEqual([store.value.processors[0], { ...store.value.processors[1]!, bypassed: false }]);
     });
 
     it('is a no-op when the processor id is not found', () => {
-        expect(setYeastProcessorBypass('does-not-exist', true)).toBe(false);
+        expect(setYeastProcessorBypass(null, 'does-not-exist', true)).toBe(false);
         expect(commit).not.toHaveBeenCalled();
     });
 
@@ -62,7 +63,7 @@ describe('setYeastProcessorBypass', () => {
         const previous = store.value;
         store.value = undefined as unknown as typeof store.value;
         try {
-            expect(setYeastProcessorBypass('arp-1', true)).toBe(false);
+            expect(setYeastProcessorBypass(null, 'arp-1', true)).toBe(false);
             expect(commit).not.toHaveBeenCalled();
         } finally {
             store.value = previous;

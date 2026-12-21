@@ -9,7 +9,7 @@ description: >-
 ## Purpose
 
 Follow this path from claim to cleanup. Root [AGENTS.md](../../../AGENTS.md) governs ownership,
-checks, identities and review. Fix a script refusal at its named cause and retry through the
+checks, delivery and review. Fix a script refusal at its named cause and retry through the
 same route.
 
 ## Command reference
@@ -20,7 +20,7 @@ same route.
 
 Run these commands from the protected primary checkout:
 
-- Lane and tracker writes — `lane:publish`, `lane:sync-parent`, `issue:claim`, `issue:reconcile`,
+- Lane and tracker writes — `lane:publish`, `lane:sync-parent`, `issue:claim`, `issue:handback`, `issue:reconcile`,
   `branch:prune`, `pr:supersede`, `pr:retire`.
 - Review and delivery — `review:publish`, `review:publish:recover`, `review:repair`,
   `review:confirm`, `review:shadow-status`, `deliver`.
@@ -31,6 +31,9 @@ The launcher runs these scripts from a pinned GitHub `main` snapshot and treats 
 It refuses another working directory with
 `trusted GitHub writes must be launched from the protected primary checkout`.
 [Launcher trust boundary](references/trust-boundary.md)
+
+Check the [identity and manual write limits](references/trust-boundary.md#identities-and-permissions)
+before any GitHub write. Read-only `gh` is available for live evidence.
 
 Run `review:prepare` from the protected primary too. It runs outside the launcher, checks only its
 own relative-import closure against `origin/main` after imports evaluate, and reads reviewer
@@ -48,18 +51,20 @@ credentials after the check. When the primary check fails, report the blocker.
    author's actual model. For a host-selected location, add `--path <absolute-checkout-path>`
    and attach the printed checkout. Omitting the option uses `.agents/worktrees/`. The command
    opens the lane from `origin/main` and stamps author identity.
-   For a dependent lane add `--stack-on <absolute-parent-lane>`.
+   Stack only on a clean, committed, owned parent in this repository. Add
+   `--stack-on <absolute-parent-lane>`. Publish the parent first and verify the combined
+   outcome on the final synchronized head before main-only delivery.
    If opening prints a guidance warning, read the instructions at the named lane revision before proceeding.
 3. For an issue-bound lane, run `pnpm issue:claim <issue>` from the primary. Verify the claim
    succeeds before assigning work. For an issueless change, the lane and early PR establish the
-   claim. Follow root [tracker requirements](../../../AGENTS.md#artifacts) for longer work.
+   claim. Follow [tracker requirements](references/lane-publication.md#issue-filing-and-reconciliation) for longer work.
 
 [Claim refusals](references/lane-publication.md#issue-claims) · [Stack procedure](references/lane-publication.md#stack-synchronization)
 
-### b. Brief and dispatch the author
+### b. Author the change
 
-Use an owned lane and checkpoint commits as required by root [Worktrees](../../../AGENTS.md#worktrees).
-Use the [author brief](#author-brief) and satisfy the native PR requirements in [step d](#d-publish).
+Follow [lane setup and checkpoints](references/lane-operations.md#author-lane-setup) in your owned lane.
+Satisfy the native PR requirements in [step d](#d-publish).
 
 ### c. Before publishing
 
@@ -88,6 +93,9 @@ Only test-only changes name specs. [Titles, body rules and refusals](references/
 
 ### e. Start CI observation
 
+Inspect the live [ruleset](references/delivery-checks.md#ruleset-and-shadow-status). For CI
+changes, enforce [workflow separation](references/delivery-checks.md#workflow-separation).
+
 Use one observer per PR for the published head. Check `gh pr view <pr> --json headRefOid,mergeable`.
 Wait out `UNKNOWN`, and resolve `CONFLICTING` in your lane and publish before waiting for a run.
 Start [the review round](#f-review-round) while CI runs. Continue independent work in other ready
@@ -109,25 +117,18 @@ and read `git show <baseSha>:<repo-relative-path>` using the manifest's merge-ba
 nested references at that same revision. Use the bundle's `diff.patch` and
 `git show <headSha>:<repo-relative-path>` for the code and proposed guidance under review.
 
-Apply the pinned Review rules to derive the stances, including the human minimum and its
-exception. Use the bundle's `risk-plan.json` with the pinned risk-class rules to determine the
-machine floor. The risk-class table is in the merge-base delivery guidance or the reference it names.
-
-Apply the pinned [Review](../../../AGENTS.md#review) rules. When required by the governing
-revision, the senior worker reviews the full exact coder diff and records evidence-backed sign-off
-before blind dispatch; a changed head requires fresh applicable sign-off. Record the actual model
-and fresh session evidence for each stance under the governing revision. Review the whole exact
-head before reading any stance report. The worker adjudicates findings and owns rework. The policy
-change itself follows its governing revision. Use the [reviewer brief](#reviewer-brief) and see
-[review records](references/review-records.md).
+Obtain one fresh independent general review of the complete published diff at the fixed head.
+The reviewer is independent of the author and earlier reviewers. Examine relevant code, material
+risks and tests, report concrete findings or none, and state verification and limits. A changed head
+needs a fresh review. The reviewer App verifies the public record and its bindings.
+Disclose material failed, skipped or incomplete verification. For a blocker found after
+approval, get a fresh independent review and use the [same-head follow-up](references/review-records.md#review-bundles-and-publication).
+Follow the governing revision when it predates this policy.
 
 ### g. Validate findings
 
-Apply the pinned Review rules against the exact reviewed head.
-Reproduce blockers, record discards privately, and combine duplicate findings into one comment
-whose `sources` names every draw that independently detected it. A global-only blocker needs
-blind reproduction before publication. Hold approval when an unresolved concern leaves the
-head unfit.
+Validate findings against the reviewed head. Hold approval for unresolved blockers and publish
+validated blockers before repair. See [review records](references/review-records.md).
 
 ### h. Write `review.json`
 
@@ -161,14 +162,14 @@ Find the publication, replay and refusal rules in the merge-base review-records 
 
 Only after publishing a validated blocker:
 
-1. Dispatch the [repair brief](#repair-brief). Reassess scope first if a new mechanism or outcome
+1. Start the [repair](#repair-brief). Reassess scope first if a new mechanism or outcome
    is needed. The author commits in the lane. Read the diff and publish through `lane:publish`.
 2. From the primary, record each repair as author App with
    `pnpm review:repair <pr> --thread <thread-id> --head <full-sha> --commit <full-sha> --summary "<one line>"`.
    Leave the thread open.
 3. From the primary, run `pnpm review:confirm <pr> --head <full-sha>`. The reviewer App resolves
    only threads with valid author records. Follow the refusal if confirmation resolves nothing.
-4. Prepare a fresh bundle and run a new blind round on the new head.
+4. Prepare a fresh bundle and obtain a fresh independent review of the new head.
 
 [Repair eligibility, evidence and recovery](references/repair-and-lock-recovery.md#thread-resolution)
 
@@ -188,7 +189,9 @@ that part and the concrete limitation, and continue with the feasible checks. A 
 or a written test plan alone does not establish a manual result.
 
 If a check reveals a defect in the change, hold delivery and return to review and repair.
-Repeat manual validation after the revised head passes review.
+For a blocker on the approved head, use the same-head follow-up in
+[review records](references/review-records.md#review-bundles-and-publication). Repeat manual
+validation after the revised head passes review.
 
 #### Deliver the approved head
 
@@ -216,6 +219,15 @@ and verifies the receipt before the squash merge.
 
 ### Recovering a blocked Gate
 
+Attribute unexplained failures to the change or a named pre-existing defect.
+A pass on retry, including an infrastructure retry, leaves the failure unresolved.
+Investigate vanished failures as defects in timing, ordering, isolation, state or
+environment. Fix them, start a repair lane or file them with evidence. Name the
+repair owner and verify how the blocked owner will learn that the fix landed.
+
+GitHub can count a later green `Gate`, but `deliver` refuses a head with any
+failed non-draft `health-gates.yml` attempt. Publish a genuine repair on a new head.
+
 When a required check fails because of a filed defect, preserve the original evidence with the
 owning issue: the run URL and attempt, full head SHA, failed check and matrix shard, relevant failure
 excerpt, and any retained artifacts. Keep that failed run attached to the original head. A matching
@@ -238,8 +250,13 @@ it to obtain green. Diagnostic retries never replace the original failure or aut
 
 ### m. After delivery
 
+Use native proof before removal. Strand abandoned work to preserve its tip. If cleanup
+is blocked, hand off the lane path, tip, branch if present and blocker to an accepting owner.
+
 - If the validated PR body has a canonical closing target, verify that issue closed as completed
-  and its board item reads Done. A `--relates` issue stays open. An issueless PR skips this step.
+  and its board item reads Done. A `--relates` issue stays open. After native cleanup, follow
+  [issue handback](references/lane-publication.md#issue-filing-and-reconciliation) for the original claim.
+  An issueless PR skips this step.
 - Delivery attempts lane cleanup after receipt and tracker writes and release of its lock. If
   cleanup is pending, run `pnpm lane:cleanup --status`; the scheduled worker retries. Manual
   removal is `pnpm lane:remove <path>` from outside the lane.
@@ -265,13 +282,8 @@ After repair, follow [step k](#k-repair), including a fresh review on the new he
 
 ### Reviewer brief
 
-Give the fixed bundle, exact head, one stance, and neutral conditions from the request and pinned
-contract. Apply root [Review](../../../AGENTS.md#review) for pinned sources, evidence and mutation
-probes. Run probes only under the pinned exclusive-lane rules; an unrun probe must name the mutation,
-check and limitation. Record the actual model and session evidence required by the governing base.
-Return reports only to the orchestrator: the strongest surviving findings with `path`, `line`,
-`side`, `defect`, `consequence`, `done`, and reproduction with observed result, or a clean report
-with probe results.
+Provide the exact head, bundle, request and governing contract. Ask the independent reviewer to
+examine the complete published diff and report findings, observed verification and limitations.
 
 ## Freeze
 

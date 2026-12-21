@@ -14,6 +14,11 @@ import {
     AutomergeStorageWriteConflictError,
 } from './automergeStorageErrors';
 import {
+    createAutomergeStorageWriteMetadataJournal,
+    type AutomergeStorageWriteMetadataHooks,
+} from './automergeStorageWriteMetadata';
+import { captureCrdtSlotPresence } from './captureCrdtSlotPresence';
+import {
     computeAbsentSlotRevisionState,
     selectActivePendingsOnAbsentHydrate,
     settleSupersededPendingsOnAbsentHydrate,
@@ -26,7 +31,8 @@ import {
     type RebaseAuthoritySnapshot,
 } from './rebaseAdapterPendingWrites';
 import { type CrdtEntityIdentityByField, type CrdtSlotPresence, reconcileCrdtSlot } from './reconcileCrdtSlot';
-import { type StorageAdapter, type StorageHydrateOptions } from './types';
+import { runMetadataMutation, type MetadataMutation } from './runMetadataMutation';
+import { type AutomergeStorageRebasePendingInput, type StorageAdapter, type StorageHydrateOptions } from './types';
 
 type AutomergeStorageDocId = string;
 export const AUTOMERGE_STORAGE_PUBLICATION_EVIDENCE_KEY = '_storagePublicationEvidence';
@@ -48,6 +54,7 @@ type AutomergeStorageMutableDoc = {
 type AutomergeStoragePreviewContext = {
     readonly documents: Map<AutomergeStorageDocId, Doc<AutomergeStorageMutableDoc>>;
     readonly values: Map<object, unknown>;
+    readonly metadata: Map<object, unknown>;
     released: boolean;
 };
 
@@ -161,25 +168,6 @@ type AutomergeStoragePort = {
     waitForSnapshotTransaction?(snapshotTransaction?: object): Promise<void>;
 };
 
-type AutomergeStorageWriteMetadataHooks<TData, TWriteMetadata> = (
-    | {
-          /** Default capture receives detached values it may inspect without changing the write. */
-          captureMode?: 'values';
-          capture(input: {
-              readonly beforeValue: TData | null;
-              readonly nextValue: TData | null;
-              readonly operation: 'set' | 'clear';
-          }): TWriteMetadata | null;
-      }
-    | {
-          /** Explicit opt-in for owner-local intent that does not read the store values. */
-          captureMode: 'operation';
-          capture(input: { readonly operation: 'set' | 'clear' }): TWriteMetadata | null;
-      }
-) & {
-    reduce(input: { readonly current: TWriteMetadata | null; readonly captured: TWriteMetadata }): TWriteMetadata;
-};
-
 /**
  * Decoder state an adapter keeps in its own closure between `fromCrdt`,
  * `resolveCrdtConflicts` and `mutateCrdt` calls — a decode mirror, a collapsed
@@ -242,21 +230,10 @@ type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
     }) => void;
     /**
      * Explicit metadata-aware mutation path. Unlike the legacy `mutateCrdt`
-     * hook, this receives whole-slot clears and fresh decoded authority.
+     * hook, this receives whole-slot clears. The function form receives fresh
+     * decoded authority; the object form opts out of that decode.
      */
-    mutateCrdtWithMetadata?: (input: {
-        doc: AutomergeStorageMutableDoc;
-        key: string;
-        /** Fresh decoded slot authority from the draft being changed. */
-        authorityValue: TData | null;
-        /** The value this write was derived from, already narrowed by `toCrdt`. */
-        baseValue: Partial<TData> | null;
-        value: TData | null;
-        /** Immutable owner-local intent captured by the adapter's opt-in write hook. */
-        metadata: TWriteMetadata | null;
-        /** Apply a domain-replayed value through the adapter's ordinary identity-aware reconciler. */
-        reconcile(value: TData | null, baseValue: Partial<TData> | null): void;
-    }) => void;
+    mutateCrdtWithMetadata?: MetadataMutation<TData, TWriteMetadata>;
     /**
      * Whether an exact raw slot value is written in this adapter's own wire
      * encoding rather than the store's shape.
@@ -303,14 +280,9 @@ type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
      */
     crdtEntityIdentity?: CrdtEntityIdentityByField;
     /** Rebase a deferred local value over a newer hydrated value. */
-    rebasePending?: (input: {
-        baseValue: TData | null;
-        pendingValue: TData | null;
-        hydratedValue: TData;
-        metadata: TWriteMetadata | null;
-        /** Read-only authority paired with hydratedValue, including sibling slots. */
-        document: AutomergeStorageReadableDoc | undefined;
-    }) => TData | null;
+    rebasePending?: (
+        input: AutomergeStorageRebasePendingInput<TData, TWriteMetadata, AutomergeStorageReadableDoc>
+    ) => TData | null;
     /** Re-evaluate a pending journal when document heads change but this slot does not. */
     rebasePendingOnDocumentChange?: true;
     /** Opt in to immutable owner-local metadata captured at each actual set or clear. */
@@ -338,8 +310,29 @@ export type AutomergeStoragePreparationOptions = {
  * write to settle. The method is bound to the adapter's private commit owner;
  * callers cannot broaden it to another adapter or an open action transaction.
  */
-export type AutomergeStorageAdapter<TData> = StorageAdapter<TData> & {
+export type AutomergeStorageAdapter<TData, TWriteMetadata = never> = StorageAdapter<TData> & {
     flushPendingUnscopedWrite(): void;
+    /**
+     * The write metadata recorded so far by the pending write the current
+     * mutation context owns — the open action transaction's, else this
+     * adapter's unscoped write — or `null` when that owner has none. The
+     * journal is dropped with its pending write, so a reader never sees the
+     * metadata of a write that rolled back or already committed.
+     */
+    readOwnPendingWriteMetadata(): TWriteMetadata | null;
+    /**
+     * The write metadata of the pending writes the caller may see, with writes that recorded none
+     * omitted. A reader inside a scoped transaction owner sees that owner's journal and the unscoped
+     * write's: it must never author over another open transaction's uncommitted edit, which may still roll
+     * back. A reader outside every owner (a notification during an action's `await`) sees every owner's
+     * journal, because it shows what is pending, even when a later write by another owner is the visible
+     * one. The journals are ordered by each owner's latest write, so an owner's earlier entries can sort
+     * after another owner's newer ones: the order says nothing about when an individual entry was
+     * authored across owners. An entry is gone once its write commits or rolls back; `setProjected`
+     * replaces the visible value but keeps the write, and so its journal. Inside a preview, only that
+     * preview's journal.
+     */
+    readPendingWriteMetadata(): readonly TWriteMetadata[];
     prepareSet?(
         scope: object | undefined,
         value: TData,
@@ -829,6 +822,7 @@ export function createAutomergeStoragePreview(
     const context: AutomergeStoragePreviewContext = {
         documents: new Map([...sourceDocuments].map(([docId, document]) => [docId, clone(document)])),
         values: new Map(),
+        metadata: new Map(),
         released: false,
     };
 
@@ -844,6 +838,7 @@ export function createAutomergeStoragePreview(
             context.released = true;
             context.documents.clear();
             context.values.clear();
+            context.metadata.clear();
         },
         scope<Result>(callback: () => Result): Result {
             if (context.released) {
@@ -1617,7 +1612,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     docId: AutomergeStorageDocId,
     key: string,
     options?: AutomergeStorageOptions<TData, TWriteMetadata>
-): AutomergeStorageAdapter<TData> => {
+): AutomergeStorageAdapter<TData, TWriteMetadata> => {
     const toCrdt = options?.toCrdt;
     const fromCrdt = options?.fromCrdt;
     const hydrateMissing = options?.hydrateMissing;
@@ -1728,9 +1723,26 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         return context.values.get(previewIdentity) as TData | null;
     };
 
-    const setPreviewValue = (context: AutomergeStoragePreviewContext, value: TData | null): void => {
+    const foldPreviewWriteMetadata = (
+        context: AutomergeStoragePreviewContext,
+        captured: TWriteMetadata | null
+    ): void => {
+        if (captured === null || !writeMetadata) {
+            return;
+        }
+        const current = (context.metadata.get(previewIdentity) ?? null) as TWriteMetadata | null;
+        context.metadata.set(previewIdentity, metadataJournal.reduce(current, captured));
+    };
+
+    const setPreviewValue = (
+        context: AutomergeStoragePreviewContext,
+        value: TData | null,
+        operation: 'set' | 'clear'
+    ): void => {
         const document = context.documents.get(docId);
-        const mutation = createMutation(value, getPreviewValue(context));
+        const previewBase = getPreviewValue(context);
+        const capturedMetadata = metadataJournal.capture(previewBase, value, operation);
+        const mutation = createMutation(value, previewBase, undefined, undefined, undefined, capturedMetadata);
         if (!document || !mutation) {
             throw new Error(`Automerge storage preview document is unavailable: ${docId}`);
         }
@@ -1741,6 +1753,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             })
         );
         context.values.set(previewIdentity, clonePreviewValue(value));
+        foldPreviewWriteMetadata(context, capturedMetadata);
     };
 
     // Slot absence is still authoritative once hydrate has observed a document.
@@ -1813,73 +1826,10 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     };
 
     const toDocSafe = <TValue>(value: TValue): TValue => JSON.parse(JSON.stringify(value)) as TValue;
-
-    /**
-     * What the document itself holds in this slot right now, detached from the
-     * live Automerge proxies — or `undefined` when there is no document to
-     * read, which leaves every absence undecided. Captured in the same
-     * instant as a pending's `baseValue`: a later read would describe a
-     * document the base never saw, and the reconcile's absence law needs the
-     * two to agree.
-     */
-    const captureDocumentPresence = (
-        document: AutomergeStorageReadableDoc | undefined
-    ): CrdtSlotPresence | undefined => {
-        if (!document) {
-            return undefined;
-        }
-        const rawValue = document[key];
-        return { slot: rawValue === undefined ? undefined : toDocSafe(rawValue) };
-    };
+    const metadataJournal = createAutomergeStorageWriteMetadataJournal<TData, TWriteMetadata>(writeMetadata, toDocSafe);
 
     const captureBaseDocumentPresence = (): CrdtSlotPresence | undefined =>
-        captureDocumentPresence(getAutomergeStoragePort()?.getDoc(docId));
-
-    const freezeMetadata = (metadata: TWriteMetadata): TWriteMetadata => {
-        const cloned = toDocSafe(metadata);
-        const freeze = (value: unknown): void => {
-            if (!value || typeof value !== 'object' || Object.isFrozen(value)) {
-                return;
-            }
-            for (const child of Object.values(value)) {
-                freeze(child);
-            }
-            Object.freeze(value);
-        };
-        freeze(cloned);
-        return cloned;
-    };
-
-    const captureWriteMetadata = (
-        beforeValue: TData | null,
-        nextValue: TData | null,
-        operation: 'set' | 'clear'
-    ): TWriteMetadata | null => {
-        if (!writeMetadata) {
-            return null;
-        }
-        const captured =
-            writeMetadata.captureMode === 'operation'
-                ? writeMetadata.capture({ operation })
-                : writeMetadata.capture({
-                      beforeValue: beforeValue === null ? null : toDocSafe(beforeValue),
-                      nextValue: nextValue === null ? null : toDocSafe(nextValue),
-                      operation,
-                  });
-        return captured === null ? null : freezeMetadata(captured);
-    };
-
-    const appendWriteMetadata = (pending: AdapterPendingWrite, captured: TWriteMetadata | null): void => {
-        if (captured === null || !writeMetadata) {
-            return;
-        }
-        pending.metadata = freezeMetadata(
-            writeMetadata.reduce({
-                current: pending.metadata === null ? null : freezeMetadata(pending.metadata),
-                captured,
-            })
-        );
-    };
+        captureCrdtSlotPresence(getAutomergeStoragePort()?.getDoc(docId), key, toDocSafe);
 
     const createMutation = (
         value: TData | null,
@@ -1911,30 +1861,32 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             changeFn: (doc) => {
                 validateBeforeMutation?.({ doc, key, metadata });
                 if (mutateCrdtWithMetadata) {
-                    const authorityValue = decodeDocumentValue(doc) ?? null;
-                    mutateCrdtWithMetadata({
-                        doc,
-                        key,
-                        authorityValue,
-                        baseValue: crdtBaseValue,
-                        value: crdtValue === null ? null : toDocSafe(crdtValue as TData),
-                        metadata,
-                        reconcile: (nextValue, nextBaseValue) => {
-                            const nextCrdtValue = nextValue !== null && toCrdt ? toCrdt(nextValue) : nextValue;
-                            if (nextCrdtValue === null) {
-                                delete doc[key];
-                                return;
-                            }
-                            reconcileCrdtSlot({
-                                doc,
-                                key,
-                                baseValue: nextBaseValue,
-                                value: toDocSafe(nextCrdtValue),
-                                identityByField: crdtEntityIdentity,
-                                documentPresence: baseDocumentPresence,
-                            });
-                        },
-                    });
+                    runMetadataMutation(
+                        mutateCrdtWithMetadata,
+                        () => decodeDocumentValue(doc) ?? null,
+                        () => ({
+                            doc,
+                            key,
+                            baseValue: crdtBaseValue,
+                            value: crdtValue === null ? null : toDocSafe(crdtValue as TData),
+                            metadata,
+                            reconcile: (nextValue, nextBaseValue) => {
+                                const nextCrdtValue = nextValue !== null && toCrdt ? toCrdt(nextValue) : nextValue;
+                                if (nextCrdtValue === null) {
+                                    delete doc[key];
+                                    return;
+                                }
+                                reconcileCrdtSlot({
+                                    doc,
+                                    key,
+                                    baseValue: nextBaseValue,
+                                    value: toDocSafe(nextCrdtValue),
+                                    identityByField: crdtEntityIdentity,
+                                    documentPresence: baseDocumentPresence,
+                                });
+                            },
+                        })
+                    );
                     return;
                 }
                 if (crdtValue === null) {
@@ -2306,10 +2258,10 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 toCrdt,
                 sameDurableValue,
                 rebasePending,
-                freezeMetadata,
+                freezeMetadata: metadataJournal.freeze,
                 guardInboundValue,
                 projectLocalState: input.projectLocalState,
-                captureDocumentPresence: () => captureDocumentPresence(input.document),
+                captureDocumentPresence: () => captureCrdtSlotPresence(input.document, key, toDocSafe),
                 allocateRevision: () => ++nextRevision,
                 trustProvenanceBaseOnReplay: input.trustProvenanceBaseOnReplay,
                 shouldAdvanceRevision: (pending) => {
@@ -2623,7 +2575,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                     // saw an empty document".
                     baseValue: current.flushBaseUnknown ? null : current.baseValue,
                     message: current.message,
-                    metadata: current.metadata === null ? null : freezeMetadata(current.metadata),
+                    metadata: current.metadata === null ? null : metadataJournal.freeze(current.metadata),
                     revision: current.revision,
                     value: current.value,
                 };
@@ -2796,20 +2748,26 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             return intendedValue;
         }
         settleUnscopedPredecessor(context.commitOwner);
+        // The snapshot must describe the document the rebase will reconcile
+        // over: the settlement may have just added or removed nodes.
+        const intentBaseDocumentPresence = captureBaseDocumentPresence();
         if (!writeMetadata || !rebasePending) {
             return intendedValue;
         }
         if (cachedValue === null) {
             return intendedValue;
         }
+        const rebased = rebasePending({
+            baseValue: intentBase,
+            pendingValue: intendedValue,
+            hydratedValue: cachedValue,
+            document: committedAuthorityDocument,
+            metadata,
+            flushBaseUnknown: false, // the new intent's base is this settled visible value
+            baseDocumentPresence: intentBaseDocumentPresence,
+        });
         return guardInboundValue(
-            rebasePending({
-                baseValue: intentBase,
-                pendingValue: intendedValue,
-                hydratedValue: cachedValue,
-                document: committedAuthorityDocument,
-                metadata,
-            }),
+            keepLocalRuntimeState(rebased, intendedValue, { keepLocalRuntimeState: true }),
             'visible'
         );
     };
@@ -2878,13 +2836,13 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             projectCachedValue(requestedValue, false);
             return;
         }
-        const capturedMetadata = captureWriteMetadata(intentBase, requestedValue, operation);
+        const capturedMetadata = metadataJournal.capture(intentBase, requestedValue, operation);
         const scopedValue = prepareScopedValueAfterPredecessor(context, requestedValue, intentBase, capturedMetadata);
         assertWriteAdmissionCurrent(context, admittedProjectionGeneration);
         const existingPending = pendingWritesByOwner.get(context.commitOwner);
         const pending = existingPending ?? createPendingWrite(context, capturedMetadata);
         if (existingPending) {
-            appendWriteMetadata(pending, capturedMetadata);
+            pending.metadata = metadataJournal.reduce(pending.metadata, capturedMetadata);
         }
         cachedValue = scopedValue;
         cachedRevision = ++nextRevision;
@@ -2893,7 +2851,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         pending.authoredWithDocumentAuthority = hasObservedDocumentAuthority;
     };
 
-    const adapter: AutomergeStorageAdapter<TData> = {
+    const adapter: AutomergeStorageAdapter<TData, TWriteMetadata> = {
         prepareSet(scope, requestedValue, stageValue, preparationOptions) {
             const captured = scope ? preparationScopes.get(scope) : undefined;
             const port = getAutomergeStoragePort();
@@ -3104,6 +3062,37 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             }
         },
 
+        readOwnPendingWriteMetadata(): TWriteMetadata | null {
+            // A preview keeps its own journal, confined to that preview: its writes never reach
+            // the real pending journal.
+            if (activeAutomergeStoragePreview) {
+                return (activeAutomergeStoragePreview.metadata.get(previewIdentity) ?? null) as TWriteMetadata | null;
+            }
+            const owner = getCurrentAutomergeStorageMutationOwner() ?? unscopedCommitOwner;
+            if (!owner) {
+                return null;
+            }
+            return pendingWritesByOwner.get(owner)?.metadata ?? null;
+        },
+
+        readPendingWriteMetadata(): readonly TWriteMetadata[] {
+            if (activeAutomergeStoragePreview) {
+                const previewJournal = (activeAutomergeStoragePreview.metadata.get(previewIdentity) ??
+                    null) as TWriteMetadata | null;
+                return previewJournal === null ? [] : [previewJournal];
+            }
+            const scopedOwner = getCurrentAutomergeStorageMutationOwner();
+            const visible: AdapterPendingWrite[] = [];
+            for (const [owner, pending] of pendingWritesByOwner) {
+                if (scopedOwner === undefined || owner === scopedOwner || owner === unscopedCommitOwner) {
+                    visible.push(pending);
+                }
+            }
+            return visible
+                .toSorted((left, right) => left.revision - right.revision)
+                .flatMap((pending) => (pending.metadata === null ? [] : [pending.metadata]));
+        },
+
         registerInboundSanitizer(sanitize): void {
             inboundSanitizersBySlot.set(getInboundSanitizerKey(docId, key), {
                 discardsRaw: discardsRaw ?? ((raw) => raw),
@@ -3145,7 +3134,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
 
         set(value: TData | null): void {
             if (activeAutomergeStoragePreview) {
-                setPreviewValue(activeAutomergeStoragePreview, value);
+                setPreviewValue(activeAutomergeStoragePreview, value, 'set');
                 return;
             }
             stageAdapterWrite(value, 'set');
@@ -3153,7 +3142,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
 
         clear(): void {
             if (activeAutomergeStoragePreview) {
-                setPreviewValue(activeAutomergeStoragePreview, null);
+                setPreviewValue(activeAutomergeStoragePreview, null, 'clear');
                 return;
             }
             stageAdapterWrite(null, 'clear');

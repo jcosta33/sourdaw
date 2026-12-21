@@ -1,6 +1,7 @@
 import { projectPendingFlush } from './projectPendingFlush';
 import { rebaseDurableFields } from './rebaseDurableFields';
 import { type CrdtEntityIdentityByField, type CrdtSlotPresence } from './reconcileCrdtSlot';
+import type { AutomergeStorageRebasePendingInput } from './types';
 
 export type RebaseablePendingWrite<TData, TWriteMetadata> = {
     baseDocumentPresence: CrdtSlotPresence | undefined;
@@ -54,13 +55,9 @@ export type RebaseAdapterPendingWritesInput<TData, TWriteMetadata> = {
     readonly toCrdt: ((value: TData) => Partial<TData>) | undefined;
     readonly sameDurableValue: (left: unknown, right: unknown) => boolean;
     readonly rebasePending:
-        | ((input: {
-              baseValue: TData | null;
-              pendingValue: TData | null;
-              hydratedValue: TData;
-              metadata: TWriteMetadata | null;
-              document: Readonly<Record<string, unknown>> | undefined;
-          }) => TData | null)
+        | ((
+              input: AutomergeStorageRebasePendingInput<TData, TWriteMetadata, Readonly<Record<string, unknown>>>
+          ) => TData | null)
         | undefined;
     readonly freezeMetadata: (metadata: TWriteMetadata) => TWriteMetadata;
     readonly guardInboundValue: (value: TData | null, purpose: 'baseline' | 'visible') => TData | null;
@@ -253,6 +250,8 @@ function computeRebasedValue<TData, TWriteMetadata>(input: {
                 hydratedValue: authorityValue,
                 document,
                 metadata,
+                flushBaseUnknown: pending.flushBaseUnknown,
+                baseDocumentPresence: pending.baseDocumentPresence,
             }),
             fieldRebase: null,
             reanchoredAuthority: true,
