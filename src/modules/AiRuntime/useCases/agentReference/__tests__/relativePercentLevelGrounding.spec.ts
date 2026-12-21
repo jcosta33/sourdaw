@@ -104,6 +104,8 @@ describe('a relative percent level request', () => {
         ['make Pad 5% louder', 'track-pad', 0.05, '5%'],
         ['lower Vocals by about 5%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals by exactly 5%', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals by a full 5%', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals by an additional 5%', 'track-vocals', 0.05, '5%'],
         ['turn Vocals down about 5%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals about 5%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals so it is 5% quieter', 'track-vocals', 0.05, '5%'],

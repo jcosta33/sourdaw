@@ -29,20 +29,17 @@ function namesPhrase(normalizedScope: string, phrase: string): boolean {
     return ` ${normalizedScope} `.includes(` ${phrase} `);
 }
 
-/** Only punctuation and spacing may separate a masked reference from the figure. */
-const PROJECT_REFERENCE_BOUNDARY_PATTERN = new RegExp(`${PROJECT_REFERENCE_MASK_GLYPH}[\\p{P}\\s]*$`, 'u');
-
 /**
- * The normalized words before the figure, or none when a masked project reference ends the
- * phrase: in "send □□ to □□ 4 dB lower" the connector "to" belongs to the reference behind it,
- * and normalizing the mask away would hand it to the figure.
+ * The normalized words before the figure, read only after the last masked project reference.
+ * A connector before that reference belongs to it: in "send □□ to □□ 4 dB lower" the "to"
+ * precedes the reference, and in "send □□ to the □□ about 4 dB" it belongs to "to the Reverb"
+ * rather than landing the figure. Normalizing the reference away would hand it to the figure.
  */
 function getPrecedingWords(maskedScope: string, number: PromptNumber): string[] {
     const precedingText = maskedScope.slice(0, number.index);
-    if (PROJECT_REFERENCE_BOUNDARY_PATTERN.test(precedingText)) {
-        return [];
-    }
-    return normalizePromptText(precedingText).split(' ');
+    const lastReference = precedingText.lastIndexOf(PROJECT_REFERENCE_MASK_GLYPH);
+    const phrase = lastReference === -1 ? precedingText : precedingText.slice(lastReference + 1);
+    return normalizePromptText(phrase).split(' ');
 }
 
 /**

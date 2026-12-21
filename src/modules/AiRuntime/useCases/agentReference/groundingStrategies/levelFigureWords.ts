@@ -108,6 +108,8 @@ export const REACH_HEDGE_WORDS: ReadonlySet<string> = new Set([
     'approximately',
     'approx',
     'exactly',
+    'full',
+    'additional',
     'nearly',
     'almost',
     'some',

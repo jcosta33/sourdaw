@@ -457,6 +457,8 @@ describe('a hedged decibel landing reads as the level it names', () => {
         ['raise Vocals to approximately 3 dB', 3],
         ['raise Vocals to exactly 3 dB', 3],
         ['raise Vocals to just 3 dB', 3],
+        ['raise Vocals to a full 3 dB', 3],
+        ['raise Vocals to an additional 3 dB', 3],
         ['raise Vocals to 3 dB', 3],
         ['put Vocals at about 3 dB', 3],
         ['set Vocals volume to about 3 dB', 3],
@@ -502,6 +504,31 @@ describe('a hedged decibel landing reads as the level it names', () => {
 
         expect(result.rejections).toEqual([]);
         expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: 'track-vocals', deltaDb } }]);
+    });
+
+    it.each([
+        'Lower the Snare send to the Drum Bus about 4 dB.',
+        'Lower the Snare send to the Drum Bus roughly 4 dB.',
+        'lower the Snare send to the Drum Bus just 4 dB',
+    ])('keeps the relative send change behind a destination reference in "%s"', (prompt) => {
+        const result = bridge(
+            [{ name: 'setSend', arguments: { trackId: 'track-snare', busId: 'track-drum-bus', deltaDb: -4 } }],
+            prompt
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([
+            {
+                type: 'setSend',
+                payload: {
+                    trackId: 'track-snare',
+                    busId: 'track-drum-bus',
+                    deltaDb: -4,
+                    expectedLevel: 1,
+                    expectedPreFader: false,
+                },
+            },
+        ]);
     });
 });
 
