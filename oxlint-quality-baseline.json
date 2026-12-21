@@ -916,7 +916,7 @@
             "count": 4
         },
         "sourdaw-craft/no-long-array-chain": {
-            "count": 2
+            "count": 1
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 16
@@ -14481,11 +14481,6 @@
     "src/modules/MIDI/useCases/midiNoteTransforms/restoreMidiClipNotes.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 2
-        }
-    },
-    "src/modules/MIDI/useCases/patternInstance/propagateParentChanges.ts": {
-        "eslint/complexity": {
-            "count": 1
         }
     },
     "src/modules/MIDI/useCases/readLegacyChordTrackMigration.ts": {
