@@ -123,6 +123,7 @@ import {
     type SyncopatedArpeggioRequestScope,
 } from './getSyncopatedArpeggioPromptScope';
 import { getUnresolvedClipProtectionMembers } from './getUnresolvedClipProtectionMembers';
+import { appliesOneScopeToCompilerExpansion } from './groundingStrategies/appliesOneScopeToCompilerExpansion';
 import { bindDecibelFiguresToReferences } from './groundingStrategies/bindDecibelFiguresToReferences';
 import {
     classifyPromptDecibelFigures,
@@ -134,9 +135,7 @@ import {
     type ClearSolosRestrictionActionSpan,
 } from './groundingStrategies/collectClearSolosRestrictionClauses';
 import { resolveCommandScopeOverride } from './groundingStrategies/commandScopeOverrideStrategy';
-import { continuesLevelChange } from './groundingStrategies/continuesLevelChange';
-import { continuesOntoNonTrackObject } from './groundingStrategies/continuesOntoNonTrackObject';
-import { continuesPurePercentList } from './groundingStrategies/continuesPurePercentList';
+import { continuesActionFaderLevel } from './groundingStrategies/continuesActionFaderLevel';
 import { describeLinearLevelFormRefusal } from './groundingStrategies/describeLinearLevelFormRefusal';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
 import { findConnectorBoundNumber } from './groundingStrategies/findConnectorBoundNumber';
@@ -1204,47 +1203,6 @@ function getProposedCreationNames(
     );
 }
 
-/**
- * Whether one explicit scope stands for the compiler's expansion of its targets. A pure percent list names each
- * track once, so a call for every named track is owed whatever the route.
- */
-function appliesOneScopeToCompilerExpansion(input: {
-    callCount: number;
-    compilerExpandedTargets: boolean;
-    inPurePercentList: boolean;
-    referenceSlotCount: number;
-    scopeCount: number;
-}): boolean {
-    return (
-        input.compilerExpandedTargets &&
-        input.scopeCount === 1 &&
-        !(input.inPurePercentList && input.referenceSlotCount !== input.callCount)
-    );
-}
-
-/**
- * Whether a clause continues the level change before it onto this action's own fader: one more track
- * reference and its figure in decibels or percent, naming no other fader and no object other than a track.
- */
-function continuesActionFaderLevel(input: {
-    actionName: string;
-    clause: PromptClause;
-    context: ProjectContext;
-    decibelLevelForms: readonly ('absolute-decibel' | 'relative-decibel')[];
-    groundingRules: GroundingRules;
-    inPurePercentList: boolean;
-    previousScope: ActionPromptScope | undefined;
-}): boolean {
-    const { actionName, clause, context } = input;
-    return (
-        input.previousScope?.coordinatedTargets === undefined &&
-        (continuesLevelChange(clause, input.decibelLevelForms, input.previousScope, context) ||
-            (input.inPurePercentList && continuesPurePercentList(clause, input.previousScope, context))) &&
-        !namesLevelOutsideActionFader(actionName, clause, context) &&
-        !continuesOntoNonTrackObject(input.groundingRules.targetRules[0]?.capability, clause, context)
-    );
-}
-
 /** Whether a track fader clause stating a decibel figure reads in the one level-clause shape. */
 function readsAsTrackLevelClause(
     actionName: string,
@@ -1871,9 +1829,9 @@ function resolveActionPromptScope({
                 clause,
                 context,
                 decibelLevelForms,
-                groundingRules,
                 inPurePercentList,
                 previousScope,
+                targetCapability: groundingRules.targetRules[0]?.capability,
             })
         ) {
             if (previousScope) {
