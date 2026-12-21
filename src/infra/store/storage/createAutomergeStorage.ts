@@ -2197,7 +2197,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         const visibleBefore = cachedValue;
         reprojectCommittedValue();
         recomputeCachedValue();
-        if (!Object.is(visibleBefore, cachedValue)) {
+        if (!Object.is(visibleBefore, cachedValue) && !sameDurableValue(visibleBefore, cachedValue)) {
             notifyDeferredChange();
         }
     };
@@ -2263,7 +2263,8 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         }
     };
 
-    const projectCachedValue = (value: TData | null, notify: boolean, { retireDeferred = false } = {}): void => {
+    type ProjectCachedValueOptions = { readonly retireDeferredBaseline?: boolean; readonly reprojectPending?: boolean };
+    const projectCachedValue = (value: TData | null, notify: boolean, options?: ProjectCachedValueOptions): void => {
         const visibleBefore = cachedValue;
         const visiblePending = [...pendingWritesByOwner.values()].find(
             (pending) => pending.revision === cachedRevision
@@ -2274,7 +2275,12 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             committedCacheValue = value;
             absencePresentation = value === null ? 'null' : 'default';
         }
-        if (retireDeferred && committedCacheIsDeferred) {
+        if (options?.reprojectPending) {
+            for (const pending of pendingWritesByOwner.values()) {
+                pending.value = value;
+            }
+        }
+        if (options?.retireDeferredBaseline === true && committedCacheIsDeferred) {
             committedCacheValue = value;
             committedCacheIsDeferred = false;
             absencePresentation = value === null ? 'null' : 'default';
@@ -3126,8 +3132,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
          * It never authors shared truth. Every revision counter is deliberately
          * left where it was:
          *
-         * - `lastHydratedJson` / `lastHydratedHeads` describe the document,
-         *   which has not changed.
+         * - `lastHydratedJson` / `lastHydratedHeads` describe the document, which has not changed.
          * - `committedCacheRevision` and `committedSetRevision` mean "a commit
          *   landed and superseded older writes". No commit landed here.
          *   Advancing `committedSetRevision` in particular makes
@@ -3149,19 +3154,16 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
          * a pending nothing rebased still carries exactly what its use case
          * set.
          *
-         * If you are adding a sanitizer, know what this relies on. It is
-         * reached only when a sanitizer returns a value that is not reference-
-         * identical to its input, so a sanitizer that short-circuits on accept
-         * (`if (is_exact_X(value)) { return value; }`) keeps clean hydrates off
-         * this path entirely. One that always rebuilds reaches it on *every*
-         * hydrate, and this correction is deliberately blunt: it does not check
-         * whether the rebase actually blended the visible pending or merely
-         * touched its revision, and it does not exempt a scoped transactional
-         * write. Those distinctions do not matter while clean values never get
-         * here — give a new sanitizer the accept path and keep it that way.
+         * If you are adding a sanitizer, know what this relies on. It is reached only when a sanitizer returns a value
+         * that is not reference-identical to its input, so a sanitizer that short-circuits on accept (`if
+         * (is_exact_X(value)) { return value; }`) keeps clean hydrates off this path entirely. One that always rebuilds
+         * reaches it on *every* hydrate, and this correction is deliberately blunt: it does not check whether the
+         * rebase actually blended the visible pending or merely touched its revision, and it does not exempt a scoped
+         * transactional write. Those distinctions do not matter while clean values never get here — give a new
+         * sanitizer the accept path and keep it that way.
          */
-        setProjected(value: TData | null, options?: { readonly retireDeferredBaseline?: boolean }): void {
-            projectCachedValue(value, true, { retireDeferred: options?.retireDeferredBaseline === true });
+        setProjected(value: TData | null, options?: ProjectCachedValueOptions): void {
+            projectCachedValue(value, true, options);
         },
 
         isSupported(): boolean {

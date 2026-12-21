@@ -315,6 +315,95 @@ describe('createAutomergeStorage — non-committing write terminals', () => {
             expect(doc.state).toEqual(documentSlot);
         });
 
+        it('re-projects every pending write when a device switch lands while two overlap', () => {
+            type View = 'A' | 'B';
+            type ViewState = { view: View; processors: string[] };
+            const { doc, port } = createTestPort();
+            const documentSlot: { racks: Record<View, string[]> } = {
+                racks: { A: ['chord-a'], B: ['arp-b'] },
+            };
+            doc.state = documentSlot;
+            configureAutomergeStoragePort(port);
+            let view: View = 'B';
+            const storage = createAutomergeStorage<ViewState>('root', 'state', {
+                fromCrdt: (value) => ({
+                    view,
+                    processors: (value as unknown as typeof documentSlot).racks[view],
+                }),
+                reprojectCommittedOnAbort: true,
+            });
+            expect(storage.hydrate?.()).toBe(true);
+
+            const first = runWithAutomergeStorageTransaction(undefined, () => {
+                storage.set({ view: 'B', processors: ['arp-b', 'first'] });
+            });
+            const second = runWithAutomergeStorageTransaction(undefined, () => {
+                storage.set({ view: 'B', processors: ['arp-b', 'second'] });
+            });
+
+            view = 'A';
+            storage.setProjected?.({ view: 'A', processors: ['chord-a'] }, { reprojectPending: true });
+            expect(storage.get()).toEqual({ view: 'A', processors: ['chord-a'] });
+
+            second.abort();
+            expect(storage.get()).toEqual({ view: 'A', processors: ['chord-a'] });
+
+            first.abort();
+            expect(storage.get()).toEqual({ view: 'A', processors: ['chord-a'] });
+        });
+
+        it('keeps the older pending value visible when a newer overlapping write aborts on the same view', () => {
+            const { doc, port } = createTestPort();
+            doc.state = { processors: ['arp-b'] };
+            configureAutomergeStoragePort(port);
+            const storage = createAutomergeStorage<{ processors: string[] }>('root', 'state');
+            expect(storage.hydrate?.()).toBe(true);
+
+            const first = runWithAutomergeStorageTransaction(undefined, () => {
+                storage.set({ processors: ['arp-b', 'first'] });
+            });
+            const second = runWithAutomergeStorageTransaction(undefined, () => {
+                storage.set({ processors: ['arp-b', 'second'] });
+            });
+
+            second.abort();
+            expect(storage.get()).toEqual({ processors: ['arp-b', 'first'] });
+            expect(doc.state).toEqual({ processors: ['arp-b'] });
+
+            first.abort();
+            expect(storage.get()).toEqual({ processors: ['arp-b'] });
+        });
+
+        it('does not notify when a view switch and abort leave the same visible content', () => {
+            type View = 'A' | 'B';
+            type ViewState = { view: View; processors: string[] };
+            const { doc, port } = createTestPort();
+            doc.state = { racks: { A: ['chord-a'], B: ['arp-b'] } };
+            configureAutomergeStoragePort(port);
+            let view: View = 'B';
+            const storage = createAutomergeStorage<ViewState>('root', 'state', {
+                fromCrdt: (value) => ({
+                    view,
+                    processors: (value as unknown as { racks: Record<View, string[]> }).racks[view],
+                }),
+                reprojectCommittedOnAbort: true,
+            });
+            expect(storage.hydrate?.()).toBe(true);
+
+            const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+                storage.set({ view: 'B', processors: ['arp-b', 'edited-b'] });
+            });
+            view = 'A';
+            storage.setProjected?.({ view: 'A', processors: ['chord-a'] });
+
+            const notified: unknown[] = [];
+            storage.subscribe?.(() => notified.push(storage.get()));
+            transaction.abort();
+
+            expect(storage.get()).toEqual({ view: 'A', processors: ['chord-a'] });
+            expect(notified).toEqual([]);
+        });
+
         it('does not re-project a retained deferred baseline when a pending write aborts', () => {
             const storage = createAutomergeStorage<{ count: number }>('root', 'state', {
                 reprojectCommittedOnAbort: true,

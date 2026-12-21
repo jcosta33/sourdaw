@@ -761,12 +761,10 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             storage.flushPendingUnscopedWrite();
         },
         setActiveDevice: (deviceId) => {
-            // No-op unless the resolved device changed: this fires on every
-            // track-store notification, and re-projecting an unchanged device
-            // would overwrite a still-pending rack edit with the (older)
-            // decoded rack — the storage layer's `setProjected` replaces the
-            // visible pending's value (its sanitizer contract), silently
-            // reverting the edit.
+            // No-op unless the resolved device changed: this fires on every track-store notification, and
+            // re-projecting an unchanged device would overwrite a still-pending rack edit with the older
+            // decoded rack — `setProjected` replaces the visible pending's value (its sanitizer contract),
+            // silently reverting the edit.
             if (deviceId === projectedDeviceId) {
                 return;
             }
@@ -775,7 +773,8 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             // write and notifies the store's subscribers when it changed.
             // The view moves to the device's rack as it stands with its pending writes, so a later `set`
             // is authored against the rack the musician sees rather than the older committed one.
-            storage.setProjected?.(buildStoredViewState(deviceId), { retireDeferredBaseline: true });
+            const viewState = buildStoredViewState(deviceId);
+            storage.setProjected?.(viewState, { retireDeferredBaseline: true, reprojectPending: true });
         },
         viewedDeviceId: authoringDeviceId,
         readRack: readCurrentRack,

@@ -26,13 +26,17 @@ vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
 // The runtime port is the one seam mocked: `applyYeastControlProjection` awaits it, so a gate the
 // test holds keeps the edit's storage transaction open while the selection moves.
+type RuntimeGateEntry = { resolve: () => void; reject: (error: Error) => void };
+
 const runtimeGate: {
     hold: boolean;
+    pending: RuntimeGateEntry[];
     release: (() => void) | null;
     reject: ((error: Error) => void) | null;
     status: 'ready' | 'unavailable';
 } = {
     hold: false,
+    pending: [],
     release: null,
     reject: null,
     status: 'ready',
@@ -50,6 +54,7 @@ vi.mock('../../engine/yeastRuntime', async (importOriginal) => ({
         await new Promise<void>((resolve, reject) => {
             runtimeGate.release = resolve;
             runtimeGate.reject = reject;
+            runtimeGate.pending.push({ resolve, reject });
         });
     }),
     getYeastRuntimeStatus: () => runtimeGate.status,
@@ -66,6 +71,7 @@ const DEVICE_B = 'yeast-b';
 const CHORD_A = 'chord-a';
 const ARP_B = 'arp-b';
 const ORIGINAL_RATE = 8;
+const FIRST_RATE = 10;
 const EDITED_RATE = 14;
 
 function midiTrack(id: string, deviceId: string): ReturnType<typeof createTrack> {
@@ -111,6 +117,7 @@ describe('a Yeast parameter edit committed while the selection moves to another 
         });
         setArrangementEventBus({ emit: async () => {} });
         runtimeGate.hold = false;
+        runtimeGate.pending = [];
         runtimeGate.release = null;
         runtimeGate.reject = null;
         runtimeGate.status = 'ready';
@@ -141,7 +148,10 @@ describe('a Yeast parameter edit committed while the selection moves to another 
     });
 
     afterEach(() => {
-        runtimeGate.release?.();
+        for (const gate of runtimeGate.pending.splice(0)) {
+            gate.resolve();
+        }
+        runtimeGate.release = null;
         runtimeGate.reject = null;
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
@@ -374,5 +384,60 @@ describe('a Yeast parameter edit committed while the selection moves to another 
         expect(persistedRack(document, DEVICE_A)).toEqual(rackABefore);
         expect(persistedRack(document, DEVICE_B)).toEqual(rackBBefore);
         expect(persistedRate(document, DEVICE_B, ARP_B)).toBe(ORIGINAL_RATE);
+    });
+
+    it('re-projects the new device view for every overlapping pending edit after a switch and abort', async () => {
+        runtimeGate.hold = true;
+
+        const firstEntered = new Promise<void>((resolve) => {
+            enteredResolvers.resolve = resolve;
+        });
+        const first = executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { processorId: ARP_B, paramId: 'rate_denom', value: FIRST_RATE, deviceId: DEVICE_B },
+        });
+        await firstEntered;
+
+        const secondEntered = new Promise<void>((resolve) => {
+            enteredResolvers.resolve = resolve;
+        });
+        const second = executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { processorId: ARP_B, paramId: 'rate_denom', value: EDITED_RATE, deviceId: DEVICE_B },
+        });
+        await secondEntered;
+
+        selectTrack(TRACK_A);
+
+        const runtimeError = new Error('runtime projection failed');
+        runtimeGate.pending[1]?.reject(runtimeError);
+        await expect(second).rejects.toBe(runtimeError);
+        flushAutomergeStorageWrites();
+
+        expect(yeastStore.value?.processors.map((processor) => processor.id)).toEqual([CHORD_A]);
+        expect(readYeastRack(DEVICE_A).processors.map((processor) => processor.id)).toEqual([CHORD_A]);
+        expect(readYeastRack(DEVICE_B).processors.map((processor) => processor.id)).toEqual([ARP_B]);
+
+        runtimeGate.hold = false;
+        runtimeGate.pending[0]?.resolve();
+        await first;
+        flushAutomergeStorageWrites();
+
+        expect(persistedRate(document, DEVICE_B, ARP_B)).toBe(FIRST_RATE);
+        expect(yeastStore.value?.processors.map((processor) => processor.id)).toEqual([CHORD_A]);
+        expect(readYeastRack(DEVICE_A).processors.map((processor) => processor.id)).toEqual([CHORD_A]);
+        const rackBAfterOlderCommit = persistedRack(document, DEVICE_B);
+
+        await expect(
+            executeAppAction({
+                type: 'setYeastProcessorParam',
+                payload: { processorId: ARP_B, paramId: 'rate_denom', value: EDITED_RATE, deviceId: DEVICE_A },
+            })
+        ).rejects.toSatisfy(isAppActionConflictError);
+        flushAutomergeStorageWrites();
+
+        expect(persistedRack(document, DEVICE_A)).toEqual(rackABefore);
+        expect(persistedRack(document, DEVICE_B)).toEqual(rackBAfterOlderCommit);
+        expect(persistedRate(document, DEVICE_B, ARP_B)).toBe(FIRST_RATE);
     });
 });

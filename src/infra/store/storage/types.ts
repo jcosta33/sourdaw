@@ -64,12 +64,17 @@ export type StorageAdapter<TData> = {
      *  must remain byte-for-byte available to the newer build that authored
      *  it, while this build exposes only a safe empty projection.
      *
-     *  `options.retireDeferredBaseline` is set when `value` is a
-     *  document-decoded projection for a new view (a device switch), so a
-     *  retained deferred baseline is retired. Omit it for a sanitizer
-     *  projection derived from the stored value, which must not make a
-     *  never-documented baseline trusted (#5268). */
-    setProjected?(value: TData | null, options?: { readonly retireDeferredBaseline?: boolean }): void;
+     *  Options are for a document-decoded view-state projection for a new view
+     *  (a device switch), never for a sanitizer projection derived from the
+     *  stored value. `retireDeferredBaseline` retires a retained deferred
+     *  baseline; `reprojectPending` replaces every pending write's provisional
+     *  value with this view while keeping its revision, order, base and
+     *  metadata, so any abort reveals the current view. Sanitizers omit both,
+     *  so a never-documented baseline never becomes trusted (#5268). */
+    setProjected?(
+        value: TData | null,
+        options?: { readonly retireDeferredBaseline?: boolean; readonly reprojectPending?: boolean }
+    ): void;
     /** Decide whether one sanitizer input must be projected rather than
      *  repaired. Shared adapters omit this and always project; versioned local
      *  adapters use it to quarantine only explicit unsupported schemas. */
