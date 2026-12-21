@@ -147,6 +147,10 @@ function pastTypes(): string[] {
     return (undoStore.value?.past ?? []).map((entry) => (entry.kind === 'action' ? entry.action.type : entry.kind));
 }
 
+function futureTypes(): string[] {
+    return (undoStore.value?.future ?? []).map((entry) => (entry.kind === 'action' ? entry.action.type : entry.kind));
+}
+
 function vocalColor(): string | undefined {
     return trackStore.value?.tracks.find((track) => track.id === TRACK_ID)?.color;
 }
@@ -158,6 +162,8 @@ function getSoloSafe(): boolean | undefined {
 describe('loop and soloSafe undo entries in session reload', () => {
     let originalCreateStereoPanner: PropertyDescriptor | undefined;
     let audioContextRef: AudioContext | null = null;
+    let notifications: ReturnType<typeof createEventBus<NotificationEvents>>;
+    let warnings: NotifyPayload[];
 
     beforeEach(() => {
         fillActionDispatchRegisteredPorts();
@@ -185,7 +191,12 @@ describe('loop and soloSafe undo entries in session reload', () => {
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
         registerProjectSlotProjections();
-        setNotificationEventBus(createEventBus<NotificationEvents>());
+        notifications = createEventBus<NotificationEvents>();
+        warnings = [];
+        notifications.on('ui.notify', (payload) => {
+            warnings.push(payload);
+        });
+        setNotificationEventBus(notifications);
         sessionStorage.removeItem(UNDO_SESSION_KEY);
         clearUndoHistory();
         registerProduction();
@@ -478,10 +489,15 @@ describe('loop and soloSafe undo entries in session reload', () => {
         }
     );
 
-    it('conflicts on post-reload undo when a peer reverted soloSafe to the replacement value', async () => {
+    it('keeps a peer-reverted soloSafe conflict head retryable on undo and steps over to undo the older track-color edit', async () => {
         primeProject();
         flushAutomergeStorageWrites();
         reconcile();
+        const originalColor = vocalColor();
+        if (originalColor === undefined) {
+            throw new Error('Expected the vocal track color');
+        }
+        expect(originalColor).not.toBe('#ff5500');
 
         await executeAppAction({ type: 'setTrackColor', payload: { trackId: TRACK_ID, color: '#ff5500' } });
         await executeAppAction({ type: 'setSoloSafe', payload: { trackId: TRACK_ID, soloSafe: true } });
@@ -502,13 +518,28 @@ describe('loop and soloSafe undo entries in session reload', () => {
         const result = await undo();
         expect(result.headConsumed).toBe(false);
         expect(getSoloSafe()).toBe(false);
-        expect(pastTypes()).toEqual(['setTrackColor', 'setSoloSafe']);
+        expect(vocalColor()).toBe(originalColor);
+        expect(pastTypes()).toEqual(['setSoloSafe']);
+        expect(futureTypes()).toEqual(['setTrackColor']);
+        await notifications.waitForIdle();
+        expect(warnings).toEqual([
+            { message: 'Cannot undo "Enable solo safe": project state has changed', level: 'warning' },
+            {
+                message: 'Skipped "Enable solo safe": project state has changed; undid "Set track color"',
+                level: 'warning',
+            },
+        ]);
     });
 
-    it('conflicts on post-reload undo when a peer reverted loop region to the replacement value', async () => {
+    it('keeps a peer-reverted loop-region conflict head retryable on undo and steps over to undo the older track-color edit', async () => {
         primeProject();
         flushAutomergeStorageWrites();
         reconcile();
+        const originalColor = vocalColor();
+        if (originalColor === undefined) {
+            throw new Error('Expected the vocal track color');
+        }
+        expect(originalColor).not.toBe('#ff5500');
 
         await executeAppAction({ type: 'setTrackColor', payload: { trackId: TRACK_ID, color: '#ff5500' } });
         await executeAppAction({ type: 'setLoopRegion', payload: { startBeat: 4, endBeat: 12 } });
@@ -525,6 +556,20 @@ describe('loop and soloSafe undo entries in session reload', () => {
         const result = await undo();
         expect(result.headConsumed).toBe(false);
         expect(transportStore.value).toMatchObject({ loopStart: 0, loopEnd: 0, isLooping: false });
-        expect(pastTypes()).toEqual(['setTrackColor', 'setLoopRegion']);
+        expect(vocalColor()).toBe(originalColor);
+        expect(pastTypes()).toEqual(['setLoopRegion']);
+        expect(futureTypes()).toEqual(['setTrackColor']);
+        await notifications.waitForIdle();
+        expect(warnings).toEqual([
+            {
+                message: 'Cannot undo "Set loop region from beat 4 to 12": project state has changed',
+                level: 'warning',
+            },
+            {
+                message:
+                    'Skipped "Set loop region from beat 4 to 12": project state has changed; undid "Set track color"',
+                level: 'warning',
+            },
+        ]);
     });
 });
