@@ -458,16 +458,19 @@ describe('createTrackFreezeSourceSignature', () => {
 
         it.each(SOURCE_IDS)('binds sourceId %s to the owner mapping', (sourceId) => {
             const chunk = chunkWithAssignments([assignment({ sourceId })]);
+            expect(resolveNativeBacteriaModAssignments(chunk)).not.toBeNull();
             expect(bacteriaSignature(chunk)).toBe(ownerSignature(chunk));
         });
 
         it.each(TARGET_PARAMS)('binds target %s to the owner mapping', (targetParam) => {
             const chunk = chunkWithAssignments([assignment({ targetParam })]);
+            expect(resolveNativeBacteriaModAssignments(chunk)).not.toBeNull();
             expect(bacteriaSignature(chunk)).toBe(ownerSignature(chunk));
         });
 
         it('binds the mix target to the owner mapping', () => {
             const chunk = chunkWithAssignments([assignment({ targetParam: 'mix' })]);
+            expect(resolveNativeBacteriaModAssignments(chunk)).not.toBeNull();
             expect(bacteriaSignature(chunk)).toBe(ownerSignature(chunk));
         });
 

@@ -501,6 +501,58 @@ describe('Bacteria snapshot persistence round-trip', () => {
         expectCapturePopulated(container, 'A');
     });
 
+    it('applies a legacy six-key factory patch only to modAssignments and keeps its snapshot and export siblings', async () => {
+        const savedSnapshots: BacteriaSnapshot[] = [
+            { id: 'A', name: 'A', paramValues: { mix: 0.2 } },
+            { id: 'B', name: 'B', paramValues: { mix: 0.4 } },
+            { id: 'C', name: 'C', paramValues: { mix: 0.6 } },
+            { id: 'D', name: 'D', paramValues: { mix: 0.8 } },
+        ];
+        const modAssignmentsState = toBacteriaModAssignmentsState(ROWS);
+        seedBacteriaTrack([
+            device(
+                DEVICE,
+                { mix: 0.5, band0_drive: 25, band0_filterCutoff: 8000 },
+                {
+                    version: 1,
+                    data: {
+                        ...modAssignmentsState.data,
+                        ...toBacteriaSnapshotsState(savedSnapshots).data,
+                        exportMetadata: { label: 'Guitar' },
+                    },
+                }
+            ),
+            device(SENTINEL, { mix: 0.42 }),
+        ]);
+
+        const replacement: BacteriaModAssignment[] = [
+            { sourceId: 'lfo1', targetParam: 'mix', amount: -0.3, bipolar: true },
+        ];
+        const legacyPayload = {
+            trackId: TRACK,
+            deviceId: DEVICE,
+            deviceIds: [DEVICE, SENTINEL],
+            label: 'Load Bitcrush Cascade',
+            before: { name: 'Init', deviceState: modAssignmentsState, parameterValues: { mix: 0.5 } },
+            after: {
+                name: 'Bitcrush Cascade',
+                deviceState: toBacteriaModAssignmentsState(replacement),
+                parameterValues: { mix: 0.75 },
+            },
+        };
+        expect(Object.keys(legacyPayload)).toHaveLength(6);
+
+        await executeAppAction({ type: 'setBacteriaFactoryPatch', payload: legacyPayload });
+
+        const written = rawDevice(DEVICE);
+        expect(written.deviceState?.data).toEqual({
+            modAssignments: replacement,
+            snapshots: savedSnapshots,
+            exportMetadata: { label: 'Guitar' },
+        });
+        expect(written.parameterValues).toEqual({ mix: 0.75, band0_drive: 25, band0_filterCutoff: 8000 });
+    });
+
     it('returns the store to default corners when a redone addDevice has no snapshots chunk', async () => {
         const ADDED_DEVICE = 'bacteria-added';
         await act(async () => {
