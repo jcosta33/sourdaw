@@ -240,6 +240,58 @@ describe('project-wide entity id collision guards', () => {
         expect(handleDuplicateTrack.validate?.(action, contextFor(action, [earlier]))).toBe(false);
     });
 
+    it('describes duplicateTrack after the prefix removes its destination track', () => {
+        const source = TrackDummy.create({
+            id: 'track-dup-source',
+            kind: 'audio',
+            activeAlternativeId: 'alt-track-dup-source',
+            alternatives: [{ id: 'alt-track-dup-source', name: 'Alternative 1', clips: [] }],
+        });
+        const target = TrackDummy.create({
+            id: 'track-dup-freed',
+            kind: 'audio',
+            activeAlternativeId: 'alt-track-dup-freed',
+            alternatives: [{ id: 'alt-track-dup-freed', name: 'Alternative 1', clips: [] }],
+        });
+        seed([source, target]);
+        const earlier: Extract<AppAction, { type: 'removeTrack' }> = {
+            type: 'removeTrack',
+            payload: { trackId: target.id },
+        };
+        const action: Extract<AppAction, { type: 'duplicateTrack' }> = {
+            type: 'duplicateTrack',
+            payload: { trackId: source.id, targetTrackId: target.id },
+        };
+        const context = contextFor(action, [earlier]);
+
+        expect(handleDuplicateTrack.validate?.(action, context)).toBe(true);
+        expect(handleDuplicateTrack.describe(action, context)?.inverseAction).not.toBeNull();
+    });
+
+    it('still refuses duplicateTrack with a live destination in context mode', () => {
+        const source = TrackDummy.create({
+            id: 'track-dup-source',
+            kind: 'audio',
+            activeAlternativeId: 'alt-track-dup-source',
+            alternatives: [{ id: 'alt-track-dup-source', name: 'Alternative 1', clips: [] }],
+        });
+        const target = TrackDummy.create({
+            id: 'track-dup-live',
+            kind: 'audio',
+            activeAlternativeId: 'alt-track-dup-live',
+            alternatives: [{ id: 'alt-track-dup-live', name: 'Alternative 1', clips: [] }],
+        });
+        seed([source, target]);
+        const action: Extract<AppAction, { type: 'duplicateTrack' }> = {
+            type: 'duplicateTrack',
+            payload: { trackId: source.id, targetTrackId: target.id },
+        };
+        const context = contextFor(action);
+
+        expect(handleDuplicateTrack.validate?.(action, context)).toBe(false);
+        expect(handleDuplicateTrack.describe(action, context)?.inverseAction).toBeNull();
+    });
+
     it('lets addTrack validate and describe reuse a device id removed earlier in the batch', () => {
         seed([projectWithHeldIds()]);
         const earlier: Extract<AppAction, { type: 'removeDevice' }> = {

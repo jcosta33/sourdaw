@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ClipDummy } from '../../__tests__/ClipDummy';
 import { TrackDummy } from '../../__tests__/TrackDummy';
-import { projectEntityIdsCollide, projectUsesEntityId } from '../ProjectEntityIds';
+import { hasRepeatedEntityId, projectEntityIdsCollide, projectUsesEntityId } from '../ProjectEntityIds';
 
 describe('projectUsesEntityId', () => {
     const track = TrackDummy.create({
@@ -43,5 +43,12 @@ describe('projectEntityIdsCollide', () => {
             clips: [ClipDummy.create({ id: 'id-clip', trackId: 'id-track' })],
         });
         expect(projectEntityIdsCollide({ tracks: [track] }, ['fresh', 'id-clip'])).toBe(true);
+    });
+});
+
+describe('hasRepeatedEntityId', () => {
+    it('accepts distinct ids and rejects an id repeated earlier in the list', () => {
+        expect(hasRepeatedEntityId(['id-a', 'id-b'])).toBe(false);
+        expect(hasRepeatedEntityId(['id-a', 'id-b', 'id-a'])).toBe(true);
     });
 });

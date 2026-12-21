@@ -2,6 +2,7 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerAfterCommit, type HandlerValidationContext } from '#/utils/handlerContract';
 import { runAllAsyncEffects } from '#/utils/runEffects';
 
+import { hasRepeatedEntityId } from '../../models/ProjectEntityIds';
 import { trackEntityIds } from '../../models/TrackUsesEntityId';
 import { decodeTrackSnapshot } from '../../stores/trackStore';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
@@ -21,20 +22,15 @@ function batchRestoreTracksFor(ordered: readonly RestoreTrackSnapshot[]): { trac
 }
 
 function restoreSnapshotsCollide(ordered: readonly RestoreTrackSnapshot[]): boolean {
-    const seen = new Set<string>();
+    const ids: string[] = [];
     for (const restore of ordered) {
         const decoded = decodeTrackSnapshot(restore.trackSnapshot);
         if (decoded === null) {
             return true;
         }
-        for (const id of trackEntityIds(decoded)) {
-            if (seen.has(id)) {
-                return true;
-            }
-            seen.add(id);
-        }
+        ids.push(...trackEntityIds(decoded));
     }
-    return false;
+    return hasRepeatedEntityId(ids);
 }
 
 function validateRestoreTracks(action: RestoreTracksAction, context: HandlerValidationContext): boolean {

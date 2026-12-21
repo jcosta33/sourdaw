@@ -148,6 +148,7 @@ import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/
 import {
     clearUndoHistory,
     executeAppAction,
+    executeAppActionBatch,
     redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -310,6 +311,40 @@ describe('handleDuplicateTrack atomic integration', () => {
         await undo();
 
         expect(trackStore.value!.tracks.map((track) => track.id)).toEqual(['track-1']);
+    });
+
+    it('duplicates into a destination freed by the prefix and undo restores the original track', async () => {
+        const originalTarget = TrackDummy.create({
+            id: 'track-a',
+            name: 'Original A',
+            kind: 'audio',
+            activeAlternativeId: 'alt-track-a',
+            alternatives: [{ id: 'alt-track-a', name: 'Alternative 1', clips: [] }],
+        });
+        const source = sourceTrack();
+        trackStore.set({ tracks: [source, originalTarget], selectedTrackId: 'track-1', ghostClips: [] });
+
+        const result = await executeAppActionBatch(
+            [
+                { type: 'removeTrack', payload: { trackId: 'track-a' } },
+                { type: 'duplicateTrack', payload: { trackId: 'track-1', targetTrackId: 'track-a' } },
+            ],
+            {
+                groupId: 'duplicate-to-removed-destination',
+                groupLabel: 'Remove then duplicate track',
+                requireCompensation: true,
+            }
+        );
+
+        expect(result.status).toBe('committed');
+        expect(trackStore.value!.tracks.map((track) => track.id)).toEqual(['track-1', 'track-a']);
+        expect(trackStore.value!.tracks.find((track) => track.id === 'track-a')?.name).toBe('Source (copy)');
+
+        await undo();
+
+        expect(trackStore.value!.tracks.map((track) => track.id)).toEqual(['track-1', 'track-a']);
+        expect(trackStore.value!.tracks.find((track) => track.id === 'track-a')).toEqual(originalTarget);
+        expect(trackStore.value!.tracks.find((track) => track.id === 'track-1')).toEqual(source);
     });
 
     it('redoes the exact copy it undid, so a second undo removes it again', async () => {

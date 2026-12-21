@@ -49,6 +49,20 @@ function clipAction(id: string): Extract<AppAction, { type: 'addClip' }> {
     };
 }
 
+function restoreAlternativeStateAction(
+    trackId: string,
+    replacement: {
+        alternatives: readonly { id: string; name: string; clips: Track['clips'] }[];
+        activeAlternativeId: string;
+        clips: Track['clips'];
+    }
+): Extract<AppAction, { type: 'restoreTrackAlternativeState' }> {
+    return {
+        type: 'restoreTrackAlternativeState',
+        payload: { trackId, expected: replacement, replacement },
+    };
+}
+
 describe('hasProjectEntityIdCollision', () => {
     beforeEach(() => {
         seed([]);
@@ -240,5 +254,42 @@ describe('hasProjectEntityIdCollision', () => {
         const current = clipAction('alt-reused');
 
         expect(hasProjectEntityIdCollision('alt-reused', contextFor(current, [created, removed]))).toBe(false);
+    });
+
+    it("frees the active alternative's replacement clips when a later prefix deletes it", () => {
+        seed([TrackDummy.create({ id: 'track-live', kind: 'audio' })]);
+        const activeClip = ClipDummy.create({ id: 'clip-active-restored', trackId: 'track-live' });
+        const inactiveClip = ClipDummy.create({ id: 'clip-inactive-restored', trackId: 'track-live' });
+        const restore = restoreAlternativeStateAction('track-live', {
+            alternatives: [
+                { id: 'alt-active', name: 'Active', clips: [] },
+                { id: 'alt-inactive', name: 'Inactive', clips: [inactiveClip] },
+            ],
+            activeAlternativeId: 'alt-active',
+            clips: [activeClip],
+        });
+        const removed: Extract<AppAction, { type: 'deleteTrackAlternative' }> = {
+            type: 'deleteTrackAlternative',
+            payload: { trackId: 'track-live', alternativeId: 'alt-active' },
+        };
+        const current = clipAction(activeClip.id);
+
+        expect(hasProjectEntityIdCollision(activeClip.id, contextFor(current, [restore, removed]))).toBe(false);
+    });
+
+    it('sees a clip id held by a replacement inactive alternative earlier in the batch', () => {
+        seed([TrackDummy.create({ id: 'track-live', kind: 'audio' })]);
+        const inactiveClip = ClipDummy.create({ id: 'clip-inactive-restored', trackId: 'track-live' });
+        const restore = restoreAlternativeStateAction('track-live', {
+            alternatives: [
+                { id: 'alt-active', name: 'Active', clips: [] },
+                { id: 'alt-inactive', name: 'Inactive', clips: [inactiveClip] },
+            ],
+            activeAlternativeId: 'alt-active',
+            clips: [],
+        });
+        const current = clipAction(inactiveClip.id);
+
+        expect(hasProjectEntityIdCollision(inactiveClip.id, contextFor(current, [restore]))).toBe(true);
     });
 });

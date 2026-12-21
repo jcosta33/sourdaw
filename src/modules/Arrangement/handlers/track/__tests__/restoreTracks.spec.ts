@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type HandlerExecutionResult } from '#/utils/handlerContract';
 
+import { TrackDummy } from '../../../__tests__/TrackDummy';
+
 type RestoreTrackAction = {
     type: 'restoreTrack';
     payload: {
@@ -18,12 +20,14 @@ type RestoreTrackExecutionResult =
 
 const mocks = vi.hoisted(() => ({
     execute: vi.fn<(action: RestoreTrackAction) => RestoreTrackExecutionResult | undefined>(),
+    validate: vi.fn(() => true),
     getTrackStoreState: vi.fn(),
 }));
 
 vi.mock('../../restore/handleRestoreTrack', () => ({
     handleRestoreTrack: {
         execute: mocks.execute,
+        validate: mocks.validate,
     },
 }));
 
@@ -49,7 +53,11 @@ function requireSynchronousResult(
 function createRestore(trackId: string, trackIndex: number) {
     return {
         trackId,
-        trackSnapshot: { id: trackId },
+        trackSnapshot: TrackDummy.create({
+            id: trackId,
+            activeAlternativeId: `alt-${trackId}`,
+            alternatives: [{ id: `alt-${trackId}`, name: 'Alternative 1', clips: [] }],
+        }),
         trackName: trackId,
         trackKind: 'audio' as const,
         trackGain: 1,
@@ -72,6 +80,7 @@ function createRestore(trackId: string, trackIndex: number) {
 describe('handleRestoreTracks', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.validate.mockReturnValue(true);
         mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
     });
 

@@ -46,9 +46,9 @@ describe('trackUsesEntityId', () => {
             'id-midi-fx',
             'id-device',
             'id-clip',
+            'id-alternative-clip',
             'alt-live',
             'id-alternative',
-            'id-alternative-clip',
         ]);
     });
 });

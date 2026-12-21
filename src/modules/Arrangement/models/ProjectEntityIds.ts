@@ -20,14 +20,19 @@ export function projectUsesEntityId(state: ProjectEntityIdState, id: string): bo
     );
 }
 
-/** Whether any candidate id is already used or repeats an earlier candidate in the same list. */
-export function projectEntityIdsCollide(state: ProjectEntityIdState, ids: readonly string[]): boolean {
+/** Whether the list repeats any earlier id. */
+export function hasRepeatedEntityId(ids: readonly string[]): boolean {
     const seen = new Set<string>();
     for (const id of ids) {
-        if (seen.has(id) || projectUsesEntityId(state, id)) {
+        if (seen.has(id)) {
             return true;
         }
         seen.add(id);
     }
     return false;
+}
+
+/** Whether any candidate id is already used or repeats an earlier candidate in the same list. */
+export function projectEntityIdsCollide(state: ProjectEntityIdState, ids: readonly string[]): boolean {
+    return hasRepeatedEntityId(ids) || ids.some((id) => projectUsesEntityId(state, id));
 }

@@ -1,6 +1,6 @@
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
-import { projectUsesEntityId } from '../models/ProjectEntityIds';
+import { hasRepeatedEntityId, projectUsesEntityId } from '../models/ProjectEntityIds';
 import { trackEntityIds, trackUsesEntityId } from '../models/TrackUsesEntityId';
 import { decodeTrackSnapshot } from '../stores/trackStore';
 import { getTrackStoreState } from '../useCases/getTrackStoreState';
@@ -144,16 +144,38 @@ function addTrackClipStateReplacement(
     }
 }
 
+type AlternativeSnapshotWithClips = {
+    readonly id: string;
+    readonly clips: readonly { readonly id: string }[];
+};
+
+function hasAlternativeSnapshotClips(alternative: {
+    readonly id: string;
+}): alternative is AlternativeSnapshotWithClips {
+    return 'clips' in alternative && Array.isArray(alternative.clips);
+}
+
 function collectAlternativeIntroductions(action: AppAction, state: BatchEntityIdState): boolean {
     if (action.type === 'restoreTrackClipStates') {
         addTrackClipStateReplacement(state, action);
         return true;
     }
     if (action.type === 'restoreTrackAlternativeState') {
-        addOwnedIds(state, action.payload.trackId, [
-            ...action.payload.replacement.alternatives.map((alternative) => alternative.id),
-            ...action.payload.replacement.clips.map((clip) => clip.id),
-        ]);
+        const { trackId, replacement } = action.payload;
+        for (const alternative of replacement.alternatives) {
+            if (!hasAlternativeSnapshotClips(alternative)) {
+                addOwnedIds(state, trackId, [alternative.id]);
+                continue;
+            }
+            const clipIds = alternative.clips.map((clip) => clip.id);
+            addOwnedIds(state, trackId, [alternative.id, ...clipIds]);
+            rememberAlternativeClips(state, alternative.id, clipIds);
+        }
+        const activeClipIds = replacement.clips.map((clip) => clip.id);
+        addOwnedIds(state, trackId, activeClipIds);
+        if (typeof replacement.activeAlternativeId === 'string') {
+            rememberAlternativeClips(state, replacement.activeAlternativeId, activeClipIds);
+        }
         return true;
     }
     if (action.type === 'createTrackAlternative') {
@@ -432,12 +454,5 @@ export function hasProjectEntityIdCollision(id: string, context?: HandlerValidat
 
 /** Whether any candidate id collides with the project, or repeats another candidate in its list. */
 export function hasAnyProjectEntityIdCollision(ids: readonly string[], context?: HandlerValidationContext): boolean {
-    const seen = new Set<string>();
-    for (const id of ids) {
-        if (seen.has(id) || hasProjectEntityIdCollision(id, context)) {
-            return true;
-        }
-        seen.add(id);
-    }
-    return false;
+    return hasRepeatedEntityId(ids) || ids.some((id) => hasProjectEntityIdCollision(id, context));
 }

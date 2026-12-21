@@ -1,4 +1,5 @@
 import { type Track } from './Track';
+import { getHeldClips } from './TrackAlternativeClips';
 
 /**
  * Every entity id a track holds for the project-wide namespace: its own id,
@@ -18,17 +19,16 @@ export function trackEntityIds(track: Partial<Track>): string[] {
     for (const device of track.devices ?? []) {
         ids.push(device.id);
     }
-    for (const clip of track.clips ?? []) {
+    const heldClips = getHeldClips({
+        activeAlternativeId: track.activeAlternativeId ?? '',
+        clips: track.clips ?? [],
+        alternatives: track.alternatives ?? [],
+    });
+    for (const clip of heldClips) {
         ids.push(clip.id);
     }
     for (const alternative of track.alternatives ?? []) {
         ids.push(alternative.id);
-        if (alternative.id === track.activeAlternativeId) {
-            continue;
-        }
-        for (const clip of alternative.clips) {
-            ids.push(clip.id);
-        }
     }
     return ids;
 }
