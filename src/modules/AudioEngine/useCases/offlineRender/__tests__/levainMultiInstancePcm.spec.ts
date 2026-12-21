@@ -4,7 +4,8 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type Track } from '#/modules/Arrangement/stores';
-import { captureOfflineLevain, configureLevainZoneTableBuilder, prepareOfflineLevain } from '#/modules/Levain/useCases';
+import { configureLevainZoneTableBuilder } from '#/modules/Levain/ports';
+import { captureOfflineLevain, prepareOfflineLevain } from '#/modules/Levain/useCases';
 import { type MidiStoreState } from '#/modules/MIDI/stores';
 import * as synthVoices from '#/modules/Synth/useCases';
 

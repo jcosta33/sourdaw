@@ -1,4 +1,8 @@
-import { type LevainZoneTableBuilder } from '../repositories/sampleLoader/loadInstrumentFromManifest';
+import {
+    type LevainZoneTableBuilder,
+    type LevainZoneTableRequest,
+    type LevainZoneTables,
+} from '../models/LevainZoneTables';
 
 let configuredBuilder: LevainZoneTableBuilder | null = null;
 
@@ -11,7 +15,7 @@ export function configureLevainZoneTableBuilder(builder: LevainZoneTableBuilder)
     configuredBuilder = builder;
 }
 
-const buildWithConfiguredBuilder: LevainZoneTableBuilder = (request, signal) => {
+function buildWithConfiguredBuilder(request: LevainZoneTableRequest, signal?: AbortSignal): Promise<LevainZoneTables> {
     if (configuredBuilder === null) {
         return Promise.reject(
             new Error(
@@ -20,7 +24,7 @@ const buildWithConfiguredBuilder: LevainZoneTableBuilder = (request, signal) => 
         );
     }
     return configuredBuilder(request, signal);
-};
+}
 
 /**
  * The builder every bank load hands the loader. With none configured the load
