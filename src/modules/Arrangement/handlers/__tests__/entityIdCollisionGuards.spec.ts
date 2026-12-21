@@ -9,9 +9,9 @@ import { setTrackStoreState } from '../../useCases/setTrackStoreState';
 import { handleAddClip } from '../clip/handleAddClip';
 import { handleAddDevice } from '../device/handleAddDevice';
 import { handleCreateFolder } from '../track/createFolder';
-import { handleCreateBus } from '../track/handleCreateBus';
 import { handleDuplicateTrack } from '../track/duplicateTrack';
 import { handleAddTrack } from '../track/handleAddTrack';
+import { handleCreateBus } from '../track/handleCreateBus';
 
 function contextFor(action: AppAction, prefix: readonly AppAction[] = []) {
     return { actions: [...prefix, action], actionIndex: prefix.length };
@@ -265,7 +265,7 @@ describe('project-wide entity id collision guards', () => {
         const context = contextFor(action, [earlier]);
 
         expect(handleDuplicateTrack.validate?.(action, context)).toBe(true);
-        expect(handleDuplicateTrack.describe(action, context)?.inverseAction).not.toBeNull();
+        expect(handleDuplicateTrack.describe(action, context).inverseAction).not.toBeNull();
     });
 
     it('still refuses duplicateTrack with a live destination in context mode', () => {
@@ -289,7 +289,25 @@ describe('project-wide entity id collision guards', () => {
         const context = contextFor(action);
 
         expect(handleDuplicateTrack.validate?.(action, context)).toBe(false);
-        expect(handleDuplicateTrack.describe(action, context)?.inverseAction).toBeNull();
+        expect(handleDuplicateTrack.describe(action, context).inverseAction).toBeNull();
+    });
+
+    it('describes duplicateTrack from a source created earlier in the batch', () => {
+        seed([]);
+        const earlier = addTrackAction({
+            id: 'src-new',
+            kind: 'audio',
+            initialAlternativeId: 'alt-src-new',
+            initialDeviceId: 'device-src-new',
+        });
+        const action: Extract<AppAction, { type: 'duplicateTrack' }> = {
+            type: 'duplicateTrack',
+            payload: { trackId: 'src-new', targetTrackId: 'target-new' },
+        };
+        const context = contextFor(action, [earlier]);
+
+        expect(handleDuplicateTrack.validate?.(action, context)).toBe(true);
+        expect(handleDuplicateTrack.describe(action, context).inverseAction).not.toBeNull();
     });
 
     it('lets addTrack validate and describe reuse a device id removed earlier in the batch', () => {
@@ -302,7 +320,7 @@ describe('project-wide entity id collision guards', () => {
         const context = contextFor(action, [earlier]);
 
         expect(handleAddTrack.validate?.(action, context)).toBe(true);
-        expect(handleAddTrack.describe(action, context)?.inverseAction).not.toBeNull();
+        expect(handleAddTrack.describe(action, context).inverseAction).not.toBeNull();
     });
 
     it('forwards the batch context from createBus describe to the add-track description', () => {
@@ -315,6 +333,6 @@ describe('project-wide entity id collision guards', () => {
         const context = contextFor(action, [earlier]);
 
         expect(handleCreateBus.validate?.(action, context)).toBe(true);
-        expect(handleCreateBus.describe(action, context)?.inverseAction).not.toBeNull();
+        expect(handleCreateBus.describe(action, context).inverseAction).not.toBeNull();
     });
 });

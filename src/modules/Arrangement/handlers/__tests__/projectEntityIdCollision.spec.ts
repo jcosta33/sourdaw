@@ -275,6 +275,7 @@ describe('hasProjectEntityIdCollision', () => {
         };
         const current = clipAction(activeClip.id);
 
+        expect(hasProjectEntityIdCollision(activeClip.id, contextFor(current, [restore]))).toBe(true);
         expect(hasProjectEntityIdCollision(activeClip.id, contextFor(current, [restore, removed]))).toBe(false);
     });
 

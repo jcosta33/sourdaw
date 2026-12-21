@@ -2,8 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type HandlerExecutionResult } from '#/utils/handlerContract';
 
-import { TrackDummy } from '../../../__tests__/TrackDummy';
-
 type RestoreTrackAction = {
     type: 'restoreTrack';
     payload: {
@@ -35,6 +33,7 @@ vi.mock('../../../useCases/getTrackStoreState', () => ({
     getTrackStoreState: mocks.getTrackStoreState,
 }));
 
+import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { handleRestoreTracks } from '../restoreTracks';
 
 // `execute` is declared as possibly async on the shared contract even though this

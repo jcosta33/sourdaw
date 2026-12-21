@@ -874,8 +874,9 @@ describe('handleRestoreTrack', () => {
             };
         }
 
-        function expectNothingWritten(action: RestoreTrackAction): void {
-            expect(handleRestoreTrack.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
+        function expectNothingWritten(action: RestoreTrackAction): boolean {
+            const valid = handleRestoreTrack.validate?.(action, { actions: [action], actionIndex: 0 }) === true;
+            expect(valid).toBe(false);
             expect(handleRestoreTrack.execute(action)).toEqual({ status: 'conflict' });
             expect(mocks.setTrackState).not.toHaveBeenCalled();
             expect(mocks.insertTakeLane).not.toHaveBeenCalled();
@@ -884,6 +885,7 @@ describe('handleRestoreTrack', () => {
             expect(mocks.writeClipSatelliteEntry).not.toHaveBeenCalled();
             expect(mocks.restoreTrackModulationReferences).not.toHaveBeenCalled();
             expect(mocks.takeLaneStoreState.value).toEqual({ lanes: [survivorLane] });
+            return valid;
         }
 
         function withExtraClip(row: Track, clip: unknown): unknown {
@@ -942,13 +944,15 @@ describe('handleRestoreTrack', () => {
             const payload = captureRemoval(storeTrackRow(), storeTakeLane());
             const trackSnapshot: unknown = corrupt(storeTrackRow());
 
-            expectNothingWritten({
-                type: 'restoreTrack',
-                payload: withClipData({
-                    ...payload,
-                    trackSnapshot: trackSnapshot as RestoreTrackPayload['trackSnapshot'],
-                }),
-            });
+            expect(
+                expectNothingWritten({
+                    type: 'restoreTrack',
+                    payload: withClipData({
+                        ...payload,
+                        trackSnapshot: trackSnapshot as RestoreTrackPayload['trackSnapshot'],
+                    }),
+                })
+            ).toBe(false);
         });
 
         it.each([
@@ -959,13 +963,15 @@ describe('handleRestoreTrack', () => {
             const payload = captureRemoval(storeTrackRow(), storeTakeLane());
             const corrupted: unknown = corrupt(storeTakeLane());
 
-            expectNothingWritten({
-                type: 'restoreTrack',
-                payload: withClipData({
-                    ...payload,
-                    takeLaneSnapshots: [corrupted as RestoreTrackPayload['takeLaneSnapshots'][number]],
-                }),
-            });
+            expect(
+                expectNothingWritten({
+                    type: 'restoreTrack',
+                    payload: withClipData({
+                        ...payload,
+                        takeLaneSnapshots: [corrupted as RestoreTrackPayload['takeLaneSnapshots'][number]],
+                    }),
+                })
+            ).toBe(false);
         });
 
         // Every member a removal of this row captures: MIDI and a satellite on its
@@ -1106,31 +1112,35 @@ describe('handleRestoreTrack', () => {
                     throw new Error('Expected a foreign mapping');
                 }
 
-                expectNothingWritten({
-                    type: 'restoreTrack',
-                    payload: {
-                        ...payload,
-                        incomingModulationMappingSnapshots: [
-                            ...payload.incomingModulationMappingSnapshots,
-                            { modulatorId: 'mod-survivor', mapping: foreign },
-                        ],
-                    },
-                });
+                expect(
+                    expectNothingWritten({
+                        type: 'restoreTrack',
+                        payload: {
+                            ...payload,
+                            incomingModulationMappingSnapshots: [
+                                ...payload.incomingModulationMappingSnapshots,
+                                { modulatorId: 'mod-survivor', mapping: foreign },
+                            ],
+                        },
+                    })
+                ).toBe(false);
             });
 
             it('refuses before any write an owned modulator that belongs to another track', () => {
                 const payload = captureModulation();
 
-                expectNothingWritten({
-                    type: 'restoreTrack',
-                    payload: {
-                        ...payload,
-                        ownedModulatorSnapshots: [
-                            ...payload.ownedModulatorSnapshots,
-                            modulator('mod-unused', survivor.id, []),
-                        ],
-                    },
-                });
+                expect(
+                    expectNothingWritten({
+                        type: 'restoreTrack',
+                        payload: {
+                            ...payload,
+                            ownedModulatorSnapshots: [
+                                ...payload.ownedModulatorSnapshots,
+                                modulator('mod-unused', survivor.id, []),
+                            ],
+                        },
+                    })
+                ).toBe(false);
             });
         });
 
@@ -1217,10 +1227,15 @@ describe('handleRestoreTrack', () => {
             const payload = captureRemoval(storeTrackRow(), storeTakeLane());
             const trackSnapshot: unknown = corrupt(storeTrackRow());
 
-            expectNothingWritten({
-                type: 'restoreTrack',
-                payload: members({ ...payload, trackSnapshot: trackSnapshot as RestoreTrackPayload['trackSnapshot'] }),
-            });
+            expect(
+                expectNothingWritten({
+                    type: 'restoreTrack',
+                    payload: members({
+                        ...payload,
+                        trackSnapshot: trackSnapshot as RestoreTrackPayload['trackSnapshot'],
+                    }),
+                })
+            ).toBe(false);
         });
 
         it('refuses before any write when the row holds a device id a survivor clip uses', () => {
@@ -1234,7 +1249,7 @@ describe('handleRestoreTrack', () => {
             const payload = captureRemoval(storeTrackRow({ devices: [device] }), storeTakeLane());
 
             expect(payload.trackSnapshot).toMatchObject({ devices: [{ id: survivorClipId }] });
-            expectNothingWritten({ type: 'restoreTrack', payload });
+            expect(expectNothingWritten({ type: 'restoreTrack', payload })).toBe(false);
         });
 
         it('refuses a restored clip id an earlier batch action introduced', () => {
@@ -1265,7 +1280,7 @@ describe('handleRestoreTrack', () => {
             };
             const payload = captureRemoval(storeTrackRow({ devices: [device] }), storeTakeLane());
 
-            expectNothingWritten({ type: 'restoreTrack', payload });
+            expect(expectNothingWritten({ type: 'restoreTrack', payload })).toBe(false);
         });
 
         it("refuses a duplicated clip id inside the active alternative's stored snapshot", () => {
@@ -1283,15 +1298,16 @@ describe('handleRestoreTrack', () => {
             const duplicatedStoredClips = [...activeAlternative.clips, firstStoredClip];
             const row: Track = {
                 ...base,
-                alternatives: base.alternatives.map((alternative) =>
-                    alternative.id === base.activeAlternativeId
-                        ? { ...alternative, clips: duplicatedStoredClips }
-                        : alternative
-                ),
+                alternatives: base.alternatives.map((alternative) => {
+                    if (alternative.id === base.activeAlternativeId) {
+                        return { ...alternative, clips: duplicatedStoredClips };
+                    }
+                    return alternative;
+                }),
             };
             const payload = captureRemoval(row, storeTakeLane());
 
-            expectNothingWritten({ type: 'restoreTrack', payload });
+            expect(expectNothingWritten({ type: 'restoreTrack', payload })).toBe(false);
         });
 
         // The state a cross-track move leaves: the moved clip is live on the
@@ -1387,7 +1403,9 @@ describe('handleRestoreTrack', () => {
             (_label, members: () => Partial<RestoreTrackPayload>) => {
                 const payload = captureBesideMoveTarget(rowWithStaleMovedClip());
 
-                expectNothingWritten({ type: 'restoreTrack', payload: { ...payload, ...members() } });
+                expect(expectNothingWritten({ type: 'restoreTrack', payload: { ...payload, ...members() } })).toBe(
+                    false
+                );
             }
         );
 
@@ -1541,6 +1559,7 @@ describe('handleRestoreTrack', () => {
             const row = storeTrackRow();
             const { trackParentId: _dropped, ...payload } = captureWithMembers(row);
 
+            expect(payload.trackParentId).toBeUndefined();
             expectRestored({ type: 'restoreTrack', payload: payload as RestoreTrackPayload }, row);
         });
 

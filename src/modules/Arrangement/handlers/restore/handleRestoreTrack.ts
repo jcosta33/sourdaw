@@ -6,6 +6,7 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 import { runAllAsyncEffects } from '#/utils/runEffects';
 
+import { hasRepeatedEntityId } from '../../models/ProjectEntityIds';
 import { type TakeLane } from '../../models/TakeLane';
 import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { trackEntityIds } from '../../models/TrackUsesEntityId';
@@ -317,10 +318,7 @@ function holdsOnlyOwnClips(track: Track): boolean {
 function activeAlternativeStoredClipsRepeatId(track: Track): boolean {
     return track.alternatives
         .filter((alternative) => alternative.id === track.activeAlternativeId)
-        .some((alternative) => {
-            const ids = alternative.clips.map((clip) => clip.id);
-            return new Set(ids).size !== ids.length;
-        });
+        .some((alternative) => hasRepeatedEntityId(alternative.clips.map((clip) => clip.id)));
 }
 
 type RoutingPatch = RestoreTrackPayload['routingPatches'][number];
