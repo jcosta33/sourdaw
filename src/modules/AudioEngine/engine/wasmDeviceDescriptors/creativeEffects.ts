@@ -1,7 +1,6 @@
 import { logger } from '#/infra/logger/appLogger';
 
 import { type BuiltinDeviceNode } from '../../models/AudioEngineState';
-
 import { getAudioDeviceRuntimeSink } from '../audioDeviceRuntimeSink';
 import {
     isBacteriaDevice,
@@ -14,6 +13,7 @@ import { isKneadDevice, createKneadNode, type KneadNodeResult } from '../KneadNo
 import { isProofChamberDevice, createProofChamberNode, type ProofChamberNodeResult } from '../ProofChamberNode';
 import {
     effectRuntime,
+    type WasmDeviceCreateDeps,
     type WasmDeviceDescriptor,
     loadingBypassNode,
     waitForDeviceReady,
@@ -65,12 +65,154 @@ export const proofChamberDescriptor: WasmDeviceDescriptor = {
                 return;
             })
             .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${error}`);
+                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
                 return;
             });
         return { placeholder, loadPromise };
     },
 };
+
+type BacteriaLoadState = {
+    pendingParams: Array<[string, number]>;
+    pendingModAssignments: readonly BacteriaNodeModAssignment[] | null;
+    runtimeFailureMessage: string | null;
+    publishedNode: BuiltinDeviceNode | null;
+    publishedResult: BacteriaNodeResult | null;
+    runtimeFailureHandled: boolean;
+};
+
+type BacteriaPublishContext = {
+    state: BacteriaLoadState;
+    audioContext: AudioContext;
+    collaborators: WasmDeviceCreateDeps['collaborators'];
+    deviceId: string;
+    deviceType: string;
+    signal: AbortSignal | undefined;
+    isCurrent: (() => boolean) | undefined;
+    onLoaded: WasmDeviceCreateDeps['onLoaded'];
+    applyRuntimeFailure: () => void;
+};
+
+function resetBacteriaMeters(deviceId: string): void {
+    getAudioDeviceRuntimeSink().updateBacteriaMeters(deviceId, {
+        inputDb: 0,
+        outputDb: 0,
+        bandLevels: [0, 0, 0, 0, 0, 0],
+        latency: 0,
+    });
+}
+
+function createBacteriaLoadedNode(
+    result: BacteriaNodeResult,
+    publishContext: BacteriaPublishContext
+): BuiltinDeviceNode {
+    const { deviceId, deviceType, collaborators } = publishContext;
+    return {
+        deviceId,
+        type: deviceType,
+        nodes: [result.workletNode],
+        inputNode: result.workletNode,
+        outputNode: result.workletNode,
+        dispose: result.destroy,
+        controller: {
+            setParam: result.setParam,
+            setBypass: result.setBypass,
+            // The structured table arrives spelled as a patch, so
+            // Bacteria's patch door carries only its assignment
+            // table; every other key is ignored.
+            setPatch: (patch) => {
+                const assignments = extractBacteriaModAssignments(patch);
+                if (assignments) {
+                    result.setModAssignments(assignments);
+                }
+            },
+            // Reached through the engine's generic controller sweep
+            // (`stopAllScheduled`), like Grinder's: an engine-level
+            // re-init or program change must leave the bands silent
+            // whatever tails they held.
+            reset: result.reset,
+            destroy: () => {
+                result.destroy();
+                collaborators.clearReportedLatency(deviceId);
+                resetBacteriaMeters(deviceId);
+            },
+        },
+        nativeDspControls: { setParam: result.setParam, setBypass: result.setBypass },
+    };
+}
+
+function createBacteriaLoadingNativeControls(
+    state: BacteriaLoadState
+): NonNullable<BuiltinDeviceNode['nativeDspControls']> {
+    return {
+        setParam: (name, value) => {
+            state.pendingParams.push([name, value]);
+        },
+        setBypass: () => {},
+    };
+}
+
+function createBacteriaLoadingController(state: BacteriaLoadState): NonNullable<BuiltinDeviceNode['controller']> {
+    return {
+        setParam: (name, value) => {
+            state.pendingParams.push([name, value]);
+        },
+        setBypass: () => {},
+        setPatch: (patch) => {
+            const assignments = extractBacteriaModAssignments(patch);
+            if (assignments) {
+                state.pendingModAssignments = assignments;
+            }
+        },
+    };
+}
+
+async function publishBacteriaResult(
+    result: BacteriaNodeResult,
+    publishContext: BacteriaPublishContext
+): Promise<void> {
+    const { state, audioContext, collaborators, deviceId, deviceType, signal, isCurrent, onLoaded } = publishContext;
+    const readyData = await waitForDeviceReady({ deviceType, result, signal });
+    if (!readyData) {
+        return;
+    }
+    if (isCurrent?.() === false) {
+        result.destroy();
+        return;
+    }
+    if (state.runtimeFailureMessage !== null) {
+        result.destroy();
+        return;
+    }
+    const initialLatency = typeof readyData.latency === 'number' ? readyData.latency : 0;
+    collaborators.reportLatency(deviceId, (initialLatency / audioContext.sampleRate) * 1000);
+    for (const [name, value] of state.pendingParams) {
+        result.setParam(name, value);
+    }
+    if (state.pendingModAssignments) {
+        result.setModAssignments(state.pendingModAssignments);
+    }
+    result.onLatencyChanged((latency) => {
+        collaborators.reportLatency(deviceId, (latency / audioContext.sampleRate) * 1000);
+    });
+    result.onMeterData((data) => {
+        getAudioDeviceRuntimeSink().updateBacteriaMeters(deviceId, data);
+    });
+    const loadedNode = createBacteriaLoadedNode(result, publishContext);
+    const accepted = onLoaded(loadedNode);
+    if (accepted === false) {
+        result.destroy();
+        return;
+    }
+    state.publishedNode = loadedNode;
+    state.publishedResult = result;
+    publishContext.applyRuntimeFailure();
+    if (state.runtimeFailureHandled) {
+        return;
+    }
+    getAudioDeviceRuntimeSink().emitDeviceLoaded({ deviceId, deviceType });
+    return;
+}
 
 export const bacteriaDescriptor: WasmDeviceDescriptor = {
     requiresContent: false,
@@ -88,32 +230,36 @@ export const bacteriaDescriptor: WasmDeviceDescriptor = {
         onLoaded,
         onRuntimeFailure: replaceRuntimeFailure,
     }) {
-        const pendingParams: Array<[string, number]> = [];
-        // The latest assignment table pushed before the worklet finished
-        // loading. Replacement semantics make "latest wins" the correct
-        // coalescing, the same way a pre-load scalar write collapses to its
-        // newest value.
-        let pendingModAssignments: readonly BacteriaNodeModAssignment[] | null = null;
         const placeholder = loadingBypassNode(context, deviceId, deviceType);
-        let runtimeFailureMessage: string | null = null;
-        let publishedNode: BuiltinDeviceNode | null = null;
-        let publishedResult: BacteriaNodeResult | null = null;
-        let runtimeFailureHandled = false;
+        const state: BacteriaLoadState = {
+            pendingParams: [],
+            // The latest assignment table pushed before the worklet finished
+            // loading. Replacement semantics make "latest wins" the correct
+            // coalescing, the same way a pre-load scalar write collapses to its
+            // newest value.
+            pendingModAssignments: null,
+            runtimeFailureMessage: null,
+            publishedNode: null,
+            publishedResult: null,
+            runtimeFailureHandled: false,
+        };
         const applyRuntimeFailure = (): void => {
+            const publishedNode = state.publishedNode;
+            const publishedResult = state.publishedResult;
             if (
-                runtimeFailureHandled ||
-                runtimeFailureMessage === null ||
+                state.runtimeFailureHandled ||
+                state.runtimeFailureMessage === null ||
                 publishedNode === null ||
                 publishedResult === null
             ) {
                 return;
             }
-            runtimeFailureHandled = true;
+            state.runtimeFailureHandled = true;
             if (publishedNode.controller) {
                 publishedNode.controller.ready = false;
             }
-            pendingParams.length = 0;
-            pendingModAssignments = null;
+            state.pendingParams.length = 0;
+            state.pendingModAssignments = null;
             placeholder.nativeDspControls = { setParam: () => {}, setBypass: () => {} };
             if (placeholder.controller) {
                 placeholder.controller.setPatch = () => {};
@@ -121,126 +267,38 @@ export const bacteriaDescriptor: WasmDeviceDescriptor = {
             replaceRuntimeFailure?.(publishedNode, placeholder);
             publishedResult.destroy();
             collaborators.clearReportedLatency(deviceId);
-            getAudioDeviceRuntimeSink().updateBacteriaMeters(deviceId, {
-                inputDb: 0,
-                outputDb: 0,
-                bandLevels: [0, 0, 0, 0, 0, 0],
-                latency: 0,
-            });
+            resetBacteriaMeters(deviceId);
         };
         const onRuntimeFailure = (message: string): void => {
-            if (runtimeFailureMessage !== null) {
+            if (state.runtimeFailureMessage !== null) {
                 return;
             }
-            runtimeFailureMessage = message;
+            state.runtimeFailureMessage = message;
             logger.warn(`[WebAudioEngine] ${deviceType} runtime failure: ${message}`);
             applyRuntimeFailure();
         };
-        placeholder.nativeDspControls = {
-            setParam: (name, value) => {
-                pendingParams.push([name, value]);
-            },
-            setBypass: () => {},
-        };
+        placeholder.nativeDspControls = createBacteriaLoadingNativeControls(state);
         // Same placeholder shape Grinder's uses: the descriptor owns its
         // pre-load queueing, with the assignments table collapsing to the
         // latest push. Without this, an assignment push landing while the
         // worklet was still loading would be dropped whole.
-        placeholder.controller = {
-            setParam: (name, value) => {
-                pendingParams.push([name, value]);
-            },
-            setBypass: () => {},
-            setPatch: (patch) => {
-                const assignments = extractBacteriaModAssignments(patch);
-                if (assignments) {
-                    pendingModAssignments = assignments;
-                }
-            },
-        };
+        placeholder.controller = createBacteriaLoadingController(state);
         const controlTarget = trackId && parameterIds ? { trackId, deviceId, deviceType, parameterIds } : undefined;
+        const publishContext: BacteriaPublishContext = {
+            state,
+            audioContext: context,
+            collaborators,
+            deviceId,
+            deviceType,
+            signal,
+            isCurrent,
+            onLoaded,
+            applyRuntimeFailure,
+        };
         const loadPromise = createBacteriaNode(context, undefined, signal, controlTarget, onRuntimeFailure)
-            .then(async (result: BacteriaNodeResult) => {
-                const readyData = await waitForDeviceReady({ deviceType, result, signal });
-                if (!readyData) {
-                    return;
-                }
-                if (isCurrent?.() === false) {
-                    result.destroy();
-                    return;
-                }
-                if (runtimeFailureMessage !== null) {
-                    result.destroy();
-                    return;
-                }
-                const initialLatency = typeof readyData.latency === 'number' ? readyData.latency : 0;
-                collaborators.reportLatency(deviceId, (initialLatency / context.sampleRate) * 1000);
-
-                for (const [name, value] of pendingParams) {
-                    result.setParam(name, value);
-                }
-                if (pendingModAssignments) {
-                    result.setModAssignments(pendingModAssignments);
-                }
-                result.onLatencyChanged((latency) => {
-                    collaborators.reportLatency(deviceId, (latency / context.sampleRate) * 1000);
-                });
-                result.onMeterData((data) => {
-                    getAudioDeviceRuntimeSink().updateBacteriaMeters(deviceId, data);
-                });
-                const loadedNode: BuiltinDeviceNode = {
-                    deviceId,
-                    type: deviceType,
-                    nodes: [result.workletNode],
-                    inputNode: result.workletNode,
-                    outputNode: result.workletNode,
-                    dispose: result.destroy,
-                    controller: {
-                        setParam: result.setParam,
-                        setBypass: result.setBypass,
-                        // The structured table arrives spelled as a patch, so
-                        // Bacteria's patch door carries only its assignment
-                        // table; every other key is ignored.
-                        setPatch: (patch) => {
-                            const assignments = extractBacteriaModAssignments(patch);
-                            if (assignments) {
-                                result.setModAssignments(assignments);
-                            }
-                        },
-                        // Reached through the engine's generic controller sweep
-                        // (`stopAllScheduled`), like Grinder's: an engine-level
-                        // re-init or program change must leave the bands silent
-                        // whatever tails they held.
-                        reset: result.reset,
-                        destroy: () => {
-                            result.destroy();
-                            collaborators.clearReportedLatency(deviceId);
-                            getAudioDeviceRuntimeSink().updateBacteriaMeters(deviceId, {
-                                inputDb: 0,
-                                outputDb: 0,
-                                bandLevels: [0, 0, 0, 0, 0, 0],
-                                latency: 0,
-                            });
-                        },
-                    },
-                    nativeDspControls: { setParam: result.setParam, setBypass: result.setBypass },
-                };
-                const accepted = onLoaded(loadedNode);
-                if (accepted === false) {
-                    result.destroy();
-                    return;
-                }
-                publishedNode = loadedNode;
-                publishedResult = result;
-                applyRuntimeFailure();
-                if (runtimeFailureHandled) {
-                    return;
-                }
-                getAudioDeviceRuntimeSink().emitDeviceLoaded({ deviceId, deviceType });
-                return;
-            })
+            .then((result: BacteriaNodeResult) => publishBacteriaResult(result, publishContext))
             .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${error}`);
+                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
                 return;
             });
         return { placeholder, loadPromise };
@@ -354,7 +412,7 @@ export const kneadDescriptor: WasmDeviceDescriptor = {
             })
             .catch((error) => {
                 abandonPendingState();
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${error}`);
+                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
                 return;
             });
         return { placeholder, loadPromise };

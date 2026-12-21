@@ -32,7 +32,7 @@ export type AutomationEventGroup = {
  * group's targets fill in lane order; every lane that resolves the same
  * binding visits the same targets in the same order, so the index is dense.
  */
-export function collectDeviceEventStream(
+function collectDeviceEventStream(
     groups: Map<string, AutomationEventGroup>,
     entry: {
         groupKey: string;
@@ -75,7 +75,7 @@ export type AutomationSegmentGroup = {
  * group resolves every lane's material through `mergeAutomationSegmentStreams`
  * after the lane loop and applies the merged spans once.
  */
-export function collectDeviceSegmentStream(
+function collectDeviceSegmentStream(
     groups: Map<string, AutomationSegmentGroup>,
     entry: {
         groupKey: string;
@@ -116,7 +116,7 @@ export function collectDeviceSegmentStream(
  * lanes the merge could not keep learns about it through
  * `onWithheldDeviceLanes`, which the total law leaves silent.
  */
-export function applyMergedSegmentGroups(
+function applyMergedSegmentGroups(
     groups: Iterable<AutomationSegmentGroup>,
     onWithheldDeviceLanes?: OnWithheldDeviceLanes
 ): void {
@@ -141,7 +141,7 @@ export function applyMergedSegmentGroups(
  * or the curve-write pair's write schedule — that plays the clip lane inside
  * its window and the track lane around it, whichever order the lanes arrived in.
  */
-export function applyMergedEventGroups(
+function applyMergedEventGroups(
     groups: Iterable<AutomationEventGroup>,
     sampleRate: number,
     durationSeconds: number,
@@ -167,3 +167,10 @@ export function applyMergedEventGroups(
         }
     }
 }
+
+export const automationEventGroups = {
+    collectDeviceEventStream,
+    collectDeviceSegmentStream,
+    applyMergedSegmentGroups,
+    applyMergedEventGroups,
+};

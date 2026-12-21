@@ -1,18 +1,52 @@
 import { logger } from '#/infra/logger/appLogger';
 
 import { type BuiltinDeviceNode } from '../../models/AudioEngineState';
-
+import { type OfflineDeviceNode } from '../../models/OfflineDeviceNode';
 import { getAudioDeviceRuntimeSink } from '../audioDeviceRuntimeSink';
 import { attachFaustMeterBridge, detachFaustMeterBridge } from '../faustMeterReadings';
 import { isFermenterDevice, createFermenterNode, type FermenterNodeResult } from '../FermenterNode';
 import { isGrandBouleDevice, createGrandBouleNode, type GrandBouleNodeResult } from '../GrandBouleNode';
 import { isToasterDevice, createToasterNode, type ToasterNodeResult } from '../ToasterNode';
+import { type WasmDeviceDescriptor, loadingBypassNode, noteSourceRuntime } from '../wasmDeviceDescriptorSupport';
+
 import {
-    type WasmDeviceDescriptor,
-    loadingBypassNode,
-    noteSourceRuntime,
-    waitForDeviceReady,
-} from '../wasmDeviceDescriptorSupport';
+    type FermenterLoadState,
+    type FermenterPublishContext,
+    type GrandBouleLoadState,
+    type GrandBoulePublishContext,
+    type ToasterLoadState,
+    type ToasterPublishContext,
+    publishFermenterResult,
+    publishGrandBouleResult,
+    publishToasterResult,
+} from './descriptorLoadPhases';
+
+type FaustPendingParam = { kind: 'param'; name: string; value: number; time?: number };
+type FaustPendingKey = {
+    kind: 'keyOn' | 'keyOff';
+    channel: number;
+    pitch: number;
+    velocity: number;
+    time?: number;
+};
+type FaustPendingEvent = FaustPendingParam | FaustPendingKey;
+type FaustControls = NonNullable<OfflineDeviceNode['wamControls']>;
+
+function replayFaustPendingEvents(pending: readonly FaustPendingEvent[], controls: FaustControls): void {
+    for (const event of pending) {
+        if (event.kind === 'param') {
+            if (event.time !== undefined) {
+                controls.scheduleParam(event.name, event.value, event.time);
+            } else {
+                controls.setParam(event.name, event.value);
+            }
+        } else if (event.kind === 'keyOn') {
+            controls.keyOn?.(event.channel, event.pitch, event.velocity, event.time);
+        } else {
+            controls.keyOff?.(event.channel, event.pitch, event.velocity, event.time);
+        }
+    }
+}
 
 export const faustDescriptor: WasmDeviceDescriptor = {
     requiresContent: false,
@@ -24,15 +58,7 @@ export const faustDescriptor: WasmDeviceDescriptor = {
         latency: { kind: 'runtime-dependent' },
     },
     create({ context, collaborators, deviceId, deviceType, isCurrent, signal, onLoaded }) {
-        type PendingParam = { kind: 'param'; name: string; value: number; time?: number };
-        type PendingKey = {
-            kind: 'keyOn' | 'keyOff';
-            channel: number;
-            pitch: number;
-            velocity: number;
-            time?: number;
-        };
-        const pending: Array<PendingParam | PendingKey> = [];
+        const pending: FaustPendingEvent[] = [];
         const placeholder = loadingBypassNode(context, deviceId, deviceType);
         placeholder.controller = {
             setParam: (name, value) => pending.push({ kind: 'param', name, value }),
@@ -62,19 +88,7 @@ export const faustDescriptor: WasmDeviceDescriptor = {
                 // Limiter's look-ahead delay was unreported and its track slid
                 // against every other one; see `getFaustModuleLatencyMs`.
                 collaborators.reportLatency(deviceId, collaborators.getFaustModuleLatencyMs(deviceType));
-                for (const event of pending) {
-                    if (event.kind === 'param') {
-                        if (event.time !== undefined) {
-                            controls.scheduleParam(event.name, event.value, event.time);
-                        } else {
-                            controls.setParam(event.name, event.value);
-                        }
-                    } else if (event.kind === 'keyOn') {
-                        controls.keyOn?.(event.channel, event.pitch, event.velocity, event.time);
-                    } else {
-                        controls.keyOff?.(event.channel, event.pitch, event.velocity, event.time);
-                    }
-                }
+                replayFaustPendingEvents(pending, controls);
                 const accepted = onLoaded({
                     deviceId,
                     type: deviceType,
@@ -114,12 +128,32 @@ export const faustDescriptor: WasmDeviceDescriptor = {
                 return;
             })
             .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${error}`);
+                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
                 return;
             });
         return { placeholder, loadPromise };
     },
 };
+
+function createFermenterLoadingControls(
+    state: FermenterLoadState
+): NonNullable<BuiltinDeviceNode['fermenterControls']> {
+    return {
+        ready: false,
+        noteOn: () => {},
+        noteOff: () => {},
+        noteExpression: () => {},
+        allNotesOff: () => {},
+        setParam: (name, value) => {
+            state.pendingParams.push([name, value]);
+        },
+        setPatch: (patch) => {
+            state.pendingPatch = patch;
+        },
+        setBypass: () => {},
+        destroy: () => {},
+    };
+}
 
 export const fermenterDescriptor: WasmDeviceDescriptor = {
     requiresContent: false,
@@ -134,25 +168,28 @@ export const fermenterDescriptor: WasmDeviceDescriptor = {
         onRuntimeFailure: replaceRuntimeFailure,
         onRuntimeRecovery: requestRuntimeRecovery,
     }) {
-        const pendingParams: Array<[string, number | number[]]> = [];
-        let pendingPatch: Record<string, unknown> | null = null;
         const placeholder = loadingBypassNode(context, deviceId, deviceType);
-        let runtimeFailureMessage: string | null = null;
-        let publishedNode: BuiltinDeviceNode | null = null;
-        let runtimeFailureHandled = false;
+        const state: FermenterLoadState = {
+            pendingParams: [],
+            pendingPatch: null,
+            runtimeFailureMessage: null,
+            publishedNode: null,
+            runtimeFailureHandled: false,
+        };
         const applyRuntimeFailure = (): void => {
-            if (runtimeFailureHandled || runtimeFailureMessage === null || publishedNode === null) {
+            const publishedNode = state.publishedNode;
+            if (state.runtimeFailureHandled || state.runtimeFailureMessage === null || publishedNode === null) {
                 return;
             }
-            runtimeFailureHandled = true;
+            state.runtimeFailureHandled = true;
             if (publishedNode.controller) {
                 publishedNode.controller.ready = false;
             }
             if (publishedNode.fermenterControls) {
                 publishedNode.fermenterControls.ready = false;
             }
-            pendingParams.length = 0;
-            pendingPatch = null;
+            state.pendingParams.length = 0;
+            state.pendingPatch = null;
             if (placeholder.fermenterControls) {
                 placeholder.fermenterControls.setParam = () => {};
                 placeholder.fermenterControls.setPatch = () => {};
@@ -168,98 +205,24 @@ export const fermenterDescriptor: WasmDeviceDescriptor = {
             }
         };
         const onRuntimeFailure = (message: string): void => {
-            if (runtimeFailureMessage !== null) {
+            if (state.runtimeFailureMessage !== null) {
                 return;
             }
-            runtimeFailureMessage = message;
+            state.runtimeFailureMessage = message;
             logger.warn(`[WebAudioEngine] ${deviceType} runtime failure: ${message}`);
             applyRuntimeFailure();
         };
-        placeholder.fermenterControls = {
-            ready: false,
-            noteOn: () => {},
-            noteOff: () => {},
-            noteExpression: () => {},
-            allNotesOff: () => {},
-            setParam: (name, value) => {
-                pendingParams.push([name, value]);
-            },
-            setPatch: (patch) => {
-                pendingPatch = patch;
-            },
-            setBypass: () => {},
-            destroy: () => {},
+        placeholder.fermenterControls = createFermenterLoadingControls(state);
+        const publishContext: FermenterPublishContext = {
+            state,
+            deviceId,
+            deviceType,
+            signal,
+            onLoaded,
+            applyRuntimeFailure,
         };
         const loadPromise = createFermenterNode(context, undefined, onRuntimeFailure, signal)
-            .then(async (result: FermenterNodeResult) => {
-                if ((await waitForDeviceReady({ deviceType, result, signal })) === null) {
-                    return;
-                }
-                if (runtimeFailureMessage !== null) {
-                    result.destroy();
-                    return;
-                }
-                for (const [name, value] of pendingParams) {
-                    result.setParam(name, value);
-                }
-                if (pendingPatch) {
-                    result.setPatch(pendingPatch);
-                }
-                let releaseTelemetry = () => {};
-                let destroyed = false;
-                function isDestroyed(): boolean {
-                    return destroyed;
-                }
-                const destroy = () => {
-                    destroyed = true;
-                    releaseTelemetry();
-                    result.destroy();
-                };
-                const loadedNode: BuiltinDeviceNode = {
-                    deviceId,
-                    type: deviceType,
-                    nodes: [result.workletNode],
-                    inputNode: result.workletNode,
-                    outputNode: result.workletNode,
-                    dispose: destroy,
-                    processorLifecycle: result.processorLifecycle,
-                    controller: {
-                        ready: true,
-                        noteOn: result.noteOn,
-                        noteOff: result.noteOff,
-                        allNotesOff: result.allNotesOff,
-                        setParam: result.setParam,
-                        setPatch: result.setPatch,
-                        setBypass: result.setBypass,
-                        destroy,
-                    },
-                    fermenterControls: {
-                        ready: true,
-                        noteOn: result.noteOn,
-                        noteOff: result.noteOff,
-                        noteExpression: result.noteExpression,
-                        allNotesOff: result.allNotesOff,
-                        setParam: result.setParam,
-                        setPatch: result.setPatch,
-                        setBypass: result.setBypass,
-                        destroy,
-                    },
-                };
-                const accepted = onLoaded(loadedNode);
-                if (accepted === false || isDestroyed()) {
-                    return;
-                }
-                publishedNode = loadedNode;
-                const telemetry = getAudioDeviceRuntimeSink().acquireFermenterTelemetry(deviceId);
-                releaseTelemetry = telemetry.release;
-                if (isDestroyed()) {
-                    releaseTelemetry();
-                    return;
-                }
-                result.onTelemetry(telemetry.publish);
-                applyRuntimeFailure();
-                return;
-            })
+            .then((result: FermenterNodeResult) => publishFermenterResult(result, publishContext))
             .catch((error) => {
                 logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
                 return;
@@ -267,6 +230,25 @@ export const fermenterDescriptor: WasmDeviceDescriptor = {
         return { placeholder, loadPromise };
     },
 };
+
+function createToasterLoadingControls(state: ToasterLoadState): NonNullable<BuiltinDeviceNode['toasterControls']> {
+    return {
+        ready: false,
+        noteOn: () => {},
+        noteOff: () => {},
+        scheduleHit: () => {},
+        cancelScheduled: () => {},
+        allNotesOff: () => {},
+        setFillActive: () => {},
+        setParam: (name, value) => {
+            state.pendingParams.push([name, value]);
+        },
+        setPadParam: () => {},
+        setPadDryRouted: () => {},
+        setBypass: () => {},
+        destroy: () => {},
+    };
+}
 
 export const toasterDescriptor: WasmDeviceDescriptor = {
     requiresContent: false,
@@ -281,29 +263,33 @@ export const toasterDescriptor: WasmDeviceDescriptor = {
         onRuntimeFailure: replaceRuntimeFailure,
         onRuntimeRecovery: requestRuntimeRecovery,
     }) {
-        const pendingParams: Array<[string, number]> = [];
         const placeholder = loadingBypassNode(context, deviceId, deviceType);
-        let runtimeFailureMessage: string | null = null;
-        let publishedNode: BuiltinDeviceNode | null = null;
-        let publishedResult: ToasterNodeResult | null = null;
-        let runtimeFailureHandled = false;
+        const state: ToasterLoadState = {
+            pendingParams: [],
+            runtimeFailureMessage: null,
+            publishedNode: null,
+            publishedResult: null,
+            runtimeFailureHandled: false,
+        };
         const applyRuntimeFailure = (): void => {
+            const publishedNode = state.publishedNode;
+            const publishedResult = state.publishedResult;
             if (
-                runtimeFailureHandled ||
-                runtimeFailureMessage === null ||
+                state.runtimeFailureHandled ||
+                state.runtimeFailureMessage === null ||
                 publishedNode === null ||
                 publishedResult === null
             ) {
                 return;
             }
-            runtimeFailureHandled = true;
+            state.runtimeFailureHandled = true;
             if (publishedNode.controller) {
                 publishedNode.controller.ready = false;
             }
             if (publishedNode.toasterControls) {
                 publishedNode.toasterControls.ready = false;
             }
-            pendingParams.length = 0;
+            state.pendingParams.length = 0;
             if (placeholder.toasterControls) {
                 placeholder.toasterControls.setParam = () => {};
             }
@@ -318,98 +304,26 @@ export const toasterDescriptor: WasmDeviceDescriptor = {
             }
         };
         const onRuntimeFailure = (message: string): void => {
-            if (runtimeFailureMessage !== null) {
+            if (state.runtimeFailureMessage !== null) {
                 return;
             }
-            runtimeFailureMessage = message;
+            state.runtimeFailureMessage = message;
             logger.warn(`[WebAudioEngine] ${deviceType} runtime failure: ${message}`);
             applyRuntimeFailure();
         };
-        placeholder.toasterControls = {
-            ready: false,
-            noteOn: () => {},
-            noteOff: () => {},
-            scheduleHit: () => {},
-            cancelScheduled: () => {},
-            allNotesOff: () => {},
-            setFillActive: () => {},
-            setParam: (name, value) => {
-                pendingParams.push([name, value]);
-            },
-            setPadParam: () => {},
-            setPadDryRouted: () => {},
-            setBypass: () => {},
-            destroy: () => {},
+        placeholder.toasterControls = createToasterLoadingControls(state);
+        const publishContext: ToasterPublishContext = {
+            state,
+            deviceId,
+            deviceType,
+            signal,
+            onLoaded,
+            applyRuntimeFailure,
         };
         const loadPromise = createToasterNode(context, undefined, onRuntimeFailure, signal)
-            .then(async (result: ToasterNodeResult) => {
-                if ((await waitForDeviceReady({ deviceType, result, signal })) === null) {
-                    return;
-                }
-                if (runtimeFailureMessage !== null) {
-                    result.destroy();
-                    return;
-                }
-                for (const [name, value] of pendingParams) {
-                    result.setParam(name, value);
-                }
-                const loadedNode: BuiltinDeviceNode = {
-                    deviceId,
-                    type: deviceType,
-                    // Keep the stable output proxy at the graph boundary, while
-                    // retaining the worklet for lifecycle sweeps such as the
-                    // transport-wide all-notes-off release.
-                    nodes: [result.outputNode, result.workletNode],
-                    inputNode: result.outputNode,
-                    outputNode: result.outputNode,
-                    isGenerator: true,
-                    processorLifecycle: result.processorLifecycle,
-                    dispose: result.destroy,
-                    controller: {
-                        ready: true,
-                        noteOn: result.noteOn,
-                        noteOff: result.noteOff,
-                        allNotesOff: result.allNotesOff,
-                        setParam: result.setParam,
-                        setPadParam: result.setPadParam,
-                        setBypass: result.setBypass,
-                        // Destroying the node announces nothing: the engine also
-                        // destroys it for recovery and rollback while the device
-                        // stays in the project. The track announces a removal.
-                        destroy: result.destroy,
-                    },
-                    toasterControls: {
-                        ready: true,
-                        noteOn: result.noteOn,
-                        noteOff: result.noteOff,
-                        scheduleHit: result.scheduleHit,
-                        cancelScheduled: result.cancelScheduled,
-                        allNotesOff: result.allNotesOff,
-                        setFillActive: result.setFillActive,
-                        setParam: result.setParam,
-                        setPadParam: result.setPadParam,
-                        setPadDryRouted: result.setPadDryRouted,
-                        setBypass: result.setBypass,
-                        connectPadOutput: result.connectPadOutput,
-                        disconnectPadOutput: result.disconnectPadOutput,
-                        destroy: result.destroy,
-                    },
-                };
-                const accepted = onLoaded(loadedNode);
-                if (accepted === false) {
-                    return;
-                }
-                publishedNode = loadedNode;
-                publishedResult = result;
-                applyRuntimeFailure();
-                if (runtimeFailureHandled) {
-                    return;
-                }
-                getAudioDeviceRuntimeSink().emitDeviceLoaded({ deviceId, deviceType });
-                return;
-            })
+            .then((result: ToasterNodeResult) => publishToasterResult(result, publishContext))
             .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${error}`);
+                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
                 return;
             });
         return { placeholder, loadPromise };
@@ -421,22 +335,26 @@ export const grandBouleDescriptor: WasmDeviceDescriptor = {
     matches: isGrandBouleDevice,
     runtime: noteSourceRuntime(),
     create({ context, deviceId, deviceType, signal, onLoaded, onRuntimeFailure: replaceRuntimeFailure }) {
-        const pendingParams: Array<[string, number, number | undefined]> = [];
-        let runtimeFailureMessage: string | null = null;
-        let publishedNode: BuiltinDeviceNode | null = null;
-        let publishedResult: GrandBouleNodeResult | null = null;
-        let runtimeFailureHandled = false;
+        const placeholder = loadingBypassNode(context, deviceId, deviceType);
+        const state: GrandBouleLoadState = {
+            pendingParams: [],
+            runtimeFailureMessage: null,
+            publishedNode: null,
+            publishedResult: null,
+            runtimeFailureHandled: false,
+        };
         const applyRuntimeFailure = (): void => {
+            const publishedNode = state.publishedNode;
+            const publishedResult = state.publishedResult;
             if (
-                runtimeFailureHandled ||
-                runtimeFailureMessage === null ||
+                state.runtimeFailureHandled ||
+                state.runtimeFailureMessage === null ||
                 publishedNode === null ||
                 publishedResult === null
             ) {
                 return;
             }
-
-            runtimeFailureHandled = true;
+            state.runtimeFailureHandled = true;
             if (publishedNode.controller) {
                 publishedNode.controller.ready = false;
             }
@@ -444,7 +362,7 @@ export const grandBouleDescriptor: WasmDeviceDescriptor = {
                 publishedNode.grandBouleControls.ready = false;
             }
             publishedNode.workerInstances = 0;
-            pendingParams.length = 0;
+            state.pendingParams.length = 0;
             if (placeholder.grandBouleControls) {
                 placeholder.grandBouleControls.setParam = () => {};
             }
@@ -454,14 +372,13 @@ export const grandBouleDescriptor: WasmDeviceDescriptor = {
             publishedNode.controller?.destroy?.();
         };
         const onRuntimeFailure = (message: string): void => {
-            if (runtimeFailureMessage !== null) {
+            if (state.runtimeFailureMessage !== null) {
                 return;
             }
-            runtimeFailureMessage = message;
+            state.runtimeFailureMessage = message;
             logger.warn(`[WebAudioEngine] ${deviceType} runtime failure: ${message}`);
             applyRuntimeFailure();
         };
-        const placeholder = loadingBypassNode(context, deviceId, deviceType);
         placeholder.grandBouleControls = {
             ready: false,
             startPreviewNote: () => undefined,
@@ -469,7 +386,7 @@ export const grandBouleDescriptor: WasmDeviceDescriptor = {
             noteOff: () => {},
             noteExpression: () => {},
             setParam: (name, value, sampleFrame) => {
-                pendingParams.push([name, value, sampleFrame]);
+                state.pendingParams.push([name, value, sampleFrame]);
             },
             setSustain: () => {},
             setUnaCorda: () => {},
@@ -480,81 +397,18 @@ export const grandBouleDescriptor: WasmDeviceDescriptor = {
             setBypass: () => {},
             destroy: () => {},
         };
+        const publishContext: GrandBoulePublishContext = {
+            state,
+            deviceId,
+            deviceType,
+            signal,
+            onLoaded,
+            applyRuntimeFailure,
+        };
         const loadPromise = createGrandBouleNode(context, undefined, onRuntimeFailure, signal)
-            .then(async (result: GrandBouleNodeResult) => {
-                if ((await waitForDeviceReady({ deviceType, result, signal })) === null) {
-                    return;
-                }
-                if (runtimeFailureMessage !== null) {
-                    result.destroy();
-                    return;
-                }
-                for (const [name, value, sampleFrame] of pendingParams) {
-                    result.setParam(name, value, sampleFrame);
-                }
-                const retirement = new AbortController();
-                const destroy = (): void => {
-                    if (loadedNode.grandBouleControls) {
-                        loadedNode.grandBouleControls.ready = false;
-                    }
-                    retirement.abort();
-                    result.destroy();
-                };
-                const loadedNode: BuiltinDeviceNode = {
-                    deviceId,
-                    type: deviceType,
-                    nodes: [result.workletNode],
-                    inputNode: result.workletNode,
-                    outputNode: result.workletNode,
-                    workerInstances: 1,
-                    controller: {
-                        ready: true,
-                        noteOn: result.noteOn,
-                        noteOff: result.noteOff,
-                        setParam: result.setParam,
-                        setSustain: result.setSustain,
-                        setUnaCorda: result.setUnaCorda,
-                        setSostenuto: result.setSostenuto,
-                        noteOnMidi2: result.noteOnMidi2,
-                        setTemperament: result.setTemperament,
-                        allNotesOff: result.allNotesOff,
-                        setBypass: result.setBypass,
-                        destroy,
-                    },
-                    grandBouleControls: {
-                        ready: true,
-                        retirement: retirement.signal,
-                        noteOn: result.noteOn,
-                        noteOff: result.noteOff,
-                        noteExpression: result.noteExpression,
-                        startPreviewNote: result.startPreviewNote,
-                        setParam: result.setParam,
-                        setSustain: result.setSustain,
-                        setUnaCorda: result.setUnaCorda,
-                        setSostenuto: result.setSostenuto,
-                        discardStoredPedals: result.discardStoredPedals,
-                        noteOnMidi2: result.noteOnMidi2,
-                        setTemperament: result.setTemperament,
-                        allNotesOff: result.allNotesOff,
-                        setBypass: result.setBypass,
-                        destroy,
-                    },
-                };
-                const accepted = onLoaded(loadedNode);
-                if (accepted === false) {
-                    return;
-                }
-                publishedNode = loadedNode;
-                publishedResult = result;
-                applyRuntimeFailure();
-                if (runtimeFailureHandled) {
-                    return;
-                }
-                getAudioDeviceRuntimeSink().emitDeviceLoaded({ deviceId, deviceType });
-                return;
-            })
+            .then((result: GrandBouleNodeResult) => publishGrandBouleResult(result, publishContext))
             .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${error}`);
+                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
                 return;
             });
         return { placeholder, loadPromise };

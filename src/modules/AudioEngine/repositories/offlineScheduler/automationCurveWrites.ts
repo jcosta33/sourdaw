@@ -22,7 +22,7 @@ import { type ScheduleCall } from './makeOfflineFrameScheduler';
  * non-finite guard — several specs build lanes with only the fields their
  * assertions touch, and a `NaN` bound would silence the render.
  */
-export function resolveLaneValueBound(
+function resolveLaneValueBound(
     sourceLane: Pick<AutomationLane, 'minValue' | 'maxValue'>,
     derivedCeiling: number
 ): CompiledValueBound | undefined {
@@ -57,13 +57,16 @@ export function resolveLaneValueBound(
  * must shift identically, and the region-start seed is re-anchored at 0 so the
  * gap the shift opens holds the lane's opening value.
  */
-export function scheduleCurveWritePoints(
-    targets: OfflineCurveWriteTargets,
-    events: readonly CompiledAutomationEvent[],
-    clampValue: (value: number) => number,
-    compensationDelaySec: number,
-    scheduleFrame: ScheduleCall
-): void {
+type ScheduleCurveWritePointsInput = {
+    targets: OfflineCurveWriteTargets;
+    events: readonly CompiledAutomationEvent[];
+    clampValue: (value: number) => number;
+    compensationDelaySec: number;
+    scheduleFrame: ScheduleCall;
+};
+
+function scheduleCurveWritePoints(input: ScheduleCurveWritePointsInput): void {
+    const { targets, events, clampValue, compensationDelaySec, scheduleFrame } = input;
     const seed = events[0];
     if (compensationDelaySec > 0 && seed && seed.type === 'set' && seed.timeSeconds === 0) {
         const seedValue = clampValue(seed.value);
@@ -86,7 +89,7 @@ export function scheduleCurveWritePoints(
  * admits a tick on the same frame as an event even when rebasing their project
  * seconds across a tempo step gives slightly different floating-point values.
  */
-export function sampleCompiledTimeline(
+function sampleCompiledTimeline(
     events: readonly CompiledAutomationEvent[],
     timeFrame: number,
     durationSeconds: number,
@@ -104,7 +107,10 @@ export function sampleCompiledTimeline(
     let next: CompiledAutomationEvent | undefined;
     let nextFrame = previousFrame;
     for (let index = 1; index < events.length; index++) {
-        const event = events[index]!;
+        const event = events[index];
+        if (event === undefined) {
+            continue;
+        }
         const eventFrame = eventStreamFrame(event.timeSeconds, durationSeconds, sampleRate);
         if (eventFrame > timeFrame) {
             next = event;
@@ -121,7 +127,7 @@ export function sampleCompiledTimeline(
     return previous.value;
 }
 
-export function resolveClipWindowEndFrame(input: {
+function resolveClipWindowEndFrame(input: {
     clipWindowEndSeconds: number | undefined;
     compensationDelaySec: number;
     durationSeconds: number;
@@ -139,3 +145,10 @@ export function resolveClipWindowEndFrame(input: {
         sampleRate
     );
 }
+
+export const automationCurveWrites = {
+    resolveLaneValueBound,
+    scheduleCurveWritePoints,
+    sampleCompiledTimeline,
+    resolveClipWindowEndFrame,
+};

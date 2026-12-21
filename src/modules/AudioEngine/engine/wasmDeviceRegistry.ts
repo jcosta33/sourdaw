@@ -9,7 +9,6 @@
 
 import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission';
 
-import { type WasmDeviceDescriptor } from './wasmDeviceDescriptorSupport';
 import { bacteriaDescriptor, kneadDescriptor, proofChamberDescriptor } from './wasmDeviceDescriptors/creativeEffects';
 import {
     crustDescriptor,
@@ -25,6 +24,7 @@ import {
     toasterDescriptor,
 } from './wasmDeviceDescriptors/noteSourceInstruments';
 import { crumbsDescriptor, levainDescriptor } from './wasmDeviceDescriptors/samplers';
+import { type WasmDeviceDescriptor } from './wasmDeviceDescriptorSupport';
 
 export type { WasmDeviceCreateDeps, WasmDeviceDescriptor } from './wasmDeviceDescriptorSupport';
 

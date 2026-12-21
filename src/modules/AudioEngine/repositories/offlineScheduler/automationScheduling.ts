@@ -8,18 +8,10 @@ import { type AutomationLane } from '../../models/AutomationViewTypes';
 import { clampRenderFrameCount } from '../clampRenderFrameCount';
 import { type AudioDeviceStrategy } from '../deviceStrategy/AudioDeviceStrategy';
 
+import { automationCurveWrites } from './automationCurveWrites';
+import { automationEventGroups, type AutomationEventGroup, type AutomationSegmentGroup } from './automationEventGroups';
 import {
-    applyMergedEventGroups,
-    applyMergedSegmentGroups,
-    collectDeviceEventStream,
-    collectDeviceSegmentStream,
-    type AutomationEventGroup,
-    type AutomationSegmentGroup,
-} from './automationEventGroups';
-import { resolveClipWindowEndFrame, resolveLaneValueBound, scheduleCurveWritePoints } from './automationCurveWrites';
-import {
-    groupModulatorPlans,
-    scheduleModulatedGroup,
+    automationModulation,
     type ModulatedAutomationStream,
     type OfflineModulatorPlan,
 } from './automationModulation';
@@ -30,6 +22,11 @@ import { unrenderableAutomationRefusal } from './refuseUnrenderableAutomation';
 import { scheduleCompiledEventsOnParam } from './scheduleCompiledEventsOnParam';
 
 export type { OfflineModulatorPlan } from './automationModulation';
+
+const { applyMergedEventGroups, applyMergedSegmentGroups, collectDeviceEventStream, collectDeviceSegmentStream } =
+    automationEventGroups;
+const { resolveClipWindowEndFrame, resolveLaneValueBound, scheduleCurveWritePoints } = automationCurveWrites;
+const { groupModulatorPlans, scheduleModulatedGroup } = automationModulation;
 
 type AutomationTempoChange = {
     beat: number;
@@ -682,13 +679,13 @@ export function scheduleTrackAutomation({
                     events,
                     windowEndSeconds: clipWindowEndSeconds,
                     apply: (mergedEvents) =>
-                        scheduleCurveWritePoints(
-                            binding.targets,
-                            mergedEvents,
-                            clampStep,
+                        scheduleCurveWritePoints({
+                            targets: binding.targets,
+                            events: mergedEvents,
+                            clampValue: clampStep,
                             compensationDelaySec,
-                            scheduleWithinRender
-                        ),
+                            scheduleFrame: scheduleWithinRender,
+                        }),
                 });
                 continue;
             }
