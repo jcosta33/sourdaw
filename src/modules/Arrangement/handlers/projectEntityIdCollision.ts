@@ -9,12 +9,18 @@ import { getTrackStoreState } from '../useCases/getTrackStoreState';
 import { getPlannedTrackState } from './getPlannedTrackState';
 import {
     addShadowClip,
+    addShadowClipBesideSource,
+    createShadowTrackAlternative,
     hasAlternativeSnapshotClips,
+    removeShadowClip,
+    replaceShadowClipIds,
     replaceShadowClips,
+    setShadowCreatedTrack,
     setShadowTrackFromSnapshot,
     shadowTrackContainingClip,
     shadowTrackFor,
     shadowTrackFromTrack,
+    switchShadowTrackAlternative,
     type AlternativeStateSnapshot,
     type ShadowTrack,
 } from './projectEntityIdCollisionShadowTracks';
@@ -142,14 +148,17 @@ function collectClipCreateIntroductions(action: AppAction, state: BatchEntityIdS
     }
     if (action.type === 'duplicateClip' || action.type === 'duplicateClipToNextBar') {
         addIntroducedId(state, action.payload.targetClipId);
+        addShadowClipBesideSource(state.shadowTracks, action.payload.clipId, action.payload.targetClipId);
         return true;
     }
     if (action.type === 'duplicateClipAt') {
         addIntroducedId(state, action.payload.targetClipId, action.payload.destinationTrackId);
+        addShadowClip(state.shadowTracks, action.payload.destinationTrackId, action.payload.targetClipId);
         return true;
     }
     if (action.type === 'splitClip') {
         addIntroducedId(state, action.payload.rightClipId);
+        addShadowClipBesideSource(state.shadowTracks, action.payload.clipId, action.payload.rightClipId);
         return true;
     }
     if (action.type === 'glueClips') {
@@ -162,6 +171,7 @@ function collectClipCreateIntroductions(action: AppAction, state: BatchEntityIdS
             const track = shadowTrackContainingClip(state.shadowTracks, action.payload.clipIds);
             if (track !== undefined) {
                 addFreedIds(state, track.id, action.payload.clipIds);
+                replaceShadowClipIds(state.shadowTracks, track.id, action.payload.clipIds, action.payload.targetClipId);
             }
         }
         return true;
@@ -294,6 +304,11 @@ function collectAlternativeIntroductions(action: AppAction, state: BatchEntityId
     }
     if (action.type === 'createTrackAlternative') {
         addIntroducedId(state, action.payload.alternativeId, action.payload.trackId);
+        createShadowTrackAlternative(state.shadowTracks, action.payload.trackId, action.payload.alternativeId);
+        return true;
+    }
+    if (action.type === 'switchTrackAlternative') {
+        switchShadowTrackAlternative(state.shadowTracks, action.payload.trackId, action.payload.alternativeId);
         return true;
     }
     return false;
@@ -320,14 +335,22 @@ function collectTrackCreateIntroductions(action: AppAction, state: BatchEntityId
             action.payload.initialAlternativeId,
             action.payload.initialDeviceId,
         ]);
+        setShadowCreatedTrack(state.shadowTracks, action.payload.id, action.payload.initialAlternativeId, []);
         return true;
     }
     if (action.type === 'createBus') {
         addCreatedTrack(state, action.payload.busId, [action.payload.initialAlternativeId]);
+        setShadowCreatedTrack(state.shadowTracks, action.payload.busId, action.payload.initialAlternativeId, []);
         return true;
     }
     if (action.type === 'createFolder') {
         addCreatedTrack(state, action.payload.folderTrackId, [action.payload.initialAlternativeId]);
+        setShadowCreatedTrack(
+            state.shadowTracks,
+            action.payload.folderTrackId,
+            action.payload.initialAlternativeId,
+            []
+        );
         return true;
     }
     if (action.type === 'duplicateTrack') {
@@ -336,8 +359,10 @@ function collectTrackCreateIntroductions(action: AppAction, state: BatchEntityId
     }
     if (action.type === 'importStemSet') {
         addCreatedTrack(state, action.payload.folderId, [action.payload.folderAlternativeId]);
+        setShadowCreatedTrack(state.shadowTracks, action.payload.folderId, action.payload.folderAlternativeId, []);
         for (const stem of action.payload.stems) {
             addCreatedTrack(state, stem.trackId, [stem.trackAlternativeId, stem.clipId]);
+            setShadowCreatedTrack(state.shadowTracks, stem.trackId, stem.trackAlternativeId, [stem.clipId]);
         }
         return true;
     }
@@ -421,6 +446,7 @@ function addDeletedAlternativeFreedIds(
 function collectEntityRemovalIntroductions(action: AppAction, state: BatchEntityIdState): boolean {
     if (action.type === 'removeClip' || action.type === 'discardDuplicatedClip' || action.type === 'discardDrawnClip') {
         state.introducedIds.delete(action.payload.clipId);
+        removeShadowClip(state.shadowTracks, action.payload.clipId);
         return true;
     }
     if (action.type === 'removeDevice') {

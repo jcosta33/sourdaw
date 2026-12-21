@@ -504,6 +504,181 @@ describe('hasProjectEntityIdCollision', () => {
         ).toEqual(['clip-c1']);
     });
 
+    it('keeps a clip added after switchTrackAlternative held when a later delete removes the old active alternative', () => {
+        const oldActiveClip = ClipDummy.create({ id: 'clip-a1', trackId: 'track-live' });
+        const targetClip = ClipDummy.create({ id: 'clip-b1', trackId: 'track-live' });
+        seed([
+            TrackDummy.create({
+                id: 'track-live',
+                kind: 'audio',
+                clips: [oldActiveClip],
+                activeAlternativeId: 'alt-a',
+                alternatives: [
+                    { id: 'alt-a', name: 'Active A', clips: [oldActiveClip] },
+                    { id: 'alt-b', name: 'Target B', clips: [targetClip] },
+                ],
+            }),
+        ]);
+        const switched: Extract<AppAction, { type: 'switchTrackAlternative' }> = {
+            type: 'switchTrackAlternative',
+            payload: { trackId: 'track-live', alternativeId: 'alt-b' },
+        };
+        const added = clipAction('clip-new');
+        const removed: Extract<AppAction, { type: 'deleteTrackAlternative' }> = {
+            type: 'deleteTrackAlternative',
+            payload: { trackId: 'track-live', alternativeId: 'alt-a' },
+        };
+        const current = clipAction('clip-new');
+        const context = contextFor(current, [switched, added, removed]);
+
+        expect(hasProjectEntityIdCollision('clip-new', context)).toBe(true);
+        expect(handleAddClip.validate?.(current, context)).toBe(false);
+        expect(hasProjectEntityIdCollision('clip-b1', context)).toBe(true);
+        expect(hasProjectEntityIdCollision('clip-a1', context)).toBe(false);
+    });
+
+    it.each([false, true])(
+        'keeps a clip added after createTrackAlternative(%s) held when a later delete removes the old active alternative',
+        (duplicateActive) => {
+            const oldActiveClip = ClipDummy.create({ id: 'clip-a1', trackId: 'track-live' });
+            const otherClip = ClipDummy.create({ id: 'clip-b1', trackId: 'track-live' });
+            seed([
+                TrackDummy.create({
+                    id: 'track-live',
+                    kind: 'audio',
+                    clips: [oldActiveClip],
+                    activeAlternativeId: 'alt-a',
+                    alternatives: [
+                        { id: 'alt-a', name: 'Active A', clips: [oldActiveClip] },
+                        { id: 'alt-b', name: 'Other B', clips: [otherClip] },
+                    ],
+                }),
+            ]);
+            const created: Extract<AppAction, { type: 'createTrackAlternative' }> = {
+                type: 'createTrackAlternative',
+                payload: {
+                    trackId: 'track-live',
+                    name: 'New alternative',
+                    duplicateActive,
+                    alternativeId: 'alt-x',
+                },
+            };
+            const added = clipAction('clip-new');
+            const removed: Extract<AppAction, { type: 'deleteTrackAlternative' }> = {
+                type: 'deleteTrackAlternative',
+                payload: { trackId: 'track-live', alternativeId: 'alt-a' },
+            };
+            const current = clipAction('clip-new');
+            const context = contextFor(current, [created, added, removed]);
+
+            expect(hasProjectEntityIdCollision('clip-new', context)).toBe(true);
+            expect(handleAddClip.validate?.(current, context)).toBe(false);
+            expect(hasProjectEntityIdCollision('clip-b1', context)).toBe(true);
+            expect(hasProjectEntityIdCollision('clip-a1', context)).toBe(false);
+        }
+    );
+
+    it('frees a duplicated clip when its active alternative is later deleted', () => {
+        const sourceClip = ClipDummy.create({ id: 'clip-source', trackId: 'track-live' });
+        const otherClip = ClipDummy.create({ id: 'clip-b1', trackId: 'track-live' });
+        seed([
+            TrackDummy.create({
+                id: 'track-live',
+                kind: 'audio',
+                clips: [sourceClip],
+                activeAlternativeId: 'alt-a',
+                alternatives: [
+                    { id: 'alt-a', name: 'Active A', clips: [sourceClip] },
+                    { id: 'alt-b', name: 'Other B', clips: [otherClip] },
+                ],
+            }),
+        ]);
+        const duplicate: Extract<AppAction, { type: 'duplicateClip' }> = {
+            type: 'duplicateClip',
+            payload: { clipId: 'clip-source', targetClipId: 'clip-dup' },
+        };
+        const removed: Extract<AppAction, { type: 'deleteTrackAlternative' }> = {
+            type: 'deleteTrackAlternative',
+            payload: { trackId: 'track-live', alternativeId: 'alt-a' },
+        };
+        const current = clipAction('clip-dup');
+        const context = contextFor(current, [duplicate, removed]);
+
+        expect(hasProjectEntityIdCollision('clip-dup', context)).toBe(false);
+        expect(handleAddClip.validate?.(current, context)).toBe(true);
+        expect(hasProjectEntityIdCollision('clip-source', context)).toBe(false);
+        expect(hasProjectEntityIdCollision('clip-b1', context)).toBe(true);
+    });
+
+    it('frees a split right clip when its active alternative is later deleted', () => {
+        const sourceClip = ClipDummy.create({ id: 'clip-source', trackId: 'track-live' });
+        const otherClip = ClipDummy.create({ id: 'clip-b1', trackId: 'track-live' });
+        seed([
+            TrackDummy.create({
+                id: 'track-live',
+                kind: 'audio',
+                clips: [sourceClip],
+                activeAlternativeId: 'alt-a',
+                alternatives: [
+                    { id: 'alt-a', name: 'Active A', clips: [sourceClip] },
+                    { id: 'alt-b', name: 'Other B', clips: [otherClip] },
+                ],
+            }),
+        ]);
+        const split: Extract<AppAction, { type: 'splitClip' }> = {
+            type: 'splitClip',
+            payload: { clipId: 'clip-source', beat: 2, rightClipId: 'clip-right' },
+        };
+        const removed: Extract<AppAction, { type: 'deleteTrackAlternative' }> = {
+            type: 'deleteTrackAlternative',
+            payload: { trackId: 'track-live', alternativeId: 'alt-a' },
+        };
+        const current = clipAction('clip-right');
+        const context = contextFor(current, [split, removed]);
+
+        expect(hasProjectEntityIdCollision('clip-right', context)).toBe(false);
+        expect(handleAddClip.validate?.(current, context)).toBe(true);
+        expect(hasProjectEntityIdCollision('clip-source', context)).toBe(false);
+        expect(hasProjectEntityIdCollision('clip-b1', context)).toBe(true);
+    });
+
+    it('forgets a removed clip before switching alternatives away and back', () => {
+        const sourceClip = ClipDummy.create({ id: 'clip-source', trackId: 'track-live' });
+        const removedClip = ClipDummy.create({ id: 'clip-removable', trackId: 'track-live' });
+        const otherClip = ClipDummy.create({ id: 'clip-b1', trackId: 'track-live' });
+        seed([
+            TrackDummy.create({
+                id: 'track-live',
+                kind: 'audio',
+                clips: [sourceClip, removedClip],
+                activeAlternativeId: 'alt-a',
+                alternatives: [
+                    { id: 'alt-a', name: 'Active A', clips: [sourceClip, removedClip] },
+                    { id: 'alt-b', name: 'Other B', clips: [otherClip] },
+                ],
+            }),
+        ]);
+        const removed: Extract<AppAction, { type: 'removeClip' }> = {
+            type: 'removeClip',
+            payload: { clipId: 'clip-removable' },
+        };
+        const switchedAway: Extract<AppAction, { type: 'switchTrackAlternative' }> = {
+            type: 'switchTrackAlternative',
+            payload: { trackId: 'track-live', alternativeId: 'alt-b' },
+        };
+        const switchedBack: Extract<AppAction, { type: 'switchTrackAlternative' }> = {
+            type: 'switchTrackAlternative',
+            payload: { trackId: 'track-live', alternativeId: 'alt-a' },
+        };
+        const current = clipAction('clip-removable');
+        const context = contextFor(current, [removed, switchedAway, switchedBack]);
+
+        expect(hasProjectEntityIdCollision('clip-removable', context)).toBe(false);
+        expect(handleAddClip.validate?.(current, context)).toBe(true);
+        expect(hasProjectEntityIdCollision('clip-source', context)).toBe(true);
+        expect(hasProjectEntityIdCollision('clip-b1', context)).toBe(true);
+    });
+
     it('frees the deleted live active alternative and its clips while keeping its named fallback', () => {
         const firstClip = ClipDummy.create({ id: 'clip-live-first', trackId: 'track-live' });
         const activeClip = ClipDummy.create({ id: 'clip-live-active', trackId: 'track-live' });

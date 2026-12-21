@@ -106,6 +106,127 @@ export function addShadowClip(
     shadowTracks.set(trackId, { ...track, clips: [...track.clips, { id: clipId }] });
 }
 
+export function addShadowClipBesideSource(
+    shadowTracks: Map<string, ShadowTrack>,
+    sourceClipId: string,
+    targetClipId: string | undefined
+): void {
+    if (targetClipId === undefined) {
+        return;
+    }
+    const track = shadowTrackContainingClip(shadowTracks, [sourceClipId]);
+    if (track !== undefined) {
+        addShadowClip(shadowTracks, track.id, targetClipId);
+    }
+}
+
+export function removeShadowClip(shadowTracks: Map<string, ShadowTrack>, clipId: string): void {
+    for (const [trackId, track] of shadowTracks) {
+        if (track.clips.some((clip) => clip.id === clipId)) {
+            shadowTracks.set(trackId, {
+                ...track,
+                clips: track.clips.filter((clip) => clip.id !== clipId),
+            });
+        }
+    }
+    for (const live of getTrackStoreState()?.tracks ?? []) {
+        if (!shadowTracks.has(live.id) && live.clips.some((clip) => clip.id === clipId)) {
+            const track = shadowTrackFromTrack(live);
+            shadowTracks.set(live.id, {
+                ...track,
+                clips: track.clips.filter((clip) => clip.id !== clipId),
+            });
+        }
+    }
+}
+
+export function setShadowCreatedTrack(
+    shadowTracks: Map<string, ShadowTrack>,
+    trackId: string | undefined,
+    alternativeId: string | undefined,
+    clipIds: readonly string[]
+): void {
+    if (trackId === undefined) {
+        return;
+    }
+    const clips = clipIds.map((clipId) => ({ id: clipId }));
+    shadowTracks.set(trackId, {
+        id: trackId,
+        activeAlternativeId: alternativeId ?? '',
+        clips,
+        alternatives: alternativeId === undefined ? [] : [{ id: alternativeId, clips }],
+    });
+}
+
+export function replaceShadowClipIds(
+    shadowTracks: Map<string, ShadowTrack>,
+    trackId: string,
+    expectedClipIds: readonly string[],
+    replacementClipId: string | undefined
+): void {
+    if (replacementClipId === undefined) {
+        return;
+    }
+    replaceShadowClips(
+        shadowTracks,
+        trackId,
+        expectedClipIds.map((id) => ({ id })),
+        [{ id: replacementClipId }]
+    );
+}
+
+export function switchShadowTrackAlternative(
+    shadowTracks: Map<string, ShadowTrack>,
+    trackId: string,
+    alternativeId: string
+): void {
+    const track = shadowTrackFor(shadowTracks, trackId);
+    if (track === undefined || track.activeAlternativeId === alternativeId) {
+        return;
+    }
+    const active = track.alternatives.find((alternative) => alternative.id === track.activeAlternativeId);
+    const target = track.alternatives.find((alternative) => alternative.id === alternativeId);
+    if (active === undefined || target === undefined) {
+        return;
+    }
+    const alternatives = track.alternatives.map((alternative) =>
+        alternative.id === track.activeAlternativeId ? { ...alternative, clips: track.clips } : alternative
+    );
+    shadowTracks.set(trackId, {
+        ...track,
+        alternatives,
+        activeAlternativeId: alternativeId,
+        clips: target.clips,
+    });
+}
+
+export function createShadowTrackAlternative(
+    shadowTracks: Map<string, ShadowTrack>,
+    trackId: string,
+    alternativeId: string | undefined
+): void {
+    if (alternativeId === undefined) {
+        return;
+    }
+    const track = shadowTrackFor(shadowTracks, trackId);
+    if (
+        track === undefined ||
+        track.alternatives.some((alternative) => alternative.id === alternativeId) ||
+        !track.alternatives.some((alternative) => alternative.id === track.activeAlternativeId)
+    ) {
+        return;
+    }
+    const alternatives = track.alternatives.map((alternative) =>
+        alternative.id === track.activeAlternativeId ? { ...alternative, clips: track.clips } : alternative
+    );
+    // With duplicateActive the handler gives this alternative freshly minted
+    // clip ids. No later action available during validation can name them, so
+    // the shadow keeps only known clip ids. Without duplicateActive the new
+    // active collection is empty.
+    alternatives.push({ id: alternativeId, clips: [] });
+    shadowTracks.set(trackId, { ...track, alternatives, activeAlternativeId: alternativeId, clips: [] });
+}
+
 export function shadowTrackContainingClip(
     shadowTracks: Map<string, ShadowTrack>,
     clipIds: readonly string[]
