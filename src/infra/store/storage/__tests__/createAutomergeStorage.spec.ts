@@ -5184,7 +5184,6 @@ describe('createAutomergeStorage', () => {
         let armedGetDocTrigger = false;
         let conflictCaught = false;
         let conflictingTransaction!: ReturnType<typeof runWithAutomergeStorageTransaction>;
-        let storage!: ReturnType<typeof createAutomergeStorage<State>>;
         const port: TestPort = {
             getDoc: (docId) => {
                 if (docId === 'root' && armedGetDocTrigger) {
@@ -5211,7 +5210,7 @@ describe('createAutomergeStorage', () => {
             },
         };
         configureAutomergeStoragePort(port);
-        storage = createAutomergeStorage<State>('root', 'state');
+        const storage = createAutomergeStorage<State>('root', 'state');
 
         expect(storage.hydrate?.()).toBe(true);
 
