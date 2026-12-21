@@ -5,6 +5,8 @@ export type Accumulator = {
     unresolved: Set<string>;
     wholeTrackIds: Set<string>;
     namedTrackIds: Set<string>;
+    /** The tracks the clause keeps as the rest of the mix, which a following carve-out leaves out again. */
+    restTrackIds: Set<string>;
     controls: Map<string, Set<string>>;
     complements: Array<{ trackId: string; actionTypes: string[]; exceptActionTypes: string[] }>;
 };
@@ -14,6 +16,7 @@ function createAccumulator(): Accumulator {
         unresolved: new Set(),
         wholeTrackIds: new Set(),
         namedTrackIds: new Set(),
+        restTrackIds: new Set(),
         controls: new Map(),
         complements: [],
     };
@@ -56,9 +59,27 @@ function exemptControls(found: Accumulator, trackIds: readonly string[], carvedO
     }
 }
 
+/**
+ * Leaves what a carve-out names out of the rest of the mix ("everything else unchanged except Bass"). A
+ * carved-out control permits only its own operations, so the rest of that track stays kept.
+ */
+function exemptRestMembers(found: Accumulator, carvedOut: ReadonlyArray<{ trackIds: string[]; controls: string[] }>) {
+    for (const member of carvedOut) {
+        for (const trackId of member.trackIds.filter((id) => found.restTrackIds.has(id))) {
+            if (member.controls.length > 0) {
+                exemptControls(found, [trackId], member.controls);
+                continue;
+            }
+            found.wholeTrackIds.delete(trackId);
+            found.controls.delete(trackId);
+        }
+    }
+}
+
 export const protectionAccumulator = {
     createAccumulator,
     readControlActions,
     protectControls,
     exemptControls,
+    exemptRestMembers,
 } as const;

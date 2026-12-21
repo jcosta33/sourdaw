@@ -202,7 +202,8 @@ function groundGainList(
     prompt: string,
     tracks: ProjectTrack[],
     context: ProjectContext = projectContext,
-    compiled = false
+    compiled = false,
+    card: Partial<Parameters<typeof groundCompiledCommandBatch>[0]> = {}
 ) {
     const compilerEvidence = compiled ? compileGainList(prompt, tracks, context) : undefined;
     return groundCompiledCommandBatch({
@@ -217,6 +218,7 @@ function groundGainList(
         transformTargetIds: [],
         creativeAuthority: undefined,
         providerProposal: null,
+        ...card,
     });
 }
 
@@ -2872,5 +2874,111 @@ describe('a protection of the rest of the mix, a plural pronoun or the selected 
         expect(result.rejections).toEqual([
             { index: 0, name: '<batch>', reason: expect.stringContaining('selected tracks') },
         ]);
+    });
+
+    it('grounds a velocity edit of a clip on Bass beside the Vocals cut and the rest kept unchanged', () => {
+        const loop = { id: 'clip-loop', name: 'Loop', type: 'midi' as const, startBeat: 0, endBeat: 8, noteCount: 4 };
+        const context = {
+            ...projectContext,
+            tracks: [drums, { ...bass, clipCount: 1, clips: [loop] }, vocals, master],
+        };
+
+        const result = bridge(
+            [
+                gainCall(vocals.id, { deltaDb: -3 }),
+                { name: 'setAllVelocities', arguments: { clipId: loop.id, velocity: 96 } },
+            ],
+            'turn the Vocals down 3 dB and set note velocities in Loop to 96, keep everything else unchanged',
+            context
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([
+            gainAction(vocals.id, { deltaDb: -3 }),
+            { type: 'setAllVelocities', payload: { clipId: loop.id, velocity: 96 } },
+        ]);
+    });
+
+    it('grounds a Bass change the carve-out leaves out of the rest', () => {
+        const result = bridge(
+            [gainCall(vocals.id, { deltaDb: -3 }), gainCall(bass.id, { deltaDb: -3 })],
+            'turn the Vocals down 3 dB and the Bass down 3 dB, keep everything else unchanged except Bass'
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([gainAction(vocals.id, { deltaDb: -3 }), gainAction(bass.id, { deltaDb: -3 })]);
+    });
+});
+
+describe('a refinement keeps the rest of the mix inert on every route (#8573)', () => {
+    const cardFacts = { protectedUnchanged: [], protectedControls: [] };
+    const protections = [
+        'leave everything but Bass alone',
+        'keep everything else exactly as it is',
+        'keep everything else unchanged',
+    ];
+    const cards = [
+        ['recorded protections', { refinementProtections: cardFacts }],
+        ['no recorded protections', { refines: true }],
+    ] as const;
+
+    it.each(cards)('grounds direct and compiled refinements of a card with %s', (_name, card) => {
+        for (const protection of protections) {
+            for (const compiled of [false, true]) {
+                const result = groundGainList(
+                    `turn the Vocals down 3 dB, ${protection}`,
+                    [vocals],
+                    projectContext,
+                    compiled,
+                    card
+                );
+
+                expect(result).toMatchObject({
+                    status: 'grounded',
+                    actions: [groundedGainAction(vocals, { deltaDb: -3 })],
+                    protectionFacts: { protectedUnchanged: [] },
+                });
+            }
+        }
+    });
+
+    it('keeps the rest of the mix off the scope of a compiled refinement', () => {
+        const prompt = 'turn the Vocals down 3 dB, keep everything else unchanged';
+        const result = groundGainList(prompt, [vocals], projectContext, true, {
+            refinementProtections: cardFacts,
+            providerProposal: {
+                semantic: { classification: 'simple', uncertainty: [] },
+                objective: prompt,
+                constraints: [],
+                scope: { targetIds: [vocals.id], targetRanges: [], protectedTargetIds: [], protectedRanges: [] },
+                capabilityIds: ['setTrackGain'],
+                assetIds: [],
+                alternatives: [],
+                validationStrategy: [],
+                stoppingConditions: [],
+            },
+        });
+
+        expect(result).toMatchObject({
+            status: 'grounded',
+            providerProposal: { scope: { protectedTargetIds: [] } },
+        });
+    });
+});
+
+describe('a request that names no target track reads as before (#8573)', () => {
+    const bassSelected = { ...projectContext, selectedTrackId: bass.id };
+
+    it.each([
+        'set the tempo to 90 bpm, keep everything else unchanged',
+        'set the tempo to 90 bpm and keep them unchanged',
+        'set the tempo to 90 bpm, leave everything but Bass alone',
+    ])('grounds the tempo change of "%s"', (prompt) => {
+        for (const context of [projectContext, bassSelected]) {
+            const result = bridge([{ name: 'setTempo', arguments: { bpm: 90 } }], prompt, context);
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([{ type: 'setTempo', payload: { bpm: 90 } }]);
+        }
     });
 });

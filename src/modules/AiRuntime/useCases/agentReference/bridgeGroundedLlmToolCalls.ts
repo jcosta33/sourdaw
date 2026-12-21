@@ -88,7 +88,7 @@ import { bridgeDrumRenderComparisonPlan } from './bridgeDrumRenderComparisonPlan
 import { bridgeParallelCompressionBusPlan } from './bridgeParallelCompressionBusPlan';
 import { bridgeSharedVocalFxBusesPlan } from './bridgeSharedVocalFxBusesPlan';
 import { buildCompiledNumericPromptScope } from './buildCompiledNumericPromptScope';
-import { clipProtectionReading } from './clipProtectionReading';
+import { changedProtections } from './changedProtections';
 import { collectBatchWrittenValueTargets } from './collectBatchWrittenValueTargets';
 import {
     getSpentCreationBudgetReason,
@@ -110,7 +110,6 @@ import {
     type DrumPreviewBranchesRequestScope,
 } from './getDrumPreviewBranchesPromptScope';
 import { getDrumRoutingPromptScope } from './getDrumRoutingPromptScope';
-import { getExplicitClipProtection } from './getExplicitlyProtectedClips';
 import {
     getMidiOverlapTransformPromptScope,
     type MidiOverlapTransformRequestScope,
@@ -122,7 +121,6 @@ import {
     getSyncopatedArpeggioPromptScope,
     type SyncopatedArpeggioRequestScope,
 } from './getSyncopatedArpeggioPromptScope';
-import { getUnresolvedClipProtectionMembers } from './getUnresolvedClipProtectionMembers';
 import { bindDecibelFiguresToReferences } from './groundingStrategies/bindDecibelFiguresToReferences';
 import {
     classifyPromptDecibelFigures,
@@ -206,9 +204,8 @@ import { isBatchLocalDeviceParameterTarget } from './isBatchLocalDeviceParameter
 import { popQualifiedLevelScope } from './popQualifiedLevelScope';
 import { projectBatchLocalCreation } from './projectBatchLocalCreation';
 import { proposalCommandShape } from './proposalCommandShape';
-import { proposalProtection } from './proposalProtection';
-import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectForms';
-import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
+import { LEVEL_CONTROL_WORDS } from './protectionObjectForms';
+import { readExplicitProtections } from './readExplicitProtections';
 import { refinementChainProtections } from './readRefinementChainProtections';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
 import { readUngroundedReason } from './readUngroundedReason';
@@ -249,6 +246,8 @@ type BridgeGroundedLlmToolCallsInput = {
      * grounding basis can be carried by this batch.
      */
     protectionFacts?: ProposalProtectionFacts;
+    /** True when `prompt` refines a pending card: its text then keeps the rest of the mix inert. */
+    refines?: boolean;
     /** Complete binding for replay of the same already-admitted request, never a new refinement. */
     requestProtections?: BoundRequestProtections;
     /** Clip protection text with a contextual tone constraint consumed by the admitted MIDI-only route. */
@@ -6385,50 +6384,6 @@ function getRefinementProtectedObjects(input: {
     );
 }
 
-/** The first protected whole object an action touches. */
-function findChangedObject(
-    actions: BridgeGroundedLlmToolCallsResult['actions'],
-    protectedObjects: ReadonlyArray<{ id: string; name: string }>,
-    context: ProjectContext
-): { id: string; name: string } | null {
-    for (const action of actions) {
-        const payload: unknown = 'payload' in action ? action.payload : undefined;
-        const payloadRecord =
-            typeof payload === 'object' && payload !== null ? Object.fromEntries(Object.entries(payload)) : {};
-        const touched = new Set(getActionTouchedIds(action.type, payloadRecord, context));
-        const hit = protectedObjects.find((object) => touched.has(object.id));
-        if (hit !== undefined) {
-            return hit;
-        }
-    }
-    return null;
-}
-
-/** The first track whose protected operations an action performs. */
-function findChangedControl(
-    actions: BridgeGroundedLlmToolCallsResult['actions'],
-    controls: ReadonlyArray<{ trackId: string; actionTypes: readonly string[]; exceptActionTypes?: readonly string[] }>,
-    context: ProjectContext
-): { id: string; name: string } | null {
-    return proposalProtection.findChange(
-        actions,
-        {
-            protectedUnchanged: [],
-            protectedControls: controls.map(({ trackId, actionTypes, exceptActionTypes }) => {
-                const control: ProposalProtectionFacts['protectedControls'][number] = {
-                    trackId,
-                    operations: [...actionTypes],
-                };
-                if (exceptActionTypes !== undefined) {
-                    control.exceptOperations = [...exceptActionTypes];
-                }
-                return control;
-            }),
-        },
-        context
-    );
-}
-
 /**
  * What the chain leaves alone beyond the protected objects: the operations each earlier request kept,
  * as recorded when it was grounded, and the tracks and operations this refinement's own text keeps, read
@@ -6471,7 +6426,7 @@ function findProtectedChange(
     protectedObjects: ReadonlyArray<{ id: string; name: string }>,
     context: ProjectContext
 ): string | null {
-    const hit = findChangedObject(actions, protectedObjects, context);
+    const hit = changedProtections.findObject(actions, protectedObjects, context);
     return hit === null ? null : `Refined proposal changes "${hit.name}", which the request chain leaves unchanged`;
 }
 
@@ -6589,6 +6544,7 @@ function replaySourceGrounding(
         markerSignatures: input.markerSignatures,
         sectionSignatures: input.sectionSignatures,
         prompt: source.text,
+        refines: input.refines,
     });
     if (replayed.rejections.some((replayRejection) => replayRejection.name === '<batch>')) {
         return new Set();
@@ -6761,7 +6717,8 @@ function groundInheritedCall(input: {
     }
     let accepted = input.replays.get(command.source);
     if (accepted === undefined) {
-        accepted = replaySourceGrounding(source, bridgeInput);
+        // The first source is the request that opened the card; every later one refined it.
+        accepted = replaySourceGrounding(source, { ...bridgeInput, refines: command.source > 0 });
         input.replays.set(command.source, accepted);
     }
     if (!accepted.has(command.sourceCallIndex)) {
@@ -7006,8 +6963,8 @@ function bridgeRefinedLlmToolCalls(
     }
     const readProtections = getRefinementReadProtections(basis, context, prompt);
     const changedRead =
-        findChangedObject(routed.actions, readProtections.namedTracks, context) ??
-        findChangedControl(routed.actions, readProtections.controls, context);
+        changedProtections.findObject(routed.actions, readProtections.namedTracks, context) ??
+        changedProtections.findControl(routed.actions, readProtections.controls, context);
     return changedRead === null
         ? routed
         : refuseRefinement(`Refined proposal changes "${changedRead.name}", which the request chain leaves unchanged`);
@@ -7285,7 +7242,7 @@ export function bridgeGroundedLlmToolCalls(input: BridgeGroundedLlmToolCallsInpu
         return refuseProtectedRequest('Stored protections belong to a different request');
     }
     if (input.refinementBasis !== undefined) {
-        return bridgeRefinedLlmToolCalls(input, input.refinementBasis);
+        return bridgeRefinedLlmToolCalls({ ...input, refines: true }, input.refinementBasis);
     }
     const grounded = bridgeOriginalRequestToolCalls(input);
     const conflict = findWorkflowInterpretationConflict(input, grounded);
@@ -7310,7 +7267,7 @@ function findWorkflowInterpretationConflict(
     const protectedObjects = authority.prohibitions.flatMap((restriction) =>
         restriction.kind === 'protect-object' ? [{ id: restriction.objectId, name: restriction.objectId }] : []
     );
-    if (findChangedObject(grounded.actions, protectedObjects, input.context) !== null) {
+    if (changedProtections.findObject(grounded.actions, protectedObjects, input.context) !== null) {
         return 'The selected workflow changes an object protected by the frozen interpretation.';
     }
     const excluded = new Set<string>(
@@ -7376,125 +7333,13 @@ function reachesOutsideWorkflowSubjects(
     });
 }
 
-/**
- * An explicit protection holding a concrete reference that binds to no object (a quoted or
- * capitalized name nothing carries, a position, a selection phrase with nothing selected) cannot be
- * enforced, so a request holding one grounds nothing: an incomplete protection is a rejection, never
- * an empty permission set. A protection that names a VCA group keeps its member tracks, and one that
- * resolves through the selected track keeps that track, or only the control it names. A refinement
- * reads its protections in its own closed grammar, which asks about any it cannot bind, and asks about a
- * held-state clause the explicit reader cannot read, as it refuses one here.
- */
+/** Refuses an original request whose actions its protections do not admit (`changedProtections`). */
 function refuseWhenProtectionIsUnresolved(
     input: BridgeGroundedLlmToolCallsInput,
     grounded: BridgeGroundedLlmToolCallsResult
 ): BridgeGroundedLlmToolCallsResult {
-    if (grounded.actions.length === 0) {
-        return grounded;
-    }
-    const { context } = input;
-    if (input.requestProtections !== undefined) {
-        const changed = proposalProtection.findChange(grounded.actions, input.requestProtections.facts, context);
-        if (changed !== null) {
-            return refuseProtectedRequest(`Request changes "${changed.name}", which a protection in it leaves alone`);
-        }
-        return grounded;
-    }
-    const protections = readExplicitProtections(input.prompt, context);
-    const unreadable = unreadableProtection.describe(protections);
-    if (unreadable !== null) {
-        return refuseProtectedRequest(unreadable);
-    }
-    // A protection binding any clip is a clip protection, so every member it lists must name an object.
-    // Without clip evidence the track reader alone decides, since a bare name there may be a quality.
-    const clipProtection = readClipProtection(input, protections);
-    const unnamedMembers =
-        clipProtection.clips.length > 0
-            ? findUnnamedClipProtectionMembers(input.prompt, clipProtection.read, context)
-            : [];
-    if (unnamedMembers.length > 0) {
-        const references = unnamedMembers.map((member) => `"${member}"`).join(', ');
-        return refuseProtectedRequest(
-            `Protection names ${references}, which resolves to no track, clip, device or group, so the request is refused`
-        );
-    }
-    const wholeTracks = context.tracks.filter((track) => protections.protectedTrackIds.includes(track.id));
-    const recordedControls = (input.protectionFacts?.protectedControls ?? []).map(
-        ({ trackId, operations, exceptOperations }) => ({
-            trackId,
-            actionTypes: operations,
-            ...(exceptOperations === undefined ? {} : { exceptActionTypes: exceptOperations }),
-        })
-    );
-    const changedTrack =
-        findChangedObject(
-            grounded.actions,
-            [...wholeTracks, ...clipProtection.clips, ...(input.protectionFacts?.protectedUnchanged ?? [])],
-            context
-        ) ?? findChangedControl(grounded.actions, [...protections.protectedControls, ...recordedControls], context);
-    return changedTrack === null
-        ? grounded
-        : refuseProtectedRequest(`Request changes "${changedTrack.name}", which a protection in it leaves alone`);
-}
-
-/**
- * The clips a request's explicit protections and exclusions keep, whether every member resolved, and
- * the text that reading was taken from. The clauses the track reader classifies are blanked and the
- * request read again only when the whole request does not parse completely, since removing a following
- * track clause can extend an earlier exclusion: a resolved track clause, and a protection clause the
- * track reader reads as protecting nothing (`protectsNothing`) that names no clip, by the clip noun or by
- * a clip's name or close name ("keep the Kick level punchy"). The blanked text keeps every offset of the request.
- */
-function readClipProtection(
-    input: Pick<
-        BridgeGroundedLlmToolCallsInput,
-        'prompt' | 'context' | 'midiNoteEditClipId' | 'midiToneProtectionPrompt'
-    >,
-    trackProtections: ReturnType<typeof readExplicitProtections>
-): ReturnType<typeof getExplicitClipProtection> & { read: string } {
-    const { context, midiNoteEditClipId } = input;
-    const prompt = input.midiToneProtectionPrompt ?? input.prompt;
-    const clipProtection = getExplicitClipProtection(prompt, context);
-    if (clipProtection.complete) {
-        return { ...clipProtection, read: prompt };
-    }
-    // MIDI may blank an otherwise unresolved tone clause only after validating its standing receipt.
-    let blankedClauses = trackProtections.resolvedTrackClauses;
-    if (midiNoteEditClipId === undefined) {
-        const inertClauses = inertProtectionClauses
-            .read(prompt, context)
-            .filter(({ start, end }) => !clipProtectionReading.namesClip(prompt.slice(start, end), context));
-        blankedClauses = [...blankedClauses, ...inertClauses];
-    }
-    const clipPrompt = blankedClauses.reduce(
-        (text, { start, end }) => `${text.slice(0, start)}${' '.repeat(end - start)}${text.slice(end)}`,
-        prompt
-    );
-    return { ...getExplicitClipProtection(clipPrompt, context), read: clipPrompt };
-}
-
-/**
- * The clip protection list members, read from `read`, that name nothing: no clip, track, device,
- * parameter or group the reference masking hides, nor the project's conventional routing, and written
- * as a name ("Omega" beside a missing clip, never "the loop"). A quoted member names an object only
- * when that object's name is its whole quoted text.
- */
-function findUnnamedClipProtectionMembers(prompt: string, read: string, context: ProjectContext): string[] {
-    const masked = scanPromptQuotedText(prompt).maskedText;
-    const candidates = refinementRequestReading.candidates(context);
-    return getUnresolvedClipProtectionMembers(read, context).flatMap((member) => {
-        const tokens = protectionObjectForms.readTokens(prompt, masked, member);
-        if (!protectionObjectForms.writesUnboundName(tokens)) {
-            return [];
-        }
-        const quoted = tokens.some((token) => token.quoted);
-        const named = quoted ? member.text.replaceAll(/^["'“”‘’]+|["'“”‘’]+$/gu, '') : member.text;
-        const references = refinementRequestReading.references(named, candidates);
-        const namesObject = quoted
-            ? references.some((reference) => reference.start === 0 && reference.end === named.length)
-            : references.length > 0;
-        return namesObject ? [] : [named];
-    });
+    const reason = changedProtections.describeRefusal(input, grounded.actions);
+    return reason === null ? grounded : refuseProtectedRequest(reason);
 }
 
 function refuseProtectedRequest(reason: string): BridgeGroundedLlmToolCallsResult {
@@ -7651,13 +7496,14 @@ function bridgeUnrefinedLlmToolCalls(
         let complete = true;
         let protectedObjects = requestProtections?.facts.protectedUnchanged;
         if (requestProtections === undefined) {
-            const trackProtections = readExplicitProtections(prompt, context);
+            const readsRestOfMix = !input.refines;
+            const trackProtections = readExplicitProtections(prompt, context, { readsRestOfMix });
             const unreadable = unreadableProtection.describe(trackProtections);
             if (unreadable !== null) {
                 return refuseProtectedRequest(unreadable);
             }
-            complete = readClipProtection(input, trackProtections).complete;
-            protectedObjects = getApplicationProtectedObjects({ actions: [], context, prompt });
+            complete = changedProtections.readClips(input, trackProtections).complete;
+            protectedObjects = getApplicationProtectedObjects({ actions: [], context, prompt, readsRestOfMix });
         }
         const protectedIds = new Set(protectedObjects?.map((object) => object.id));
         let protectionCalls = calls;
@@ -8310,6 +8156,7 @@ function bridgeUnrefinedLlmToolCalls(
         catalog,
         compilerExcludedIds,
         prompt,
+        refines: input.refines,
         requestProtections,
         ...collectBatchWrittenValueTargets({
             calls: effectiveCalls,

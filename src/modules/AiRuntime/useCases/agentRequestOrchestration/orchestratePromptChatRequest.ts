@@ -729,6 +729,7 @@ async function dispatchPromptPlan(input: {
                 result.protectionFacts?.protectedUnchanged ?? [],
             ].flat(),
             keptDirectionActionIndexes: result.keptDirectionActionIndexes ?? [],
+            readsRestOfMix: refinement?.status !== 'admitted',
         });
         const groundingBasis =
             result.groundingBasis === undefined

@@ -1,7 +1,7 @@
 import { SEMANTIC_COMMAND_LIST_ROLE_FAMILIES } from '../../models/SemanticCommandList';
 
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
-import { CLOSER_WORDS, PROTECTION_VERB, STAY_VERB } from './readProtectionSlots';
+import { CLOSER_WORDS, PROTECTION_VERB, STAY_VERB, closerEndsItsClause } from './readProtectionSlots';
 import { readRoleFamilyWords } from './roleFamilyWords';
 
 const REST_NAMES = `(?:${[
@@ -15,7 +15,8 @@ const REST_NAMES = `(?:${[
 ].join('|')})`;
 /** An exception may be set off from what it excepts by a comma or brackets ("everything (but Vocals) alone"). */
 const OPENS_ASIDE = String.raw`(?:\s*[,(]\s*|\s+)`;
-const CLOSES_ASIDE = String.raw`(?:\s*[,)]\s*|\s+)`;
+/** After a comma `be` opens a new remark ("..., be subtle") and closes nothing. */
+const CLOSES_ASIDE = String.raw`(?:\s*\)\s*|\s*,\s*(?!be\b)|\s+)`;
 const EXCEPTION = String.raw`(?:but|besides|except(?:\s+for)?|other\s+than|apart\s+from)`;
 const KEPT_STATE = String.raw`(?:as-is|${CLOSER_WORDS})`;
 
@@ -38,6 +39,15 @@ const EXCEPTED_REST_CLAUSES = [
     String.raw`\b${REST_NAMES}${OPENS_ASIDE}${EXCEPTION}\s+${EXCEPTED_LIST}${CLOSES_ASIDE}${STAY_VERB}\s+${KEPT_STATE}\b`,
 ].map((source) => new RegExp(source, 'giu'));
 
+/** Where `masked` states the rest of the mix with an exception, or in a closer the closed forms do not read. */
+export function readExceptedRestRanges(masked: string): Array<{ start: number; end: number }> {
+    return EXCEPTED_REST_CLAUSES.flatMap((pattern) =>
+        Array.from(masked.matchAll(pattern))
+            .filter((match) => closerEndsItsClause(masked, match.index + match[0].length, match[0]))
+            .map((match) => ({ start: match.index, end: match.index + match[0].length }))
+    );
+}
+
 /**
  * Closed preservation clauses that name the rest of the mix with an exception, or in a closer the closed
  * forms do not read, split into pieces no member reads. A protection must never be dropped, so each is
@@ -53,8 +63,6 @@ export function addExceptedRestProtection<Result extends { unresolved: string[] 
     if (!readsRestOfMix) {
         return reading;
     }
-    const clauses = EXCEPTED_REST_CLAUSES.flatMap((pattern) =>
-        Array.from(masked.matchAll(pattern), (match) => prompt.slice(match.index, match.index + match[0].length))
-    );
+    const clauses = readExceptedRestRanges(masked).map(({ start, end }) => prompt.slice(start, end));
     return { ...reading, unresolved: [...new Set([...reading.unresolved, ...clauses])] };
 }

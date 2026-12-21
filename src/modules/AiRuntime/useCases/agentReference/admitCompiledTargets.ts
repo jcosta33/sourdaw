@@ -117,6 +117,8 @@ export type CompiledTargetBatchTerms = {
     /** The whole original request, where protections, exclusions and naming evidence are read. */
     prompt: string;
     requestProtections?: BoundRequestProtections;
+    /** True when `prompt` refines a pending card: its text then keeps the rest of the mix inert. */
+    refines?: boolean;
     /** The text values every call of the batch writes ("Bass Drum" for a rename). */
     valueTexts: readonly string[];
     /** Written values paired with their writing call's instruction range when known. */
@@ -728,6 +730,7 @@ function readRequest(input: RequestReadingInput): RequestReading {
             negatedActionRanges: instructionNegatedActionRanges,
             prompt: request.prompt,
             readWithNamedOwners,
+            refines: input.refines,
             requestProtections: input.requestProtections,
             restrictionRanges: instructionRestrictionRanges,
         }),

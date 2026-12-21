@@ -410,6 +410,18 @@ function closesAsHeldState(
     return verb !== null;
 }
 
+/**
+ * Whether the words before `closerEnd`, which end on a closing word, close there: "the same" closes only the
+ * clause it ends ("but Bass the same distance apart" closes nothing).
+ */
+export function closerEndsItsClause(masked: string, closerEnd: number, words: string): boolean {
+    if (!/\bthe\s+same$/iu.test(words)) {
+        return true;
+    }
+    const piece = splitPieces(masked, []).find(({ start, end }) => closerEnd > start && closerEnd <= end);
+    return piece !== undefined && TRAILING_FILLER.test(masked.slice(closerEnd, piece.end));
+}
+
 /** The first closing word of a text whose closure is sound: "the same" closes only the clause it ends. */
 function findCloser(masked: string, from: number, end: number, pattern: RegExp, verb: string | null): Closer | null {
     for (const match of masked.slice(from, end).matchAll(pattern)) {
@@ -443,7 +455,7 @@ const LEADING_CONNECTIVE = new RegExp(String.raw`^(?:(?:and|or|then|${FILLER_WOR
  * read past any leading joiner or filler. A control word is a verb only when the member goes on past it and not
  * into `of` or `on`: "fader of Bass" and a bare "pan" name controls, "mute the bass" and "pan Keys left" act.
  */
-function statesAction(member: string): boolean {
+export function statesAction(member: string): boolean {
     const text = member.trimStart().replace(LEADING_CONNECTIVE, '');
     if (instructionStartPattern.test(` ${text}`)) {
         return true;

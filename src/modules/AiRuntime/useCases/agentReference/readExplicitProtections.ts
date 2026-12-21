@@ -1,7 +1,7 @@
 import { type ProjectContext } from '../../models/ProjectContext';
 import { scanPromptQuotedText } from '../../transformers/promptParser/promptQuotedText';
 
-import { addExceptedRestProtection } from './addExceptedRestProtection';
+import { addExceptedRestProtection, readExceptedRestRanges } from './addExceptedRestProtection';
 import { blankRanges } from './blankRanges';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { protectionAccumulator, type Accumulator } from './protectionAccumulator';
@@ -20,7 +20,7 @@ import { protectsNothing } from './protectsNothing';
 import { readCollectiveProtectionMember } from './readCollectiveProtectionMember';
 import { heldCloserConsumption } from './readHeldCloserConsumption';
 import { protectionMemberRanges, type MemberRange } from './readProtectionMemberEnd';
-import { countLeadingVerbs, protectionSlots, type Range, type Slot } from './readProtectionSlots';
+import { countLeadingVerbs, protectionSlots, statesAction, type Range, type Slot } from './readProtectionSlots';
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
 import { readRoleFamilyProtection, type RoleTrackIds } from './readRoleFamilyProtection';
 import { RESERVED_SELECTION, SELECTION_PHRASES, fullyStatesTrackMember } from './readSelectionPhrases';
@@ -95,7 +95,32 @@ export type ProtectionReadOptions = {
 };
 
 const { isControl, readObjectForm, readTokens } = protectionObjectForms;
-const { createAccumulator, exemptControls, protectControls, readControlActions } = protectionAccumulator;
+const { createAccumulator, exemptControls, exemptRestMembers, protectControls, readControlActions } =
+    protectionAccumulator;
+
+/**
+ * How collective members are read, or null where they read as ordinary words. `restTrackIds` is every track
+ * the rest of the mix stands for, or null where it alone is inert (a refinement's text).
+ */
+type CollectiveReading = { restTrackIds: readonly string[] | null } | null;
+
+/**
+ * The text that states protections: every slot with opening words, the excepted clauses the slots cut apart,
+ * and, in a slot with none ("turn the Vocals down and the rest stays unchanged"), the members that ask for
+ * no change. A member is read with the word before it, which is its verb when the slot starts after one.
+ */
+function readProtectionClauseRanges(masked: string, slots: readonly Slot[]): Range[] {
+    const asksChange = ({ start, end }: Range): boolean => {
+        const wordBefore = masked.slice(0, start).search(/\S+\s*$/u);
+        return (
+            statesAction(masked.slice(start, end)) || (wordBefore >= 0 && statesAction(masked.slice(wordBefore, end)))
+        );
+    };
+    const stated = slots.flatMap((slot) =>
+        slot.lead === null ? protectionMemberRanges.read(masked, slot).filter((member) => !asksChange(member)) : [slot]
+    );
+    return [...stated, ...readExceptedRestRanges(masked)];
+}
 
 type MemberReading =
     | { kind: 'ignore' }
@@ -216,10 +241,9 @@ function parseSlotMember(input: {
     range: MemberRange;
     objects: readonly ProtectableObjectName[];
     familyTrackIds: RoleTrackIds;
-    /** Every track the rest of the mix stands for, or null where it is inert (a refinement's text). */
-    restTrackIds: readonly string[] | null;
+    collective: CollectiveReading;
 }): { member: MemberReading; tokens: Token[]; complete: boolean } {
-    const { prompt, blanked, masked, slot, range, objects, familyTrackIds, restTrackIds } = input;
+    const { prompt, blanked, masked, slot, range, objects, familyTrackIds, collective: reads } = input;
     const raw = readTokens(blanked, masked, range);
     const isPossessiveS = (token: Token, index: number) => token.lower === 's' && index > 0;
     const tokens = raw.filter((token, index) => !isPossessiveS(token, index));
@@ -234,8 +258,8 @@ function parseSlotMember(input: {
     if (family !== null) {
         return { member: family, tokens, complete: true };
     }
-    if (slot.strict) {
-        const collective = readCollectiveProtectionMember(tokens.slice(countLeadingVerbs(tokens)), restTrackIds);
+    if (slot.strict && reads !== null) {
+        const collective = readCollectiveProtectionMember(tokens.slice(countLeadingVerbs(tokens)), reads.restTrackIds);
         if (collective !== null) {
             return {
                 member: collective,
@@ -246,7 +270,7 @@ function parseSlotMember(input: {
     }
     const member = unboundOwner ?? readMember({ tokens, phrase, slot, possessive: raw.some(isPossessiveS), objects });
     const words = { tokens: raw.slice(countLeadingVerbs(raw)), original: original.slice(countLeadingVerbs(original)) };
-    const refused = refuseUnreadCollectiveMember(member, slot, words, restTrackIds);
+    const refused = refuseUnreadCollectiveMember(member, slot, words, reads?.restTrackIds ?? null);
     return { member: refused, tokens, complete: fullyStatesTrackMember(tokens) };
 }
 
@@ -387,9 +411,9 @@ function readSlotMembers(input: {
     context: ProjectContext;
     objects: readonly ProtectableObjectName[];
     familyTrackIds: RoleTrackIds;
-    readsRestOfMix: boolean;
+    collective: CollectiveReading;
 }): SlotReading {
-    const { prompt, blanked, masked, slot, references, context, objects, familyTrackIds } = input;
+    const { prompt, blanked, masked, slot, references, context, objects, familyTrackIds, collective } = input;
     const trackIds = new Set(context.tracks.map((track) => track.id));
     const reading: SlotReading = {
         complete: true,
@@ -428,7 +452,7 @@ function readSlotMembers(input: {
             range,
             objects,
             familyTrackIds,
-            restTrackIds: input.readsRestOfMix ? context.tracks.map((track) => track.id) : null,
+            collective,
         });
         const before = readingSignature(state);
         const parkedBefore = reading.unreadContinuations.length;
@@ -518,23 +542,30 @@ function readSelectionMembers(
 /**
  * What a bound track name protects: the whole track, or only the operations its controls name. A role
  * family beside a track the request names as its target means the rest of that family ("brighten the
- * Overheads but leave the drums alone"), and an `otherwise` clause exempts every member's targets.
+ * Overheads but leave the drums alone"), and an `otherwise` clause exempts every member's targets. The rest
+ * of the mix also leaves out the tracks whose clips or devices the request names.
  */
 function protectBoundMembers(
     bound: readonly BoundMember[],
     found: Accumulator,
-    targetTrackIds: ReadonlySet<string>,
+    targets: ReturnType<typeof readRequestTargetTrackIds>,
     otherwise: boolean
 ): void {
     for (const member of bound) {
-        // "Everything else" leaves out what the request changes; with no target named, nothing says what that is.
-        if (member.restPhrase !== undefined && targetTrackIds.size === 0) {
+        const isRestOfMix = member.restPhrase !== undefined;
+        // "Everything else" leaves out what the request changes; with no target outside the slots, nothing
+        // says what that is.
+        if (member.restPhrase !== undefined && targets.edited.size === 0) {
             found.unresolved.add(member.restPhrase);
             continue;
         }
         const exemptsTargets = otherwise || !member.byName;
+        const targetTrackIds = isRestOfMix ? targets.edited : targets.named;
         for (const trackId of member.trackIds.filter((id) => !exemptsTargets || !targetTrackIds.has(id))) {
             protectControls(found, trackId, member.controls);
+            if (isRestOfMix) {
+                found.restTrackIds.add(trackId);
+            }
             if (member.controls.length === 0 && member.byName) {
                 found.namedTrackIds.add(trackId);
             }
@@ -564,7 +595,8 @@ export function readExplicitProtections(
 
 /** The whole clauses, from their protection verb, that this reader reads as protecting nothing. */
 export const inertProtectionClauses = {
-    read: (prompt: string, context: ProjectContext): Range[] => readProtectionClauses(prompt, context, {}).inertClauses,
+    read: (prompt: string, context: ProjectContext, options: { readsRestOfMix?: boolean } = {}): Range[] =>
+        readProtectionClauses(prompt, context, options).inertClauses,
 } as const;
 
 /** The project references the request states, leaving out those an unquoted reserved selection phrase covers. */
@@ -614,7 +646,15 @@ function readProtectionClauses(
     const objects = protectionCandidates.protectableObjects(context);
     const familyTrackIds: RoleTrackIds = (predicate) =>
         resolveWorkflowTrackIds(context, 'protection-role', { all: [predicate] });
-    const targetTrackIds = readRequestTargetTrackIds(references, slots, context, scanned);
+    const targets = readRequestTargetTrackIds(references, slots, context, scanned);
+    const targetTrackIds = targets.named;
+    // The one gate for every collective reading: a request that names no track to change outside its
+    // protection clauses reads as it would without them, since nothing says what "else" or "them" leaves out.
+    const clauses = readProtectionClauseRanges(masked, slots);
+    const collective: CollectiveReading =
+        readRequestTargetTrackIds(references, clauses, context, scanned).edited.size === 0
+            ? null
+            : { restTrackIds: options.readsRestOfMix === false ? null : context.tracks.map((track) => track.id) };
     let wholeBeforeCarveOut: string[] = [];
     const closerReads: { consumed: Range[]; withheld: Range[] }[] = [];
     const skippedStretches = heldCloserConsumption.skippedStretches(prompt, scanned, masked);
@@ -632,7 +672,7 @@ function readProtectionClauses(
             context,
             objects,
             familyTrackIds,
-            readsRestOfMix: options.readsRestOfMix !== false,
+            collective,
         });
         skippedStretches.record(slot, reading);
         for (const reference of reading.unresolved) {
@@ -645,12 +685,13 @@ function readProtectionClauses(
         const carvesOutTrack = slot.exempts && wholeBeforeCarveOut.length > 0 && reading.controls.length > 0;
         if (slot.exempts) {
             exemptControls(found, wholeBeforeCarveOut, reading.controls);
+            exemptRestMembers(found, reading.bound);
         }
         wholeBeforeCarveOut = [];
         if (!slot.exempts) {
             if (slot.strict) {
                 // "Leave the Drums alone otherwise" keeps everything but the request's own targets.
-                protectBoundMembers(reading.bound, found, targetTrackIds, slot.otherwise);
+                protectBoundMembers(reading.bound, found, targets, slot.otherwise);
                 for (const trackId of slotReferences.readVcaMemberTracks(
                     references,
                     slot,
@@ -683,7 +724,7 @@ function readProtectionClauses(
     );
     const reading = composeProtectionReading(readings, resolvedTrackClauses, heldClauses);
     return {
-        reading: addExceptedRestProtection(reading, prompt, masked, options.readsRestOfMix !== false),
+        reading: addExceptedRestProtection(reading, prompt, masked, (collective?.restTrackIds ?? null) !== null),
         inertClauses,
     };
 }

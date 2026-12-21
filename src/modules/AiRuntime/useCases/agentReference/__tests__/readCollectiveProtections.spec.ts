@@ -108,13 +108,55 @@ describe('a protection of the rest of the mix', () => {
         expect(readCore(`${CUT}keep ${member} unchanged`)).toEqual({ ...NOTHING, protectedTrackIds: REST_IDS });
     });
 
-    it.each(['all tracks', 'every channel', 'all the rest', 'everyone else', 'the other ones'])(
-        'reports "keep %s unchanged" unresolved when the request names no target',
-        (member) => {
-            expect(readCore(`make it louder and keep ${member} unchanged`)).toEqual({
-                ...NOTHING,
-                unresolved: [member],
-            });
+    // With no named target nothing says what "else" leaves out, so the request reads as before (#8573).
+    it.each([
+        'keep everything else unchanged',
+        'keep all tracks unchanged',
+        'keep every channel unchanged',
+        'keep all the rest unchanged',
+        'keep everyone else unchanged',
+        'keep the other ones unchanged',
+        'keep everything else exactly as it is',
+        'keep them unchanged',
+        'keep both unchanged',
+        'keep each one unchanged',
+        'leave everything but Bass alone',
+    ])('reads nothing from "%s" when the request names no target', (protection) => {
+        for (const prompt of [`make it louder and ${protection}`, `set the tempo to 90 bpm, ${protection}`]) {
+            expect(readCore(prompt)).toEqual(NOTHING);
+            expect(readCore(prompt, bassSelected)).toEqual(NOTHING);
+        }
+    });
+
+    it('still refuses the held pronoun clause it could not read with no named target', () => {
+        const read = readCore('set the tempo to 90 bpm and keep them locked');
+
+        expect(read.unreadHeldClauses).toEqual(['keep them locked']);
+        expect(read.unresolved).toEqual([]);
+    });
+
+    it('counts the owner of a named clip as a target of the rest of the mix', () => {
+        const loop = { id: 'clip-loop', name: 'Loop', type: 'midi' as const, startBeat: 0, endBeat: 8, noteCount: 4 };
+        const withLoop = { ...context, tracks: [drums, { ...bass, clipCount: 1, clips: [loop] }, vocals, master] };
+
+        expect(readCore(`${CUT}set note velocities in Loop to 96, keep everything else unchanged`, withLoop)).toEqual({
+            ...NOTHING,
+            protectedTrackIds: [drums.id, master.id],
+        });
+    });
+
+    it.each([
+        'keep everything else unchanged except Bass',
+        'keep everything else unchanged except the Bass',
+        'keep everything else unchanged, but not Bass',
+    ])('leaves the Bass out of the rest in "%s"', (protection) => {
+        expect(readCore(`${CUT}${protection}`)).toEqual({ ...NOTHING, protectedTrackIds: [drums.id, master.id] });
+    });
+
+    it.each(['keep everything but the bass, be subtle', 'keep all tracks but Bass the same distance apart'])(
+        'reads "%s" as before',
+        (protection) => {
+            expect(readCore(`${CUT}${protection}`)).toEqual(NOTHING);
         }
     );
 
@@ -132,16 +174,6 @@ describe('a protection of the rest of the mix', () => {
                 ...NOTHING,
                 protectedControls: REST_IDS.map((trackId) => ({ trackId, actionTypes: [...GAIN_ACTIONS] })),
             });
-        }
-    );
-
-    it.each(['make it louder and keep everything else unchanged', 'make it louder and keep everything unchanged'])(
-        'reports "%s" unresolved when the request names no target',
-        (prompt) => {
-            const [phrase] = readExplicitProtections(prompt, context).unresolved;
-
-            expect(phrase).toMatch(/^everything(?: else)?$/u);
-            expect(readCore(prompt)).toEqual({ ...NOTHING, unresolved: [phrase] });
         }
     );
 
@@ -295,10 +327,19 @@ describe('a collective protection the closed forms do not read', () => {
     });
 
     it('keeps the Bass protected and reports the excepted clause beside it unresolved', () => {
-        expect(readCore('keep the Bass unchanged and leave everything but Vocals alone')).toEqual({
+        const prompt = `${CUT}keep the Bass unchanged and leave everything but Vocals alone`;
+
+        expect(readCore(prompt)).toEqual({
             ...NOTHING,
             protectedTrackIds: [bass.id],
             unresolved: ['leave everything but Vocals alone'],
+        });
+    });
+
+    it('reads only the Bass clause beside an excepted clause when no target is named', () => {
+        expect(readCore('keep the Bass unchanged and leave everything but Vocals alone')).toEqual({
+            ...NOTHING,
+            protectedTrackIds: [bass.id],
         });
     });
 

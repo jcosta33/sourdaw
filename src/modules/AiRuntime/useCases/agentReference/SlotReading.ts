@@ -11,7 +11,7 @@ export type SelectionMember = {
 /**
  * `byName` is false for a role family, which names its tracks by role rather than by track name.
  * `restPhrase` marks the rest of the mix, whose tracks are every project track and which stands
- * unresolved, under that phrase, when the request names no target to leave out.
+ * unresolved, under that phrase, when no target stands outside the slots to leave out.
  */
 export type BoundMember = { trackIds: string[]; controls: string[]; byName: boolean; restPhrase?: string };
 /** What the protection reader read from one slot's members. */

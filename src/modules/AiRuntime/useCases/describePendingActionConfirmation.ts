@@ -32,6 +32,8 @@ type DescribePendingActionConfirmationInput = {
     inheritedProtectedUnchanged?: ReadonlyArray<{ id: string; name: string }>;
     /** Complete resolved facts when the same request is replayed by a scheduled batch. */
     requestProtectionFacts?: ProposalProtectionFacts;
+    /** False when the request refines a pending card, whose text keeps the rest of the mix inert. */
+    readsRestOfMix?: boolean;
     /** Actions whose value kept the refined change's direction; their labels say so. */
     keptDirectionActionIndexes?: readonly number[];
 };
@@ -520,6 +522,7 @@ export function describePendingActionConfirmation({
     workflowCapabilityId,
     inheritedProtectedUnchanged = [],
     requestProtectionFacts,
+    readsRestOfMix,
     keptDirectionActionIndexes = [],
 }: DescribePendingActionConfirmationInput) {
     const actionLabels = actions.map((action, index) => {
@@ -553,6 +556,7 @@ export function describePendingActionConfirmation({
                 context,
                 prompt,
                 workflowCapabilityId,
+                readsRestOfMix,
             }),
         inheritedProtectedUnchanged
     );
