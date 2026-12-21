@@ -1666,6 +1666,28 @@ describe('superseded branches', () => {
         };
     }
 
+    /** Evidence that would prove supersession, naming every read made of it. */
+    function recordingEvidence(reads: string[]): Partial<SupersessionEvidencePort> {
+        return evidence({
+            comments: () => {
+                reads.push('comments');
+                return [receiptComment()];
+            },
+            reopenedAt: () => {
+                reads.push('reopenedAt');
+                return [];
+            },
+            replacement: (number) => {
+                reads.push('replacement');
+                return { number, state: 'MERGED', baseRefName: 'main', mergedAt: '2026-08-16T00:00:00Z' };
+            },
+            retainedPullHead: () => {
+                reads.push('retainedPullHead');
+                return TIP;
+            },
+        });
+    }
+
     function world(
         supersession: Partial<SupersessionEvidencePort>,
         extra: Partial<FakePortInput> = {},
@@ -1826,28 +1848,29 @@ describe('superseded branches', () => {
     });
 
     it('does not ask for evidence of a closed pull request that is not on main or of two of them', () => {
-        const comments = (): IssueComment[] => {
-            throw new Error('evidence must not be read');
-        };
         const otherBase: BranchPullRequest = { number: 8050, state: 'CLOSED', headRefOid: TIP, baseRefName: 'fix/p' };
         for (const pullRequests of [[otherBase], [closedPr(8050, TIP), closedPr(8051, TIP)]]) {
-            const { port, deleteCalls } = world(evidence({ comments }), {}, pullRequests);
+            const reads: string[] = [];
+            const { port, deleteCalls } = world(recordingEvidence(reads), {}, pullRequests);
             const { log, lines } = collectingLog();
 
             expect(pruneRemoteBranches(applyArgs(), port, log)).toBe(0);
+            expect(reads).toEqual([]);
             expect(deleteCalls).toEqual([]);
             expect(lines).toContain('unmerged: 1');
         }
     });
 
     it('lets a merged pull request win: the branch is spent and no receipt is read', () => {
-        const comments = (): IssueComment[] => {
-            throw new Error('evidence must not be read');
-        };
-        const { port, deletedBranches } = world(evidence({ comments }), {}, [closedPr(8050, TIP), mergedPr(9000, TIP)]);
+        const reads: string[] = [];
+        const { port, deletedBranches } = world(recordingEvidence(reads), {}, [
+            closedPr(8050, TIP),
+            mergedPr(9000, TIP),
+        ]);
         const { log, lines } = collectingLog();
 
         expect(pruneRemoteBranches(applyArgs(), port, log)).toBe(0);
+        expect(reads).toEqual([]);
         expect(deletedBranches).toEqual([{ name: NAME, tip: TIP }]);
         expect(lines).toContain(`deleted ${NAME} (fd36ca3f4, #9000 MERGED)`);
     });
