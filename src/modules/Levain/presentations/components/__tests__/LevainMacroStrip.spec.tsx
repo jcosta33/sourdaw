@@ -38,7 +38,7 @@ describe('LevainMacroStrip', () => {
         const space = screen.getByRole('slider', { name: 'Space' });
         expect(space).toHaveAttribute('aria-disabled', 'true');
         expect(space).toHaveAttribute('title', 'Space requires a loaded Room microphone position.');
-        expect(screen.getByText('Requires a Room mic')).toBeInTheDocument();
+        expect(space.parentElement).toContainElement(screen.getByText('Requires a Room mic'));
         const otherKnobs = screen.getAllByRole('slider').filter((knob) => knob !== space);
         expect(otherKnobs).toHaveLength(patch.macroLabels.length - 1);
         for (const knob of otherKnobs) {

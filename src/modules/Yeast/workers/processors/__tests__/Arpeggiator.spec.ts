@@ -50,6 +50,129 @@ describe('Arpeggiator', () => {
         };
     });
 
+    it('emits the first attack for a note released in the same block', () => {
+        const output: MidiEvent[] = [];
+        arp.processMidi(
+            [
+                { timeSamples: 10, kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 } },
+                { timeSamples: 100, kind: { type: 'noteOff', channel: 0, note: 60 } },
+            ],
+            output,
+            { ...transport, blockStartSamples: 0, blockEndSamples: 128 }
+        );
+        expect(output.filter(isNoteOn).map((event) => event.timeSamples)).toEqual([10]);
+    });
+
+    it('restarts each short phrase note and balances generated releases', () => {
+        transport.sampleRate = 48_000;
+        arp.setParam('gate', 0.52);
+        arp.setParam('swing', 0.07);
+        const output: MidiEvent[] = [];
+        for (let start = 0; start < 102_000; start += 2400) {
+            const input: MidiEvent[] = [];
+            for (let i = 0; i < 16; i++) {
+                const at = 300 + i * 6000;
+                const note = [58, 61, 65, 70][i % 4];
+                if (note === undefined) {
+                    throw new Error('missing fixture pitch');
+                }
+                if (at >= start && at < start + 2400) {
+                    input.push({
+                        timeSamples: at,
+                        noteInstanceId: `source-${i}`,
+                        kind: { type: 'noteOn', channel: 0, note, velocity: 100 },
+                    });
+                }
+                if (at + 6000 >= start && at + 6000 < start + 2400) {
+                    input.push({
+                        timeSamples: at + 6000,
+                        noteInstanceId: `source-${i}`,
+                        kind: { type: 'noteOff', channel: 0, note },
+                    });
+                }
+            }
+            arp.processMidi(input, output, { ...transport, blockStartSamples: start, blockEndSamples: start + 2400 });
+        }
+        const ons = output.filter(isNoteOn);
+        expect(ons.map((event) => event.timeSamples)).toEqual(Array.from({ length: 16 }, (_, i) => 300 + i * 6000));
+        expect(ons.map((event) => event.kind.note)).toEqual(
+            Array.from({ length: 16 }, (_, i) => [58, 61, 65, 70][i % 4])
+        );
+        const offs = output.filter((event) => event.kind.type === 'noteOff');
+        expect(offs.map((event) => event.timeSamples)).toEqual(ons.map((event) => event.timeSamples + 6240));
+        expect(offs.map((event) => event.noteInstanceId)).toEqual(ons.map((event) => event.noteInstanceId));
+    });
+
+    it('groups chord notes at a boundary and retains earlier attacks in an unsorted block', () => {
+        arp.setParam('mode', 6); // chord
+        const output: MidiEvent[] = [];
+        arp.processMidi(
+            [
+                { timeSamples: 128, kind: { type: 'noteOn', channel: 0, note: 64, velocity: 100 } },
+                { timeSamples: 127, kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 } },
+                { timeSamples: 128, kind: { type: 'noteOn', channel: 0, note: 67, velocity: 100 } },
+            ],
+            output,
+            { ...transport, blockStartSamples: 0, blockEndSamples: 128 }
+        );
+        expect(output.filter(isNoteOn).map((event) => [event.timeSamples, event.kind.note])).toEqual([[127, 60]]);
+        arp.processMidi([], output, { ...transport, blockStartSamples: 128, blockEndSamples: 256 });
+        expect(output.filter(isNoteOn).map((event) => [event.timeSamples, event.kind.note])).toEqual([
+            [127, 60],
+            [128, 60],
+            [128, 64],
+            [128, 67],
+        ]);
+    });
+
+    it.each([
+        [2400, 12500],
+        [14400, 12500],
+        [2400, 12720],
+        [14400, 12720],
+    ])('suppresses a swung step with window %i and release %i', (window, release) => {
+        transport.sampleRate = 48_000;
+        arp.setParam('gate', 0.52);
+        arp.setParam('swing', 0.07);
+        const output: MidiEvent[] = [];
+        for (let start = 0; start < 24000; start += window) {
+            const input: MidiEvent[] = [];
+            if (300 >= start && 300 < start + window) {
+                input.push({ timeSamples: 300, kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 } });
+            }
+            if (release >= start && release < start + window) {
+                input.push({ timeSamples: release, kind: { type: 'noteOff', channel: 0, note: 60 } });
+            }
+            arp.processMidi(input, output, { ...transport, blockStartSamples: start, blockEndSamples: start + window });
+        }
+        expect(output.filter(isNoteOn).map((event) => event.timeSamples)).toEqual([300]);
+        expect(output.filter((event) => event.kind.type === 'noteOff').map((event) => event.timeSamples)).toEqual([
+            6540,
+        ]);
+    });
+
+    it.each([2400, 14400])('keeps swung attacks and releases stable in %i-frame windows', (window) => {
+        transport.sampleRate = 48_000;
+        arp.setParam('gate', 0.52);
+        arp.setParam('swing', 0.07);
+        const output: MidiEvent[] = [];
+        for (let start = 0; start < 24000; start += window) {
+            const input: MidiEvent[] = [];
+            if (300 >= start && 300 < start + window) {
+                input.push({ timeSamples: 300, kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 } });
+            }
+            if (13000 >= start && 13000 < start + window) {
+                input.push({ timeSamples: 13000, kind: { type: 'noteOff', channel: 0, note: 60 } });
+            }
+            arp.processMidi(input, output, { ...transport, blockStartSamples: start, blockEndSamples: start + window });
+        }
+        const ons = output.filter(isNoteOn);
+        const offs = output.filter((event) => event.kind.type === 'noteOff');
+        expect(ons.map((event) => event.timeSamples)).toEqual([300, 12720]);
+        expect(offs.map((event) => event.timeSamples)).toEqual([6540, 18960]);
+        expect(offs.map((event) => event.noteInstanceId)).toEqual(ons.map((event) => event.noteInstanceId));
+    });
+
     it('sequences notes in "up" mode', () => {
         const input: MidiEvent[] = [
             { timeSamples: 0, kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 } },
@@ -116,6 +239,7 @@ describe('Arpeggiator', () => {
     });
 
     it('captures rejected probability decisions without adding MIDI output', () => {
+        arp.setParam('restart_mode', 0);
         arp.setParam('mode', 7);
         arp.setPattern([{ ...defaultStep(), probability: 0 }]);
         const rack = new MidiRack();
@@ -149,6 +273,7 @@ describe('Arpeggiator', () => {
     it('stable-merges realized and rejected decisions without changing audible output', () => {
         const createRack = () => {
             const nextArp = new Arpeggiator('test-arp');
+            nextArp.setParam('restart_mode', 0);
             nextArp.setParam('mode', 7);
             nextArp.setPattern([
                 { ...defaultStep(), probability: 1 },
@@ -294,7 +419,7 @@ describe('Arpeggiator', () => {
         const finalBlock: MidiEvent[] = [];
         arp.processMidi([], finalBlock, { ...transport, blockStartSamples: 24_001, blockEndSamples: 45_601 });
         expect(finalBlock).toEqual([
-            expect.objectContaining({ timeSamples: 45_600, noteInstanceId: noteOn?.noteInstanceId }),
+            expect.objectContaining({ timeSamples: 33_600, noteInstanceId: noteOn?.noteInstanceId }),
         ]);
     });
 
@@ -362,6 +487,7 @@ describe('Arpeggiator', () => {
             transport.ppqPosition = 0;
             const local = new Arpeggiator('local-arp');
             local.setParam('mode', mode);
+            local.setParam('restart_mode', 0);
             const output: MidiEvent[] = [];
             local.processMidi(input, output, transport);
             for (let step = 1; step <= 3; step++) {
@@ -385,6 +511,7 @@ describe('Arpeggiator', () => {
         // step to reject, so every candidate surfaces in the preview as unrealized.
         it('records rejected single-note steps in ascending pitch order regardless of admission order', () => {
             const arp = new Arpeggiator('reject-sort');
+            arp.setParam('restart_mode', 0);
             arp.setParam('mode', 7); // pattern
             arp.setPattern([{ ...defaultStep(), probability: 0 }]);
             const rack = new MidiRack();
