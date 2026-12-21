@@ -39,6 +39,7 @@ import { freezeStateSnapshotMatches } from './freezeStateSnapshotMatches';
 import { getFreezeRenderSpan } from './getFreezeRenderSpan';
 import { readDocumentFreezeStatus } from './readDocumentFreezeStatus';
 import { refuseFreezeCommit } from './refuseFreezeCommit';
+import { refuseRoutedMidiSourceBake } from './refuseRoutedMidiSourceBake';
 import { rememberSettledFreezeState } from './rememberSettledFreezeState';
 import { renderTrackOffline, type RenderScheduleTally } from './renderOffline';
 import { restoreCancelledFreeze } from './restoreCancelledFreeze';
@@ -198,6 +199,9 @@ export async function freezeTrack(trackId: string, freezeIdOverride?: string): P
         return false;
     }
     if (!getTrackEligibility(track.kind).acceptsFreeze) {
+        return false;
+    }
+    if (refuseRoutedMidiSourceBake(track)) {
         return false;
     }
     const previousFreeze = rememberSettledFreezeState(track);

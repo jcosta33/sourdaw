@@ -554,6 +554,20 @@ describe('bounceSelection', () => {
         expect(didWrite).toBe(false);
     });
 
+    it('refuses a routed MIDI source before rendering or writing', async () => {
+        const sourceTrack = createAudioTrack({ kind: 'midi', midiOutputTrackId: 'destination' });
+        setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+        mocks.renderTrackOffline.mockResolvedValue(createTestAudioBuffer());
+
+        const didWrite = await bounceSelection('track-1', 0, 4);
+
+        expect(mocks.renderTrackOffline).not.toHaveBeenCalled();
+        expect(mocks.cacheAudioBuffer).not.toHaveBeenCalled();
+        expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('Clear its MIDI routing'), 'warning');
+        expect(didWrite).toBe(false);
+    });
+
     it('reports no-write when no clips fall inside the selection range', async () => {
         // Clip sits entirely outside [2,6) → clipsInRange is empty.
         const outsideClip = createAudioClip({ id: 'clip-outside', startBeat: 8, endBeat: 12 });

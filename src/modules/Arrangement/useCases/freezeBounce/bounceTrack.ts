@@ -18,6 +18,7 @@ import {
 } from './captureBounceTrackSource';
 import { commitMixerAutomation, type CommittedMixerAutomation } from './commitMixerAutomation';
 import { detectSilentBake } from './detectSilentBake';
+import { refuseRoutedMidiSourceBake } from './refuseRoutedMidiSourceBake';
 import { renderTrackOffline, type RenderOfflineOptions, type RenderScheduleTally } from './renderOffline';
 import { resolveBouncedClipEndBeat } from './resolveBouncedClipEndBeat';
 
@@ -491,6 +492,9 @@ export async function bounceTrack(trackId: string, options: BounceOptions): Prom
     }
 
     const track = source.track;
+    if (refuseRoutedMidiSourceBake(track)) {
+        return false;
+    }
     const span = resolveBounceSpan(track.clips, options.tailHandling);
     const rendered = await renderBounceAudio(track, span, options, source);
     if (!rendered) {

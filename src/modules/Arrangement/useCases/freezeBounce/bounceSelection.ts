@@ -21,6 +21,7 @@ import { BOUNCE_SOURCE_CHANGED_MESSAGE } from './bounceAuthorityConstants';
 import { captureSelectionBounceRawAuthority } from './captureSelectionBounceRawAuthority';
 import { captureSelectionBounceSource } from './captureSelectionBounceSource';
 import { detectSilentBake } from './detectSilentBake';
+import { refuseRoutedMidiSourceBake } from './refuseRoutedMidiSourceBake';
 import { renderTrackOffline, type RenderScheduleTally } from './renderOffline';
 import { runBounceAutomergeTransaction } from './runBounceAutomergeTransaction';
 import { type MidiClipDataSnapshot, pushSelectionBounceUndo } from './selectionBounceUndo';
@@ -216,6 +217,9 @@ export async function bounceSelection(
     }
 
     const track = source.track;
+    if (refuseRoutedMidiSourceBake(track)) {
+        return false;
+    }
 
     let scheduleTally: RenderScheduleTally = { scheduledNotes: 0, scheduledBuffers: [], withheldDeviceTypes: [] };
     // Same refusal channel as `bounceTrack`: the render throws rather than hand
