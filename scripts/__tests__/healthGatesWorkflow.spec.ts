@@ -5101,10 +5101,24 @@ describe('health gates workflow contract', () => {
         expect(lint.if).toBe("needs.decide.outputs.code == 'true'");
         expect(stepNamed(lint, 'Lint').run).toBe('node scripts/prLintScope.ts');
         expect(recordAt(stepNamed(lint, 'Lint'), 'env')).toEqual({
-            SOURDAW_LINT_CONCURRENCY: 'auto',
+            SOURDAW_LINT_CONCURRENCY: 'off',
             SOURDAW_LINT_THREADS: '0',
             PR_LINT_PLAN: '${{ inputs.lint }}',
         });
+    });
+
+    it('runs every full-tree lint in one ESLint process instead of one type-aware program per worker', () => {
+        const fullLintSteps: ReadonlyArray<readonly [string, UnknownRecord]> = [
+            ['validation.yml', stepNamed(jobAt(validationWorkflow, 'lint'), 'Lint')],
+            ['nightly.yml', stepNamed(jobAt(nightly, 'lint'), 'Lint')],
+            ['ledger-measurement.yml', stepNamed(jobAt(ledgerMeasurement, 'measure'), 'Lint')],
+        ];
+        for (const [workflow, step] of fullLintSteps) {
+            expect(recordAt(step, 'env'), workflow).toMatchObject({
+                SOURDAW_LINT_CONCURRENCY: 'off',
+                SOURDAW_LINT_THREADS: '0',
+            });
+        }
     });
 
     it('enforces robust time budgets and transport limits on scope and decide jobs', () => {
