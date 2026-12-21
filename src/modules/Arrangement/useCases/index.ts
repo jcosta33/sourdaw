@@ -35,6 +35,7 @@ export { setTrackState } from './setTrackState';
 export { setTrackStoreState } from './setTrackStoreState';
 export { resetArrangementStoresForProject } from './resetArrangementStoresForProject';
 export { freezeTrack } from './freezeBounce/freezeTrack';
+export { createTrackFreezeSourceSignature } from './freezeBounce/createTrackFreezeSourceSignature';
 export { resolveBouncedClipEndBeat } from './freezeBounce/resolveBouncedClipEndBeat';
 export { cancelFreezeTrack } from './freezeBounce/cancelFreezeTrack';
 export { unfreezeTrack } from './freezeBounce/unfreezeTrack';
@@ -337,6 +338,7 @@ export { getFactoryPresets } from './soundPresetLibrary';
 export { deviceFactoryPresetSources } from './deviceFactoryPresetSources';
 // Published because the composition root registers the Bacteria modulation projection freeze signatures read.
 export { configureBacteriaModAssignmentsProjection } from './configureBacteriaModAssignmentsProjection';
+export { bacteriaModAssignmentsProjectionPort } from './bacteriaModAssignmentsProjectionPort';
 export { stripSilence } from './stripSilence';
 export { readTransientQuantizeOutcome } from './readTransientQuantizeOutcome';
 export { getBuiltinPlugins } from './getBuiltinPlugins';

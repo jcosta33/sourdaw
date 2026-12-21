@@ -10,6 +10,7 @@ import { type HandlerExecutionResult, type HandlerValidationContext } from '#/ut
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type BacteriaFactoryPatchAction, type BacteriaFactoryPatchSnapshot } from '../events/bacteriaAppActions';
+import { resolveBacteriaFactoryPatchDeviceStateDataKeys } from '../models/BacteriaFactoryPatchDeviceState';
 import { bacteriaFactoryPatchPublication } from '../useCases/bacteriaParamBridge/bacteriaFactoryPatchPublication';
 import { readBacteriaFactoryPatchTarget } from '../useCases/bacteriaParamBridge/readBacteriaFactoryPatchTarget';
 import { reconcileBacteriaFactoryPatch } from '../useCases/bacteriaParamBridge/reconcileBacteriaFactoryPatch';
@@ -43,7 +44,11 @@ function readMatchingTarget(
         return null;
     }
     if (
-        !matchesDevicePatchState(target.state.deviceState, expected.deviceState, payload.deviceStateDataKeys) ||
+        !matchesDevicePatchState(
+            target.state.deviceState,
+            expected.deviceState,
+            resolveBacteriaFactoryPatchDeviceStateDataKeys(payload.deviceStateDataKeys)
+        ) ||
         !valuesEqual(target.state.parameterValues, expected.parameterValues)
     ) {
         return null;
@@ -85,7 +90,7 @@ function admit(action: BacteriaFactoryPatchAction, context?: HandlerValidationCo
         deviceId,
         parameterIds: Object.keys(before.parameterValues),
         requireCurrentProjection: true,
-        deviceStateDataKeys: action.payload.deviceStateDataKeys,
+        deviceStateDataKeys: resolveBacteriaFactoryPatchDeviceStateDataKeys(action.payload.deviceStateDataKeys),
     });
     if (!authority) {
         return false;
@@ -131,7 +136,7 @@ function writeFactoryPatch(
             !applyDevicePatchState({
                 deviceId,
                 ...transition,
-                deviceStateDataKeys: payload.deviceStateDataKeys,
+                deviceStateDataKeys: resolveBacteriaFactoryPatchDeviceStateDataKeys(payload.deviceStateDataKeys),
             })
         ) {
             return { status: 'conflict' };

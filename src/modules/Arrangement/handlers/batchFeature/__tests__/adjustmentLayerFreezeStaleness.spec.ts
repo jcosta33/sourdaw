@@ -11,9 +11,9 @@ import { clearUndoHistory, executeAppAction, redo, undo } from '#/modules/Comman
 import { type AppAction } from '#/utils/handlerContract';
 
 import { createTrack, type Track } from '../../../models/Track';
-import { createTrackFreezeSourceSignature } from '../../../services/createTrackFreezeSourceSignature';
 import { adjustmentLayerStore, type AdjustmentLayer, type AdjustmentLayerState } from '../../../stores/adjustmentLayer';
 import { trackStore } from '../../../stores/trackStore';
+import { createTrackFreezeSourceSignature } from '../../../useCases/freezeBounce/createTrackFreezeSourceSignature';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 
 function createFrozenTrack(id: string): Track {

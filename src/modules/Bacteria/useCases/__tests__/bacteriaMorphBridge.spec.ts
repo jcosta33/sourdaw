@@ -34,7 +34,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     updateDeviceParam: (...args: unknown[]) => updateDeviceParam(...args),
     updateDevicePatch: (...args: unknown[]) => updateDevicePatch(...args),
 }));
-vi.mock('#/modules/Arrangement/stores', () => ({
+vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
     trackStore: { value: null },
     resolveEligibleDeviceWriteTarget: (...args: unknown[]) => resolveEligibleDeviceWriteTarget(...args),
 }));

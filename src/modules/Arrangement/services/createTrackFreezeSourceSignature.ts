@@ -1,11 +1,10 @@
 import { canonicalJson } from '#/utils/canonicalDigest';
 import { resolveLoopAnchoredStartBeat } from '#/utils/clipLoopOrigin';
 
+import { type BacteriaModAssignmentsProjection } from '../models/BacteriaModAssignmentsProjection';
 import { deviceStateSignatureKind } from '../models/DeviceStateSignatureByDeviceType';
 import { encodeStoredDeviceParameterValues } from '../models/StoredDeviceParameterMigration';
 import { type Clip, type DeviceStateChunk } from '../models/Track';
-
-import { bacteriaModAssignmentsProjection } from './bacteriaModAssignmentsProjection';
 
 /**
  * Every clip field the freeze render reads — what `scheduleTrackClips`
@@ -43,7 +42,7 @@ type RenderAffectingClipFields = Pick<
     | 'loopOriginBeat'
 >;
 
-type TrackFreezeSource = {
+export type TrackFreezeSource = {
     clips: readonly RenderAffectingClipFields[];
     devices: readonly {
         id: string;
@@ -224,17 +223,18 @@ function decodedGrandBouleProjection(deviceState: DeviceStateChunk): string | nu
  *
  * The offline render hydrates Bacteria's modulation routing from the shared
  * `deviceState` chunk; `snapshots` and `exportMetadata` are siblings the render
- * never reads. The owner's decode → map composition
- * (`resolveNativeBacteriaModAssignments`, filled into this port by the
- * composition root) is the one projection this signature folds, so invalid
- * rows, the 64-row limit, the source/target grammar and the f32 mapping cannot
- * drift from what the render applies. A chunk with no mapped rows — no table,
- * only invalid rows, an unmappable row, or more rows than the live node
- * accepts — signs as an absent chunk, because the render applies no routing
- * either way.
+ * never reads. The caller supplies the owner's decode → map composition
+ * (`resolveNativeBacteriaModAssignments`), so invalid rows, the 64-row limit,
+ * the source/target grammar and the f32 mapping cannot drift from what the
+ * render applies. A chunk with no mapped rows — no table, only invalid rows,
+ * an unmappable row, or more rows than the live node accepts — signs as an
+ * absent chunk, because the render applies no routing either way.
  */
-function decodedBacteriaProjection(deviceState: DeviceStateChunk): string | null {
-    const mapped = bacteriaModAssignmentsProjection.read('createTrackFreezeSourceSignature')(deviceState);
+function decodedBacteriaProjection(
+    deviceState: DeviceStateChunk,
+    projection: BacteriaModAssignmentsProjection
+): string | null {
+    const mapped = projection(deviceState);
     return mapped === null ? null : canonicalJson(mapped);
 }
 
@@ -262,7 +262,11 @@ function decodedBacteriaProjection(deviceState: DeviceStateChunk): string | null
  *   never leaks into the signature, and the leading delimiter rides the slot
  *   so a present chunk can never collide with an absent one.
  */
-function deviceStateSignature(deviceType: string, deviceState: DeviceStateChunk | undefined): string {
+function deviceStateSignature(
+    deviceType: string,
+    deviceState: DeviceStateChunk | undefined,
+    projection: BacteriaModAssignmentsProjection
+): string {
     if (deviceState === undefined) {
         return '';
     }
@@ -271,7 +275,7 @@ function deviceStateSignature(deviceType: string, deviceState: DeviceStateChunk 
         return `:${leaves ?? GRAND_BOULE_DEFAULT_PROJECTION}`;
     }
     if (deviceStateSignatureKind(deviceType) === 'bacteria-projection') {
-        const mapped = decodedBacteriaProjection(deviceState);
+        const mapped = decodedBacteriaProjection(deviceState, projection);
         return mapped === null ? '' : `:${mapped}`;
     }
     return `:${canonicalJson(deviceState)}`;
@@ -298,7 +302,10 @@ function deviceStateSignature(deviceType: string, deviceState: DeviceStateChunk 
  * signature never receives; note edits on frozen tracks are refused at the
  * handler instead.
  */
-export function createTrackFreezeSourceSignature(source: TrackFreezeSource): string {
+export function createTrackFreezeSourceSignature(
+    source: TrackFreezeSource,
+    projection: BacteriaModAssignmentsProjection
+): string {
     const clipSignatures = [...source.clips]
         .sort((alpha, buffer) => alpha.startBeat - buffer.startBeat || alpha.id.localeCompare(buffer.id))
         .map(clipSignatureEntry);
@@ -309,7 +316,11 @@ export function createTrackFreezeSourceSignature(source: TrackFreezeSource): str
             .sort(([alpha], [buffer]) => alpha.localeCompare(buffer))
             .map(([name, value]) => `${name}=${value}`)
             .join(',');
-        return `${device.id}:${device.type}:${parameters}:${device.bypassed}${deviceStateSignature(device.type, device.deviceState)}`;
+        return `${device.id}:${device.type}:${parameters}:${device.bypassed}${deviceStateSignature(
+            device.type,
+            device.deviceState,
+            projection
+        )}`;
     });
 
     return `${clipSignatures.join('|')}||${deviceSignatures.join('|')}`;

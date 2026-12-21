@@ -1,3 +1,4 @@
+import { resolveBacteriaFactoryPatchDeviceStateDataKeys } from '#/utils/bacteriaFactoryPatchScope';
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
@@ -120,6 +121,7 @@ export const deviceChainProjectorByActionType: {
     setBacteriaFactoryPatch: (action, devices) =>
         projectFactoryPatch(devices, {
             ...action.payload,
+            deviceStateDataKeys: resolveBacteriaFactoryPatchDeviceStateDataKeys(action.payload.deviceStateDataKeys),
             deviceType: DEVICE_TYPE_IDS.bacteria,
         }),
     setCrustFactoryPreset: null,

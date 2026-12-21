@@ -397,4 +397,46 @@ describe('projectDeviceChainAction', () => {
         };
         expect(projectDeviceChainAction('track-1', [divergedRoute], action, [])).toBeNull();
     });
+
+    it('projects a legacy Bacteria factory patch without a recorded scope on the owner-owned field only', () => {
+        const routed = { sourceId: 'macro1', targetParam: 'band0_gain', amount: 0.4, bipolar: false };
+        const nextRoute = { sourceId: 'lfo1', targetParam: 'mix', amount: 0.7, bipolar: true };
+        const movedSnapshots = [{ id: 'A', name: 'A', paramValues: { mix: 0.9 } }];
+        const beforeState = { version: 1, data: { modAssignments: [routed] } };
+        const afterState = { version: 1, data: { modAssignments: [nextRoute] } };
+        const device: Device = {
+            id: 'bacteria',
+            type: DEVICE_TYPE_IDS.bacteria,
+            name: 'Bacteria',
+            bypassed: false,
+            parameterValues: { band2_bitDepth: 4, bitDepth: 11 },
+            deviceState: { version: 1, data: { modAssignments: [routed], snapshots: movedSnapshots } },
+        };
+        const action = {
+            type: 'setBacteriaFactoryPatch',
+            payload: {
+                trackId: 'track-1',
+                deviceId: device.id,
+                deviceIds: [device.id],
+                label: 'Load Bitcrush Cascade',
+                before: {
+                    name: 'Bitcrush Cascade',
+                    deviceState: beforeState,
+                    parameterValues: { band2_bitDepth: 4 },
+                },
+                after: { name: 'Init', deviceState: afterState, parameterValues: { band2_bitDepth: null } },
+            },
+        } satisfies AppAction;
+
+        expect(projectDeviceChainAction('track-1', [device], action, [])).toEqual([
+            {
+                id: device.id,
+                type: device.type,
+                name: device.name,
+                bypassed: false,
+                parameterValues: { bitDepth: 11 },
+                deviceState: { version: 1, data: { modAssignments: [nextRoute], snapshots: movedSnapshots } },
+            },
+        ]);
+    });
 });

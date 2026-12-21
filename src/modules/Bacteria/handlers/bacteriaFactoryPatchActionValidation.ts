@@ -63,16 +63,19 @@ function validOwnedDeviceStateFields(value: unknown): value is readonly string[]
 }
 
 export function validBacteriaFactoryPatchCapture(payload: unknown): payload is Payload {
+    if (!isRecord(payload)) {
+        return false;
+    }
+    const hasDeviceStateDataKeys = Object.hasOwn(payload, 'deviceStateDataKeys');
     return (
-        isRecord(payload) &&
-        Object.keys(payload).length === 7 &&
+        Object.keys(payload).length === (hasDeviceStateDataKeys ? 7 : 6) &&
         validName(payload.deviceId) &&
         validName(payload.trackId) &&
         validName(payload.label) &&
         validDeviceIds(payload.deviceIds, payload.deviceId) &&
         validSnapshot(payload.before) &&
         validSnapshot(payload.after) &&
-        validOwnedDeviceStateFields(payload.deviceStateDataKeys) &&
+        (!hasDeviceStateDataKeys || validOwnedDeviceStateFields(payload.deviceStateDataKeys)) &&
         validFootprint(payload.before, payload.after)
     );
 }

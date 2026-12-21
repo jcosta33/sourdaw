@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { resolveNativeBacteriaModAssignments } from '#/modules/Bacteria/useCases';
+
 import { ClipDummy } from '../../__tests__/ClipDummy';
 import { type Clip } from '../../models/Track';
 import { createTrackFreezeSourceSignature } from '../createTrackFreezeSourceSignature';
@@ -12,7 +14,7 @@ describe('freeze source signature and audible clip edits', () => {
     const base: Clip = ClipDummy.create({ id: 'clip-b', startBeat: 4, endBeat: 8, audioBufferId: 'buffer-b' });
 
     function signatureOf(clip: Clip): string {
-        return createTrackFreezeSourceSignature({ clips: [clip], devices: [] });
+        return createTrackFreezeSourceSignature({ clips: [clip], devices: [] }, resolveNativeBacteriaModAssignments);
     }
 
     it.each([

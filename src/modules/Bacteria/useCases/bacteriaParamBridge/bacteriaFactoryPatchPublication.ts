@@ -3,6 +3,7 @@ import { matchesDevicePatchState } from '#/modules/Arrangement/useCases';
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 
 import { type BacteriaFactoryPatchAction } from '../../events/bacteriaAppActions';
+import { resolveBacteriaFactoryPatchDeviceStateDataKeys } from '../../models/BacteriaFactoryPatchDeviceState';
 
 type Payload = BacteriaFactoryPatchAction['payload'];
 type PendingPublication = { payload: Payload; identity: string };
@@ -26,7 +27,11 @@ function matches(device: Device): boolean {
     }
     const { after, deviceStateDataKeys } = publication.payload;
     return (
-        matchesDevicePatchState(device.deviceState ?? null, after.deviceState, deviceStateDataKeys) &&
+        matchesDevicePatchState(
+            device.deviceState ?? null,
+            after.deviceState,
+            resolveBacteriaFactoryPatchDeviceStateDataKeys(deviceStateDataKeys)
+        ) &&
         Object.entries(after.parameterValues).every(([key, value]) => (device.parameterValues[key] ?? null) === value)
     );
 }

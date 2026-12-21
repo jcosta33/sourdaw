@@ -1,12 +1,4 @@
-import { type DeviceStateChunk } from '../models/Track';
-
-/** One engine-addressed modulation row, the shape the Bacteria owner's public resolver maps to. */
-export type MappedBacteriaModAssignment = { sourceId: number; targetParam: number; amount: number };
-
-/** The Bacteria owner's decode → map projection of a device-state chunk. */
-export type BacteriaModAssignmentsProjection = (
-    deviceState: DeviceStateChunk | undefined
-) => readonly MappedBacteriaModAssignment[] | null;
+import { type BacteriaModAssignmentsProjection } from '../models/BacteriaModAssignmentsProjection';
 
 let registeredProjection: BacteriaModAssignmentsProjection | null = null;
 
@@ -14,11 +6,9 @@ let registeredProjection: BacteriaModAssignmentsProjection | null = null;
  * The Bacteria routing projection the freeze signature reads. Arrangement may
  * not import a device module, so the composition root
  * (`#/app/registerDeviceEnginePorts`) fills this once at boot, before any
- * freeze signature can be computed. It lives beside the signature service
- * because a service may not import `useCases/`; the fill is published as
- * `configureBacteriaModAssignmentsProjection` from the use-case barrel.
+ * freeze signature can be computed.
  */
-export const bacteriaModAssignmentsProjection = {
+export const bacteriaModAssignmentsProjectionPort = {
     /**
      * Registering the identical projection again is a no-op, so a caller that
      * cannot know whether registration already ran may repeat it. A different
@@ -31,7 +21,7 @@ export const bacteriaModAssignmentsProjection = {
         }
         if (registeredProjection !== projection) {
             throw new Error(
-                'bacteriaModAssignmentsProjection.configure: the Bacteria modulation projection differs from the registered one'
+                'bacteriaModAssignmentsProjectionPort.configure: the Bacteria modulation projection differs from the registered one'
             );
         }
     },

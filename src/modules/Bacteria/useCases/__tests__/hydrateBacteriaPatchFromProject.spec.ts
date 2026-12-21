@@ -410,6 +410,59 @@ describe('hydrateBacteriaPatchFromProject', () => {
         }
     });
 
+    it('matches a held legacy six-key factory publication on the owner-owned field only', () => {
+        const routed = row({ sourceId: 'macro1', targetParam: 'band0_gain', amount: 0.4, bipolar: false });
+        const savedSnapshots: BacteriaSnapshot[] = [
+            { id: 'A', name: 'A', paramValues: { mix: 0.2 } },
+            ...DEFAULT_PATCH.snapshots.slice(1),
+        ];
+        const movedSnapshots = savedSnapshots.map((snapshot, index) =>
+            index === 0 ? { ...snapshot, paramValues: { mix: 0.9 } } : snapshot
+        );
+        const routedChunk = {
+            version: BACTERIA_MOD_ASSIGNMENTS_STATE_VERSION,
+            data: { modAssignments: [routed] },
+        };
+        const parameters = { mix: 0.25, bandCount: 1 };
+        const legacyPayload: BacteriaFactoryPatchAction['payload'] = {
+            trackId: TRACK_ID,
+            deviceId: DEVICE_ID,
+            deviceIds: [DEVICE_ID],
+            label: 'Load Bitcrush Cascade',
+            before: { name: 'Init', deviceState: routedChunk, parameterValues: parameters },
+            after: { name: 'Bitcrush Cascade', deviceState: routedChunk, parameterValues: parameters },
+        };
+        const seededDevice = () => {
+            const device = trackStore.value?.tracks[0]?.devices[0];
+            if (!device) {
+                throw new Error('Expected the seeded Bacteria device');
+            }
+            return device;
+        };
+        seedProjectDevice(parameters, 'bacteria', {
+            ...routedChunk,
+            data: { ...routedChunk.data, snapshots: savedSnapshots },
+        });
+        bacteriaFactoryPatchPublication.hold(legacyPayload);
+        try {
+            expect(bacteriaFactoryPatchPublication.matches(seededDevice())).toBe(true);
+
+            seedProjectDevice(parameters, 'bacteria', {
+                ...routedChunk,
+                data: { ...routedChunk.data, snapshots: movedSnapshots },
+            });
+            expect(bacteriaFactoryPatchPublication.matches(seededDevice())).toBe(true);
+
+            seedProjectDevice(parameters, 'bacteria', {
+                ...routedChunk,
+                data: { ...routedChunk.data, modAssignments: [{ ...routed, amount: 0.8 }], snapshots: movedSnapshots },
+            });
+            expect(bacteriaFactoryPatchPublication.matches(seededDevice())).toBe(false);
+        } finally {
+            bacteriaFactoryPatchPublication.release(legacyPayload);
+        }
+    });
+
     it('returns an already-hydrated device to default corners when its snapshots chunk is removed or malformed', () => {
         const savedSnapshots: BacteriaSnapshot[] = [
             { id: 'A', name: 'A', paramValues: { mix: 0.15, band0_drive: 12 } },

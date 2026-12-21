@@ -194,4 +194,42 @@ describe('plannedDeviceWriteStepByActionType', () => {
         });
         expect(trackIds.size).toBe(0);
     });
+
+    it('gives a legacy Bacteria factory patch that omits its scope the owner default', () => {
+        const trackIds = new Set<string>();
+        const before = {
+            name: 'Init',
+            deviceState: { version: 1, data: { modAssignments: [] } },
+            parameterValues: { mix: 0.2 },
+        };
+        const after = {
+            name: 'Bitcrush Cascade',
+            deviceState: { version: 1, data: { modAssignments: [] } },
+            parameterValues: { mix: 1 },
+        };
+        const action = {
+            type: 'setBacteriaFactoryPatch',
+            payload: {
+                trackId: 'track-7',
+                deviceId: 'device-1',
+                deviceIds: ['device-1'],
+                label: 'Load Bitcrush Cascade',
+                before,
+                after,
+            },
+        } satisfies AppAction;
+
+        expect(plannedDeviceWriteStepByActionType.setBacteriaFactoryPatch(action, trackIds)).toEqual({
+            kind: 'patch',
+            trackId: 'track-7',
+            deviceId: 'device-1',
+            expectedDeviceIds: ['device-1'],
+            expectedTrackFrozen: false,
+            expectedDeviceType: DEVICE_TYPE_IDS.bacteria,
+            expected: before,
+            after,
+            deviceStateDataKeys: ['modAssignments'],
+        });
+        expect(trackIds.size).toBe(0);
+    });
 });

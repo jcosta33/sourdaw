@@ -5,10 +5,11 @@ import { canonicalJson } from '#/utils/canonicalDigest';
 
 import { ClipDummy } from '../../__tests__/ClipDummy';
 import { type Clip, type DeviceStateChunk, type DeviceStateValue } from '../../models/Track';
-import { configureBacteriaModAssignmentsProjection } from '../../useCases/configureBacteriaModAssignmentsProjection';
-import { createTrackFreezeSourceSignature } from '../createTrackFreezeSourceSignature';
+import { createTrackFreezeSourceSignature as createPureTrackFreezeSourceSignature } from '../createTrackFreezeSourceSignature';
 
-configureBacteriaModAssignmentsProjection(resolveNativeBacteriaModAssignments);
+function createTrackFreezeSourceSignature(source: Parameters<typeof createPureTrackFreezeSourceSignature>[0]): string {
+    return createPureTrackFreezeSourceSignature(source, resolveNativeBacteriaModAssignments);
+}
 
 function signatureOf(clip: Clip): string {
     return createTrackFreezeSourceSignature({ clips: [clip], devices: [] });

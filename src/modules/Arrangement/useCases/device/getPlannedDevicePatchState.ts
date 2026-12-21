@@ -1,3 +1,4 @@
+import { resolveBacteriaFactoryPatchDeviceStateDataKeys } from '#/utils/bacteriaFactoryPatchScope';
 import { type AppAction, type AppActionType, type HandlerValidationContext } from '#/utils/handlerContract';
 import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
@@ -76,7 +77,7 @@ function bacteriaFactoryPatchStep(action: ActionOf<'setBacteriaFactoryPatch'>): 
         expectedDeviceType: DEVICE_TYPE_IDS.bacteria,
         expected: before,
         after,
-        deviceStateDataKeys,
+        deviceStateDataKeys: resolveBacteriaFactoryPatchDeviceStateDataKeys(deviceStateDataKeys),
     };
 }
 

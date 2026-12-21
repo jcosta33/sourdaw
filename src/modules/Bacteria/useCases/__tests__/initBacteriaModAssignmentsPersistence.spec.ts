@@ -36,8 +36,13 @@ vi.mock('#/modules/Command/useCases', () => ({
     createUndoEntry: vi.fn(),
     getExecutableAppActionEffect: vi.fn(() => null),
     executeAppAction: mocks.executeAppAction,
+    executeAppActionBatch: vi.fn(),
     executeUserAppAction: vi.fn(),
+    commitRedoInverseCapture: vi.fn(),
+    isAppActionCommittedError: vi.fn(() => false),
     pushUndoEntry: mocks.pushUndoEntry,
+    readUndoEntryForInverse: vi.fn(() => null),
+    REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
     resetActionReplayAuthority: vi.fn(),
 }));
 
