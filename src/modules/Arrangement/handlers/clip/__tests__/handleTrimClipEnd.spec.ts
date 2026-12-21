@@ -80,4 +80,18 @@ describe('handleTrimClipEnd', () => {
     it('is undoable', () => {
         expect(handleTrimClipEnd.undoable).toBe(true);
     });
+
+    it('returns conflict when expectedEndBeat matches but trimClipEnd refuses to write', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', clips: [{ id: 'c1', startBeat: 6, endBeat: 8 }] }],
+        });
+        mocks.trimClipEnd.mockReturnValue(false);
+
+        const result = handleTrimClipEnd.execute({
+            type: 'trimClipEnd',
+            payload: { clipId: 'c1', newEndBeat: 5, expectedEndBeat: 8 },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+    });
 });

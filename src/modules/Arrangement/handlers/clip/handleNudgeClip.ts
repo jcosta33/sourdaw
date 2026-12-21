@@ -10,7 +10,7 @@ import { type Clip } from '../../models/Track';
 import { nudgeClip } from '../../useCases/clipEditing/nudgeClip';
 import { planClipNudge } from '../../useCases/clipEditing/planClipNudge';
 import { type ClipPlacement, readClipPlacement } from '../../useCases/clipEditing/readClipPlacement';
-import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
+import { toGuardedHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { admitsBatchClipEdit } from './admitsBatchClipEdit';
 import { readPlannedClip, touchesClip } from './readPlannedClip';
@@ -140,6 +140,7 @@ function canReplayRecordedLeg(payload: NudgePayload, context: HandlerValidationC
 }
 
 export const handleNudgeClip = createHandler<'nudgeClip'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: (alpha) => hasExpectation(alpha.payload),
     validate: (alpha, context) =>
         admitsBatchClipEdit(alpha, hasExpectation(alpha.payload), context) &&
@@ -160,17 +161,19 @@ export const handleNudgeClip = createHandler<'nudgeClip'>({
                 return { status: 'conflict' };
             }
         }
+        const guarded = hasExpectation(alpha.payload);
         if (alpha.payload.placement) {
-            return toHandlerExecutionResult(
+            return toGuardedHandlerExecutionResult(
                 nudgeClip(
                     alpha.payload.clipId,
                     alpha.payload.beats,
                     alpha.payload.placement,
                     alpha.payload.automationLanes
-                )
+                ),
+                { guarded }
             );
         }
-        return toHandlerExecutionResult(nudgeClip(alpha.payload.clipId, alpha.payload.beats));
+        return toGuardedHandlerExecutionResult(nudgeClip(alpha.payload.clipId, alpha.payload.beats), { guarded });
     },
     describe: (alpha, context) => {
         const label = `Nudge clip ${alpha.payload.beats > 0 ? 'right' : 'left'}`;

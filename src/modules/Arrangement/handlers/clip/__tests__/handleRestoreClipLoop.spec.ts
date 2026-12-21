@@ -8,7 +8,8 @@ vi.mock('../../../useCases/clipLoop/setClipLoop', () => ({
     setClipLoop: vi.fn(),
 }));
 
-vi.mock('../../toHandlerExecutionResult', () => ({
+vi.mock('../../toHandlerExecutionResult', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../toHandlerExecutionResult')>()),
     toHandlerExecutionResult: vi.fn((didWrite: boolean) => (didWrite ? { status: 'written' } : { status: 'no-write' })),
 }));
 
@@ -90,6 +91,22 @@ describe('handleRestoreClipLoop — execute', () => {
         });
         expect(mockedSetLoop).toHaveBeenCalledWith('c1', undefined, undefined);
     });
+
+    it('returns conflict instead of no-write when setClipLoop returns false', () => {
+        setClip({ id: 'c1', loopEnabled: true });
+        mockedSetLoop.mockReturnValue(false);
+
+        const result = handleRestoreClipLoop.execute({
+            type: 'restoreClipLoop',
+            payload: {
+                clipId: 'c1',
+                expected: { present: true, enabled: true },
+                replacement: { present: true, enabled: false },
+            },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+    });
 });
 
 describe('handleRestoreClipLoop — isNoop', () => {
@@ -130,6 +147,35 @@ describe('handleRestoreClipLoop — isNoop', () => {
                     clipId: 'c1',
                     expected: { present: true, enabled: false },
                     replacement: { present: true, enabled: true },
+                },
+            })
+        ).toBe(false);
+    });
+
+    it('returns false when expected diverges from live clip even if replacement matches live loop state', () => {
+        setClip({ id: 'c1', loopEnabled: false });
+        const action = {
+            type: 'restoreClipLoop' as const,
+            payload: {
+                clipId: 'c1',
+                expected: { present: true, enabled: true },
+                replacement: { present: true, enabled: false },
+            },
+        };
+
+        expect(handleRestoreClipLoop.isNoop?.(action)).toBe(false);
+        expect(handleRestoreClipLoop.execute(action)).toEqual({ status: 'conflict' });
+    });
+
+    it('returns false when replacement loopOriginBeat differs from live clip loopOriginBeat', () => {
+        setClip({ id: 'c1', loopEnabled: true, loopOriginBeat: 8 });
+        expect(
+            handleRestoreClipLoop.isNoop?.({
+                type: 'restoreClipLoop',
+                payload: {
+                    clipId: 'c1',
+                    expected: { present: true, enabled: true },
+                    replacement: { present: true, enabled: true, loopOriginBeat: 4 },
                 },
             })
         ).toBe(false);

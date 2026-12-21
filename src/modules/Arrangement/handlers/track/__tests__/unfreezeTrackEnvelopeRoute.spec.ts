@@ -1,3 +1,4 @@
+import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 await vi.hoisted(async () => {
@@ -10,29 +11,36 @@ await vi.hoisted(async () => {
 });
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { Container } from '#/infra/di/Container';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     compileVersionedCommandBatchEnvelope,
     executeAppActionBatch,
     migrateLegacyAppActionToVersionedCommandEnvelope,
+    redo,
     resetActionReplayAuthority,
     serializeVersionedCommandEnvelope,
     setActionHistoryMetadataPort,
+    undo,
 } from '#/modules/Command/useCases';
 import {
     captureProjectRevision,
     createCrdtDoc,
+    getCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
+    settlePendingProjectWritesAndCaptureRevision,
 } from '#/modules/CrdtDocument/useCases';
+import { configureAudioDeviceRuntimeSink, initEngineDeviceCollaborators } from '#/modules/AudioEngine/useCases';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { trackStore } from '../../../stores/trackStore';
@@ -48,6 +56,29 @@ const NOT_DETERMINISTIC = 'Command operation is not deterministic at the seriali
 
 function readTrack(trackId: string) {
     return trackStore.value?.tracks.find((track) => track.id === trackId);
+}
+
+const frozenDevice = {
+    id: 'frozen-eq',
+    name: 'EQ',
+    type: 'builtin-eq',
+    bypassed: false,
+    parameterValues: {},
+};
+
+type ProjectRoot = { tracks: NonNullable<typeof trackStore.value> };
+
+function rawTrack(trackId: string) {
+    settlePendingProjectWritesAndCaptureRevision();
+    const document = getCrdtDoc<ProjectRoot>('root');
+    if (!document) {
+        throw new Error('Expected the project document');
+    }
+    const track = Automerge.toJS(document).tracks.tracks.find((candidate) => candidate.id === trackId);
+    if (!track) {
+        throw new Error(`Expected the raw document track ${trackId}`);
+    }
+    return track;
 }
 
 /** The action batch route runs the handler's own validation before anything is written. */
@@ -79,6 +110,9 @@ function compileThroughEnvelope(trackId: string) {
 describe('unfreezeTrack through the action batch route', () => {
     beforeEach(() => {
         Container.clear();
+        fillAudioEngineToken();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+        initEngineDeviceCollaborators();
         vi.stubGlobal('navigator', {
             ...navigator,
             locks: {
@@ -105,6 +139,7 @@ describe('unfreezeTrack through the action batch route', () => {
                     frozen: true,
                     frozenBufferId: 'freeze-1',
                     freezeState: { status: 'frozen', freezeId: 'freeze-1', frozenBufferId: 'freeze-1' },
+                    devices: [structuredClone(frozenDevice)],
                 }),
                 TrackDummy.create({ id: 'live-track' }),
             ],
@@ -171,5 +206,118 @@ describe('unfreezeTrack through the action batch route', () => {
         expect(result).toMatchObject({ status: 'conflicted' });
         expect(JSON.stringify(result)).toContain('is not frozen');
         expect(readTrack('frozen-track')).toMatchObject({ frozen: true, freezeState: { status: 'frozen' } });
+    });
+
+    it('undoes a grouped removeDevice + unfreezeTrack, restoring the frozen owner before the device guard reads it', async () => {
+        const result = await executeAppActionBatch(
+            [
+                { type: 'removeDevice', payload: { deviceId: frozenDevice.id } },
+                { type: 'unfreezeTrack', payload: { trackId: 'frozen-track' } },
+            ],
+            { groupId: 'remove-device-unfreeze', groupLabel: 'Remove EQ and unfreeze' }
+        );
+
+        expect(result).toMatchObject({ status: 'committed' });
+        expect(readTrack('frozen-track')).toMatchObject({ frozen: false, devices: [] });
+        expect(rawTrack('frozen-track')).toMatchObject({ frozen: false, devices: [] });
+        expect(
+            undoHistoryStore.value?.past.map((entry) => (entry.kind === 'action' ? entry.action.type : entry.kind))
+        ).toEqual(['removeDevice', 'unfreezeTrack']);
+        expect(
+            undoHistoryStore.value?.past.map((entry) => (entry.kind === 'action' ? entry.inverseAction : null))
+        ).toMatchObject([
+            {
+                type: 'restoreDevice',
+                payload: { trackId: 'frozen-track', expectedFrozen: true },
+            },
+            {
+                type: 'restoreFreezeState',
+                payload: {
+                    trackId: 'frozen-track',
+                    expected: { frozen: false, freezeState: { status: 'unfrozen' } },
+                    replacement: {
+                        frozen: true,
+                        frozenBufferId: 'freeze-1',
+                        freezeState: { status: 'frozen', freezeId: 'freeze-1', frozenBufferId: 'freeze-1' },
+                    },
+                },
+            },
+        ]);
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(readTrack('frozen-track')).toMatchObject({
+            frozen: true,
+            frozenBufferId: 'freeze-1',
+            freezeState: { status: 'frozen', freezeId: 'freeze-1', frozenBufferId: 'freeze-1' },
+            devices: [frozenDevice],
+        });
+        expect(rawTrack('frozen-track')).toMatchObject({
+            frozen: true,
+            frozenBufferId: 'freeze-1',
+            freezeState: { status: 'frozen', freezeId: 'freeze-1', frozenBufferId: 'freeze-1' },
+            devices: [frozenDevice],
+        });
+    });
+
+    it('redoes a grouped unfreezeTrack + addDevice, restoring the unfrozen owner before the add guard reads it', async () => {
+        const result = await executeAppActionBatch(
+            [
+                { type: 'unfreezeTrack', payload: { trackId: 'frozen-track' } },
+                { type: 'addDevice', payload: { trackId: 'frozen-track', deviceType: 'builtin-eq' } },
+            ],
+            { groupId: 'unfreeze-add-device', groupLabel: 'Unfreeze and add EQ' }
+        );
+
+        expect(result).toMatchObject({ status: 'committed' });
+        const added = readTrack('frozen-track')?.devices.find((device) => device.id !== frozenDevice.id);
+        if (!added) {
+            throw new Error('Expected the added device');
+        }
+        expect(readTrack('frozen-track')).toMatchObject({ frozen: false, devices: [frozenDevice, added] });
+        expect(rawTrack('frozen-track')).toMatchObject({ frozen: false, devices: [frozenDevice, added] });
+        expect(
+            undoHistoryStore.value?.past.map((entry) => (entry.kind === 'action' ? entry.action.type : entry.kind))
+        ).toEqual(['unfreezeTrack', 'addDevice']);
+        expect(
+            undoHistoryStore.value?.past.map((entry) => (entry.kind === 'action' ? entry.inverseAction : null))
+        ).toMatchObject([
+            {
+                type: 'restoreFreezeState',
+                payload: {
+                    trackId: 'frozen-track',
+                    replacement: { frozen: true, frozenBufferId: 'freeze-1' },
+                },
+            },
+            {
+                type: 'removeDevice',
+                payload: { deviceId: added.id, expectedFrozen: false },
+            },
+        ]);
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(readTrack('frozen-track')).toMatchObject({
+            frozen: true,
+            frozenBufferId: 'freeze-1',
+            freezeState: { status: 'frozen', freezeId: 'freeze-1', frozenBufferId: 'freeze-1' },
+            devices: [frozenDevice],
+        });
+        expect(rawTrack('frozen-track')).toMatchObject({
+            frozen: true,
+            frozenBufferId: 'freeze-1',
+            freezeState: { status: 'frozen', freezeId: 'freeze-1', frozenBufferId: 'freeze-1' },
+            devices: [frozenDevice],
+        });
+
+        await redo();
+        expect(readTrack('frozen-track')).toMatchObject({
+            frozen: false,
+            freezeState: { status: 'unfrozen' },
+            devices: [frozenDevice, added],
+        });
+        expect(rawTrack('frozen-track')).toMatchObject({
+            frozen: false,
+            freezeState: { status: 'unfrozen' },
+            devices: [frozenDevice, added],
+        });
     });
 });

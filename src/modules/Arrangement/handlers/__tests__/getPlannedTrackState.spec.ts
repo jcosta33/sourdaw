@@ -349,6 +349,44 @@ describe('getPlannedTrackState', () => {
         expect(planned?.name).toBe('Renamed');
     });
 
+    it('projects a preceding restoreFreezeState onto a live track, including the frozen take', () => {
+        trackStore.set({ ...defaultTrackState, tracks: [createTrack({ id: 'live', kind: 'audio', name: 'Live' })] });
+        const replacement: Extract<AppAction, { type: 'restoreFreezeState' }>['payload']['replacement'] = {
+            frozen: true,
+            frozenBufferId: 'freeze-buffer-1',
+            freezeState: {
+                status: 'frozen',
+                freezeId: 'freeze-1',
+                frozenBufferId: 'freeze-buffer-1',
+                renderSettings: {
+                    sampleRate: 48000,
+                    bitDepth: 32,
+                    channelCount: 2,
+                    tailLengthSeconds: 1.5,
+                },
+            },
+        };
+        const planned = plan(
+            [
+                {
+                    type: 'restoreFreezeState',
+                    payload: {
+                        trackId: 'live',
+                        expected: { frozen: false, freezeState: { status: 'unfrozen' } },
+                        replacement,
+                    },
+                },
+            ],
+            'live'
+        );
+
+        expect(planned).toMatchObject({
+            frozen: true,
+            frozenBufferId: 'freeze-buffer-1',
+            freezeState: replacement.freezeState,
+        });
+    });
+
     it('applies a preceding restoreTrack routing patch onto a surviving track unless batchRestoreTracks includes it', () => {
         const survivor = { ...createTrack({ id: 'survivor', kind: 'audio', name: 'Survivor' }), outputId: 'master' };
         const gone = createTrack({ id: 'gone', kind: 'audio', name: 'Gone' });

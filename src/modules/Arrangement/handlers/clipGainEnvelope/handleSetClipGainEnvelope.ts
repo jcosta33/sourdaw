@@ -1,8 +1,11 @@
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
+import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type ClipGainEnvelope, getEnvelope, removeEnvelope, setEnvelope } from '../../stores/gainEnvelopeStore';
-import { isMidiClip } from '../isMidiClip';
+
+import { preflightGainEnvelopeClip } from './preflightGainEnvelopeClip';
+import { isSetClipGainEnvelopeSessionEntry } from './validateGainEnvelopeSessionEntry';
 
 type SetClipGainEnvelopeAction = Extract<AppAction, { type: 'setClipGainEnvelope' }>;
 
@@ -25,9 +28,21 @@ function thawEnvelope(snapshot: Exclude<SetClipGainEnvelopeAction['payload']['en
  * points" substitution, or an edit that first created the envelope).
  */
 export const handleSetClipGainEnvelope = createHandler<'setClipGainEnvelope'>({
+    canReportConflict: true,
+    validateSessionEntry: isSetClipGainEnvelopeSessionEntry,
     execute: (action) => {
-        if (isMidiClip(action.payload.clipId)) {
-            return { status: 'no-write' };
+        const preflightFailure = preflightGainEnvelopeClip(
+            action.payload.clipId,
+            action.payload.expectedEnvelope !== undefined
+        );
+        if (preflightFailure) {
+            return preflightFailure;
+        }
+        if (action.payload.expectedEnvelope !== undefined) {
+            const current = getEnvelope(action.payload.clipId) ?? null;
+            if (!valuesEqual(current, action.payload.expectedEnvelope)) {
+                return { status: 'conflict' };
+            }
         }
         if (action.payload.envelope === null) {
             const existed = getEnvelope(action.payload.clipId) !== undefined;
@@ -46,7 +61,19 @@ export const handleSetClipGainEnvelope = createHandler<'setClipGainEnvelope'>({
                     : `Restore the gain envelope of clip ${action.payload.clipId}`,
             inverseAction: {
                 type: 'setClipGainEnvelope',
-                payload: { clipId: action.payload.clipId, envelope: prev ?? null },
+                payload: {
+                    clipId: action.payload.clipId,
+                    envelope: prev ?? null,
+                    expectedEnvelope: action.payload.envelope,
+                },
+            },
+            redoAction: {
+                type: 'setClipGainEnvelope',
+                payload: {
+                    clipId: action.payload.clipId,
+                    envelope: action.payload.envelope,
+                    expectedEnvelope: prev ?? null,
+                },
             },
         };
     },

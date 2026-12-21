@@ -10,6 +10,7 @@ import { getPlannedTrackState } from '../getPlannedTrackState';
 import { readPlannedDisplayTrack } from './readPlannedDisplayTrack';
 
 export const handleSetTrackPan = createHandler<'setTrackPan'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: () => true,
     validate: (action, context) => {
         const currentPan = getPlannedTrackState(context, action.payload.trackId)?.pan;
