@@ -1,5 +1,7 @@
 import { isLocalModelDownloadRequiredError } from '../../../errors/LocalModelDownloadRequiredError';
 import { NoAiBackendError } from '../../../errors/NoAiBackendError';
+import { ProviderAttemptAdmissionError } from '../../../errors/ProviderAttemptAdmissionError';
+import { createToolPlanningAbortError } from '../../../errors/ToolPlanningAbortError';
 import { type RunnableAiBackend } from '../../../models/LlmOrchestrationTypes';
 import { type ModelProviderName, type ModelProviderResult } from '../../../models/ModelProviderProtocol';
 import { AUTO_TOOL_CHOICE } from '../../../repositories/cloudLlm/cloudInference/hostedToolPlan';
@@ -11,9 +13,6 @@ import { type ToolPlanningOutcome } from '../../../transformers/toolCallParser';
 import { describeNoAiBackendRemedy } from '../../describeNoAiBackendRemedy';
 import { getBackendChain } from '../backendResolution/getBackendChain';
 import { readAnsweringStatus } from '../readAnsweringStatus';
-
-import { ProviderAttemptAdmissionError } from '../../../errors/ProviderAttemptAdmissionError';
-import { createToolPlanningAbortError } from '../../../errors/ToolPlanningAbortError';
 
 import { completeProviderTurn } from './completeProviderTurn';
 import { prepareProviderTurnRequest } from './prepareProviderTurnRequest';
@@ -113,7 +112,6 @@ function createToolPlanningTurn(input: ToolPlanningTurnInput): ToolPlanningTurn 
     return turn;
 }
 
-
 function waitForInference<TResult>(inference: Promise<TResult>, signal?: AbortSignal): Promise<TResult> {
     if (!signal) {
         return inference;
@@ -201,9 +199,7 @@ export async function runToolPlanningTurn(input: ToolPlanningTurnInput): Promise
             return result.outcome;
         }
         lastError = result.error;
-        turn.logger.warn(
-            `[AI Engine] Backend "${backend}" failed: ${lastError.message}. Trying next...`
-        );
+        turn.logger.warn(`[AI Engine] Backend "${backend}" failed: ${lastError.message}. Trying next...`);
     }
     answeringStatus.settle(turn.answeringTurn, {
         state: 'error',

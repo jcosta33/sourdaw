@@ -1,8 +1,4 @@
-import {
-    AGENT_DATA_CATEGORIES,
-    classifyAgentDataPolicy,
-    type AgentDataCategory,
-} from '../../models/AgentDataPolicy';
+import { AGENT_DATA_CATEGORIES, classifyAgentDataPolicy, type AgentDataCategory } from '../../models/AgentDataPolicy';
 import {
     MODEL_PROVIDER_PROTOCOL_SCHEMA_VERSION,
     type AdmittedModelProviderToolCall,
@@ -40,8 +36,7 @@ const MAX_VIOLATION_PATH_SEGMENTS = 10;
 const VIOLATION_PATH_SEGMENT_PATTERN = /^[A-Za-z0-9_$.-]{1,48}$/u;
 
 type AdmittedProviderEvent =
-    | Exclude<ModelProviderEvent, { type: 'tool-call' }>
-    | { type: 'tool-call'; call: AdmittedModelProviderToolCall };
+    Exclude<ModelProviderEvent, { type: 'tool-call' }> | { type: 'tool-call'; call: AdmittedModelProviderToolCall };
 
 type ProviderSessionState = {
     provider: ModelProviderName;
@@ -75,10 +70,14 @@ function isValidIdentityPart(value: string): boolean {
     return value.trim().length > 0 && value.length <= MAX_PROVIDER_ID_LENGTH;
 }
 
+function stringifyProviderPayload(value: unknown): string | undefined {
+    return JSON.stringify(value);
+}
+
 function encodedJsonBytes(value: unknown): number {
     let serialized: string | undefined;
     try {
-        serialized = JSON.stringify(value);
+        serialized = stringifyProviderPayload(value);
     } catch {
         throw new TypeError('Provider stream payload is not valid bounded JSON.');
     }
@@ -139,10 +138,12 @@ function createSessionState(input: {
     };
 }
 
-function assertIdentity(
-    state: ProviderSessionState,
-    envelope: ModelProviderEventEnvelope | ModelProviderFinishEnvelope
-): void {
+type ProviderStreamIdentityEnvelope = Pick<
+    ModelProviderEventEnvelope,
+    'runId' | 'requestId' | 'correlationId' | 'cancellationGeneration' | 'sequence'
+> & { schemaVersion: number };
+
+function assertIdentity(state: ProviderSessionState, envelope: ProviderStreamIdentityEnvelope): void {
     if (envelope.schemaVersion !== MODEL_PROVIDER_PROTOCOL_SCHEMA_VERSION) {
         throw new TypeError('Provider stream schema version does not match the admitted request.');
     }
@@ -201,9 +202,7 @@ function admitToolCall(
     return { ...call, argumentSchemaViolation: boundedViolation(violation) };
 }
 
-function admitEvent(state: ProviderSessionState, envelope: ModelProviderEventEnvelope): AdmittedProviderEvent {
-    assertActive(state);
-    assertIdentity(state, envelope);
+function measureAdmittedEventBytes(state: ProviderSessionState, envelope: ModelProviderEventEnvelope): number {
     const eventBytes = encodedJsonBytes(envelope.event);
     if (eventBytes > MAX_MODEL_PROVIDER_EVENT_BYTES) {
         throw new TypeError('Provider stream event payload exceeds its size limit.');
@@ -214,37 +213,75 @@ function admitEvent(state: ProviderSessionState, envelope: ModelProviderEventEnv
     ) {
         throw new TypeError('Provider stream exceeds its bounded event or payload limit.');
     }
-    assertProviderStreamShape('event', envelope.event);
-    const event = envelope.event;
+    return eventBytes;
+}
+
+function accumulatedProviderText(
+    current: string,
+    event: Extract<ModelProviderEvent, { type: 'text' | 'reasoning' }>
+): string {
+    return event.mode === 'delta' ? `${current}${event.text}` : event.text;
+}
+
+function assertAccumulatedEventLimit(
+    state: ProviderSessionState,
+    event: Extract<ModelProviderEvent, { type: 'text' | 'reasoning' }>
+): void {
     if (event.type === 'text') {
-        const nextText = event.mode === 'delta' ? `${state.text}${event.text}` : event.text;
+        const nextText = accumulatedProviderText(state.text, event);
         if (new TextEncoder().encode(nextText).byteLength > MAX_MODEL_PROVIDER_STREAM_BYTES) {
             throw new TypeError('Provider stream accumulated text exceeds its size limit.');
         }
     }
     if (event.type === 'reasoning') {
-        const nextReasoning = event.mode === 'delta' ? `${state.reasoning}${event.text}` : event.text;
+        const nextReasoning = accumulatedProviderText(state.reasoning, event);
         if (new TextEncoder().encode(nextReasoning).byteLength > MAX_MODEL_PROVIDER_STREAM_BYTES) {
             throw new TypeError('Provider stream accumulated reasoning exceeds its size limit.');
         }
     }
+}
+
+function assertStructuredOutputAccepted(
+    state: ProviderSessionState,
+    event: Extract<ModelProviderEvent, { type: 'structured-output' }>
+): void {
+    if (
+        state.request.operation !== 'structured-output' ||
+        state.request.responseSchema === undefined ||
+        !matchesJsonSchema(event.value, state.request.responseSchema)
+    ) {
+        throw new TypeError('Provider stream structured output is invalid.');
+    }
+}
+
+function assertUnknownEventAccepted(
+    state: ProviderSessionState,
+    event: Extract<ModelProviderEvent, { type: 'unknown' }>
+): void {
+    if (
+        !isValidIdentityPart(event.providerEventType) ||
+        state.ignoredProviderEvents.length >= MAX_IGNORED_PROVIDER_EVENTS
+    ) {
+        throw new TypeError('Provider stream unknown-event retention limit was exceeded.');
+    }
+}
+
+function admitEvent(state: ProviderSessionState, envelope: ModelProviderEventEnvelope): AdmittedProviderEvent {
+    assertActive(state);
+    assertIdentity(state, envelope);
+    const eventBytes = measureAdmittedEventBytes(state, envelope);
+    assertProviderStreamShape('event', envelope.event);
+    const event = envelope.event;
+    if (event.type === 'text' || event.type === 'reasoning') {
+        assertAccumulatedEventLimit(state, event);
+    }
     const admitted: AdmittedProviderEvent =
         event.type === 'tool-call' ? { type: 'tool-call', call: admitToolCall(state, event) } : event;
     if (event.type === 'structured-output') {
-        if (
-            state.request.operation !== 'structured-output' ||
-            state.request.responseSchema === undefined ||
-            !matchesJsonSchema(event.value, state.request.responseSchema)
-        ) {
-            throw new TypeError('Provider stream structured output is invalid.');
-        }
+        assertStructuredOutputAccepted(state, event);
     }
-    if (
-        event.type === 'unknown' &&
-        (!isValidIdentityPart(event.providerEventType) ||
-            state.ignoredProviderEvents.length >= MAX_IGNORED_PROVIDER_EVENTS)
-    ) {
-        throw new TypeError('Provider stream unknown-event retention limit was exceeded.');
+    if (event.type === 'unknown') {
+        assertUnknownEventAccepted(state, event);
     }
     state.nextSequence += 1;
     state.eventCount += 1;
@@ -252,84 +289,119 @@ function admitEvent(state: ProviderSessionState, envelope: ModelProviderEventEnv
     return admitted;
 }
 
-function applyUsage(
+type ProviderUsageUpdate = {
+    mode: 'delta' | 'cumulative-snapshot' | 'final';
+    next: Omit<ModelProviderUsage, 'provenance'>;
+    provenance: ModelProviderUsage['provenance'];
+    newlyUnavailableCounters?: readonly ModelProviderUsageCounterName[];
+};
+
+function foldUsageCounter(input: {
+    state: ProviderSessionState;
+    update: ProviderUsageUpdate;
+    counterName: Exclude<ModelProviderUsageCounterName, 'cacheWriteInputTokens'>;
+    current: number | null;
+    nextValue: number | null;
+    newlyUnavailableCounters: readonly ModelProviderUsageCounterName[];
+}): number | null {
+    if (input.newlyUnavailableCounters.includes(input.counterName)) {
+        return null;
+    }
+    if (input.nextValue === null) {
+        return input.current;
+    }
+    if (input.update.mode !== 'delta') {
+        input.state.unavailableUsageCounters.delete(input.counterName);
+        return input.nextValue;
+    }
+    if (input.state.unavailableUsageCounters.has(input.counterName)) {
+        return null;
+    }
+    const total = (input.current ?? 0) + input.nextValue;
+    if (Number.isSafeInteger(total)) {
+        return total;
+    }
+    input.state.unavailableUsageCounters.add(input.counterName);
+    return null;
+}
+
+function foldCacheWriteInputTokens(
     state: ProviderSessionState,
-    input: {
-        mode: 'delta' | 'cumulative-snapshot' | 'final';
-        next: Omit<ModelProviderUsage, 'provenance'>;
-        provenance: ModelProviderUsage['provenance'];
-        newlyUnavailableCounters?: readonly ModelProviderUsageCounterName[];
+    update: ProviderUsageUpdate,
+    newlyUnavailableCounters: readonly ModelProviderUsageCounterName[]
+): number | null | undefined {
+    const currentWasReported = Object.hasOwn(state.usage, 'cacheWriteInputTokens');
+    const nextWasReported = Object.hasOwn(update.next, 'cacheWriteInputTokens');
+    const nextValue = update.next.cacheWriteInputTokens;
+    if (newlyUnavailableCounters.includes('cacheWriteInputTokens')) {
+        return null;
     }
-): void {
-    const newlyUnavailableCounters =
-        input.newlyUnavailableCounters === undefined ? [] : input.newlyUnavailableCounters;
-    for (const counterName of newlyUnavailableCounters) {
-        state.unavailableUsageCounters.add(counterName);
+    if (!nextWasReported || nextValue === undefined) {
+        return state.usage.cacheWriteInputTokens;
     }
-    const foldCounter = (
-        counterName: Exclude<ModelProviderUsageCounterName, 'cacheWriteInputTokens'>,
-        current: number | null,
-        nextValue: number | null
-    ): number | null => {
-        if (newlyUnavailableCounters.includes(counterName)) {
+    if (nextValue === null) {
+        return currentWasReported ? state.usage.cacheWriteInputTokens : null;
+    }
+    if (update.mode === 'delta') {
+        if (state.unavailableUsageCounters.has('cacheWriteInputTokens')) {
             return null;
         }
-        if (nextValue === null) {
-            return current;
-        }
-        if (input.mode !== 'delta') {
-            state.unavailableUsageCounters.delete(counterName);
-            return nextValue;
-        }
-        if (state.unavailableUsageCounters.has(counterName)) {
-            return null;
-        }
-        const total = (current ?? 0) + nextValue;
+        const total = (state.usage.cacheWriteInputTokens ?? 0) + nextValue;
         if (Number.isSafeInteger(total)) {
             return total;
         }
-        state.unavailableUsageCounters.add(counterName);
+        state.unavailableUsageCounters.add('cacheWriteInputTokens');
         return null;
-    };
-    const foldCacheWriteInputTokens = (): number | null | undefined => {
-        const currentWasReported = Object.hasOwn(state.usage, 'cacheWriteInputTokens');
-        const nextWasReported = Object.hasOwn(input.next, 'cacheWriteInputTokens');
-        const nextValue = input.next.cacheWriteInputTokens;
-        if (newlyUnavailableCounters.includes('cacheWriteInputTokens')) {
-            return null;
-        }
-        if (!nextWasReported || nextValue === undefined) {
-            return state.usage.cacheWriteInputTokens;
-        }
-        if (nextValue === null) {
-            return currentWasReported ? state.usage.cacheWriteInputTokens : null;
-        }
-        if (input.mode === 'delta') {
-            if (state.unavailableUsageCounters.has('cacheWriteInputTokens')) {
-                return null;
-            }
-            const total = (state.usage.cacheWriteInputTokens ?? 0) + nextValue;
-            if (Number.isSafeInteger(total)) {
-                return total;
-            }
-            state.unavailableUsageCounters.add('cacheWriteInputTokens');
-            return null;
-        }
-        state.unavailableUsageCounters.delete('cacheWriteInputTokens');
-        return nextValue;
-    };
-    const cacheWriteInputTokens = foldCacheWriteInputTokens();
-    const inputTokens = foldCounter('inputTokens', state.usage.inputTokens, input.next.inputTokens);
-    const outputTokens = foldCounter('outputTokens', state.usage.outputTokens, input.next.outputTokens);
-    const cachedInputTokens = foldCounter('cachedInputTokens', state.usage.cachedInputTokens, input.next.cachedInputTokens);
-    const reasoningTokens = foldCounter('reasoningTokens', state.usage.reasoningTokens, input.next.reasoningTokens);
+    }
+    state.unavailableUsageCounters.delete('cacheWriteInputTokens');
+    return nextValue;
+}
+
+function applyUsage(state: ProviderSessionState, update: ProviderUsageUpdate): void {
+    const newlyUnavailableCounters = update.newlyUnavailableCounters ?? [];
+    for (const counterName of newlyUnavailableCounters) {
+        state.unavailableUsageCounters.add(counterName);
+    }
+    const cacheWriteInputTokens = foldCacheWriteInputTokens(state, update, newlyUnavailableCounters);
+    const inputTokens = foldUsageCounter({
+        state,
+        update,
+        counterName: 'inputTokens',
+        current: state.usage.inputTokens,
+        nextValue: update.next.inputTokens,
+        newlyUnavailableCounters,
+    });
+    const outputTokens = foldUsageCounter({
+        state,
+        update,
+        counterName: 'outputTokens',
+        current: state.usage.outputTokens,
+        nextValue: update.next.outputTokens,
+        newlyUnavailableCounters,
+    });
+    const cachedInputTokens = foldUsageCounter({
+        state,
+        update,
+        counterName: 'cachedInputTokens',
+        current: state.usage.cachedInputTokens,
+        nextValue: update.next.cachedInputTokens,
+        newlyUnavailableCounters,
+    });
+    const reasoningTokens = foldUsageCounter({
+        state,
+        update,
+        counterName: 'reasoningTokens',
+        current: state.usage.reasoningTokens,
+        nextValue: update.next.reasoningTokens,
+        newlyUnavailableCounters,
+    });
     if (cacheWriteInputTokens === undefined) {
         state.usage = {
             inputTokens,
             outputTokens,
             cachedInputTokens,
             reasoningTokens,
-            provenance: input.provenance,
+            provenance: update.provenance,
         };
     } else {
         state.usage = {
@@ -338,7 +410,7 @@ function applyUsage(
             cachedInputTokens,
             cacheWriteInputTokens,
             reasoningTokens,
-            provenance: input.provenance,
+            provenance: update.provenance,
         };
     }
 }
@@ -355,8 +427,8 @@ function createFailure(
     };
 }
 
-function resultForFinish(state: ProviderSessionState, finish: ModelProviderFinish): ModelProviderResult {
-    const base: ModelProviderResult = {
+function createFinishResultBase(state: ProviderSessionState, finish: ModelProviderFinish): ModelProviderResult {
+    return {
         schemaVersion: MODEL_PROVIDER_PROTOCOL_SCHEMA_VERSION,
         provider: state.provider,
         model: state.model,
@@ -368,21 +440,33 @@ function resultForFinish(state: ProviderSessionState, finish: ModelProviderFinis
             toolCalls: structuredClone(state.toolCalls),
             structuredOutput: structuredClone(state.structuredOutput),
         },
-        usage: { ...state.usage },
+        usage: structuredClone(state.usage),
         finishReason: finish.reason,
         partialOutputDisposition: 'none',
         failure: null,
         ignoredProviderEvents: [...state.ignoredProviderEvents],
     };
-    const outputExists = hasOutput(base);
+}
+
+function exceedsProviderUsageBudget(state: ProviderSessionState): boolean {
     const inputTokens = state.usage.inputTokens ?? 0;
     const outputTokens = state.usage.outputTokens ?? 0;
-    const exceedsBudget =
+    return (
         inputTokens > state.request.budget.maxInputTokens ||
         outputTokens > state.request.budget.maxOutputTokens ||
-        inputTokens + outputTokens > state.request.budget.maxTotalTokens;
-    if (exceedsBudget) {
-        const disposition = outputExists ? 'preserve' : 'discard';
+        inputTokens + outputTokens > state.request.budget.maxTotalTokens
+    );
+}
+
+function outputDisposition(outputExists: boolean): ModelProviderPartialOutputDisposition {
+    return outputExists ? 'preserve' : 'discard';
+}
+
+function resultForFinish(state: ProviderSessionState, finish: ModelProviderFinish): ModelProviderResult {
+    const base = createFinishResultBase(state, finish);
+    const outputExists = hasOutput(base);
+    if (exceedsProviderUsageBudget(state)) {
+        const disposition = outputDisposition(outputExists);
         return {
             ...base,
             status: outputExists ? 'partial' : 'failed',
@@ -401,7 +485,7 @@ function resultForFinish(state: ProviderSessionState, finish: ModelProviderFinis
     if (finish.reason === 'stop') {
         return base;
     }
-    const disposition = outputExists ? 'preserve' : 'discard';
+    const disposition = outputDisposition(outputExists);
     if (finish.reason === 'cancelled') {
         return {
             ...base,

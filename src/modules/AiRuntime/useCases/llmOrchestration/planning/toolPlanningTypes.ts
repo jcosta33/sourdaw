@@ -1,5 +1,4 @@
 import type { Logger } from '#/infra/logger/types';
-
 import type { AgentDataCategory } from '../../../models/AgentDataPolicy';
 import type { HostedTurnHistory } from '../../../models/HostedTurnHistory';
 import type { RunnableAiBackend } from '../../../models/LlmOrchestrationTypes';
@@ -13,10 +12,12 @@ import type {
 } from '../../../models/ModelProviderProtocol';
 import type { ToolSchema } from '../../../models/ToolDefinitions';
 import type { LocalWorkflowGrounding } from '../../../models/WorkflowCapability';
-import type { HostedToolChoiceDirective, HostedToolPlan } from '../../../repositories/cloudLlm/cloudInference/hostedToolPlan';
+import type {
+    HostedToolChoiceDirective,
+    HostedToolPlan,
+} from '../../../repositories/cloudLlm/cloudInference/hostedToolPlan';
 import type { AnsweringTurn } from '../../../stores/answeringStatus';
 import type { ToolPlanningOutcome } from '../../../transformers/toolCallParser';
-
 import type { createModelProviderStreamWriter } from '../../createModelProviderStreamWriter';
 import type { AdmittedProviderAttempt } from '../preSessionProviderResult';
 
@@ -124,14 +125,10 @@ export type PreparedProviderTurn = {
     providerSource: ProviderStreamWriter;
 };
 
-export type BackendAttemptResult =
-    | { kind: 'outcome'; outcome: ToolPlanningOutcome }
-    | { kind: 'failed'; error: Error };
+export type BackendAttemptResult = { kind: 'outcome'; outcome: ToolPlanningOutcome } | { kind: 'failed'; error: Error };
 
 export type GeneratedProviderTurnOutcome =
-    | { kind: 'generated'; outcome: ToolPlanningOutcome }
-    | { kind: 'refused'; outcome: ToolPlanningOutcome };
+    { kind: 'generated'; outcome: ToolPlanningOutcome } | { kind: 'refused'; outcome: ToolPlanningOutcome };
 
 export type RecordedProviderTurnOutcome =
-    | { kind: 'outcome'; outcome: ToolPlanningOutcome }
-    | { kind: 'rejected'; reason: string };
+    { kind: 'outcome'; outcome: ToolPlanningOutcome } | { kind: 'rejected'; reason: string };

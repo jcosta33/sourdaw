@@ -1,15 +1,12 @@
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
-
 import { type captureMusicalContentBinding } from '#/modules/Project/useCases';
 
 import { isAiRuntimeConfigurationChangedError } from '../errors/AiRuntimeConfigurationChangedError';
 import { isLocalModelDownloadRequiredError } from '../errors/LocalModelDownloadRequiredError';
 import { isNoAiBackendError } from '../errors/NoAiBackendError';
-
 import { type CreativeRequestAuthority } from '../models/CreativeInterpretation';
 import { type IntentResult, type PlannedIntentResult } from '../models/IntentResult';
-
 import { type MeasurementAdmitter } from '../models/MeasurementBudget';
 import { type MetricNativeLiteralUse } from '../models/MetricGoalAdmission';
 import { type ModelProviderResult, type ModelProviderStreamIdentity } from '../models/ModelProviderProtocol';
@@ -17,29 +14,22 @@ import { type AnswerSuggestion, type PlanningOutcome } from '../models/PlanningO
 import { type PlanningProfile } from '../models/PlanningProfile';
 import { type PlanningRejectionEvidence } from '../models/PlanningRejectionEvidence';
 import { type PresetContext } from '../models/PresetActions/Registry';
-
 import { type StemImportPromptScope } from '../models/StemImportCapability';
 import { type ThreadContext } from '../models/ThreadContext';
 
 import { ApplicationOwnedToolLoopRequestError } from './applicationOwnedToolLoop';
-
 import { describeNoAiBackendRemedy } from './describeNoAiBackendRemedy';
-
 import { type ProjectContext } from './getProjectContext';
-
 import { type ProviderAttemptAdmission, type ProviderAttemptAdmissionResult } from './llmOrchestration/inference';
-
 import { type MeasurementUnitProgress } from './measureProjectUnit';
 import { type MetricRequestAuthority, type MetricGoalState } from './metricGoalContractTypes';
-
-import { runFastPromptPlanning } from './promptPlanning/fastPromptPlanning';
-import { preparePromptPlanning } from './promptPlanning/preparePromptPlanning';
-import { resolvePromptPlanning } from './promptPlanning/resolvePromptPlanning';
 import { compilePromptProposal } from './promptPlanning/compilePromptProposal';
+import { runFastPromptPlanning } from './promptPlanning/fastPromptPlanning';
 import { groundPromptProposal } from './promptPlanning/groundPromptProposal';
+import { preparePromptPlanning } from './promptPlanning/preparePromptPlanning';
+import { type PromptPlanningInput, type PromptPlanningRun } from './promptPlanning/promptPlanningTypes';
+import { resolvePromptPlanning } from './promptPlanning/resolvePromptPlanning';
 import { runProviderPlanning } from './promptPlanning/runProviderPlanning';
-import { type PromptPlanningRun } from './promptPlanning/promptPlanningTypes';
-import { type PromptPlanningInput } from './promptPlanning/promptPlanningTypes';
 
 type ParsePromptToActionsInput = {
     prompt: string;

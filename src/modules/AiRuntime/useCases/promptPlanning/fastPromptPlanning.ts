@@ -6,11 +6,10 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { type CreativeRequestAuthority, getCreativeSelectionSnapshot } from '../../models/CreativeInterpretation';
 import { type IntentResult } from '../../models/IntentResult';
-import { type RuntimeAction } from '../../models/RuntimeAction';
 import { type LastCommitContinuationLiteral } from '../../models/MetricGoalAdmission';
-import { type MetricGoalState } from '../metricGoalContractTypes';
 import { type AnswerSuggestion } from '../../models/PlanningOutcome';
 import { PRESET_ACTIONS } from '../../models/PresetActions/Registry';
+import { type RuntimeAction } from '../../models/RuntimeAction';
 import { type ThreadContext } from '../../models/ThreadContext';
 import { getAvailablePresets } from '../../services/fuzzySearch';
 import { findDeniedPromptIntent } from '../../transformers/promptParser/findDeniedPromptIntent';
@@ -20,17 +19,19 @@ import {
     tryParameterizedPath,
     tryPresetMatch,
 } from '../../transformers/promptParser/parsing';
-import { validateActions } from '../validateActions';
-import { describeRejectedActions } from '../describeRejectedActions';
-import { listRejectedActions } from '../listRejectedActions';
-import { materializeActionStateGuards } from '../materializeActionStateGuards';
-import { compileAdoptedRecipeMetricAuthority } from '../compileAdoptedRecipeMetricAuthority';
 import { resolveRawPresetActions } from '../aiRuntimeQueries/resolveRawPresetActions';
-import { planLastCommitContinuation } from '../planLastCommitContinuation';
-import { planAnswerSuggestion } from '../planAnswerSuggestion';
-import { type PromptPlanningInput, type SerializePromptMetricState } from './promptPlanningTypes';
+import { compileAdoptedRecipeMetricAuthority } from '../compileAdoptedRecipeMetricAuthority';
+import { describeRejectedActions } from '../describeRejectedActions';
 import { type ProjectContext } from '../getProjectContext';
 import { type ContinuedFigure } from '../lastCommitContinuation/lastCommitOutcome';
+import { listRejectedActions } from '../listRejectedActions';
+import { materializeActionStateGuards } from '../materializeActionStateGuards';
+import { type MetricGoalState } from '../metricGoalContractTypes';
+import { planAnswerSuggestion } from '../planAnswerSuggestion';
+import { planLastCommitContinuation } from '../planLastCommitContinuation';
+import { validateActions } from '../validateActions';
+
+import { type PromptPlanningInput, type SerializePromptMetricState } from './promptPlanningTypes';
 
 type CreateFastPathResultInput = {
     projectRevision?: string;
@@ -115,32 +116,39 @@ function createFastPathResult(input: CreateFastPathResultInput): IntentResult {
         input.continuedFigures ?? [],
         materialized.actions
     );
+    const metricGoalState: MetricGoalState = {
+        schemaVersion: 1,
+        authorities: [
+            {
+                schemaVersion: 1,
+                authorityId: `literal-${digest(input.prompt)}`,
+                origin: 'complete-literal-parser',
+                callId: null,
+                turn: null,
+                catalogId: 'complete-literal-parser-v1',
+                requestDigest: digest(input.prompt.trim()),
+                revision: input.projectRevision ?? '',
+                projectId: captureProjectIdentity(),
+                selection: getCreativeSelectionSnapshot(input.context),
+                kind: 'literal',
+                goals: [],
+                creativeAuthority: null,
+            },
+        ],
+        steps: [],
+        proofs: [],
+        binding: null,
+    };
+    let serializedMetricGoalState = JSON.stringify(metricGoalState);
+    if (continuationLiterals.length > 0) {
+        serializedMetricGoalState = JSON.stringify({
+            ...metricGoalState,
+            lastCommitContinuations: continuationLiterals,
+        });
+    }
     return {
         actions: materialized.actions,
-        metricGoalState: JSON.stringify({
-            schemaVersion: 1,
-            authorities: [
-                {
-                    schemaVersion: 1,
-                    authorityId: `literal-${digest(input.prompt)}`,
-                    origin: 'complete-literal-parser',
-                    callId: null,
-                    turn: null,
-                    catalogId: 'complete-literal-parser-v1',
-                    requestDigest: digest(input.prompt.trim()),
-                    revision: input.projectRevision ?? '',
-                    projectId: captureProjectIdentity(),
-                    selection: getCreativeSelectionSnapshot(input.context),
-                    kind: 'literal',
-                    goals: [],
-                    creativeAuthority: null,
-                },
-            ],
-            steps: [],
-            proofs: [],
-            ...(continuationLiterals.length === 0 ? {} : { lastCommitContinuations: continuationLiterals }),
-            binding: null,
-        } satisfies MetricGoalState),
+        metricGoalState: serializedMetricGoalState,
         rawText: input.prompt,
         requiresConfirmation: requiresAppActionConfirmation(materialized.actions),
     };
@@ -273,12 +281,14 @@ function createAnswerSuggestionResult(input: {
     readonly: boolean;
     serialize: SerializePromptMetricState;
 }): IntentResult {
-    const refuse = (reason: string): IntentResult => ({
-        actions: [],
-        rawText: input.prompt,
-        requiresConfirmation: false,
-        rejectionReason: reason,
-    });
+    function refuse(reason: string): IntentResult {
+        return {
+            actions: [],
+            rawText: input.prompt,
+            requiresConfirmation: false,
+            rejectionReason: reason,
+        };
+    }
     if (input.readonly) {
         return refuse('Explain can only answer; it cannot prepare a proposal.');
     }
@@ -304,40 +314,76 @@ function createAnswerSuggestionResult(input: {
     });
 }
 
+function presetSelectionExists(
+    context: ProjectContext,
+    currentContext: ReturnType<typeof buildPresetContext>
+): boolean {
+    return (
+        (currentContext.selectedTrackId === undefined ||
+            context.tracks.some((track) => track.id === currentContext.selectedTrackId)) &&
+        (currentContext.selectedClipId === undefined ||
+            context.tracks.some((track) => track.clips.some((clip) => clip.id === currentContext.selectedClipId)))
+    );
+}
+
+function presetContextMatches(
+    expected: ReturnType<typeof buildPresetContext>,
+    currentContext: ReturnType<typeof buildPresetContext>
+): boolean {
+    return (
+        expected.selectedTrackId === currentContext.selectedTrackId &&
+        expected.selectedTrackKind === currentContext.selectedTrackKind &&
+        expected.selectedClipId === currentContext.selectedClipId &&
+        expected.selectedClipType === currentContext.selectedClipType &&
+        expected.trackCount === currentContext.trackCount
+    );
+}
+
+function readPresetSelectionRefusal(input: {
+    planning: PromptPlanningInput;
+    readonly: boolean;
+    preset: NonNullable<PromptPlanningInput['preset']>;
+    selected: (typeof PRESET_ACTIONS)[number] | undefined;
+    currentContext: ReturnType<typeof buildPresetContext>;
+}): string | null {
+    const { planning, readonly, preset, selected, currentContext } = input;
+    if (
+        readonly ||
+        planning.signal?.aborted ||
+        selected === undefined ||
+        planning.prompt !== selected.label ||
+        !presetSelectionExists(planning.context, currentContext) ||
+        !presetContextMatches(preset.expectedContext, currentContext) ||
+        !getAvailablePresets(currentContext).includes(selected)
+    ) {
+        return 'The selected preset no longer matches the complete request and current selection.';
+    }
+    return null;
+}
+
 function resolvePresetFastPath(input: PromptPlanningInput, readonly: boolean): IntentResult | null {
     if (input.preset === undefined) {
         return null;
     }
     const currentContext = buildPresetContext(input.context);
-    const expected = input.preset?.expectedContext;
     const selected = PRESET_ACTIONS.find((candidate) => candidate.id === input.preset?.id);
-    const selectionExists =
-        (currentContext.selectedTrackId === undefined ||
-            input.context.tracks.some((track) => track.id === currentContext.selectedTrackId)) &&
-        (currentContext.selectedClipId === undefined ||
-            input.context.tracks.some((track) =>
-                track.clips.some((clip) => clip.id === currentContext.selectedClipId)
-            ));
-    if (
-        readonly ||
-        input.signal?.aborted ||
-        !selected ||
-        input.prompt !== selected.label ||
-        !expected ||
-        !selectionExists ||
-        expected.selectedTrackId !== currentContext.selectedTrackId ||
-        expected.selectedTrackKind !== currentContext.selectedTrackKind ||
-        expected.selectedClipId !== currentContext.selectedClipId ||
-        expected.selectedClipType !== currentContext.selectedClipType ||
-        expected.trackCount !== currentContext.trackCount ||
-        !getAvailablePresets(currentContext).includes(selected)
-    ) {
+    const refusal = readPresetSelectionRefusal({
+        planning: input,
+        readonly,
+        preset: input.preset,
+        selected,
+        currentContext,
+    });
+    if (refusal !== null) {
         return {
             actions: [],
             rawText: input.prompt,
             requiresConfirmation: false,
-            rejectionReason: 'The selected preset no longer matches the complete request and current selection.',
+            rejectionReason: refusal,
         };
+    }
+    if (selected === undefined) {
+        return null;
     }
     const resolved = resolveRawPresetActions({ presetId: selected.id, context: currentContext });
     if (resolved === null) {

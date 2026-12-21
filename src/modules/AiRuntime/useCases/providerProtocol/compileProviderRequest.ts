@@ -1,8 +1,4 @@
-import {
-    AGENT_DATA_CATEGORIES,
-    classifyAgentDataPolicy,
-    type AgentDataCategory,
-} from '../../models/AgentDataPolicy';
+import { AGENT_DATA_CATEGORIES, classifyAgentDataPolicy, type AgentDataCategory } from '../../models/AgentDataPolicy';
 import {
     MODEL_PROVIDER_PROTOCOL_SCHEMA_VERSION,
     type CompiledModelProviderRequest,
@@ -36,10 +32,14 @@ function unavailableFailure(input: { code: string; correlationId: string; safeMe
     };
 }
 
+function stringifyProviderPayload(value: unknown): string | undefined {
+    return JSON.stringify(value);
+}
+
 function encodedJsonBytes(value: unknown): number {
     let serialized: string | undefined;
     try {
-        serialized = JSON.stringify(value);
+        serialized = stringifyProviderPayload(value);
     } catch {
         throw new TypeError('Provider stream payload is not valid bounded JSON.');
     }
@@ -64,7 +64,7 @@ function unavailableRequest(
     };
 }
 
-function readOperationFailure(
+function readInputCapabilityFailure(
     provider: ModelProviderName,
     capabilities: ModelProviderCapabilities,
     input: ModelProviderRequestInput
@@ -87,6 +87,14 @@ function readOperationFailure(
             safeMessage: `The ${provider} provider does not support structured output.`,
         };
     }
+    return null;
+}
+
+function readTransportCapabilityFailure(
+    provider: ModelProviderName,
+    capabilities: ModelProviderCapabilities,
+    input: ModelProviderRequestInput
+): RequestFailure | null {
     if (input.stream && !capabilities.streaming) {
         return { code: 'streaming-unavailable', safeMessage: `The ${provider} provider does not support streaming.` };
     }
@@ -97,6 +105,17 @@ function readOperationFailure(
         };
     }
     return null;
+}
+
+function readOperationFailure(
+    provider: ModelProviderName,
+    capabilities: ModelProviderCapabilities,
+    input: ModelProviderRequestInput
+): RequestFailure | null {
+    return (
+        readInputCapabilityFailure(provider, capabilities, input) ??
+        readTransportCapabilityFailure(provider, capabilities, input)
+    );
 }
 
 function readRemoteDataPolicyFailure(input: ModelProviderRequestInput): RequestFailure | null {
@@ -222,18 +241,10 @@ export function compileProviderRequest(
     }
     try {
         if (encodedJsonBytes(input) > MAX_MODEL_PROVIDER_REQUEST_BYTES) {
-            return unavailableRequest(
-                input,
-                'invalid-request',
-                'The model provider request exceeds its size limit.'
-            );
+            return unavailableRequest(input, 'invalid-request', 'The model provider request exceeds its size limit.');
         }
     } catch {
-        return unavailableRequest(
-            input,
-            'invalid-request',
-            'The model provider request is not valid bounded JSON.'
-        );
+        return unavailableRequest(input, 'invalid-request', 'The model provider request is not valid bounded JSON.');
     }
     const request: ModelProviderRequest = {
         ...structuredClone(input),

@@ -1,5 +1,7 @@
 import { selectExecutableAppActionToolSchemasForPrompt } from '#/modules/Command/useCases';
 
+import { createAiRuntimeError } from '../../../errors/AiRuntimeError';
+import { ProviderAttemptAdmissionError } from '../../../errors/ProviderAttemptAdmissionError';
 import { type RemoteTransmissionDisclosure } from '../../../models/AgentDataPolicy';
 import { MANDATORY_PLANNING_TOOL_NAMES } from '../../../models/AgentToolCatalogNames';
 import { ANSWER_INTERPRETATION_TOOL_NAME } from '../../../models/AnswerInterpretation';
@@ -16,16 +18,10 @@ import {
 import { MODEL_TEXT_MAX_INPUT_TOKENS } from '../../../models/ModelTextRequestLimits';
 import { type ToolSchema } from '../../../models/ToolDefinitions';
 import { type LocalWorkflowGrounding } from '../../../models/WorkflowCapability';
+import { WORKFLOW_ACTION_TOOL_NAMES, WORKFLOW_CAPABILITY_TOOL_NAME } from '../../../models/WorkflowCapability';
 import { usesStrictCloudToolSchemas } from '../../../repositories/cloudLlm/usesStrictCloudToolSchemas';
 import { readAgentResourceLimits } from '../../../stores/agentResourceLimitsStore';
 import { narrowWebLlmWorkflowSelector, readLocalWorkflowOffer } from '../../../transformers/narrowWebLlmWorkflowTools';
-import { ProviderAttemptAdmissionError } from '../../../errors/ProviderAttemptAdmissionError';
-import { createAiRuntimeError } from '../../../errors/AiRuntimeError';
-import { createModelProviderStreamWriter } from '../../createModelProviderStreamWriter';
-import { remoteTransmissionDisclosure } from '../../discloseRemoteTransmission';
-import { createModelProviderProtocol } from '../../modelProviderProtocol';
-import { declareHostedTurnDataCategories } from '../declareHostedTurnDataCategories';
-import { getHostedProposalWireToolSchema } from '../getHostedProposalWireToolSchema';
 import {
     AGENT_CATALOG_DISCOVERY_TOOL_NAME,
     AGENT_COMMAND_INDEX_SEARCH_TOOL_NAME,
@@ -33,10 +29,11 @@ import {
     ANALYSIS_DETECT_TRANSIENTS_TOOL_NAME,
     BRIEF_COMPILE_TOOL_NAME,
 } from '../../agentToolCatalog';
-import {
-    WORKFLOW_ACTION_TOOL_NAMES,
-    WORKFLOW_CAPABILITY_TOOL_NAME,
-} from '../../../models/WorkflowCapability';
+import { createModelProviderStreamWriter } from '../../createModelProviderStreamWriter';
+import { remoteTransmissionDisclosure } from '../../discloseRemoteTransmission';
+import { createModelProviderProtocol } from '../../modelProviderProtocol';
+import { declareHostedTurnDataCategories } from '../declareHostedTurnDataCategories';
+import { getHostedProposalWireToolSchema } from '../getHostedProposalWireToolSchema';
 
 import {
     type HostedTurnRequest,
@@ -83,8 +80,7 @@ function readWorkflowSelectionTools(
 function readApplicationTools(toolSchemas: readonly ToolSchema[]): ToolSchema[] {
     return toolSchemas.filter(
         (tool) =>
-            WEBLLM_APPLICATION_TOOL_NAMES.has(tool.function.name) ||
-            tool.function.name === BRIEF_COMPILE_TOOL_NAME
+            WEBLLM_APPLICATION_TOOL_NAMES.has(tool.function.name) || tool.function.name === BRIEF_COMPILE_TOOL_NAME
     );
 }
 
@@ -117,10 +113,7 @@ function readWebLlmProviderTools(input: {
     localWorkflowGrounding: LocalWorkflowGrounding | undefined;
 }): readonly ToolSchema[] {
     const workflowOffer = readLocalWorkflowOffer(input.localWorkflowGrounding);
-    const workflowSelectionTools = readWorkflowSelectionTools(
-        input.toolSchemas,
-        workflowOffer.selectableCapabilityIds
-    );
+    const workflowSelectionTools = readWorkflowSelectionTools(input.toolSchemas, workflowOffer.selectableCapabilityIds);
     const applicationTools = readApplicationTools(input.toolSchemas);
     const actionTools = readActionTools(input.toolSchemas);
     const selectedActionTools = selectExecutableAppActionToolSchemasForPrompt({
@@ -145,15 +138,10 @@ function readWebLlmProviderTools(input: {
         promptActionTools.push(discoveredOnsetTool);
     }
     promptActionTools.push(...selectedActionTools);
-    const filteredPromptActionTools = promptActionTools.filter(
-        (tool) => !mandatoryToolNames.has(tool.function.name)
-    );
+    const filteredPromptActionTools = promptActionTools.filter((tool) => !mandatoryToolNames.has(tool.function.name));
     return [
         ...mandatoryTools,
-        ...filteredPromptActionTools.slice(
-            0,
-            Math.min(1, Math.max(0, WEBLLM_TOOL_BUDGET - mandatoryTools.length))
-        ),
+        ...filteredPromptActionTools.slice(0, Math.min(1, Math.max(0, WEBLLM_TOOL_BUDGET - mandatoryTools.length))),
     ];
 }
 
@@ -186,7 +174,7 @@ function compilePlanningProviderRequest(input: {
         messages,
         tools: input.providerTools.map((tool) => ({
             name: tool.function.name,
-            description: tool.function.description ?? '',
+            description: tool.function.description,
             parameters: tool.function.parameters,
         })),
         stream: false,
@@ -261,18 +249,19 @@ function startProviderSession(input: {
     providerRequest: ModelProviderRequest;
     state: ProviderAttemptState;
 }):
-    | { kind: 'started'; providerSystemPrompt: string; providerUserMessage: string; providerSource: ProviderStreamWriter }
+    | {
+          kind: 'started';
+          providerSystemPrompt: string;
+          providerUserMessage: string;
+          providerSource: ProviderStreamWriter;
+      }
     | { kind: 'rejected' } {
     const providerSession = input.providerProtocol.start(input.providerRequest);
     input.state.providerSession = providerSession;
     const providerSource = createModelProviderStreamWriter(input.providerRequest, providerSession);
     input.state.providerSource = providerSource;
-    const providerSystemPrompt = input.providerRequest.messages.find(
-        (message) => message.role === 'system'
-    )?.content;
-    const providerUserMessage = input.providerRequest.messages.find(
-        (message) => message.role === 'user'
-    )?.content;
+    const providerSystemPrompt = input.providerRequest.messages.find((message) => message.role === 'system')?.content;
+    const providerUserMessage = input.providerRequest.messages.find((message) => message.role === 'user')?.content;
     if (providerSystemPrompt === undefined || providerUserMessage === undefined) {
         providerSource.finish({
             reason: 'error',
@@ -295,10 +284,7 @@ function startProviderSession(input: {
  * adapters restate it. The adapters send each dialect's own wire form; this states the same
  * exchange in the provider-neutral shape the record is read in.
  */
-function buildHostedTurnMessages(
-    systemPrompt: string,
-    hostedTurn: HostedTurnRequest
-): ModelProviderMessage[] {
+function buildHostedTurnMessages(systemPrompt: string, hostedTurn: HostedTurnRequest): ModelProviderMessage[] {
     const messages: ModelProviderMessage[] = [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: hostedTurn.firstUserMessage },
@@ -313,6 +299,14 @@ function buildHostedTurnMessages(
         messages.push({ role: 'user', content: hostedTurn.budgetNote });
     }
     return messages;
+}
+
+function readProviderRequestId(turn: ToolPlanningTurn, correlationId: string): string {
+    return turn.streamIdentity?.requestId ?? correlationId;
+}
+
+function readPlanningMaxOutputTokens(turn: ToolPlanningTurn, configuredMaxOutputTokens: number): number {
+    return Math.min(configuredMaxOutputTokens, turn.hostedTurn?.maxOutputTokens ?? configuredMaxOutputTokens);
 }
 
 export function prepareProviderTurnRequest(input: {
@@ -343,7 +337,7 @@ export function prepareProviderTurnRequest(input: {
         model: turn.readBackendModelId(backend),
     });
     const correlationId = `tool-planning-${crypto.randomUUID()}`;
-    const requestId = turn.streamIdentity?.requestId ?? correlationId;
+    const requestId = readProviderRequestId(turn, correlationId);
     const declaredDataCategories = declareHostedTurnDataCategories(
         turn.hostedTurn?.history,
         turn.hostedTurn?.messageDataCategories
@@ -357,10 +351,7 @@ export function prepareProviderTurnRequest(input: {
         });
     }
     const configuredMaxOutputTokens = readAgentResourceLimits().maxModelOutputTokens;
-    const maxOutputTokens = Math.min(
-        configuredMaxOutputTokens,
-        turn.hostedTurn?.maxOutputTokens ?? configuredMaxOutputTokens
-    );
+    const maxOutputTokens = readPlanningMaxOutputTokens(turn, configuredMaxOutputTokens);
     const replayedTurn =
         turn.hostedTurn !== undefined && turn.hostedTurn.history.length > 0 ? turn.hostedTurn : undefined;
     const providerRequestInput = compilePlanningProviderRequest({

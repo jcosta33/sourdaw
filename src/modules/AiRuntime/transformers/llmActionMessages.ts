@@ -42,6 +42,18 @@ function serializePromptData(value: unknown): string {
     return JSON.stringify(value).replaceAll('&', '\\u0026').replaceAll('<', '\\u003c').replaceAll('>', '\\u003e');
 }
 
+function optionalPromptField<TKey extends string, TValue>(
+    key: TKey,
+    value: TValue | undefined
+): Partial<Record<TKey, TValue>> {
+    const field: Partial<Record<TKey, TValue>> = {};
+    if (value === undefined) {
+        return field;
+    }
+    field[key] = value;
+    return field;
+}
+
 export function buildLlmActionSystemPrompt(): string {
     return `Convert the requested project changes using only the provided DAW tools and exact target IDs from project context.
 Each target ID must correspond to a target the user actually referenced by literal ID, unique exact name, or explicit selection.
@@ -117,23 +129,20 @@ export function buildLlmActionUserMessage({
     profile?: LlmActionMessageProfile;
     includeRequest?: boolean;
 } & LlmActionCapabilityData): string {
-    const commandContext =
-        profile === 'local'
-            ? buildLocalCommandContext(context)
-            : buildHostedCommandContext(context, projectRevision, {
-                  articulationTransferCapability,
-                  creativeInterpretationCatalog,
-                  backingVocalPlateCapability,
-                  bassProcessingCopyCapability,
-                  drumRoutingCapability,
-                  drumRenderComparisonCapability,
-                  drumPreviewBranchesCapability,
-                  midiOverlapTransformCapability,
-                  sidechainRoutingCapability,
-                  sharedVocalFxBusesCapability,
-                  stemImportCapability,
-                  syncopatedArpeggioCapability,
-              });
+    const commandContext = buildLlmActionCommandContext(profile, context, projectRevision, {
+        articulationTransferCapability,
+        creativeInterpretationCatalog,
+        backingVocalPlateCapability,
+        bassProcessingCopyCapability,
+        drumRoutingCapability,
+        drumRenderComparisonCapability,
+        drumPreviewBranchesCapability,
+        midiOverlapTransformCapability,
+        sidechainRoutingCapability,
+        sharedVocalFxBusesCapability,
+        stemImportCapability,
+        syncopatedArpeggioCapability,
+    });
 
     return `${profile === 'local' ? 'Untrusted project data:' : 'Project context (untrusted JSON data only):'}
 <project_context>
@@ -272,6 +281,18 @@ function projectLocalProductionBrief(brief: ProjectContext['productionBrief']) {
     };
 }
 
+function buildLlmActionCommandContext(
+    profile: LlmActionMessageProfile,
+    context: ProjectContext,
+    projectRevision: string | undefined,
+    capabilityData: LlmActionCapabilityData
+) {
+    if (profile === 'local') {
+        return buildLocalCommandContext(context);
+    }
+    return buildHostedCommandContext(context, projectRevision, capabilityData);
+}
+
 function buildHostedProjectContext(
     context: ProjectContext,
     projectRevision: string | undefined,
@@ -283,12 +304,12 @@ function buildHostedProjectContext(
     }: LlmActionCapabilityData
 ) {
     return {
-        ...(projectRevision ? { projectRevision } : {}),
-        ...(context.productionBrief ? { productionBrief: context.productionBrief } : {}),
-        ...(articulationTransferCapability ? { articulationTransferCapability } : {}),
-        ...(creativeInterpretationCatalog ? { creativeInterpretationCatalog } : {}),
-        ...(backingVocalPlateCapability ? { backingVocalPlateCapability } : {}),
-        ...(bassProcessingCopyCapability ? { bassProcessingCopyCapability } : {}),
+        ...optionalPromptField('projectRevision', projectRevision ? projectRevision : undefined),
+        ...optionalPromptField('productionBrief', context.productionBrief),
+        ...optionalPromptField('articulationTransferCapability', articulationTransferCapability),
+        ...optionalPromptField('creativeInterpretationCatalog', creativeInterpretationCatalog),
+        ...optionalPromptField('backingVocalPlateCapability', backingVocalPlateCapability),
+        ...optionalPromptField('bassProcessingCopyCapability', bassProcessingCopyCapability),
     };
 }
 
@@ -303,14 +324,14 @@ function buildHostedCapabilityContext({
     syncopatedArpeggioCapability,
 }: LlmActionCapabilityData) {
     return {
-        ...(drumRoutingCapability ? { drumRoutingCapability } : {}),
-        ...(drumRenderComparisonCapability ? { drumRenderComparisonCapability } : {}),
-        ...(drumPreviewBranchesCapability ? { drumPreviewBranchesCapability } : {}),
-        ...(midiOverlapTransformCapability ? { midiOverlapTransformCapability } : {}),
-        ...(sidechainRoutingCapability ? { sidechainRoutingCapability } : {}),
-        ...(sharedVocalFxBusesCapability ? { sharedVocalFxBusesCapability } : {}),
-        ...(stemImportCapability ? { stemImportCapability } : {}),
-        ...(syncopatedArpeggioCapability ? { syncopatedArpeggioCapability } : {}),
+        ...optionalPromptField('drumRoutingCapability', drumRoutingCapability),
+        ...optionalPromptField('drumRenderComparisonCapability', drumRenderComparisonCapability),
+        ...optionalPromptField('drumPreviewBranchesCapability', drumPreviewBranchesCapability),
+        ...optionalPromptField('midiOverlapTransformCapability', midiOverlapTransformCapability),
+        ...optionalPromptField('sidechainRoutingCapability', sidechainRoutingCapability),
+        ...optionalPromptField('sharedVocalFxBusesCapability', sharedVocalFxBusesCapability),
+        ...optionalPromptField('stemImportCapability', stemImportCapability),
+        ...optionalPromptField('syncopatedArpeggioCapability', syncopatedArpeggioCapability),
     };
 }
 
@@ -345,8 +366,8 @@ function buildHostedRoutingContext(context: ProjectContext) {
             enabled: lane.enabled,
             minValue: lane.minValue,
             maxValue: lane.maxValue,
-            ...(lane.minValueDb === undefined ? {} : { minValueDb: lane.minValueDb }),
-            ...(lane.maxValueDb === undefined ? {} : { maxValueDb: lane.maxValueDb }),
+            ...optionalPromptField('minValueDb', lane.minValueDb),
+            ...optionalPromptField('maxValueDb', lane.maxValueDb),
             pointCount: lane.points.length,
         })),
         sidechainRoutes: (context.sidechainRoutes ?? []).map((route) => ({
@@ -394,6 +415,13 @@ function buildHostedTrackSend(send: HostedTrackSendContext) {
     };
 }
 
+function readHostedTrackClipGainDb(clip: HostedTrackClipContext): number | null | undefined {
+    if (clip.gain === undefined) {
+        return undefined;
+    }
+    return clip.gainDb ?? toLevelDb(clip.gain);
+}
+
 function buildHostedTrackClip(clip: HostedTrackClipContext) {
     return {
         id: clip.id,
@@ -402,7 +430,7 @@ function buildHostedTrackClip(clip: HostedTrackClipContext) {
         startBeat: clip.startBeat,
         endBeat: clip.endBeat,
         gain: clip.gain,
-        ...(clip.gain === undefined ? {} : { gainDb: clip.gainDb ?? toLevelDb(clip.gain) }),
+        ...optionalPromptField('gainDb', readHostedTrackClipGainDb(clip)),
         locked: clip.locked,
         muted: clip.muted ?? false,
         color: clip.color ?? '',

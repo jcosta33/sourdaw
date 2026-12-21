@@ -104,6 +104,53 @@ function getMutationResourceWriteIdentities(
     return resourceWriteIdentities;
 }
 
+function findSidechainDeviceTrackId(context: ProjectContext, targetDeviceId: unknown): string | undefined {
+    if (typeof targetDeviceId !== 'string') {
+        return undefined;
+    }
+    const deviceTrack = context.tracks.find((track) => track.devices.some((device) => device.id === targetDeviceId));
+    return deviceTrack?.id;
+}
+
+function readExistingSidechainTargetDeviceIds(
+    context: ProjectContext,
+    sourceTrackId: unknown,
+    targetTrackId: string
+): string[] {
+    if (typeof sourceTrackId !== 'string') {
+        return [];
+    }
+    return (context.sidechainRoutes ?? [])
+        .filter((route) => route.sourceTrackId === sourceTrackId && route.targetTrackId === targetTrackId)
+        .map((route) => route.targetDeviceId);
+}
+
+function readSupportedSidechainTargetDeviceIds(context: ProjectContext, targetTrackId: string): string[] {
+    return (
+        context.tracks
+            .find((track) => track.id === targetTrackId)
+            ?.devices.filter((device) => getSidechainTargetCapability(device.type) !== null)
+            .map((device) => device.id) ?? []
+    );
+}
+
+function readSidechainTargetDeviceId(input: {
+    suppliedTargetDeviceId: unknown;
+    existingRouteDeviceIds: readonly string[];
+    supportedTargetDeviceIds: readonly string[];
+}): string | undefined {
+    if (typeof input.suppliedTargetDeviceId === 'string') {
+        return input.suppliedTargetDeviceId;
+    }
+    if (input.existingRouteDeviceIds.length === 1) {
+        return input.existingRouteDeviceIds[0];
+    }
+    if (input.supportedTargetDeviceIds.length === 1) {
+        return input.supportedTargetDeviceIds[0];
+    }
+    return undefined;
+}
+
 function materializeSidechainRouteIdentityArguments(
     command: ToolCallResult,
     context: ProjectContext
@@ -113,37 +160,17 @@ function materializeSidechainRouteIdentityArguments(
         const sourceTrackId = command.arguments.sourceTrackId;
         const suppliedTargetTrackId = command.arguments.targetTrackId;
         const suppliedTargetDeviceId = command.arguments.targetDeviceId;
-        let targetTrackIdFromDevice: string | undefined;
-        if (typeof suppliedTargetDeviceId === 'string') {
-            const deviceTrack = context.tracks.find((track) =>
-                track.devices.some((device) => device.id === suppliedTargetDeviceId)
-            );
-            targetTrackIdFromDevice = deviceTrack?.id;
-        }
+        const targetTrackIdFromDevice = findSidechainDeviceTrackId(context, suppliedTargetDeviceId);
         const targetTrackId = targetTrackIdFromDevice ?? suppliedTargetTrackId;
         if (typeof targetTrackId === 'string') {
             materializedArguments.targetTrackId = targetTrackId;
-            let existingRouteDeviceIds: string[] = [];
-            if (typeof sourceTrackId === 'string') {
-                existingRouteDeviceIds = (context.sidechainRoutes ?? [])
-                    .filter(
-                        (route) => route.sourceTrackId === sourceTrackId && route.targetTrackId === targetTrackId
-                    )
-                    .map((route) => route.targetDeviceId);
-            }
-            const supportedTargetDeviceIds =
-                context.tracks
-                    .find((track) => track.id === targetTrackId)
-                    ?.devices.filter((device) => getSidechainTargetCapability(device.type) !== null)
-                    .map((device) => device.id) ?? [];
-            let targetDeviceId: string | undefined;
-            if (typeof suppliedTargetDeviceId === 'string') {
-                targetDeviceId = suppliedTargetDeviceId;
-            } else if (existingRouteDeviceIds.length === 1) {
-                targetDeviceId = existingRouteDeviceIds[0];
-            } else if (supportedTargetDeviceIds.length === 1) {
-                targetDeviceId = supportedTargetDeviceIds[0];
-            }
+            const existingRouteDeviceIds = readExistingSidechainTargetDeviceIds(context, sourceTrackId, targetTrackId);
+            const supportedTargetDeviceIds = readSupportedSidechainTargetDeviceIds(context, targetTrackId);
+            const targetDeviceId = readSidechainTargetDeviceId({
+                suppliedTargetDeviceId,
+                existingRouteDeviceIds,
+                supportedTargetDeviceIds,
+            });
             if (targetDeviceId !== undefined) {
                 materializedArguments.targetDeviceId = targetDeviceId;
             }
@@ -212,13 +239,13 @@ type AppDerivedMutationIdentityMaterializer = (input: {
     targetRules: ExecutableAppActionGroundingRules['targetRules'];
 }) => readonly string[] | null;
 
-const materializeParentTrackIds: AppDerivedMutationIdentityMaterializer = ({
+function materializeParentTrackIds({
     argumentRule,
     arguments_,
     context,
     producersByBinding,
     targetRules,
-}) => {
+}: Parameters<AppDerivedMutationIdentityMaterializer>[0]): readonly string[] | null {
     const parentTrackIds = new Set<string>();
     let matchedTargetRule = false;
     for (const targetRule of targetRules) {
@@ -239,7 +266,7 @@ const materializeParentTrackIds: AppDerivedMutationIdentityMaterializer = ({
         }
     }
     return matchedTargetRule && parentTrackIds.size > 0 ? [...parentTrackIds] : null;
-};
+}
 
 const APP_DERIVED_MUTATION_IDENTITY_MATERIALIZERS = {
     parentTrackIds: materializeParentTrackIds,

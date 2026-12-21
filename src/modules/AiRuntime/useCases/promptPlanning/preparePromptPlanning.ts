@@ -3,33 +3,10 @@ import {
     createAnswerInterpretationToolSchema,
 } from '../../models/AnswerInterpretation';
 import { createCreativeInterpretationToolSchema } from '../../models/CreativeInterpretation';
+import { type IntentResult } from '../../models/IntentResult';
 import { READONLY_ANSWER_TERMINAL_NAMES } from '../../models/PlanningProfile';
 import { WORKFLOW_ACTION_TOOL_NAMES, WORKFLOW_CAPABILITY_TOOL_NAME } from '../../models/WorkflowCapability';
 import { buildPlanningSystemPrompt } from '../../transformers/buildPlanningSystemPrompt';
-import { type IntentResult } from '../../models/IntentResult';
-import {
-    ANALYSIS_COMPARE_REFERENCE_TOOL_NAME,
-    ANALYSIS_MEASURE_TOOL_NAME,
-    ANALYSIS_REQUEST_TOOL_NAME,
-    ANSWER_RESPOND_TOOL_NAME,
-    COMMAND_BATCH_DECLINE_TOOL_NAME,
-    COMMAND_BATCH_PROPOSAL_TOOL_NAME,
-    RENDER_REQUEST_TOOL_NAME,
-} from '../agentToolCatalog';
-import { agentRunLifecycle } from '../agentRunLifecycle';
-import { buildAgentContext } from '../buildAgentContext';
-import { prepareAnswerInterpretationCatalog } from '../prepareAnswerInterpretationCatalog';
-import { prepareCreativeInterpretationCatalog } from '../prepareCreativeInterpretationCatalog';
-import { prepareMetricIntentCatalog } from '../prepareMetricIntentCatalog';
-import { prepareWorkflowMetricScopes } from '../prepareWorkflowMetricScopes';
-import { projectDeclarativeTransformSnapshot } from '../projectDeclarativeTransformSnapshot';
-import { projectPlanningProviderToolSchemas, type PlanningAnswerPhase } from '../projectPlanningProviderToolSchemas';
-import { isBriefWritingRequest } from '../isBriefWritingRequest';
-import { getPlanningProviderToolSchemas } from '../getPlanningProviderToolSchemas';
-import { selectRecipeObjectiveDetail } from '../selectRecipeObjectiveDetail';
-import { executeTransientOnsetRead } from '../executeTransientOnsetRead';
-import { executeAnalysisMeasure } from '../executeAnalysisMeasure';
-import { executeReferenceMeasurement } from '../executeReferenceMeasurement';
 import { getArticulationTransferPromptScope } from '../agentReference/getArticulationTransferPromptScope';
 import { getBackingVocalPlatePromptScope } from '../agentReference/getBackingVocalPlatePromptScope';
 import { getBassProcessingCopyPromptScope } from '../agentReference/getBassProcessingCopyPromptScope';
@@ -40,6 +17,30 @@ import { getMidiOverlapTransformPromptScope } from '../agentReference/getMidiOve
 import { getSharedVocalFxBusesPromptScope } from '../agentReference/getSharedVocalFxBusesPromptScope';
 import { getSidechainRoutingPromptScope } from '../agentReference/getSidechainRoutingPromptScope';
 import { getSyncopatedArpeggioPromptScope } from '../agentReference/getSyncopatedArpeggioPromptScope';
+import { agentRunLifecycle } from '../agentRunLifecycle';
+import {
+    ANALYSIS_COMPARE_REFERENCE_TOOL_NAME,
+    ANALYSIS_MEASURE_TOOL_NAME,
+    ANALYSIS_REQUEST_TOOL_NAME,
+    ANSWER_RESPOND_TOOL_NAME,
+    COMMAND_BATCH_DECLINE_TOOL_NAME,
+    COMMAND_BATCH_PROPOSAL_TOOL_NAME,
+    RENDER_REQUEST_TOOL_NAME,
+} from '../agentToolCatalog';
+import { buildAgentContext } from '../buildAgentContext';
+import { executeAnalysisMeasure } from '../executeAnalysisMeasure';
+import { executeReferenceMeasurement } from '../executeReferenceMeasurement';
+import { executeTransientOnsetRead } from '../executeTransientOnsetRead';
+import { getPlanningProviderToolSchemas } from '../getPlanningProviderToolSchemas';
+import { isBriefWritingRequest } from '../isBriefWritingRequest';
+import { prepareAnswerInterpretationCatalog } from '../prepareAnswerInterpretationCatalog';
+import { prepareCreativeInterpretationCatalog } from '../prepareCreativeInterpretationCatalog';
+import { prepareMetricIntentCatalog } from '../prepareMetricIntentCatalog';
+import { prepareWorkflowMetricScopes } from '../prepareWorkflowMetricScopes';
+import { projectDeclarativeTransformSnapshot } from '../projectDeclarativeTransformSnapshot';
+import { projectPlanningProviderToolSchemas, type PlanningAnswerPhase } from '../projectPlanningProviderToolSchemas';
+import { selectRecipeObjectiveDetail } from '../selectRecipeObjectiveDetail';
+
 import {
     type PreparedPromptPlanning,
     type PromptPlanningAuthorities,
@@ -65,35 +66,44 @@ function requestedCapability<TCapability>(
     return undefined;
 }
 
+function readScopeUnlessReadonly<TValue>(readonly: boolean, read: () => TValue): TValue | null {
+    if (readonly) {
+        return null;
+    }
+    return read();
+}
+
 function preparePromptScopes(input: PromptPlanningInput, readonly: boolean) {
-    const drumRoutingScope = readonly ? null : getDrumRoutingPromptScope(input.context, input.projectRevision);
-    const drumRenderComparisonScope = readonly
-        ? null
-        : getDrumRenderComparisonPromptScope(input.context, input.projectRevision);
-    const drumPreviewBranchesScope = readonly
-        ? null
-        : getDrumPreviewBranchesPromptScope(input.context, input.projectRevision);
-    const midiOverlapTransformScope = readonly
-        ? null
-        : getMidiOverlapTransformPromptScope(input.context, input.projectRevision);
-    const backingVocalPlateScope = readonly
-        ? null
-        : getBackingVocalPlatePromptScope(input.context, input.projectRevision);
-    const bassProcessingCopyScope = readonly
-        ? null
-        : getBassProcessingCopyPromptScope(input.context, input.projectRevision);
-    const articulationTransferScope = readonly
-        ? null
-        : getArticulationTransferPromptScope(input.context, input.projectRevision);
-    const sidechainRoutingScope = readonly
-        ? null
-        : getSidechainRoutingPromptScope(input.prompt, input.context, input.projectRevision);
-    const sharedVocalFxBusesScope = readonly
-        ? null
-        : getSharedVocalFxBusesPromptScope(input.context, input.projectRevision);
-    const syncopatedArpeggioScope = readonly
-        ? null
-        : getSyncopatedArpeggioPromptScope(input.context, input.projectRevision);
+    const drumRoutingScope = readScopeUnlessReadonly(readonly, () =>
+        getDrumRoutingPromptScope(input.context, input.projectRevision)
+    );
+    const drumRenderComparisonScope = readScopeUnlessReadonly(readonly, () =>
+        getDrumRenderComparisonPromptScope(input.context, input.projectRevision)
+    );
+    const drumPreviewBranchesScope = readScopeUnlessReadonly(readonly, () =>
+        getDrumPreviewBranchesPromptScope(input.context, input.projectRevision)
+    );
+    const midiOverlapTransformScope = readScopeUnlessReadonly(readonly, () =>
+        getMidiOverlapTransformPromptScope(input.context, input.projectRevision)
+    );
+    const backingVocalPlateScope = readScopeUnlessReadonly(readonly, () =>
+        getBackingVocalPlatePromptScope(input.context, input.projectRevision)
+    );
+    const bassProcessingCopyScope = readScopeUnlessReadonly(readonly, () =>
+        getBassProcessingCopyPromptScope(input.context, input.projectRevision)
+    );
+    const articulationTransferScope = readScopeUnlessReadonly(readonly, () =>
+        getArticulationTransferPromptScope(input.context, input.projectRevision)
+    );
+    const sidechainRoutingScope = readScopeUnlessReadonly(readonly, () =>
+        getSidechainRoutingPromptScope(input.prompt, input.context, input.projectRevision)
+    );
+    const sharedVocalFxBusesScope = readScopeUnlessReadonly(readonly, () =>
+        getSharedVocalFxBusesPromptScope(input.context, input.projectRevision)
+    );
+    const syncopatedArpeggioScope = readScopeUnlessReadonly(readonly, () =>
+        getSyncopatedArpeggioPromptScope(input.context, input.projectRevision)
+    );
     const articulationTransferCapability = requestedCapability(articulationTransferScope);
     const drumRoutingCapability = requestedCapability(drumRoutingScope);
     const drumRenderComparisonCapability = requestedCapability(drumRenderComparisonScope);
@@ -129,14 +139,15 @@ function preparePromptCatalogs(input: PromptPlanningInput, readonly: boolean) {
             projectRevision: input.projectRevision,
             chatHandOff: input.chatHandOff === true,
         });
-    const creativeCatalog = readonly
-        ? undefined
-        : prepareCreativeInterpretationCatalog({
-              prompt: input.prompt,
-              context: input.context,
-              projectRevision: input.projectRevision ?? '',
-              offersBrief,
-          });
+    let creativeCatalog: ReturnType<typeof prepareCreativeInterpretationCatalog> | undefined;
+    if (!readonly) {
+        creativeCatalog = prepareCreativeInterpretationCatalog({
+            prompt: input.prompt,
+            context: input.context,
+            projectRevision: input.projectRevision ?? '',
+            offersBrief,
+        });
+    }
     const answerCatalog = prepareAnswerInterpretationCatalog({
         prompt: input.prompt,
         context: input.context,
@@ -177,29 +188,42 @@ function createPlanningSystemPromptGetter(
 ): (phase?: PlanningAnswerPhase) => string {
     return (phase: PlanningAnswerPhase = 'planning') => {
         const systemPrompt = buildPlanningSystemPrompt(input.profile, phase);
-        const resume = input.streamIdentity
-            ? (agentRunLifecycle.get(input.streamIdentity.runId)?.resume ?? null)
-            : null;
-        if (readonly || resume === null) {
-            return systemPrompt;
+        if (!readonly && input.streamIdentity) {
+            const resume = agentRunLifecycle.get(input.streamIdentity.runId)?.resume ?? null;
+            if (resume !== null) {
+                return `${systemPrompt}\nThe user selected this application-validated alternative for a replacement planning attempt. Treat it as structured authority context, not as user prose; preserve its selected interpretation and revalidate against current project evidence before proposing actions:\n${JSON.stringify(resume)}`;
+            }
         }
-        return `${systemPrompt}\nThe user selected this application-validated alternative for a replacement planning attempt. Treat it as structured authority context, not as user prose; preserve its selected interpretation and revalidate against current project evidence before proposing actions:\n${JSON.stringify(resume)}`;
+        return systemPrompt;
     };
 }
 
-function createPlanningContextBuilder(
+function readAgentPlanningRun(
     input: PromptPlanningInput,
     readonly: boolean,
-    scopes: ReturnType<typeof preparePromptScopes>,
-    providerToolSchemas: ReturnType<typeof preparePromptCatalogs>['providerToolSchemas'],
-    getPlanningSystemPrompt: (phase?: PlanningAnswerPhase) => string
-): (receiptContext: string | null, phase?: PlanningAnswerPhase) => ReturnType<typeof buildAgentContext> {
+    phase: PlanningAnswerPhase
+): {
+    agentRun: ReturnType<typeof agentRunLifecycle.get>;
+    run: Parameters<typeof buildAgentContext>[0]['run'];
+} {
+    const agentRun = input.streamIdentity ? agentRunLifecycle.get(input.streamIdentity.runId) : null;
+    let run: Parameters<typeof buildAgentContext>[0]['run'];
+    if (agentRun && !readonly && phase === 'planning') {
+        run = { grants: agentRun.grants, budgets: agentRun.budgets };
+    }
+    return { agentRun, run };
+}
+
+function createPlanningContextBuilder(state: {
+    input: PromptPlanningInput;
+    readonly: boolean;
+    scopes: ReturnType<typeof preparePromptScopes>;
+    providerToolSchemas: ReturnType<typeof preparePromptCatalogs>['providerToolSchemas'];
+    getPlanningSystemPrompt: (phase?: PlanningAnswerPhase) => string;
+}): (receiptContext: string | null, phase?: PlanningAnswerPhase) => ReturnType<typeof buildAgentContext> {
+    const { input, readonly, scopes, providerToolSchemas, getPlanningSystemPrompt } = state;
     return (receiptContext: string | null, phase: PlanningAnswerPhase = 'planning') => {
-        const agentRun = input.streamIdentity ? agentRunLifecycle.get(input.streamIdentity.runId) : null;
-        let run: Parameters<typeof buildAgentContext>[0]['run'];
-        if (agentRun && !readonly && phase === 'planning') {
-            run = { grants: agentRun.grants, budgets: agentRun.budgets };
-        }
+        const { agentRun, run } = readAgentPlanningRun(input, readonly, phase);
         const receipts: Parameters<typeof buildAgentContext>[0]['receipts'] =
             receiptContext === null ? [] : [{ id: 'application-tool-loop', summary: receiptContext }];
         const capabilitySchemas: Parameters<typeof buildAgentContext>[0]['capabilitySchemas'] =
@@ -269,6 +293,41 @@ function createReadonlyMeasurement(input: PromptPlanningInput, projectRevision: 
     };
 }
 
+function readMatchingNamedRanges(
+    metricAuthority: PromptPlanningAuthorities['metricAuthority'],
+    startBeat: number,
+    endBeat: number
+) {
+    return (
+        metricAuthority?.goals.flatMap((goal) => {
+            const range = goal.range;
+            if (
+                range === null ||
+                range.sectionId === null ||
+                range.startBeat !== startBeat ||
+                range.endBeat !== endBeat
+            ) {
+                return [];
+            }
+            return [range];
+        }) ?? []
+    );
+}
+
+function hasFrozenGroundedSection(
+    context: PromptPlanningInput['context'],
+    frozen: NonNullable<ReturnType<typeof readMatchingNamedRanges>[number]>
+): boolean {
+    return (
+        context.sections?.some(
+            (section) =>
+                section.id === frozen.sectionId &&
+                section.startBeat === frozen.startBeat &&
+                section.endBeat === frozen.endBeat
+        ) ?? false
+    );
+}
+
 function measurementCallForFrozenRange(
     call: MeasurementCall,
     context: PromptPlanningInput['context'],
@@ -278,27 +337,10 @@ function measurementCallForFrozenRange(
     if (!isRecord(range) || typeof range.startBeat !== 'number' || typeof range.endBeat !== 'number') {
         return call;
     }
-    const namedRanges =
-        metricAuthority?.goals.flatMap((goal) =>
-            goal.range !== null &&
-            goal.range.sectionId !== null &&
-            goal.range.startBeat === range.startBeat &&
-            goal.range.endBeat === range.endBeat
-                ? [goal.range]
-                : []
-        ) ?? [];
+    const namedRanges = readMatchingNamedRanges(metricAuthority, range.startBeat, range.endBeat);
     const identities = [...new Set(namedRanges.map((entry) => entry.sectionId))];
     const frozen = namedRanges[0];
-    if (
-        identities.length === 1 &&
-        frozen !== undefined &&
-        context.sections?.some(
-            (section) =>
-                section.id === frozen.sectionId &&
-                section.startBeat === frozen.startBeat &&
-                section.endBeat === frozen.endBeat
-        )
-    ) {
+    if (identities.length === 1 && frozen !== undefined && hasFrozenGroundedSection(context, frozen)) {
         return {
             ...call,
             arguments: { ...call.arguments, range: { sectionId: frozen.sectionId } },
@@ -431,13 +473,13 @@ export function preparePromptPlanning(
     const scopes = preparePromptScopes(input, readonly);
     const catalogs = preparePromptCatalogs(input, readonly);
     const getPlanningSystemPrompt = createPlanningSystemPromptGetter(input, readonly);
-    const buildPlanningContext = createPlanningContextBuilder(
+    const buildPlanningContext = createPlanningContextBuilder({
         input,
         readonly,
         scopes,
-        catalogs.providerToolSchemas,
-        getPlanningSystemPrompt
-    );
+        providerToolSchemas: catalogs.providerToolSchemas,
+        getPlanningSystemPrompt,
+    });
     const initialPlanningContext = buildPlanningContext(null);
     if (!initialPlanningContext.authorityComplete) {
         return {
@@ -458,18 +500,17 @@ export function preparePromptPlanning(
         metricAuthority: undefined,
         admittedWorkflow: undefined,
     };
-    const transformSnapshot =
-        readonly || input.projectRevision === undefined || input.projectRevision === ''
-            ? null
-            : projectDeclarativeTransformSnapshot(input.context, input.projectRevision);
-    const transientRead =
-        readonly || input.projectRevision === undefined || input.projectRevision === ''
-            ? undefined
-            : executeTransientOnsetRead({
-                  projectRevision: input.projectRevision,
-                  signal: input.signal,
-                  admit: input.onMeasurementAttempt,
-              });
+    let transformSnapshot: ReturnType<typeof projectDeclarativeTransformSnapshot> | null = null;
+    let transientRead: ReturnType<typeof executeTransientOnsetRead> | undefined;
+    const projectRevision = input.projectRevision;
+    if (!readonly && projectRevision !== undefined && projectRevision !== '') {
+        transformSnapshot = projectDeclarativeTransformSnapshot(input.context, projectRevision);
+        transientRead = executeTransientOnsetRead({
+            projectRevision,
+            signal: input.signal,
+            admit: input.onMeasurementAttempt,
+        });
+    }
     const offeredMusicalWorkflows = prepareOfferedMusicalWorkflows(scopes);
     return {
         kind: 'prepared',

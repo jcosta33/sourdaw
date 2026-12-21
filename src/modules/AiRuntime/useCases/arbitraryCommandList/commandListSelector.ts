@@ -10,7 +10,6 @@ import {
     type SemanticCommandListCandidate,
 } from '../../services/semanticCommandListCandidates';
 import { type ToolCallResult } from '../../transformers/toolCallParser';
-
 import {
     CAPABILITIES_REQUIRING_CONCRETE_DEPENDENCY,
     resolveBatchLocalBindingProducer,

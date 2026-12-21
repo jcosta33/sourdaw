@@ -1,31 +1,29 @@
 import { isAiRuntimeConfigurationChangedError } from '../../../errors/AiRuntimeConfigurationChangedError';
-import { isLocalModelDownloadRequiredError } from '../../../errors/LocalModelDownloadRequiredError';
 import { snapshotHostedAiHttpStatus } from '../../../errors/HostedAiHttpStatusError';
 import { isHostedToolCallingProtocolError } from '../../../errors/HostedToolCallingProtocolError';
-import { isProviderAttemptAdmissionError } from '../../../errors/ProviderAttemptAdmissionError';
+import { isLocalModelDownloadRequiredError } from '../../../errors/LocalModelDownloadRequiredError';
 import {
     createModelProviderFailureError,
     isModelProviderFailureError,
     type ModelProviderFailureError,
 } from '../../../errors/ModelProviderFailureError';
+import { isProviderAttemptAdmissionError } from '../../../errors/ProviderAttemptAdmissionError';
+import { createToolPlanningAbortError } from '../../../errors/ToolPlanningAbortError';
 import { isToolPlanningRejectedError } from '../../../errors/ToolPlanningRejectedError';
-import { type RunnableAiBackend } from '../../../models/LlmOrchestrationTypes';
 import { type HostedToolPlanUsage } from '../../../models/HostedToolPlanUsage';
+import { type RunnableAiBackend } from '../../../models/LlmOrchestrationTypes';
 import { type ModelProviderResult } from '../../../models/ModelProviderProtocol';
 import { aiBackendPreferenceStore } from '../../../stores/aiBackendPreferenceStore';
 import { answeringStatus } from '../../../stores/answeringStatus';
-
 import { hostedAiHttpFailure } from '../hostedAiHttpFailure';
 import { preSessionProviderResult } from '../preSessionProviderResult';
 
-import { createToolPlanningAbortError } from '../../../errors/ToolPlanningAbortError';
 import {
     type BackendAttemptResult,
     type ProviderAttemptState,
     type ProviderStreamWriter,
     type ToolPlanningTurn,
 } from './toolPlanningTypes';
-
 
 function recordProviderReportedUsage(providerSource: ProviderStreamWriter, usage: HostedToolPlanUsage): void {
     providerSource.push({
@@ -133,6 +131,10 @@ function readFailedProviderSessionResult(input: {
     });
 }
 
+function isTurnAborted(turn: ToolPlanningTurn): boolean {
+    return turn.signal?.aborted === true;
+}
+
 function recordFailedProviderResult(input: {
     turn: ToolPlanningTurn;
     state: ProviderAttemptState;
@@ -149,7 +151,7 @@ function recordFailedProviderResult(input: {
             error,
             isTerminalModelRejection: input.isTerminalModelRejection,
             isExplicitAbort: input.isExplicitAbort,
-            signalAborted: turn.signal?.aborted === true,
+            signalAborted: isTurnAborted(turn),
             protocolUsage: isHostedToolCallingProtocolError(error) ? error.usage : null,
             rejectionUsage: isToolPlanningRejectedError(error) ? error.usage : null,
             normalizedProviderFailure: isModelProviderFailureError(error) ? error : null,
@@ -165,7 +167,7 @@ function recordFailedProviderResult(input: {
         const failedResult = preSessionProviderResult({
             attempt: admittedAttempt,
             error,
-            cancelled: input.isExplicitAbort || turn.signal?.aborted === true,
+            cancelled: input.isExplicitAbort || isTurnAborted(turn),
         });
         turn.reportProviderResult(failedResult);
         if (failedResult.failure !== null) {
@@ -181,9 +183,7 @@ function settleAbortedAttemptStatus(turn: ToolPlanningTurn): void {
     const currentPreference = aiBackendPreferenceStore.value ?? 'auto';
     const engineBackendFailed = engineStatus?.state === 'ready' && turn.failedBackends.has(engineStatus.backend);
     const preferenceChangedBackend =
-        currentPreference !== 'auto' &&
-        engineStatus?.state === 'ready' &&
-        engineStatus.backend !== currentPreference;
+        currentPreference !== 'auto' && engineStatus?.state === 'ready' && engineStatus.backend !== currentPreference;
     answeringStatus.settle(
         turn.answeringTurn,
         engineBackendFailed || preferenceChangedBackend ? { state: 'idle' } : engineStatus

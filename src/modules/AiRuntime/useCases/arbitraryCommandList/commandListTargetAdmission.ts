@@ -1,6 +1,5 @@
 import { type ProjectContext } from '../../models/ProjectContext';
 import { type SemanticCommandListItem, SEMANTIC_COMMAND_LIST_MAX_COMMANDS } from '../../models/SemanticCommandList';
-
 import {
     BATCH_LOCAL_BINDING_PATTERN,
     CAPABILITIES_REQUIRING_CONCRETE_DEPENDENCY,
@@ -340,9 +339,9 @@ function admitDirectTargetRuleValue(
     };
 }
 
-export function admitCommandListTargets(input: AdmitCommandListTargetsInput):
-    | { status: 'accepted'; directTargets: ArbitraryCommandListDirectTargetEvidence[] }
-    | RejectedCompilation {
+export function admitCommandListTargets(
+    input: AdmitCommandListTargetsInput
+): { status: 'accepted'; directTargets: ArbitraryCommandListDirectTargetEvidence[] } | RejectedCompilation {
     const directTargets: ArbitraryCommandListDirectTargetEvidence[] = [];
     const stableIdsByArgument = new Map<string, readonly string[]>();
     if (input.selectorArgument !== undefined && input.selectorStableIds !== undefined) {

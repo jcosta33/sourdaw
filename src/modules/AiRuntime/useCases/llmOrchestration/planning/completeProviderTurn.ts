@@ -1,18 +1,19 @@
 import { createAiRuntimeError } from '../../../errors/AiRuntimeError';
 import { type HostedToolPlanUsage } from '../../../models/HostedToolPlanUsage';
-import { type RunnableAiBackend } from '../../../models/LlmOrchestrationTypes';
+import { type AiBackend, type RunnableAiBackend } from '../../../models/LlmOrchestrationTypes';
 import {
     type ModelProviderResult,
     type ModelProviderToolCallSchemaMismatch,
 } from '../../../models/ModelProviderProtocol';
 import { type ToolSchema } from '../../../models/ToolDefinitions';
-import { type HostedToolPlan } from '../../../repositories/cloudLlm/cloudInference/hostedToolPlan';
 import { generateCloudToolCalls } from '../../../repositories/cloudLlm/cloudInference/generateCloudToolCalls';
+import { type HostedToolPlan } from '../../../repositories/cloudLlm/cloudInference/hostedToolPlan';
 import { getCloudProviderInfo } from '../../../repositories/cloudLlm/getCloudProviderInfo';
 import { extractAgentPlanProposal, normalizeAgentPlanProposal } from '../../../transformers/normalizeAgentPlanProposal';
 import { type ToolCallResult, type ToolPlanningOutcome } from '../../../transformers/toolCallParser';
 import { ANALYSIS_MEASURE_TOOL_NAME, COMMAND_BATCH_PROPOSAL_TOOL_NAME } from '../../agentToolCatalog';
 import { decodeHostedProposalWireCall } from '../decodeHostedProposalWireCall';
+
 import { generateLocalToolPlanningOutcome } from './localToolPlanningAttempt';
 import {
     type GeneratedProviderTurnOutcome,
@@ -36,6 +37,38 @@ function invalidPlanningResult(): ToolPlanningOutcome {
     return { status: 'rejected', reason: 'The model provider returned an invalid planning result.' };
 }
 
+function readNormalizedToolCall(call: unknown): ToolCallResult | null {
+    if (!isRecord(call)) {
+        return null;
+    }
+    if (
+        typeof call.name !== 'string' ||
+        typeof call.arguments !== 'object' ||
+        call.arguments === null ||
+        Array.isArray(call.arguments)
+    ) {
+        return null;
+    }
+    if (call.id !== undefined && (typeof call.id !== 'string' || call.id.length === 0)) {
+        return null;
+    }
+    const arguments_ = Object.fromEntries(Object.entries(call.arguments));
+    if (typeof call.id === 'string') {
+        return { id: call.id, name: call.name, arguments: arguments_ };
+    }
+    return { name: call.name, arguments: arguments_ };
+}
+
+function readCompleteProposal(
+    value: Record<string, unknown>,
+    toolCalls: ToolCallResult[]
+): Extract<ToolPlanningOutcome, { status: 'complete' }>['proposal'] {
+    if (value.proposal === undefined) {
+        return extractAgentPlanProposal(toolCalls);
+    }
+    return normalizeAgentPlanProposal(value.proposal);
+}
+
 function normalizeGeneratedToolPlanningOutcome(value: unknown): ToolPlanningOutcome {
     if (!isRecord(value)) {
         return invalidPlanningResult();
@@ -48,37 +81,13 @@ function normalizeGeneratedToolPlanningOutcome(value: unknown): ToolPlanningOutc
     }
     const toolCalls: ToolCallResult[] = [];
     for (const call of value.toolCalls) {
-        if (!isRecord(call)) {
+        const normalized = readNormalizedToolCall(call);
+        if (normalized === null) {
             return invalidPlanningResult();
         }
-        if (
-            typeof call.name !== 'string' ||
-            typeof call.arguments !== 'object' ||
-            call.arguments === null ||
-            Array.isArray(call.arguments)
-        ) {
-            return invalidPlanningResult();
-        }
-        if (call.id !== undefined && (typeof call.id !== 'string' || call.id.length === 0)) {
-            return invalidPlanningResult();
-        }
-        const toolCallArguments = Object.fromEntries(Object.entries(call.arguments));
-        let toolCall: ToolCallResult;
-        if (typeof call.id === 'string') {
-            toolCall = { id: call.id, name: call.name, arguments: toolCallArguments };
-        } else {
-            toolCall = { name: call.name, arguments: toolCallArguments };
-        }
-        toolCalls.push(toolCall);
+        toolCalls.push(normalized);
     }
-    return {
-        status: 'complete',
-        toolCalls,
-        proposal:
-            value.proposal === undefined
-                ? extractAgentPlanProposal(toolCalls)
-                : normalizeAgentPlanProposal(value.proposal),
-    };
+    return { status: 'complete', toolCalls, proposal: readCompleteProposal(value, toolCalls) };
 }
 
 /**
@@ -152,10 +161,7 @@ function admissibleToolCall(input: {
 }): { arguments: Record<string, unknown>; schemaMismatch: ModelProviderToolCallSchemaMismatch } {
     let admissibleArguments = input.call.arguments;
     if (input.advertisedTool !== undefined) {
-        const admissible = admissibleSchemaValue(
-            input.call.arguments,
-            input.advertisedTool.function.parameters
-        );
+        const admissible = admissibleSchemaValue(input.call.arguments, input.advertisedTool.function.parameters);
         if (isRecord(admissible)) {
             admissibleArguments = admissible;
         }
@@ -171,10 +177,7 @@ function admissibleToolCall(input: {
     };
 }
 
-function recordProviderReportedUsage(
-    providerSource: ProviderStreamWriter,
-    usage: HostedToolPlanUsage
-): void {
+function recordProviderReportedUsage(providerSource: ProviderStreamWriter, usage: HostedToolPlanUsage): void {
     providerSource.push({
         type: 'usage',
         mode: 'final',
@@ -191,7 +194,7 @@ function recordProviderReportedUsage(
 
 async function generateBackendTurnOutcome(input: {
     turn: ToolPlanningTurn;
-    backend: RunnableAiBackend;
+    backend: AiBackend;
     state: ProviderAttemptState;
     prepared: PreparedProviderTurn;
 }): Promise<GeneratedProviderTurnOutcome> {
@@ -358,10 +361,7 @@ function buildCompletedToolPlanningOutcome(input: {
     turn.logger.info(
         `[AI Engine] (${backend}) ${String(input.toolCalls.length)} tool call(s): ${input.toolCalls.map((call) => call.name).join(', ')}`
     );
-    const normalizedToolCalls = readNormalizedToolCalls(
-        normalizedResult.output.toolCalls,
-        input.providerCallIds
-    );
+    const normalizedToolCalls = readNormalizedToolCalls(normalizedResult.output.toolCalls, input.providerCallIds);
     const decodedToolCalls = decodeStrictHostedProposalToolCalls({
         normalizedToolCalls,
         strictHostedProposalWire: prepared.strictHostedProposalWire,

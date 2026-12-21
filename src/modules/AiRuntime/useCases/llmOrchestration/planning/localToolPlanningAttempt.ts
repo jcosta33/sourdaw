@@ -1,15 +1,3 @@
-import { type AnsweringTurn, answeringStatus } from '../../../stores/answeringStatus';
-import { machineMemoryStore } from '../../../stores/machineMemoryStore';
-import { budgetLocalPlanningRequest } from '../../../transformers/budgetLocalPlanningRequest';
-import {
-    describeLocalContextWindowShortfall,
-    describeLocalPlannerRequired,
-    describeNoLocalModelOffered,
-    type LocalContextWindowShortfall,
-    readEngineContextWindowShortfall,
-} from '../../../transformers/localContextWindowRefusal';
-import { offeredLocalModels } from '../../../transformers/offeredLocalModels';
-import { serializeWebLlmToolPlanningPrompt } from '../../../transformers/serializeWebLlmToolPlanningPrompt';
 import {
     LOCAL_CONTEXT_WINDOW_EXCEEDED_FAILURE_CODE,
     LOCAL_PLANNER_REQUIRED_FAILURE_CODE,
@@ -22,15 +10,25 @@ import { getWebLlmContextWindowSize } from '../../../repositories/webLlm/getWebL
 import { initWebLlmEngine } from '../../../repositories/webLlm/initWebLlmEngine';
 import { isWebLlmLoaded } from '../../../repositories/webLlm/isWebLlmLoaded';
 import { generateWebLlmToolCalls } from '../../../repositories/webLlm/toolCalling';
+import { type AnsweringTurn, answeringStatus } from '../../../stores/answeringStatus';
+import { machineMemoryStore } from '../../../stores/machineMemoryStore';
+import { budgetLocalPlanningRequest } from '../../../transformers/budgetLocalPlanningRequest';
+import {
+    describeLocalContextWindowShortfall,
+    describeLocalPlannerRequired,
+    describeNoLocalModelOffered,
+    type LocalContextWindowShortfall,
+    readEngineContextWindowShortfall,
+} from '../../../transformers/localContextWindowRefusal';
+import { offeredLocalModels } from '../../../transformers/offeredLocalModels';
+import { serializeWebLlmToolPlanningPrompt } from '../../../transformers/serializeWebLlmToolPlanningPrompt';
 import { resolveLocalModelToAutoLoad } from '../../aiRuntimeQueries/resolveLocalModelToAutoLoad';
-
 import { readAnsweringStatus } from '../readAnsweringStatus';
 
 import { type WaitForInference } from './toolPlanningTypes';
 
 type LocalToolPlanningAttempt =
-    | { status: 'generated'; outcome: unknown }
-    | { status: 'refused'; code: string; reason: string };
+    { status: 'generated'; outcome: unknown } | { status: 'refused'; code: string; reason: string };
 
 /** A missing reading is an unread one, as in the picker. */
 function readMachineMemoryOrUnread(): MachineMemoryReading {

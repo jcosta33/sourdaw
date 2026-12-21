@@ -1,39 +1,29 @@
 import { canonicalJson } from '#/utils/canonicalDigest';
+
 import { type ApplicationToolReceipt } from '../../models/ApplicationOwnedTool';
 import { type BriefReadingOffer } from '../../models/BriefReading';
 import { type CommandBatchDecline } from '../../models/CommandBatchDecline';
-
 import { CREATIVE_INTERPRETATION_TOOL_NAME, type CreativeRequestAuthority } from '../../models/CreativeInterpretation';
 import { type IntentResult } from '../../models/IntentResult';
-
-import { type MetricNativeLiteralUse } from '../../models/MetricGoalAdmission';
-
-import { type ChatHandOffReason, type PlanningOutcome } from '../../models/PlanningOutcome';
 import { type MeasuredPreview } from '../../models/MeasuredPreview';
+import { type MetricNativeLiteralUse } from '../../models/MetricGoalAdmission';
+import { type ChatHandOffReason, type PlanningOutcome } from '../../models/PlanningOutcome';
 import { type RetainedCompilation } from '../../models/RetainedCompilation';
-
 import { WORKFLOW_CAPABILITY_TOOL_NAME } from '../../models/WorkflowCapability';
-
 import { getPendingActionConfirmation } from '../../stores/pendingActionConfirmationStore';
-
 import { extractAgentPlanProposal } from '../../transformers/normalizeAgentPlanProposal';
-
 import { admitProposalRefinement } from '../../validators/admitProposalRefinement';
-
 import { admitBriefProposal } from '../admitBriefProposal';
-
 import { AGENT_COMMAND_INDEX_SEARCH_TOOL_NAME, COMMAND_BATCH_PROPOSAL_TOOL_NAME } from '../agentToolCatalog';
-
 import { collectMetricGoalProof } from '../collectMetricGoalProof';
-
 import { type MetricGoalState } from '../metricGoalContractTypes';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
-
 import { readBriefMixIntent } from '../readBriefMixIntent';
-
 import { buildBriefReadings } from '../vibeRun/buildBriefReadings';
 import { describeBriefReadings } from '../vibeRun/describeBriefReadings';
 import { planBriefVibeRun } from '../vibeRun/planBriefVibeRun';
+
+import { createResolutionRejection } from './promptPlanningRejection';
 
 import type { ApplicationOwnedToolLoopOutcome } from '../applicationOwnedToolLoop';
 import type { PromptPlanningProposal, PromptPlanningRun } from './promptPlanningTypes';
@@ -61,14 +51,20 @@ const MAX_REJECTED_FRAGMENT_LENGTH = 512;
 const UNREADABLE_VERIFICATION_RECORD =
     "This proposal's verification record can no longer be read; start a fresh request.";
 
+function stringifyUnknownValue(value: unknown): string | undefined {
+    return JSON.stringify(value);
+}
+
+/* oxlint-disable sourdaw-craft/no-silent-catch -- A provider-authored rejection fragment is optional; if serialization fails, the refusal proceeds without that optional quote. */
 function boundedProviderFragment(value: unknown): string | undefined {
     try {
-        const serialized = JSON.stringify(value);
+        const serialized = stringifyUnknownValue(value);
         return serialized === undefined ? undefined : serialized.slice(0, MAX_REJECTED_FRAGMENT_LENGTH);
     } catch {
         return undefined;
     }
 }
+/* oxlint-enable sourdaw-craft/no-silent-catch */
 
 /**
  * The measured preview a proposal adopted. Whether its figures describe the batch that runs is
@@ -142,26 +138,64 @@ function reconcileCorrectionCreativeAuthority(
     return { status: 'reused', creativeAuthority: { ...admitted, authorityId: original.authorityId } };
 }
 
-export async function resolvePromptPlanning(
+type CompletePlanningOutcome = PromptPlanningProposal['outcome'];
+type ApplicationReceiptFields = PromptPlanningProposal['applicationToolReceiptFields'];
+type CreativeAuthorityFields = Pick<IntentResult, 'creativeAuthority'>;
+
+type EarlyResolution =
+    | { kind: 'result'; result: IntentResult }
+    | { kind: 'continue'; creativeAuthorityFields: CreativeAuthorityFields; outcome: CompletePlanningOutcome };
+
+type ResolvedRefinement = {
+    providerProposal: PromptPlanningProposal['providerProposal'];
+    proposedBatch: PromptPlanningProposal['proposedBatch'];
+    refinement: PromptPlanningProposal['refinement'];
+    refinementFields: PromptPlanningProposal['refinementFields'];
+    refinedCard: PromptPlanningProposal['refinedCard'];
+    refinedBasis: PromptPlanningProposal['refinedBasis'];
+    refinedProtections: PromptPlanningProposal['refinedProtections'];
+    selectedCompilations: PromptPlanningProposal['selectedCompilations'];
+    adoptedRecipes: PromptPlanningProposal['adoptedRecipes'];
+    measuredPreview: PromptPlanningProposal['measuredPreview'];
+    inheritedMetricState: PromptPlanningProposal['inheritedMetricState'];
+};
+
+type ResolvedMetricState = {
+    authorities: PromptPlanningProposal['authorities'];
+    admittedMetricAuthority: PromptPlanningProposal['admittedMetricAuthority'];
+    metricProofs: PromptPlanningProposal['metricProofs'];
+    serializeMetricGoalState: PromptPlanningProposal['serializeMetricGoalState'];
+};
+
+type BriefPlan = {
+    brief: Extract<RetainedCompilation, { kind: 'brief' }>;
+    action: Extract<ReturnType<typeof admitBriefProposal>, { status: 'admitted' }>['action'];
+    mixIntent: NonNullable<ReturnType<typeof readBriefMixIntent>>;
+    metricGoalState: string;
+    readings: ReturnType<typeof buildBriefReadings>;
+};
+
+type BriefResolutionInput = {
+    run: PromptPlanningRun;
+    outcome: CompletePlanningOutcome;
+    refinement: ResolvedRefinement;
+    metrics: ResolvedMetricState;
+    creativeAuthorityFields: CreativeAuthorityFields;
+};
+
+function readCreativeAuthorityFields(authority: CreativeRequestAuthority | undefined): CreativeAuthorityFields {
+    const fields: CreativeAuthorityFields = {};
+    if (authority !== undefined) {
+        fields.creativeAuthority = authority;
+    }
+    return fields;
+}
+
+function reconcileStagedIntakeAuthorities(
     run: PromptPlanningRun,
     planningOutcome: ApplicationOwnedToolLoopOutcome
-): Promise<IntentResult | PromptPlanningProposal> {
-    const { input, prepared } = run;
-    const {
-        prompt,
-        context,
-        projectRevision,
-        signal,
-        streamIdentity,
-        thread,
-        chatHandOff,
-        correction,
-        onMeasurementAttempt,
-        onVibeRunProgress,
-    } = input;
-    const { readonly, authorities: authorityState } = prepared;
-    let applicationToolReceiptFields = run.applicationToolReceiptFields;
-
+): void {
+    const authorityState = run.prepared.authorities;
     const successfulIntakeReceipts = planningOutcome.receipts.filter(
         (receipt) =>
             receipt.status === 'success' &&
@@ -192,138 +226,109 @@ export async function resolvePromptPlanning(
             authorityState.creativeAuthority = undefined;
         }
     }
-    applicationToolReceiptFields =
-        planningOutcome.receipts.length === 0
-            ? {}
-            : {
-                  applicationToolReceipts: [...planningOutcome.receipts],
-                  ...(planningOutcome.status === 'complete' &&
-                  planningOutcome.terminalMeasurementSettlement !== undefined
-                      ? { terminalMeasurementSettlement: planningOutcome.terminalMeasurementSettlement }
-                      : {}),
-              };
+}
 
-    run.applicationToolReceiptFields = applicationToolReceiptFields;
+function createApplicationToolReceiptFields(
+    planningOutcome: ApplicationOwnedToolLoopOutcome
+): ApplicationReceiptFields {
+    const fields: ApplicationReceiptFields = {};
+    if (planningOutcome.receipts.length === 0) {
+        return fields;
+    }
+    fields.applicationToolReceipts = [...planningOutcome.receipts];
+    if (planningOutcome.status === 'complete' && planningOutcome.terminalMeasurementSettlement !== undefined) {
+        fields.terminalMeasurementSettlement = planningOutcome.terminalMeasurementSettlement;
+    }
+    return fields;
+}
+
+function resolveEarlyOutcome(
+    run: PromptPlanningRun,
+    planningOutcome: ApplicationOwnedToolLoopOutcome,
+    applicationToolReceiptFields: ApplicationReceiptFields
+): EarlyResolution {
+    const { prompt, signal, correction } = run.input;
+    const readonly = run.prepared.readonly;
+    const authorityState = run.prepared.authorities;
     if (signal?.aborted) {
         return {
-            actions: [],
-            rawText: prompt,
-            requiresConfirmation: false,
-            ...applicationToolReceiptFields,
+            kind: 'result',
+            result: createResolutionRejection({ prompt, applicationToolReceiptFields }),
         };
     }
-
-    // What the run was admitted to mean travels with every outcome below, so a refusal
-    // states the same authority the proposal it replaced would have carried.
-    let creativeAuthorityFields =
-        authorityState.creativeAuthority === undefined ? {} : { creativeAuthority: authorityState.creativeAuthority };
-
+    let creativeAuthorityFields = readCreativeAuthorityFields(authorityState.creativeAuthority);
     if (correction !== undefined) {
         const reused = reconcileCorrectionCreativeAuthority(
             correction.creativeAuthority,
             authorityState.creativeAuthority
         );
-        // The disputed record is the reason this run refused, so no outcome carries it.
         if (reused.status === 'rejected') {
             return {
-                actions: [],
-                rawText: prompt,
-                requiresConfirmation: false,
-                ...applicationToolReceiptFields,
-                rejectionReason: reused.reason,
+                kind: 'result',
+                result: createResolutionRejection({ prompt, applicationToolReceiptFields, reason: reused.reason }),
             };
         }
         authorityState.creativeAuthority = reused.creativeAuthority;
-        creativeAuthorityFields =
-            authorityState.creativeAuthority === undefined
-                ? {}
-                : { creativeAuthority: authorityState.creativeAuthority };
+        creativeAuthorityFields = readCreativeAuthorityFields(authorityState.creativeAuthority);
     }
-    // Reconciliation decides which record this run is operating under, so a loop refusal
-    // reported before it would name a freshly minted authority the run never adopted.
     if (planningOutcome.status === 'rejected') {
         return {
-            actions: [],
-            rawText: prompt,
-            requiresConfirmation: false,
-            ...applicationToolReceiptFields,
-            ...creativeAuthorityFields,
-            rejectionReason: `Provider planning rejected: ${planningOutcome.reason}`,
+            kind: 'result',
+            result: createResolutionRejection({
+                prompt,
+                applicationToolReceiptFields,
+                creativeAuthorityFields,
+                reason: `Provider planning rejected: ${planningOutcome.reason}`,
+            }),
         };
     }
-    if (planningOutcome.decline) {
-        const outcome = classifyProviderDecline(
-            planningOutcome.decline,
-            planningOutcome.receipts,
-            planningOutcome.searchedIntents
-        );
-        return {
-            actions: [],
-            rawText: prompt,
-            requiresConfirmation: false,
-            ...applicationToolReceiptFields,
-            ...creativeAuthorityFields,
-            ...(outcome.kind === 'denied' ? { rejectionReason: outcome.reason } : {}),
-            planningOutcome: outcome,
-        };
+    const outcome = planningOutcome;
+    if (outcome.decline) {
+        const declined = classifyProviderDecline(outcome.decline, outcome.receipts, outcome.searchedIntents);
+        const result = createResolutionRejection({
+            prompt,
+            applicationToolReceiptFields,
+            creativeAuthorityFields,
+            reason: declined.kind === 'denied' ? declined.reason : undefined,
+            planningOutcome: declined,
+        });
+        return { kind: 'result', result };
     }
-    // The loop admitted the answer only as the sole call of its turn, with every cited
-    // receipt resolved, so it reaches the caller as a reply with no batch beside it.
-    if (planningOutcome.answer) {
+    if (outcome.answer) {
         return {
-            actions: [],
-            rawText: prompt,
-            requiresConfirmation: false,
-            ...applicationToolReceiptFields,
-            ...creativeAuthorityFields,
-            planningOutcome: { kind: 'answer', ...planningOutcome.answer },
+            kind: 'result',
+            result: createResolutionRejection({
+                prompt,
+                applicationToolReceiptFields,
+                creativeAuthorityFields,
+                planningOutcome: { kind: 'answer', ...outcome.answer },
+            }),
         };
     }
     if (readonly) {
         return {
-            actions: [],
-            rawText: prompt,
-            requiresConfirmation: false,
-            ...applicationToolReceiptFields,
-            rejectionReason: 'Explain requires an admitted answer or decline.',
+            kind: 'result',
+            result: createResolutionRejection({
+                prompt,
+                applicationToolReceiptFields,
+                reason: 'Explain requires an admitted answer or decline.',
+            }),
         };
     }
-    const providerProposal = planningOutcome.proposal ?? extractAgentPlanProposal(planningOutcome.toolCalls);
-    const proposedBatch = planningOutcome.toolCalls.find((call) => call.name === COMMAND_BATCH_PROPOSAL_TOOL_NAME);
-    const refinement = admitProposalRefinement(proposedBatch?.arguments.refines, thread);
-    if (refinement.status === 'refused') {
-        return {
-            actions: [],
-            rawText: prompt,
-            requiresConfirmation: false,
-            ...applicationToolReceiptFields,
-            ...creativeAuthorityFields,
-            rejectionReason: `Provider action rejected: ${refinement.reason}`,
-            rejectionEvidence: {
-                kind: 'constraint',
-                argumentPath: 'refines',
-                reason: refinement.reason,
-                rejectedFragment: boundedProviderFragment(proposedBatch?.arguments.refines),
-            },
-        };
-    }
-    // A refinement replaces the pending card, so it is always put to the user, whatever the
-    // risk policy would let a fresh batch of the same commands do on its own.
-    const refinementFields =
-        refinement.status === 'refines' ? { refines: refinement.confirmationId, requiresConfirmation: true } : {};
-    // The basis is read from the stored card, never from thread_context, which a provider
-    // budget may have cut; a card no longer proposed is refused where the replacement persists.
-    const refinedCard =
-        refinement.status === 'refines' ? getPendingActionConfirmation(refinement.confirmationId) : null;
-    const refinedBasis = refinedCard?.status === 'proposed' ? refinedCard.approvalSnapshot.groundingBasis : undefined;
-    const refinedProtections =
-        refinedCard?.status === 'proposed' ? refinedCard.approvalSnapshot.protectionFacts : undefined;
+    return { kind: 'continue', creativeAuthorityFields, outcome };
+}
+
+function readSelectedProposalCompilations(
+    planningOutcome: CompletePlanningOutcome,
+    proposedBatch: PromptPlanningProposal['proposedBatch']
+): Pick<ResolvedRefinement, 'selectedCompilations' | 'adoptedRecipes' | 'measuredPreview'> {
     const selectedIds = proposedBatch?.arguments.compiledCallIds;
-    const selectedCompilations = Array.isArray(selectedIds)
-        ? selectedIds.flatMap((callId) =>
-              planningOutcome.retainedCompilations.filter((compiled) => compiled.callId === callId)
-          )
-        : [];
+    let selectedCompilations: PromptPlanningProposal['selectedCompilations'] = [];
+    if (Array.isArray(selectedIds)) {
+        selectedCompilations = selectedIds.flatMap((callId) =>
+            planningOutcome.retainedCompilations.filter((compiled) => compiled.callId === callId)
+        );
+    }
     const adoptedRecipes = selectedCompilations.flatMap((compiled) => {
         if (compiled.kind === 'recipe') {
             return [compiled.recipe];
@@ -331,21 +336,98 @@ export async function resolvePromptPlanning(
         return compiled.kind === 'preview' ? (compiled.cumulative?.adoptedRecipes ?? []) : [];
     });
     const measuredPreview = readAdoptedMeasuredPreview(selectedCompilations);
+    return { selectedCompilations, adoptedRecipes, measuredPreview };
+}
+
+type RefinementReadiness = Pick<
+    ResolvedRefinement,
+    'refinementFields' | 'refinedCard' | 'refinedBasis' | 'refinedProtections'
+>;
+
+type InheritedMetricStateRead = Pick<ResolvedRefinement, 'inheritedMetricState'> & {
+    unreadableVerificationRecord: boolean;
+};
+
+function readRefinementReadiness(refinement: ResolvedRefinement['refinement']): RefinementReadiness {
+    const refinementFields =
+        refinement.status === 'refines' ? { refines: refinement.confirmationId, requiresConfirmation: true } : {};
+    const refinedCard =
+        refinement.status === 'refines' ? getPendingActionConfirmation(refinement.confirmationId) : null;
+    const refinedBasis = refinedCard?.status === 'proposed' ? refinedCard.approvalSnapshot.groundingBasis : undefined;
+    const refinedProtections =
+        refinedCard?.status === 'proposed' ? refinedCard.approvalSnapshot.protectionFacts : undefined;
+    return { refinementFields, refinedCard, refinedBasis, refinedProtections };
+}
+
+function readInheritedMetricState(refinedCard: PromptPlanningProposal['refinedCard']): InheritedMetricStateRead {
     const storedMetricState = refinedCard?.approvalSnapshot.metricGoalState;
     const inheritedMetricState = metricGoalStateCodec(storedMetricState);
-    // A record that no longer decodes would let the refinement restart its chain and drop
-    // every figure the earlier requests stated, so it ends the request instead.
-    if (typeof storedMetricState === 'string' && storedMetricState.length > 0 && inheritedMetricState === null) {
-        return {
-            actions: [],
-            rawText: prompt,
-            requiresConfirmation: false,
-            ...applicationToolReceiptFields,
-            ...creativeAuthorityFields,
-            rejectionReason: UNREADABLE_VERIFICATION_RECORD,
-        };
+    return {
+        inheritedMetricState,
+        unreadableVerificationRecord:
+            typeof storedMetricState === 'string' && storedMetricState.length > 0 && inheritedMetricState === null,
+    };
+}
+
+function resolveRefinement(
+    run: PromptPlanningRun,
+    planningOutcome: CompletePlanningOutcome,
+    creativeAuthorityFields: CreativeAuthorityFields
+): IntentResult | ResolvedRefinement {
+    const { prompt, thread } = run.input;
+    const providerProposal = planningOutcome.proposal ?? extractAgentPlanProposal(planningOutcome.toolCalls);
+    const proposedBatch = planningOutcome.toolCalls.find((call) => call.name === COMMAND_BATCH_PROPOSAL_TOOL_NAME);
+    const refinement = admitProposalRefinement(proposedBatch?.arguments.refines, thread);
+    if (refinement.status === 'refused') {
+        return createResolutionRejection({
+            prompt,
+            applicationToolReceiptFields: run.applicationToolReceiptFields,
+            creativeAuthorityFields,
+            reason: `Provider action rejected: ${refinement.reason}`,
+            rejectionEvidence: {
+                kind: 'constraint',
+                argumentPath: 'refines',
+                reason: refinement.reason,
+                rejectedFragment: boundedProviderFragment(proposedBatch?.arguments.refines),
+            },
+        });
     }
-    const authorities = [...(inheritedMetricState?.authorities ?? [])];
+    const { refinementFields, refinedCard, refinedBasis, refinedProtections } = readRefinementReadiness(refinement);
+    const { selectedCompilations, adoptedRecipes, measuredPreview } = readSelectedProposalCompilations(
+        planningOutcome,
+        proposedBatch
+    );
+    const { inheritedMetricState, unreadableVerificationRecord } = readInheritedMetricState(refinedCard);
+    if (unreadableVerificationRecord) {
+        return createResolutionRejection({
+            prompt,
+            applicationToolReceiptFields: run.applicationToolReceiptFields,
+            creativeAuthorityFields,
+            reason: UNREADABLE_VERIFICATION_RECORD,
+        });
+    }
+    return {
+        providerProposal,
+        proposedBatch,
+        refinement,
+        refinementFields,
+        refinedCard,
+        refinedBasis,
+        refinedProtections,
+        selectedCompilations,
+        adoptedRecipes,
+        measuredPreview,
+        inheritedMetricState,
+    };
+}
+
+function resolveMetricState(
+    run: PromptPlanningRun,
+    refinement: ResolvedRefinement,
+    planningOutcome: CompletePlanningOutcome
+): ResolvedMetricState {
+    const authorityState = run.prepared.authorities;
+    const authorities = (refinement.inheritedMetricState?.authorities ?? []).slice();
     const admittedMetricAuthority = authorityState.metricAuthority;
     if (
         admittedMetricAuthority !== undefined &&
@@ -358,150 +440,200 @@ export async function resolvePromptPlanning(
         compilations: planningOutcome.retainedCompilations,
         receipts: planningOutcome.receipts,
     });
-    const serializeMetricGoalState = (
+    function serializeMetricGoalState(
         actions: IntentResult['actions'],
         steps: MetricGoalState['steps'][number][] = [],
         nativeLiteralUses: readonly MetricNativeLiteralUse[] = []
-    ): string =>
-        run.serialize({
+    ): string {
+        return run.serialize({
             actions,
             steps,
             authorities,
             metricProofs,
-            inheritedMetricState,
+            inheritedMetricState: refinement.inheritedMetricState,
             nativeLiteralUses,
-            refinedRequest: refinedCard?.prompt ?? null,
+            refinedRequest: refinement.refinedCard?.prompt ?? null,
         });
-
-    // A brief request is confirmed alone: the one composed brief, never grounded beside
-    // other commands and never shortcut past the user by a trust ceiling. The run of
-    // recipe batches the request asks for follows it, each batch on its own card.
-    if (
-        authorityState.creativeAuthority?.mode === 'brief' ||
-        selectedCompilations.some((compiled) => compiled.kind === 'brief')
-    ) {
-        // Nothing is admitted or measured here: the chat plans the request again in its thread.
-        if (chatHandOff === true) {
-            return createChatHandOffResult(prompt, 'brief');
-        }
-        const brief = admitBriefProposal({
-            authorityMode: authorityState.creativeAuthority?.mode,
-            terminalCalls: planningOutcome.toolCalls,
-            selectedCompilations,
-            refines: refinement.status === 'refines',
-        });
-        if (brief.status === 'refused') {
-            return {
-                actions: [],
-                rawText: prompt,
-                requiresConfirmation: false,
-                ...applicationToolReceiptFields,
-                ...creativeAuthorityFields,
-                rejectionReason: `Provider action rejected: ${brief.reason}`,
-            };
-        }
-        const selectedBrief = selectedCompilations[0];
-        const briefCompilation = selectedBrief?.kind === 'brief' ? selectedBrief : null;
-        const mixIntent = briefCompilation === null ? null : readBriefMixIntent(briefCompilation.mixIntent);
-        if (briefCompilation === null || mixIntent === null) {
-            return {
-                actions: [],
-                rawText: prompt,
-                requiresConfirmation: false,
-                ...applicationToolReceiptFields,
-                ...creativeAuthorityFields,
-                rejectionReason: 'Provider action rejected: the adopted brief has no valid mix intent.',
-            };
-        }
-        const briefMetricGoalState = serializeMetricGoalState([brief.action]);
-        if (metricGoalStateCodec(briefMetricGoalState) === null) {
-            return {
-                actions: [],
-                rawText: prompt,
-                requiresConfirmation: false,
-                ...applicationToolReceiptFields,
-                ...creativeAuthorityFields,
-                rejectionReason: UNREADABLE_VERIFICATION_RECORD,
-            };
-        }
-        // A request that reads more than one way plans and measures nothing: choosing a
-        // reading on the card plans exactly that one.
-        const readings = buildBriefReadings(briefCompilation.mixAlternatives ?? []);
-        if (readings.length > 0) {
-            const briefReadings: BriefReadingOffer = {
-                catalogId: mixIntent.catalogId,
-                metricGoalState: briefMetricGoalState,
-                readings,
-                brief: briefCompilation.brief,
-            };
-            if (providerProposal !== null) {
-                briefReadings.providerProposal = providerProposal;
-            }
-            if (applicationToolReceiptFields.terminalMeasurementSettlement !== undefined) {
-                briefReadings.terminalMeasurementSettlement =
-                    applicationToolReceiptFields.terminalMeasurementSettlement;
-            }
-            return {
-                metricGoalState: briefMetricGoalState,
-                actions: [brief.action],
-                rawText: prompt,
-                requiresConfirmation: true,
-                providerKnownTargetIds: [],
-                ...applicationToolReceiptFields,
-                ...creativeAuthorityFields,
-                ...(providerProposal === null ? {} : { providerProposal }),
-                plannedRunLines: describeBriefReadings(readings),
-                briefReadings,
-            };
-        }
-        const vibeRun = await planBriefVibeRun({
-            prompt,
-            context,
-            brief: briefCompilation.brief,
-            mixIntent,
-            runId: streamIdentity?.runId,
-            sourceRevision: projectRevision,
-            signal,
-            admit: onMeasurementAttempt,
-            priorReceipts: planningOutcome.receipts,
-            onProgress: onVibeRunProgress,
-        });
-        return {
-            metricGoalState: briefMetricGoalState,
-            actions: [brief.action],
-            rawText: prompt,
-            requiresConfirmation: true,
-            // The brief is the application's own singleton, never a target the provider
-            // names, so the scope a provider can know of it holds no target.
-            providerKnownTargetIds: [],
-            ...applicationToolReceiptFields,
-            ...creativeAuthorityFields,
-            // One singleton command has nothing to compensate: it writes whole or not
-            // at all, and its own undo entry restores the brief it replaced.
-            ...(providerProposal === null ? {} : { providerProposal }),
-            ...vibeRun,
-        };
     }
+    return { authorities, admittedMetricAuthority, metricProofs, serializeMetricGoalState };
+}
 
-    return {
-        outcome: planningOutcome,
-        providerProposal,
-        proposedBatch,
+function createBriefReadingsResult(input: BriefResolutionInput & { plan: BriefPlan }): IntentResult {
+    const { run, refinement, plan, creativeAuthorityFields } = input;
+    const { prompt } = run.input;
+    const providerProposal = refinement.providerProposal;
+    const briefReadings: BriefReadingOffer = {
+        catalogId: plan.mixIntent.catalogId,
+        metricGoalState: plan.metricGoalState,
+        readings: plan.readings,
+        brief: plan.brief.brief,
+    };
+    if (providerProposal !== null) {
+        briefReadings.providerProposal = providerProposal;
+    }
+    if (run.applicationToolReceiptFields.terminalMeasurementSettlement !== undefined) {
+        briefReadings.terminalMeasurementSettlement = run.applicationToolReceiptFields.terminalMeasurementSettlement;
+    }
+    const result: IntentResult = {
+        metricGoalState: plan.metricGoalState,
+        actions: [plan.action],
+        rawText: prompt,
+        requiresConfirmation: true,
+        providerKnownTargetIds: [],
+        ...run.applicationToolReceiptFields,
+        ...creativeAuthorityFields,
+    };
+    if (providerProposal !== null) {
+        result.providerProposal = providerProposal;
+    }
+    result.plannedRunLines = describeBriefReadings(plan.readings);
+    result.briefReadings = briefReadings;
+    return result;
+}
+
+async function createBriefVibeResult(input: BriefResolutionInput & { plan: BriefPlan }): Promise<IntentResult> {
+    const { run, refinement, plan, creativeAuthorityFields } = input;
+    const { prompt, context, projectRevision, streamIdentity, signal, onMeasurementAttempt, onVibeRunProgress } =
+        run.input;
+    const vibeRun = await planBriefVibeRun({
+        prompt,
+        context,
+        brief: plan.brief.brief,
+        mixIntent: plan.mixIntent,
+        runId: streamIdentity?.runId,
+        sourceRevision: projectRevision,
+        signal,
+        admit: onMeasurementAttempt,
+        priorReceipts: input.outcome.receipts,
+        onProgress: onVibeRunProgress,
+    });
+    const result: IntentResult = {
+        metricGoalState: plan.metricGoalState,
+        actions: [plan.action],
+        rawText: prompt,
+        requiresConfirmation: true,
+        providerKnownTargetIds: [],
+        ...run.applicationToolReceiptFields,
+        ...creativeAuthorityFields,
+    };
+    if (refinement.providerProposal !== null) {
+        result.providerProposal = refinement.providerProposal;
+    }
+    return { ...result, ...vibeRun };
+}
+
+type BriefCandidate = {
+    briefCompilation: Extract<RetainedCompilation, { kind: 'brief' }>;
+    mixIntent: NonNullable<ReturnType<typeof readBriefMixIntent>>;
+};
+
+function readBriefCandidate(refinement: ResolvedRefinement): BriefCandidate | null {
+    const selectedBrief = refinement.selectedCompilations[0];
+    if (selectedBrief?.kind !== 'brief') {
+        return null;
+    }
+    const mixIntent = readBriefMixIntent(selectedBrief.mixIntent);
+    if (mixIntent === null) {
+        return null;
+    }
+    return { briefCompilation: selectedBrief, mixIntent };
+}
+
+async function resolveBriefOutcome(input: BriefResolutionInput): Promise<IntentResult | null> {
+    const { run, refinement, metrics } = input;
+    const authorityState = run.prepared.authorities;
+    if (
+        authorityState.creativeAuthority?.mode !== 'brief' &&
+        !refinement.selectedCompilations.some((compiled) => compiled.kind === 'brief')
+    ) {
+        return null;
+    }
+    const { prompt } = run.input;
+    if (run.input.chatHandOff === true) {
+        return createChatHandOffResult(prompt, 'brief');
+    }
+    const brief = admitBriefProposal({
+        authorityMode: authorityState.creativeAuthority?.mode,
+        terminalCalls: input.outcome.toolCalls,
+        selectedCompilations: refinement.selectedCompilations,
+        refines: refinement.refinement.status === 'refines',
+    });
+    if (brief.status === 'refused') {
+        return createResolutionRejection({
+            prompt,
+            applicationToolReceiptFields: run.applicationToolReceiptFields,
+            creativeAuthorityFields: input.creativeAuthorityFields,
+            reason: `Provider action rejected: ${brief.reason}`,
+        });
+    }
+    const candidate = readBriefCandidate(refinement);
+    if (candidate === null) {
+        return createResolutionRejection({
+            prompt,
+            applicationToolReceiptFields: run.applicationToolReceiptFields,
+            creativeAuthorityFields: input.creativeAuthorityFields,
+            reason: 'Provider action rejected: the adopted brief has no valid mix intent.',
+        });
+    }
+    const { briefCompilation, mixIntent } = candidate;
+    const briefMetricGoalState = metrics.serializeMetricGoalState([brief.action]);
+    if (metricGoalStateCodec(briefMetricGoalState) === null) {
+        return createResolutionRejection({
+            prompt,
+            applicationToolReceiptFields: run.applicationToolReceiptFields,
+            creativeAuthorityFields: input.creativeAuthorityFields,
+            reason: UNREADABLE_VERIFICATION_RECORD,
+        });
+    }
+    const readings = buildBriefReadings(briefCompilation.mixAlternatives ?? []);
+    const plan: BriefPlan = {
+        brief: briefCompilation,
+        action: brief.action,
+        mixIntent,
+        metricGoalState: briefMetricGoalState,
+        readings,
+    };
+    if (readings.length > 0) {
+        return createBriefReadingsResult({ ...input, plan });
+    }
+    return createBriefVibeResult({ ...input, plan });
+}
+
+export async function resolvePromptPlanning(
+    run: PromptPlanningRun,
+    planningOutcome: ApplicationOwnedToolLoopOutcome
+): Promise<IntentResult | PromptPlanningProposal> {
+    reconcileStagedIntakeAuthorities(run, planningOutcome);
+    const applicationToolReceiptFields = createApplicationToolReceiptFields(planningOutcome);
+    run.applicationToolReceiptFields = applicationToolReceiptFields;
+    const early = resolveEarlyOutcome(run, planningOutcome, applicationToolReceiptFields);
+    if (early.kind === 'result') {
+        return early.result;
+    }
+    const refinement = resolveRefinement(run, early.outcome, early.creativeAuthorityFields);
+    if ('actions' in refinement) {
+        return refinement;
+    }
+    const metrics = resolveMetricState(run, refinement, early.outcome);
+    const brief = await resolveBriefOutcome({
+        run,
+        outcome: early.outcome,
         refinement,
-        refinementFields,
-        refinedCard,
-        refinedBasis,
-        refinedProtections,
-        selectedCompilations,
-        adoptedRecipes,
-        measuredPreview,
-        inheritedMetricState,
-        authorities,
-        admittedMetricAuthority,
-        metricProofs,
-        refinedRequest: refinedCard?.prompt ?? null,
-        creativeAuthority: authorityState.creativeAuthority,
+        metrics,
+        creativeAuthorityFields: early.creativeAuthorityFields,
+    });
+    if (brief !== null) {
+        return brief;
+    }
+    return {
+        outcome: early.outcome,
+        ...refinement,
+        authorities: metrics.authorities,
+        admittedMetricAuthority: metrics.admittedMetricAuthority,
+        metricProofs: metrics.metricProofs,
+        refinedRequest: refinement.refinedCard?.prompt ?? null,
+        creativeAuthority: run.prepared.authorities.creativeAuthority,
         applicationToolReceiptFields,
-        serializeMetricGoalState,
+        serializeMetricGoalState: metrics.serializeMetricGoalState,
     };
 }

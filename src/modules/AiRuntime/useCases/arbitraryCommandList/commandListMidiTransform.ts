@@ -8,7 +8,6 @@ import { canonicalJson } from '#/utils/canonicalDigest';
 import { type ProjectContext } from '../../models/ProjectContext';
 import { type SemanticCommandListItem } from '../../models/SemanticCommandList';
 import { type ToolCallResult } from '../../transformers/toolCallParser';
-
 import { BATCH_LOCAL_BINDING_PATTERN } from '../agentReference/batchLocalBindingProducers';
 import { isAgentReferenceCapabilityCandidate } from '../agentReference/isAgentReferenceCapabilityCandidate';
 
