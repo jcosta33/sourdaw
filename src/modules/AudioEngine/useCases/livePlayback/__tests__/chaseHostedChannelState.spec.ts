@@ -195,10 +195,14 @@ describe('chaseHostedChannelState — the state in force at a position', () => {
         expect(chase(stream, 3)).toEqual(stream.map((event) => ({ ...event, time: 3 })));
     });
 
-    it('chases no channel mode message and keeps the controller written before them', () => {
-        const chased = chase([cc(1, 1, 90), cc(2, 123, 0), cc(3, 120, 0), cc(3, 122, 127)], 4);
+    it('chases no channel mode message and folds only the reset it carries', () => {
+        const channelModeMessages = Array.from({ length: 8 }, (_, offset) => cc(2, 120 + offset, 127));
+        const chased = chase([cc(1, 1, 90), cc(1, 119, 91), ...channelModeMessages], 4);
 
-        expect(chased).toEqual([cc(4, 1, 90)]);
+        expect(chased.filter(({ message }) => message.kind === 'control-change' && message.controller >= 120)).toEqual(
+            []
+        );
+        expect(chased).toEqual([cc(4, 1, 0), cc(4, 119, 0), cc(4, 101, 127), cc(4, 100, 127)]);
     });
 
     it('chases no data increment or decrement as a controller, with no parameter selected', () => {

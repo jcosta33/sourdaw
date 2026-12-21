@@ -336,7 +336,7 @@ fn chase_midi_channel_refuses_a_number_midi_has_no_room_for_by_name() {
 
 #[test]
 fn chase_midi_channel_refuses_a_channel_mode_message_by_name() {
-    for controller in [120, 121, 127] {
+    for controller in 120..=127 {
         let mut registry = registry_with_hosted_device("t1", "d1");
         let batch = chase_midi_channel_batch(
             "t1",
