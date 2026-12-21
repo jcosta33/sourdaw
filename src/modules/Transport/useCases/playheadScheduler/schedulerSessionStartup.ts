@@ -5,6 +5,7 @@ import { createNativeRecordingCaptureClock, getAudioContext, stopAllScheduled } 
 import { startAutomationRecording } from '#/modules/Automation/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 
+import { type TransportState } from '../../models/TransportState';
 import { playheadClockRef, releasePlayheadClockHold } from '../../stores/playheadClockRef';
 import { playheadPositionRef } from '../../stores/playheadPositionRef';
 import { playheadWrapCountRef } from '../../stores/playheadWrapCountRef';
@@ -32,41 +33,14 @@ function loopSignatureOf(state: { isLooping: boolean; loopStart: number; loopEnd
     return `${state.isLooping ? 1 : 0}:${state.loopStart}:${state.loopEnd}`;
 }
 
-export function startSchedulerSession(
-    preparedInitial: PreparedInitialBrowserPlayback | undefined,
-    onRoll: ((contextSeconds: number, beat: number) => void) | undefined
-): void | Promise<boolean> {
-    const state = transportStore.value;
-    if (!state) {
-        return undefined;
-    }
-
-    if (
-        preparedInitial &&
-        (!preparedInitial.isCurrent() || schedulerSession.discontinuityEpoch !== preparedInitial.epoch)
-    ) {
-        return Promise.resolve(false);
-    }
-    if (!preparedInitial) {
-        releasePlayheadClockHold(schedulerSession.generation);
-        schedulerSession.generation += 1;
-    }
-    advanceSchedulerDiscontinuityEpoch();
-    const schedulerGeneration = schedulerSession.generation;
-    schedulerSession.tickInFlight = false;
-    const cancellation: SchedulerCancellation = {
-        generation: schedulerGeneration,
-        get discontinuityEpoch() {
-            return schedulerSession.discontinuityEpoch;
-        },
-        isCurrent: () =>
-            schedulerSession.generation === schedulerGeneration &&
-            transportStore.value?.isPlaying === true &&
-            (!runtime.initialEmissionPending ||
-                (runtime.preparedMidi?.isCurrent() ?? preparedInitial?.isCurrent()) === true),
-        yeastRouteLineage: preparedInitial?.yeastRouteLineage ?? new Map<string, LiveYeastIteration>(),
-    };
-
+function createSchedulerRuntime(input: {
+    state: TransportState;
+    preparedInitial: PreparedInitialBrowserPlayback | undefined;
+    onRoll: ((contextSeconds: number, beat: number) => void) | undefined;
+    cancellation: SchedulerCancellation;
+    schedulerGeneration: number;
+}): SchedulerRuntime {
+    const { state, preparedInitial, onRoll, cancellation, schedulerGeneration } = input;
     startAutomationRecording();
 
     const ctx = getAudioContext();
@@ -113,6 +87,15 @@ export function startSchedulerSession(
     const lifecycle = createSchedulerWorkerLifecycle(runtime);
     runtime.tick = lifecycle.tick;
     runtime.startWorker = lifecycle.startWorker;
+    return runtime;
+}
+
+function initializeSchedulerSessionState(
+    runtime: SchedulerRuntime,
+    state: TransportState,
+    preparedInitial: PreparedInitialBrowserPlayback | undefined
+): void {
+    const { captureClock, ctx, readCapture, schedulerGeneration } = runtime;
 
     // Drop any scheduler state inherited from a previous session before this
     // one starts ticking. A play pressed during pausePlayback's recording-flush
@@ -167,13 +150,15 @@ export function startSchedulerSession(
     // to the session so a restart never inherits them.
     runtime.lastTickSettledAtMs = Number.NEGATIVE_INFINITY;
     runtime.lastTickOverran = false;
+}
 
-    if (!preparedInitial) {
-        runtime.startWorker();
-        return undefined;
-    }
+function startPreparedSchedulerSession(
+    runtime: SchedulerRuntime,
+    preparedInitial: PreparedInitialBrowserPlayback
+): Promise<boolean> {
+    const { ctx, loopAudioSchedule } = runtime;
     function cancelInitialEmission(): void {
-        if (preparedInitial?.ownsSession()) {
+        if (preparedInitial.ownsSession()) {
             loopAudioSchedule.reset();
             stopActiveSources(schedulerSession.activeAudioSources, ctx);
             stopAllScheduled();
@@ -203,4 +188,53 @@ export function startSchedulerSession(
             return false;
         }
     );
+}
+
+export function startSchedulerSession(
+    preparedInitial: PreparedInitialBrowserPlayback | undefined,
+    onRoll: ((contextSeconds: number, beat: number) => void) | undefined
+): void | Promise<boolean> {
+    const state = transportStore.value;
+    if (!state) {
+        return undefined;
+    }
+
+    if (
+        preparedInitial &&
+        (!preparedInitial.isCurrent() || schedulerSession.discontinuityEpoch !== preparedInitial.epoch)
+    ) {
+        return Promise.resolve(false);
+    }
+    if (!preparedInitial) {
+        releasePlayheadClockHold(schedulerSession.generation);
+        schedulerSession.generation += 1;
+    }
+    advanceSchedulerDiscontinuityEpoch();
+    const schedulerGeneration = schedulerSession.generation;
+    schedulerSession.tickInFlight = false;
+    const cancellation: SchedulerCancellation = {
+        generation: schedulerGeneration,
+        get discontinuityEpoch() {
+            return schedulerSession.discontinuityEpoch;
+        },
+        isCurrent: () =>
+            schedulerSession.generation === schedulerGeneration &&
+            transportStore.value?.isPlaying === true &&
+            (!runtime.initialEmissionPending ||
+                (runtime.preparedMidi?.isCurrent() ?? preparedInitial?.isCurrent()) === true),
+        yeastRouteLineage: preparedInitial?.yeastRouteLineage ?? new Map<string, LiveYeastIteration>(),
+    };
+    const runtime = createSchedulerRuntime({
+        state,
+        preparedInitial,
+        onRoll,
+        cancellation,
+        schedulerGeneration,
+    });
+    initializeSchedulerSessionState(runtime, state, preparedInitial);
+    if (!preparedInitial) {
+        runtime.startWorker();
+        return undefined;
+    }
+    return startPreparedSchedulerSession(runtime, preparedInitial);
 }

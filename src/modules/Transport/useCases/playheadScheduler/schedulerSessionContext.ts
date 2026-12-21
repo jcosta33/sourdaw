@@ -108,8 +108,28 @@ export type SchedulerTickContext = {
     jumpClosedRecordingPasses: number;
 };
 
+export type SchedulerTickPlanningState = SchedulerTickContext & {
+    priorTempo: number;
+    priorChanges: readonly TempoChange[];
+    previousTickTime: number;
+    deltaSec: number;
+    soundedSeam: NonNullable<typeof import('./schedulerSession').schedulerSession.pendingSeam> | null;
+    tempoMapChanged: boolean;
+    loopChanged: boolean;
+    baseTempoChanged: boolean;
+    loopSignature: string;
+    lateWrapReenteredRegion: boolean;
+    soundedTempoAdoptionBeat: number | null;
+    tracks: SchedulerTrack[];
+};
+
 export type SchedulerRecordingOutcome = {
     recordingAdmissions: Promise<unknown>[];
     initialRecordingAnchors: Array<{ contextSeconds: number; songSeconds: number }>;
     openedRecording: boolean;
+};
+
+export type SchedulerMidiEmissionWatch = {
+    observe(emission: Promise<void>): void;
+    settle(): Promise<void>;
 };

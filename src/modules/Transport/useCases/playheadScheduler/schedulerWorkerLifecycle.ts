@@ -26,30 +26,42 @@ function highResolutionEpochMs(): number {
     return performance.timeOrigin + performance.now();
 }
 
-function isSchedulerWorkerTick(value: unknown, receivedAtMs: number): value is SchedulerWorkerTick {
-    if (typeof value !== 'object' || value === null) {
+function isTickRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null;
+}
+
+function isSafePositiveTickInt(value: unknown): value is number {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+function isFiniteTickTime(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value);
+}
+
+function hasTickTimestamps(value: Record<string, unknown>, receivedAtMs: number): boolean {
+    if (!isFiniteTickTime(value.scheduledAtMs)) {
         return false;
     }
-    return (
-        'type' in value &&
-        value.type === 'tick' &&
-        'generation' in value &&
-        typeof value.generation === 'number' &&
-        Number.isSafeInteger(value.generation) &&
-        value.generation > 0 &&
-        'sequence' in value &&
-        typeof value.sequence === 'number' &&
-        Number.isSafeInteger(value.sequence) &&
-        value.sequence > 0 &&
-        'scheduledAtMs' in value &&
-        typeof value.scheduledAtMs === 'number' &&
-        Number.isFinite(value.scheduledAtMs) &&
-        'sentAtMs' in value &&
-        typeof value.sentAtMs === 'number' &&
-        Number.isFinite(value.sentAtMs) &&
-        value.sentAtMs >= value.scheduledAtMs &&
-        value.sentAtMs <= receivedAtMs + CLOCK_PRECISION_TOLERANCE_MS
-    );
+    if (!isFiniteTickTime(value.sentAtMs)) {
+        return false;
+    }
+    return value.sentAtMs >= value.scheduledAtMs && value.sentAtMs <= receivedAtMs + CLOCK_PRECISION_TOLERANCE_MS;
+}
+
+function isSchedulerWorkerTick(value: unknown, receivedAtMs: number): value is SchedulerWorkerTick {
+    if (!isTickRecord(value)) {
+        return false;
+    }
+    if (value.type !== 'tick') {
+        return false;
+    }
+    if (!isSafePositiveTickInt(value.generation)) {
+        return false;
+    }
+    if (!isSafePositiveTickInt(value.sequence)) {
+        return false;
+    }
+    return hasTickTimestamps(value, receivedAtMs);
 }
 
 export function createSchedulerWorkerLifecycle(runtime: SchedulerRuntime): {
