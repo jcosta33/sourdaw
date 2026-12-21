@@ -32,6 +32,7 @@ import { resolveLoopAnchoredStartBeat } from '#/utils/clipLoopOrigin';
 import { defaultTransportState } from '../../../models/TransportState';
 import {
     forgetStoredControllerEngagements,
+    hasStoredControllersTrackMuteWithheld,
     noteStoredControllerPost,
     takeStoredControllerEngagements,
 } from '../../../services/storedControllerEngagement';
@@ -2969,6 +2970,57 @@ describe('scheduleMidiNotes', () => {
 
                 // The beat 2 change fell in the muted window: it is posted once, at the frame beat 3 opens the
                 // window on (not at its own, passed, frame), then the window's own beat 4.5 change follows.
+                expect(
+                    appliedExpression().map(({ sampleFrame, expression }) => [sampleFrame, expression.pressure])
+                ).toEqual([
+                    [frameAt(0.05), 10],
+                    [frameAt(1.5 + 0.05), 80],
+                    [frameAt(2.25 + 0.05), 90],
+                ]);
+            });
+
+            it('chases a held note to the expression in force at the window a disabled track is enabled in', async () => {
+                fermenterStripWithControls();
+                scheduleFermenterNotes(
+                    [
+                        {
+                            id: 'n0',
+                            pitch: 64,
+                            startBeat: 0,
+                            duration: 6,
+                            velocity: 100,
+                            pressure: 10,
+                            expression: {
+                                pressure: [
+                                    { offsetBeats: 2, value: 80 },
+                                    { offsetBeats: 4.5, value: 90 },
+                                ],
+                            },
+                        },
+                    ],
+                    { endBeat: 8 }
+                );
+                const setDisabled = (disabled: boolean) => {
+                    (trackStore as { value: unknown }).value = {
+                        tracks: [
+                            midiTrack({
+                                disabled,
+                                clips: [midiClip({ endBeat: 8 })],
+                                devices: [{ id: 'device-1', type: 'fermenter' }],
+                            }),
+                        ],
+                    };
+                };
+
+                // The track's plugin delay moves everything it plays, the chase included.
+                vi.mocked(getCompensationDelay).mockImplementation((trackId) => (trackId === 'track-1' ? 0.05 : 0));
+
+                await scheduleMidiNotes(0, 1, 0, new Set<string>(), [], defaultTransportState, 120);
+                setDisabled(true);
+                await scheduleMidiNotes(1, 3, 0, new Set<string>(), [], defaultTransportState, 120);
+                setDisabled(false);
+                await scheduleMidiNotes(3, 5, 0, new Set<string>(), [], defaultTransportState, 120);
+
                 expect(
                     appliedExpression().map(({ sampleFrame, expression }) => [sampleFrame, expression.pressure])
                 ).toEqual([
@@ -6001,6 +6053,37 @@ describe('scheduleMidiNotes', () => {
                 ]);
             });
 
+            it('chases the sustain a disabled track kept it from lifting when enabled mid-roll', async () => {
+                const posted = recordGrandBoule();
+                const loadDisabledState = (disabled: boolean) => {
+                    (trackStore as { value: unknown }).value = {
+                        tracks: [
+                            midiTrack({
+                                disabled,
+                                clips: [midiClip({ startBeat: 0, endBeat: 8 })],
+                                devices: [{ id: 'gb-1', type: 'grand-boule' }],
+                            }),
+                        ],
+                    };
+                };
+                loadDisabledState(false);
+                await playBeats(0, 2);
+                loadDisabledState(true);
+                await playBeats(2, 4);
+                expect(hasStoredControllersTrackMuteWithheld('track-1')).toBe(true);
+                loadDisabledState(false);
+                await playBeats(4, 6);
+
+                expect(posted).toEqual([
+                    'on 60 @0',
+                    `sustain 1 @${BEAT_FRAMES}`,
+                    `on 60 @${BEAT_FRAMES}`,
+                    `sustain 0 @${4 * BEAT_FRAMES}`,
+                    `on 60 @${4 * BEAT_FRAMES}`,
+                    `on 60 @${5 * BEAT_FRAMES}`,
+                ]);
+            });
+
             it('presses at the resume frame the sustain a track mute kept it from pressing, with no lift first', async () => {
                 (midiStore as { value: unknown }).value = {
                     notesByClipId: { 'clip-1': notesOnEveryBeat },
@@ -7014,6 +7097,66 @@ describe('scheduleMidiNotes MIDI output routing', () => {
         expect(levainHandleCc).not.toHaveBeenCalled();
 
         destMuted = false;
+        setTracks();
+        await scheduleMidiNotes(1, 2, 0, new Set(), [], defaultTransportState, 120);
+        expect(levainHandleCc).toHaveBeenCalledWith(64, 127, 24_000, true);
+        expect(levainNoteOn).not.toHaveBeenCalled();
+    });
+
+    it('withholds routed MIDI into a disabled destination and chases stored CCs when enabled', async () => {
+        vi.mocked(projectClipControllerRestore).mockImplementation(realMidiUseCases.projectClipControllerRestore);
+        const levainNoteOn = vi.fn();
+        const levainNoteOff = vi.fn();
+        const levainHandleCc = vi.fn();
+        engineStub.nodesFor = (trackId: string) => {
+            if (trackId !== 'dest-track') {
+                return [];
+            }
+            return [
+                {
+                    deviceId: 'lev-1',
+                    type: 'levain',
+                    levainControls: {
+                        ready: true,
+                        noteOn: levainNoteOn,
+                        noteOff: levainNoteOff,
+                        handleCc: levainHandleCc,
+                    },
+                },
+            ];
+        };
+        const source = midiTrack({
+            id: 'src-track',
+            midiOutputTrackId: 'dest-track',
+            clips: [midiClip({ id: 'c1', trackId: 'src-track', startBeat: 0, endBeat: 4 })],
+        });
+        let destDisabled = true;
+        const setTracks = () => {
+            (trackStore as { value: unknown }).value = {
+                tracks: [
+                    source,
+                    midiTrack({
+                        id: 'dest-track',
+                        disabled: destDisabled,
+                        devices: [{ id: 'lev-1', type: 'levain', bypassed: false, parameterValues: {} }],
+                    }),
+                ],
+            };
+        };
+        setTracks();
+        (midiStore as { value: unknown }).value = {
+            notesByClipId: { c1: [{ id: 'n1', pitch: 60, startBeat: 0.5, duration: 0.5, velocity: 100 }] },
+            ccByClipId: { c1: [{ id: 'cc1', controller: 64, value: 127, beat: 0.5, channel: 0 }] },
+            pitchBendByClipId: {},
+        };
+
+        await scheduleMidiNotes(0, 1, 0, new Set(), [], defaultTransportState, 120);
+        expect(levainNoteOn).not.toHaveBeenCalled();
+        expect(levainHandleCc).not.toHaveBeenCalled();
+        expect(hasStoredControllersTrackMuteWithheld('src-track')).toBe(true);
+        expect(hasStoredControllersTrackMuteWithheld('dest-track')).toBe(true);
+
+        destDisabled = false;
         setTracks();
         await scheduleMidiNotes(1, 2, 0, new Set(), [], defaultTransportState, 120);
         expect(levainHandleCc).toHaveBeenCalledWith(64, 127, 24_000, true);

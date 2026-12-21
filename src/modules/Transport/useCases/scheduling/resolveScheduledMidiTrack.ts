@@ -1,5 +1,5 @@
 import { findMidiTransformDevice } from '#/modules/AudioEngine/useCases';
-import { resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
+import { canTrackReceiveMidi, resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
 
 import { noteStoredControllersTrackMuteWithheld } from '../../services/storedControllerEngagement';
 
@@ -18,6 +18,38 @@ type ScheduledMidiTrack = {
     readonly playbackReceiverId: string | undefined;
 };
 
+/** The disabled MIDI track a route reaches, which the resolver does not return as a destination. */
+function findDisabledMidiDestination(
+    tracks: readonly SchedulerTrack[],
+    sourceTrack: SchedulerTrack
+): SchedulerTrack | null {
+    const visited = new Set<string>([sourceTrack.id]);
+    let currentId = sourceTrack.midiOutputTrackId;
+    while (currentId) {
+        if (visited.has(currentId)) {
+            return null;
+        }
+        visited.add(currentId);
+        const candidate = tracks.find((track) => track.id === currentId);
+        if (!candidate || !canTrackReceiveMidi(candidate)) {
+            return null;
+        }
+        if (candidate.disabled) {
+            return candidate;
+        }
+        if (!candidate.midiOutputTrackId) {
+            return null;
+        }
+        currentId = candidate.midiOutputTrackId;
+    }
+    return null;
+}
+
+/** A routed destination the window skips because its frozen buffer owns playback. */
+function isFrozenRoutedDestination(track: SchedulerTrack, destination: SchedulerTrack): boolean {
+    return !destination.disabled && track.id !== destination.id && frozenBufferIdOf(destination) !== undefined;
+}
+
 /**
  * Resolve the instrument a track's window schedules on, settle the held-expression and withheld
  * controller state, and report when the window has nothing to schedule. A hook always finishes the
@@ -30,12 +62,9 @@ export function resolveScheduledMidiTrack(input: {
     completeTrack: () => void;
 }): ScheduledMidiTrack | null {
     const { track, tracks, busTrackIds, completeTrack } = input;
-    const destinationTrack = resolveMidiOutputDestinationTrack(tracks, track);
-    if (
-        !destinationTrack ||
-        destinationTrack.disabled ||
-        (track.id !== destinationTrack.id && frozenBufferIdOf(destinationTrack))
-    ) {
+    const destinationTrack =
+        resolveMidiOutputDestinationTrack(tracks, track) ?? findDisabledMidiDestination(tracks, track);
+    if (destinationTrack === null || isFrozenRoutedDestination(track, destinationTrack)) {
         keepHeldNoteExpressionOnReceiver(track.id, undefined);
         completeTrack();
         return null;
