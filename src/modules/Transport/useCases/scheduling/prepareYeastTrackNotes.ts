@@ -1,4 +1,4 @@
-import { findMidiTransformDevice, getAudioContext } from '#/modules/AudioEngine/useCases';
+import { getAudioContext } from '#/modules/AudioEngine/useCases';
 import {
     frozenMidiTakeRepeats,
     projectFrozenMidiTakeWindow,
@@ -18,6 +18,7 @@ import { timeSignatureMapStore } from '../../stores/timeSignatureMapStore';
 import { getScheduledMidiNoteIndex, type ScheduledMidiNote } from './getScheduledMidiNoteIndex';
 import { processLiveYeastTrackBlock, type LiveYeastIteration, type LiveYeastNote } from './processLiveYeastTrackBlock';
 import { resolveRawClipYeastPasses } from './resolveRawClipYeastPasses';
+import { resolveYeastTrackDevice } from './resolveYeastTrackDevice';
 import { trackMidiFxWindow } from './trackMidiFxPassCache';
 import { addYeastLoopPhaseCandidates } from './yeastLoopPhaseIndex';
 
@@ -402,7 +403,7 @@ export async function prepareYeastTrackNotes(
     yeastDeviceOverride?: Device
 ) {
     const isCurrent = cancellation?.isCurrent ?? (() => true);
-    const yeastDevice = yeastDeviceOverride ?? findMidiTransformDevice(track.devices);
+    const yeastDevice = resolveYeastTrackDevice(track, yeastDeviceOverride);
     const liveYeastIterations: LiveYeastIteration[] = [];
     let activeYeastCarrierRouteId: string | undefined;
 

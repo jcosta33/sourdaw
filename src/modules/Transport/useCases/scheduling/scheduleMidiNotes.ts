@@ -6,7 +6,6 @@ import {
     builtinSynthVoice,
     type classifyNoteReceivingDevice,
     ensureTrackStrip,
-    findMidiTransformDevice,
     findPadOutputHost,
     getAudioContext,
     getCompensationDelay,
@@ -18,7 +17,6 @@ import {
     isBypassedNoteReceiver,
     isMidiTransformDevice,
     registerScheduledSource,
-    resolveDrumKitBy,
     resolveDrumKitOutputGain,
     resolveLiveNoteControls,
     scheduleFaustNote,
@@ -70,6 +68,7 @@ import { tempoMapStore } from '../../stores/tempoMapStore';
 import { schedulerSession } from '../playheadScheduler/schedulerSession';
 
 import { detachSoundingNoteExpression } from './detachSoundingNoteExpression';
+import { frozenBufferIdOf } from './frozenBufferIdOf';
 import { getScheduledMidiNoteIndex, type ScheduledMidiNote } from './getScheduledMidiNoteIndex';
 import { holdNoteExpression } from './holdNoteExpression';
 import { keepHeldNoteExpressionOnReceiver } from './keepHeldNoteExpressionOnReceiver';
@@ -82,12 +81,16 @@ import { resolveChannelBendClips } from './resolveChannelBendClips';
 import { resolveDrumKit } from './resolveDrumKit';
 import { resolveMidiWindowClips } from './resolveMidiWindowClips';
 import { resolvePlaybackNoteReceiver } from './resolvePlaybackNoteReceiver';
-import { resolveStoredControllerClips } from './resolveStoredControllerClips';
+import { resolvePlaybackReceiverId } from './resolvePlaybackReceiverId';
+import { resolveRoutedStoredControllerClips } from './resolveRoutedStoredControllerClips';
+import { resolveScheduledDrumKitDef } from './resolveScheduledDrumKitDef';
+import { resolveScheduledMidiTrack } from './resolveScheduledMidiTrack';
 import { restoreStoredControllers } from './restoreStoredControllers';
 import { createSameFramePostQueue, type SameFramePostQueue } from './sameFramePostQueue';
 import { scheduleFrozenTrack } from './scheduleFrozenTrack';
 import { scheduleStoredControllers } from './scheduleStoredControllers';
 import { selectMidiNotesForLoopWindow } from './selectMidiNotesForLoopWindow';
+import { shouldWithholdTrackMidi } from './shouldWithholdTrackMidi';
 import { takeHeldNoteExpression } from './takeHeldNoteExpression';
 import { trackMidiFxWindow } from './trackMidiFxPassCache';
 
@@ -101,13 +104,6 @@ function collectEnabledBusIds(tracks: readonly Track[]): ReadonlySet<string> {
     return new Set(
         tracks.filter((candidate) => candidate.kind === 'bus' && !candidate.disabled).map((candidate) => candidate.id)
     );
-}
-
-function shouldWithholdTrackMidi(track: Track, busTrackIds: ReadonlySet<string>): boolean {
-    if (track.disabled) {
-        return true;
-    }
-    return track.muted && !track.sends.some((send) => send.preFader && busTrackIds.has(send.busId));
 }
 
 // A Toaster child's notes go to its parent's kit, whatever else the parent's
@@ -129,17 +125,6 @@ function findReceiverOfKind<TDevice extends { type: string }>(
 
 type SchedulerTrack = NonNullable<(typeof trackStore)['value']>['tracks'][number];
 type SchedulerTrackStrip = ReturnType<typeof ensureTrackStrip>;
-
-/** The instrument that plays a track's notes now, undefined when it is bypassed or the track has none. */
-function resolvePlaybackReceiverId(devices: SchedulerTrack['devices']): string | undefined {
-    const receiver = resolvePlaybackNoteReceiver(devices);
-    return isBypassedNoteReceiver(receiver) ? undefined : receiver?.device.id;
-}
-
-/** The buffer a frozen track plays in place of its instrument, undefined when the instrument plays. */
-function frozenBufferIdOf(track: SchedulerTrack): string | undefined {
-    return track.freezeState.status === 'frozen' ? track.freezeState.frozenBufferId : undefined;
-}
 
 /**
  * The toaster a track's notes are dispatched to, when one has live controls: the
@@ -594,40 +579,6 @@ export async function scheduleMidiNotes(
             sampleRate
         );
     };
-    // What a relocation's restore sends for one routed destination device, from every active track routed to it:
-    // a destination inside a clip and one across a gap run the same restore.
-    const resolveStoredControllerClipsForDestination = (instrumentTrack: SchedulerTrack) => {
-        if (shouldWithholdTrackMidi(instrumentTrack, busTrackIds)) {
-            return [];
-        }
-        const clips = [];
-        for (const candidate of tracks) {
-            let candidateWithheld = candidate.muted;
-            if (candidate.id === instrumentTrack.id) {
-                candidateWithheld = shouldWithholdTrackMidi(candidate, busTrackIds);
-            }
-            if (
-                candidate.kind !== 'midi' ||
-                candidate.disabled ||
-                candidateWithheld ||
-                frozenBufferIdOf(candidate) ||
-                candidate.devices.some((device) => isMidiTransformDevice(device.type))
-            ) {
-                continue;
-            }
-            if (resolveMidiOutputDestinationTrack(tracks, candidate)?.id !== instrumentTrack.id) {
-                continue;
-            }
-            clips.push(
-                ...resolveStoredControllerClips({
-                    trackId: candidate.id,
-                    clips: candidate.clips,
-                    ccByClipId: midiState.ccByClipId,
-                })
-            );
-        }
-        return clips;
-    };
     const restoreStoredControllersOnTrack = (
         instrumentTrack: SchedulerTrack,
         target: NonNullable<ReturnType<typeof resolveStoredControllerDevice>>,
@@ -641,7 +592,12 @@ export async function scheduleMidiNotes(
             trackId: instrumentTrack.id,
             device: target.device,
             node: target.node,
-            clips: resolveStoredControllerClipsForDestination(instrumentTrack),
+            clips: resolveRoutedStoredControllerClips({
+                instrumentTrack,
+                tracks,
+                busTrackIds,
+                ccByClipId: midiState.ccByClipId,
+            }),
             atBeat: fromBeat,
             windowToBeat: toBeat,
             sampleFrameAtBeat: sampleFrameAtBeatOnTrack(instrumentTrack.id),
@@ -866,35 +822,14 @@ export async function scheduleMidiNotes(
             completeTrack();
             continue;
         }
-        const destinationTrack = resolveMidiOutputDestinationTrack(tracks, track);
-        if (
-            !destinationTrack ||
-            destinationTrack.disabled ||
-            (track.id !== destinationTrack.id && frozenBufferIdOf(destinationTrack))
-        ) {
-            keepHeldNoteExpressionOnReceiver(track.id, undefined);
-            completeTrack();
-            continue;
-        }
-        const instrumentTrack = destinationTrack;
         // A bypass or a swap panics the notes the instrument was voicing outside the transport teardown, so
         // what a muted or gapped window left parked for them must not post to the voice that is gone, or to
         // the next note the instrument starts on that pitch.
-        const playbackReceiverId = resolvePlaybackReceiverId(instrumentTrack.devices);
-        keepHeldNoteExpressionOnReceiver(track.id, playbackReceiverId);
-        const destinationWithheld = shouldWithholdTrackMidi(destinationTrack, busTrackIds);
-        let trackWithheld = destinationWithheld;
-        if (track.id !== destinationTrack.id) {
-            trackWithheld = track.disabled || track.muted || destinationWithheld;
-        }
-        if (trackWithheld) {
-            noteStoredControllersTrackMuteWithheld(track.id);
-            if (track.id !== destinationTrack.id && destinationWithheld) {
-                noteStoredControllersTrackMuteWithheld(destinationTrack.id);
-            }
-            completeTrack();
+        const scheduledTrack = resolveScheduledMidiTrack({ track, tracks, busTrackIds, completeTrack });
+        if (!scheduledTrack) {
             continue;
         }
+        const { instrumentTrack, yeastDevice, playbackReceiverId } = scheduledTrack;
 
         const resumesAfterMute = takeResumeAfterMute(track);
         const activeMidiClips = resolveMidiWindowClips(track, fromBeat, toBeat);
@@ -907,14 +842,14 @@ export async function scheduleMidiNotes(
         // A kit voices the track only when a drum device is its receiving
         // instrument; the first drum device on the chain is then that receiver.
         const receivesOnDrumKit = findReceiverOfKind(instrumentTrack.devices, 'drum') !== undefined;
-        let drumKitDef: ReturnType<typeof resolveDrumKitBy> = null;
-        if (receivesOnDrumKit) {
-            drumKitDef = resolveDrumKitBy(instrumentTrack.devices, voice.getDrumKitDefByIndex);
-        }
+        const drumKitDef = resolveScheduledDrumKitDef({
+            devices: instrumentTrack.devices,
+            receivesOnDrumKit,
+            lookup: voice.getDrumKitDefByIndex,
+        });
         const drumKit = receivesOnDrumKit && !drumKitDef ? resolveDrumKit(instrumentTrack.devices) : null;
         const drumKitGain = resolveDrumKitOutputGain(instrumentTrack.devices);
         const withheldNoteVoicingDevice = findWithheldNoteVoicingDevice(instrumentTrack, tracks);
-        const yeastDevice = findMidiTransformDevice(track.devices) ?? findMidiTransformDevice(instrumentTrack.devices);
         let yeastNotes: PreparedYeastTrackNotes | null | undefined;
         if (preparedInitialWindow) {
             yeastNotes = preparedInitialWindow.yeastByTrack.get(track.id);

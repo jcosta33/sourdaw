@@ -1,4 +1,4 @@
-import { getGainEnvelopeSeries, type TakeLaneStoreState, type Track } from '#/modules/Arrangement/stores';
+import { getGainEnvelopeSeries, type Track } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
 import { buildOfflineModulatorPlans, getAutomationLaneCeiling } from '#/modules/Automation/useCases';
 import {
@@ -13,7 +13,6 @@ import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 import { isBeatInEnabledClipLoopWindow, resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { PITCH_BEND_MAX, PITCH_BEND_MIN } from '#/utils/midiData';
-import { resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 // Not `#/modules/Arrangement/useCases`. This file is the single edge that decides whether the
 // 43-module knot (Arrangement, Transport, Collaboration, CrdtDocument, Yeast, MIDI, AudioEngine, …)
@@ -55,6 +54,7 @@ import { projectNoteExpressionCurves } from '../noteExpression/projectNoteExpres
 import { builtinSynthVoice } from '../scheduling/builtinSynthVoice';
 
 import { type captureOfflineSchedulingInput } from './captureOfflineSchedulingInput';
+import { collectOfflineRoutedTrackClips } from './collectOfflineRoutedTrackClips';
 import { YIELD_EVERY_N_NOTES } from './constants';
 import { createOfflineVoiceLeaf } from './createOfflineVoiceLeaf';
 import { drivesTrackMixer } from './drivesTrackMixer';
@@ -64,57 +64,13 @@ import { projectOfflineAudioClipPlaybacks } from './projectOfflineAudioClipPlayb
 import { projectOfflineYeastTrackNotes } from './projectOfflineYeastTrackNotes';
 import { readPlayedFrozenBufferId } from './readPlayedFrozenBufferId';
 import { renderTempoTimeline } from './renderTempoTimeline';
-import { resolveTrackClipsWithComping, type ResolvedClip } from './resolveTrackClipsWithComping';
+import { resolveInitialOfflineTrackClips } from './resolveInitialOfflineTrackClips';
 import { scheduleOfflineClipSource } from './scheduleOfflineClipSource';
+import { selectedFrozenControllerRows } from './selectedFrozenControllerRows';
+import { selectedMidiWindows } from './selectedMidiWindows';
 import { selectOfflineNoteReceiver } from './selectOfflineNoteReceiver';
 import { type OfflineScheduleTally, type PendingNoteWorkletEvent, type PendingWorkletEvent } from './types';
 import { yieldToMain } from './yieldToMain';
-
-function selectedMidiWindows(clip: ResolvedClip) {
-    const source = clip.midiTakeSource;
-    if (!source) {
-        return [];
-    }
-    const windows: {
-        passStart: number;
-        passHead: number;
-        passEnd: number;
-        value: NonNullable<ReturnType<typeof projectFrozenMidiTakeWindow>>;
-    }[] = [];
-    for (const repeat of frozenMidiTakeRepeats(source, clip, clip.startBeat, clip.endBeat)) {
-        const value = projectFrozenMidiTakeWindow({
-            source,
-            fragment: clip,
-            recordingPassIndex: clip.midiTakeRecordingPassIndex,
-            absoluteOccurrenceIndex: repeat.absoluteOccurrenceIndex,
-            fromBeat: clip.startBeat,
-            toBeat: clip.endBeat,
-        });
-        if (!value) {
-            throw new Error('Invalid frozen MIDI take window');
-        }
-        windows.push({
-            passStart: repeat.startBeat,
-            passHead: repeat.passHeadBeat,
-            passEnd: Math.min(repeat.endBeat, clip.endBeat),
-            value,
-        });
-    }
-    return windows;
-}
-
-function selectedFrozenControllerRows(clip: ResolvedClip, regionStartBeat: number) {
-    const projected = selectedMidiWindows(clip).flatMap(({ value }) => [
-        ...value.controlChanges.map((row) => ({ ...row, closesClip: false })),
-        ...value.closingControlChanges.map((row) => ({ ...row, closesClip: true })),
-    ]);
-    const admitted = projected.filter((row) =>
-        row.closesClip
-            ? row.beat > regionStartBeat && row.beat <= clip.endBeat
-            : row.beat >= regionStartBeat && row.beat < clip.endBeat
-    );
-    return admitted.sort((left, right) => left.beat - right.beat);
-}
 
 /**
  * Schedule a single track's clips into the given OfflineAudioContext.
@@ -235,109 +191,6 @@ export type ScheduleTrackClipsInput = {
      */
     scheduleFrame?: ScheduleCall;
 };
-
-type OfflineRoutedClipEntry = { clip: ResolvedClip; padIndex: number; sourceTrack: Track };
-
-function isRoutedMidiSourceForTarget(input: {
-    candidate: Track;
-    targetTrackId: string;
-    allTracks: readonly Track[];
-    excludedSourceIds?: ReadonlySet<string>;
-    honorMuted: boolean;
-}): boolean {
-    const { candidate, targetTrackId, allTracks, excludedSourceIds, honorMuted } = input;
-    if (candidate.id === targetTrackId || candidate.kind !== 'midi' || candidate.disabled) {
-        return false;
-    }
-    if (
-        (honorMuted && candidate.muted) ||
-        !candidate.midiOutputTrackId ||
-        excludedSourceIds?.has(candidate.id) ||
-        readPlayedFrozenBufferId(candidate) !== null
-    ) {
-        return false;
-    }
-    return resolveMidiOutputDestinationTrack(allTracks, candidate)?.id === targetTrackId;
-}
-
-function collectRoutedMidiClipsIntoTarget(input: {
-    targetTrackId: string;
-    padIndex: number;
-    allTracks: readonly Track[];
-    excludedSourceIds?: ReadonlySet<string>;
-    honorMuted: boolean;
-    takeLanes: TakeLaneStoreState | null | undefined;
-    tempoTimeline: ReturnType<typeof renderTempoTimeline>;
-    clipsToProcess: OfflineRoutedClipEntry[];
-}): void {
-    const {
-        targetTrackId,
-        padIndex,
-        allTracks,
-        excludedSourceIds,
-        honorMuted,
-        takeLanes,
-        tempoTimeline,
-        clipsToProcess,
-    } = input;
-    for (const candidate of allTracks) {
-        if (!isRoutedMidiSourceForTarget({ candidate, targetTrackId, allTracks, excludedSourceIds, honorMuted })) {
-            continue;
-        }
-        const routedClips = resolveTrackClipsWithComping(
-            candidate.id,
-            candidate.clips,
-            takeLanes,
-            tempoTimeline
-        ).filter((clip) => clip.type === 'midi');
-        for (const clip of routedClips) {
-            clipsToProcess.push({ clip, padIndex, sourceTrack: candidate });
-        }
-    }
-}
-
-function collectToasterOfflineClips(input: {
-    parentTrack: Track;
-    allTracks: readonly Track[];
-    honorMuted: boolean;
-    takeLanes: TakeLaneStoreState | null | undefined;
-    tempoTimeline: ReturnType<typeof renderTempoTimeline>;
-    clipsToProcess: OfflineRoutedClipEntry[];
-}): ReadonlySet<string> {
-    const { parentTrack, allTracks, honorMuted, takeLanes, tempoTimeline, clipsToProcess } = input;
-    const toasterChildIds = new Set<string>();
-    const children = allTracks.filter((time) => time.parentId === parentTrack.id);
-    for (let index = 0; index < children.length; index++) {
-        const childTrack = children[index];
-        if (!childTrack) {
-            continue;
-        }
-        toasterChildIds.add(childTrack.id);
-        if (
-            !(honorMuted && childTrack.muted) &&
-            !childTrack.disabled &&
-            readPlayedFrozenBufferId(childTrack) === null
-        ) {
-            const childClips = resolveTrackClipsWithComping(childTrack.id, childTrack.clips, takeLanes, tempoTimeline);
-            for (const clip of childClips) {
-                if (clip.type === 'midi' && childTrack.midiOutputTrackId) {
-                    continue;
-                }
-                clipsToProcess.push({ clip, padIndex: index, sourceTrack: childTrack });
-            }
-            collectRoutedMidiClipsIntoTarget({
-                targetTrackId: childTrack.id,
-                padIndex: index,
-                allTracks,
-                honorMuted,
-                takeLanes,
-                tempoTimeline,
-                clipsToProcess,
-            });
-        }
-    }
-    return toasterChildIds;
-}
 
 /** The render's resolved compensation input; none means the live session's figures. */
 function readCompensationInput(
@@ -575,13 +428,11 @@ export async function scheduleTrackClips({
         return;
     }
 
-    const clipsToProcess: OfflineRoutedClipEntry[] = [];
-    for (const clip of resolveTrackClipsWithComping(track.id, track.clips, captured?.takeLanes, tempoTimeline)) {
-        if (clip.type === 'midi' && track.midiOutputTrackId) {
-            continue;
-        }
-        clipsToProcess.push({ clip, padIndex: -1, sourceTrack: track });
-    }
+    const clipsToProcess = resolveInitialOfflineTrackClips({
+        track,
+        takeLanes: captured?.takeLanes,
+        tempoTimeline,
+    });
 
     // Reported off the chain this render actually built, not re-derived from
     // `track.devices`: the tally must describe the graph, and a second reading
@@ -606,30 +457,15 @@ export async function scheduleTrackClips({
     const toasterDeviceId = isToaster ? instrumentEntry.deviceId : null;
 
     // If this is a Toaster track, gather all clips from its child tracks and any MIDI sources routed to them.
-    let toasterChildIds: ReadonlySet<string> = new Set<string>();
-    if (isToaster && allTracks) {
-        toasterChildIds = collectToasterOfflineClips({
-            parentTrack: track,
-            allTracks,
-            honorMuted,
-            takeLanes: captured?.takeLanes,
-            tempoTimeline,
-            clipsToProcess,
-        });
-    }
-
-    if (allTracks && !track.midiOutputTrackId) {
-        collectRoutedMidiClipsIntoTarget({
-            targetTrackId: track.id,
-            padIndex: -1,
-            allTracks,
-            excludedSourceIds: toasterChildIds,
-            honorMuted,
-            takeLanes: captured?.takeLanes,
-            tempoTimeline,
-            clipsToProcess,
-        });
-    }
+    collectOfflineRoutedTrackClips({
+        track,
+        isToaster,
+        allTracks,
+        honorMuted,
+        takeLanes: captured?.takeLanes,
+        tempoTimeline,
+        clipsToProcess,
+    });
 
     type ScheduledMidiNote = {
         id: string;

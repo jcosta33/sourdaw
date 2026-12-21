@@ -1,9 +1,8 @@
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
-import { activeRecordingRef, type Device, type Track } from '#/modules/Arrangement/stores';
+import { activeRecordingRef } from '#/modules/Arrangement/stores';
 import {
     applyNoteExpression,
-    findMidiTransformDevice,
     isBypassedNoteReceiver,
     readAudioEngine,
     resolveDrumKitBy,
@@ -34,8 +33,9 @@ import { resolveDeviceNode } from './resolveDeviceNode';
 import { resolveHostedLiveSink } from './resolveHostedLiveSink';
 import { resolveInputDispatchFrame } from './resolveInputDispatchFrame';
 import { resolveInputEventTime, type CapturedInputEventTime } from './resolveInputEventTime';
-import { resolveInstrumentTrack } from './resolveInstrumentTrack';
 import { resolveLiveInputNoteReceiver } from './resolveLiveInputNoteReceiver';
+import { resolveLiveNoteOnTarget } from './resolveLiveNoteOnTarget';
+import { resolveLiveYeastOwner } from './resolveLiveYeastOwner';
 import { resolveNativeNoteSink } from './resolveNativeNoteSink';
 import { retireDrainOfRemovedYeast } from './retireDrainOfRemovedYeast';
 import { velocityCalibration } from './velocityCalibration';
@@ -49,25 +49,6 @@ import { voiceYeastNoteOn } from './voiceYeastNoteOn';
 const HOLD_UNTIL_NOTE_OFF_SECONDS = 60;
 
 let nextNoteInstanceSerial = 0;
-
-function resolveLiveYeastOwner(
-    targetTrack: Track | undefined,
-    instrumentTrack: Track | undefined
-): { track: Track; device: Device } | null {
-    if (targetTrack) {
-        const targetYeast = findMidiTransformDevice(targetTrack.devices);
-        if (targetYeast) {
-            return { track: targetTrack, device: targetYeast };
-        }
-    }
-    if (instrumentTrack) {
-        const destYeast = findMidiTransformDevice(instrumentTrack.devices);
-        if (destYeast) {
-            return { track: instrumentTrack, device: destYeast };
-        }
-    }
-    return null;
-}
 
 export const handleWebMidiNoteOn = inject({
     ...midiMessageHandlerDependencies,
@@ -124,15 +105,11 @@ export const handleWebMidiNoteOn = inject({
                 return;
             }
 
-            const trackState = deps.getTrackStoreState();
-            const targetTrack = trackState?.tracks.find((track) => track.id === targetTrackId);
-            const resolvedInstrument = resolveInstrumentTrack(trackState, targetTrackId);
-            if (targetTrack && resolvedInstrument === null) {
+            const noteTarget = resolveLiveNoteOnTarget(deps.getTrackStoreState(), targetTrackId);
+            if (!noteTarget) {
                 return;
             }
-            const instrumentTrack = resolvedInstrument?.instrumentTrack;
-            const instrumentTrackId = instrumentTrack?.id ?? targetTrackId;
-            const toasterChildPad = resolvedInstrument?.toasterChildPad ?? null;
+            const { targetTrack, instrumentTrack, instrumentTrackId, toasterChildPad } = noteTarget;
 
             const transport = deps.getTransportStoreValue();
             let recordingClipId: string | undefined;

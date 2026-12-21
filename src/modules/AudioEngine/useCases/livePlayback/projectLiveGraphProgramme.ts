@@ -65,14 +65,12 @@
 
 import { clipHasActiveGainEnvelope, type Track } from '#/modules/Arrangement/stores';
 import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
-import { resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
 
 import { type AudioGraphClipPlayback } from '../../models/AudioGraphBackend';
 import {
     type OfflinePpqEndpointProjector,
     type OfflineTempoAtBeatResolver,
 } from '../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
-import { isMidiTransformDevice } from '../deviceCapabilities/isMidiTransformDevice';
 import { admitNativeClipExpansion, MAX_NATIVE_TRACK_CLIPS } from '../offlineRender/admitNativeClipExpansion';
 import { projectNativeClipFade } from '../offlineRender/projectNativeClipFade';
 import { projectOfflineAudioClipPlaybacks } from '../offlineRender/projectOfflineAudioClipPlaybacks';
@@ -82,7 +80,7 @@ import { resolveTrackClipsWithComping } from '../offlineRender/resolveTrackClips
 import { frozenBake } from './frozenBake';
 import { isLiveClip, LIVE_REGION_START_BEAT } from './isLiveClip';
 import { loopSeamFrames, type LoopSeconds } from './loopSeamFrames';
-import { nativeMidiNoteSink } from './nativeMidiNoteSink';
+import { projectLiveTrackCarrierRouting } from './projectLiveTrackCarrierRouting';
 import { splitPlaybackAtLoopSeam } from './splitPlaybackAtLoopSeam';
 
 export type LiveGraphProgrammeExclusion = Readonly<{
@@ -192,21 +190,6 @@ function programmeHorizonSeconds(input: {
     return horizon;
 }
 
-function shouldMarkYeastDestinationWebVoiced(
-    track: Track,
-    midiDestinationTrack: Track | null,
-    hasYeast: boolean,
-    bakedStripIds: ReadonlySet<string>
-): midiDestinationTrack is Track {
-    if (track.kind !== 'midi' || !hasYeast || !midiDestinationTrack || midiDestinationTrack.disabled) {
-        return false;
-    }
-    if (midiDestinationTrack.id !== track.id && (track.muted || bakedStripIds.has(midiDestinationTrack.id))) {
-        return false;
-    }
-    return true;
-}
-
 function bakePlayback(
     trackId: string,
     bake: NonNullable<ReturnType<typeof frozenBake>>,
@@ -288,16 +271,14 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
     });
 
     const playbacksByStripId = new Map<string, AudioGraphClipPlayback[]>();
-    const bakesByTrackId = new Map<string, ReturnType<typeof frozenBake>>();
-    const bakedStripIds = new Set<string>();
-    for (const track of clipTracks) {
-        const bake = frozenBake({ track, readBuffer });
-        bakesByTrackId.set(track.id, bake);
-        if (bake) {
-            bakedStripIds.add(track.id);
-        }
-    }
-    const webVoicedStripIds = new Set<string>();
+    const carrierRouting = projectLiveTrackCarrierRouting({
+        clipTracks,
+        stripTracks,
+        attachedInstanceIds,
+        readBuffer,
+    });
+    const { bakesByTrackId, bakedStripIds } = carrierRouting;
+    const webVoicedStripIds = new Set(carrierRouting.webVoicedStripIds);
     const exclusions: LiveGraphProgrammeExclusion[] = [];
 
     function admit(stripId: string, playbacks: readonly AudioGraphClipPlayback[]): void {
@@ -341,20 +322,6 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
             continue;
         }
 
-        const midiDestinationTrack =
-            track.kind === 'midi' ? resolveMidiOutputDestinationTrack(stripTracks, track) : track;
-        const hasYeast = track.devices.some((device) => isMidiTransformDevice(device.type));
-        const destinationNativeVoiced =
-            midiDestinationTrack !== null &&
-            !midiDestinationTrack.disabled &&
-            !(midiDestinationTrack.id !== track.id && bakedStripIds.has(midiDestinationTrack.id)) &&
-            nativeMidiNoteSink({ track: midiDestinationTrack, attachedInstanceIds, bakedStripIds }).outcome ===
-                'voiced' &&
-            !hasYeast;
-        if (shouldMarkYeastDestinationWebVoiced(track, midiDestinationTrack, hasYeast, bakedStripIds)) {
-            webVoicedStripIds.add(midiDestinationTrack.id);
-        }
-
         // What the native strip has left to hold. Counted down across the
         // track's clips, because the engine's ceiling is the strip's and one
         // clip's expansion is what spends it.
@@ -365,20 +332,12 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
                 continue;
             }
             if (clip.type !== 'audio') {
-                if (!midiDestinationTrack || midiDestinationTrack.disabled) {
-                    continue;
-                }
-                if (
-                    midiDestinationTrack.id !== track.id &&
-                    (track.muted || bakedStripIds.has(midiDestinationTrack.id))
-                ) {
-                    continue;
-                }
                 // An instrument the engine holds takes its notes through
                 // `schedule-midi` (#3892); every other instrument programme
                 // stays on the Web Audio path (#3122).
-                if (!destinationNativeVoiced) {
-                    webVoicedStripIds.add(midiDestinationTrack.id);
+                const webVoicedDestinationId = carrierRouting.webVoicedDestinationIdByTrackId.get(track.id);
+                if (webVoicedDestinationId !== undefined) {
+                    webVoicedStripIds.add(webVoicedDestinationId);
                 }
                 continue;
             }
