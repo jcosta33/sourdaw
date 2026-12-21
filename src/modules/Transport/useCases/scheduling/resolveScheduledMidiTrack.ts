@@ -1,12 +1,15 @@
 import { findMidiTransformDevice } from '#/modules/AudioEngine/useCases';
-import { canTrackReceiveMidi, resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
+import {
+    canTrackReceiveMidi,
+    resolveMidiOutputDestinationTrack,
+    shouldWithholdTrackMidi,
+} from '#/utils/midiOutputRouting';
 
 import { noteStoredControllersTrackMuteWithheld } from '../../services/storedControllerEngagement';
 
 import { frozenBufferIdOf } from './frozenBufferIdOf';
 import { keepHeldNoteExpressionOnReceiver } from './keepHeldNoteExpressionOnReceiver';
 import { resolvePlaybackReceiverId } from './resolvePlaybackReceiverId';
-import { shouldWithholdTrackMidi } from './shouldWithholdTrackMidi';
 
 import type { Device, trackStore } from '#/modules/Arrangement/stores';
 

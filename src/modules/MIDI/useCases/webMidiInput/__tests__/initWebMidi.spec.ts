@@ -149,7 +149,9 @@ vi.mock('../subscribeToInputReset', () => ({
     subscribeToInputReset: subscribeToInputResetMock,
 }));
 
+import { createWebMidiNoteKey } from '../../../models/WebMidiTypes';
 import { pendingYeastRelease } from '../../../repositories/webMidi/pendingYeastRelease';
+import { activeNotes, channelToNote } from '../../../repositories/webMidi/state';
 import { WebMidiEventBus } from '../../../repositories/webMidi/webMidiEventBus';
 import { disposeWebMidiSubscriptions } from '../disposeWebMidiSubscriptions';
 import * as subject from '../initWebMidi';
@@ -159,7 +161,9 @@ const getTrackStripMock = vi.fn();
 describe('initWebMidi', () => {
     beforeEach(() => {
         getTrackStripMock.mockReset();
-        injectDependencies(subject.initWebMidi, { audioEngine: { getTrackStrip: getTrackStripMock } });
+        injectDependencies(subject.initWebMidi, {
+            audioEngine: { context: { currentTime: 2 }, getTrackStrip: getTrackStripMock },
+        });
         Container.set(WebMidiEventBus, { on: eventBusOnMock, emit: eventBusEmitMock });
         disposeWebMidiSubscriptions();
         initializeWebMidiMock.mockClear();
@@ -225,6 +229,50 @@ describe('initWebMidi', () => {
             ['track-a', 2, 64],
         ]);
     });
+
+    it.each(['muted', 'disabled'] as const)(
+        'releases a sounding routed note as soon as its source becomes %s, keeping its recording entry',
+        async (withheldField) => {
+            let trackSubscription: ((state: unknown) => void) | undefined;
+            trackStoreSubscribeMock.mockImplementation((callback: (state: unknown) => void) => {
+                trackSubscription = callback;
+                return () => {};
+            });
+            await subject.initWebMidi();
+            const stop = vi.fn();
+            const key = createWebMidiNoteKey(0, 60);
+            activeNotes.set(key, {
+                channel: 0,
+                note: 60,
+                trackId: 'track-a',
+                instrumentTrackId: 'dest-track',
+                startTime: 0,
+                startBeat: 0,
+                osc: { stop } as never,
+            });
+            channelToNote.set(0, key);
+
+            trackSubscription?.({
+                selectedTrackId: 'track-a',
+                tracks: [
+                    {
+                        id: 'track-a',
+                        kind: 'midi',
+                        midiOutputTrackId: 'dest-track',
+                        devices: [],
+                        clips: [],
+                        [withheldField]: true,
+                    },
+                    { id: 'dest-track', kind: 'midi', midiOutputTrackId: null, devices: [], clips: [] },
+                ],
+            });
+
+            expect(stop).toHaveBeenCalledTimes(1);
+            expect(activeNotes.has(key)).toBe(true);
+            activeNotes.clear();
+            channelToNote.clear();
+        }
+    );
 
     it('starts the hosted-sink-move watch and the input-reset release on every init', async () => {
         eventBusOnMock.mockImplementation(() => () => {});

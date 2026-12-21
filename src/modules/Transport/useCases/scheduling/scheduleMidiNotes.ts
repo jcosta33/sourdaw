@@ -43,7 +43,7 @@ import {
 import { isBeatInClipLoopWindow, resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { MAX_MIDI_DATA_7BIT, PITCH_BEND_MAX, PITCH_BEND_MIN } from '#/utils/midiData';
-import { resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
+import { resolveMidiOutputDestinationTrack, shouldWithholdTrackMidi } from '#/utils/midiOutputRouting';
 import { resolveToasterPadIndex, TOASTER_NEUTRAL_MIDI_NOTE } from '#/utils/toasterNoteProjection';
 import { getToasterSwingOffsetBeats } from '#/utils/toasterSwingProjection';
 
@@ -90,7 +90,6 @@ import { createSameFramePostQueue, type SameFramePostQueue } from './sameFramePo
 import { scheduleFrozenTrack } from './scheduleFrozenTrack';
 import { scheduleStoredControllers } from './scheduleStoredControllers';
 import { selectMidiNotesForLoopWindow } from './selectMidiNotesForLoopWindow';
-import { shouldWithholdTrackMidi } from './shouldWithholdTrackMidi';
 import { takeHeldNoteExpression } from './takeHeldNoteExpression';
 import { trackMidiFxWindow } from './trackMidiFxPassCache';
 

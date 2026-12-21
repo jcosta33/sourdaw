@@ -225,6 +225,46 @@ describe('handleWebMidiCC', () => {
         });
     });
 
+    it.each(['muted', 'disabled'] as const)(
+        'withholds a routed MPE slide from a %s source while keeping the recorded note state',
+        (withheldField) => {
+            mpe_enabled.value = true;
+            target_track_id.value = 'source-track';
+            const key = createWebMidiNoteKey(4, 60);
+            activeNotes.set(key, {
+                channel: 4,
+                note: 60,
+                trackId: 'source-track',
+                instrumentTrackId: 'dest-track',
+                startTime: 0,
+                startBeat: 0,
+            });
+            channelToNote.set(4, key);
+            const fn = handleWebMidiCC._factory(
+                make_dependencies({
+                    getTrackStoreState: () => ({
+                        tracks: [
+                            {
+                                id: 'source-track',
+                                kind: 'midi',
+                                midiOutputTrackId: 'dest-track',
+                                devices: [],
+                                [withheldField]: true,
+                            },
+                            { id: 'dest-track', kind: 'midi', midiOutputTrackId: null, devices: [] },
+                        ],
+                        selectedTrackId: 'source-track',
+                    }),
+                })
+            );
+
+            fn(4, 74, 52);
+
+            expect(apply_note_expression).not.toHaveBeenCalled();
+            expect(activeNotes.get(key)?.slide).toBe(52);
+        }
+    );
+
     it('maps CC 7 (Channel Volume) to track gain normalized to 0..1', () => {
         // CC 7 is the standard Channel Volume controller. Max (127) is full gain 1.0.
         target_track_id.value = 'track-1';
@@ -1169,6 +1209,34 @@ describe('handleWebMidiCC passing a controller through to a hosted instrument (#
         set_track_pan.mockClear();
     });
 
+    it.each(['muted', 'disabled'] as const)('withholds hosted forwarding from a %s routed source', (withheldField) => {
+        target_track_id.value = 'source-track';
+        const fn = hosted_handler({
+            getTrackStoreState: () => ({
+                tracks: [
+                    {
+                        id: 'source-track',
+                        kind: 'midi',
+                        midiOutputTrackId: 'dest-track',
+                        devices: [],
+                        [withheldField]: true,
+                    },
+                    {
+                        id: 'dest-track',
+                        kind: 'midi',
+                        midiOutputTrackId: null,
+                        devices: [{ id: 'plugin-1', type: 'external-plugin', externalInstanceId: 'i-1' }],
+                    },
+                ],
+                selectedTrackId: 'source-track',
+            }),
+        });
+
+        fn(0, 1, 90);
+
+        expect(send_native_live_midi_channel).not.toHaveBeenCalled();
+    });
+
     it('sends the controller as the raw message the keyboard sent, on its channel', () => {
         hosted_handler()(0, 1, 90);
 
@@ -1511,4 +1579,62 @@ describe('handleWebMidiCC passing a controller through to a hosted instrument (#
             expect(levainHandleCc).toHaveBeenCalledWith(64, 127, LIVE_DISPATCH_FRAME);
         });
     });
+
+    it.each(['muted', 'disabled'] as const)(
+        'withholds routed Grand Boule and Levain CC from a %s source',
+        (withheldField) => {
+            target_track_id.value = 'source-track';
+            const emit = vi.fn(async () => undefined);
+            const levainHandleCc = vi.fn();
+            const sendNativeLiveMidiControl = vi.fn(async () => true);
+            get_track_strip.mockImplementation((trackId: string) => {
+                if (trackId !== 'dest-track') {
+                    return null;
+                }
+                return {
+                    deviceNodes: [
+                        {
+                            type: 'levain',
+                            deviceId: 'lev-dest',
+                            levainControls: { ready: true, handleCc: levainHandleCc },
+                        },
+                    ],
+                };
+            });
+            const fn = handleWebMidiCC._factory(
+                make_dependencies({
+                    eventBus: { emit, on: () => () => {} },
+                    sendNativeLiveMidiControl,
+                    getTrackStoreState: () => ({
+                        tracks: [
+                            {
+                                id: 'source-track',
+                                kind: 'midi',
+                                midiOutputTrackId: 'dest-track',
+                                devices: [],
+                                sends: [],
+                                [withheldField]: true,
+                            },
+                            {
+                                id: 'dest-track',
+                                kind: 'midi',
+                                midiOutputTrackId: null,
+                                devices: [
+                                    { id: 'gb-dest', type: 'grand-boule' },
+                                    { id: 'lev-dest', type: 'levain' },
+                                ],
+                            },
+                        ],
+                        selectedTrackId: 'source-track',
+                    }),
+                })
+            );
+
+            fn(0, 64, 127);
+
+            expect(levainHandleCc).not.toHaveBeenCalled();
+            expect(sendNativeLiveMidiControl).not.toHaveBeenCalled();
+            expect(emit).not.toHaveBeenCalledWith('midi.pedalCc', expect.anything());
+        }
+    );
 });

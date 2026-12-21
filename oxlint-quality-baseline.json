@@ -13934,14 +13934,6 @@
             "count": 1
         }
     },
-    "src/modules/MIDI/repositories/webMidi/releaseAllActiveNotes.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        }
-    },
     "src/modules/MIDI/repositories/webMidi/routeYeastNoteOffToInstrument.ts": {
         "eslint/max-params": {
             "count": 1

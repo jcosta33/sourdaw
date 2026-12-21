@@ -7,9 +7,22 @@ export type MidiOutputRoutingTrack = {
 
 export type MidiOutputRouteValidation = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
+export type MidiOutputWithholdingTrack = MidiOutputRoutingTrack & {
+    readonly muted?: boolean;
+    readonly sends?: readonly { readonly busId: string; readonly preFader: boolean }[];
+};
+
 /** Whether `track` is a MIDI track eligible to receive routed MIDI events. */
 export function canTrackReceiveMidi(track: { readonly kind: string }): boolean {
     return track.kind === 'midi';
+}
+
+/** Whether a track's own MIDI is withheld, allowing a muted cue send only to a live bus. */
+export function shouldWithholdTrackMidi(track: MidiOutputWithholdingTrack, busTrackIds: ReadonlySet<string>): boolean {
+    if (track.disabled) {
+        return true;
+    }
+    return track.muted === true && !(track.sends ?? []).some((send) => send.preFader && busTrackIds.has(send.busId));
 }
 
 /** Whether routing `sourceTrackId` to `destinationTrackId` would introduce a routing cycle. */

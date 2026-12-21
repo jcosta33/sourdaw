@@ -24,6 +24,7 @@ import { releaseCapturedYeastVoices } from '../../repositories/webMidi/releaseCa
 import { activeNotes, channelToNote } from '../../repositories/webMidi/state';
 
 import { handleWebMidiNoteOff } from './handleWebMidiNoteOff';
+import { isRoutedLiveInputWithheld } from './isRoutedLiveInputWithheld';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { recordHeldNoteExpression } from './recordHeldNoteExpression';
 import { resolveAdmittedEventPosition } from './resolveAdmittedEventPosition';
@@ -160,6 +161,13 @@ export const handleWebMidiNoteOn = inject({
 
             if (mpeEnabled && channel >= 1) {
                 channelToNote.set(channel, noteKey);
+            }
+
+            // The note remains registered so its recording and its future
+            // note-off survive a mute; only voicing on the routed destination
+            // is withheld while the source track is muted or disabled.
+            if (isRoutedLiveInputWithheld(deps.getTrackStoreState(), targetTrackId)) {
+                return;
             }
 
             // A note starts under the bend its channel holds. The engines reset a

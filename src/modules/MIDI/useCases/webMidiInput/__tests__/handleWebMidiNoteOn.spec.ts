@@ -2823,6 +2823,47 @@ describe('handleWebMidiNoteOn', () => {
             expect(start_faust_note).not.toHaveBeenCalled();
             expect(schedule_drum_kit_note).not.toHaveBeenCalled();
         });
+
+        it.each(['muted', 'disabled'] as const)(
+            'withholds the child pad of a Toaster child whose input track is %s',
+            async (withheldField) => {
+                const toaster_note_on = vi.fn();
+                const strip = {
+                    gainNode: {},
+                    deviceNodes: [
+                        {
+                            type: 'toaster',
+                            deviceId: 'toaster-1',
+                            toasterControls: { ready: true, noteOn: toaster_note_on },
+                        },
+                    ],
+                };
+                ensure_track_strip.mockReturnValue(strip);
+                target_track_id.value = 'child-1';
+                const fn = handleWebMidiNoteOn._factory(
+                    make_dependencies({
+                        getTrackStoreState: () => ({
+                            tracks: [
+                                { id: 'parent', devices: [{ id: 'toaster-1', type: 'toaster' }] },
+                                {
+                                    id: 'child-1',
+                                    parentId: 'parent',
+                                    kind: 'midi',
+                                    devices: [],
+                                    sends: [],
+                                    [withheldField]: true,
+                                },
+                            ],
+                            selectedTrackId: 'child-1',
+                        }),
+                    })
+                );
+
+                await fn(0, 60, 100);
+
+                expect(toaster_note_on).not.toHaveBeenCalled();
+            }
+        );
     });
 
     // Note-off and panic release the very node the note-on played. With two
@@ -2954,6 +2995,42 @@ describe('handleWebMidiNoteOn', () => {
                 { detune: 15, release: 0.4 }
             );
         });
+
+        it.each(['muted', 'disabled'] as const)(
+            'withholds a routed note-on from a %s source before touching the destination instrument',
+            async (withheldField) => {
+                target_track_id.value = 'source-track';
+                ensure_track_strip.mockReturnValue({ gainNode: { id: 'dest-gain' }, deviceNodes: [] });
+                const getSynthParamsForTrack = vi.fn(() => ({ detune: 15, release: 0.4 }));
+                const scheduleNote = vi.fn(() => null);
+                const fn = handleWebMidiNoteOn._factory(
+                    make_dependencies({
+                        getSynthParamsForTrack,
+                        scheduleNote,
+                        getTrackStoreState: () => ({
+                            tracks: [
+                                {
+                                    id: 'source-track',
+                                    kind: 'midi',
+                                    midiOutputTrackId: 'dest-track',
+                                    devices: [],
+                                    clips: [],
+                                    [withheldField]: true,
+                                },
+                                { id: 'dest-track', kind: 'midi', midiOutputTrackId: null, devices: [], clips: [] },
+                            ],
+                            selectedTrackId: 'source-track',
+                        }),
+                    })
+                );
+
+                await fn(0, 60, 100);
+
+                expect(ensure_track_strip).not.toHaveBeenCalled();
+                expect(getSynthParamsForTrack).not.toHaveBeenCalled();
+                expect(scheduleNote).not.toHaveBeenCalled();
+            }
+        );
 
         it('plays nothing when midiOutputTrackId is broken or forms a cycle and leaves activeNotes/channelToNote empty', async () => {
             target_track_id.value = 'source-track';

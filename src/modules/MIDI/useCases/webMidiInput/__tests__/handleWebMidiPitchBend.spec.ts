@@ -771,4 +771,47 @@ describe('handleWebMidiPitchBend passing the wheel through to a hosted instrumen
             expect(setTargetAtTime).not.toHaveBeenCalled();
         }
     });
+
+    it.each(['muted', 'disabled'] as const)(
+        'withholds routed pitch-bend expression from a %s source',
+        (withheldField) => {
+            target_track_id.value = 'source-track';
+            const setTargetAtTime = vi.fn();
+            const key = createWebMidiNoteKey(2, 64);
+            activeNotes.set(key, {
+                channel: 2,
+                note: 64,
+                trackId: 'source-track',
+                instrumentTrackId: 'dest-track',
+                startTime: 0,
+                startBeat: 0,
+                osc: { detune: { setTargetAtTime } } as never,
+            });
+            channelToNote.set(2, key);
+            const getSynthParamsForTrack = vi.fn(() => ({ detune: 12 }));
+            const fn = handleWebMidiPitchBend._factory(
+                make_dependencies({
+                    getSynthParamsForTrack,
+                    getTrackStoreState: () => ({
+                        tracks: [
+                            {
+                                id: 'source-track',
+                                kind: 'midi',
+                                midiOutputTrackId: 'dest-track',
+                                devices: [],
+                                [withheldField]: true,
+                            },
+                            { id: 'dest-track', kind: 'midi', midiOutputTrackId: null, devices: [] },
+                        ],
+                        selectedTrackId: 'source-track',
+                    }),
+                })
+            );
+
+            fn(2, 0, 96);
+
+            expect(apply_note_expression).not.toHaveBeenCalled();
+            expect(setTargetAtTime).not.toHaveBeenCalled();
+        }
+    );
 });

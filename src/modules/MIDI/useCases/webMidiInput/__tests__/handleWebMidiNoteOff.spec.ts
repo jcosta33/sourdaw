@@ -2250,3 +2250,122 @@ describe('handleWebMidiNoteOff recording held MPE expression', () => {
         expect(toaster.toasterControls.noteOn).not.toHaveBeenCalled();
     });
 });
+
+describe('handleWebMidiNoteOff with a routed source withheld from voicing', () => {
+    function routedTracks(withheldField: 'muted' | 'disabled', withheld: boolean) {
+        return {
+            tracks: [
+                {
+                    id: 'track-1',
+                    kind: 'midi',
+                    midiOutputTrackId: 'dest-track',
+                    armed: true,
+                    devices: [],
+                    clips: [{ id: 'clip-1', type: 'midi', startBeat: 0, endBeat: 8 }],
+                    [withheldField]: withheld,
+                },
+                { id: 'dest-track', kind: 'midi', midiOutputTrackId: null, devices: [], clips: [] },
+            ],
+            selectedTrackId: 'track-1',
+        };
+    }
+
+    it.each(['muted', 'disabled'] as const)(
+        'still records an incoming routed note without voicing the destination while the source is %s',
+        async (withheldField) => {
+            activeNotes.clear();
+            channelToNote.clear();
+            ensure_track_strip.mockReturnValue({ gainNode: {}, deviceNodes: [] });
+            const scheduleNote = vi.fn(() => null);
+            const appendRecordedMidiNote = vi.fn();
+            const state = routedTracks(withheldField, true);
+            const deps = make_dependencies({
+                getTrackStoreState: () => state,
+                getTransportStoreValue: () => ({
+                    isRecording: true,
+                    overdubEnabled: false,
+                    isLooping: false,
+                    tempo: 120,
+                }),
+                playheadPositionRef: { current: 0 },
+                createMidiNote: (pitch: number, startBeat: number, duration: number, velocity: number) => ({
+                    id: 'note-1',
+                    pitch,
+                    startBeat,
+                    duration,
+                    velocity,
+                }),
+                appendRecordedMidiNote,
+            });
+            const noteOff = handleWebMidiNoteOff._factory(deps);
+            const noteOn = handleWebMidiNoteOn._factory({
+                ...deps,
+                handleWebMidiNoteOff: noteOff,
+                stepRecordNoteOn: () => {},
+                scheduleNote,
+                scheduleKitNote: () => null,
+                getDrumKitByIndex: () => null,
+                getDrumKitDefByIndex: () => null,
+                scheduleDrumKitNote: () => {},
+            });
+
+            await noteOn(0, 60, 100);
+            await noteOff(0, 60, 0);
+
+            expect(scheduleNote).not.toHaveBeenCalled();
+            expect(appendRecordedMidiNote).toHaveBeenCalledTimes(1);
+            expect(appendRecordedMidiNote).toHaveBeenCalledWith({
+                clipId: 'clip-1',
+                note: expect.objectContaining({ pitch: 60, velocity: 100 }),
+            });
+        }
+    );
+
+    it.each(['muted', 'disabled'] as const)(
+        'still releases the destination voice when its routed source becomes %s after note-on',
+        async (withheldField) => {
+            activeNotes.clear();
+            channelToNote.clear();
+            ensure_track_strip.mockReturnValue({ gainNode: {}, deviceNodes: [] });
+            let withheld = false;
+            const state = routedTracks(withheldField, withheld);
+            const stop = vi.fn();
+            const scheduleNote = vi.fn(() => ({ stop }) as never);
+            const deps = make_dependencies({
+                getTrackStoreState: () => ({
+                    ...state,
+                    tracks: state.tracks.map((track) =>
+                        track.id === 'track-1' ? { ...track, [withheldField]: withheld } : track
+                    ),
+                }),
+                getTransportStoreValue: () => ({
+                    isRecording: false,
+                    overdubEnabled: false,
+                    isLooping: false,
+                    tempo: 120,
+                }),
+                getSynthParamsForTrack: () => ({ detune: 0, release: 0.3 }),
+            });
+            const noteOff = handleWebMidiNoteOff._factory(deps);
+            const noteOn = handleWebMidiNoteOn._factory({
+                ...deps,
+                handleWebMidiNoteOff: noteOff,
+                stepRecordNoteOn: () => {},
+                scheduleNote,
+                scheduleKitNote: () => null,
+                getDrumKitByIndex: () => null,
+                getDrumKitDefByIndex: () => null,
+                scheduleDrumKitNote: () => {},
+            });
+
+            await noteOn(0, 60, 100);
+            expect(scheduleNote).toHaveBeenCalledTimes(1);
+            withheld = true;
+
+            await noteOff(0, 60, 0);
+
+            expect(stop).toHaveBeenCalledTimes(1);
+            expect(activeNotes.size).toBe(0);
+        }
+    );
+});

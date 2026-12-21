@@ -22,6 +22,7 @@ import { readLiveRegisteredStateRows } from '../recordedControllerTake/readLiveR
 import { forwardLiveChannelMessageToHostedSink } from './forwardLiveChannelMessageToHostedSink';
 import { isCapturedByMidiLearn, type MidiLearnSnapshot } from './isCapturedByMidiLearn';
 import { isOwnedByMidiMapping } from './isOwnedByMidiMapping';
+import { isRoutedLiveInputWithheld } from './isRoutedLiveInputWithheld';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { readPedalLift } from './readPedalLift';
 import { recordChannelEvent } from './recordChannelEvent';
@@ -197,6 +198,8 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
                 return;
             }
 
+            const routedInputWithheld = isRoutedLiveInputWithheld(deps.getTrackStoreState(), getTargetTrackId());
+
             if (getMpeEnabled() && cc === MPE_SLIDE_CC && channel >= MPE_FIRST_MEMBER_CHANNEL) {
                 setMemberExpression(channel, { slide: value });
                 const eventTime = resolveInputEventTime({ timeStamp });
@@ -207,23 +210,25 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
                     if (noteData) {
                         recordHeldNoteExpression(noteData, { dimension: 'slide', value, eventTime });
                         noteData.slide = value;
-                        // Reach the instrument voice through the one expression
-                        // surface the scheduled path also uses (audit MD-2).
-                        applyNoteExpression({
-                            trackId: noteData.instrumentTrackId,
-                            note: noteData.note,
-                            channel: noteData.channel,
-                            expression: {
-                                pitchBend: noteData.pitchBend,
-                                pressure: noteData.pressure,
-                                slide: noteData.slide,
-                            },
-                            // Expression now shares the note events' serial
-                            // tail (audit MD-3), so it can be voiced a turn or
-                            // more after it arrived. Addressing its own arrival
-                            // frame keeps it landing where it was performed.
-                            sampleFrame: resolveInputDispatchFrame({ eventTime }),
-                        });
+                        if (!routedInputWithheld) {
+                            // Reach the instrument voice through the one expression
+                            // surface the scheduled path also uses (audit MD-2).
+                            applyNoteExpression({
+                                trackId: noteData.instrumentTrackId,
+                                note: noteData.note,
+                                channel: noteData.channel,
+                                expression: {
+                                    pitchBend: noteData.pitchBend,
+                                    pressure: noteData.pressure,
+                                    slide: noteData.slide,
+                                },
+                                // Expression now shares the note events' serial
+                                // tail (audit MD-3), so it can be voiced a turn or
+                                // more after it arrived. Addressing its own arrival
+                                // frame keeps it landing where it was performed.
+                                sampleFrame: resolveInputDispatchFrame({ eventTime }),
+                            });
+                        }
                     }
                 }
                 return;
@@ -244,6 +249,10 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
                 readAudioEngine().setTrackGain(targetTrackId, controlChange.normalized);
             } else if (controlChange.cc === CC_PAN) {
                 readAudioEngine().setTrackPan(targetTrackId, (controlChange.normalized * 2 - 1) * PAN_RANGE);
+            }
+
+            if (routedInputWithheld) {
+                return;
             }
 
             // The frame the notes around this controller are voiced at, so a pedal

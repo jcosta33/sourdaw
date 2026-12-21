@@ -1,9 +1,8 @@
 import { isMidiTransformDevice } from '#/modules/AudioEngine/useCases';
-import { resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
+import { resolveMidiOutputDestinationTrack, shouldWithholdTrackMidi } from '#/utils/midiOutputRouting';
 
 import { frozenBufferIdOf } from './frozenBufferIdOf';
 import { resolveStoredControllerClips } from './resolveStoredControllerClips';
-import { shouldWithholdTrackMidi } from './shouldWithholdTrackMidi';
 
 import type { trackStore } from '#/modules/Arrangement/stores';
 import type { MidiStoreState } from '#/modules/MIDI/stores';

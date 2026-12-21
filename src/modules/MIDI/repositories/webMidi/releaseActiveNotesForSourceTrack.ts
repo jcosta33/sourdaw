@@ -1,0 +1,16 @@
+import { releaseActiveNoteVoice, type ActiveNoteReleaseInput } from './releaseActiveNoteVoice';
+import { activeNotes } from './state';
+
+/**
+ * Release the sounding voices of notes originating on one source track, while
+ * keeping their held entries for recording and the key-up that follows. Used
+ * when a routed source is muted or disabled: its own strip no longer silences
+ * the destination instrument it routed its notes to.
+ */
+export function releaseActiveNotesForSourceTrack(sourceTrackId: string, input: ActiveNoteReleaseInput): void {
+    for (const noteData of activeNotes.values()) {
+        if (noteData.trackId === sourceTrackId) {
+            releaseActiveNoteVoice(noteData, input);
+        }
+    }
+}

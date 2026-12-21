@@ -3,6 +3,7 @@ import { type sendNativeLiveMidiChannel } from '#/modules/AudioEngine/useCases';
 
 import { getTargetTrackId } from '../../repositories/webMidi/getTargetTrackId';
 
+import { isRoutedLiveInputWithheld } from './isRoutedLiveInputWithheld';
 import { readHoldsLetGoByMessage } from './readHoldsLetGoByMessage';
 import { releaseLiveHoldsReportingFailure, type LiveHoldReleaseDependencies } from './releaseLiveHoldsReportingFailure';
 import { resolveHostedLiveSink } from './resolveHostedLiveSink';
@@ -103,6 +104,10 @@ export function forwardLiveChannelMessageToHostedSink(
     // A pad child's notes sound on its parent, so the sink is the instrument track's.
     const instrumentTrack = resolveInstrumentTrack(trackState, targetTrackId)?.instrumentTrack;
     if (!instrumentTrack) {
+        return;
+    }
+    if (isRoutedLiveInputWithheld(trackState, targetTrackId)) {
+        releaseWhatAParkedLiftLetsGo(deps, instrumentTrack, input, targetTrack);
         return;
     }
     const hostedSink = resolveHostedLiveSink(instrumentTrack, deps, targetTrack);
