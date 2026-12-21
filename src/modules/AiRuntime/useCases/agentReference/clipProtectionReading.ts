@@ -186,6 +186,7 @@ function getProtectedReferenceTexts(prompt: string, context: ProjectContext): Pr
         if (
             range === null ||
             !slot.strict ||
+            slot.stateVerb !== null ||
             completeVerbStarts.has(range.start) ||
             !opensProtectionClause(slot, quoteScan.maskedText, range)
         ) {

@@ -67,3 +67,21 @@ describe('clipProtectionReading.namesClip', () => {
         expect(clipProtectionReading.namesClip(text, context)).toBe(expected);
     });
 });
+
+describe('clipProtectionReading.read', () => {
+    it.each(["don't mute Lead Part", "don't lock Lead Part", "don't lock Lead"])(
+        'does not protect the clip named by the state-verb prohibition "%s"',
+        (prompt) => {
+            expect(clipProtectionReading.read(prompt, context).clips).toEqual([]);
+        }
+    );
+
+    it.each(["don't change Lead Part", 'leave Lead Part unchanged'])(
+        'still protects the clip named by the ordinary protection "%s"',
+        (prompt) => {
+            expect(clipProtectionReading.read(prompt, context).clips).toEqual([
+                { id: leadPart.id, name: leadPart.name },
+            ]);
+        }
+    );
+});

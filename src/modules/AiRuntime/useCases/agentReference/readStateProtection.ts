@@ -1,7 +1,11 @@
 import { protectionAccumulator, type Accumulator } from './protectionAccumulator';
+import { CONNECTIVE_WORDS, KIND_NOUNS, protectionObjectForms } from './protectionObjectForms';
 import { type Range, type Slot } from './readProtectionSlots';
 import { type NamedRange, slotReferences } from './readSlotReferences';
+import { trackPositions } from './readTrackPosition';
 import { type SlotReading } from './SlotReading';
+
+const { isControl } = protectionObjectForms;
 
 /**
  * A negated state verb ("don't mute Keys or Drums") keeps that state of each owner a member names bare, never the whole
@@ -21,6 +25,52 @@ function keepOnlyStateVerb(reading: SlotReading, stateVerb: string | null): void
 /** The controls a slot keeps of a member it does not list controls for: its negated state verb, or none (the whole). */
 function readStateControls(slot: Slot): string[] {
     return slot.stateVerb === null ? [] : [slot.stateVerb];
+}
+
+function readVcaMemberTracks(input: {
+    slot: Slot;
+    memberKind: string;
+    references: readonly NamedRange[];
+    range: Range;
+    vcaGroups: ReadonlyMap<string, readonly string[]>;
+}): string[] {
+    const { slot, memberKind, references, range, vcaGroups } = input;
+    if (slot.stateVerb === null || memberKind !== 'bound') {
+        return [];
+    }
+    return slotReferences.readVcaMemberTracks(references, range, vcaGroups, []);
+}
+
+function recordVcaMember(
+    reading: SlotReading,
+    member: { kind: string; controls?: readonly string[] },
+    pending: readonly string[],
+    vcaTrackIds: readonly string[]
+): void {
+    if (member.kind !== 'bound' || vcaTrackIds.length === 0) {
+        return;
+    }
+    const memberControls = member.controls ?? [];
+    reading.vcaMembers.push({
+        trackIds: [...new Set(vcaTrackIds)],
+        controls: [...new Set([...pending, ...memberControls])],
+    });
+}
+
+/** A member that names only a track position, in a closed protection, when nothing beside the position states a control. */
+function readPositionMember(lowered: string, slot: Slot): { kind: 'position'; text: string } | null {
+    if (!slot.strict) {
+        return null;
+    }
+    const position = trackPositions.read(lowered);
+    if (position === undefined) {
+        return null;
+    }
+    const leftover = lowered
+        .replace(position, ' ')
+        .split(/\s+/u)
+        .filter((word) => word.length > 0 && !CONNECTIVE_WORDS.has(word) && !isControl(word) && !KIND_NOUNS.has(word));
+    return leftover.length === 0 ? { kind: 'position', text: position.replace(/^the\s+/u, '') } : null;
 }
 
 /** The clause of a negated state verb whose every member binds an owner, leaving none unread or handed off. */
@@ -56,6 +106,11 @@ function protectStrictSlot(input: {
     )) {
         protectionAccumulator.protectControls(found, trackId, stateControls);
     }
+    for (const member of reading.vcaMembers) {
+        for (const trackId of member.trackIds) {
+            protectionAccumulator.protectControls(found, trackId, member.controls);
+        }
+    }
     return [...found.wholeTrackIds];
 }
 
@@ -63,6 +118,9 @@ function protectStrictSlot(input: {
 export const stateProtectionReading = {
     keepOnlyStateVerb,
     readStateControls,
+    readPositionMember,
+    readVcaMemberTracks,
+    recordVcaMember,
     readResolvedStateClause,
     protectStrictSlot,
 } as const;

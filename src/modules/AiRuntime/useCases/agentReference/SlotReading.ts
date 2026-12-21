@@ -33,6 +33,8 @@ export type SlotReading = {
     unresolved: string[];
     selection: SelectionMember[];
     bound: BoundMember[];
+    /** The tracks of a VCA group named by a state-verb prohibition, with their member's stated controls. */
+    vcaMembers: Array<{ trackIds: string[]; controls: string[] }>;
     /** Controls the slot lists with no owner ("except for the fader"). */
     controls: string[];
 };

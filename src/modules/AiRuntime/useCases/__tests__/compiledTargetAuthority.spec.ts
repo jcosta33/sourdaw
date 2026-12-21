@@ -1222,6 +1222,18 @@ describe('a compiled clip rename answers to the request that names its source', 
         expect(result.actions).toEqual([]);
         expect(result.rejections).not.toEqual([]);
     });
+
+    it.each(["rename Lead to Bridge Solo; don't lock Lead", "rename Lead to Bridge Solo; don't mute Lead"])(
+        'does not refuse the rename because a state-verb prohibition names the clip in "%s"',
+        (prompt) => {
+            const result = renameClip(prompt, 'Lead');
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([
+                { type: 'renameClip', payload: { clipId: 'clip-rename-lead', name: 'Bridge Solo' } },
+            ]);
+        }
+    );
 });
 
 function roleTrack(
@@ -5875,4 +5887,31 @@ describe('a figure stated before every track of a coordinated pair is read for e
             expect(targetsOf(result)).toEqual([mixVocals.id]);
         }
     );
+});
+
+const vcaStateContext: ProjectContext = {
+    ...mixContext,
+    vcaGroups: [
+        {
+            id: 'vca-mix-strings',
+            name: 'Strings',
+            gain: 1,
+            muted: false,
+            trackIds: [mixKeys.id, mixBass.id],
+        },
+    ],
+};
+
+describe('a VCA member states its own control in a state-verb prohibition', () => {
+    it("refuses solo Keys when 'solo Strings' is prohibited", () => {
+        const result = compileAndBridge(
+            "don't mute Strings or solo Strings, solo Keys",
+            [trackItem('soloTrack', mixKeys, { soloed: true })],
+            [],
+            vcaStateContext
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).not.toEqual([]);
+    });
 });

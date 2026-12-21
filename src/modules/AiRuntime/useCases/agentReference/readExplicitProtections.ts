@@ -112,7 +112,8 @@ type MemberInput = {
 /**
  * Whether a member of a negated state verb states only a track position ("don't mute track 2", "or #2", "the 2nd
  * track", "the second track"). The compiled-target authority's negated-action reading holds that position within its
- * own sentence, so the protection reader neither binds it nor reports it unresolved.
+ * own sentence where the action's intent phrase reads a numeric track target; lock and unlock name a clip in theirs,
+ * so a lock/unlock clause naming only a track is still handed off here.
  */
 function handsOffTrackPosition(input: MemberInput): boolean {
     const { phrase, slot, tokens } = input;
@@ -121,22 +122,6 @@ function handsOffTrackPosition(input: MemberInput): boolean {
     }
     const leftover = trackPositions.blank(phrase.toLocaleLowerCase()).match(/[\p{L}\p{N}]+/gu) ?? [];
     return leftover.every((word) => CONNECTIVE_WORDS.has(word) || KIND_NOUNS.has(word) || isMemberControl(word, slot));
-}
-
-/** A member that names only a track position, in a closed protection, when nothing beside the position states a control. */
-function readPositionMember(lowered: string, slot: Slot): MemberReading | null {
-    if (!slot.strict) {
-        return null;
-    }
-    const position = trackPositions.read(lowered);
-    if (position === undefined) {
-        return null;
-    }
-    const leftover = lowered
-        .replace(position, ' ')
-        .split(/\s+/u)
-        .filter((word) => word.length > 0 && !CONNECTIVE_WORDS.has(word) && !isControl(word) && !KIND_NOUNS.has(word));
-    return leftover.length === 0 ? { kind: 'position', text: position.replace(/^the\s+/u, '') } : null;
 }
 
 /** What one member of a protection's list names: a position, a selection, a bound object, or an unbound object form. */
@@ -152,7 +137,7 @@ function readMember(input: MemberInput): MemberReading {
     }
     const content = tokens.filter((token) => !CONNECTIVE_WORDS.has(token.lower));
     const controls = content.filter((token) => isMemberControl(token.lower, slot)).map((token) => token.lower);
-    const position = readPositionMember(lowered, slot);
+    const position = stateProtectionReading.readPositionMember(lowered, slot);
     if (position !== null) {
         return position;
     }
@@ -309,7 +294,9 @@ function applySlotMember(
     range: MemberRange,
     parsed: ReturnType<typeof parseSlotMember>,
     references: readonly NamedRange[],
-    trackIds: ReadonlySet<string>
+    trackIds: ReadonlySet<string>,
+    slot: Slot,
+    vcaGroups: ReadonlyMap<string, readonly string[]>
 ): void {
     const { member, tokens, complete } = parsed;
     state.reading.complete &&= complete;
@@ -334,7 +321,19 @@ function applySlotMember(
         state.reading.selection.push(selection);
         state.lastOwner = adoptControls(selection, takePendingControls(state));
     } else {
-        applyOwnerMember(state, member, (bound) => readBoundTrackMember(bound, references, range, trackIds));
+        const vcaTrackIds = stateProtectionReading.readVcaMemberTracks({
+            slot,
+            memberKind: member.kind,
+            references,
+            range,
+            vcaGroups,
+        });
+        applyOwnerMember(
+            state,
+            member,
+            (bound) => readBoundTrackMember(bound, references, range, trackIds),
+            vcaTrackIds
+        );
     }
     state.namedBefore ||= tokens.some(isBoundToken);
 }
@@ -356,7 +355,8 @@ function readUnclaimedControls(state: SlotMemberState): string[] {
 function applyOwnerMember(
     state: SlotMemberState,
     member: MemberReading,
-    readBound: (member: MemberReading) => ReturnType<typeof readBoundTrackMember>
+    readBound: (member: MemberReading) => ReturnType<typeof readBoundTrackMember>,
+    vcaTrackIds: readonly string[]
 ): void {
     const pending = takePendingControls(state);
     state.lastOwner = null;
@@ -381,6 +381,8 @@ function applyOwnerMember(
             state.reading.uniqueTrackOwners &&= owner.uniqueOwner;
             state.reading.bound.push(owner.member);
             state.lastOwner = adoptControls(owner.member, pending);
+        } else {
+            stateProtectionReading.recordVcaMember(state.reading, member, pending, vcaTrackIds);
         }
     }
 }
@@ -457,9 +459,11 @@ function readSlotMembers(input: {
         unresolved: [],
         selection: [],
         bound: [],
+        vcaMembers: [],
         controls: [],
     };
     const bounds = protectionMemberRanges.read(masked, slot);
+    const vcaGroups = new Map((context.vcaGroups ?? []).map((group) => [group.id, group.trackIds]));
     // Controls listed before their owner ("the fader and pan of Vocals") wait for it; ones after an owner that
     // names a control ("the Vocals pan and fader") join it. An owner protected whole never narrows to them. A
     // negated state verb waits first, as a control listed before the first owner ("don't mute and solo Keys").
@@ -480,7 +484,7 @@ function readSlotMembers(input: {
         const parsed = parseSlotMember({ prompt, blanked, masked, slot, range, objects, familyTrackIds });
         const before = readingSignature(state);
         const parkedBefore = reading.unreadContinuations.length;
-        applySlotMember(state, range, parsed, references, trackIds);
+        applySlotMember(state, range, parsed, references, trackIds, slot, vcaGroups);
         // A member parked as an unread continuation after `then` changes the signature but protects nothing.
         const parked = reading.unreadContinuations.length > parkedBefore;
         recordMemberClosers({

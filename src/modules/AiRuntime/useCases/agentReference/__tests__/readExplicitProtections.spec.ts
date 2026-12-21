@@ -840,6 +840,19 @@ describe('readExplicitProtections', () => {
                 readExplicitProtections('turn Drums down 3 dB and leave Bass alone except Strings', context)
             ).toMatchObject({ unresolved: [], protectedTrackIds: [bass.id] });
         });
+
+        it.each([
+            ["don't mute Strings", ['muteTrack']],
+            ["don't mute Strings or solo Strings", ['muteTrack', 'soloTrack']],
+        ])('keeps the controls its members state for "%s"', (prompt, actionTypes) => {
+            expect(readExplicitProtections(prompt, context)).toEqual({
+                ...NOTHING,
+                protectedControls: [
+                    { trackId: keys.id, actionTypes },
+                    { trackId: bass.id, actionTypes },
+                ],
+            });
+        });
     });
 
     describe('intact exempts only a quality', () => {
