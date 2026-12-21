@@ -60,10 +60,10 @@ import {
 } from '#/modules/Automation/useCases';
 import { initBacteriaModAssignmentsPersistence, initBacteriaSubscribers } from '#/modules/Bacteria/useCases';
 import { initBrowserAi, initRaveModels } from '#/modules/BrowserAi/useCases';
+import { configureCollaborationAssetOwner } from '#/modules/Collaboration/ports';
 import {
     canExecuteCommandBatch,
     canMutateBranchMetadata,
-    configureCollaborationAssetOwner,
     configureDurableAssetCommitProof,
     getAssetTransfer,
     leaveSession,
@@ -98,7 +98,8 @@ import { setCrumbsEventBus } from '#/modules/Crumbs/stores';
 import { initCrumbsDeviceStatePersistence, syncCrumbsNativeInstances } from '#/modules/Crumbs/useCases';
 import { findFermenterDevice, setFermenterMappedParam, setFermenterDependencies } from '#/modules/Fermenter/useCases';
 import { initGrandBouleDocumentReconciliation } from '#/modules/GrandBoule/useCases';
-import { configureLevainZoneTableBuilder } from '#/modules/Levain/useCases';
+import { initGrinderSubscribers } from '#/modules/Grinder/useCases';
+import { configureLevainZoneTableBuilder } from '#/modules/Levain/ports';
 import {
     prepareMidiGlobalTimeTransaction,
     prepareMidiTimeStateRestore,
@@ -437,6 +438,7 @@ function startDeviceStateSubscribers(): void {
     // appearance already carries the routing table read back from the document:
     // `modAssignments` is a routing table, not a number `parameterValues` can hold.
     initBacteriaModAssignmentsPersistence();
+    initGrinderSubscribers({ eventBus, logger });
     composeGrandBoule({ eventBus, logger });
     // Beside the load subscriber it mirrors: a peer's device-state commit, an undo,
     // or a bulk load rewrites the document without re-running any app action, so the
