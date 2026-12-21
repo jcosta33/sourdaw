@@ -381,9 +381,8 @@ function applyOwnerMember(
             state.reading.uniqueTrackOwners &&= owner.uniqueOwner;
             state.reading.bound.push(owner.member);
             state.lastOwner = adoptControls(owner.member, pending);
-        } else {
-            stateProtectionReading.recordVcaMember(state.reading, member, pending, vcaTrackIds);
         }
+        stateProtectionReading.recordVcaMember(state.reading, member, pending, vcaTrackIds);
     }
 }
 

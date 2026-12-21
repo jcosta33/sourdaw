@@ -911,6 +911,23 @@ describe('readExplicitProtections', () => {
                 { trackId: bass.id, actionTypes: ['muteTrack'] },
             ]);
         });
+
+        it('keeps VCA state protection when a track shares the group name', () => {
+            const stringsTrack = createTrack('track-strings', 'Strings');
+            const collision = { ...context, tracks: [...context.tracks, stringsTrack] };
+
+            const reading = readExplicitProtections("don't mute Strings", collision);
+            expect(reading.protectedTrackIds).toEqual([]);
+            expect(reading.protectedControls).toEqual([
+                { trackId: stringsTrack.id, actionTypes: ['muteTrack'] },
+                { trackId: keys.id, actionTypes: ['muteTrack'] },
+                { trackId: bass.id, actionTypes: ['muteTrack'] },
+            ]);
+
+            const whole = readExplicitProtections('leave Strings alone', collision);
+            expect(whole.protectedTrackIds).toHaveLength(3);
+            expect(new Set(whole.protectedTrackIds)).toEqual(new Set([stringsTrack.id, keys.id, bass.id]));
+        });
     });
 
     describe('intact exempts only a quality', () => {
