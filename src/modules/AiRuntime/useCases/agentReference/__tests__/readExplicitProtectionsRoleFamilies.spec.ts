@@ -76,6 +76,7 @@ const context: ProjectContext = {
 const NOTHING = {
     resolvedTrackClauses: expect.any(Array),
     unresolved: [],
+    unreadHeldClauses: [],
     protectedTrackIds: [],
     namedTrackIds: [],
     protectedControls: [],
@@ -361,6 +362,87 @@ describe('readExplicitProtections over a role phrase no track name states', () =
             readExplicitProtections('make the mix warmer but not the lead vocal double', unnamedKickContext)
                 .protectedTrackIds
         ).toEqual([]);
+    });
+});
+
+describe('readExplicitProtections over a held word whose protection names a role family', () => {
+    it.each([
+        ['keep the drums be locked', 'keep the drums be locked'],
+        ['keep the drums to be locked', 'keep the drums to be locked'],
+        ['keep the backing vocals be locked', 'keep the backing vocals be locked'],
+        ['keep Kick and the drums each locked tonight', 'keep Kick and the drums each locked'],
+        ['keep the Keys track and the drums each locked tonight', 'keep the Keys track and the drums each locked'],
+        ['keep the drums each locked tonight', 'keep the drums each locked'],
+        ['keep the drum tracks each locked during the chorus', 'keep the drum tracks each locked'],
+        ['keep the drums, then the vocals each locked tonight', 'keep the drums, then the vocals each locked'],
+        ['keep Overheads, then these locked tonight', 'keep Overheads, then these locked'],
+        ['keep Overheads, then these locked since I like them!', 'keep Overheads, then these locked'],
+    ])('"%s" refuses the held word and never exempts a family member', (prompt, clause) => {
+        expect(readExplicitProtections(prompt, context).unreadHeldClauses).toEqual([clause]);
+    });
+
+    // The slot reader starts a stay clause's subjects after `then` or a causative verb, so an earlier family member
+    // is left out; its held closer is withheld rather than read as closing the later member alone. A stay clause is
+    // quoted from its subject, which here is the whole request, as no hard boundary stands in it.
+    it.each([
+        'the drums then Bass stay locked',
+        'let the drums and the Keys stay locked',
+        'let all the drums and the Keys stay locked',
+        'have all the drums, and the Keys stay frozen',
+        'let drums or the Keys remain frozen',
+        'make the mix warmer, have the drums, Keys stay fixed',
+        'lower the guitars but the Keys then the drums stay locked',
+        // No `then` cut and no causative: the family word in the lead alone makes it no ordinary instruction.
+        'lower the guitars and lower Keys and Bass stays locked',
+        'lower the guitars 3 dB and lower Keys, Bass stays locked',
+        // The unread tail after an earlier closer ("alone") is skipped content, never exempt.
+        'keep the drums alone, the vocals then Keys stay locked',
+        // A member behind a courtesy word and a causative is the stay verb's subject, never an instruction's object.
+        'raise Guitar and please make sure the drums and Bass stay locked',
+        'raise Guitar and please make sure Keys and the drums stay locked',
+    ])('"%s" refuses the held closer of a stay clause whose subject list starts mid-list', (prompt) => {
+        expect(readExplicitProtections(prompt, context).unreadHeldClauses).toEqual([prompt]);
+    });
+
+    it.each(['keep the drums locked', 'keep the drums alone'])('"%s" protects the drums family', (prompt) => {
+        expect(readExplicitProtections(prompt, context)).toEqual({ ...NOTHING, protectedTrackIds: DRUM_IDS });
+    });
+
+    it.each([
+        'keep the vocals loud with a fixed limiter',
+        'keep the kick punchy with fixed attack',
+        'set the delay to fixed',
+    ])('"%s" reads nothing', (prompt) => {
+        expect(readExplicitProtections(prompt, context)).toEqual(NOTHING);
+    });
+
+    it('keeps "keep Overheads, these locked during the chorus" refusing as it did without a joiner word', () => {
+        expect(readExplicitProtections('keep Overheads, these locked during the chorus', context)).toEqual({
+            ...NOTHING,
+            unreadHeldClauses: ['keep Overheads, these locked'],
+        });
+    });
+});
+
+describe('readExplicitProtections over a role family member that reads nothing beside a member that reads', () => {
+    // A family member is never a single instruction object, so a family member that reads nothing always leaves the
+    // held closer unread, even when the member beside it reads and consumes the closer.
+    it.each([
+        ['keep the loud drums and Keys locked', 'keep the loud drums and Keys locked'],
+        ['keep the loud drums and Bass locked', 'keep the loud drums and Bass locked'],
+        ['keep Keys, the loud drums, Guitar locked', 'keep Keys, the loud drums, Guitar locked'],
+        ['keep the loud vocals and Keys frozen', 'keep the loud vocals and Keys frozen'],
+        ['leave the loud drums and Keys safe', 'leave the loud drums and Keys safe'],
+        ['keep the whole vocals and Keys as they were', 'keep the whole vocals and Keys as they were'],
+        [
+            'lower Guitar and the whole drums and Keys stay locked',
+            'lower Guitar and the whole drums and Keys stay locked',
+        ],
+    ])('"%s" refuses the held closer of a family member that reads nothing', (prompt, clause) => {
+        const read = readExplicitProtections(prompt, context);
+
+        expect(read.unreadHeldClauses).toEqual([clause]);
+        expect(read.unresolved).toEqual([]);
     });
 });
 

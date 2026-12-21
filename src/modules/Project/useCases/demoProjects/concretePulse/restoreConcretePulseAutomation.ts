@@ -1,6 +1,7 @@
 import { createAutomationLane, restoreAutomationSnapshot } from '#/modules/Automation/useCases';
 
 import { FINAL_TWO_BARS_START, PERCUSSION_ENTRANCE, SECTION, TOTAL_BEATS } from './concretePulseConstants';
+import { createConcretePulseShowcaseAutomation } from './createConcretePulseShowcaseAutomation';
 
 import type { Track } from '#/modules/Arrangement/stores';
 import type { ConcretePulseTracks } from './createConcretePulseTracks';
@@ -62,81 +63,97 @@ function sequenceAutomation(track: Track): AutomationLane[] {
                 { beat: SECTION.lift, value: 0.46, curve: 'smooth', tension: 0.25 },
                 { beat: SECTION.breakdown, value: 0.28, curve: 'linear', tension: 0 },
                 { beat: SECTION.final, value: 0.5, curve: 'linear', tension: 0 },
-                { beat: 304, value: 0.4, curve: 'smooth', tension: 0.25 },
+                { beat: SECTION.outro, value: 0.4, curve: 'smooth', tension: 0.25 },
                 { beat: TOTAL_BEATS, value: 0.24, curve: 'linear', tension: 0 },
             ],
         }),
     ];
 }
 
+function bassAutomation(track: Track): AutomationLane {
+    return automation({
+        track,
+        parameterId: 'gain',
+        parameterName: 'Bass Level',
+        minValue: 0,
+        maxValue: 1,
+        points: [
+            { beat: SECTION.intro, value: 0, curve: 'linear', tension: 0 },
+            { beat: 28, value: 0, curve: 'linear', tension: 0 },
+            { beat: SECTION.groove, value: 0.72, curve: 'linear', tension: 0 },
+            { beat: 124, value: 0.78, curve: 'smooth', tension: 0.2 },
+            { beat: SECTION.breakdown, value: 0, curve: 'step', tension: 0 },
+            { beat: 172, value: 0, curve: 'linear', tension: 0 },
+            { beat: SECTION.final, value: 0.82, curve: 'linear', tension: 0 },
+            { beat: SECTION.outro, value: 0.72, curve: 'linear', tension: 0 },
+            { beat: FINAL_TWO_BARS_START, value: 0, curve: 'linear', tension: 0 },
+            { beat: TOTAL_BEATS, value: 0, curve: 'linear', tension: 0 },
+        ],
+    });
+}
+
+function chordAutomation(track: Track): AutomationLane {
+    return automation({
+        track,
+        parameterId: 'gain',
+        parameterName: 'Chord Level',
+        minValue: 0,
+        maxValue: 1,
+        points: [
+            { beat: SECTION.intro, value: 0, curve: 'linear', tension: 0 },
+            { beat: SECTION.groove, value: 0.42, curve: 'linear', tension: 0 },
+            { beat: SECTION.lift, value: 0.5, curve: 'smooth', tension: 0.25 },
+            { beat: SECTION.breakdown, value: 0.46, curve: 'linear', tension: 0 },
+            { beat: SECTION.final, value: 0.56, curve: 'linear', tension: 0 },
+            { beat: SECTION.outro, value: 0.4, curve: 'smooth', tension: 0.25 },
+            { beat: TOTAL_BEATS, value: 0.2, curve: 'linear', tension: 0 },
+        ],
+    });
+}
+
+function atmosphereAutomation(track: Track): AutomationLane {
+    return automation({
+        track,
+        parameterId: 'filterCutoff',
+        parameterName: 'Warehouse Filter',
+        minValue: 200,
+        maxValue: 10000,
+        points: [
+            { beat: SECTION.intro, value: 700, curve: 'linear', tension: 0 },
+            { beat: SECTION.lift, value: 1500, curve: 'smooth', tension: 0.25 },
+            { beat: SECTION.breakdown, value: 2400, curve: 'exponential', tension: 0.3 },
+            { beat: SECTION.ignition, value: 4200, curve: 'exponential', tension: 0.35 },
+            { beat: SECTION.final, value: 1100, curve: 'step', tension: 0 },
+            { beat: SECTION.outro, value: 1600, curve: 'smooth', tension: 0.25 },
+            { beat: TOTAL_BEATS, value: 600, curve: 'linear', tension: 0 },
+        ],
+    });
+}
+
+function metalAutomation(track: Track): AutomationLane {
+    return automation({
+        track,
+        parameterId: 'gain',
+        parameterName: 'Metal Level',
+        minValue: 0,
+        maxValue: 1,
+        points: [
+            { beat: SECTION.intro, value: 0, curve: 'linear', tension: 0 },
+            { beat: PERCUSSION_ENTRANCE, value: 0.34, curve: 'linear', tension: 0 },
+            { beat: SECTION.breakdown, value: 0.26, curve: 'linear', tension: 0 },
+            { beat: SECTION.final, value: 0.42, curve: 'linear', tension: 0 },
+            { beat: SECTION.outro, value: 0.3, curve: 'smooth', tension: 0.25 },
+            { beat: TOTAL_BEATS, value: 0.12, curve: 'linear', tension: 0 },
+        ],
+    });
+}
+
 function instrumentAutomation(tracks: ConcretePulseTracks): AutomationLane[] {
     return [
-        automation({
-            track: tracks.bass,
-            parameterId: 'gain',
-            parameterName: 'Bass Level',
-            minValue: 0,
-            maxValue: 1,
-            points: [
-                { beat: SECTION.intro, value: 0, curve: 'linear', tension: 0 },
-                { beat: 28, value: 0, curve: 'linear', tension: 0 },
-                { beat: SECTION.groove, value: 0.72, curve: 'linear', tension: 0 },
-                { beat: 124, value: 0.78, curve: 'smooth', tension: 0.2 },
-                { beat: SECTION.breakdown, value: 0, curve: 'step', tension: 0 },
-                { beat: 172, value: 0, curve: 'linear', tension: 0 },
-                { beat: SECTION.final, value: 0.82, curve: 'linear', tension: 0 },
-                { beat: 304, value: 0.72, curve: 'linear', tension: 0 },
-                { beat: FINAL_TWO_BARS_START, value: 0, curve: 'linear', tension: 0 },
-                { beat: TOTAL_BEATS, value: 0, curve: 'linear', tension: 0 },
-            ],
-        }),
-        automation({
-            track: tracks.dubChords,
-            parameterId: 'gain',
-            parameterName: 'Chord Level',
-            minValue: 0,
-            maxValue: 1,
-            points: [
-                { beat: SECTION.intro, value: 0, curve: 'linear', tension: 0 },
-                { beat: SECTION.groove, value: 0.42, curve: 'linear', tension: 0 },
-                { beat: SECTION.lift, value: 0.5, curve: 'smooth', tension: 0.25 },
-                { beat: SECTION.breakdown, value: 0.46, curve: 'linear', tension: 0 },
-                { beat: SECTION.final, value: 0.56, curve: 'linear', tension: 0 },
-                { beat: 304, value: 0.4, curve: 'smooth', tension: 0.25 },
-                { beat: TOTAL_BEATS, value: 0.2, curve: 'linear', tension: 0 },
-            ],
-        }),
-        automation({
-            track: tracks.atmosphere,
-            parameterId: 'filterCutoff',
-            parameterName: 'Warehouse Filter',
-            minValue: 200,
-            maxValue: 10000,
-            points: [
-                { beat: SECTION.intro, value: 700, curve: 'linear', tension: 0 },
-                { beat: SECTION.lift, value: 1500, curve: 'smooth', tension: 0.25 },
-                { beat: SECTION.breakdown, value: 2400, curve: 'exponential', tension: 0.3 },
-                { beat: SECTION.ignition, value: 4200, curve: 'exponential', tension: 0.35 },
-                { beat: SECTION.final, value: 1100, curve: 'step', tension: 0 },
-                { beat: SECTION.outro, value: 1600, curve: 'smooth', tension: 0.25 },
-                { beat: TOTAL_BEATS, value: 600, curve: 'linear', tension: 0 },
-            ],
-        }),
-        automation({
-            track: tracks.metal,
-            parameterId: 'gain',
-            parameterName: 'Metal Level',
-            minValue: 0,
-            maxValue: 1,
-            points: [
-                { beat: SECTION.intro, value: 0, curve: 'linear', tension: 0 },
-                { beat: PERCUSSION_ENTRANCE, value: 0.34, curve: 'linear', tension: 0 },
-                { beat: SECTION.breakdown, value: 0.26, curve: 'linear', tension: 0 },
-                { beat: SECTION.final, value: 0.42, curve: 'linear', tension: 0 },
-                { beat: 304, value: 0.3, curve: 'smooth', tension: 0.25 },
-                { beat: TOTAL_BEATS, value: 0.12, curve: 'linear', tension: 0 },
-            ],
-        }),
+        bassAutomation(tracks.bass),
+        chordAutomation(tracks.dubChords),
+        atmosphereAutomation(tracks.atmosphere),
+        metalAutomation(tracks.metal),
     ];
 }
 
@@ -158,12 +175,27 @@ function delayAutomation(track: Track): AutomationLane {
     });
 }
 
-export function restoreConcretePulseAutomation(tracks: ConcretePulseTracks): void {
+export function restoreConcretePulseAutomation(tracks: ConcretePulseTracks, masterWidthDeviceId: string): void {
     restoreAutomationSnapshot({
         lanes: [
             ...sequenceAutomation(tracks.sequence),
             ...instrumentAutomation(tracks),
             delayAutomation(tracks.delayBus),
+            ...createConcretePulseShowcaseAutomation(tracks),
+            automation({
+                track: tracks.masterTrack,
+                parameterId: `${masterWidthDeviceId}:width-amount`,
+                parameterName: 'Master Width',
+                minValue: 0,
+                maxValue: 2,
+                points: [
+                    { beat: SECTION.intro, value: 1, curve: 'linear', tension: 0 },
+                    { beat: SECTION.breakdown, value: 1.25, curve: 'smooth', tension: 0.3 },
+                    { beat: SECTION.final, value: 1.1, curve: 'step', tension: 0 },
+                    { beat: SECTION.redline, value: 1.35, curve: 'smooth', tension: 0.3 },
+                    { beat: TOTAL_BEATS, value: 0.9, curve: 'linear', tension: 0 },
+                ],
+            }),
         ],
     });
 }

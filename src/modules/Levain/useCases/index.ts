@@ -1,6 +1,4 @@
 export { acquireLevainNativeBank } from './acquireLevainNativeBank';
-export { configureLevainZoneTableBuilder } from './configureLevainZoneTableBuilder';
-export { configureLevainDeviceStateProjectAccess } from './configureLevainDeviceStateProjectAccess';
 export { createLevainTemplateDeviceState } from './createLevainTemplateDeviceState';
 export { findLevainDevice } from './findLevainDevice';
 export { getDecodedBankDiagnostics } from './getDecodedBankDiagnostics';
@@ -16,3 +14,5 @@ export { registerLevainDevice } from './levainParamBridge/registerLevainDevice';
 export { unregisterLevainDevice } from './levainParamBridge/unregisterLevainDevice';
 export { captureOfflineLevain } from './captureOfflineLevain';
 export { resetLevainForProject } from './resetLevainForProject';
+
+export { levainParameterPersistencePort } from './levainParameterPersistencePort';

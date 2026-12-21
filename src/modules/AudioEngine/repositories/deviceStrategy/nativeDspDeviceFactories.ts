@@ -17,6 +17,8 @@ import { isToasterDevice, createToasterNode } from '../../engine/ToasterNode';
 import { createTransientShaperNode, isTransientShaperDevice } from '../../engine/TransientShaperNode';
 import { type DeviceRuntimeOfflineFacts } from '../../models/BuiltinDeviceRuntime';
 import { type RuntimeDeviceControlTarget } from '../../models/RuntimeDeviceControl';
+import { isOfflineAudioContext } from '../../transformers/isOfflineAudioContext';
+import { registerOfflineWorkletPlan } from '../offlineScheduler/offlineWorkletPlans';
 
 import {
     type DeviceControllerRequest,
@@ -30,6 +32,8 @@ export type NativeDspNode = {
     setParam?: (name: string, value: number) => void;
     acceptsScheduledParam?: (name: string) => boolean;
     scheduleParam?: (name: string, segments: readonly OfflineAutomationSegment[]) => void;
+    /** An AudioParam this node's engine reads from its a-rate parameter array. */
+    offlineAutomationParam?: (name: string) => AudioParam | null;
     setBypass?: (bypassed: boolean) => void;
     noteOn?: (request: DeviceNoteOnRequest) => void;
     noteOff?: (request: DeviceNoteOffRequest) => void;
@@ -42,6 +46,8 @@ export type NativeDspNode = {
     ready: Promise<Record<string, unknown>>;
     runtimeFailure?: Promise<never>;
     runtimeHealthCheck?: () => Promise<void>;
+    /** Posts an offline neural patch through the node's own target and sequence before setup completes. */
+    applyOfflineNeuralPatch?: (patch: Record<string, unknown>) => void;
     /** Consumes captured setup before the constructed strategy can admit rendering. */
     completeOfflineSetup?: () => Promise<void>;
     /** Set by every latent device: its engine's latency in frames after every parameter already posted. */
@@ -170,10 +176,54 @@ function createRuntimeFailureChannel(): RuntimeFailureChannel {
     };
 }
 
+function offlineEffectFactory(
+    createNode: typeof createProofNode | typeof createGlutenNode | typeof createBacteriaNode
+) {
+    return async (ctx: BaseAudioContext): Promise<NativeDspNode> => {
+        const failure = createRuntimeFailureChannel();
+        const node = await createNode(ctx, undefined, undefined, undefined, failure.report);
+        return {
+            ...node,
+            runtimeFailure: failure.promise,
+            // Rendering can finish before the last fault message arrives. A latency
+            // reply crosses the same ordered port and rejects for a faulted engine.
+            runtimeHealthCheck: async () => {
+                if (!node.requestLatencySamples) {
+                    throw new Error('Offline effect cannot confirm processor health');
+                }
+                await node.requestLatencySamples();
+            },
+        };
+    };
+}
+
 async function createFermenterOfflineNode(ctx: BaseAudioContext): Promise<NativeDspNode> {
     const runtimeFailure = createRuntimeFailureChannel();
     const node = await createFermenterNode(ctx, undefined, runtimeFailure.report);
     return { ...bindChannelReleaseMelodicNotes(node), runtimeFailure: runtimeFailure.promise };
+}
+
+async function createToasterOfflineNode(ctx: BaseAudioContext): Promise<NativeDspNode> {
+    const runtimeFailure = createRuntimeFailureChannel();
+    const node = await createToasterNode(ctx, undefined, runtimeFailure.report);
+    try {
+        await node.ready;
+    } catch (error) {
+        node.destroy();
+        throw error;
+    }
+    let unregister: (() => void) | undefined;
+    if (node.admitOfflineNotes && isOfflineAudioContext(ctx)) {
+        unregister = registerOfflineWorkletPlan(ctx, node.workletNode, node.admitOfflineNotes);
+    }
+    return {
+        ...bindPadNotes(node),
+        runtimeFailure: runtimeFailure.promise,
+        destroy() {
+            unregister?.();
+            node.destroy();
+        },
+    };
 }
 
 async function createLevainOfflineNode(ctx: BaseAudioContext): Promise<NativeDspNode> {
@@ -269,7 +319,7 @@ export const NATIVE_DSP_DEVICE_FACTORIES: readonly NativeDspDeviceFactory[] = [
     {
         type: 'toaster',
         matches: isToasterDevice,
-        create: async (ctx) => bindPadNotes(await createToasterNode(ctx)),
+        create: createToasterOfflineNode,
         runtime: NATIVE_DSP_OFFLINE_RUNTIME,
     },
     {
@@ -297,7 +347,7 @@ export const NATIVE_DSP_DEVICE_FACTORIES: readonly NativeDspDeviceFactory[] = [
     {
         type: 'gluten',
         matches: isGlutenDevice,
-        create: (ctx) => createGlutenNode(ctx),
+        create: offlineEffectFactory(createGlutenNode),
         runtime: NATIVE_DSP_OFFLINE_RUNTIME,
     },
     {
@@ -309,7 +359,7 @@ export const NATIVE_DSP_DEVICE_FACTORIES: readonly NativeDspDeviceFactory[] = [
     {
         type: 'bacteria',
         matches: isBacteriaDevice,
-        create: (ctx) => createBacteriaNode(ctx),
+        create: offlineEffectFactory(createBacteriaNode),
         runtime: NATIVE_DSP_OFFLINE_RUNTIME,
     },
     {
@@ -321,7 +371,7 @@ export const NATIVE_DSP_DEVICE_FACTORIES: readonly NativeDspDeviceFactory[] = [
     {
         type: 'proof',
         matches: isProofDevice,
-        create: (ctx) => createProofNode(ctx),
+        create: offlineEffectFactory(createProofNode),
         runtime: NATIVE_DSP_OFFLINE_RUNTIME,
     },
     {

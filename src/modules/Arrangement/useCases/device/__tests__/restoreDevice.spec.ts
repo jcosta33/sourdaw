@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { trackStore } from '../../../stores/trackStore';
+import { hostedPluginProjectIdentity } from '../../hostedPluginProjectIdentity';
 import { restoreDevice } from '../restoreDevice';
 
 type TrackUpdater = (track: { devices: unknown[] }) => { devices: unknown[] };
@@ -154,6 +155,7 @@ describe('restoreDevice', () => {
     });
 
     it('replays controls, bypass and external activation from the final committed device', () => {
+        hostedPluginProjectIdentity.setProvider(() => undefined);
         const track = { id: 'track-1', kind: 'audio', parentId: null, devices: [] };
         const snapshot = {
             id: 'restored',

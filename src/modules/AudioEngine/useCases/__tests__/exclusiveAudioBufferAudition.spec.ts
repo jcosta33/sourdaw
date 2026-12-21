@@ -1,8 +1,11 @@
+import { setImmediate as drainEventLoop } from 'node:timers/promises';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { logger } from '#/infra/logger/appLogger';
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 
 import { type AudioGraphApplyResult, type AudioGraphBackend } from '../../models/AudioGraphBackend';
 import { stoppedEngineTransportPosition } from '../../models/EngineTransportPosition';
@@ -165,7 +168,7 @@ function contextFixture() {
     };
     // Same structural context boundary as the existing listening-path model;
     // no hardware readiness is supplied by this cast or asserted by these tests.
-    const engine = composeWebAudioEngine(context as unknown as AudioContext).engine;
+    const engine = composeWebAudioEngine(matchesFaustModule, context as unknown as AudioContext).engine;
     registerAudioEngine(engine);
     const gate = analysers[0]?.connections[0];
     if (gate === undefined) {
@@ -259,6 +262,8 @@ describe('exclusive retained buffer listening lifetime', () => {
             onEnded: vi.fn(),
         });
         expect(driven.context.resume).toHaveBeenCalledTimes(1);
+        // Drain the resolved programme gate and every continuation while resume remains pending.
+        await drainEventLoop();
         expect(driven.sources).toHaveLength(0);
         resume.resolve();
         await playback.ready;

@@ -25,7 +25,7 @@ import {
     setAutomationParameterRangeResolver,
     updateAutomationPoint as updatePointAsCollaborator,
 } from '#/modules/Automation/useCases';
-import { configureCollaborationAssetOwner } from '#/modules/Collaboration/useCases';
+import { configureCollaborationAssetOwner } from '#/modules/Collaboration/ports';
 import {
     clearHandlerRegistry,
     macroStore,
@@ -468,7 +468,7 @@ describe('automation lane binding in one agent batch', () => {
             (expectedProjectRevision) => captureProjectRevision() === expectedProjectRevision
         );
         configureRuntimeGraphTopologyValidator(runtimeGraphTopology.matchesCurrentProject);
-        setAutomationParameterRangeResolver(getAutomationParameterRange);
+        setAutomationParameterRangeResolver(getAutomationParameterRange, () => null);
         clearHandlerRegistry();
         registerHandlerMap(getAutomationHandlers());
         clearUndoHistory();

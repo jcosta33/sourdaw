@@ -1,4 +1,4 @@
-// @wasm-bindgen-dts crate-source: sha256:4f9c1f7e64d4a8ab23686188f20b1e5465a49434553b4d452f785cff5efdbaee
+// @wasm-bindgen-dts crate-source: sha256:f8e1a55da7608bba278c4c6baea49ce79f1a520697b9feae75e6654198f6c66e
 /* tslint:disable */
 /* eslint-disable */
 
@@ -11,9 +11,9 @@ export class ScoringInstance {
     get_left_ptr(): number;
     get_midi_note(): number;
     /**
-     * Number of non-finite output samples scrubbed to silence since
-     * construction (DSP-8). Non-zero means a poisoned block was caught at the
-     * wasm output boundary and surfaced for health telemetry.
+     * Number of non-finite samples scrubbed to silence at the wasm boundary
+     * since construction (DSP-8). Non-zero means a poisoned block was caught
+     * and surfaced for health telemetry.
      */
     get_nan_flush_count(): number;
     get_note_index(): number;

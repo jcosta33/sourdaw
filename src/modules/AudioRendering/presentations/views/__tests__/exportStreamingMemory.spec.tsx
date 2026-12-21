@@ -19,8 +19,8 @@ import {
 import { isNativeProjectRuntimeAvailable } from '#/modules/Project/useCases';
 import * as synthVoices from '#/modules/Synth/useCases';
 
+import { loadExportSettings } from '../../../useCases/loadExportSettings';
 import { ExportDialog } from '../ExportDialog';
-import { loadExportSettings } from '../exportSettings';
 
 // The voices this spec's notes sound through, as the composition root registers them.
 builtinSynthVoice.configure(synthVoices);
@@ -577,6 +577,8 @@ vi.mock('#/modules/Automation/stores', () => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        isNativeProgrammeOutputOwned: () => false,
+        requestNativeLiveClipMove: vi.fn(),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         acceptsSidechainInput: actual.acceptsSidechainInput,
@@ -741,11 +743,7 @@ vi.mock('#/modules/Project/useCases', () => ({
     isNativeProjectRuntimeAvailable: vi.fn(() => false),
 }));
 
-// Partial mock: only the load/save pair is stubbed. The module also exports the
-// export-format constants the dialog renders, and replacing it wholesale meant
-// every new constant silently arrived as undefined.
-vi.mock('../exportSettings', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('../exportSettings')>()),
+vi.mock('../../../useCases/loadExportSettings', () => ({
     loadExportSettings: vi.fn(() => ({
         formats: ['wav'],
         sampleRate: 44100,
@@ -754,6 +752,9 @@ vi.mock('../exportSettings', async (importOriginal) => ({
         dither: 'random',
         normalization: 'off',
     })),
+}));
+
+vi.mock('../../../useCases/saveExportSettings', () => ({
     saveExportSettings: vi.fn(),
 }));
 

@@ -3,8 +3,7 @@
 Defects where a strip, device, engine graph, preview source, credential session or settled task is replaced, reset,
 disposed or cancelled while a continuation, callback or cached reference still acts for the outgoing instance, and
 where a lifecycle control reads its label and its action from different states or cancels to a fixed state instead
-of the one the cancelled operation replaced. A stance matching this class carries this file instead of
-`session-lifecycle.md`. Each probe names the failure mode, the input or state to drive and the check that must go
+of the one the cancelled operation replaced. See also `session-lifecycle.md`. Each probe names the failure mode, the input or state to drive and the check that must go
 red, and names the mutation that must fail it where one is established. Controlled ports (media, graph, scheduler,
 wall-clock) prove ordering, ownership and cleanup; they never establish physical hardware audibility.
 

@@ -1,34 +1,45 @@
+import { spawnSync } from 'node:child_process';
 import {
     existsSync,
     lstatSync,
     mkdirSync,
     mkdtempSync,
     readdirSync,
+    readFileSync,
     readlinkSync,
     rmSync,
     symlinkSync,
     writeFileSync,
 } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 
-import { cruise } from 'dependency-cruiser';
-import { parseJsonConfigFileContent, readConfigFile, resolveModuleName, sys } from 'typescript';
+import { cruise, type IConfiguration, type IRegularForbiddenRuleType } from 'dependency-cruiser';
+import extractDepcruiseConfig from 'dependency-cruiser/config-utl/extract-depcruise-config';
+import {
+    createSourceFile,
+    parseJsonConfigFileContent,
+    readConfigFile,
+    resolveModuleName,
+    ScriptTarget,
+    sys,
+} from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 import {
     collectCausalEdges,
     compareRows,
+    computeModuleTierRows,
+    computeWorkerSpawnRows,
     findContractReexportFindings,
     findMixedTypeValueExports,
     findModelCasingFindings,
-    computeModuleTierRows,
     findModuleTierState,
     findStaticGuardFindings,
     findWorkerSpawnState,
+    gateVerdict,
     isModuleRootIndex,
     isUseCaseBarrel,
     judgeModuleTierRows,
@@ -36,11 +47,48 @@ import {
     refusesBaselineWrite,
 } from '../check-dependency-boundaries.mjs';
 
-const require = createRequire(import.meta.url);
-const mainConfig = require('../../.dependency-cruiser.cjs');
-const reachabilityConfig = require('../../.dependency-cruiser.reachability.cjs');
-const testConfig = require('../../.dependency-cruiser.tests.cjs');
-const typeConfig = require('../../.dependency-cruiser.types.cjs');
+const [mainConfig, reachabilityConfig, testConfig, typeConfig] = await Promise.all([
+    extractDepcruiseConfig(resolve(import.meta.dirname, '../../.dependency-cruiser.cjs')),
+    extractDepcruiseConfig(resolve(import.meta.dirname, '../boundaries/dependency-cruiser.reachability.cjs')),
+    extractDepcruiseConfig(resolve(import.meta.dirname, '../boundaries/dependency-cruiser.tests.cjs')),
+    extractDepcruiseConfig(resolve(import.meta.dirname, '../boundaries/dependency-cruiser.types.cjs')),
+]);
+
+function forbiddenRules(config: IConfiguration) {
+    if (!config.forbidden) {
+        throw new Error('Missing forbidden rules');
+    }
+    return config.forbidden;
+}
+
+function requiredRule(config: IConfiguration, name: string): IRegularForbiddenRuleType {
+    const found = forbiddenRules(config).find((candidate) => candidate.name === name);
+    if (!found || !('from' in found) || !('to' in found)) {
+        throw new Error(`Missing dependency rule ${name}`);
+    }
+    return found;
+}
+
+function requiredString(value: string | string[] | undefined): string {
+    if (typeof value !== 'string') {
+        throw new TypeError('Expected a string path');
+    }
+    return value;
+}
+
+function requiredStrings(value: string | string[] | undefined): string[] {
+    if (!Array.isArray(value)) {
+        throw new TypeError('Expected a path list');
+    }
+    return value;
+}
+
+function requiredPatterns(value: string | string[] | undefined): string[] {
+    if (typeof value === 'string') {
+        return [value];
+    }
+    return requiredStrings(value);
+}
 
 const rule = {
     severity: 'error',
@@ -48,12 +96,6 @@ const rule = {
 };
 
 type FixtureContents = string | readonly string[];
-type StaticGuardFinding = {
-    file: string;
-    line: number;
-    reason: string;
-};
-type StaticGuardFindingsFunction = (repositoryRoot: string) => StaticGuardFinding[];
 type CommonJsStaticGuardFixture = {
     repositoryDirectory: string;
     repositoryRoot: string;
@@ -62,9 +104,57 @@ type CommonJsStaticGuardFixture = {
 
 function writeFixtureFiles(directory: string, fixtures: Record<string, FixtureContents>): void {
     for (const [fileName, contents] of Object.entries(fixtures)) {
-        writeFileSync(join(directory, fileName), Array.isArray(contents) ? `${contents.join('\n')}\n` : contents);
+        writeFileSync(join(directory, fileName), typeof contents === 'string' ? contents : `${contents.join('\n')}\n`);
     }
 }
+
+describe('deterministic transformer guard', () => {
+    it('rejects direct ambient inputs in production transformers while admitting explicit inputs and creation', () => {
+        const { repositoryRoot, repositoryDirectory } = createCommonJsStaticGuardFixture('deterministic-transformers-');
+        const transformers = join(repositoryRoot, 'src/modules/Foo/transformers');
+        const tests = join(transformers, '__tests__');
+        mkdirSync(tests, { recursive: true });
+        try {
+            writeFixtureFiles(transformers, {
+                'bad.ts': [
+                    'export const a = Math.random;',
+                    "export const b = globalThis['crypto']['randomUUID'];",
+                    'export const c = window.crypto.getRandomValues;',
+                    "export const d = globalThis.Date['now'];",
+                    'export const e = performance.now;',
+                    'export const f = new Date();',
+                    'export const g = Date(123);',
+                    'export const h = self.performance.now();',
+                    "export const i = globalThis['Date']();",
+                    "export const j = new globalThis['Date']();",
+                    'export const k = Math[`random`];',
+                ],
+                'good.ts': [
+                    'export function project(Math: { random: () => number }, Date: { now: () => number }, seed: number) {',
+                    '  return [Math.random(), Date.now(), new globalThis.Date(seed)];',
+                    '}',
+                    'export function local(globalThis: { crypto: { randomUUID: () => string } }) {',
+                    '  return globalThis.crypto.randomUUID();',
+                    '}',
+                ],
+            });
+            writeFixtureFiles(tests, { 'clock.spec.ts': ['export const value = Math.random();'] });
+            writeFixtureFiles(repositoryDirectory, { 'factory.ts': ['export const id = crypto.randomUUID();'] });
+            const findings = findStaticGuardFindings(repositoryRoot).filter(({ reason }) =>
+                reason.includes('ambient input in transformer')
+            );
+            expect(findings).toEqual(
+                Array.from({ length: 11 }, (_, index) => ({
+                    file: 'src/modules/Foo/transformers/bad.ts',
+                    line: index + 1,
+                    reason: 'ambient input in transformer; pass a recorded value or seed',
+                }))
+            );
+        } finally {
+            rmSync(repositoryRoot, { force: true, recursive: true });
+        }
+    });
+});
 
 function vendorFinding(file: string, line: number, moduleSpecifier = '@tauri-apps/api/core') {
     return {
@@ -119,18 +209,6 @@ function createCommonJsStaticGuardFixture(prefix: string): CommonJsStaticGuardFi
     });
 
     return { repositoryDirectory, repositoryRoot, useCaseDirectory };
-}
-
-function isStaticGuardFindingsFunction(value: unknown): value is StaticGuardFindingsFunction {
-    return typeof value === 'function';
-}
-
-function invokeStaticGuardFindings(repositoryRoot: string): StaticGuardFinding[] {
-    const candidate: unknown = findStaticGuardFindings;
-    if (!isStaticGuardFindingsFunction(candidate)) {
-        throw new TypeError('findStaticGuardFindings is not callable');
-    }
-    return candidate(repositoryRoot);
 }
 
 // Kernel may depend on nothing, core domain only on kernel; Core and Peer share a tier.
@@ -232,13 +310,14 @@ function isUnsupportedSymlinkError(error: unknown): boolean {
 }
 
 describe('check-dependency-boundaries', () => {
-    it.each(['tsconfig.json', 'tsconfig.app.json', 'tsconfig.test.json', 'tsconfig.e2e.json'])(
+    it.each(['tsconfig.json', 'tsconfig.app.json', 'tests/tsconfig.json'])(
         'resolves the real Basic Pitch loader import with %s compiler options',
         (configName) => {
             const root = resolve(import.meta.dirname, '../..');
-            const config = readConfigFile(join(root, configName), sys.readFile);
+            const configPath = join(root, configName);
+            const config = readConfigFile(configPath, sys.readFile);
             expect(config.error).toBeUndefined();
-            const parsed = parseJsonConfigFileContent(config.config, sys, root);
+            const parsed = parseJsonConfigFileContent(config.config, sys, dirname(configPath), undefined, configPath);
             expect(parsed.errors).toEqual([]);
             const loader = join(root, 'src/modules/AudioAnalysis/repositories/loadBasicPitchModel.ts');
             const result = resolveModuleName('virtual:sourdaw-basic-pitch-model', loader, parsed.options, sys);
@@ -250,6 +329,42 @@ describe('check-dependency-boundaries', () => {
             ).toBeUndefined();
         }
     );
+
+    it('resolves browser aliases from both suites while keeping the fixture project isolated', () => {
+        const root = resolve(import.meta.dirname, '../..');
+        const configPath = join(root, 'tests/tsconfig.json');
+        const config = readConfigFile(configPath, sys.readFile);
+        expect(config.error).toBeUndefined();
+        const parsed = parseJsonConfigFileContent(config.config, sys, dirname(configPath), undefined, configPath);
+        expect(parsed.errors).toEqual([]);
+        for (const suite of ['e2e', 'production-e2e']) {
+            const importer = join(root, 'tests', suite, 'browser.spec.ts');
+            for (const alias of ['#/utils/base64', '/src/utils/base64']) {
+                expect(resolveModuleName(alias, importer, parsed.options, sys).resolvedModule?.resolvedFileName).toBe(
+                    join(root, 'src/utils/base64.ts')
+                );
+            }
+            for (const alias of ['#/utils/missing-8197', '/src/utils/missing-8197', '/@vite/client']) {
+                expect(resolveModuleName(alias, importer, parsed.options, sys).resolvedModule).toBeUndefined();
+            }
+        }
+        const fixturePath = join(root, 'tests/e2e/fixtures/hmrDisconnect/tsconfig.json');
+        const fixtureConfig = readConfigFile(fixturePath, sys.readFile);
+        expect(fixtureConfig.error).toBeUndefined();
+        const fixture = parseJsonConfigFileContent(
+            fixtureConfig.config,
+            sys,
+            dirname(fixturePath),
+            undefined,
+            fixturePath
+        );
+        expect(fixture.errors).toEqual([]);
+        const importer = join(dirname(fixturePath), 'fixture.js');
+        expect(
+            resolveModuleName('/@vite/client', importer, fixture.options, sys).resolvedModule?.resolvedFileName
+        ).toBe(join(dirname(fixturePath), 'viteClient.d.ts'));
+        expect(resolveModuleName('#/utils/base64', importer, fixture.options, sys).resolvedModule).toBeUndefined();
+    });
 
     it.each([
         ['main', mainConfig, 'src/modules/AudioAnalysis/repositories/loadBasicPitchModel.ts', false],
@@ -427,66 +542,48 @@ describe('check-dependency-boundaries', () => {
     });
 
     it('should treat a Common folder under src/modules as an ordinary module name', () => {
-        const ruleConfig = mainConfig.forbidden.find(
-            (candidate: { name: string }) => candidate.name === 'cross-module-index-only'
-        );
-        const match = new RegExp(ruleConfig.from.path).exec('src/modules/Common/Foo/useCases/run.ts');
+        const ruleConfig = requiredRule(mainConfig, 'cross-module-index-only');
+        const match = new RegExp(requiredString(ruleConfig.from.path)).exec('src/modules/Common/Foo/useCases/run.ts');
 
         expect(match?.slice(1)).toEqual(['src/modules/', 'Common']);
     });
 
-    type SameModuleRule = {
-        name: string;
-        severity: string;
-        from: { path: string | string[] };
-        to: { path: string; pathNot: string | string[] };
-    };
-
-    const findRule = (config: { forbidden: SameModuleRule[] }, name: string): SameModuleRule => {
-        const rule = config.forbidden.find((candidate) => candidate.name === name);
-        if (!rule) {
-            throw new Error(`missing rule ${name}`);
-        }
-        return rule;
-    };
-
     // Evaluates the rule the way dependency-cruiser does: `$n` in `to` takes the
     // n-th capture group of the first `from.path` pattern that matches.
-    const violatesSameModuleRule = (rule: SameModuleRule, from: string, to: string): boolean => {
-        const groups = [rule.from.path]
-            .flat()
+    const violatesSameModuleRule = (rule: IRegularForbiddenRuleType, from: string, to: string): boolean => {
+        const groups = requiredPatterns(rule.from.path)
             .map((pattern) => new RegExp(pattern).exec(from))
             .find((match) => match !== null);
         if (!groups) {
-            throw new Error(`${rule.name} does not match ${from}`);
+            throw new Error(`${requiredString(rule.name)} does not match ${from}`);
         }
         const substitute = (pattern: string): string =>
-            pattern.replace(/\$(\d)/g, (_, index: string) => groups[Number(index)] ?? '');
+            pattern.replaceAll(/\$(\d)/g, (_, index: string) => groups[Number(index)] ?? '');
         return (
-            new RegExp(rule.to.path).test(to) &&
-            ![rule.to.pathNot].flat().some((pattern) => new RegExp(substitute(pattern)).test(to))
+            new RegExp(requiredString(rule.to.path)).test(to) &&
+            !requiredPatterns(rule.to.pathNot).some((pattern) => new RegExp(substitute(pattern)).test(to))
         );
     };
 
-    const sameModuleRules: Array<[string, SameModuleRule, string]> = [
+    const sameModuleRules: Array<[string, IRegularForbiddenRuleType, string]> = [
         [
             'cross-module-index-only',
-            findRule(mainConfig, 'cross-module-index-only'),
+            requiredRule(mainConfig, 'cross-module-index-only'),
             'src/modules/Project/useCases/run.ts',
         ],
         [
             'no-relative-cross-module-imports',
-            findRule(mainConfig, 'no-relative-cross-module-imports'),
+            requiredRule(mainConfig, 'no-relative-cross-module-imports'),
             'src/modules/Project/useCases/run.ts',
         ],
         [
             'test cross-module-index-only',
-            findRule(testConfig, 'cross-module-index-only'),
+            requiredRule(testConfig, 'cross-module-index-only'),
             'src/modules/Project/useCases/__tests__/run.spec.ts',
         ],
         [
             'test no-relative-cross-module-imports',
-            findRule(testConfig, 'no-relative-cross-module-imports'),
+            requiredRule(testConfig, 'no-relative-cross-module-imports'),
             'src/modules/Project/useCases/__tests__/run.spec.ts',
         ],
     ];
@@ -500,7 +597,7 @@ describe('check-dependency-boundaries', () => {
     });
 
     it('should reject a cross-module import of a non-barrel path and accept barrels', () => {
-        const rule = findRule(mainConfig, 'cross-module-index-only');
+        const rule = requiredRule(mainConfig, 'cross-module-index-only');
         const from = 'src/modules/A/useCases/x.ts';
 
         expect(violatesSameModuleRule(rule, from, 'src/modules/B/models/Thing/Thing.ts')).toBe(true);
@@ -511,41 +608,33 @@ describe('check-dependency-boundaries', () => {
         expect(violatesSameModuleRule(rule, from, 'src/modules/AB/models/Thing.ts')).toBe(true);
     });
 
-    type PathRule = {
-        name: string;
-        from: { path?: string | string[]; pathNot?: string | string[] };
-        to: {
-            path?: string | string[];
-            pathNot?: string | string[];
-            dependencyTypes?: string[];
-            dependencyTypesNot?: string[];
-        };
-    };
-
     // Names every path-matching rule that reports one resolved edge, evaluated the
     // way dependency-cruiser does: `$n` in `to.path` and `to.pathNot` takes the n-th
     // capture group of the first `from.path` pattern that matches.
     const rulesReportingEdge = (
-        config: { forbidden: PathRule[] },
+        config: IConfiguration,
         edge: { from: string; to: string; dependencyTypes: string[] }
-    ): string[] =>
-        config.forbidden
+    ): string[] => {
+        const pathRules = forbiddenRules(config).filter(
+            (rule): rule is IRegularForbiddenRuleType => 'from' in rule && 'to' in rule
+        );
+        return pathRules
             .filter((rule) => {
                 if (rule.to.path === undefined) {
                     return false;
                 }
-                const groups =
-                    rule.from.path === undefined
-                        ? [edge.from]
-                        : [rule.from.path]
-                              .flat()
-                              .map((pattern) => new RegExp(pattern).exec(edge.from))
-                              .find((match) => match !== null);
+                let groups: string[] | null | undefined = [edge.from];
+                if (rule.from.path !== undefined) {
+                    groups = [rule.from.path]
+                        .flat()
+                        .map((pattern) => new RegExp(pattern).exec(edge.from))
+                        .find((match) => match !== null);
+                }
                 if (!groups) {
                     return false;
                 }
                 const substitute = (pattern: string): RegExp =>
-                    new RegExp(pattern.replace(/\$(\d)/g, (_, index: string) => groups[Number(index)] ?? ''));
+                    new RegExp(pattern.replaceAll(/\$(\d)/g, (_, index: string) => groups[Number(index)] ?? ''));
                 const matchesAny = (patterns: string | string[] | undefined, path: string): boolean =>
                     [patterns ?? []].flat().some((pattern) => substitute(pattern).test(path));
                 const { dependencyTypes, dependencyTypesNot } = rule.to;
@@ -558,10 +647,43 @@ describe('check-dependency-boundaries', () => {
                     !(dependencyTypesNot ?? []).some((type) => edge.dependencyTypes.includes(type))
                 );
             })
-            .map((rule) => rule.name);
+            .map((rule) => requiredString(rule.name));
+    };
+
+    it('allows an owning use case to read preferences while blocking a direct view-to-repository edge', () => {
+        const rule = 'presentation-no-direct-repositories';
+        const repository = 'src/modules/AudioRendering/repositories/loadExportSettings.ts';
+        const view = 'src/modules/AudioRendering/presentations/views/ExportDialog.tsx';
+        const useCase = 'src/modules/AudioRendering/useCases/loadExportSettings.ts';
+        const edge = (from: string, to: string) =>
+            rulesReportingEdge(mainConfig, { from, to, dependencyTypes: ['local'] });
+
+        expect(edge(view, repository)).toContain(rule);
+        expect(edge(view, useCase)).not.toContain(rule);
+        expect(edge(useCase, repository)).not.toContain(rule);
+    });
 
     const ALIASED_VALUE_EDGE = ['local', 'aliased', 'aliased-tsconfig'];
     const ALIASED_TYPE_EDGE = [...ALIASED_VALUE_EDGE, 'type-only'];
+
+    it('keeps private presentation companions behind module and write boundaries', () => {
+        const helper = 'src/modules/Yeast/presentations/helpers/previews/createYeastPreviewPresenter.ts';
+        const renderer = 'src/modules/Yeast/presentations/renderers/createYeastPreviewCanvasRenderer.ts';
+        const ownView = 'src/modules/Yeast/presentations/views/YeastPreviewSurface.tsx';
+        const foreignView = 'src/modules/Other/presentations/views/Other.tsx';
+        const edge = (from: string, to: string): string[] =>
+            rulesReportingEdge(mainConfig, { from, to, dependencyTypes: ALIASED_VALUE_EDGE });
+
+        expect(edge(ownView, helper)).toEqual([]);
+        expect(edge(ownView, renderer)).toEqual([]);
+        expect(edge(foreignView, helper)).toContain('cross-module-index-only');
+        expect(edge(foreignView, renderer)).toContain('cross-module-index-only');
+        expect(
+            edge('src/modules/Yeast/presentations/helpers/rackActions.ts', 'src/modules/Command/useCases/index.ts')
+        ).toEqual([]);
+        expect(edge(helper, 'src/modules/Yeast/repositories/read.ts')).toContain('presentation-no-direct-repositories');
+        expect(edge('src/modules/Yeast/useCases/run.ts', helper)).toContain('business-no-presentations');
+    });
 
     it.each([
         [
@@ -622,6 +744,40 @@ describe('check-dependency-boundaries', () => {
     });
 
     it.each([
+        [
+            'hosted controls',
+            'src/modules/AudioEngine/engine/hostedPluginControls.ts',
+            'src/modules/PluginHost/useCases/index.ts',
+            true,
+        ],
+        [
+            'registry',
+            'src/modules/AudioEngine/engine/wasmDeviceRegistry.ts',
+            'src/modules/PluginHost/useCases/index.ts',
+            true,
+        ],
+        [
+            'foreign contract',
+            'src/modules/AudioEngine/engine/TrackNode.ts',
+            'src/modules/Arrangement/events/index.ts',
+            false,
+        ],
+        [
+            'use-case assembly',
+            'src/modules/AudioEngine/useCases/engineDeviceCollaborators.ts',
+            'src/modules/PluginHost/useCases/index.ts',
+            false,
+        ],
+    ])('enforces the AudioEngine runtime PluginHost boundary for %s', (_name, from, to, forbidden) => {
+        for (const [config, dependencyTypes, ruleName] of [
+            [mainConfig, ALIASED_VALUE_EDGE, 'audio-engine-no-plugin-host-usecases'],
+            [typeConfig, ALIASED_TYPE_EDGE, 'audio-engine-no-plugin-host-usecases-type-only'],
+        ] as const) {
+            expect(rulesReportingEdge(config, { from, to, dependencyTypes }).includes(ruleName)).toBe(forbidden);
+        }
+    });
+
+    it.each([
         ['main', mainConfig],
         ['types', typeConfig],
         ['tests', testConfig],
@@ -631,47 +787,45 @@ describe('check-dependency-boundaries', () => {
     });
 
     it('should include tests outside modules and global test setup', () => {
-        const ruleConfig = testConfig.forbidden.find(
-            (candidate: { name: string }) => candidate.name === 'external-tests-contract-only'
-        );
+        const ruleConfig = requiredRule(testConfig, 'external-tests-contract-only');
         const matches = (filePath: string): boolean =>
-            ruleConfig.from.path.some((pattern: string) => new RegExp(pattern).test(filePath));
+            requiredStrings(ruleConfig.from.path).some((pattern) => new RegExp(pattern).test(filePath));
 
         expect(matches('src/components/daw/__tests__/RotaryKnob.spec.tsx')).toBe(true);
         expect(matches('src/setupTests.ts')).toBe(true);
-        expect(testConfig.options.exoticRequireStrings).toContain('vi.mock');
-        expect(mainConfig.options.exclude.path).toContain('spec');
-        expect(testConfig.options.exclude).toBeUndefined();
+        expect(testConfig.options?.exoticRequireStrings).toContain('vi.mock');
+        const excluded = mainConfig.options?.exclude;
+        if (!excluded || typeof excluded !== 'object' || Array.isArray(excluded)) {
+            throw new TypeError('Expected an exclude object');
+        }
+        expect(excluded.path).toContain('spec');
+        expect(testConfig.options?.exclude).toBeUndefined();
 
-        const unresolvedRule = testConfig.forbidden.find(
-            (candidate: { name: string }) => candidate.name === 'test-dependencies-must-resolve'
-        );
+        const unresolvedRule = requiredRule(testConfig, 'test-dependencies-must-resolve');
         expect(unresolvedRule.to.couldNotResolve).toBe(true);
     });
 
     it('should enforce module contract barrels from the real app composition root', () => {
-        const appRule = mainConfig.forbidden.find(
-            (candidate: { name: string }) => candidate.name === 'external-module-contracts-only'
-        );
-        const typeAppRule = typeConfig.forbidden.find(
-            (candidate: { name: string }) => candidate.name === 'external-module-contracts-only-type-only'
-        );
+        const appRule = requiredRule(mainConfig, 'external-module-contracts-only');
+        const typeAppRule = requiredRule(typeConfig, 'external-module-contracts-only-type-only');
 
-        expect(new RegExp(appRule.from.path).test('src/app/bootstrap.ts')).toBe(true);
-        expect(new RegExp(typeAppRule.from.path).test('src/app/registerDependencies.ts')).toBe(true);
-        expect(new RegExp(appRule.from.path).test('application/bootstrap.ts')).toBe(false);
-        expect(new RegExp(appRule.to.path).test('src/modules/Transport/handlers/getHandlers.ts')).toBe(true);
+        expect(new RegExp(requiredString(appRule.from.path)).test('src/app/bootstrap.ts')).toBe(true);
+        expect(new RegExp(requiredString(typeAppRule.from.path)).test('src/app/registerDependencies.ts')).toBe(true);
+        expect(new RegExp(requiredString(appRule.from.path)).test('application/bootstrap.ts')).toBe(false);
+        expect(new RegExp(requiredString(appRule.to.path)).test('src/modules/Transport/handlers/getHandlers.ts')).toBe(
+            true
+        );
         expect(
-            [appRule.to.pathNot]
-                .flat()
-                .some((pattern: string) => new RegExp(pattern).test('src/modules/Transport/useCases/index.ts'))
+            requiredPatterns(appRule.to.pathNot).some((pattern) =>
+                new RegExp(pattern).test('src/modules/Transport/useCases/index.ts')
+            )
         ).toBe(true);
     });
 
     it('should exclude test-only helpers without hiding production orphans', () => {
-        const orphanRule = mainConfig.forbidden.find((candidate: { name: string }) => candidate.name === 'no-orphans');
+        const orphanRule = requiredRule(mainConfig, 'no-orphans');
         const isExcluded = (filePath: string): boolean =>
-            orphanRule.from.pathNot.some((pattern: string) => new RegExp(pattern).test(filePath));
+            requiredStrings(orphanRule.from.pathNot).some((pattern) => new RegExp(pattern).test(filePath));
 
         expect(
             isExcluded('src/modules/AudioEngine/repositories/offlineScheduler/__tests__/offlineAutomationExemptions.ts')
@@ -683,95 +837,107 @@ describe('check-dependency-boundaries', () => {
     });
 
     it('should isolate worklets from foreign modules and the desktop IPC surface', () => {
-        const moduleRule = mainConfig.forbidden.find(
-            (candidate: { name: string }) => candidate.name === 'worklets-no-module-runtime-imports'
-        );
-        const desktopIpcRule = mainConfig.forbidden.find(
-            (candidate: { name: string }) => candidate.name === 'worklets-no-app-helper-or-desktop-ipc'
-        );
+        const moduleRule = requiredRule(mainConfig, 'worklets-no-module-runtime-imports');
+        const desktopIpcRule = requiredRule(mainConfig, 'worklets-no-app-helper-or-desktop-ipc');
 
-        expect(new RegExp(moduleRule.to.path).test('src/modules/Bar/useCases/run.ts')).toBe(true);
-        expect(new RegExp(moduleRule.to.path).test('src/modules/AudioEngine/workers/grandBouleEngineWorker.ts')).toBe(
+        expect(new RegExp(requiredString(moduleRule.to.path)).test('src/modules/Bar/useCases/run.ts')).toBe(true);
+        expect(
+            new RegExp(requiredString(moduleRule.to.path)).test(
+                'src/modules/AudioEngine/workers/grandBouleEngineWorker.ts'
+            )
+        ).toBe(true);
+        expect(
+            new RegExp(requiredString(moduleRule.to.path)).test('src/modules/AudioEngine/worklets/wasmView.ts')
+        ).toBe(false);
+        expect(
+            new RegExp(requiredString(desktopIpcRule.to.path)).test('/node_modules/.pnpm/@tauri-apps/api/index.js')
+        ).toBe(true);
+        expect(new RegExp(requiredString(desktopIpcRule.from.path)).test('src/modules/A/worklets/processor.ts')).toBe(
             true
         );
-        expect(new RegExp(moduleRule.to.path).test('src/modules/AudioEngine/worklets/wasmView.ts')).toBe(false);
-        expect(new RegExp(desktopIpcRule.to.path).test('/node_modules/.pnpm/@tauri-apps/api/index.js')).toBe(true);
-        expect(new RegExp(desktopIpcRule.from.path).test('src/modules/A/worklets/processor.ts')).toBe(true);
-        expect(new RegExp(desktopIpcRule.to.path).test('src/helpers/clamp.ts')).toBe(true);
-        expect(new RegExp(desktopIpcRule.to.path).test('src/utils/desktopBridge.ts')).toBe(true);
+        expect(new RegExp(requiredString(desktopIpcRule.to.path)).test('src/helpers/clamp.ts')).toBe(true);
+        expect(new RegExp(requiredString(desktopIpcRule.to.path)).test('src/utils/desktopBridge.ts')).toBe(true);
     });
 
     it('should block reverse imports into AudioEngine worklets while keeping the Yeast Worker client separate', () => {
-        const reverseRule = mainConfig.forbidden.find(
-            (candidate: { name: string }) => candidate.name === 'module-runtime-no-worklet-imports'
-        );
+        const reverseRule = requiredRule(mainConfig, 'module-runtime-no-worklet-imports');
 
         expect(reverseRule).toBeDefined();
-        expect(new RegExp(reverseRule.from.path).test('src/modules/Yeast/useCases/addYeastProcessor.ts')).toBe(true);
-        expect(new RegExp(reverseRule.from.path).test('src/modules/Yeast/stores/yeastStore.ts')).toBe(true);
-        expect(new RegExp(reverseRule.from.path).test('src/modules/Yeast/repositories/load.ts')).toBe(true);
-        expect(new RegExp(reverseRule.from.path).test('src/modules/Yeast/handlers/run.ts')).toBe(true);
-        expect(new RegExp(reverseRule.from.path).test('src/modules/Yeast/presentations/views/YeastPanel.tsx')).toBe(
+        expect(
+            new RegExp(requiredString(reverseRule.from.path)).test('src/modules/Yeast/useCases/addYeastProcessor.ts')
+        ).toBe(true);
+        expect(new RegExp(requiredString(reverseRule.from.path)).test('src/modules/Yeast/stores/yeastStore.ts')).toBe(
             true
         );
-        expect(new RegExp(reverseRule.to.path).test('src/modules/AudioEngine/worklets/MidiRack.ts')).toBe(true);
-        expect(new RegExp(reverseRule.from.path).test('src/modules/Yeast/engine/YeastWorkerClient.ts')).toBe(false);
-
-        const testReverseRule = testConfig.forbidden.find(
-            (candidate: { name: string }) => candidate.name === 'module-runtime-no-worklet-imports'
+        expect(new RegExp(requiredString(reverseRule.from.path)).test('src/modules/Yeast/repositories/load.ts')).toBe(
+            true
         );
+        expect(new RegExp(requiredString(reverseRule.from.path)).test('src/modules/Yeast/handlers/run.ts')).toBe(true);
+        expect(
+            new RegExp(requiredString(reverseRule.from.path)).test(
+                'src/modules/Yeast/presentations/views/YeastPanel.tsx'
+            )
+        ).toBe(true);
+        expect(
+            new RegExp(requiredString(reverseRule.to.path)).test('src/modules/AudioEngine/worklets/MidiRack.ts')
+        ).toBe(true);
+        expect(
+            new RegExp(requiredString(reverseRule.from.path)).test('src/modules/Yeast/engine/YeastWorkerClient.ts')
+        ).toBe(false);
+
+        const testReverseRule = requiredRule(testConfig, 'module-runtime-no-worklet-imports');
         const testFromMatches = (filePath: string): boolean =>
-            testReverseRule.from.path.some((pattern: string) => new RegExp(pattern).test(filePath));
+            requiredStrings(testReverseRule.from.path).some((pattern) => new RegExp(pattern).test(filePath));
 
         expect(testFromMatches('src/modules/Yeast/useCases/__tests__/runtime.spec.ts')).toBe(true);
         expect(testFromMatches('src/modules/Yeast/repositories/__tests__/load.spec.ts')).toBe(true);
         expect(testFromMatches('src/modules/Yeast/stores/__tests__/yeastStore.spec.ts')).toBe(true);
         expect(testFromMatches('src/modules/Yeast/handlers/__tests__/run.spec.ts')).toBe(true);
         expect(testFromMatches('src/modules/Yeast/presentations/views/__tests__/YeastPanel.spec.tsx')).toBe(true);
-        expect(new RegExp(testReverseRule.to.path).test('src/modules/AudioEngine/worklets/MidiRack.ts')).toBe(true);
+        expect(
+            new RegExp(requiredString(testReverseRule.to.path)).test('src/modules/AudioEngine/worklets/MidiRack.ts')
+        ).toBe(true);
     });
 
     it('should isolate dedicated Workers and block reverse Worker imports', () => {
-        const workerRule = mainConfig.forbidden.find(
-            (candidate: { name: string }) => candidate.name === 'workers-no-module-runtime-imports'
-        );
-        const reverseRule = mainConfig.forbidden.find(
-            (candidate: { name: string }) => candidate.name === 'module-runtime-no-worker-imports'
-        );
-        const desktopIpcRule = mainConfig.forbidden.find(
-            (candidate: { name: string }) => candidate.name === 'workers-no-app-helper-or-desktop-ipc'
-        );
-        const testReverseRule = testConfig.forbidden.find(
-            (candidate: { name: string }) => candidate.name === 'module-runtime-no-worker-imports'
-        );
+        const workerRule = requiredRule(mainConfig, 'workers-no-module-runtime-imports');
+        const reverseRule = requiredRule(mainConfig, 'module-runtime-no-worker-imports');
+        const desktopIpcRule = requiredRule(mainConfig, 'workers-no-app-helper-or-desktop-ipc');
+        const testReverseRule = requiredRule(testConfig, 'module-runtime-no-worker-imports');
 
         expect(workerRule).toBeDefined();
         expect(reverseRule).toBeDefined();
         expect(desktopIpcRule).toBeDefined();
         expect(testReverseRule).toBeDefined();
-        expect(new RegExp(workerRule.to.path).test('src/modules/Yeast/useCases/run.ts')).toBe(true);
-        expect(new RegExp(reverseRule.from.path).test('src/modules/Yeast/useCases/run.ts')).toBe(true);
-        expect(new RegExp(reverseRule.to.path).test('src/modules/Yeast/workers/MidiRack.ts')).toBe(true);
-        expect(new RegExp(reverseRule.from.path).test('src/modules/Yeast/engine/YeastWorkerClient.ts')).toBe(false);
-        expect(new RegExp(desktopIpcRule.to.path).test('/node_modules/.pnpm/@tauri-apps/api/index.js')).toBe(true);
-        expect(new RegExp(testReverseRule.to.path).test('src/modules/Yeast/workers/MidiRack.ts')).toBe(true);
+        expect(new RegExp(requiredString(workerRule.to.path)).test('src/modules/Yeast/useCases/run.ts')).toBe(true);
+        expect(new RegExp(requiredString(reverseRule.from.path)).test('src/modules/Yeast/useCases/run.ts')).toBe(true);
+        expect(new RegExp(requiredString(reverseRule.to.path)).test('src/modules/Yeast/workers/MidiRack.ts')).toBe(
+            true
+        );
+        expect(
+            new RegExp(requiredString(reverseRule.from.path)).test('src/modules/Yeast/engine/YeastWorkerClient.ts')
+        ).toBe(false);
+        expect(
+            new RegExp(requiredString(desktopIpcRule.to.path)).test('/node_modules/.pnpm/@tauri-apps/api/index.js')
+        ).toBe(true);
+        expect(new RegExp(requiredString(testReverseRule.to.path)).test('src/modules/Yeast/workers/MidiRack.ts')).toBe(
+            true
+        );
     });
 
     it('should keep changed zero-debt rules behaviorally exercised', () => {
-        const viewRule = mainConfig.forbidden.find(
-            (candidate: { name: string }) => candidate.name === 'components-no-view-access'
-        );
-        const reactRule = mainConfig.forbidden.find(
-            (candidate: { name: string }) => candidate.name === 'react-only-in-presentation'
-        );
-        const reactPathPatterns = Array.isArray(reactRule.to.path) ? reactRule.to.path : [reactRule.to.path];
+        const viewRule = requiredRule(mainConfig, 'components-no-view-access');
+        const reactRule = requiredRule(mainConfig, 'react-only-in-presentation');
+        const reactPathPatterns = requiredPatterns(reactRule.to.path);
 
         function matchesReactPath(path: string): boolean {
-            return reactPathPatterns.some((pattern: string) => new RegExp(pattern).test(path));
+            return reactPathPatterns.some((pattern) => new RegExp(pattern).test(path));
         }
 
-        expect(new RegExp(viewRule.from.path).test('src/components/SharedControl.tsx')).toBe(true);
-        expect(new RegExp(viewRule.from.path).test('src/modules/Foo/presentations/components/Leaf.tsx')).toBe(true);
+        expect(new RegExp(requiredString(viewRule.from.path)).test('src/components/SharedControl.tsx')).toBe(true);
+        expect(
+            new RegExp(requiredString(viewRule.from.path)).test('src/modules/Foo/presentations/components/Leaf.tsx')
+        ).toBe(true);
         expect(matchesReactPath('/node_modules/react/index.js')).toBe(true);
         expect(matchesReactPath('/node_modules/react/jsx-runtime.js')).toBe(true);
         expect(matchesReactPath('/node_modules/react/jsx-dev-runtime.js')).toBe(true);
@@ -779,25 +945,17 @@ describe('check-dependency-boundaries', () => {
     });
 
     it('should enforce desktop IPC origins against resolved packages and bridge laundering', () => {
-        const desktopIpcRule = mainConfig.forbidden.find(
-            (candidate: { name: string }) => candidate.name === 'desktop-ipc-only-in-repositories'
-        );
-        const testDesktopIpcRule = testConfig.forbidden.find(
-            (candidate: { name: string }) => candidate.name === 'desktop-ipc-only-in-repositories'
-        );
+        const desktopIpcRule = requiredRule(mainConfig, 'desktop-ipc-only-in-repositories');
+        const testDesktopIpcRule = requiredRule(testConfig, 'desktop-ipc-only-in-repositories');
         const matches = (patterns: string | string[], filePath: string): boolean => {
             const patternList = Array.isArray(patterns) ? patterns : [patterns];
             return patternList.some((pattern) => new RegExp(pattern).test(filePath));
         };
-        const violates = (
-            ruleConfig: { from: { path: string | string[]; pathNot?: string | string[] }; to: { path: string } },
-            from: string,
-            to: string
-        ): boolean =>
-            matches(ruleConfig.from.path, from) &&
+        const violates = (ruleConfig: IRegularForbiddenRuleType, from: string, to: string): boolean =>
+            matches(requiredPatterns(ruleConfig.from.path), from) &&
             !matches(ruleConfig.from.pathNot ?? [], from) &&
-            matches(ruleConfig.to.path, to);
-        const resolvedTauriPaths = [
+            matches(requiredString(ruleConfig.to.path), to);
+        const resolvedTauriPaths: [string, ...string[]] = [
             '/node_modules/.pnpm/@tauri-apps+api@2.5.0/node_modules/@tauri-apps/api/index.js',
             '/node_modules/.pnpm/@tauri-apps+plugin-fs@2.5.0/node_modules/@tauri-apps/plugin-fs/dist-js/index.js',
         ];
@@ -812,7 +970,7 @@ describe('check-dependency-boundaries', () => {
             'src/utils/otherBridge.ts',
             'src/utils/__tests__/other.spec.ts',
         ];
-        const allowedRepositoryOrigins = ['src/modules/Foo/repositories/read.ts'];
+        const allowedRepositoryOrigins: [string, ...string[]] = ['src/modules/Foo/repositories/read.ts'];
         const nestedRepositoryOrigins = [
             'src/modules/Common/Foo/repositories/read.ts',
             'src/modules/Supporting/Foo/repositories/read.ts',
@@ -848,12 +1006,8 @@ describe('check-dependency-boundaries', () => {
     });
 
     it('should apply desktop IPC confinement to type-only edges', () => {
-        const desktopIpcRule = mainConfig.forbidden.find(
-            (candidate: { name: string }) => candidate.name === 'desktop-ipc-only-in-repositories'
-        );
-        const typeDesktopIpcRule = typeConfig.forbidden.find(
-            (candidate: { name: string }) => candidate.name === 'desktop-ipc-only-in-repositories-type-only'
-        );
+        const desktopIpcRule = requiredRule(mainConfig, 'desktop-ipc-only-in-repositories');
+        const typeDesktopIpcRule = requiredRule(typeConfig, 'desktop-ipc-only-in-repositories-type-only');
         const matches = (patterns: string | string[] | undefined, filePath: string): boolean => {
             let patternList: string[];
             if (Array.isArray(patterns)) {
@@ -869,7 +1023,7 @@ describe('check-dependency-boundaries', () => {
             matches(typeDesktopIpcRule.from.path, from) &&
             !matches(typeDesktopIpcRule.from.pathNot, from) &&
             matches(typeDesktopIpcRule.to.path, to) &&
-            typeDesktopIpcRule.to.dependencyTypes.includes('type-only');
+            (typeDesktopIpcRule.to.dependencyTypes ?? []).includes('type-only');
 
         expect(typeDesktopIpcRule).toBeDefined();
         expect(typeDesktopIpcRule.to.dependencyTypes).toEqual(['type-only']);
@@ -1303,7 +1457,7 @@ describe('check-dependency-boundaries', () => {
                 ],
             });
 
-            const findings = invokeStaticGuardFindings(repositoryRoot);
+            const findings = findStaticGuardFindings(repositoryRoot);
             const vendorFindings = findings.filter(({ reason }) => reason.includes('Tauri vendor type'));
 
             expect(vendorFindings).toEqual([
@@ -1351,7 +1505,7 @@ describe('check-dependency-boundaries', () => {
                 'consume-refusal.ts': ['export const consumed = true;'],
             });
 
-            const findings = invokeStaticGuardFindings(repositoryRoot).filter(({ reason }) =>
+            const findings = findStaticGuardFindings(repositoryRoot).filter(({ reason }) =>
                 reason.includes('CommonJS')
             );
 
@@ -1422,7 +1576,7 @@ describe('check-dependency-boundaries', () => {
                 ],
             });
 
-            const findings = invokeStaticGuardFindings(repositoryRoot).filter(({ reason }) =>
+            const findings = findStaticGuardFindings(repositoryRoot).filter(({ reason }) =>
                 reason.includes('CommonJS')
             );
 
@@ -1460,7 +1614,7 @@ describe('check-dependency-boundaries', () => {
                 'consume-evasion.ts': ['export const consumed = true;'],
             });
 
-            const findings = invokeStaticGuardFindings(repositoryRoot).filter(({ reason }) =>
+            const findings = findStaticGuardFindings(repositoryRoot).filter(({ reason }) =>
                 reason.includes('CommonJS')
             );
 
@@ -1505,7 +1659,7 @@ describe('check-dependency-boundaries', () => {
                 ],
             });
 
-            const findings = invokeStaticGuardFindings(repositoryRoot).filter(({ reason }) =>
+            const findings = findStaticGuardFindings(repositoryRoot).filter(({ reason }) =>
                 reason.includes('symbolic link')
             );
 
@@ -1618,7 +1772,7 @@ describe('check-dependency-boundaries', () => {
                 ],
             });
 
-            const vendorFindings = invokeStaticGuardFindings(repositoryRoot).filter(({ reason }) =>
+            const vendorFindings = findStaticGuardFindings(repositoryRoot).filter(({ reason }) =>
                 reason.includes('Tauri vendor type')
             );
 
@@ -1687,7 +1841,7 @@ describe('check-dependency-boundaries', () => {
                 ],
             });
 
-            const vendorFindings = invokeStaticGuardFindings(repositoryRoot).filter(({ reason }) =>
+            const vendorFindings = findStaticGuardFindings(repositoryRoot).filter(({ reason }) =>
                 reason.includes('Tauri vendor type')
             );
 
@@ -1751,7 +1905,7 @@ describe('check-dependency-boundaries', () => {
             writeFixtureFiles(repositoryRoot, fixtures);
 
             const startedAt = performance.now();
-            const vendorFindings = invokeStaticGuardFindings(repositoryRoot).filter(({ reason }) =>
+            const vendorFindings = findStaticGuardFindings(repositoryRoot).filter(({ reason }) =>
                 reason.includes('Tauri vendor type')
             );
             const elapsedMs = performance.now() - startedAt;
@@ -1766,12 +1920,8 @@ describe('check-dependency-boundaries', () => {
     }, 20_000);
 
     it('should enforce TitleCase model targets from the configured rule', () => {
-        const modelRule = mainConfig.forbidden.find(
-            (candidate: { name: string }) => candidate.name === 'models-must-be-title-case'
-        );
-        const testModelRule = testConfig.forbidden.find(
-            (candidate: { name: string }) => candidate.name === 'models-must-be-title-case'
-        );
+        const modelRule = requiredRule(mainConfig, 'models-must-be-title-case');
+        const testModelRule = requiredRule(testConfig, 'models-must-be-title-case');
         const matches = (patterns: string | string[] | undefined, filePath: string): boolean => {
             let patternList: string[];
             if (Array.isArray(patterns)) {
@@ -1934,12 +2084,105 @@ describe('check-dependency-boundaries', () => {
             });
 
             const rows = findContractReexportFindings(repositoryRoot);
-            expect(rows.map(({ from, to }: { from: string; to: string }) => `${from} -> ${to}`)).toEqual([
+            expect(rows.map(({ from, to }) => `${from} -> ${to}`)).toEqual([
                 'src/modules/Foo/stores/scaleDefaultCarrier.ts -> src/modules/Foo/models/ScaleSteps.ts',
                 'src/modules/Foo/stores/scaleNamedCarrier.ts -> src/modules/Foo/models/ScaleSteps.ts',
                 'src/modules/Foo/stores/scaleNamespaceCarrier.ts -> src/modules/Foo/models/ScaleSteps.ts',
                 'src/modules/Foo/stores/scaleRenamedCarrier.ts -> src/modules/Foo/models/ScaleSteps.ts',
                 'src/modules/Foo/stores/scaleRequireCarrier.ts -> src/modules/Foo/models/ScaleSteps.ts',
+            ]);
+        } finally {
+            if (repositoryRoot) {
+                rmSync(repositoryRoot, { force: true, recursive: true });
+            }
+        }
+    });
+
+    it('should refuse re-exports of a ports file from any other contract folder', () => {
+        let repositoryRoot: string | undefined;
+
+        try {
+            repositoryRoot = mkdtempSync(join(tmpdir(), 'check-dependency-boundaries-ports-reexport-'));
+            const moduleDirectory = join(repositoryRoot, 'src/modules/Foo');
+            const portsDirectory = join(moduleDirectory, 'ports');
+            const useCasesDirectory = join(moduleDirectory, 'useCases');
+            const handlersDirectory = join(moduleDirectory, 'handlers');
+            const testHelpersDirectory = join(moduleDirectory, '__tests__');
+            const useCasesTestHelpersDirectory = join(useCasesDirectory, '__tests__');
+            const modelsDirectory = join(moduleDirectory, 'models');
+            mkdirSync(portsDirectory, { recursive: true });
+            mkdirSync(useCasesDirectory, { recursive: true });
+            mkdirSync(handlersDirectory, { recursive: true });
+            mkdirSync(testHelpersDirectory, { recursive: true });
+            mkdirSync(useCasesTestHelpersDirectory, { recursive: true });
+            mkdirSync(modelsDirectory, { recursive: true });
+
+            writeFixtureFiles(modelsDirectory, {
+                'ScaleSteps.ts': 'export type ScaleSteps = readonly number[];\n',
+            });
+            writeFixtureFiles(portsDirectory, {
+                'scalePort.ts': [
+                    'let configuredSteps: readonly number[] = [];',
+                    'export function configureScaleSteps(steps: readonly number[]): void {',
+                    '    configuredSteps = steps;',
+                    '}',
+                    'export const readConfiguredScaleSteps = (): readonly number[] => configuredSteps;',
+                ],
+                // A ports file is a contract folder, so it may not re-export a private model.
+                'scaleStepsModel.ts': "export type { ScaleSteps } from '../models/ScaleSteps';\n",
+                // The ports barrel re-exports its own folder; that is the composition root's surface.
+                'index.ts': "export { configureScaleSteps } from './scalePort';\n",
+            });
+            writeFixtureFiles(useCasesDirectory, {
+                // Each carrier would hand the fill to every importer of the useCases barrel.
+                'scaleFillCarrier.ts': "export { configureScaleSteps } from '../ports/scalePort';\n",
+                'scaleBoundFillCarrier.ts': [
+                    "import { configureScaleSteps } from '../ports/scalePort';",
+                    'export { configureScaleSteps as fillScaleSteps };',
+                ],
+                'scaleAliasedFillCarrier.ts': [
+                    "import { configureScaleSteps as refillScaleSteps } from '../ports/scalePort';",
+                    'export { refillScaleSteps };',
+                ],
+                // Reading the port for internal use is not a re-export and must stay clean.
+                'readScaleSteps.ts': [
+                    "import { readConfiguredScaleSteps } from '../ports/scalePort';",
+                    'export const readScaleSteps = (): readonly number[] => readConfiguredScaleSteps();',
+                ],
+                // A useCases file relaying a private-folder carrier passes the fill on unchanged.
+                'scaleRelay.ts': "export { relayedScaleSteps } from '../handlers/scaleFillRelay';\n",
+                'index.ts': [
+                    "export { configureScaleSteps } from './scaleFillCarrier';",
+                    "export { fillScaleSteps } from './scaleBoundFillCarrier';",
+                    "export { refillScaleSteps } from './scaleAliasedFillCarrier';",
+                    "export { readScaleSteps } from './readScaleSteps';",
+                    "export { relayedScaleSteps } from './scaleRelay';",
+                ],
+            });
+            writeFixtureFiles(handlersDirectory, {
+                'scaleFillRelay.ts': "export { configureScaleSteps as relayedScaleSteps } from '../ports/scalePort';\n",
+            });
+            writeFixtureFiles(testHelpersDirectory, {
+                // A test helper may hand a spec the fill, as the ports barrel does for src/app.
+                'scaleFillHelper.ts': "export { configureScaleSteps } from '../ports/scalePort';\n",
+            });
+            writeFixtureFiles(useCasesTestHelpersDirectory, {
+                // A helper inside a contract folder is scanned, and the test-helper exemption keeps it clean.
+                'scaleSpecFillHelper.ts': "export { configureScaleSteps } from '../../ports/scalePort';\n",
+            });
+
+            const rows = findContractReexportFindings(repositoryRoot);
+            expect(
+                rows.map(
+                    ({ from, to, rule }: { from: string; to: string; rule: { name: string } }) =>
+                        `${rule.name}: ${from} -> ${to}`
+                )
+            ).toEqual([
+                'no-port-reexports-outside-ports: src/modules/Foo/handlers/scaleFillRelay.ts -> src/modules/Foo/ports/scalePort.ts',
+                'no-models-repos-transformers-in-contract-folders: src/modules/Foo/ports/scaleStepsModel.ts -> src/modules/Foo/models/ScaleSteps.ts',
+                'no-port-reexports-outside-ports: src/modules/Foo/useCases/scaleAliasedFillCarrier.ts -> src/modules/Foo/ports/scalePort.ts',
+                'no-port-reexports-outside-ports: src/modules/Foo/useCases/scaleBoundFillCarrier.ts -> src/modules/Foo/ports/scalePort.ts',
+                'no-port-reexports-outside-ports: src/modules/Foo/useCases/scaleFillCarrier.ts -> src/modules/Foo/ports/scalePort.ts',
             ]);
         } finally {
             if (repositoryRoot) {
@@ -2007,7 +2250,7 @@ describe('check-dependency-boundaries', () => {
     });
 
     it('should apply architecture boundaries to type-only edges', () => {
-        const typeRuleNames = new Set(typeConfig.forbidden.map((candidate: { name: string }) => candidate.name));
+        const typeRuleNames = new Set(forbiddenRules(typeConfig).map((candidate) => candidate.name));
 
         expect([...typeRuleNames]).toEqual(
             expect.arrayContaining([
@@ -2021,16 +2264,18 @@ describe('check-dependency-boundaries', () => {
             ])
         );
 
-        const reverseTypeRule = typeConfig.forbidden.find(
-            (candidate: { name: string }) => candidate.name === 'module-runtime-no-worklet-imports-type-only'
+        const reverseTypeRule = requiredRule(typeConfig, 'module-runtime-no-worklet-imports-type-only');
+        expect(new RegExp(requiredString(reverseTypeRule.from.path)).test('src/modules/Yeast/useCases/types.ts')).toBe(
+            true
         );
-        expect(new RegExp(reverseTypeRule.from.path).test('src/modules/Yeast/useCases/types.ts')).toBe(true);
-        expect(new RegExp(reverseTypeRule.to.path).test('src/modules/AudioEngine/worklets/MidiRack.ts')).toBe(true);
+        expect(
+            new RegExp(requiredString(reverseTypeRule.to.path)).test('src/modules/AudioEngine/worklets/MidiRack.ts')
+        ).toBe(true);
 
-        const reverseWorkerTypeRule = typeConfig.forbidden.find(
-            (candidate: { name: string }) => candidate.name === 'module-runtime-no-worker-imports-type-only'
-        );
-        expect(new RegExp(reverseWorkerTypeRule.to.path).test('src/modules/Yeast/workers/MidiRack.ts')).toBe(true);
+        const reverseWorkerTypeRule = requiredRule(typeConfig, 'module-runtime-no-worker-imports-type-only');
+        expect(
+            new RegExp(requiredString(reverseWorkerTypeRule.to.path)).test('src/modules/Yeast/workers/MidiRack.ts')
+        ).toBe(true);
     });
 
     it('should fail a planted module edge its tier may not take, naming an example import', () => {
@@ -2085,11 +2330,15 @@ describe('check-dependency-boundaries', () => {
 
             expect(findModuleTierState(repositoryRoot, moduleTierManifest).findings).toEqual([
                 {
-                    file: '.dependency-cruiser.module-tiers.cjs',
+                    file: 'scripts/boundaries/dependency-cruiser.module-tiers.cjs',
                     line: 1,
                     reason: 'module Peer has a tier but no src/modules/Peer directory',
                 },
-                { file: '.dependency-cruiser.module-tiers.cjs', line: 1, reason: 'module Orphan has no tier' },
+                {
+                    file: 'scripts/boundaries/dependency-cruiser.module-tiers.cjs',
+                    line: 1,
+                    reason: 'module Orphan has no tier',
+                },
             ]);
         });
     });
@@ -2103,7 +2352,7 @@ describe('check-dependency-boundaries', () => {
 
             expect(findModuleTierState(repositoryRoot, manifest).findings).toEqual([
                 {
-                    file: '.dependency-cruiser.module-tiers.cjs',
+                    file: 'scripts/boundaries/dependency-cruiser.module-tiers.cjs',
                     line: 1,
                     reason: 'module Peer names unknown tier "platform"',
                 },
@@ -2116,14 +2365,14 @@ describe('check-dependency-boundaries', () => {
             const manifest = {
                 ...moduleTierManifest,
                 tiers: [
-                    moduleTierManifest.tiers[0],
+                    ...moduleTierManifest.tiers.slice(0, 1),
                     { name: 'core domain', meaning: 'Owns project truth.', mayDependOn: ['kernel', 'platform'] },
                 ],
             };
 
             expect(findModuleTierState(repositoryRoot, manifest).findings).toEqual([
                 {
-                    file: '.dependency-cruiser.module-tiers.cjs',
+                    file: 'scripts/boundaries/dependency-cruiser.module-tiers.cjs',
                     line: 1,
                     reason: 'tier "core domain" may depend on unknown tier "platform"',
                 },
@@ -2216,13 +2465,99 @@ describe('check-dependency-boundaries', () => {
         });
     });
 
+    describe('baseline admission', () => {
+        it('ignores an allowance-shaped file for zero debt and requires a valid contract ledger', () => {
+            const fixture = mkdtempSync(join(tmpdir(), 'boundary-ledger-'));
+            try {
+                const row = {
+                    type: 'worker-spawn',
+                    from: 'src/a.ts',
+                    to: 'src/b.ts',
+                    rule: { severity: 'error', name: 'worker' },
+                };
+                writeFileSync(
+                    join(fixture, '.dependency-cruiser-known-violations-worker-spawns.json'),
+                    JSON.stringify([row])
+                );
+                expect(gateVerdict('workerSpawns', [row], fixture).novel).toEqual([row]);
+                expect(() => gateVerdict('contractReexports', [], fixture)).toThrow();
+                writeFileSync(join(fixture, '.dependency-cruiser-known-violations-contract-reexports.json'), '{}');
+                expect(() => gateVerdict('contractReexports', [], fixture)).toThrow();
+                writeFileSync(join(fixture, '.dependency-cruiser-known-violations-contract-reexports.json'), '[]');
+                expect(gateVerdict('contractReexports', [], fixture)).toEqual({ current: [], novel: [], stale: [] });
+                const ledgerRow = {
+                    type: 'contract-reexport',
+                    from: 'src/a.ts',
+                    to: 'src/old.ts',
+                    rule: { severity: 'error', name: 'contract' },
+                };
+                const changedRow = { ...ledgerRow, to: 'src/new.ts' };
+                writeFileSync(
+                    join(fixture, '.dependency-cruiser-known-violations-contract-reexports.json'),
+                    JSON.stringify([ledgerRow])
+                );
+                expect(gateVerdict('contractReexports', [ledgerRow], fixture)).toEqual({
+                    current: [ledgerRow],
+                    novel: [],
+                    stale: [],
+                });
+                expect(gateVerdict('contractReexports', [changedRow], fixture)).toEqual({
+                    current: [changedRow],
+                    novel: [changedRow],
+                    stale: [ledgerRow],
+                });
+                for (const name of ['main', 'types', 'tests']) {
+                    expect(gateVerdict(name, { summary: { violations: [row] } }, fixture).novel).toEqual([row]);
+                }
+                const reachability = {
+                    summary: {
+                        violations: [
+                            {
+                                ...row,
+                                from: 'src/components/A.tsx',
+                                to: 'src/modules/A/useCases/run.ts',
+                                rule: { severity: 'error', name: 'components-no-usecase-transitively' },
+                            },
+                        ],
+                    },
+                };
+                expect(gateVerdict('reachability', reachability, fixture).novel).toEqual([
+                    {
+                        type: 'reachability-causal',
+                        from: 'src/components/A.tsx',
+                        to: 'src/modules/A/useCases/run.ts',
+                        rule: { severity: 'error', name: 'components-no-usecase-transitively' },
+                    },
+                ]);
+            } finally {
+                rmSync(fixture, { recursive: true, force: true });
+            }
+        });
+    });
+
     describe('baseline write refusal', () => {
+        it.each(['main', 'workerSpawns', 'reachability', 'types', 'tests', 'moduleTiers', 'unknown'])(
+            'refuses the wired CLI write before scanning for %s',
+            (name) => {
+                const result = spawnSync(
+                    process.execPath,
+                    [resolve(import.meta.dirname, '../check-dependency-boundaries.mjs'), '--write-baseline', name],
+                    { encoding: 'utf8' }
+                );
+                expect(result.status).toBe(1);
+                expect(result.stderr).toContain('Only contractReexports has a writable baseline');
+            }
+        );
+
         it('should refuse to write a baseline for the manifest-governed moduleTiers gate', () => {
             expect(refusesBaselineWrite('moduleTiers')).toBe(true);
         });
 
-        it('should accept a real baseline gate name', () => {
-            expect(refusesBaselineWrite('workerSpawns')).toBe(false);
+        it('should refuse zero-debt and unknown gates and accept only the contract ledger', () => {
+            for (const name of ['main', 'workerSpawns', 'reachability', 'types', 'tests', 'unknown', '']) {
+                expect(refusesBaselineWrite(name)).toBe(true);
+            }
+            expect(refusesBaselineWrite('contractReexports')).toBe(false);
         });
     });
 
@@ -2247,7 +2582,10 @@ describe('check-dependency-boundaries', () => {
     it('should fail an allowed cycle whose observed cycle has lost a member', () => {
         const manifest = {
             ...allowanceManifest,
-            allowedCycles: [{ ...allowanceManifest.allowedCycles[0], members: ['Core', 'Fourth', 'Peer'] }],
+            allowedCycles: allowanceManifest.allowedCycles.map((cycle) => ({
+                ...cycle,
+                members: ['Core', 'Fourth', 'Peer'],
+            })),
         };
 
         expect(judgeEdges(allowedEdges, manifest)).toEqual({
@@ -2295,19 +2633,162 @@ describe('check-dependency-boundaries', () => {
                 acceptedTierEdges: [{ from: 'Kernel', to: 'Core' }],
             };
             expect(findModuleTierState(repositoryRoot, unreasoned).findings).toEqual([
-                { file: '.dependency-cruiser.module-tiers.cjs', line: 1, reason: 'allowed cycle "pair" has no reason' },
                 {
-                    file: '.dependency-cruiser.module-tiers.cjs',
+                    file: 'scripts/boundaries/dependency-cruiser.module-tiers.cjs',
+                    line: 1,
+                    reason: 'allowed cycle "pair" has no reason',
+                },
+                {
+                    file: 'scripts/boundaries/dependency-cruiser.module-tiers.cjs',
                     line: 1,
                     reason: 'allowed cycle "pair" names no decision that would retire it',
                 },
                 {
-                    file: '.dependency-cruiser.module-tiers.cjs',
+                    file: 'scripts/boundaries/dependency-cruiser.module-tiers.cjs',
                     line: 1,
                     reason: 'accepted tier edge Kernel → Core has no reason',
                 },
             ]);
         });
+    });
+
+    it('checks the transitive infra worker closure while allowing resolvable helpers and packages', () => {
+        const entry = 'src/infra/archive/workers/entry.ts';
+        const helper = 'src/infra/archive/helper/index.ts';
+        const files = {
+            'src/infra/archive/start.ts': "new Worker(new URL('./workers/entry.ts', import.meta.url));",
+            [entry]: "import '../helper';",
+            [helper]: "import '../cycle'; import 'example-package';",
+            'src/infra/archive/cycle.ts': "export * from './helper';",
+            'node_modules/example-package/package.json':
+                '{"name":"example-package","main":"index.js","types":"index.d.ts"}',
+            'node_modules/example-package/index.d.ts': 'export {};',
+            'node_modules/example-package/index.js': 'export {};',
+        };
+        withWorkerSpawnFixture(files, (repositoryRoot) => {
+            expect(findWorkerSpawnState(repositoryRoot).rows).toEqual([]);
+        });
+        withWorkerSpawnFixture({ ...files, [helper]: "export * from '#/app/secret';" }, (repositoryRoot) => {
+            const state = findWorkerSpawnState(repositoryRoot);
+            expect(state.rows).toEqual([{ type: 'infra-worker-dependency', from: helper, to: 'src/app/secret' }]);
+            expect([...state.details.values()][0]).toContain(`${entry}:1 → ${helper}:1 → src/app/secret`);
+        });
+        withWorkerSpawnFixture({ ...files, [helper]: "import('#/modules/Foo/useCases');" }, (repositoryRoot) => {
+            expect(workerSpawnRowsOf(repositoryRoot)).toEqual([
+                { type: 'infra-worker-dependency', from: helper, to: 'src/modules/Foo/useCases' },
+            ]);
+        });
+    });
+
+    it('rejects a selected worker source that cannot be read as an AST', () => {
+        const start = 'src/infra/archive/start.ts';
+        const entry = 'src/infra/archive/workers/entry.ts';
+        withWorkerSpawnFixture(
+            {
+                [start]: "new Worker(new URL('./workers/entry.ts', import.meta.url));",
+                [entry]: 'export {};',
+            },
+            (repositoryRoot) => {
+                const files = [start, entry].map((repoPath) => ({
+                    absolutePath: join(repositoryRoot, repoPath),
+                    repoPath,
+                }));
+                const state = computeWorkerSpawnRows({
+                    files,
+                    repositoryRoot,
+                    sourceFileFor: (path) => {
+                        if (path !== join(repositoryRoot, start)) {
+                            return undefined;
+                        }
+                        return createSourceFile(path, readFileSync(path, 'utf8'), ScriptTarget.Latest, true);
+                    },
+                });
+                expect(state.rows).toEqual([
+                    { type: 'infra-worker-dependency', from: entry, to: '<source unavailable>' },
+                ]);
+            }
+        );
+    });
+
+    it('checks bare specifiers that resolve back into source instead of treating them as packages', () => {
+        const entry = 'src/infra/archive/workers/entry.ts';
+        withWorkerSpawnFixture(
+            {
+                'src/infra/archive/start.ts': "new Worker(new URL('./workers/entry.ts', import.meta.url));",
+                [entry]: "import 'src/app/secret';",
+                'src/app/secret.ts': 'export {};',
+            },
+            (root) => {
+                expect(workerSpawnRowsOf(root)).toEqual([
+                    { type: 'infra-worker-dependency', from: entry, to: 'src/app/secret.ts' },
+                ]);
+            }
+        );
+    });
+
+    it('rejects bare dependencies that resolve to checkout files outside the source inventory', () => {
+        const entry = 'src/infra/archive/workers/entry.ts';
+        withWorkerSpawnFixture(
+            {
+                'src/infra/archive/start.ts': "new Worker(new URL('./workers/entry.ts', import.meta.url));",
+                [entry]: "import 'electron/shutdown';",
+                'electron/shutdown.ts': 'export {};',
+            },
+            (root) => {
+                expect(workerSpawnRowsOf(root)).toEqual([
+                    { type: 'infra-worker-dependency', from: entry, to: 'electron/shutdown.ts' },
+                ]);
+            }
+        );
+    });
+
+    it('rejects app helpers and desktop IPC through infra worker helpers', () => {
+        const start = 'src/infra/archive/start.ts';
+        const entry = 'src/infra/archive/workers/entry.ts';
+        const helper = 'src/infra/archive/helper.ts';
+        withWorkerSpawnFixture(
+            {
+                [start]: "new Worker(new URL('./workers/entry.ts', import.meta.url));",
+                [entry]: "import '../helper';",
+                [helper]: "import '#/helpers/foo'; import '#/utils/desktopBridge'; import '@tauri-apps/api';",
+            },
+            (root) => {
+                expect(workerSpawnRowsOf(root)).toEqual(
+                    expect.arrayContaining([
+                        { type: 'infra-worker-dependency', from: helper, to: 'src/helpers/foo' },
+                        { type: 'infra-worker-dependency', from: helper, to: 'src/utils/desktopBridge' },
+                        { type: 'infra-worker-dependency', from: helper, to: '@tauri-apps/api' },
+                    ])
+                );
+                expect(workerSpawnRowsOf(root)).toHaveLength(3);
+            }
+        );
+    });
+
+    it('rejects unresolved infra worker entries, dependencies and nonliteral dynamic imports', () => {
+        const start = 'src/infra/archive/start.ts';
+        const entry = 'src/infra/archive/workers/entry.ts';
+        withWorkerSpawnFixture({ [start]: "new Worker(new URL('./workers/missing.ts', import.meta.url));" }, (root) => {
+            expect(workerSpawnRowsOf(root)).toEqual([
+                { type: 'worker-spawn', from: start, to: 'src/infra/archive/workers/missing.ts' },
+            ]);
+        });
+        withWorkerSpawnFixture(
+            {
+                [start]: "new Worker(new URL('./workers/entry.ts', import.meta.url));",
+                [entry]: "import './missing'; import 'missing-package'; import(path);",
+            },
+            (root) => {
+                expect(workerSpawnRowsOf(root)).toEqual(
+                    expect.arrayContaining([
+                        { type: 'infra-worker-dependency', from: entry, to: 'src/infra/archive/workers/missing' },
+                        { type: 'infra-worker-dependency', from: entry, to: 'missing-package' },
+                        { type: 'infra-worker-dependency', from: entry, to: '<nonliteral import>' },
+                    ])
+                );
+                expect(workerSpawnRowsOf(root)).toHaveLength(3);
+            }
+        );
     });
 
     it('should fail a Worker spawned from a file outside a workers/ folder, naming the spawn site', () => {
@@ -2351,6 +2832,7 @@ describe('check-dependency-boundaries', () => {
                     "import FooWorker from '#/modules/Foo/workers/fooWorker?sharedworker';\nexport { FooWorker };\n",
                 'src/infra/archive/extract.ts':
                     "export const e = () => new Worker(new URL('./workers/extractWorker.ts', import.meta.url));\n",
+                'src/infra/archive/workers/extractWorker.ts': 'export {};',
             },
             (repositoryRoot) => {
                 expect(workerSpawnRowsOf(repositoryRoot)).toEqual([]);

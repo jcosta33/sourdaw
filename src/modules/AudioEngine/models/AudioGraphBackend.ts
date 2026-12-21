@@ -1118,6 +1118,8 @@ export type AudioGraphCorrelation = RuntimeGraphCorrelation;
  */
 export type AudioGraphCommandBatch = Readonly<{
     schemaVersion: 1;
+    /** In-memory final admission proof for a rolling clip move; never serialized. */
+    nativeLiveClipMoveAdmission?: () => void;
     /** Native runtime residency authority, never serialized project truth. */
     timelineLease?: string;
     correlation?: AudioGraphCorrelation;
@@ -1228,6 +1230,8 @@ export type AudioGraphApplyResult =
     | (Readonly<{
           acceptance: 'rejected';
           application: 'not-applied';
+          /** The transport may have admitted the batch before its reply failed. */
+          admissionUnknown?: true;
           reason: string;
       }> &
           AudioGraphCallAttachedCrumbs)

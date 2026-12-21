@@ -9,7 +9,8 @@ import {
 /** A range of the text that states one object's name. */
 export type AgentReferenceNamedRange = AgentReferenceTextRange & { id: string };
 
-const CLOSENESS_RANK: Readonly<Record<AgentReferenceNameCloseness, number>> = {
+/** How closely each reading states a range, the closest first. */
+export const CLOSENESS_RANK: Readonly<Record<AgentReferenceNameCloseness, number>> = {
     typed: 0,
     folded: 1,
     'number-form': 2,

@@ -54,7 +54,7 @@ export function prepareRecordedControllersCommit(input: Parameters<typeof planRe
         }
         buffer?.cc.splice(0, ccIds.length);
         buffer?.pitchBend.splice(0, bendIds.length);
-        const hasSuffix = !!buffer && (buffer.cc.length > 0 || buffer.pitchBend.length > 0);
+        const hasSuffix = !!buffer && (buffer.notes.length > 0 || buffer.cc.length > 0 || buffer.pitchBend.length > 0);
         if (!hasSuffix) {
             state.buffers.delete(clipId);
         }

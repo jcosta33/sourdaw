@@ -30,8 +30,8 @@ export const DelayTaps = ({
     onParamChange,
 }: DelayTapsProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const isDragging = useRef(false);
-    const dragTarget = useRef<DragTarget | null>(null);
+    const isDraggingRef = useRef(false);
+    const dragTargetRef = useRef<DragTarget | null>(null);
     const isInteractive = !!onParamChange;
 
     // Store positions for hit testing
@@ -174,7 +174,7 @@ export const DelayTaps = ({
         ctx.fillText(`${Math.round(time)}ms`, width - pad, height - 2);
 
         // "drag to adjust" hint
-        if (isInteractive && !isDragging.current) {
+        if (isInteractive && !isDraggingRef.current) {
             ctx.fillStyle = 'rgba(255,255,255,0.25)';
             ctx.font = '7px monospace';
             ctx.textAlign = 'center';
@@ -200,21 +200,21 @@ export const DelayTaps = ({
 
         // Prefer horizontal (time) if closer to the first tap, vertical (feedback) if closer to envelope
         if (distToTap < 20) {
-            dragTarget.current = 'time';
+            dragTargetRef.current = 'time';
         } else if (distToEnvelope < 20) {
-            dragTarget.current = 'feedback';
+            dragTargetRef.current = 'feedback';
         } else {
             // Default: pick whichever is closer
-            dragTarget.current = distToTap < distToEnvelope ? 'time' : 'feedback';
+            dragTargetRef.current = distToTap < distToEnvelope ? 'time' : 'feedback';
         }
 
-        isDragging.current = true;
+        isDraggingRef.current = true;
         canvas.setPointerCapture(event.pointerId);
         canvas.style.cursor = 'grabbing';
     };
 
     const handlePointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
-        if (!onParamChange || !isDragging.current || !dragTarget.current) {
+        if (!onParamChange || !isDraggingRef.current || !dragTargetRef.current) {
             return;
         }
         const canvas = canvasRef.current;
@@ -226,7 +226,7 @@ export const DelayTaps = ({
         const plotW = width - pad * 2;
         const plotH = height - pad * 2;
 
-        if (dragTarget.current === 'time') {
+        if (dragTargetRef.current === 'time') {
             // Map horizontal position to delay time (1-2000ms)
             const mx = event.clientX - rect.left;
             const xRatio = Math.max(0, Math.min(1, (mx - pad) / plotW));
@@ -251,8 +251,8 @@ export const DelayTaps = ({
         if (!canvas) {
             return;
         }
-        isDragging.current = false;
-        dragTarget.current = null;
+        isDraggingRef.current = false;
+        dragTargetRef.current = null;
         canvas.releasePointerCapture(event.pointerId);
         canvas.style.cursor = 'grab';
     };

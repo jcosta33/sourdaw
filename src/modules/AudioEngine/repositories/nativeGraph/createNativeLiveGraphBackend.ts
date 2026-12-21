@@ -23,7 +23,9 @@
  *
  * ── Errors are refusals, defects throw ────────────────────────────────────
  *
- * A transport failure becomes `rejected` with the error's message, the same law
+ * A transport failure becomes `rejected` with the error's message. A failure
+ * after invocation marks admission unknown; pre-invocation refusals are known.
+ * The result keeps the same vocabulary
  * the offline backend's `apply` keeps: the contract has one failure vocabulary,
  * and a caller that must decide whether to engage the native engine reads a
  * reason either way. A *malformed* answer is not a failure the batch asked for,
@@ -98,12 +100,28 @@ export type NativeLiveGraphBackendDeps = Readonly<{
 function rejected(
     reason: string,
     attachedCrumbs: readonly AudioGraphAttachedCrumbsInstance[] = []
-): AudioGraphApplyResult {
+): Extract<AudioGraphApplyResult, { application: 'not-applied' }> {
     return { acceptance: 'rejected', application: 'not-applied', reason, attachedCrumbs };
 }
 
 function reasonOf(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
+}
+
+function refusalForError(error: unknown, admissionUnknown: boolean): AudioGraphApplyResult {
+    const refusal = rejected(reasonOf(error));
+    return admissionUnknown ? { ...refusal, admissionUnknown: true } : refusal;
+}
+
+function handleClosedConsumerError(input: {
+    error: unknown;
+    closed: boolean;
+    admissionUnknown: boolean;
+}): AudioGraphApplyResult {
+    if (input.closed) {
+        return refusalForError(input.error, input.admissionUnknown);
+    }
+    throw input.error;
 }
 
 function readNumber(value: unknown, field: string): number {
@@ -401,6 +419,7 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
         } catch (error) {
             return rejected(reasonOf(error));
         }
+        let admissionUnknown = false;
         return material
             .run(async () => {
                 let claim;
@@ -433,13 +452,14 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
                             admittedBatch = createNativeRollBatch(finalize());
                         }
                         material.assertCurrent(claim);
-                        raw = await transport.applyGraphCommands({
-                            batch: serializeAudioGraphCommandBatch(admittedBatch, claim),
-                        });
+                        const serialized = serializeAudioGraphCommandBatch(admittedBatch, claim);
+                        admissionUnknown = true;
+                        raw = await transport.applyGraphCommands({ batch: serialized });
                     } catch (error) {
-                        return rejected(reasonOf(error));
+                        return refusalForError(error, admissionUnknown);
                     }
                     const result = readAppliedResult(raw, admittedBatch);
+                    admissionUnknown = result.application !== 'not-applied';
                     // A native fence is an admission fact even if this handle
                     // closed while IPC was pending. Never recast it as not-applied.
                     if (result.acceptance === 'accepted' && !material.isClosed()) {
@@ -453,12 +473,9 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
                     }
                 }
             })
-            .catch((error: unknown) => {
-                if (material.isClosed()) {
-                    return rejected(reasonOf(error));
-                }
-                throw error;
-            });
+            .catch((error: unknown) =>
+                handleClosedConsumerError({ error, closed: material.isClosed(), admissionUnknown })
+            );
     }
 
     return {

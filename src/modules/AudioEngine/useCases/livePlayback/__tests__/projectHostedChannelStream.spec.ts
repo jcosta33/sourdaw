@@ -319,6 +319,26 @@ describe('projectHostedChannelStream — messages merged with the notes (#7685)'
         ]);
     });
 
+    it('orders a closing-line lift ahead of another clip’s head press on the same frame even when clips arrive out of start order', () => {
+        const projectClipControllers: OfflineClipControllerProjector = ({ clip: playing }) =>
+            playing.startBeat === 0 ? [move(0, 1, true)] : [move(127, 1, false)];
+        const messages = messagesInSpan({
+            clips: [resolved(1), resolved(0)],
+            source: {
+                ccByClipId: {},
+                pitchBendByClipId: {},
+                projectClipControllers,
+                projectChannelBend: null,
+                registeredParameterChase: 'none',
+            },
+            projectBeatToSeconds: identityBeatToSeconds,
+            sampleRate: SAMPLE_RATE,
+            span: { startSeconds: 0, endSeconds: 10 },
+        });
+
+        expect(messages).toEqual([control(1, 0, PEDAL, 0), control(1, 0, PEDAL, 127)]);
+    });
+
     it('B4: two moves ascending by one ulp inside one frame keep their written times', () => {
         const messages = messagesFor([[move(1, 4), move(2, 4.000000000000001)]]);
 
@@ -682,5 +702,232 @@ describe('a clip head and the clip before it, through the live projection (#7685
         expect(events.map(label)).toEqual(['cc1:64', 'on60', 'off60', 'cc1:64', 'on60', 'off60']);
         expect(events[3]?.time).toBe(events[4]?.time);
         expect(events[0]?.time).toBe(events[1]?.time);
+    });
+
+    it('places a controller and a note on one content beat straddling a sample boundary in a loop at one instant, controller first', () => {
+        const fixture: Fixture = { name: 'loop sample boundary', tempo: 120, changes: [], offset: 0, start: 0.3 };
+        const looped = clip({
+            id: 'clip-loop',
+            startBeat: fixture.start,
+            endBeat: fixture.start + 4,
+            midiOffsetBeats: fixture.offset,
+            loopEnabled: true,
+            loopLength: 2,
+        });
+
+        const events = hostedEvents(fixture, [looped], {
+            notes: { 'clip-loop': [{ id: 'n', pitch: 60, startBeat: 0.1166875, duration: 0.25, velocity: 100 }] },
+            controllers: { 'clip-loop': [{ id: 'mod', controller: 1, value: 64, beat: 0.1166875, channel: 0 }] },
+        });
+
+        expect(events.map(label)).toEqual(['cc1:64', 'on60', 'off60', 'cc1:64', 'on60', 'off60']);
+        expect(events[0]?.time).toBe(events[1]?.time);
+        expect(events[3]?.time).toBe(events[4]?.time);
+    });
+
+    it('emits closing lift then head press on the same frame when abutting clips are given out of start order', () => {
+        const fixture = undershoots[0]!;
+        const { start, offset } = fixture;
+        const { clips } = abutting(fixture);
+        const [first, second] = clips;
+
+        const events = hostedEvents(fixture, [second!, first!], {
+            controllers: {
+                'clip-a': [sustain('a-down', 0, 127), sustain('a-up', CLIP_BEATS, 0)],
+                'clip-b': [sustain('b-down', offset, 127)],
+            },
+        });
+
+        expect(events.map(label)).toEqual(['cc64:127', 'cc64:0', 'cc64:127']);
+        expect(events.map((event) => event.time)).toEqual([
+            secondsOf(fixture, start - CLIP_BEATS),
+            secondsOf(fixture, start),
+            secondsOf(fixture, start),
+        ]);
+    });
+
+    it('orders a controller ahead of its note at the same timestamp for a -1e-10 sub-tolerance trim', () => {
+        const startBeat = 2 - 1e-10;
+        const fixture: Fixture = {
+            name: 'sub-tolerance negative trim',
+            tempo: 120,
+            changes: [],
+            offset: startBeat + 2,
+            start: startBeat,
+        };
+        const trimmed = clip({
+            id: 'clip-loop',
+            startBeat,
+            endBeat: startBeat + 4,
+            loopOriginBeat: 0,
+            midiOffsetBeats: startBeat + 2,
+            loopEnabled: true,
+            loopLength: 2,
+        });
+
+        const events = hostedEvents(fixture, [trimmed], {
+            notes: {
+                'clip-loop': [
+                    { id: 'n-head', pitch: 60, startBeat: startBeat + 2, duration: 0.02, velocity: 100 },
+                    { id: 'n-wrap-1', pitch: 60, startBeat: 2.05, duration: 0.25, velocity: 100 },
+                    { id: 'n-wrap-2', pitch: 60, startBeat: 2.5, duration: 0.25, velocity: 100 },
+                ],
+            },
+            controllers: {
+                'clip-loop': [
+                    { id: 'cc-head', controller: 1, value: 64, beat: startBeat + 2, channel: 0 },
+                    { id: 'cc-wrap-1', controller: 1, value: 64, beat: 2.05, channel: 0 },
+                    { id: 'cc-wrap-2', controller: 1, value: 64, beat: 2.5, channel: 0 },
+                ],
+            },
+        });
+
+        const expectedPasses = [1.9999999999, 2.05, 2.5, 3.9999999999, 4.05, 4.5];
+        expect(events.filter((event) => label(event) === 'cc1:64' || label(event) === 'on60').map(label)).toEqual(
+            expectedPasses.flatMap(() => ['cc1:64', 'on60'])
+        );
+        expect(
+            events.filter((event) => label(event) === 'cc1:64' || label(event) === 'on60').map((event) => event.time)
+        ).toEqual(expectedPasses.flatMap((beat) => [secondsOf(fixture, beat), secondsOf(fixture, beat)]));
+    });
+
+    it('orders a controller ahead of its note at the same timestamp for a +1e-10 sub-tolerance trim', () => {
+        const startBeat = 2 + 1e-10;
+        const fixture: Fixture = {
+            name: 'sub-tolerance positive trim',
+            tempo: 120,
+            changes: [],
+            offset: startBeat + 2,
+            start: startBeat,
+        };
+        const trimmed = clip({
+            id: 'clip-loop',
+            startBeat,
+            endBeat: startBeat + 4,
+            loopOriginBeat: 0,
+            midiOffsetBeats: startBeat + 2,
+            loopEnabled: true,
+            loopLength: 2,
+        });
+
+        const entryEvents = hostedEvents(fixture, [trimmed], {
+            notes: {
+                'clip-loop': [
+                    { id: 'n-entry-1', pitch: 60, startBeat: 2.0000000001, duration: 0.25, velocity: 100 },
+                    { id: 'n-entry-2', pitch: 60, startBeat: 2.5, duration: 0.25, velocity: 100 },
+                ],
+            },
+            controllers: {
+                'clip-loop': [
+                    { id: 'cc-entry-1', controller: 1, value: 64, beat: 2.0000000001, channel: 0 },
+                    { id: 'cc-entry-2', controller: 1, value: 64, beat: 2.5, channel: 0 },
+                ],
+            },
+        });
+        const expectedEntryPasses = [2.0000000001, 2.5, 4.0000000001, 4.5];
+        expect(entryEvents.filter((event) => label(event) === 'cc1:64' || label(event) === 'on60').map(label)).toEqual(
+            expectedEntryPasses.flatMap(() => ['cc1:64', 'on60'])
+        );
+        expect(
+            entryEvents
+                .filter((event) => label(event) === 'cc1:64' || label(event) === 'on60')
+                .map((event) => event.time)
+        ).toEqual(expectedEntryPasses.flatMap((beat) => [secondsOf(fixture, beat), secondsOf(fixture, beat)]));
+
+        const wrappedZeroEvents = hostedEvents(fixture, [trimmed], {
+            notes: { 'clip-loop': [{ id: 'n-wrap-zero', pitch: 60, startBeat: 2, duration: 0, velocity: 100 }] },
+            controllers: { 'clip-loop': [{ id: 'cc-wrap-zero', controller: 1, value: 64, beat: 2, channel: 0 }] },
+        });
+        expect(wrappedZeroEvents.map((event) => [label(event), event.time])).toEqual([
+            ['cc1:64', secondsOf(fixture, 2.0000000001)],
+            ['off60', secondsOf(fixture, 4)],
+            ['cc1:64', secondsOf(fixture, 4)],
+            ['cc1:64', secondsOf(fixture, 4.0000000001)],
+            ['on60', secondsOf(fixture, 4)],
+            ['off60', secondsOf(fixture, 6)],
+            ['cc1:64', secondsOf(fixture, 6)],
+            ['on60', secondsOf(fixture, 6)],
+        ]);
+    });
+
+    it('emits interior sub-SAME_BEAT_TOLERANCE controllers alongside notes on both +1e-10 and -1e-10 trims', () => {
+        const positiveStart = 2 + 1e-10;
+        const positiveFixture: Fixture = {
+            name: 'sub-tolerance positive interior',
+            tempo: 120,
+            changes: [],
+            offset: positiveStart + 2,
+            start: positiveStart,
+        };
+        const positiveTrimmed = clip({
+            id: 'clip-pos-interior',
+            startBeat: positiveStart,
+            endBeat: positiveStart + 4,
+            loopOriginBeat: 0,
+            midiOffsetBeats: positiveStart + 2,
+            loopEnabled: true,
+            loopLength: 2,
+        });
+        const positiveEvents = hostedEvents(positiveFixture, [positiveTrimmed], {
+            notes: {
+                'clip-pos-interior': [
+                    { id: 'n-interior', pitch: 60, startBeat: 2 + 5e-11, duration: 1e-11, velocity: 100 },
+                ],
+            },
+            controllers: {
+                'clip-pos-interior': [
+                    { id: 'cc-head', controller: 1, value: 10, beat: positiveStart, channel: 0 },
+                    { id: 'cc-interior', controller: 1, value: 64, beat: 2 + 5e-11, channel: 0 },
+                ],
+            },
+        });
+        expect(
+            positiveEvents
+                .filter((event) => label(event) === 'cc1:64' || label(event) === 'on60')
+                .map((event) => [label(event), event.time])
+        ).toEqual([
+            ['cc1:64', secondsOf(positiveFixture, 4.00000000005)],
+            ['on60', secondsOf(positiveFixture, 4.00000000005)],
+            ['cc1:64', secondsOf(positiveFixture, 6.00000000005)],
+            ['on60', secondsOf(positiveFixture, 6.00000000005)],
+        ]);
+
+        const negativeStart = 2 - 1e-10;
+        const negativeFixture: Fixture = {
+            name: 'sub-tolerance negative interior',
+            tempo: 120,
+            changes: [],
+            offset: 0,
+            start: negativeStart,
+        };
+        const negativeTrimmed = clip({
+            id: 'clip-neg-interior',
+            startBeat: negativeStart,
+            endBeat: negativeStart + 4,
+            loopOriginBeat: 0,
+            midiOffsetBeats: 0,
+            loopEnabled: true,
+            loopLength: 2,
+        });
+        const negativeEvents = hostedEvents(negativeFixture, [negativeTrimmed], {
+            notes: {
+                'clip-neg-interior': [
+                    { id: 'n-interior', pitch: 60, startBeat: 5e-11, duration: 1e-11, velocity: 100 },
+                ],
+            },
+            controllers: {
+                'clip-neg-interior': [{ id: 'cc-interior', controller: 1, value: 64, beat: 5e-11, channel: 0 }],
+            },
+        });
+        expect(
+            negativeEvents
+                .filter((event) => label(event) === 'cc1:64' || label(event) === 'on60')
+                .map((event) => [label(event), event.time])
+        ).toEqual([
+            ['cc1:64', secondsOf(negativeFixture, 1.99999999995)],
+            ['on60', secondsOf(negativeFixture, 1.99999999995)],
+            ['cc1:64', secondsOf(negativeFixture, 3.99999999995)],
+            ['on60', secondsOf(negativeFixture, 3.99999999995)],
+        ]);
     });
 });

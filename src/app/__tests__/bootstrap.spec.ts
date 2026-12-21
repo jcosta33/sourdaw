@@ -15,7 +15,7 @@ import { bootstrapApplication } from '../bootstrap';
 import { captureAgentProjectInspectionState } from '../captureCommandBatchPreflightState';
 import { getAgentProtocolManifest } from '../getAgentProtocolManifest';
 
-import type { setArrangementEventBus } from '#/modules/Arrangement/useCases';
+import type { hostedPluginProjectIdentity, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import type {
     configureOfflineMidiEventProjection,
     configureOfflinePpqEndpointProjection,
@@ -31,6 +31,7 @@ import type {
     projectChasedRegisteredParameters,
     projectClipControllerEvents,
 } from '#/modules/MIDI/useCases';
+import type { getSettledProjectId } from '#/modules/Project/stores';
 import type { setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import type { NotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
@@ -61,6 +62,7 @@ const callbackWiring = vi.hoisted(() => {
         teardownYeastRuntime: vi.fn<() => void>(),
         copyYeastRack: vi.fn<(sourceDeviceId: string, targetDeviceId: string) => () => void>(),
         setDeviceStateCopiers: vi.fn<(copiers: Record<string, unknown>) => void>(),
+        setDeviceStateFactories: vi.fn<(factories: Record<string, unknown>) => void>(),
         cleanupUnusedFreezeFiles: vi.fn<() => Promise<void>>(() => Promise.resolve()),
         setCommandDeviceVersionsResolver: vi.fn<(resolver: (deviceType: string) => string | undefined) => void>(),
         getDeviceContractVersionForCommand: vi.fn<(deviceType: string) => string | undefined>(),
@@ -68,6 +70,7 @@ const callbackWiring = vi.hoisted(() => {
         setStopPlaybackCallback: vi.fn<(callback: () => void) => void>(),
         stopPlayback: vi.fn<() => Promise<void>>(),
         getAudioContext: vi.fn<() => { currentTime: number }>(),
+        getDeviceParameterRange: vi.fn(),
         getPluginById: vi.fn(),
         setModulationDependencies: vi.fn<(dependencies: ModulationDependencies) => void>(),
         getTransportState: vi.fn<() => { isPlaying: boolean; playheadPosition: number } | undefined>(),
@@ -75,8 +78,7 @@ const callbackWiring = vi.hoisted(() => {
         setEngineReady: vi.fn<(deviceId: string, isReady: boolean) => void>(),
         prepareCrumbsEngine: vi.fn(),
         captureOfflineLevain: vi.fn(),
-        setFermenterTelemetry:
-            vi.fn<(deviceId: string, peakL: number, peakR: number, scopeBuffer: Float32Array) => void>(),
+        acquireFermenterTelemetry: vi.fn(() => ({ publish: vi.fn(), release: vi.fn() })),
         updateCrustMeters: vi.fn<(deviceId: string, meters: Record<string, unknown>) => void>(),
         deleteCrustMeters: vi.fn<(deviceId: string) => void>(),
         updateBacteriaMeters: vi.fn(),
@@ -159,14 +161,23 @@ type RuntimeSinkUnderTest = {
     }) => unknown;
     setLevainEngineReady: (input: { deviceId: string; isReady: boolean }) => void;
     captureOfflineInstrument: (
-        device: { id: string; type: string },
+        device: { id: string; type: string; parameterValues?: Record<string, number> },
         source?: undefined
-    ) => (input: { port: MessagePort; signal?: AbortSignal }) => Promise<void>;
+    ) => (input: {
+        port: MessagePort;
+        applyPatch?: (patch: Record<string, unknown>) => void;
+        signal?: AbortSignal;
+    }) => Promise<void>;
     prepareCrumbsDevice: (input: { deviceId: string; port: MessagePort; signal?: AbortSignal }) => Promise<unknown>;
-    setFermenterTelemetry: (
-        deviceId: string,
-        telemetry: { peakL: number; peakR: number; scopeBuffer: Float32Array }
-    ) => void;
+    acquireFermenterTelemetry: (deviceId: string) => {
+        publish: (telemetry: {
+            peakL: number;
+            peakR: number;
+            scopeBuffer: Float32Array;
+            activeVoices: number | undefined;
+        }) => void;
+        release: () => void;
+    };
     updateCrustMeters: (deviceId: string, meters: Record<string, unknown>) => void;
     deleteCrustMeters: (deviceId: string) => void;
     updateBacteriaMeters: (
@@ -235,8 +246,13 @@ const {
     configureDurableAssetCommitProofMock,
     getAssetTransferMock,
     getDurableProjectOwnerIdMock,
+    getSettledProjectIdMock,
+    setHostedPluginProjectIdentityProviderMock,
     getVersionedCommandBatchCommitDispositionMock,
     prepareOfflineLevainMock,
+    captureOfflineGrinderMock,
+    prepareOfflineGrinderMock,
+    initGrinderSubscribersMock,
     projectLevainDeviceStateToNativePatchMock,
     nativeBankKeyForLevainDeviceStateMock,
     acquireLevainNativeBankMock,
@@ -249,6 +265,7 @@ const {
     recoverRetainedSectionRenderEffectsMock,
     flushDeferredStorageNoticeMock,
     getAutomationParameterRangeMock,
+    getAutomationParameterUnavailableReasonMock,
     setAutomationParameterRangeResolverMock,
     setTrackGainMock,
     setTrackPanMock,
@@ -269,8 +286,10 @@ const {
     setArrangementEventBusMock,
     configureRuntimeGraphProjectRevisionValidatorMock,
     configureRuntimeGraphTopologyValidatorMock,
+    ensureSendTargetLiveStripMock,
     initEngineDeviceCollaboratorsMock,
     runtimeGraphTopologyMock,
+    sendTargetStripProjectionConfigureMock,
     setNotificationEventBusMock,
     setProjectIdentityTransitionDependenciesMock,
     commandRuntimeRepairPortMock,
@@ -316,6 +335,8 @@ const {
             resumeDurableOwnerRebindsAfterProjectLoad: vi.fn(() => Promise.resolve()),
         })),
         getDurableProjectOwnerIdMock: vi.fn(() => 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa'),
+        getSettledProjectIdMock: vi.fn<typeof getSettledProjectId>(() => 'bbbbbbbb-bbbb-8bbb-8bbb-bbbbbbbbbbbb'),
+        setHostedPluginProjectIdentityProviderMock: vi.fn<typeof hostedPluginProjectIdentity.setProvider>(),
         getVersionedCommandBatchCommitDispositionMock: vi.fn<DurableAssetCommitProofProvider['getDisposition']>(() =>
             Promise.resolve('committed')
         ),
@@ -345,6 +366,11 @@ const {
         isTunerTelemetryNativelyOwnedMock: vi.fn<(deviceId: string) => boolean>(() => false),
         updateTunerTelemetryMock: vi.fn(),
         prepareOfflineLevainMock: vi.fn(() => Promise.resolve()),
+        captureOfflineGrinderMock: vi.fn<() => unknown>(() => {
+            throw new Error('bootstrap wiring fixture does not capture Grinder state');
+        }),
+        prepareOfflineGrinderMock: vi.fn(() => Promise.resolve()),
+        initGrinderSubscribersMock: vi.fn(() => noop),
         projectLevainDeviceStateToNativePatchMock: vi.fn<
             (input: { deviceState: unknown }) => Readonly<Record<string, number>> | null
         >(() => ({ current_articulation: 4 })),
@@ -367,6 +393,7 @@ const {
         recoverRetainedSectionRenderEffectsMock: vi.fn(() => Promise.resolve()),
         flushDeferredStorageNoticeMock: vi.fn(),
         getAutomationParameterRangeMock: vi.fn(),
+        getAutomationParameterUnavailableReasonMock: vi.fn(),
         setAutomationParameterRangeResolverMock: vi.fn(),
         // Distinguishable from the shared noop on purpose: the learned-controls
         // registration assertion pins these by reference, so rewiring bootstrap
@@ -413,10 +440,12 @@ const {
         configureRuntimeGraphProjectRevisionValidatorMock:
             vi.fn<(validator: RuntimeGraphProjectRevisionValidator | null) => void>(),
         configureRuntimeGraphTopologyValidatorMock: vi.fn<(validator: RuntimeGraphTopologyValidator | null) => void>(),
+        ensureSendTargetLiveStripMock: vi.fn(),
         initEngineDeviceCollaboratorsMock: vi.fn<() => void>(),
         runtimeGraphTopologyMock: {
             matchesCurrentProject: vi.fn<RuntimeGraphTopologyValidator>(),
         },
+        sendTargetStripProjectionConfigureMock: vi.fn(),
         setNotificationEventBusMock: vi.fn<(eventBus: NotificationEventBus) => void>(),
         commandRuntimeRepairPortMock: { setProvider: vi.fn() },
         commandProjectRevisionPortMock: { setProvider: vi.fn(), setLiveMatchIgnoringSaveWrites: vi.fn() },
@@ -472,9 +501,11 @@ vi.mock('#/modules/Arrangement/stores', () => ({
 }));
 
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    hostedPluginProjectIdentity: { setProvider: setHostedPluginProjectIdentityProviderMock },
     getDeviceManifestProtocolContract: noop,
     setClipAudioAssetStager: noop,
     setDeviceStateCopiers: callbackWiring.setDeviceStateCopiers,
+    setDeviceStateFactories: callbackWiring.setDeviceStateFactories,
     stageAudioBufferAsset: noop,
     acceptsExternalPluginAutomationParameter: noop,
     clampDeviceParameterValue: noop,
@@ -493,6 +524,8 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     changesTrackOutsideDevicePlan: () => false,
     getPlannedDevicePatchState: () => null,
     getAutomationParameterRange: getAutomationParameterRangeMock,
+    getAutomationParameterUnavailableReason: getAutomationParameterUnavailableReasonMock,
+    getDeviceParameterRange: callbackWiring.getDeviceParameterRange,
     getPluginById: callbackWiring.getPluginById,
     persistDevicePatch: noop,
     cleanupUnusedFreezeFiles: callbackWiring.cleanupUnusedFreezeFiles,
@@ -506,6 +539,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     setTimeOperationDependencies: setTimeOperationDependenciesMock,
     setVcaRuntimeProjectionDependencies: setVcaRuntimeProjectionDependenciesMock,
     getSongStructureHandlers: sentinelHandlers('SongStructure'),
+    ensureSendTargetLiveStrip: ensureSendTargetLiveStripMock,
     runtimeGraphTopology: runtimeGraphTopologyMock,
 }));
 
@@ -586,13 +620,16 @@ vi.mock('#/modules/Collaboration/useCases', () => ({
     activateProjectOriginalMedia: originalMediaMocks.activate,
     canExecuteCommandBatch: canExecuteCommandBatchMock,
     canMutateBranchMetadata: () => true,
-    configureCollaborationAssetOwner: configureCollaborationAssetOwnerMock,
     captureProjectOriginalMedia: originalMediaMocks.capture,
     configureDurableAssetCommitProof: configureDurableAssetCommitProofMock,
     getCollaborationHandlers: sentinelHandlers('Collaboration'),
     getAssetTransfer: getAssetTransferMock,
     leaveSession: noop,
     restoreProjectOriginalMedia: originalMediaMocks.restore,
+}));
+
+vi.mock('#/modules/Collaboration/ports', () => ({
+    configureCollaborationAssetOwner: configureCollaborationAssetOwnerMock,
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
@@ -707,7 +744,7 @@ vi.mock('#/modules/Bacteria/useCases', async (importOriginal) => ({
     getBacteriaHandlers: sentinelHandlers('Bacteria'),
 }));
 
-vi.mock('#/modules/Fermenter/stores', () => ({ setFermenterTelemetry: callbackWiring.setFermenterTelemetry }));
+vi.mock('#/modules/Fermenter/stores', () => ({ acquireFermenterTelemetry: callbackWiring.acquireFermenterTelemetry }));
 
 vi.mock('#/modules/Fermenter/useCases', () => ({
     getFermenterHandlers: sentinelHandlers('Fermenter'),
@@ -727,6 +764,10 @@ vi.mock('#/modules/Gluten/useCases', () => ({
 
 vi.mock('#/modules/Grinder/useCases', () => ({
     getGrinderHandlers: sentinelHandlers('Grinder'),
+    captureOfflineGrinder: captureOfflineGrinderMock,
+    prepareOfflineGrinder: prepareOfflineGrinderMock,
+    initGrinderSubscribers: initGrinderSubscribersMock,
+    reconcileGrinderNeuralModelsFromProject: noop,
 }));
 
 vi.mock('#/modules/Gluten/stores', () => ({
@@ -752,8 +793,11 @@ vi.mock('#/modules/Knead/useCases', () => ({
 
 vi.mock('#/modules/Levain/stores', () => ({ setEngineReady: callbackWiring.setEngineReady }));
 
-vi.mock('#/modules/Levain/useCases', () => ({
+vi.mock('#/modules/Levain/ports', () => ({
     configureLevainZoneTableBuilder: configureLevainZoneTableBuilderMock,
+}));
+
+vi.mock('#/modules/Levain/useCases', () => ({
     getLevainHandlers: sentinelHandlers('Levain'),
     reconcileLevainDeviceStatesFromProject: noop,
     registerLevainDevice: callbackWiring.registerLevainDevice,
@@ -795,6 +839,10 @@ vi.mock('#/modules/PluginHost/useCases', () => ({
     registerReleasedStripReportSink: registerReleasedStripReportSinkMock,
 }));
 
+vi.mock('#/modules/Project/ports', () => ({
+    projectOriginalMediaPort: { configure: configureProjectOriginalMediaMock },
+}));
+
 vi.mock('#/modules/Project/useCases', () => ({
     agentCapabilityDiscoveryPort: { setProvider: noop },
     captureProjectTransitionAuthority: vi.fn(() => {
@@ -805,7 +853,6 @@ vi.mock('#/modules/Project/useCases', () => ({
     subscribeToProductionBriefChanges: briefAdmissionWiring.subscribeToProductionBriefChanges,
     getProjectHandlers: sentinelHandlers('Project'),
     initGrooveTemplateDirtyTracking: noop,
-    projectOriginalMediaPort: { configure: configureProjectOriginalMediaMock },
     initPluginStateDirtyTracking: noop,
     initProjectDirtyTracking: noop,
     getDurableProjectOwnerId: getDurableProjectOwnerIdMock,
@@ -813,7 +860,7 @@ vi.mock('#/modules/Project/useCases', () => ({
 }));
 
 vi.mock('#/modules/Project/stores', () => ({
-    getSettledProjectId: getDurableProjectOwnerIdMock,
+    getSettledProjectId: getSettledProjectIdMock,
     projectTransitionEpoch: { captureEditAuthority: () => ({ isCurrent: () => false }) },
 }));
 
@@ -840,6 +887,7 @@ vi.mock('#/modules/PunchRecording/useCases', () => ({
 
 vi.mock('#/modules/Routing/useCases', () => ({
     getRoutingHandlers: sentinelHandlers('NodeView'),
+    sendTargetStripProjection: { configure: sendTargetStripProjectionConfigureMock, ensureTargetStrip: noop },
 }));
 
 vi.mock('#/modules/SampleLibrary/useCases', () => ({
@@ -883,6 +931,7 @@ vi.mock('#/modules/Toaster/useCases', async (importOriginal) => {
         }),
         projectToasterKitToNativePatch: real.projectToasterKitToNativePatch,
         getToasterPresetDeviceState: real.getToasterPresetDeviceState,
+        createDefaultToasterDeviceState: real.createDefaultToasterDeviceState,
     };
 });
 
@@ -924,6 +973,7 @@ vi.mock('#/modules/Yeast/useCases', () => ({
     configureYeastRuntime: noop,
     copyYeastRack: callbackWiring.copyYeastRack,
     createOfflineYeastMidiProcessor: noop,
+    getYeastCommandDeviceTypes: () => ({}),
     getYeastHandlers: sentinelHandlers('Yeast'),
     processRealtimeMidiInput: noop,
     teardownYeastRuntime: callbackWiring.teardownYeastRuntime,
@@ -999,6 +1049,7 @@ vi.mock('../initLevainDeviceStateProjectAccess', () => ({
 const fillCallsBeforeEntry = {
     initBranchState: initBranchStateMock.mock.calls.length,
     registerDeviceEnginePorts: registerDeviceEnginePortsMock.mock.calls.length,
+    setHostedPluginProjectIdentityProvider: setHostedPluginProjectIdentityProviderMock.mock.calls.length,
     registerProductionCommandHandlers: registerProductionCommandHandlersMock.mock.calls.length,
     setProjectIdentityTransitionDependencies: setProjectIdentityTransitionDependenciesMock.mock.calls.length,
 };
@@ -1025,6 +1076,7 @@ describe('bootstrap', () => {
         expect(fillCallsBeforeEntry).toEqual({
             initBranchState: 0,
             registerDeviceEnginePorts: 0,
+            setHostedPluginProjectIdentityProvider: 0,
             registerProductionCommandHandlers: 0,
             setProjectIdentityTransitionDependencies: 0,
         });
@@ -1032,6 +1084,13 @@ describe('bootstrap', () => {
         expect(registerDeviceEnginePortsMock).toHaveBeenCalledOnce();
         expect(registerProductionCommandHandlersMock).toHaveBeenCalledOnce();
         expect(setProjectIdentityTransitionDependenciesMock).toHaveBeenCalledOnce();
+    });
+
+    it('registers the settled Project reader for hosted activation before command handlers run', () => {
+        expect(setHostedPluginProjectIdentityProviderMock).toHaveBeenCalledExactlyOnceWith(getSettledProjectIdMock);
+        expect(setHostedPluginProjectIdentityProviderMock.mock.invocationCallOrder[0]!).toBeLessThan(
+            registerProductionCommandHandlersMock.mock.invocationCallOrder[0]!
+        );
     });
 
     it('retires Loop Station audio on a new root epoch while ignoring duplicate installations', () => {
@@ -1174,6 +1233,12 @@ describe('bootstrap', () => {
     it('registers the Yeast rack copier Arrangement cannot import for a duplicated Yeast device', () => {
         expect(callbackWiring.setDeviceStateCopiers).toHaveBeenCalledExactlyOnceWith({
             yeast: callbackWiring.copyYeastRack,
+        });
+    });
+
+    it('registers the Toaster-owned state factory for new devices', () => {
+        expect(callbackWiring.setDeviceStateFactories).toHaveBeenCalledExactlyOnceWith({
+            toaster: expect.any(Function),
         });
     });
 
@@ -1397,6 +1462,10 @@ describe('bootstrap', () => {
         expect(configureRuntimeGraphTopologyValidatorMock).toHaveBeenCalledExactlyOnceWith(
             runtimeGraphTopologyMock.matchesCurrentProject
         );
+        expect(sendTargetStripProjectionConfigureMock).toHaveBeenCalledExactlyOnceWith(ensureSendTargetLiveStripMock);
+        expect(sendTargetStripProjectionConfigureMock.mock.invocationCallOrder[0]).toBeLessThan(
+            registerProductionCommandHandlersMock.mock.invocationCallOrder[0]!
+        );
         expect(initEngineDeviceCollaboratorsMock).toHaveBeenCalledExactlyOnceWith();
         expect(setNotificationEventBusMock).toHaveBeenCalledExactlyOnceWith(eventBusMock);
     });
@@ -1455,10 +1524,12 @@ describe('bootstrap', () => {
         });
     });
 
-    it('wires Automation lane ranges to Arrangement descriptor truth', () => {
+    it('wires Automation lane ranges and unavailable reasons to Arrangement descriptor truth', () => {
         expect(setAutomationParameterRangeResolverMock).toHaveBeenCalledExactlyOnceWith(
-            getAutomationParameterRangeMock
+            getAutomationParameterRangeMock,
+            getAutomationParameterUnavailableReasonMock
         );
+        expect(setAutomationParameterRangeResolverMock).toHaveBeenCalledBefore(registerProductionCommandHandlersMock);
     });
 
     /**
@@ -1976,12 +2047,21 @@ describe('bootstrap', () => {
             return call[0] as {
                 getTransportIsPlaying: () => boolean;
                 getTransportPlayheadPosition: () => number;
+                resolveDeviceParameterRange: (input: {
+                    deviceId: string;
+                    paramId: string;
+                    trackId?: string;
+                }) => { min: number; max: number; scaleMode?: string } | null;
+                resolveFermenterParameterRange: (
+                    paramId: string
+                ) => { min: number; max: number; scaleMode?: string } | null;
             };
         }
 
         beforeEach(() => {
             loggerMock.error.mockClear();
             callbackWiring.stopPlayback.mockReset();
+            callbackWiring.getDeviceParameterRange.mockReset();
             callbackWiring.getPluginById.mockReset();
             callbackWiring.getTransportState.mockReset();
             callbackWiring.getAudioContext.mockReset();
@@ -2056,6 +2136,72 @@ describe('bootstrap', () => {
             expect(getMidiLearnDependencies().getTransportIsPlaying()).toBe(false);
             expect(getMidiLearnDependencies().getTransportPlayheadPosition()).toBe(0);
         });
+
+        it('resolves deviceParam ranges for MIDI learn through getDeviceParameterRange', () => {
+            callbackWiring.getDeviceParameterRange.mockReturnValueOnce({ min: 20, max: 20_000, scaling: 'log' });
+
+            expect(
+                getMidiLearnDependencies().resolveDeviceParameterRange({
+                    deviceId: 'dev-1',
+                    paramId: 'filterCutoff',
+                    trackId: 'track-1',
+                })
+            ).toEqual({ min: 20, max: 20_000, scaleMode: 'log' });
+            expect(callbackWiring.getDeviceParameterRange).toHaveBeenCalledExactlyOnceWith({
+                deviceId: 'dev-1',
+                paramId: 'filterCutoff',
+                trackId: 'track-1',
+            });
+
+            callbackWiring.getDeviceParameterRange.mockReturnValueOnce({ min: -60, max: 0, scaling: 'linear' });
+            expect(
+                getMidiLearnDependencies().resolveDeviceParameterRange({
+                    deviceId: 'dev-2',
+                    paramId: 'threshold',
+                    trackId: 'track-1',
+                })
+            ).toEqual({ min: -60, max: 0, scaleMode: 'linear' });
+
+            callbackWiring.getDeviceParameterRange.mockReturnValueOnce(null);
+            expect(
+                getMidiLearnDependencies().resolveDeviceParameterRange({
+                    deviceId: 'missing',
+                    paramId: 'filterCutoff',
+                })
+            ).toBeNull();
+        });
+
+        it('resolves fermenterGlobalParam ranges for MIDI learn from the fermenter descriptor', () => {
+            callbackWiring.getPluginById.mockReturnValue({
+                parameters: [
+                    { id: 'filterCutoff', minValue: 20, maxValue: 20_000, scaling: 'log' },
+                    { id: 'compThreshold', minValue: -60, maxValue: 0 },
+                    { id: 'negInf', minValue: Number.NEGATIVE_INFINITY, maxValue: 1 },
+                    { id: 'posInf', minValue: 0, maxValue: Number.POSITIVE_INFINITY },
+                    { id: 'nanMin', minValue: Number.NaN, maxValue: 1 },
+                    { id: 'equalBounds', minValue: 5, maxValue: 5 },
+                    { id: 'invertedBounds', minValue: 10, maxValue: 2 },
+                ],
+            });
+
+            expect(getMidiLearnDependencies().resolveFermenterParameterRange('filterCutoff')).toEqual({
+                min: 20,
+                max: 20_000,
+                scaleMode: 'log',
+            });
+            expect(getMidiLearnDependencies().resolveFermenterParameterRange('compThreshold')).toEqual({
+                min: -60,
+                max: 0,
+                scaleMode: 'linear',
+            });
+            expect(getMidiLearnDependencies().resolveFermenterParameterRange('negInf')).toBeNull();
+            expect(getMidiLearnDependencies().resolveFermenterParameterRange('posInf')).toBeNull();
+            expect(getMidiLearnDependencies().resolveFermenterParameterRange('nanMin')).toBeNull();
+            expect(getMidiLearnDependencies().resolveFermenterParameterRange('equalBounds')).toBeNull();
+            expect(getMidiLearnDependencies().resolveFermenterParameterRange('invertedBounds')).toBeNull();
+            expect(getMidiLearnDependencies().resolveFermenterParameterRange('unknownParam')).toBeNull();
+            expect(callbackWiring.getPluginById).toHaveBeenCalledWith('fermenter');
+        });
     });
 
     describe('audio device runtime sink forwarding', () => {
@@ -2126,17 +2272,10 @@ describe('bootstrap', () => {
             });
         });
 
-        it('spreads a Fermenter telemetry frame into the store’s positional arguments', () => {
-            const scopeBuffer = new Float32Array([0.1, -0.2]);
-
-            getSink().setFermenterTelemetry('fermenter-1', { peakL: 0.5, peakR: 0.25, scopeBuffer });
-
-            expect(callbackWiring.setFermenterTelemetry).toHaveBeenCalledExactlyOnceWith(
-                'fermenter-1',
-                0.5,
-                0.25,
-                scopeBuffer
-            );
+        it('acquires a Fermenter telemetry owner for the device', () => {
+            const lease = getSink().acquireFermenterTelemetry('fermenter-1');
+            expect(callbackWiring.acquireFermenterTelemetry).toHaveBeenCalledExactlyOnceWith('fermenter-1');
+            expect(lease).toBe(callbackWiring.acquireFermenterTelemetry.mock.results.at(-1)?.value);
         });
 
         it('scopes a Crust meter frame to its device and forwards only the meter fields', () => {
@@ -2212,6 +2351,44 @@ describe('bootstrap', () => {
                 port: levainPort,
                 signal: controller.signal,
                 captured: 'captured-levain-state',
+            });
+        });
+
+        it('registers Grinder lifecycle subscribers with eventBus and logger once per bootstrap', async () => {
+            initGrinderSubscribersMock.mockClear();
+            vi.resetModules();
+            (await import('../bootstrap')).bootstrapApplication();
+
+            expect(initGrinderSubscribersMock).toHaveBeenCalledExactlyOnceWith({
+                eventBus: eventBusMock,
+                logger: loggerMock,
+            });
+        });
+
+        it('captures Grinder offline setup and forwards applyPatch through to prepareOfflineGrinder', async () => {
+            const grinderPort = { postMessage: () => {} } as unknown as MessagePort;
+            const applyPatch = vi.fn();
+            const controller = new AbortController();
+            const device = { id: 'grinder-4', type: 'grinder', parameterValues: { neuralModelMode: 1 } };
+            captureOfflineGrinderMock.mockClear();
+            captureOfflineGrinderMock.mockReturnValueOnce({ parameterValues: { neuralModelMode: 1 } });
+            prepareOfflineGrinderMock.mockClear();
+
+            const prepare = getSink().captureOfflineInstrument(device);
+
+            expect(captureOfflineGrinderMock).toHaveBeenCalledExactlyOnceWith({
+                deviceId: 'grinder-4',
+                device,
+            });
+            expect(prepareOfflineGrinderMock).not.toHaveBeenCalled();
+
+            await prepare({ port: grinderPort, applyPatch, signal: controller.signal });
+
+            expect(prepareOfflineGrinderMock).toHaveBeenCalledExactlyOnceWith({
+                deviceId: 'grinder-4',
+                applyPatch,
+                signal: controller.signal,
+                captured: { parameterValues: { neuralModelMode: 1 } },
             });
         });
     });

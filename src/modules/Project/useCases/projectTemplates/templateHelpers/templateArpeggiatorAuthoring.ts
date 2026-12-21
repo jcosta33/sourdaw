@@ -5,10 +5,10 @@
 type TemplateArpeggiatorAuthoring = {
     /** Pin the device whose rack the following writes land in; `null` unpins. */
     focusRack: (deviceId: string | null) => void;
-    /** Add a processor to the pinned rack under the given id and name. */
-    addProcessor: (type: 'arpeggiator', processorId: string, name: string) => void;
-    /** Set one of the processor's own parameters on the pinned rack. */
-    setProcessorParam: (processorId: string, name: string, value: number) => Promise<void>;
+    /** Add a processor to `deviceId`'s rack under the given id and name. */
+    addProcessor: (deviceId: string, type: 'arpeggiator', processorId: string, name: string) => void;
+    /** Set one of the processor's own parameters on `deviceId`'s rack. */
+    setProcessorParam: (deviceId: string, processorId: string, name: string, value: number) => Promise<void>;
 };
 
 let registeredAuthoring: TemplateArpeggiatorAuthoring | null = null;

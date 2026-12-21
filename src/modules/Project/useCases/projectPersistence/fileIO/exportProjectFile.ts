@@ -84,5 +84,10 @@ export async function exportProjectFile(): Promise<void> {
         notifyUser('Failed to export project', 'error');
         return;
     }
-    notifyUser('Project exported successfully', 'info');
+    // Export serializes the project document; the Setlist and Loop Station
+    // setups are in-memory live-session state and must not be implied as included.
+    notifyUser(
+        'Project exported successfully. Setlist and Loop Station setups are not included in the exported project file — they stay in this live session only.',
+        'info'
+    );
 }

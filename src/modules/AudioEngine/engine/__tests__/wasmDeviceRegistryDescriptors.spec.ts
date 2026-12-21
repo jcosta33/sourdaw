@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { clearProofMeters, proofStore, updateProofMeters } from '#/modules/Proof/stores';
 
 import { type BuiltinDeviceNode } from '../../models/AudioEngineState';
@@ -149,7 +150,7 @@ function isRuntimeFailureReporter(value: unknown): value is (message: string) =>
 }
 
 function requireDescriptor(deviceType: string) {
-    const descriptor = findWasmDescriptor(deviceType);
+    const descriptor = findWasmDescriptor(deviceType, matchesFaustModule);
     if (!descriptor) {
         throw new Error(`expected a registered descriptor for ${deviceType}`);
     }
@@ -158,11 +159,11 @@ function requireDescriptor(deviceType: string) {
 
 describe('wasmDeviceRegistry descriptors', () => {
     it('declares content readiness as registry metadata', () => {
-        expect(findWasmDescriptor('levain')?.requiresContent).toBe(true);
-        expect(findWasmDescriptor('fermenter')?.requiresContent).toBe(false);
-        expect(findWasmDescriptor('toaster')?.requiresContent).toBe(false);
-        expect(findWasmDescriptor('builtin-crumbs')?.requiresContent).toBe(true);
-        expect(findWasmDescriptor('grand-boule')?.requiresContent).toBe(false);
+        expect(findWasmDescriptor('levain', matchesFaustModule)?.requiresContent).toBe(true);
+        expect(findWasmDescriptor('fermenter', matchesFaustModule)?.requiresContent).toBe(false);
+        expect(findWasmDescriptor('toaster', matchesFaustModule)?.requiresContent).toBe(false);
+        expect(findWasmDescriptor('builtin-crumbs', matchesFaustModule)?.requiresContent).toBe(true);
+        expect(findWasmDescriptor('grand-boule', matchesFaustModule)?.requiresContent).toBe(false);
     });
 
     beforeEach(() => {
@@ -1768,6 +1769,55 @@ describe('wasmDeviceRegistry descriptors', () => {
             meterCallback(frame);
 
             expect(updateGrinderTelemetry).toHaveBeenCalledWith('grind-2', frame);
+        });
+
+        it('emits audioDevice.loaded once accepted, and not when rejected or failed at runtime', async () => {
+            function makeGrinderResult(): GrinderNodeResult {
+                return {
+                    workletNode: makeWorkletNode(),
+                    setParam: vi.fn(),
+                    setPatch: vi.fn(),
+                    setBypass: vi.fn(),
+                    reset: vi.fn(),
+                    onMeterData: vi.fn(),
+                    onLatencyChanged: vi.fn(),
+                    connect: vi.fn(),
+                    disconnect: vi.fn(),
+                    destroy: vi.fn(),
+                    ready: Promise.resolve({ latency: 0 }),
+                };
+            }
+
+            const emitDeviceLoaded = vi.fn();
+            setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), emitDeviceLoaded });
+            factoryMocks.createGrinderNode.mockResolvedValueOnce(makeGrinderResult());
+            const deps = createDeps({ deviceType: 'grinder', deviceId: 'grind-emit' });
+
+            await requireDescriptor('grinder').create(deps).loadPromise;
+            expect(emitDeviceLoaded).toHaveBeenCalledExactlyOnceWith({
+                deviceId: 'grind-emit',
+                deviceType: 'grinder',
+            });
+
+            emitDeviceLoaded.mockClear();
+            vi.mocked(deps.onLoaded).mockReturnValueOnce(false);
+            factoryMocks.createGrinderNode.mockResolvedValueOnce(makeGrinderResult());
+            await requireDescriptor('grinder').create(deps).loadPromise;
+            expect(emitDeviceLoaded).not.toHaveBeenCalled();
+
+            emitDeviceLoaded.mockClear();
+            factoryMocks.createGrinderNode.mockImplementationOnce(
+                async (_ctx, _url, _signal, _target, onRuntimeFailure) => {
+                    const result = makeGrinderResult();
+                    vi.mocked(deps.onLoaded).mockImplementationOnce(() => {
+                        onRuntimeFailure?.('WASM fault during publish');
+                        return true;
+                    });
+                    return result;
+                }
+            );
+            await requireDescriptor('grinder').create(deps).loadPromise;
+            expect(emitDeviceLoaded).not.toHaveBeenCalled();
         });
     });
 

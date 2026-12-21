@@ -16,7 +16,7 @@
  * would leave the divergence it exists to prevent unmeasured.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
@@ -1311,6 +1311,8 @@ describe('projectLiveMidiProgramme', () => {
  */
 describe('projectLiveMidiProgramme for a take a split or Delete Time freezes, against live comp playback', () => {
     const trackId = 'track-midi';
+    // The chance roll hashes the recording clip id; pin its UUID so the 50% rolls are stable.
+    const RECORDING_CLIP_UUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const rolls: { eventId: string; occurrence: number }[] = [];
     const recordingRoll: LiveMidiProgrammeInput['selectProbability'] = (input) => {
         rolls.push({ eventId: input.eventId, occurrence: input.absoluteOccurrenceIndex });
@@ -1389,6 +1391,15 @@ describe('projectLiveMidiProgramme for a take a split or Delete Time freezes, ag
         return take.id;
     }
 
+    function startRecordingWithFixedClipId(recordPointBeat: number): ReturnType<typeof startRecording> {
+        const randomUUID = vi.spyOn(crypto, 'randomUUID').mockReturnValueOnce(RECORDING_CLIP_UUID);
+        try {
+            return startRecording(recordPointBeat);
+        } finally {
+            randomUUID.mockRestore();
+        }
+    }
+
     /**
      * Loop [8, 12) recorded from `recordPointBeat`, its first pass staged as
      * the scheduler stages it and the recording stopped one wrap later at
@@ -1403,7 +1414,7 @@ describe('projectLiveMidiProgramme for a take a split or Delete Time freezes, ag
             loopEnd: 12,
             playheadPosition: recordPointBeat,
         });
-        const [clip] = startRecording(recordPointBeat);
+        const [clip] = startRecordingWithFixedClipId(recordPointBeat);
         if (!clip) {
             throw new Error('Expected a provisional MIDI recording');
         }
@@ -1729,24 +1740,25 @@ describe('projectLiveMidiProgramme track MIDI FX on a frozen take', () => {
                 takes: [
                     {
                         id: 'selected',
-                        clipId: 'original',
+                        clipId: 'clip-1',
                         name: 'Selected',
                         startBeat: 0,
-                        endBeat: 4,
+                        endBeat: 8,
                         selected: true,
                         sourceOffsetBeats: 5,
                         recordingPassIndex: 1,
                         midiSource: {
-                            sourceClipId: 'original',
+                            sourceClipId: 'source-clip',
                             sourceEntryBeat: 5,
                             sourceEndBeat: 9,
                             phaseHeadBeat: 0,
                             passLengthBeats: 4,
+                            occurrenceOriginDepthBeats: 0,
                             rows: {
                                 notes: {
                                     present: true,
                                     value: [
-                                        note({ id: 'selected-row', pitch: 60, startBeat: 5.5, recordingPassIndex: 1 }),
+                                        note({ id: 'selected-row', pitch: 67, startBeat: 5.5, recordingPassIndex: 1 }),
                                     ],
                                 },
                                 controlChanges: { present: false, value: [] },
@@ -1755,13 +1767,13 @@ describe('projectLiveMidiProgramme track MIDI FX on a frozen take', () => {
                         },
                     },
                 ],
-                activeCompRegions: [{ startBeat: 0, endBeat: 4, takeId: 'selected' }],
+                activeCompRegions: [{ startBeat: 0, endBeat: 8, takeId: 'selected' }],
             },
         ],
     };
 
     it('applies the chain to the notes of the selected frozen source', () => {
-        const clip = midiClip({ id: 'original', trackId: 'midi-1', endBeat: 4 });
+        const clip = midiClip({ id: 'clip-1', trackId: 'midi-1', endBeat: 4 });
         const midiFx: Track['midiFx'] = [
             { id: 'fx-velocity', name: 'velocity', type: 'velocity', bypassed: false, parameterValues: { scale: 0.5 } },
         ];
@@ -1771,7 +1783,33 @@ describe('projectLiveMidiProgramme track MIDI FX on a frozen take', () => {
 
         const noteOns = programme.targets.flatMap((target) => target.events).filter(isMidiNoteEvent);
         expect(noteOns.filter((event) => event.isNoteOn).map((event) => [event.note, event.velocity])).toEqual([
-            [60, 50],
+            [67, 50],
+        ]);
+    });
+
+    it('projects only the later repeat admitted by the frozen source clip key', () => {
+        const clip = midiClip({ id: 'clip-1', trackId: 'midi-1', endBeat: 8, loopEnabled: true, loopLength: 4 });
+        const midiFx: Track['midiFx'] = [
+            {
+                id: 'fx-probability',
+                name: 'probability',
+                type: 'probability',
+                bypassed: false,
+                parameterValues: { chance: 50, seed: 8 },
+            },
+        ];
+        const track = createTrack({ id: 'midi-1', devices: [instrument('d1', 'i1')], clips: [clip], midiFx });
+
+        const programme = projectProgramme({
+            stripTracks: [track],
+            takeLanes,
+            projectMidiEvents: createGrooveMidiEventProjector(),
+        });
+
+        const notes = programme.targets.flatMap((target) => target.events).filter(isMidiNoteEvent);
+        expect(notes.map((event) => [event.isNoteOn, event.note, event.time / SECONDS_PER_BEAT])).toEqual([
+            [true, 67, 4.5],
+            [false, 67, 5.5],
         ]);
     });
 });

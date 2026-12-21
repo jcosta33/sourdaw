@@ -10,8 +10,10 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { clearUndoHistory, resetActionReplayAuthority } from '#/modules/Command/useCases';
 import {
+    captureProjectIdentity,
     compactProject,
     createCrdtDoc,
+    DOC_BRANCHES,
     projectActionHistoryToStore,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
@@ -47,6 +49,9 @@ vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        isNativeProgrammeOutputOwned: () => false,
+        requestNativeLiveClipMove: vi.fn(),
+        ensureAudioEngineInitialized: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         engineSampleRateOf: vi.fn((): number | null => null),
@@ -177,6 +182,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     executeAppActionBatch: vi.fn(),
     resetActionReplayAuthority: vi.fn(),
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
     isAppActionCommittedError: vi.fn(() => false),
     pushUndoEntry: vi.fn(),
     syncActionReplayMetadata: vi.fn(),
@@ -194,7 +200,7 @@ vi.mock('#/modules/CrdtDocument/useCases', async () => {
         hasForeignPendingProjectWrites: actual.hasForeignPendingProjectWrites,
         captureDurableDocumentWitness: actual.captureDurableDocumentWitness,
         captureProjectMutationAuthorization: actual.captureProjectMutationAuthorization,
-        captureProjectRootIdentity: vi.fn<() => string>(() => 'root-identity'),
+        captureProjectRootIdentity: actual.captureProjectRootIdentity,
         captureProjectRevision: actual.captureProjectRevision,
         captureProjectIdentity: actual.captureProjectIdentity,
         readOwnedProjectPublications: actual.readOwnedProjectPublications,
@@ -234,6 +240,7 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     return {
         refreshExternalPluginTails: vi.fn(async () => {}),
         isFaustModule: actual.isFaustModule,
+        isSupportedPluginFormat: actual.isSupportedPluginFormat,
         compileFaustDSP: actual.compileFaustDSP,
         createFaustNode: actual.createFaustNode,
         forgetRetiredPluginInstances: actual.forgetRetiredPluginInstances,
@@ -384,9 +391,10 @@ describe('discardProjectChanges real load path', () => {
         expect(resetCrdtProject).not.toHaveBeenCalled();
     });
 
-    it('refuses when the document identity moves while the saved copy loads', async () => {
+    it('refuses when the root project document is replaced while the saved copy loads', async () => {
         const { discard, release } = await holdTheSavedCopyLoad();
-        createCrdtDoc('replacement-document');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
         release();
 
         await expect(discard).resolves.toBe(false);
@@ -450,6 +458,28 @@ describe('discardProjectChanges real load path', () => {
 
             await expect(discardProjectChanges()).resolves.toBe(true);
 
+            expect(resetCrdtProject).toHaveBeenCalledOnce();
+            expect(projectStore.value?.name).toBe('Saved song');
+            expect(projectStore.value?.dirty).toBe(false);
+            expect(notifyUser).not.toHaveBeenCalled();
+        });
+
+        it('restores the saved copy after its own collaboration leave removes the branch document', async () => {
+            createCrdtDoc(DOC_BRANCHES);
+            setProjectIdentityTransitionDependencies({
+                leaveCollaborationSession: () => {
+                    // Leaving the session removes the branch document, moving
+                    // the document-set identity epoch without replacing the root.
+                    removeCrdtDoc(DOC_BRANCHES);
+                    return Promise.resolve();
+                },
+            });
+            vi.mocked(readNamedProjectJson).mockResolvedValue(savedProject);
+            const documentIdentityBeforeLeave = captureProjectIdentity();
+
+            await expect(discardProjectChanges()).resolves.toBe(true);
+
+            expect(captureProjectIdentity()).not.toBe(documentIdentityBeforeLeave);
             expect(resetCrdtProject).toHaveBeenCalledOnce();
             expect(projectStore.value?.name).toBe('Saved song');
             expect(projectStore.value?.dirty).toBe(false);

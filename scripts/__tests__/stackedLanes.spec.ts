@@ -78,6 +78,94 @@ afterEach(() => {
     }
 });
 
+describe('fixture pressure correlation', () => {
+    it.each([
+        {
+            label: 'complete slow window',
+            mode: 'complete',
+            duration: 1500,
+            expectedReads: 4,
+            expected: [
+                'pressure window_ms=1500.000 opening_offset_ms=-4.000 closing_offset_ms=4.000 system_cpu_psi_us=10 system_io_psi_us=20 own_cgroup_throttled_count=2 own_cgroup_throttled_us=30',
+            ],
+        },
+        {
+            label: 'missing closing samples',
+            mode: 'missing',
+            duration: 1500,
+            expectedReads: 3,
+            expected: [
+                'pressure window_ms=1500.000 opening_offset_ms=-4.000 closing_offset_ms=3.000 system_cpu_psi_us=unavailable system_io_psi_us=unavailable own_cgroup_throttled_count=unavailable own_cgroup_throttled_us=unavailable',
+            ],
+        },
+        {
+            label: 'changed cgroup membership',
+            mode: 'changed',
+            duration: 1500,
+            expectedReads: 4,
+            expected: [
+                'pressure window_ms=1500.000 opening_offset_ms=-4.000 closing_offset_ms=4.000 system_cpu_psi_us=10 system_io_psi_us=20 own_cgroup_throttled_count=unavailable own_cgroup_throttled_us=unavailable',
+            ],
+        },
+        {
+            label: 'counter reset',
+            mode: 'reset',
+            duration: 1500,
+            expectedReads: 4,
+            expected: [
+                'pressure window_ms=1500.000 opening_offset_ms=-4.000 closing_offset_ms=4.000 system_cpu_psi_us=unavailable system_io_psi_us=unavailable own_cgroup_throttled_count=unavailable own_cgroup_throttled_us=unavailable',
+            ],
+        },
+        { label: 'healthy window', mode: 'complete', duration: 500, expectedReads: 0, expected: [] },
+    ])('$label', ({ mode, duration, expectedReads, expected }) => {
+        let clock = 0;
+        let closing = false;
+        let closingReads = 0;
+        const lines: string[] = [];
+        const read: PressureReader = (path) => {
+            clock++;
+            if (closing) {
+                closingReads++;
+            }
+            if (closing && mode === 'missing') {
+                return undefined;
+            }
+            if (path === '/proc/self/cgroup') {
+                if (closing && mode === 'changed') {
+                    return '0::/other\n';
+                }
+                return '0::/test\n';
+            }
+            if (path.endsWith('cpu.stat')) {
+                if (closing && mode === 'reset') {
+                    return 'nr_throttled 1\nthrottled_usec 1\n';
+                }
+                return `nr_throttled ${closing ? 5 : 3}\nthrottled_usec ${closing ? 50 : 20}\n`;
+            }
+            if (closing && mode === 'reset') {
+                return 'some avg10=0.00 avg60=0.00 avg300=0.00 total=1\n';
+            }
+            let value = closing ? 40 : 20;
+            if (path.endsWith('/cpu')) {
+                value = closing ? 20 : 10;
+            }
+            return `some avg10=0.00 avg60=0.00 avg300=0.00 total=${value}\n`;
+        };
+        const collector = pressureCollector(
+            read,
+            () => clock,
+            (line) => lines.push(line)
+        );
+        collector.open();
+        collector.start();
+        clock += duration;
+        closing = true;
+        collector.close();
+        expect(lines).toEqual(expected);
+        expect(closingReads).toBe(expectedReads);
+    });
+});
+
 describe('stack lineage admission', () => {
     it('validates strict versioned metadata and rejects executable or cyclic fields', () => {
         expect(parseLaneStack(descriptor)).toEqual(descriptor);
@@ -609,7 +697,106 @@ function gitWithRecorder(
     return output.trim();
 }
 
-function fixture(pinned = true, recorder?: Recorder, trace?: ReturnType<typeof gitTrace>) {
+type PressureSample = { cpu?: number; io?: number; throttled?: number; throttledUsec?: number; membership?: string };
+type PressureReader = (path: string) => string | undefined;
+
+function boundedPressureRead(path: string): string | undefined {
+    let fd: number | undefined;
+    let result: string | undefined;
+    try {
+        if (path.startsWith('/sys/fs/cgroup/') && !realpathSync(path).startsWith('/sys/fs/cgroup/')) {
+            return undefined;
+        }
+        fd = openSync(path, 'r');
+        const buffer = Buffer.alloc(4097);
+        const size = readSync(fd, buffer, 0, buffer.length, null);
+        if (size <= 4096 && size > 0 && buffer[size - 1] === 10) {
+            result = buffer.subarray(0, size).toString('utf8');
+        }
+    } catch {
+        result = undefined;
+    } finally {
+        if (fd !== undefined) {
+            try {
+                closeSync(fd);
+            } catch {
+                result = undefined;
+            }
+        }
+    }
+    return result;
+}
+
+function pressureSample(read: PressureReader): PressureSample {
+    const counter = (value: string | undefined, pattern: RegExp): number | undefined => {
+        const matches = value ? [...value.matchAll(pattern)] : [];
+        if (matches.length !== 1) {
+            return undefined;
+        }
+        const number = Number(matches[0]?.[1]);
+        return Number.isSafeInteger(number) && number >= 0 ? number : undefined;
+    };
+    const cpu = counter(read('/proc/pressure/cpu'), /^some [^\n]*\btotal=(\d+)(?:\s|$)/gm);
+    const io = counter(read('/proc/pressure/io'), /^some [^\n]*\btotal=(\d+)(?:\s|$)/gm);
+    const memberships =
+        read('/proc/self/cgroup')
+            ?.split('\n')
+            .filter((line) => line.startsWith('0::')) ?? [];
+    const membership = memberships.length === 1 ? memberships[0]?.slice(3) : undefined;
+    const segments = membership?.slice(1).split('/') ?? [];
+    if (
+        !membership?.startsWith('/') ||
+        (membership !== '/' &&
+            segments.some((part) => !/^[A-Za-z0-9_.-]+$/.test(part) || part === '.' || part === '..'))
+    ) {
+        return { cpu, io };
+    }
+    const stat = read(`/sys/fs/cgroup${membership === '/' ? '' : membership}/cpu.stat`);
+    return {
+        cpu,
+        io,
+        membership,
+        throttled: counter(stat, /^nr_throttled (\d+)$/gm),
+        throttledUsec: counter(stat, /^throttled_usec (\d+)$/gm),
+    };
+}
+
+function pressureCollector(read: PressureReader, now: () => number, emit: (line: string) => void) {
+    let opening: PressureSample | undefined;
+    let openingAt = 0;
+    let start = 0;
+    return {
+        open: () => {
+            openingAt = now();
+            opening = pressureSample(read);
+        },
+        start: () => {
+            start = now();
+        },
+        close: () => {
+            const end = now();
+            const duration = end - start;
+            if (!opening || !Number.isFinite(duration) || duration < 1000) {
+                return;
+            }
+            const closing = pressureSample(read);
+            const closingAt = now();
+            const delta = (a: number | undefined, b: number | undefined) =>
+                a !== undefined && b !== undefined && b >= a ? String(b - a) : 'unavailable';
+            const sameGroup = opening.membership !== undefined && opening.membership === closing.membership;
+            emit(
+                `pressure window_ms=${duration.toFixed(3)} opening_offset_ms=${(openingAt - start).toFixed(3)} closing_offset_ms=${(closingAt - end).toFixed(3)} system_cpu_psi_us=${delta(opening.cpu, closing.cpu)} system_io_psi_us=${delta(opening.io, closing.io)} own_cgroup_throttled_count=${sameGroup ? delta(opening.throttled, closing.throttled) : 'unavailable'} own_cgroup_throttled_us=${sameGroup ? delta(opening.throttledUsec, closing.throttledUsec) : 'unavailable'}`
+            );
+        },
+    };
+}
+
+function fixture(
+    pinned = true,
+    recorder?: Recorder,
+    trace?: ReturnType<typeof gitTrace>,
+    pressure?: ReturnType<typeof pressureCollector>
+) {
     const run = <T>(name: string, operation: () => T) => (recorder ? recorder.run(name, operation) : operation());
     recorder?.phase('fixture-start');
     const root = run('fixture-mkdtemp', () => mkdtempSync(join(tmpdir(), 'sourdaw-stack-git-')));
@@ -621,12 +808,15 @@ function fixture(pinned = true, recorder?: Recorder, trace?: ReturnType<typeof g
     git(root, 'commit', '-m', 'chore: base');
     trace?.prepare(root);
     const tracedGit = (id: number, ...args: string[]) => gitWithRecorder(recorder, root, args, trace, id);
+    pressure?.open();
     tracedGit(6, 'checkout', '-b', 'agent/parent');
+    pressure?.start();
     run('write-parent', () => writeFileSync(join(root, 'parent'), 'parent\n'));
     tracedGit(8, 'add', '.');
     tracedGit(9, 'commit', '-m', 'feat: parent');
     const forkHead = tracedGit(10, 'rev-parse', 'HEAD');
     tracedGit(11, 'checkout', '-b', 'agent/child');
+    pressure?.close();
     run('write-child', () => writeFileSync(join(root, 'child'), 'child\n'));
     git(root, 'add', '.');
     git(root, 'commit', '-m', 'feat: child');
@@ -786,7 +976,11 @@ describe('ordinary merge stack synchronization', () => {
         const recorder = timingRecorder();
         const trace = gitTrace(recorder);
         try {
-            const f = fixture(true, recorder, trace);
+            let pressure: ReturnType<typeof pressureCollector> | undefined;
+            if (process.platform === 'linux') {
+                pressure = pressureCollector(boundedPressureRead, () => performance.now(), recorder.trace);
+            }
+            const f = fixture(true, recorder, trace, pressure);
             recorder.phase('final-parent-start');
             f.git('checkout', 'agent/parent');
             f.git('rm', 'parent');
@@ -976,7 +1170,7 @@ describe('ordinary merge stack synchronization', () => {
                 if (args.includes('for-each-ref')) {
                     return '';
                 }
-                return args.includes('FETCH_HEAD^{commit}') ? fork : main;
+                return args.includes('refs/sourdaw/fetch-parent^{commit}') ? fork : main;
             },
             run: (command, args, options) => {
                 writes.push({ command, args, cwd: options?.cwd, env: options?.env });
@@ -988,7 +1182,12 @@ describe('ordinary merge stack synchronization', () => {
         port.save(descriptor);
         expect(readLaneStack(root, descriptor.childBranch)).toEqual(descriptor);
         expect(writes.every((call) => call.command === '/trusted/git')).toBe(true);
-        expect(writes[0]?.args.slice(-3)).toEqual(['fetch', 'https://github.com/jcosta33/sourdaw.git', fork]);
+        expect(writes[0]?.args.slice(-4)).toEqual([
+            'fetch',
+            '--no-tags',
+            'https://github.com/jcosta33/sourdaw.git',
+            `+${fork}:refs/sourdaw/fetch-parent`,
+        ]);
         expect(writes[1]?.args.at(-1)).toBe('+refs/heads/main:refs/remotes/origin/main');
         expect(writes.slice(0, 2).every((call) => call.cwd === root && call.env === session.env)).toBe(true);
         expect(writes[2]).toMatchObject({ cwd: join(root, 'child'), env: localEnv });
@@ -1001,9 +1200,137 @@ describe('ordinary merge stack synchronization', () => {
             reads.some(
                 (args) =>
                     args[0]?.startsWith('--git-dir=') &&
-                    args.slice(-3).join(' ') === 'rev-parse --verify FETCH_HEAD^{commit}'
+                    args.slice(-3).join(' ') === 'rev-parse --verify refs/sourdaw/fetch-parent^{commit}'
             )
         ).toBe(true);
+        expect(
+            reads.some(
+                (args) =>
+                    args[0]?.startsWith('--git-dir=') &&
+                    args.slice(-3).join(' ') === 'rev-parse --verify refs/remotes/origin/main^{commit}'
+            )
+        ).toBe(true);
+        expect(reads.flat().some((arg) => arg.includes('FETCH_HEAD'))).toBe(false);
+        expect(writes.flatMap((call) => call.args).some((arg) => arg.includes('FETCH_HEAD'))).toBe(false);
+    });
+
+    it('isolates main from concurrent primary origin/main ref overwrites', () => {
+        const f = fixture();
+        const remote = mkdtempSync(join(tmpdir(), 'sourdaw-stack-remote-'));
+        roots.push(remote);
+        git(remote, 'clone', '--no-hardlinks', f.root, '.');
+        git(remote, 'branch', 'main', 'origin/main');
+        git(remote, 'checkout', '-b', 'agent/unrelated', 'origin/main');
+        writeFileSync(join(remote, 'unrelated-only'), 'unrelated\n');
+        git(remote, 'add', '.');
+        git(remote, 'commit', '-m', 'feat: unrelated main overwrite');
+        const otherMain = git(remote, 'rev-parse', 'HEAD');
+        git(f.root, 'checkout', 'main');
+        const mainHead = git(f.root, 'rev-parse', 'HEAD');
+        git(f.root, 'update-ref', 'refs/remotes/origin/main', mainHead);
+        const childLane = mkdtempSync(join(tmpdir(), 'sourdaw-stack-child-'));
+        roots.push(childLane);
+        git(f.root, 'worktree', 'add', childLane, 'agent/child');
+        git(f.root, 'worktree', 'lock', '--reason', 'active:sourdaw-author', childLane);
+        const port = syncParentShellPort({
+            lane: childLane,
+            branch: 'agent/child',
+            primaryRoot: f.root,
+            gitPath: 'git',
+            ghPath: 'fixture-gh',
+            localEnv: process.env,
+            session: { configDir: join(f.root, 'session'), env: { GH_TOKEN: 'ghs_fixture' }, dispose: () => undefined },
+            capture: (_command, args, options) => git(options?.cwd ?? f.root, ...args),
+            run: (_command, args, options) => {
+                const local = args.map((arg) => (arg === GITHUB_HTTPS_REMOTE ? remote : arg));
+                git(options?.cwd ?? childLane, ...local);
+                if (args.includes('fetch') && args.includes('+refs/heads/main:refs/remotes/origin/main')) {
+                    git(f.root, 'fetch', remote, otherMain);
+                    git(f.root, 'update-ref', 'refs/remotes/origin/main', otherMain);
+                }
+            },
+        });
+        expect(port.main()).toBe(mainHead);
+        expect(git(f.root, 'rev-parse', 'refs/remotes/origin/main')).toBe(otherMain);
+    });
+
+    it('isolates fetchParent from concurrent primary FETCH_HEAD overwrites', () => {
+        const f = fixture();
+        const remote = mkdtempSync(join(tmpdir(), 'sourdaw-stack-remote-'));
+        roots.push(remote);
+        git(remote, 'clone', '--no-hardlinks', f.root, '.');
+        git(remote, 'checkout', '-b', 'agent/parent', 'origin/agent/parent');
+        writeFileSync(join(remote, 'remote-only'), 'remote\n');
+        git(remote, 'add', '.');
+        git(remote, 'commit', '-m', 'feat: remote parent');
+        const remoteHead = git(remote, 'rev-parse', 'HEAD');
+        git(remote, 'checkout', '-b', 'agent/unrelated', 'origin/main');
+        writeFileSync(join(remote, 'unrelated-only'), 'unrelated\n');
+        git(remote, 'add', '.');
+        git(remote, 'commit', '-m', 'feat: unrelated branch');
+        const unrelatedHead = git(remote, 'rev-parse', 'HEAD');
+        expect(spawnSync('git', ['cat-file', '-e', remoteHead], { cwd: f.root }).status).not.toBe(0);
+        expect(spawnSync('git', ['cat-file', '-e', unrelatedHead], { cwd: f.root }).status).not.toBe(0);
+        git(f.root, 'checkout', 'main');
+        const childLane = mkdtempSync(join(tmpdir(), 'sourdaw-stack-child-'));
+        roots.push(childLane);
+        git(f.root, 'worktree', 'add', childLane, 'agent/child');
+        git(f.root, 'worktree', 'lock', '--reason', 'active:sourdaw-author', childLane);
+        const port = syncParentShellPort({
+            lane: childLane,
+            branch: 'agent/child',
+            primaryRoot: f.root,
+            gitPath: 'git',
+            ghPath: 'fixture-gh',
+            localEnv: process.env,
+            session: { configDir: join(f.root, 'session'), env: { GH_TOKEN: 'ghs_fixture' }, dispose: () => undefined },
+            capture: (_command, args, options) => git(options?.cwd ?? f.root, ...args),
+            run: (_command, args, options) => {
+                const local = args.map((arg) => (arg === GITHUB_HTTPS_REMOTE ? remote : arg));
+                git(options?.cwd ?? childLane, ...local);
+                if (args.includes('fetch') && args.some((arg) => arg.includes(remoteHead))) {
+                    git(f.root, 'fetch', remote, unrelatedHead);
+                }
+            },
+        });
+        expect(() => port.fetchParent('agent/parent', remoteHead)).not.toThrow();
+        expect(git(f.root, 'rev-parse', 'FETCH_HEAD')).toBe(unrelatedHead);
+        expect(git(childLane, 'cat-file', '-t', remoteHead)).toBe('commit');
+    });
+
+    it('refuses fetchParent when the fetched object resolves to a commit different from expectedHead', () => {
+        const f = fixture();
+        const remote = mkdtempSync(join(tmpdir(), 'sourdaw-stack-remote-'));
+        roots.push(remote);
+        git(remote, 'clone', '--no-hardlinks', f.root, '.');
+        git(remote, 'checkout', '-b', 'agent/parent', 'origin/agent/parent');
+        writeFileSync(join(remote, 'remote-only'), 'remote\n');
+        git(remote, 'add', '.');
+        git(remote, 'commit', '-m', 'feat: remote parent');
+        const remoteHead = git(remote, 'rev-parse', 'HEAD');
+        git(remote, 'tag', '-a', 'v-parent', '-m', 'tag', remoteHead);
+        const tagSha = git(remote, 'rev-parse', 'refs/tags/v-parent');
+        expect(tagSha).not.toBe(remoteHead);
+        git(f.root, 'checkout', 'main');
+        const childLane = mkdtempSync(join(tmpdir(), 'sourdaw-stack-child-'));
+        roots.push(childLane);
+        git(f.root, 'worktree', 'add', childLane, 'agent/child');
+        git(f.root, 'worktree', 'lock', '--reason', 'active:sourdaw-author', childLane);
+        const port = syncParentShellPort({
+            lane: childLane,
+            branch: 'agent/child',
+            primaryRoot: f.root,
+            gitPath: 'git',
+            ghPath: 'fixture-gh',
+            localEnv: process.env,
+            session: { configDir: join(f.root, 'session'), env: { GH_TOKEN: 'ghs_fixture' }, dispose: () => undefined },
+            capture: (_command, args, options) => git(options?.cwd ?? f.root, ...args),
+            run: (_command, args, options) => {
+                const local = args.map((arg) => (arg === GITHUB_HTTPS_REMOTE ? remote : arg));
+                git(options?.cwd ?? childLane, ...local);
+            },
+        });
+        expect(() => port.fetchParent('agent/parent', tagSha)).toThrow(/stack parent moved during fetch/);
     });
 
     it('removes inherited squash changes from the final diff and preserves the old child tip', () => {

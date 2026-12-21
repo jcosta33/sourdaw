@@ -22,6 +22,7 @@ import { BacteriaInstance, initSync } from '../wasm/daw_dsp.js';
 
 import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
 import { WasmView } from './wasmView';
+import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
 /**
  * Port message discriminants, restated from the app-side owner
@@ -106,6 +107,7 @@ class BacteriaProcessor extends AudioWorkletProcessor {
     _ready = false;
     _clock = createWorkletFrameClock();
     _faulted = false;
+    _processFault = createProcessFault();
     _meterCounter = 0;
     _sabView: Float32Array | null = null;
     /** Int32 view over the same slot bytes — carries the seqlock counter (RT-2). */
@@ -396,13 +398,13 @@ class BacteriaProcessor extends AudioWorkletProcessor {
 
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
         advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
-        if (!this._ready || this._faulted) {
+        if (!this._ready) {
             return true;
         }
 
         const input = inputs[0];
         const output = outputs[0];
-        if (!input || input.length < 2 || !output || output.length < 2) {
+        if (!input || !output || output.length < 2) {
             return true;
         }
 
@@ -411,6 +413,10 @@ class BacteriaProcessor extends AudioWorkletProcessor {
         const out0 = output[0];
         const out1 = output[1];
         if (!in0 || !out0) {
+            return true;
+        }
+        if (this._faulted) {
+            this._passthrough(input, output);
             return true;
         }
         const frames = out0.length;
@@ -464,9 +470,9 @@ class BacteriaProcessor extends AudioWorkletProcessor {
                     endTelemetryPublish(this._sabSeqView);
                 }
             }
-        } catch (error) {
+        } catch {
             this._faulted = true;
-            this.port.postMessage({ type: 'error', message: String(error) });
+            reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
             this._passthrough(input, output);
         }
 

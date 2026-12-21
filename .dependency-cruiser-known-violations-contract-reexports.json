@@ -1,33 +1,6 @@
 [
   {
     "type": "contract-reexport",
-    "from": "src/modules/AiGeneration/useCases/generateChordProgression/algorithm.ts",
-    "to": "src/modules/AiGeneration/models/GenerationStyles.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-models-repos-transformers-in-contract-folders"
-    }
-  },
-  {
-    "type": "contract-reexport",
-    "from": "src/modules/AiGeneration/useCases/generateDrumPattern/algorithm.ts",
-    "to": "src/modules/AiGeneration/models/GenerationStyles.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-models-repos-transformers-in-contract-folders"
-    }
-  },
-  {
-    "type": "contract-reexport",
-    "from": "src/modules/AiGeneration/useCases/generateMelody/algorithm.ts",
-    "to": "src/modules/AiGeneration/models/GenerationStyles.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-models-repos-transformers-in-contract-folders"
-    }
-  },
-  {
-    "type": "contract-reexport",
     "from": "src/modules/AiRuntime/useCases/agentToolCatalog.ts",
     "to": "src/modules/AiRuntime/models/AgentToolCatalogNames.ts",
     "rule": {
@@ -84,33 +57,6 @@
     "type": "contract-reexport",
     "from": "src/modules/Automation/stores/automationStore.ts",
     "to": "src/modules/Automation/models/Automation.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-models-repos-transformers-in-contract-folders"
-    }
-  },
-  {
-    "type": "contract-reexport",
-    "from": "src/modules/BrowserAi/events/ModelDownloadProgressEvent.ts",
-    "to": "src/modules/BrowserAi/models/ModelDownloadProgress.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-models-repos-transformers-in-contract-folders"
-    }
-  },
-  {
-    "type": "contract-reexport",
-    "from": "src/modules/BrowserAi/useCases/initBrowserAi.ts",
-    "to": "src/modules/BrowserAi/models/DdspInstrumentCatalog.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-models-repos-transformers-in-contract-folders"
-    }
-  },
-  {
-    "type": "contract-reexport",
-    "from": "src/modules/BrowserAi/useCases/initBrowserAi.ts",
-    "to": "src/modules/BrowserAi/models/KokoroArtifactManifest.ts",
     "rule": {
       "severity": "error",
       "name": "no-models-repos-transformers-in-contract-folders"
@@ -219,15 +165,6 @@
     "type": "contract-reexport",
     "from": "src/modules/ProjectVersioning/stores/versionControlStore.ts",
     "to": "src/modules/ProjectVersioning/models/ProjectVersion.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-models-repos-transformers-in-contract-folders"
-    }
-  },
-  {
-    "type": "contract-reexport",
-    "from": "src/modules/TimelineEditor/presentations/views/Inspector/deviceLayoutRegistry.ts",
-    "to": "src/modules/TimelineEditor/models/TrackViewTypes.ts",
     "rule": {
       "severity": "error",
       "name": "no-models-repos-transformers-in-contract-folders"
