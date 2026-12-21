@@ -685,11 +685,12 @@ export type ArrangementClipAppAction =
                   /**
                    * The loop anchor the captured clip carried (#5198). Absent
                    * on legacy entries, which decode and behave exactly as
-                   * before. The compare-and-swap guard reads only present and
-                   * enabled: the anchor is inert while the loop is off, and a
-                   * legacy expected snapshot must not conflict with a live
-                   * anchor a later edit minted. `null` rides on entries whose
-                   * captured clip carried none.
+                   * before: the guard treats it as legacy and does not compare
+                   * the anchor. Newly recorded expected snapshots carry the
+                   * post-action anchor — an enable's restamp at the clip's
+                   * startBeat, or a disable's retained anchor — and the guard
+                   * compares it with the live anchor. `null` rides on entries
+                   * whose captured clip carried none.
                    */
                   loopOriginBeat?: number | null;
               };

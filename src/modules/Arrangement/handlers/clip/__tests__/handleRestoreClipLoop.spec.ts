@@ -180,6 +180,40 @@ describe('handleRestoreClipLoop — isNoop', () => {
             })
         ).toBe(false);
     });
+
+    it('conflicts without writing when the captured expected loopOriginBeat differs from the live anchor', () => {
+        setClip({ id: 'c1', loopEnabled: true, loopOriginBeat: 8 });
+        mockedSetLoop.mockReturnValue(true);
+        const action = {
+            type: 'restoreClipLoop' as const,
+            payload: {
+                clipId: 'c1',
+                expected: { present: true, enabled: true, loopOriginBeat: 4 },
+                replacement: { present: true, enabled: true, loopOriginBeat: 4 },
+            },
+        };
+
+        expect(handleRestoreClipLoop.isNoop?.(action)).toBe(false);
+        expect(handleRestoreClipLoop.execute(action)).toEqual({ status: 'conflict' });
+        expect(mockedSetLoop).not.toHaveBeenCalled();
+    });
+
+    it('does not report noop when the live anchor matches the replacement but not the expected anchor', () => {
+        setClip({ id: 'c1', loopEnabled: true, loopOriginBeat: 4 });
+        mockedSetLoop.mockReturnValue(true);
+        const action = {
+            type: 'restoreClipLoop' as const,
+            payload: {
+                clipId: 'c1',
+                expected: { present: true, enabled: true, loopOriginBeat: 8 },
+                replacement: { present: true, enabled: true, loopOriginBeat: 4 },
+            },
+        };
+
+        expect(handleRestoreClipLoop.isNoop?.(action)).toBe(false);
+        expect(handleRestoreClipLoop.execute(action)).toEqual({ status: 'conflict' });
+        expect(mockedSetLoop).not.toHaveBeenCalled();
+    });
 });
 
 describe('handleRestoreClipLoop — describe', () => {

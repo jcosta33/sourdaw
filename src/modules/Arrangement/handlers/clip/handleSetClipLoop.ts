@@ -4,6 +4,19 @@ import { setClipLoop } from '../../useCases/clipLoop/setClipLoop';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+function nextLoopAnchor(
+    clip: { startBeat: number; loopOriginBeat?: number } | undefined,
+    enabled: boolean
+): number | null {
+    if (!clip) {
+        return null;
+    }
+    if (enabled) {
+        return clip.startBeat;
+    }
+    return clip.loopOriginBeat ?? null;
+}
+
 export const handleSetClipLoop = createHandler<'setClipLoop'>({
     execute: (action) => {
         return toHandlerExecutionResult(setClipLoop(action.payload.clipId, action.payload.enabled));
@@ -28,7 +41,11 @@ export const handleSetClipLoop = createHandler<'setClipLoop'>({
                   ...anchorEntry,
               }
             : null;
-        const nextState = { present: true, enabled: action.payload.enabled };
+        const nextState = {
+            present: true,
+            enabled: action.payload.enabled,
+            loopOriginBeat: nextLoopAnchor(clip, action.payload.enabled),
+        };
         return {
             label: action.payload.enabled ? 'Enable clip loop' : 'Disable clip loop',
             inverseAction: previousState

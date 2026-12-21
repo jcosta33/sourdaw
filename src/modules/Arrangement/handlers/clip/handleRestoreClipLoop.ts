@@ -14,13 +14,24 @@ function statesMatch(left: ClipLoopState, right: ClipLoopState): boolean {
     return left.present === right.present && left.enabled === right.enabled;
 }
 
+function anchorMatchesExpected(
+    clip: { loopOriginBeat?: number },
+    expected: { loopOriginBeat?: number | null }
+): boolean {
+    return expected.loopOriginBeat === undefined || (clip.loopOriginBeat ?? null) === expected.loopOriginBeat;
+}
+
 export const handleRestoreClipLoop = createHandler<'restoreClipLoop'>({
     canReportConflict: true,
     execute: (action) => {
         const clip = getTrackStoreState()
             ?.tracks.flatMap((track) => track.clips)
             .find((candidate) => candidate.id === action.payload.clipId);
-        if (!clip || !statesMatch(readClipLoopState(clip), action.payload.expected)) {
+        if (
+            !clip ||
+            !statesMatch(readClipLoopState(clip), action.payload.expected) ||
+            !anchorMatchesExpected(clip, action.payload.expected)
+        ) {
             return { status: 'conflict' };
         }
 
@@ -43,7 +54,11 @@ export const handleRestoreClipLoop = createHandler<'restoreClipLoop'>({
         const clip = getTrackStoreState()
             ?.tracks.flatMap((track) => track.clips)
             .find((candidate) => candidate.id === action.payload.clipId);
-        if (!clip || !statesMatch(readClipLoopState(clip), action.payload.expected)) {
+        if (
+            !clip ||
+            !statesMatch(readClipLoopState(clip), action.payload.expected) ||
+            !anchorMatchesExpected(clip, action.payload.expected)
+        ) {
             return false;
         }
         if (

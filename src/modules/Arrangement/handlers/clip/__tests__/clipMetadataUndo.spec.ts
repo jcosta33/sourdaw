@@ -199,7 +199,7 @@ describe('clip metadata handler replay', () => {
                 type: 'restoreClipLoop',
                 payload: {
                     clipId: clip.id,
-                    expected: { present: true, enabled: true },
+                    expected: { present: true, enabled: true, loopOriginBeat: 0 },
                     // The enable's inverse records the pre-enable anchor state
                     // explicitly (#5198): this clip carried none, so the undo
                     // removes the key the enable minted.
@@ -211,7 +211,7 @@ describe('clip metadata handler replay', () => {
                 payload: {
                     clipId: clip.id,
                     expected: { present: true, enabled: false, loopOriginBeat: null },
-                    replacement: { present: true, enabled: true },
+                    replacement: { present: true, enabled: true, loopOriginBeat: 0 },
                 },
             },
         });
@@ -284,7 +284,7 @@ describe('clip metadata handler replay', () => {
             type: 'restoreClipLoop',
             payload: {
                 clipId: clip.id,
-                expected: { present: true, enabled: true },
+                expected: { present: true, enabled: true, loopOriginBeat: 0 },
                 replacement: { present: false, enabled: false, loopOriginBeat: null },
             },
         });
@@ -421,6 +421,7 @@ describe('legacy loop entries replay anchorless through the undo seam (#5198)', 
     function registerReplayHandlers(): void {
         clearHandlerRegistry();
         registerHandlerMap({
+            setClipColor: handleSetClipColor,
             setClipLoop: handleSetClipLoop,
             restoreClipLoop: handleRestoreClipLoop,
             restoreTrackClipStates: handleRestoreTrackClipStates,
@@ -545,6 +546,52 @@ describe('legacy loop entries replay anchorless through the undo seam (#5198)', 
 
         expect(result.headConsumed).toBe(false);
         expect(undoHistoryStore.value?.past).toHaveLength(1);
+    });
+
+    it('steps over a conflicted restoreClipLoop anchor head without overwriting the peer anchor', async () => {
+        await executeAppAction({ type: 'setClipColor', payload: { clipId: clip.id, color: '#445566' } });
+        await executeAppAction({ type: 'setClipLoop', payload: { clipId: clip.id, enabled: true } });
+        expect(trackStore.value?.tracks[0]?.clips[0]).toMatchObject({
+            loopEnabled: true,
+            loopOriginBeat: 0,
+            color: '#445566',
+        });
+
+        // A collaborator moves the anchor after the enable recorded its expected snapshot.
+        expect(
+            handleRestoreClipLoop.execute({
+                type: 'restoreClipLoop',
+                payload: {
+                    clipId: clip.id,
+                    expected: { present: true, enabled: true, loopOriginBeat: 0 },
+                    replacement: { present: true, enabled: true, loopOriginBeat: 8 },
+                },
+            })
+        ).toEqual({ status: 'written' });
+        expect(trackStore.value?.tracks[0]?.clips[0]?.loopOriginBeat).toBe(8);
+
+        const result = await undo();
+
+        expect(result.headConsumed).toBe(false);
+        expect(trackStore.value?.tracks[0]?.clips[0]).toMatchObject({
+            loopEnabled: true,
+            loopOriginBeat: 8,
+            color: clip.color,
+        });
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+        expect(undoHistoryStore.value?.past[0]).toMatchObject({
+            kind: 'action',
+            action: { type: 'setClipLoop', payload: { clipId: clip.id, enabled: true } },
+            inverseAction: {
+                type: 'restoreClipLoop',
+                payload: {
+                    expected: { present: true, enabled: true, loopOriginBeat: 0 },
+                },
+            },
+        });
+        expect(
+            undoHistoryStore.value?.future.map((entry) => (entry.kind === 'action' ? entry.action.type : entry.kind))
+        ).toEqual(['setClipColor']);
     });
 });
 
