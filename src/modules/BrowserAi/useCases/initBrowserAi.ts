@@ -19,6 +19,7 @@ import { detectCapabilities as detectCapabilitiesRepo } from '../repositories/ca
 import { checkDdspInstrumentReady } from '../repositories/checkDdspInstrumentReady';
 import { checkVerifiedModel } from '../repositories/checkVerifiedModel';
 import { getStorageStatus } from '../repositories/getStorageStatus';
+import { requestPersistentStorage } from '../repositories/requestPersistentStorage';
 import { withDdspInstrumentLock } from '../repositories/withDdspInstrumentLock';
 import { beginCapabilityDetection, settleCapabilityError, settleCapabilityReport } from '../stores/capabilityStore';
 import { modelRegistryStore } from '../stores/modelRegistryStore';
@@ -50,6 +51,7 @@ export const initBrowserAi = inject({
     checkVerifiedModel,
     checkDdspInstrumentReady,
     getStorageStatus,
+    requestPersistentStorage,
     withDdspInstrumentLock,
 })(
     ({
@@ -58,6 +60,7 @@ export const initBrowserAi = inject({
         checkVerifiedModel,
         checkDdspInstrumentReady,
         getStorageStatus,
+        requestPersistentStorage,
         withDdspInstrumentLock,
     }) =>
         async function initBrowserAi(): Promise<void> {
@@ -81,12 +84,12 @@ export const initBrowserAi = inject({
             }
 
             // ── 2. Request persistent storage (prevents OPFS eviction) ────
-            if (typeof navigator !== 'undefined' && 'storage' in navigator && 'persist' in navigator.storage) {
-                try {
-                    await navigator.storage.persist();
-                } catch {
+            try {
+                if (!(await requestPersistentStorage())) {
                     logger.debug('[BrowserAi] navigator.storage.persist() not granted — non-fatal');
                 }
+            } catch {
+                logger.debug('[BrowserAi] navigator.storage.persist() not granted — non-fatal');
             }
 
             // ── 3. Build admitted model entries ────────────────────────────

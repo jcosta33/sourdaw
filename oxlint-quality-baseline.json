@@ -916,7 +916,7 @@
             "count": 4
         },
         "sourdaw-craft/no-long-array-chain": {
-            "count": 2
+            "count": 1
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 16
@@ -14483,11 +14483,6 @@
             "count": 2
         }
     },
-    "src/modules/MIDI/useCases/patternInstance/propagateParentChanges.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/MIDI/useCases/readLegacyChordTrackMigration.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
@@ -17811,7 +17806,7 @@
     },
     "src/modules/Transport/useCases/transportControls/toggleRecording.ts": {
         "eslint/complexity": {
-            "count": 3
+            "count": 2
         },
         "eslint/max-lines-per-function": {
             "count": 2
