@@ -30,6 +30,7 @@ function projectRestoreTrackRouting(action: ActionOf<'restoreTrack'>, projected:
     if (patchedRouting) {
         projected.outputId = patchedRouting.outputId;
         projected.sends = patchedRouting.sends;
+        projected.midiOutputTrackId = patchedRouting.midiOutputTrackId ?? null;
     }
 }
 
@@ -483,9 +484,9 @@ export const trackProjectionByActionType: {
     removeFromVca: keepTrack,
     setVcaGain: keepTrack,
     restoreLegacyVcaState: keepTrack,
-    setMidiOutput: keepTrack,
-    clearMidiOutput: keepTrack,
-    restoreMidiOutput: keepTrack,
+    setMidiOutput: projectTrackRoutingAction,
+    clearMidiOutput: projectTrackRoutingAction,
+    restoreMidiOutput: projectTrackRoutingAction,
     addNotes: keepTrack,
     completeMidi: keepTrack,
     variationMidi: keepTrack,

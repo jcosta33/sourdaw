@@ -2137,6 +2137,58 @@ describe('exportStems — option parsing, validation & control flow', () => {
                     ])
                 );
             });
+
+            it('passes full project allTracks with routed MIDI sources while preserving frozen Toaster pad clip overrides', async () => {
+                const toasterParent: Track = {
+                    ...storeTrack('toaster-parent', 'master', [latentDevice('toaster-1', 'toaster')]),
+                    kind: 'midi',
+                    name: 'Toaster',
+                };
+                const frozenPad: Track = {
+                    ...storeTrack('frozen-pad', 'master', []),
+                    kind: 'midi',
+                    parentId: 'toaster-parent',
+                    freezeState: { status: 'frozen', frozenBufferId: 'buf-pad' },
+                    clips: [
+                        {
+                            id: 'pad-clip',
+                            trackId: 'frozen-pad',
+                            name: 'Pad Clip',
+                            startBeat: 0,
+                            endBeat: 4,
+                            type: 'midi',
+                            fadeInBeats: 0,
+                            fadeOutBeats: 0,
+                            gain: 1,
+                            color: '#00ff00',
+                            locked: false,
+                            muted: false,
+                        },
+                    ],
+                };
+                const routedSource: Track = {
+                    ...storeTrack('midi-src', 'master', []),
+                    kind: 'midi',
+                    midiOutputTrackId: 'toaster-parent',
+                };
+                const resolveWithRegion = offlineRenderMocks.resolveRenderContext.getMockImplementation()!;
+                offlineRenderMocks.resolveRenderContext.mockImplementation((input: { durationBeats: number }) => ({
+                    ...resolveWithRegion(input),
+                    tracks: { selectedTrackId: null, tracks: [toasterParent, frozenPad, routedSource] },
+                }));
+
+                await exportStems(region);
+
+                const parentCall = offlineRenderMocks.scheduleTrackClips.mock.calls.find(
+                    (call: unknown[]) => (call[0] as { track: Track }).track.id === 'toaster-parent'
+                )?.[0] as { allTracks: readonly Track[] } | undefined;
+                expect(parentCall?.allTracks.map((candidate) => candidate.id)).toEqual([
+                    'toaster-parent',
+                    'frozen-pad',
+                    'midi-src',
+                ]);
+                expect(parentCall?.allTracks.find((candidate) => candidate.id === 'frozen-pad')?.clips).toEqual([]);
+            });
         });
     });
 });

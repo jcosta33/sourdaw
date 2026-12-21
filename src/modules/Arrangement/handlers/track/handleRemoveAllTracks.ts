@@ -28,7 +28,11 @@ function isRestoreSnapshot(value: RestoreTrackPayloadSnapshot | null): value is 
 type RoutingPatch = RestoreTrackPayloadSnapshot['routingPatches'][number];
 
 function referencesRemovedTrack(track: Track, removedIds: ReadonlySet<string>): boolean {
-    return removedIds.has(track.outputId) || track.sends.some((send) => removedIds.has(send.busId));
+    return (
+        removedIds.has(track.outputId) ||
+        (track.midiOutputTrackId !== null && removedIds.has(track.midiOutputTrackId)) ||
+        track.sends.some((send) => removedIds.has(send.busId))
+    );
 }
 
 /**
@@ -64,8 +68,16 @@ function restoreSurvivorRoutingOnce(
         return [
             structuredClone({
                 trackId: survivor.id,
-                expected: { outputId: reconciled.outputId, sends: reconciled.sends },
-                replacement: { outputId: survivor.outputId, sends: survivor.sends },
+                expected: {
+                    outputId: reconciled.outputId,
+                    sends: reconciled.sends,
+                    midiOutputTrackId: reconciled.midiOutputTrackId,
+                },
+                replacement: {
+                    outputId: survivor.outputId,
+                    sends: survivor.sends,
+                    midiOutputTrackId: survivor.midiOutputTrackId,
+                },
             }),
         ];
     });

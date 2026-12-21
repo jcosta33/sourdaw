@@ -417,3 +417,64 @@ describe('versioned Loop Station Record arguments', () => {
         expect(validateVersionedCommandArguments('toggleLoopRecord', payload)).toBe(false);
     });
 });
+
+describe('stored restoreTrack routing patch arguments', () => {
+    const routingPatch = {
+        trackId: 'survivor',
+        expected: { outputId: 'master', sends: [] },
+        replacement: { outputId: 'track-1', sends: [] },
+    };
+    const legacyPayload = {
+        trackId: 'track-1',
+        trackSnapshot: { id: 'track-1' },
+        trackName: 'Track 1',
+        trackKind: 'audio',
+        trackGain: 0.8,
+        trackParentId: null,
+        trackIndex: 0,
+        wasSelected: false,
+        routingPatches: [routingPatch],
+        automationLaneSnapshots: [],
+        clipSatellites: [],
+        midiNotesByClipId: {},
+        midiCcByClipId: {},
+        midiPitchBendByClipId: {},
+        takeLaneSnapshots: [],
+        sidechainRouteSnapshots: [],
+        ownedModulatorSnapshots: [],
+        incomingModulationMappingSnapshots: [],
+    };
+
+    it('admits a pre-MIDI-routing patch as null MIDI route state on both sides', () => {
+        expect(validateVersionedCommandArguments('restoreTrack', legacyPayload)).toBe(true);
+    });
+
+    it('still validates supplied MIDI route values', () => {
+        for (const midiOutputTrackId of [null, 'destination']) {
+            const payload = {
+                ...legacyPayload,
+                routingPatches: [
+                    {
+                        ...routingPatch,
+                        expected: { ...routingPatch.expected, midiOutputTrackId },
+                        replacement: { ...routingPatch.replacement, midiOutputTrackId },
+                    },
+                ],
+            };
+            expect(validateVersionedCommandArguments('restoreTrack', payload)).toBe(true);
+        }
+        for (const midiOutputTrackId of [42, true, {}, ['destination']]) {
+            const payload = {
+                ...legacyPayload,
+                routingPatches: [
+                    {
+                        ...routingPatch,
+                        expected: { ...routingPatch.expected, midiOutputTrackId },
+                        replacement: { ...routingPatch.replacement, midiOutputTrackId },
+                    },
+                ],
+            };
+            expect(validateVersionedCommandArguments('restoreTrack', payload)).toBe(false);
+        }
+    });
+});

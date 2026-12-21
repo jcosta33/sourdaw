@@ -11,7 +11,7 @@ type RestoreTrackPayload = Extract<AppAction, { type: 'restoreTrack' }>['payload
 export function applyRestoreTrackRoutingPatch(
     track: Track,
     payload: RestoreTrackPayload
-): Pick<Track, 'outputId' | 'sends'> | null {
+): Pick<Track, 'outputId' | 'sends' | 'midiOutputTrackId'> | null {
     const batchRestoreTrackIds = new Set((payload.batchRestoreTracks ?? []).map((entry) => entry.trackId));
     if (batchRestoreTrackIds.has(track.id)) {
         return null;
@@ -27,5 +27,6 @@ export function applyRestoreTrackRoutingPatch(
             level: send.level,
             preFader: send.preFader,
         })),
+        midiOutputTrackId: patch.replacement.midiOutputTrackId ?? null,
     };
 }

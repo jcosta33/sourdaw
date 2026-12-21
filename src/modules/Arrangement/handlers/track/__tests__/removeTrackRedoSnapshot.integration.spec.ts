@@ -346,4 +346,23 @@ describe('removeTrack redo snapshot after a collaborator edit', () => {
         expect(track('track-a')?.notes).toBe('Collaborator notes');
         expect(track('track-b')?.hidden).toBe(true);
     });
+
+    it('clears and restores a surviving source MIDI route when its destination is removed', async () => {
+        seedTracks([
+            TrackDummy.create({ id: 'track-src', name: 'Arp', kind: 'midi', midiOutputTrackId: 'track-dst' }),
+            TrackDummy.create({ id: 'track-dst', name: 'Piano', kind: 'midi' }),
+        ]);
+
+        await executeAppAction({ type: 'removeTrack', payload: { trackId: 'track-dst' } }, { source: 'manual' });
+        expect(track('track-dst')).toBeUndefined();
+        expect(track('track-src')?.midiOutputTrackId).toBeNull();
+
+        await undo();
+        expect(track('track-dst')).toBeDefined();
+        expect(track('track-src')?.midiOutputTrackId).toBe('track-dst');
+
+        await redo();
+        expect(track('track-dst')).toBeUndefined();
+        expect(track('track-src')?.midiOutputTrackId).toBeNull();
+    });
 });

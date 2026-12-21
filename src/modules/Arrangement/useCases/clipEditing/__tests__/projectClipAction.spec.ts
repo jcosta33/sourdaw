@@ -90,6 +90,37 @@ describe('projectClipAction', () => {
         expect(projected?.tracks?.[0]?.clips.find((clip) => clip.id === 'a')?.gain).toBe(0.4);
     });
 
+    it('projects setMidiOutput, clearMidiOutput, and restoreMidiOutput routing prefixes', () => {
+        if (!start) {
+            throw new Error('the fixture prefix must project');
+        }
+        const routed = projectClipAction(
+            start,
+            { type: 'setMidiOutput', payload: { trackId: 'track', destinationTrackId: 'destination' } },
+            ['track']
+        );
+        expect(routed?.tracks?.[0]?.midiOutputTrackId).toBe('destination');
+        if (!routed) {
+            throw new Error('the MIDI output prefix must project');
+        }
+        const cleared = projectClipAction(routed, { type: 'clearMidiOutput', payload: { trackId: 'track' } }, [
+            'track',
+        ]);
+        expect(cleared?.tracks?.[0]?.midiOutputTrackId).toBeNull();
+        if (!cleared) {
+            throw new Error('the MIDI output clear prefix must project');
+        }
+        const restored = projectClipAction(
+            cleared,
+            {
+                type: 'restoreMidiOutput',
+                payload: { trackId: 'track', expected: null, replacement: 'destination' },
+            },
+            ['track']
+        );
+        expect(restored?.tracks?.[0]?.midiOutputTrackId).toBe('destination');
+    });
+
     it('projects restoreTrack with tracks, clips, routing patches, automation lanes, and take lanes', () => {
         if (!start) {
             throw new Error('the fixture prefix must project');
@@ -132,8 +163,8 @@ describe('projectClipAction', () => {
                 routingPatches: [
                     {
                         trackId: 'track',
-                        expected: { outputId: 'master', sends: [] },
-                        replacement: { outputId: 'track-2', sends: [] },
+                        expected: { midiOutputTrackId: null, outputId: 'master', sends: [] },
+                        replacement: { midiOutputTrackId: null, outputId: 'track-2', sends: [] },
                     },
                 ],
                 automationLaneSnapshots: [restoredLane],
@@ -234,8 +265,8 @@ describe('projectClipAction', () => {
                 routingPatches: [
                     {
                         trackId: 'track',
-                        expected: { outputId: 'master', sends: [] },
-                        replacement: { outputId: 'track-2', sends: [] },
+                        expected: { midiOutputTrackId: null, outputId: 'master', sends: [] },
+                        replacement: { midiOutputTrackId: null, outputId: 'track-2', sends: [] },
                     },
                 ],
                 automationLaneSnapshots: [],
@@ -367,8 +398,8 @@ describe('projectClipAction', () => {
                 routingPatches: [
                     {
                         trackId: 'track',
-                        expected: { outputId: 'master', sends: [] },
-                        replacement: { outputId: 'track-2', sends: [] },
+                        expected: { midiOutputTrackId: null, outputId: 'master', sends: [] },
+                        replacement: { midiOutputTrackId: null, outputId: 'track-2', sends: [] },
                     },
                 ],
                 automationLaneSnapshots: [restoredLane],

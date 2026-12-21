@@ -1884,6 +1884,94 @@ describe('renderTrackSubgraphOffline', () => {
             expect(sendEdge!.gain.value).toBe(0.5);
         });
 
+        it('suppresses a MIDI-only source’s audio strip and send while its routed notes still print on the target', async () => {
+            const target = TrackDummy.create({
+                id: 'target',
+                kind: 'midi',
+                devices: [
+                    { id: 'fermenter-1', name: 'Fermenter', type: 'fermenter', bypassed: false, parameterValues: {} },
+                ],
+                sends: [{ busId: 'return-bus', level: 0.5, preFader: false }],
+            });
+            const midiOnlySource = TrackDummy.create({
+                id: 'midi-source',
+                kind: 'midi',
+                midiOutputTrackId: 'target',
+                clips: [
+                    midiClip({ id: 'clip-1', trackId: 'midi-source' }),
+                    {
+                        ...midiClip({ id: 'source-audio', trackId: 'midi-source' }),
+                        type: 'audio',
+                        audioBufferId: 'source-buffer',
+                    },
+                ],
+                sends: [{ busId: 'return-bus', level: 0.25, preFader: false }],
+            });
+            const returnBus = TrackDummy.create({ id: 'return-bus', kind: 'bus' });
+            trackStore.set({
+                tracks: [target, midiOnlySource, returnBus],
+                selectedTrackId: null,
+                ghostClips: [],
+            });
+            mocks.buildDeviceChain.mockResolvedValue([createInstrumentEntry('fermenter-1', 'fermenter')]);
+
+            await renderTrackSubgraphOffline({
+                targetTrackId: target.id,
+                renderTracks: [target, midiOnlySource, returnBus],
+                printTrackIds: ['return-bus'],
+                midiOnlyTrackIds: [midiOnlySource.id],
+                startBeat: 0,
+                endBeat: 4,
+            });
+
+            expect(mocks.builtStripsById.has(midiOnlySource.id)).toBe(false);
+            expect(createdGains.some((gain) => gain.gain.value === 0.25)).toBe(false);
+            expect(mocks.instrumentNoteOn).toHaveBeenCalledWith(69, 100, undefined, 0);
+        });
+
+        it('does not schedule a frozen buffer from a MIDI-only source beside the return bus', async () => {
+            const { audioBufferCache } = await import('../../../stores/audioBufferCache');
+            const frozenBuffer = {
+                duration: 2,
+                length: 2 * SAMPLE_RATE,
+                numberOfChannels: 1,
+                sampleRate: SAMPLE_RATE,
+                getChannelData: () => new Float32Array(2 * SAMPLE_RATE),
+            } as unknown as AudioBuffer;
+            audioBufferCache.set('midi-source-frozen', frozenBuffer);
+            const target = TrackDummy.create({ id: 'target', kind: 'midi' });
+            const midiOnlySource = TrackDummy.create({
+                id: 'midi-source',
+                kind: 'midi',
+                midiOutputTrackId: 'target',
+                clips: [midiClip({ id: 'clip-1', trackId: 'midi-source' })],
+                frozen: true,
+                frozenBufferId: 'midi-source-frozen',
+                freezeState: { status: 'frozen', frozenBufferId: 'midi-source-frozen' },
+                sends: [{ busId: 'return-bus', level: 0.25, preFader: false }],
+            });
+            const returnBus = TrackDummy.create({ id: 'return-bus', kind: 'bus' });
+            trackStore.set({
+                tracks: [target, midiOnlySource, returnBus],
+                selectedTrackId: null,
+                ghostClips: [],
+            });
+            const onScheduled = vi.fn();
+
+            await renderTrackSubgraphOffline({
+                targetTrackId: target.id,
+                renderTracks: [target, midiOnlySource, returnBus],
+                printTrackIds: ['return-bus'],
+                midiOnlyTrackIds: [midiOnlySource.id],
+                startBeat: 0,
+                endBeat: 4,
+                onScheduled,
+            });
+
+            expect(mocks.builtStripsById.has(midiOnlySource.id)).toBe(false);
+            expect(onScheduled).toHaveBeenCalledWith(expect.objectContaining({ scheduledBuffers: [] }));
+        });
+
         it('leaves an unmarked return bus unconnected, so nothing prints without the marking', async () => {
             const { target, returnBus } = createSendSubgraph();
             mocks.buildDeviceChain.mockResolvedValue([createInstrumentEntry('fermenter-1', 'fermenter')]);

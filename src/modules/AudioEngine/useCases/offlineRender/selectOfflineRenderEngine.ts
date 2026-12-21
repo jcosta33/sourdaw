@@ -67,9 +67,11 @@
  */
 
 import { clipHasActiveGainEnvelope, type GainEnvelopeStoreState, type Track } from '#/modules/Arrangement/stores';
+import { resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
 
 import { type NativeGraphTransport } from '../../repositories/nativeGraph/nativeGraphTransport';
 import { probeNativeGraphTransport } from '../../repositories/nativeGraph/probeNativeGraphTransport';
+import { isMidiTransformDevice } from '../deviceCapabilities/isMidiTransformDevice';
 import { nativeBuiltinBody } from '../livePlayback/nativeBuiltinBodies';
 
 import { collectDisabledOutputSinks } from './collectDisabledOutputSinks';
@@ -266,14 +268,23 @@ function frameCountGateReason(frameCount: number): string | null {
 function clipGateReason(input: {
     track: Track;
     clip: Track['clips'][number];
+    renderableTracks: readonly Track[];
     hostedRuntime: NativeOfflineHostedRuntime;
     gainEnvelopes: SelectOfflineRenderEngineInput['gainEnvelopes'];
 }): string | null {
-    const { track, clip, hostedRuntime, gainEnvelopes } = input;
+    const { track, clip, renderableTracks, hostedRuntime, gainEnvelopes } = input;
     if (clip.type === 'midi') {
-        return nativeOfflineInstrumentSink(track, hostedRuntime) === null
-            ? `track "${track.name}" plays MIDI programme`
-            : null;
+        const destinationTrack = resolveMidiOutputDestinationTrack(renderableTracks, track);
+        if (!destinationTrack) {
+            return null;
+        }
+        if (
+            track.devices.some((device) => isMidiTransformDevice(device.type)) ||
+            nativeOfflineInstrumentSink(destinationTrack, hostedRuntime) === null
+        ) {
+            return `track "${track.name}" plays MIDI programme`;
+        }
+        return null;
     }
     if (clip.type === 'audio' && clipHasActiveGainEnvelope(clip.id, gainEnvelopes)) {
         return `track "${track.name}" plays a clip gain envelope the native render does not apply`;
@@ -302,11 +313,36 @@ function busTrackOutputGateReason(renderableTracks: readonly Track[], projectTra
     return null;
 }
 
-/** The first gate that holds, or `null` when the native engine can take it. */
-function contentGateReason(input: SelectOfflineRenderEngineInput): string | null {
-    const { renderableTracks, scheduledTracks } = input;
-    const keyedDeviceIds = new Set(input.sidechainRoutes.map((route) => route.targetDeviceId));
-    const hostedRuntime = input.hostedPluginRuntime ?? readNativeOfflineHostedRuntime();
+/** The first unmuted clip gate on `track`, or `null` when every clip can render natively. */
+function trackClipGateReason(input: {
+    track: Track;
+    midiOnly?: boolean;
+    renderableTracks: readonly Track[];
+    hostedRuntime: NativeOfflineHostedRuntime;
+    gainEnvelopes: SelectOfflineRenderEngineInput['gainEnvelopes'];
+}): string | null {
+    const { track, midiOnly = false, renderableTracks, hostedRuntime, gainEnvelopes } = input;
+    for (const clip of track.clips) {
+        if (clip.muted || (midiOnly && clip.type !== 'midi')) {
+            continue;
+        }
+        const reason = clipGateReason({ track, clip, renderableTracks, hostedRuntime, gainEnvelopes });
+        if (reason !== null) {
+            return reason;
+        }
+    }
+    return null;
+}
+
+/** The first frozen-track, device-chain, or routed-MIDI gate across `renderableTracks` and `scheduledTracks`. */
+function trackAndClipGateReason(input: {
+    renderableTracks: readonly Track[];
+    scheduledTracks: readonly Track[];
+    keyedDeviceIds: ReadonlySet<string>;
+    hostedRuntime: NativeOfflineHostedRuntime;
+    gainEnvelopes: SelectOfflineRenderEngineInput['gainEnvelopes'];
+}): string | null {
+    const { renderableTracks, scheduledTracks, keyedDeviceIds, hostedRuntime, gainEnvelopes } = input;
     for (const track of renderableTracks) {
         if (track.freezeState.status === 'frozen') {
             return `track "${track.name}" is frozen and replays a pre-rendered buffer`;
@@ -317,17 +353,61 @@ function contentGateReason(input: SelectOfflineRenderEngineInput): string | null
         }
     }
     for (const track of scheduledTracks) {
-        for (const clip of track.clips) {
-            if (clip.muted) {
-                continue;
-            }
-            const reason = clipGateReason({ track, clip, hostedRuntime, gainEnvelopes: input.gainEnvelopes });
-            if (reason !== null) {
-                return reason;
-            }
+        const reason = trackClipGateReason({ track, renderableTracks, hostedRuntime, gainEnvelopes });
+        if (reason !== null) {
+            return reason;
         }
     }
-    return busTrackOutputGateReason(renderableTracks, input.projectTracks ?? []) ?? modulationAndLayerGateReason(input);
+    return null;
+}
+
+/** Unmuted routed-MIDI gate on non-scheduled tracks feeding a scheduled destination track. */
+function routedUnscheduledClipGateReason(input: {
+    renderableTracks: readonly Track[];
+    scheduledTracks: readonly Track[];
+    hostedRuntime: NativeOfflineHostedRuntime;
+    gainEnvelopes: SelectOfflineRenderEngineInput['gainEnvelopes'];
+}): string | null {
+    const { renderableTracks, scheduledTracks, hostedRuntime, gainEnvelopes } = input;
+    const scheduledTrackIds = new Set(scheduledTracks.map((track) => track.id));
+    for (const track of renderableTracks) {
+        if (scheduledTrackIds.has(track.id) || track.muted || track.freezeState.status === 'frozen') {
+            continue;
+        }
+        const destinationTrack = resolveMidiOutputDestinationTrack(renderableTracks, track);
+        if (!destinationTrack || !scheduledTrackIds.has(destinationTrack.id)) {
+            continue;
+        }
+        const reason = trackClipGateReason({ track, midiOnly: true, renderableTracks, hostedRuntime, gainEnvelopes });
+        if (reason !== null) {
+            return reason;
+        }
+    }
+    return null;
+}
+
+/** The first gate that holds, or `null` when the native engine can take it. */
+function contentGateReason(input: SelectOfflineRenderEngineInput): string | null {
+    const { renderableTracks, scheduledTracks } = input;
+    const keyedDeviceIds = new Set(input.sidechainRoutes.map((route) => route.targetDeviceId));
+    const hostedRuntime = input.hostedPluginRuntime ?? readNativeOfflineHostedRuntime();
+    return (
+        trackAndClipGateReason({
+            renderableTracks,
+            scheduledTracks,
+            keyedDeviceIds,
+            hostedRuntime,
+            gainEnvelopes: input.gainEnvelopes,
+        }) ??
+        routedUnscheduledClipGateReason({
+            renderableTracks,
+            scheduledTracks,
+            hostedRuntime,
+            gainEnvelopes: input.gainEnvelopes,
+        }) ??
+        busTrackOutputGateReason(renderableTracks, input.projectTracks ?? []) ??
+        modulationAndLayerGateReason(input)
+    );
 }
 
 /**

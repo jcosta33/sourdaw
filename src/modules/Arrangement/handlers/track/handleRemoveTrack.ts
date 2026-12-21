@@ -130,7 +130,11 @@ function applyRemovedSiblingRouting(options: {
         if (!before || !after) {
             return true;
         }
-        return before.outputId !== after.outputId || !valuesEqual(before.sends, after.sends);
+        return (
+            before.outputId !== after.outputId ||
+            before.midiOutputTrackId !== after.midiOutputTrackId ||
+            !valuesEqual(before.sends, after.sends)
+        );
     });
     if (hasEffectiveRoutingEdit) {
         return false;
@@ -143,6 +147,9 @@ function applyRemovedSiblingRouting(options: {
     if (preserveOutput && stateBeforeRemoval.outputId === removedId) {
         projectedTrack.outputId = removedId;
         preservedOutput = true;
+    }
+    if (stateBeforeRemoval.midiOutputTrackId === removedId) {
+        projectedTrack.midiOutputTrackId = removedId;
     }
     for (const send of stateBeforeRemoval.sends) {
         if (send.busId === removedId && !projectedTrack.sends.some((existing) => existing.busId === removedId)) {
@@ -352,6 +359,9 @@ function mergePreservedRoutingOntoActualSnapshot(
     }
     if (priorRemovedIds.has(pendingTrack.outputId)) {
         actualTrack.outputId = pendingTrack.outputId;
+    }
+    if (pendingTrack.midiOutputTrackId !== null && priorRemovedIds.has(pendingTrack.midiOutputTrackId)) {
+        actualTrack.midiOutputTrackId = pendingTrack.midiOutputTrackId;
     }
     for (const send of pendingTrack.sends) {
         if (priorRemovedIds.has(send.busId) && !actualTrack.sends.some((existing) => existing.busId === send.busId)) {

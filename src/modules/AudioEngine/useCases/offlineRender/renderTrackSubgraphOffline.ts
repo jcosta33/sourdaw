@@ -54,6 +54,15 @@ function readAdjustmentLayers(captured: CapturedAdjustmentLayers | null) {
     return captured?.adjustmentLayers ?? readOfflineAdjustmentLayerSnapshot();
 }
 
+function audioRenderTracksFor(
+    renderTracks: readonly Track[],
+    targetTrackId: string,
+    midiOnlyTrackIds: readonly string[] | undefined
+): readonly Track[] {
+    const midiOnlyIds = new Set(midiOnlyTrackIds ?? []);
+    return renderTracks.filter((track) => track.id === targetTrackId || !midiOnlyIds.has(track.id));
+}
+
 type RenderTrackSubgraphOfflineInput = {
     /** Track whose strip output is captured into the returned buffer. */
     targetTrackId: string;
@@ -71,6 +80,8 @@ type RenderTrackSubgraphOfflineInput = {
      * selection; this use case only wires what it is handed.
      */
     printTrackIds?: readonly string[];
+    /** Upstream sources present only to route MIDI into a rendered instrument, not as audio paths. */
+    midiOnlyTrackIds?: readonly string[];
     startBeat: number;
     endBeat: number;
     /** Seconds appended after the region so reverb/delay tails ring out. */
@@ -148,6 +159,7 @@ export async function renderTrackSubgraphOffline({
     targetTrackId,
     renderTracks,
     printTrackIds = [],
+    midiOnlyTrackIds,
     startBeat,
     endBeat,
     tailSeconds = 0,
@@ -170,11 +182,16 @@ export async function renderTrackSubgraphOffline({
     }
 
     const sampleRate = getAudioContext().sampleRate;
+    const audioRenderTracks = audioRenderTracksFor(renderTracks, targetTrackId, midiOnlyTrackIds);
     const { renderContext, historySeconds, historyFrameCount, outputFrameCount } = resolveHistoryAwareRenderContext(
         { durationBeats, startBeat, tailSeconds, sampleRate },
         source?.project
     );
-    const { captured, latency } = await captureSubgraphRenderInput({ source, renderTracks, sampleRate });
+    const { captured, latency } = await captureSubgraphRenderInput({
+        source,
+        renderTracks: audioRenderTracks,
+        sampleRate,
+    });
     const {
         midi,
         defaultTempo,
@@ -210,7 +227,7 @@ export async function renderTrackSubgraphOffline({
     const shiftFrames = planSubgraphPrintedLatency({
         printsLatency: cropPrintedLatency === true || extendByPrintedLatency === true,
         targetTrackId,
-        renderTracks,
+        renderTracks: audioRenderTracks,
         includeInserts,
         latency,
         sampleRate,
@@ -229,8 +246,11 @@ export async function renderTrackSubgraphOffline({
     // Before any strip exists. Both out-of-band devices build their worklet node
     // synchronously inside `createOfflineTrackStrip`, so a module registered
     // afterwards is registered too late and the device degrades silently.
-    const renderTrackIds = new Set(renderTracks.map((track) => track.id));
-    const wiredDetectorRoutes = collectWiredSidechainDetectorRoutes({ tracks: renderTracks, routes: sidechainRoutes });
+    const renderTrackIds = new Set(audioRenderTracks.map((track) => track.id));
+    const wiredDetectorRoutes = collectWiredSidechainDetectorRoutes({
+        tracks: audioRenderTracks,
+        routes: sidechainRoutes,
+    });
     /** Tracks whose only role here is feeding a keyed device's detector. */
     const sidechainKeySourceIds = resolveMuteHonoringTrackIds(wiredDetectorRoutes);
 
@@ -241,7 +261,7 @@ export async function renderTrackSubgraphOffline({
     // reaches from the same computation.
     const printedTrackIds = new Set([targetTrackId, ...printTrackIds]);
     const contributingTrackIds = resolvePrintReachability({
-        tracks: renderTracks,
+        tracks: audioRenderTracks,
         honorMuted: (trackId) => sidechainKeySourceIds.has(trackId),
         sendsRendered: (trackId) => (trackId === targetTrackId ? includeSends : true),
         detectorRoutes: wiredDetectorRoutes,
@@ -258,7 +278,7 @@ export async function renderTrackSubgraphOffline({
 
     await prepareOfflineContext({
         offlineCtx,
-        tracks: renderTracks,
+        tracks: audioRenderTracks,
         onWarning,
     });
 
@@ -287,7 +307,7 @@ export async function renderTrackSubgraphOffline({
     }
     const allTrackIds = projectTracks.map((track) => track.id);
     const compositionsByTrackId = new Map(
-        renderTracks.map((track) => [
+        audioRenderTracks.map((track) => [
             track.id,
             resolveTrackAdjustmentComposition({
                 layers: adjustmentLayers,
@@ -302,7 +322,7 @@ export async function renderTrackSubgraphOffline({
         !(trackId === targetTrackId && targetMixer === 'keepLive');
     const adjustmentBusesByTrackId = new Map<string, OfflineAdjustmentBus[]>();
     let warnedMovingDsp = false;
-    for (const track of renderTracks) {
+    for (const track of audioRenderTracks) {
         const composition = compositionsByTrackId.get(track.id);
         if (!composition || composition.dsp.length === 0 || !trackReceivesAdjustmentLayers(track.id)) {
             continue;
@@ -336,7 +356,7 @@ export async function renderTrackSubgraphOffline({
     // cancelled has to release exactly what a successful one does — hence a
     // `finally` rather than a line after the returned buffer.
     try {
-        for (const track of renderTracks) {
+        for (const track of audioRenderTracks) {
             const honorMuted = sidechainKeySourceIds.has(track.id);
             const projected = projectStripTrack({
                 track,
@@ -399,7 +419,7 @@ export async function renderTrackSubgraphOffline({
             deviceEntriesByTrack.set(track.id, strip.deviceEntries);
         }
 
-        connectOfflineToasterPadRoutes({ tracks: renderTracks, trackStripsById, deviceEntriesByTrack });
+        connectOfflineToasterPadRoutes({ tracks: audioRenderTracks, trackStripsById, deviceEntriesByTrack });
 
         connectOfflineSidechainRoutes({
             offlineCtx,
@@ -410,7 +430,7 @@ export async function renderTrackSubgraphOffline({
             keyDelaySecFor: (route) => getSidechainKeyDelay(route, latency),
         });
 
-        for (const track of renderTracks) {
+        for (const track of audioRenderTracks) {
             const strip = trackStripsById.get(track.id);
             if (!strip) {
                 continue;
@@ -462,7 +482,7 @@ export async function renderTrackSubgraphOffline({
             projectSecondsToBeat = (elapsedSeconds) =>
                 beatAtSecondsFromAnchor(changes, renderStartBeat, elapsedSeconds, defaultTempo);
         }
-        for (const track of renderTracks) {
+        for (const track of audioRenderTracks) {
             const strip = trackStripsById.get(track.id);
             const composition = compositionsByTrackId.get(track.id);
             if (!strip || !composition || composition.constant || !trackReceivesAdjustmentLayers(track.id)) {
@@ -496,7 +516,7 @@ export async function renderTrackSubgraphOffline({
         const midiState = midi ?? EMPTY_MIDI_STATE;
         const pendingWorkletEvents: PendingWorkletEvent[] = [];
         const tally = createScheduleTally(latency, shiftFrames / sampleRate);
-        for (const track of renderTracks) {
+        for (const track of audioRenderTracks) {
             const strip = trackStripsById.get(track.id);
             if (!strip) {
                 continue;

@@ -80,7 +80,7 @@ import { resolveTrackClipsWithComping } from '../offlineRender/resolveTrackClips
 import { frozenBake } from './frozenBake';
 import { isLiveClip, LIVE_REGION_START_BEAT } from './isLiveClip';
 import { loopSeamFrames, type LoopSeconds } from './loopSeamFrames';
-import { nativeMidiNoteSink } from './nativeMidiNoteSink';
+import { projectLiveTrackCarrierRouting } from './projectLiveTrackCarrierRouting';
 import { splitPlaybackAtLoopSeam } from './splitPlaybackAtLoopSeam';
 
 export type LiveGraphProgrammeExclusion = Readonly<{
@@ -271,8 +271,14 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
     });
 
     const playbacksByStripId = new Map<string, AudioGraphClipPlayback[]>();
-    const bakedStripIds = new Set<string>();
-    const webVoicedStripIds = new Set<string>();
+    const carrierRouting = projectLiveTrackCarrierRouting({
+        clipTracks,
+        stripTracks,
+        attachedInstanceIds,
+        readBuffer,
+    });
+    const { bakesByTrackId, bakedStripIds } = carrierRouting;
+    const webVoicedStripIds = new Set(carrierRouting.webVoicedStripIds);
     const exclusions: LiveGraphProgrammeExclusion[] = [];
 
     function admit(stripId: string, playbacks: readonly AudioGraphClipPlayback[]): void {
@@ -300,9 +306,8 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
 
     for (const track of clipTracks) {
         const compensationDelay = compensationDelaysByStripId.get(track.id) ?? 0;
-        const bake = frozenBake({ track, readBuffer });
+        const bake = bakesByTrackId.get(track.id);
         if (bake) {
-            bakedStripIds.add(track.id);
             const startTime = Math.max(0, projectBeatToSeconds(bake.startBeat) + compensationDelay - regionStartSec);
             admit(track.id, splitAtSeam(bakePlayback(track.id, bake, startTime), compensationDelay));
             continue;
@@ -317,10 +322,6 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
             continue;
         }
 
-        // Reaching here means no bake replaced this strip, so the qualification
-        // is asked against the set as it stands: this track is not in it.
-        const nativeVoicedMidi = nativeMidiNoteSink({ track, attachedInstanceIds, bakedStripIds }).outcome === 'voiced';
-
         // What the native strip has left to hold. Counted down across the
         // track's clips, because the engine's ceiling is the strip's and one
         // clip's expansion is what spends it.
@@ -334,8 +335,9 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
                 // An instrument the engine holds takes its notes through
                 // `schedule-midi` (#3892); every other instrument programme
                 // stays on the Web Audio path (#3122).
-                if (!nativeVoicedMidi) {
-                    webVoicedStripIds.add(track.id);
+                const webVoicedDestinationId = carrierRouting.webVoicedDestinationIdByTrackId.get(track.id);
+                if (webVoicedDestinationId !== undefined) {
+                    webVoicedStripIds.add(webVoicedDestinationId);
                 }
                 continue;
             }

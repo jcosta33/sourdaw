@@ -13840,14 +13840,6 @@
             "count": 1
         }
     },
-    "src/modules/MIDI/repositories/webMidi/releaseAllActiveNotes.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        }
-    },
     "src/modules/MIDI/repositories/webMidi/routeYeastNoteOffToInstrument.ts": {
         "eslint/max-params": {
             "count": 1
@@ -17132,7 +17124,7 @@
             "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 9
+            "count": 8
         },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1

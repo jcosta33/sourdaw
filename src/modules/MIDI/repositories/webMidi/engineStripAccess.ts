@@ -8,12 +8,12 @@ export type WebMidiInstrumentDeviceNode = {
     deviceId?: string;
     type?: string;
     toasterControls?: { noteOff: (pad: number, sampleFrame?: number) => void };
-    fermenterControls?: { noteOff: (note: number, sampleFrame?: number) => void };
+    fermenterControls?: { noteOff: (note: number, sampleFrame?: number, channel?: number) => void };
     grandBouleControls?: {
-        noteOff: (midiNote: number, sampleFrame?: number, releaseVelocity?: number) => void;
+        noteOff: (midiNote: number, sampleFrame?: number, releaseVelocity?: number, channel?: number) => void;
     };
-    levainControls?: { noteOff: (note: number, sampleFrame?: number) => void };
-    crumbsControls?: { noteOff: (note: number, sampleFrame?: number) => void };
+    levainControls?: { noteOff: (note: number, sampleFrame?: number, channel?: number) => void };
+    crumbsControls?: { noteOff: (note: number, sampleFrame?: number, channel?: number) => void };
 };
 
 export type WebMidiInstrumentStrip = {

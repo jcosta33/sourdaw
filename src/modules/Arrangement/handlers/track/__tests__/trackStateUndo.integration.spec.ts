@@ -798,6 +798,15 @@ describe('track-state guarded undo integration', () => {
     });
 
     describe('MIDI output routing', () => {
+        beforeEach(() => {
+            const state = trackStore.value!;
+            trackStore.set({
+                ...state,
+                tracks: [...state.tracks, TrackDummy.create({ id: 'track-4', name: 'Bass', kind: 'midi' })],
+            });
+            notifyUserMock.mockClear();
+        });
+
         it('round-trips a previously unrouted track through undo and redo', async () => {
             await run({ type: 'setMidiOutput', payload: { trackId: 'track-2', destinationTrackId: 'track-3' } });
             expect(track('track-2')?.midiOutputTrackId).toBe('track-3');
@@ -810,13 +819,13 @@ describe('track-state guarded undo integration', () => {
         });
 
         it('restores the exact prior destination when one was already routed', async () => {
-            divergeTrack('track-2', { midiOutputTrackId: 'track-1' });
+            divergeTrack('track-2', { midiOutputTrackId: 'track-4' });
 
             await run({ type: 'setMidiOutput', payload: { trackId: 'track-2', destinationTrackId: 'track-3' } });
             expect(track('track-2')?.midiOutputTrackId).toBe('track-3');
 
             await undo();
-            expect(track('track-2')?.midiOutputTrackId).toBe('track-1');
+            expect(track('track-2')?.midiOutputTrackId).toBe('track-4');
         });
 
         it('round-trips a cleared route through undo and redo', async () => {
@@ -834,21 +843,42 @@ describe('track-state guarded undo integration', () => {
 
         it('conflicts rather than overwriting a route changed after the set', async () => {
             await run({ type: 'setMidiOutput', payload: { trackId: 'track-2', destinationTrackId: 'track-3' } });
-            divergeTrack('track-2', { midiOutputTrackId: 'track-1' });
+            divergeTrack('track-2', { midiOutputTrackId: 'track-4' });
 
-            await undo();
+            expect((await undo()).headConsumed).toBe(false);
+            expect(track('track-2')?.midiOutputTrackId).toBe('track-4');
+            expect(undoStore.value?.past).toHaveLength(1);
+            expect(notifyUserMock).toHaveBeenCalledWith(
+                'Cannot undo "Set MIDI Output": project state has changed',
+                'warning'
+            );
+        });
 
-            expect(track('track-2')?.midiOutputTrackId).toBe('track-1');
+        it('conflicts rather than silently consuming an undo whose routing already matches the replacement', async () => {
+            await run({ type: 'setMidiOutput', payload: { trackId: 'track-2', destinationTrackId: 'track-3' } });
+            divergeTrack('track-2', { midiOutputTrackId: null });
+
+            expect((await undo()).headConsumed).toBe(false);
+            expect(track('track-2')?.midiOutputTrackId).toBeNull();
+            expect(undoStore.value?.past).toHaveLength(1);
+            expect(notifyUserMock).toHaveBeenCalledWith(
+                'Cannot undo "Set MIDI Output": project state has changed',
+                'warning'
+            );
         });
 
         it('conflicts rather than overwriting a route set again after the clear', async () => {
             divergeTrack('track-2', { midiOutputTrackId: 'track-3' });
             await run({ type: 'clearMidiOutput', payload: { trackId: 'track-2' } });
-            divergeTrack('track-2', { midiOutputTrackId: 'track-1' });
+            divergeTrack('track-2', { midiOutputTrackId: 'track-4' });
 
-            await undo();
-
-            expect(track('track-2')?.midiOutputTrackId).toBe('track-1');
+            expect((await undo()).headConsumed).toBe(false);
+            expect(track('track-2')?.midiOutputTrackId).toBe('track-4');
+            expect(undoStore.value?.past).toHaveLength(1);
+            expect(notifyUserMock).toHaveBeenCalledWith(
+                'Cannot undo "Clear MIDI Output": project state has changed',
+                'warning'
+            );
         });
     });
 

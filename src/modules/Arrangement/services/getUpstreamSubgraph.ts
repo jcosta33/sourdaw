@@ -8,19 +8,24 @@ type SidechainRouteInput = {
 };
 
 /**
- * Collects the direct upstream predecessors of `nodeId` under the same three
- * routing relations {@link getUpstreamSubgraph} traverses (output, sends,
- * sidechains). Used only for cycle detection — the traversal result itself is
- * still computed by the BFS below.
+ * Collects the direct upstream predecessors of `nodeId` under the routing
+ * relations {@link getUpstreamSubgraph} traverses. MIDI output routing can be
+ * excluded to find the tracks that would feed the node through audio/sidechain
+ * paths alone.
  */
 function getUpstreamPredecessors(
     nodeId: string,
     allTracks: Track[],
-    allSidechainRoutes: SidechainRouteInput[]
+    allSidechainRoutes: SidechainRouteInput[],
+    includeMidiOutput: boolean
 ): string[] {
     const predecessors: string[] = [];
     for (const time of allTracks) {
-        if (time.outputId === nodeId || time.sends.some((state) => state.busId === nodeId)) {
+        if (
+            time.outputId === nodeId ||
+            (includeMidiOutput && time.midiOutputTrackId === nodeId) ||
+            time.sends.some((state) => state.busId === nodeId)
+        ) {
             predecessors.push(time.id);
         }
     }
@@ -39,7 +44,12 @@ function getUpstreamPredecessors(
  * that is currently on the path is a genuine back-edge (cycle), while
  * revisiting a completed node is only a diamond join (not a cycle).
  */
-function hasUpstreamCycle(startId: string, allTracks: Track[], allSidechainRoutes: SidechainRouteInput[]): boolean {
+function hasUpstreamCycle(
+    startId: string,
+    allTracks: Track[],
+    allSidechainRoutes: SidechainRouteInput[],
+    includeMidiOutput: boolean
+): boolean {
     const onPath = new Set<string>();
     const completed = new Set<string>();
 
@@ -51,7 +61,7 @@ function hasUpstreamCycle(startId: string, allTracks: Track[], allSidechainRoute
             return false;
         }
         onPath.add(nodeId);
-        for (const predecessor of getUpstreamPredecessors(nodeId, allTracks, allSidechainRoutes)) {
+        for (const predecessor of getUpstreamPredecessors(nodeId, allTracks, allSidechainRoutes, includeMidiOutput)) {
             if (visit(predecessor)) {
                 return true;
             }
@@ -74,8 +84,10 @@ function hasUpstreamCycle(startId: string, allTracks: Track[], allSidechainRoute
 export function getUpstreamSubgraph(
     trackId: string,
     allTracks: Track[],
-    allSidechainRoutes: SidechainRouteInput[]
+    allSidechainRoutes: SidechainRouteInput[],
+    options: { includeMidiOutput?: boolean; reportCycle?: boolean } = {}
 ): Set<string> {
+    const includeMidiOutput = options.includeMidiOutput !== false;
     const upstream = new Set<string>();
     const toProcess = [trackId];
     const visited = new Set<string>();
@@ -87,28 +99,14 @@ export function getUpstreamSubgraph(
         }
         visited.add(currentId);
 
-        // 1. Check output routing: which tracks output to currentId?
-        for (const time of allTracks) {
-            if (time.outputId === currentId) {
-                upstream.add(time.id);
-                toProcess.push(time.id);
-            }
-        }
-
-        // 2. Check sends: which tracks send to currentId?
-        for (const time of allTracks) {
-            if (time.sends.some((state) => state.busId === currentId)) {
-                upstream.add(time.id);
-                toProcess.push(time.id);
-            }
-        }
-
-        // 3. Check sidechains: which tracks sidechain into currentId?
-        for (const route of allSidechainRoutes) {
-            if (route.targetTrackId === currentId) {
-                upstream.add(route.sourceTrackId);
-                toProcess.push(route.sourceTrackId);
-            }
+        for (const predecessor of getUpstreamPredecessors(
+            currentId,
+            allTracks,
+            allSidechainRoutes,
+            includeMidiOutput
+        )) {
+            upstream.add(predecessor);
+            toProcess.push(predecessor);
         }
     }
 
@@ -119,7 +117,7 @@ export function getUpstreamSubgraph(
     // leaving the bounced/rendered subgraph a truncated DAG that no longer
     // matches live playback. Surface it rather than rendering wrong audio
     // silently — the traversal result is intentionally left unchanged.
-    if (hasUpstreamCycle(trackId, allTracks, allSidechainRoutes)) {
+    if (options.reportCycle !== false && hasUpstreamCycle(trackId, allTracks, allSidechainRoutes, includeMidiOutput)) {
         logger.warn(
             `[getUpstreamSubgraph] Routing cycle detected upstream of track "${trackId}". ` +
                 'The offline render graph is a DAG; the cyclic routes are truncated, so the ' +

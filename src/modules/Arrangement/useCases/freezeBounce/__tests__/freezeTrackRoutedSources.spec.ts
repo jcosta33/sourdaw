@@ -893,3 +893,24 @@ describe('a freeze whose render reads a routed source track', () => {
         });
     });
 });
+
+describe('a freeze of a routed MIDI source', () => {
+    it('refuses without rendering or freezing while its notes route to another track', async () => {
+        resetProject('midi');
+        updateTrack(SOURCE_ID, (track) => ({
+            ...track,
+            outputId: 'master',
+            midiOutputTrackId: TRACK_ID,
+            devices: [],
+        }));
+        vi.mocked(renderTrackOffline).mockResolvedValue(renderedBuffer());
+
+        await executeAppAction({ type: 'freezeTrack', payload: { trackId: SOURCE_ID } });
+
+        expect(renderTrackOffline).not.toHaveBeenCalled();
+        expect(findTrack(SOURCE_ID).frozen).toBe(false);
+        expect(findTrack(SOURCE_ID).freezeState.status).toBe('unfrozen');
+        expect(cacheAudioBuffer).not.toHaveBeenCalled();
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('Clear its MIDI routing'), 'warning');
+    });
+});

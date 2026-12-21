@@ -195,6 +195,95 @@ describe('deferred boot session restore', () => {
     });
 });
 
+describe('undoStore / pre-MIDI-routing restoreTrack session entries', () => {
+    const routingPatch = {
+        trackId: 'survivor',
+        expected: { outputId: 'master', sends: [] },
+        replacement: { outputId: 'track-1', sends: [] },
+    };
+    const legacyPayload = {
+        trackId: 'track-1',
+        trackSnapshot: { id: 'track-1' },
+        trackName: 'Track 1',
+        trackKind: 'audio',
+        trackGain: 0.8,
+        trackParentId: null,
+        trackIndex: 0,
+        wasSelected: false,
+        routingPatches: [routingPatch],
+        automationLaneSnapshots: [],
+        clipSatellites: [],
+        midiNotesByClipId: {},
+        midiCcByClipId: {},
+        midiPitchBendByClipId: {},
+        takeLaneSnapshots: [],
+        sidechainRouteSnapshots: [],
+        ownedModulatorSnapshots: [],
+        incomingModulationMappingSnapshots: [],
+    };
+
+    function storedEntry(payload: unknown) {
+        return {
+            id: 'legacy-restore-track',
+            kind: 'action',
+            label: 'Restore track',
+            timestamp: 1,
+            source: 'manual',
+            actionOperationVersion: 1,
+            action: { type: 'restoreTrack', payload },
+            inverseAction: null,
+        };
+    }
+
+    afterEach(() => {
+        sessionStorage.removeItem(UNDO_SESSION_KEY);
+    });
+
+    async function hydrate(payload: unknown) {
+        vi.resetModules();
+        sessionStorage.setItem(
+            UNDO_SESSION_KEY,
+            JSON.stringify({
+                past: [storedEntry(payload)],
+                future: [],
+                projectId: 'legacy-project',
+                witness: 'legacy-root',
+            })
+        );
+        const { hydrateUndoStoreFromSession, undoStore } = await import('../undoStore');
+        const { validateVersionedCommandArguments } = await import('../../useCases/versionedCommandArgumentKeys');
+        hydrateUndoStoreFromSession([
+            {
+                actionType: 'restoreTrack',
+                operationVersion: 1,
+                role: 'forward',
+                validateArguments: (value: unknown) => validateVersionedCommandArguments('restoreTrack', value),
+            },
+        ]);
+        return undoStore.value;
+    }
+
+    it('hydrates a persisted entry whose routing patches predate midiOutputTrackId', async () => {
+        const hydrated = await hydrate(legacyPayload);
+
+        expect(hydrated?.past.map((entry) => entry.id)).toEqual(['legacy-restore-track']);
+    });
+
+    it('still refuses a supplied non-nullable MIDI output value during hydration', async () => {
+        const hydrated = await hydrate({
+            ...legacyPayload,
+            routingPatches: [
+                {
+                    ...routingPatch,
+                    replacement: { ...routingPatch.replacement, midiOutputTrackId: 42 },
+                },
+            ],
+        });
+
+        expect(hydrated).toEqual({ past: [], future: [] });
+    });
+});
+
 async function loadSubject() {
     vi.resetModules();
     const createUndoEntryModule = await import('../../useCases/createUndoEntry');

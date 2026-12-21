@@ -414,8 +414,9 @@ describe('handleSetSend', () => {
                     routingPatches: [
                         {
                             trackId: 't1',
-                            expected: { outputId: 'master', sends: [] },
+                            expected: { midiOutputTrackId: null, outputId: 'master', sends: [] },
                             replacement: {
+                                midiOutputTrackId: null,
                                 outputId: 'master',
                                 sends: [{ busId: 'bus-1', level: 0.3, preFader: false }],
                             },

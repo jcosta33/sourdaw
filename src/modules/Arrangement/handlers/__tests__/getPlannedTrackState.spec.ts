@@ -159,6 +159,49 @@ describe('getPlannedTrackState', () => {
         expect(planned?.midiFx[0]?.parameterValues).not.toBe(midiFx[0]?.parameterValues);
     });
 
+    it('plans a duplicate with the source MIDI output route', () => {
+        trackStore.set({
+            ...defaultTrackState,
+            tracks: [
+                {
+                    ...createTrack({ id: 'source', name: 'Source', kind: 'midi', gain: 0.5 }),
+                    midiOutputTrackId: 'destination',
+                },
+            ],
+        });
+
+        const planned = plan(
+            [{ type: 'duplicateTrack', payload: { trackId: 'source', targetTrackId: 'copy' } }],
+            'copy'
+        );
+
+        expect(planned?.midiOutputTrackId).toBe('destination');
+    });
+
+    it('projects prior MIDI output edits, and clears the route when a prior removal removes its destination', () => {
+        trackStore.set({
+            ...defaultTrackState,
+            tracks: [
+                createTrack({ id: 'source', name: 'Source', kind: 'midi' }),
+                createTrack({ id: 'destination', name: 'Destination', kind: 'midi' }),
+            ],
+        });
+        const setDestination = {
+            type: 'setMidiOutput' as const,
+            payload: { trackId: 'source', destinationTrackId: 'destination' },
+        };
+
+        expect(plan([setDestination], 'source')?.midiOutputTrackId).toBe('destination');
+        expect(
+            plan([setDestination, { type: 'clearMidiOutput', payload: { trackId: 'source' } }], 'source')
+                ?.midiOutputTrackId
+        ).toBeNull();
+        expect(
+            plan([setDestination, { type: 'removeTrack', payload: { trackId: 'destination' } }], 'source')
+                ?.midiOutputTrackId
+        ).toBeNull();
+    });
+
     it('plans no copy of a source that does not exist', () => {
         expect(
             plan([{ type: 'duplicateTrack', payload: { trackId: 'nope', targetTrackId: 'copy' } }], 'copy')
@@ -364,8 +407,12 @@ describe('getPlannedTrackState', () => {
             routingPatches: [
                 {
                     trackId: 'survivor',
-                    expected: { outputId: 'master', sends: [] },
-                    replacement: { outputId: 'gone', sends: [{ busId: 'bus-1', level: 0.5, preFader: true }] },
+                    expected: { midiOutputTrackId: null, outputId: 'master', sends: [] },
+                    replacement: {
+                        midiOutputTrackId: null,
+                        outputId: 'gone',
+                        sends: [{ busId: 'bus-1', level: 0.5, preFader: true }],
+                    },
                 },
             ],
             automationLaneSnapshots: [],

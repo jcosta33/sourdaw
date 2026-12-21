@@ -28,6 +28,7 @@ import { canPreemptAgentRender } from './offlineRender/canPreemptAgentRender';
 import { captureLiveLatencyInput } from './offlineRender/captureLiveLatencyInput';
 import { checkCancel } from './offlineRender/checkCancel';
 import { collectDeviceRuntimeFailures } from './offlineRender/collectDeviceRuntimeFailures';
+import { collectStemRoutedAllTracks } from './offlineRender/collectStemRoutedAllTracks';
 import { connectOfflinePadOutputs } from './offlineRender/connectOfflinePadOutputs';
 import { connectOfflineToasterPadRoutes } from './offlineRender/connectOfflineToasterPadRoutes';
 import { MIN_RENDER_TIMEOUT_MS, RENDER_TIMEOUT_MULTIPLIER } from './offlineRender/constants';
@@ -321,6 +322,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                 track,
                 ...boundPads.map((pad) => (pad.freezeState.status === 'frozen' ? { ...pad, clips: [] } : pad)),
             ];
+            const stemAllTracks = collectStemRoutedAllTracks(groupedTopology, tracks.tracks);
             const trackStripsById = new Map<string, OfflineTrackStrip>();
             const deviceEntriesByTrack = new Map<string, DeviceNodeEntry[]>();
             // Per stem, because each stem builds its own context and its own
@@ -440,7 +442,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                         },
                         onWarning,
                         pendingWorkletEvents,
-                        allTracks: groupedTopology,
+                        allTracks: stemAllTracks,
                         deviceEntriesByTrack,
                         honorMuted: false,
                         regionStartBeat: 0,

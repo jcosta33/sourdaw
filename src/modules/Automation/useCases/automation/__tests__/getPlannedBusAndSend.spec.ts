@@ -50,8 +50,12 @@ const busRestore: AppAction = {
     payload: restorePayload(busRow, [
         {
             trackId: 'track',
-            expected: { outputId: 'master', sends: [] },
-            replacement: { outputId: 'master', sends: [{ busId: 'bus', level: 0.5, preFader: false }] },
+            expected: { outputId: 'master', sends: [], midiOutputTrackId: null },
+            replacement: {
+                outputId: 'master',
+                sends: [{ busId: 'bus', level: 0.5, preFader: false }],
+                midiOutputTrackId: null,
+            },
         },
     ]),
 };
@@ -59,13 +63,21 @@ const busRestore: AppAction = {
 // A track the project holds and a restore batch does not bring back: the handler accepts a routing
 // patch on it only while its live routing equals the patch's expected routing.
 const survivorRow = createTrack({ id: 'survivor', name: 'Survivor', kind: 'audio' });
-const survivorExpected = { outputId: survivorRow.outputId, sends: [] };
+const survivorExpected = {
+    outputId: survivorRow.outputId,
+    sends: [],
+    midiOutputTrackId: survivorRow.midiOutputTrackId,
+};
 function survivorPatch(level: number, preFader = false): RestoreTrackPayloadSnapshot['routingPatches'] {
     return [
         {
             trackId: 'survivor',
             expected: survivorExpected,
-            replacement: { outputId: survivorRow.outputId, sends: [{ busId: 'bus', level, preFader }] },
+            replacement: {
+                outputId: survivorRow.outputId,
+                sends: [{ busId: 'bus', level, preFader }],
+                midiOutputTrackId: null,
+            },
         },
     ];
 }
@@ -276,8 +288,12 @@ describe('planned bus and send', () => {
         const patchFor = (level: number, preFader: boolean): RestoreTrackPayloadSnapshot['routingPatches'] => [
             {
                 trackId: 'track',
-                expected: { outputId: 'master', sends: [] },
-                replacement: { outputId: 'master', sends: [{ busId: 'bus', level, preFader }] },
+                expected: { outputId: 'master', sends: [], midiOutputTrackId: null },
+                replacement: {
+                    outputId: 'master',
+                    sends: [{ busId: 'bus', level, preFader }],
+                    midiOutputTrackId: null,
+                },
             },
         ];
         const restores: AppAction = {
@@ -296,8 +312,16 @@ describe('planned bus and send', () => {
     it('applies restoreTracks patches ascending by trackIndex whatever order the payload lists them', () => {
         trackStore.set({ tracks: [survivorRow], selectedTrackId: null });
         // Each patch expects the routing the previous one leaves, so only ascending order executes.
-        const afterFirst = { outputId: survivorRow.outputId, sends: [{ busId: 'bus', level: 0.1, preFader: false }] };
-        const afterSecond = { outputId: survivorRow.outputId, sends: [{ busId: 'bus', level: 0.9, preFader: false }] };
+        const afterFirst = {
+            outputId: survivorRow.outputId,
+            sends: [{ busId: 'bus', level: 0.1, preFader: false }],
+            midiOutputTrackId: survivorRow.midiOutputTrackId,
+        };
+        const afterSecond = {
+            outputId: survivorRow.outputId,
+            sends: [{ busId: 'bus', level: 0.9, preFader: false }],
+            midiOutputTrackId: survivorRow.midiOutputTrackId,
+        };
         const restores: AppAction = {
             type: 'restoreTracks',
             payload: {
@@ -364,8 +388,12 @@ describe('planned bus and send', () => {
                 ...restorePayload(busRow, [
                     {
                         trackId: 'track',
-                        expected: { outputId: 'master', sends: [] },
-                        replacement: { outputId: 'master', sends: [{ busId: 'bus', level: 0.9, preFader: false }] },
+                        expected: { outputId: 'master', sends: [], midiOutputTrackId: null },
+                        replacement: {
+                            outputId: 'master',
+                            sends: [{ busId: 'bus', level: 0.9, preFader: false }],
+                            midiOutputTrackId: null,
+                        },
                     },
                 ]),
                 batchRestoreTracks: [

@@ -61,6 +61,7 @@ function shouldReconcileRemovedTrack(action: Extract<AppAction, { type: 'removeT
     }
     return (
         projected.outputId === action.payload.trackId ||
+        projected.midiOutputTrackId === action.payload.trackId ||
         projected.sends.some((send) => send.busId === action.payload.trackId)
     );
 }
@@ -98,6 +99,7 @@ function reconcileProjectedTrackAfterRemoval(
     if (reconciled) {
         projected.outputId = reconciled.outputId;
         projected.sends = structuredClone(reconciled.sends);
+        projected.midiOutputTrackId = reconciled.midiOutputTrackId;
     }
 }
 

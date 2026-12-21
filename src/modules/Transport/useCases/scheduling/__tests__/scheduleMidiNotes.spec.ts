@@ -32,6 +32,7 @@ import { resolveLoopAnchoredStartBeat } from '#/utils/clipLoopOrigin';
 import { defaultTransportState } from '../../../models/TransportState';
 import {
     forgetStoredControllerEngagements,
+    hasStoredControllersTrackMuteWithheld,
     noteStoredControllerPost,
     takeStoredControllerEngagements,
 } from '../../../services/storedControllerEngagement';
@@ -40,6 +41,7 @@ import { timeSignatureMapStore } from '../../../stores/timeSignatureMapStore';
 import { disposePlayheadScheduler } from '../../playheadScheduler/disposePlayheadScheduler';
 import { schedulerSession } from '../../playheadScheduler/schedulerSession';
 import { forgetHeldNoteExpression } from '../forgetHeldNoteExpression';
+import { liveMidiProcessor } from '../liveMidiProcessor';
 import { prepareInitialMidiWindow } from '../prepareInitialMidiWindow';
 import { releaseStoredControllers } from '../releaseStoredControllers';
 import { scheduleFrozenTrack } from '../scheduleFrozenTrack';
@@ -265,12 +267,13 @@ describe('scheduleMidiNotes', () => {
             }))
         );
         vi.mocked(projectClipMidiEvents).mockImplementation((input) =>
-            input.events.map((event) => ({
-                ...event,
-                startBeat: input.eventsAreAbsolute
-                    ? event.startBeat
-                    : input.iterationStartBeat + event.startBeat - input.midiOffsetBeats,
-            }))
+            input.events.map((event) => {
+                let startBeat = input.iterationStartBeat + event.startBeat - input.midiOffsetBeats;
+                if (input.eventsAreAbsolute) {
+                    startBeat = event.startBeat;
+                }
+                return { ...event, startBeat };
+            })
         );
         // The projection has its own spec (loops, offsets, carry); here it only
         // places a plain clip's rows the way a note at that content beat is placed,
@@ -2967,6 +2970,57 @@ describe('scheduleMidiNotes', () => {
 
                 // The beat 2 change fell in the muted window: it is posted once, at the frame beat 3 opens the
                 // window on (not at its own, passed, frame), then the window's own beat 4.5 change follows.
+                expect(
+                    appliedExpression().map(({ sampleFrame, expression }) => [sampleFrame, expression.pressure])
+                ).toEqual([
+                    [frameAt(0.05), 10],
+                    [frameAt(1.5 + 0.05), 80],
+                    [frameAt(2.25 + 0.05), 90],
+                ]);
+            });
+
+            it('chases a held note to the expression in force at the window a disabled track is enabled in', async () => {
+                fermenterStripWithControls();
+                scheduleFermenterNotes(
+                    [
+                        {
+                            id: 'n0',
+                            pitch: 64,
+                            startBeat: 0,
+                            duration: 6,
+                            velocity: 100,
+                            pressure: 10,
+                            expression: {
+                                pressure: [
+                                    { offsetBeats: 2, value: 80 },
+                                    { offsetBeats: 4.5, value: 90 },
+                                ],
+                            },
+                        },
+                    ],
+                    { endBeat: 8 }
+                );
+                const setDisabled = (disabled: boolean) => {
+                    (trackStore as { value: unknown }).value = {
+                        tracks: [
+                            midiTrack({
+                                disabled,
+                                clips: [midiClip({ endBeat: 8 })],
+                                devices: [{ id: 'device-1', type: 'fermenter' }],
+                            }),
+                        ],
+                    };
+                };
+
+                // The track's plugin delay moves everything it plays, the chase included.
+                vi.mocked(getCompensationDelay).mockImplementation((trackId) => (trackId === 'track-1' ? 0.05 : 0));
+
+                await scheduleMidiNotes(0, 1, 0, new Set<string>(), [], defaultTransportState, 120);
+                setDisabled(true);
+                await scheduleMidiNotes(1, 3, 0, new Set<string>(), [], defaultTransportState, 120);
+                setDisabled(false);
+                await scheduleMidiNotes(3, 5, 0, new Set<string>(), [], defaultTransportState, 120);
+
                 expect(
                     appliedExpression().map(({ sampleFrame, expression }) => [sampleFrame, expression.pressure])
                 ).toEqual([
@@ -5999,6 +6053,37 @@ describe('scheduleMidiNotes', () => {
                 ]);
             });
 
+            it('chases the sustain a disabled track kept it from lifting when enabled mid-roll', async () => {
+                const posted = recordGrandBoule();
+                const loadDisabledState = (disabled: boolean) => {
+                    (trackStore as { value: unknown }).value = {
+                        tracks: [
+                            midiTrack({
+                                disabled,
+                                clips: [midiClip({ startBeat: 0, endBeat: 8 })],
+                                devices: [{ id: 'gb-1', type: 'grand-boule' }],
+                            }),
+                        ],
+                    };
+                };
+                loadDisabledState(false);
+                await playBeats(0, 2);
+                loadDisabledState(true);
+                await playBeats(2, 4);
+                expect(hasStoredControllersTrackMuteWithheld('track-1')).toBe(true);
+                loadDisabledState(false);
+                await playBeats(4, 6);
+
+                expect(posted).toEqual([
+                    'on 60 @0',
+                    `sustain 1 @${BEAT_FRAMES}`,
+                    `on 60 @${BEAT_FRAMES}`,
+                    `sustain 0 @${4 * BEAT_FRAMES}`,
+                    `on 60 @${4 * BEAT_FRAMES}`,
+                    `on 60 @${5 * BEAT_FRAMES}`,
+                ]);
+            });
+
             it('presses at the resume frame the sustain a track mute kept it from pressing, with no lift first', async () => {
                 (midiStore as { value: unknown }).value = {
                     notesByClipId: { 'clip-1': notesOnEveryBeat },
@@ -6747,5 +6832,489 @@ describe('scheduleMidiNotes plays a looping clip cut off its loop grid on the so
         expect(await voicesFor(headAheadOfAnchorClip(), headAheadOfAnchorRows(), 'yeast')).toEqual(
             SOURCE_FROM_BEAT_4_VOICES
         );
+    });
+});
+
+describe('scheduleMidiNotes MIDI output routing', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        forgetStoredControllerEngagements();
+        forgetHeldNoteExpression();
+        (trackStore as { value: unknown }).value = { tracks: [] };
+        (midiStore as { value: unknown }).value = null;
+        (tempoMapStore as { value: unknown }).value = { changes: [] };
+        (timeSignatureMapStore as { value: unknown }).value = { changes: [] };
+        vi.mocked(resolveClipsWithComping).mockImplementation((_trackId, clips) =>
+            clips.map((clip) => ({
+                ...clip,
+                regionStartBeat: clip.startBeat,
+                regionEndBeat: clip.endBeat,
+                sourceStartBeat: clip.startBeat,
+            }))
+        );
+        vi.mocked(projectClipMidiEvents).mockImplementation((input) =>
+            input.events.map((event) => {
+                let startBeat = input.iterationStartBeat + event.startBeat - input.midiOffsetBeats;
+                if (input.eventsAreAbsolute) {
+                    startBeat = event.startBeat;
+                }
+                return { ...event, startBeat };
+            })
+        );
+        vi.mocked(projectClipControllerEvents).mockImplementation(({ controlChanges, clip, fromBeat, toBeat }) =>
+            controlChanges
+                .map((row) => ({
+                    ...row,
+                    beat: clip.startBeat + row.beat - (clip.midiOffsetBeats ?? 0),
+                    closesClip: false,
+                }))
+                .filter((row) => row.beat >= fromBeat && row.beat < toBeat)
+        );
+        vi.mocked(projectClipControllerRestore).mockImplementation(() => ({ moves: [], held: new Set() }));
+        vi.mocked(projectCommittedGroove).mockImplementation(({ events }) => events);
+        engineStub.sampleRate = 48_000;
+        engineStub.nodesFor = () => [];
+        vi.mocked(ensureTrackStrip).mockImplementation(
+            (trackId) =>
+                ({
+                    gainNode: { trackId },
+                    preFaderTap: { connect: vi.fn() },
+                    deviceNodes: engineStub.nodesFor(trackId),
+                }) as never
+        );
+        shouldPlayProbability.mockImplementation(() => true);
+        vi.mocked(getCurrentTime).mockReturnValue(0);
+        vi.mocked(getCompensationDelay).mockReturnValue(0);
+    });
+
+    it('voices a routed MIDI track clip, stored controllers, and expression on the destination track', async () => {
+        const levainNoteOn = vi.fn();
+        const levainNoteOff = vi.fn();
+        const levainHandleCc = vi.fn();
+        engineStub.nodesFor = (trackId: string) => {
+            if (trackId !== 'dest-track') {
+                return [];
+            }
+            return [
+                {
+                    deviceId: 'lev-1',
+                    type: 'levain',
+                    levainControls: {
+                        ready: true,
+                        noteOn: levainNoteOn,
+                        noteOff: levainNoteOff,
+                        handleCc: levainHandleCc,
+                    },
+                },
+            ];
+        };
+        const source = midiTrack({
+            id: 'src-track',
+            midiOutputTrackId: 'dest-track',
+            clips: [midiClip({ id: 'c1', trackId: 'src-track', startBeat: 0, endBeat: 4 })],
+        });
+        const dest = midiTrack({
+            id: 'dest-track',
+            midiOutputTrackId: null,
+            devices: [{ id: 'lev-1', type: 'levain', bypassed: false, parameterValues: {} }],
+        });
+        (trackStore as { value: unknown }).value = { tracks: [source, dest] };
+        (midiStore as { value: unknown }).value = {
+            notesByClipId: {
+                c1: [{ id: 'n1', pitch: 60, startBeat: 0, duration: 2, velocity: 100, pressure: 70 }],
+            },
+            ccByClipId: {
+                c1: [{ id: 'cc1', controller: 1, value: 64, beat: 0 }],
+            },
+            pitchBendByClipId: {},
+        };
+        vi.mocked(getCompensationDelay).mockImplementation((trackId) => (trackId === 'dest-track' ? 0.1 : 0));
+
+        await scheduleMidiNotes(0, 4, 0, new Set(), [], defaultTransportState, 120);
+
+        expect(ensureTrackStrip).toHaveBeenCalledWith('dest-track');
+        expect(levainHandleCc).toHaveBeenCalledWith(1, 64, 4800, true);
+        expect(levainNoteOn).toHaveBeenCalledWith(60, 100, 4800, 0, undefined);
+        expect(vi.mocked(applyNoteExpression)).toHaveBeenCalledWith(
+            expect.objectContaining({
+                trackId: 'dest-track',
+                note: 60,
+                sampleFrame: 4800,
+            })
+        );
+    });
+
+    it('routes builtin synth params and followChordTrack from source to destination track', async () => {
+        const destGainNode = { id: 'dest-gain' };
+        vi.mocked(ensureTrackStrip).mockImplementation((trackId: string) => {
+            if (trackId === 'dest-track') {
+                return { gainNode: destGainNode, deviceNodes: [] } as never;
+            }
+            return { gainNode: { id: 'src-gain' }, deviceNodes: [] } as never;
+        });
+        vi.mocked(getSynthParamsForTrack).mockReturnValue({ detune: 25 } as never);
+        vi.mocked(getChordAtBeat).mockImplementation((beat: number) => {
+            if (beat === 0) {
+                return { root: 0 } as never;
+            }
+            return { root: 7 } as never;
+        });
+        vi.mocked(transposeForChordTrack).mockImplementation((pitch: number) => pitch + 7);
+        const source = midiTrack({
+            id: 'src-track',
+            midiOutputTrackId: 'dest-track',
+            followChordTrack: true,
+            clips: [midiClip({ id: 'c1', trackId: 'src-track', startBeat: 0, endBeat: 4 })],
+        });
+        const dest = midiTrack({
+            id: 'dest-track',
+            midiOutputTrackId: null,
+            followChordTrack: false,
+        });
+        (trackStore as { value: unknown }).value = { tracks: [source, dest] };
+        (midiStore as { value: unknown }).value = {
+            notesByClipId: { c1: [{ id: 'n1', pitch: 60, startBeat: 1, duration: 1, velocity: 90 }] },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        };
+
+        await scheduleMidiNotes(0, 4, 0, new Set(), [], defaultTransportState, 120);
+
+        expect(getSynthParamsForTrack).toHaveBeenCalledWith('dest-track');
+        expect(scheduleNote).toHaveBeenCalledWith(
+            expect.anything(),
+            destGainNode,
+            67,
+            0.5,
+            0.5,
+            90,
+            { detune: 25 },
+            undefined,
+            1
+        );
+    });
+
+    it('plays nothing when midiOutputTrackId points to a missing, disabled, frozen, or cyclic destination', async () => {
+        const brokenSource = midiTrack({
+            id: 'src-broken',
+            midiOutputTrackId: 'missing',
+            clips: [midiClip({ id: 'c1', trackId: 'src-broken', startBeat: 0, endBeat: 4 })],
+        });
+        const disabledSource = midiTrack({
+            id: 'src-disabled',
+            midiOutputTrackId: 'dest-disabled',
+            clips: [midiClip({ id: 'c2', trackId: 'src-disabled', startBeat: 0, endBeat: 4 })],
+        });
+        const destDisabled = midiTrack({ id: 'dest-disabled', disabled: true });
+        const frozenSource = midiTrack({
+            id: 'src-frozen',
+            midiOutputTrackId: 'dest-frozen',
+            clips: [midiClip({ id: 'c3', trackId: 'src-frozen', startBeat: 0, endBeat: 4 })],
+        });
+        const destFrozen = midiTrack({
+            id: 'dest-frozen',
+            freezeState: { status: 'frozen', frozenBufferId: 'buf-dest' },
+        });
+        const cycleA = midiTrack({
+            id: 'cycle-a',
+            midiOutputTrackId: 'cycle-b',
+            clips: [midiClip({ id: 'c4', trackId: 'cycle-a', startBeat: 0, endBeat: 4 })],
+        });
+        const cycleB = midiTrack({
+            id: 'cycle-b',
+            midiOutputTrackId: 'cycle-a',
+        });
+        (trackStore as { value: unknown }).value = {
+            tracks: [brokenSource, disabledSource, destDisabled, frozenSource, destFrozen, cycleA, cycleB],
+        };
+        (midiStore as { value: unknown }).value = {
+            notesByClipId: {
+                c1: [{ id: 'n1', pitch: 60, startBeat: 0, duration: 1, velocity: 100 }],
+                c2: [{ id: 'n2', pitch: 62, startBeat: 0, duration: 1, velocity: 100 }],
+                c3: [{ id: 'n3', pitch: 64, startBeat: 0, duration: 1, velocity: 100 }],
+                c4: [{ id: 'n4', pitch: 65, startBeat: 0, duration: 1, velocity: 100 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        };
+
+        await scheduleMidiNotes(0, 4, 0, new Set(), [], defaultTransportState, 120);
+
+        expect(scheduleNote).not.toHaveBeenCalled();
+        expect(scheduleFrozenTrack).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(scheduleFrozenTrack).mock.calls[0]?.[0]?.id).toBe('dest-frozen');
+    });
+
+    it('withholds routed MIDI into a muted destination and chases stored CCs when unmuted', async () => {
+        vi.mocked(projectClipControllerRestore).mockImplementation(realMidiUseCases.projectClipControllerRestore);
+        const levainNoteOn = vi.fn();
+        const levainNoteOff = vi.fn();
+        const levainHandleCc = vi.fn();
+        engineStub.nodesFor = (trackId: string) => {
+            if (trackId !== 'dest-track') {
+                return [];
+            }
+            return [
+                {
+                    deviceId: 'lev-1',
+                    type: 'levain',
+                    levainControls: {
+                        ready: true,
+                        noteOn: levainNoteOn,
+                        noteOff: levainNoteOff,
+                        handleCc: levainHandleCc,
+                    },
+                },
+            ];
+        };
+        const source = midiTrack({
+            id: 'src-track',
+            midiOutputTrackId: 'dest-track',
+            clips: [midiClip({ id: 'c1', trackId: 'src-track', startBeat: 0, endBeat: 4 })],
+        });
+        let destMuted = true;
+        const setTracks = () => {
+            (trackStore as { value: unknown }).value = {
+                tracks: [
+                    source,
+                    midiTrack({
+                        id: 'dest-track',
+                        muted: destMuted,
+                        devices: [{ id: 'lev-1', type: 'levain', bypassed: false, parameterValues: {} }],
+                    }),
+                ],
+            };
+        };
+        setTracks();
+        (midiStore as { value: unknown }).value = {
+            notesByClipId: { c1: [{ id: 'n1', pitch: 60, startBeat: 0.5, duration: 0.5, velocity: 100 }] },
+            ccByClipId: { c1: [{ id: 'cc1', controller: 64, value: 127, beat: 0.5, channel: 0 }] },
+            pitchBendByClipId: {},
+        };
+
+        await scheduleMidiNotes(0, 1, 0, new Set(), [], defaultTransportState, 120);
+        expect(levainNoteOn).not.toHaveBeenCalled();
+        expect(levainHandleCc).not.toHaveBeenCalled();
+
+        destMuted = false;
+        setTracks();
+        await scheduleMidiNotes(1, 2, 0, new Set(), [], defaultTransportState, 120);
+        expect(levainHandleCc).toHaveBeenCalledWith(64, 127, 24_000, true);
+        expect(levainNoteOn).not.toHaveBeenCalled();
+    });
+
+    it('withholds routed MIDI into a disabled destination and chases stored CCs when enabled', async () => {
+        vi.mocked(projectClipControllerRestore).mockImplementation(realMidiUseCases.projectClipControllerRestore);
+        const levainNoteOn = vi.fn();
+        const levainNoteOff = vi.fn();
+        const levainHandleCc = vi.fn();
+        engineStub.nodesFor = (trackId: string) => {
+            if (trackId !== 'dest-track') {
+                return [];
+            }
+            return [
+                {
+                    deviceId: 'lev-1',
+                    type: 'levain',
+                    levainControls: {
+                        ready: true,
+                        noteOn: levainNoteOn,
+                        noteOff: levainNoteOff,
+                        handleCc: levainHandleCc,
+                    },
+                },
+            ];
+        };
+        const source = midiTrack({
+            id: 'src-track',
+            midiOutputTrackId: 'dest-track',
+            clips: [midiClip({ id: 'c1', trackId: 'src-track', startBeat: 0, endBeat: 4 })],
+        });
+        let destDisabled = true;
+        const setTracks = () => {
+            (trackStore as { value: unknown }).value = {
+                tracks: [
+                    source,
+                    midiTrack({
+                        id: 'dest-track',
+                        disabled: destDisabled,
+                        devices: [{ id: 'lev-1', type: 'levain', bypassed: false, parameterValues: {} }],
+                    }),
+                ],
+            };
+        };
+        setTracks();
+        (midiStore as { value: unknown }).value = {
+            notesByClipId: { c1: [{ id: 'n1', pitch: 60, startBeat: 0.5, duration: 0.5, velocity: 100 }] },
+            ccByClipId: { c1: [{ id: 'cc1', controller: 64, value: 127, beat: 0.5, channel: 0 }] },
+            pitchBendByClipId: {},
+        };
+
+        await scheduleMidiNotes(0, 1, 0, new Set(), [], defaultTransportState, 120);
+        expect(levainNoteOn).not.toHaveBeenCalled();
+        expect(levainHandleCc).not.toHaveBeenCalled();
+        expect(hasStoredControllersTrackMuteWithheld('src-track')).toBe(true);
+        expect(hasStoredControllersTrackMuteWithheld('dest-track')).toBe(true);
+
+        destDisabled = false;
+        setTracks();
+        await scheduleMidiNotes(1, 2, 0, new Set(), [], defaultTransportState, 120);
+        expect(levainHandleCc).toHaveBeenCalledWith(64, 127, 24_000, true);
+        expect(levainNoteOn).not.toHaveBeenCalled();
+    });
+
+    it('withholds routed MIDI into a muted Toaster child pad and ignores pre-fader cue sends on a muted routed source', async () => {
+        const toasterNoteOn = vi.fn();
+        engineStub.nodesFor = (trackId: string) => {
+            if (trackId !== 'toaster-parent') {
+                return [];
+            }
+            return [{ deviceId: 'toaster', type: 'toaster', toasterControls: { noteOn: toasterNoteOn } }];
+        };
+        const parent = midiTrack({
+            id: 'toaster-parent',
+            kind: 'folder',
+            devices: [{ id: 'toaster', type: 'toaster', bypassed: false, parameterValues: {} }],
+        });
+        let childMuted = true;
+        const srcToToaster = midiTrack({
+            id: 'src-toaster',
+            midiOutputTrackId: 'toaster-child',
+            clips: [midiClip({ id: 'c-toast', trackId: 'src-toaster', startBeat: 0, endBeat: 4 })],
+        });
+        const enabledBus = midiTrack({ id: 'bus-1', kind: 'bus', disabled: false });
+        const mutedCueSource = midiTrack({
+            id: 'src-muted-cue',
+            muted: true,
+            sends: [{ busId: 'bus-1', level: 1, preFader: true }],
+            midiOutputTrackId: 'dest-unmuted',
+            clips: [midiClip({ id: 'c-cue', trackId: 'src-muted-cue', startBeat: 0, endBeat: 4 })],
+        });
+        const unmutedDest = midiTrack({ id: 'dest-unmuted', muted: false });
+
+        const syncTracks = () => {
+            (trackStore as { value: unknown }).value = {
+                tracks: [
+                    parent,
+                    midiTrack({ id: 'toaster-child', parentId: 'toaster-parent', muted: childMuted }),
+                    srcToToaster,
+                    enabledBus,
+                    mutedCueSource,
+                    unmutedDest,
+                ],
+            };
+        };
+        syncTracks();
+        (midiStore as { value: unknown }).value = {
+            notesByClipId: {
+                'c-toast': [{ id: 'n-toast', pitch: 36, startBeat: 0.5, duration: 0.5, velocity: 100 }],
+                'c-cue': [{ id: 'n-cue', pitch: 60, startBeat: 0.5, duration: 0.5, velocity: 100 }],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        };
+
+        await scheduleMidiNotes(0, 4, 0, new Set(), [], defaultTransportState, 120);
+
+        expect(toasterNoteOn).not.toHaveBeenCalled();
+        expect(scheduleNote).not.toHaveBeenCalled();
+
+        childMuted = false;
+        syncTracks();
+        await scheduleMidiNotes(0, 4, 0, new Set(), [], defaultTransportState, 120);
+
+        expect(toasterNoteOn).toHaveBeenCalledTimes(1);
+        expect(toasterNoteOn).toHaveBeenCalledWith(0, 100, 60, 12_000);
+        expect(scheduleNote).not.toHaveBeenCalled();
+    });
+
+    it('keeps a frozen routed track playing across broken or withheld destinations and pre-fader cue sends', async () => {
+        const frozenBroken = midiTrack({
+            id: 'frozen-broken',
+            midiOutputTrackId: 'missing',
+            freezeState: { status: 'frozen', frozenBufferId: 'buf-broken' },
+        });
+        const enabledBus = midiTrack({ id: 'bus-1', kind: 'bus', disabled: false });
+        const frozenCueMuted = midiTrack({
+            id: 'frozen-cue-muted',
+            muted: true,
+            sends: [{ busId: 'bus-1', level: 1, preFader: true }],
+            midiOutputTrackId: 'dest-muted',
+            freezeState: { status: 'frozen', frozenBufferId: 'buf-cue' },
+        });
+        const mutedDest = midiTrack({ id: 'dest-muted', muted: true });
+        (trackStore as { value: unknown }).value = {
+            tracks: [frozenBroken, enabledBus, frozenCueMuted, mutedDest],
+        };
+        (midiStore as { value: unknown }).value = {
+            notesByClipId: {},
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        };
+
+        await scheduleMidiNotes(0, 4, 0, new Set(), [], defaultTransportState, 120);
+
+        const scheduledIds = vi.mocked(scheduleFrozenTrack).mock.calls.map((call) => call[0].id);
+        expect(scheduledIds).toEqual(['frozen-broken', 'frozen-cue-muted']);
+    });
+
+    it('processes a routed source without Yeast through destination Yeast and suppresses raw direct CCs', async () => {
+        const levainNoteOn = vi.fn();
+        const levainNoteOff = vi.fn();
+        const levainHandleCc = vi.fn();
+        engineStub.nodesFor = (trackId: string) => {
+            if (trackId !== 'dest-track') {
+                return [];
+            }
+            return [
+                {
+                    deviceId: 'lev-1',
+                    type: 'levain',
+                    levainControls: {
+                        ready: true,
+                        noteOn: levainNoteOn,
+                        noteOff: levainNoteOff,
+                        handleCc: levainHandleCc,
+                    },
+                },
+            ];
+        };
+        const processBlock = vi.fn(async (_block: { rackId: string }) => [
+            { timeSamples: 0, kind: { type: 'noteOn' as const, channel: 0, note: 67, velocity: 110 } },
+            { timeSamples: 24_000, kind: { type: 'noteOff' as const, channel: 0, note: 67 } },
+        ]);
+        const readSpy = vi.spyOn(liveMidiProcessor, 'read').mockReturnValue({
+            processBlock,
+            readRackProcessors: () => [],
+        });
+
+        try {
+            const source = midiTrack({
+                id: 'src-track',
+                midiOutputTrackId: 'dest-track',
+                clips: [midiClip({ id: 'c1', trackId: 'src-track', startBeat: 0, endBeat: 4 })],
+            });
+            const dest = midiTrack({
+                id: 'dest-track',
+                devices: [
+                    { id: 'yeast-dest', type: 'yeast', bypassed: false, parameterValues: {} },
+                    { id: 'lev-1', type: 'levain', bypassed: false, parameterValues: {} },
+                ],
+            });
+            (trackStore as { value: unknown }).value = { tracks: [source, dest] };
+            (midiStore as { value: unknown }).value = {
+                notesByClipId: { c1: [{ id: 'n1', pitch: 60, startBeat: 0, duration: 1, velocity: 100 }] },
+                ccByClipId: { c1: [{ id: 'cc1', controller: 1, value: 64, beat: 0, channel: 0 }] },
+                pitchBendByClipId: {},
+            };
+
+            await scheduleMidiNotes(0, 4, 0, new Set(), [], defaultTransportState, 120);
+
+            expect(processBlock).toHaveBeenCalledWith(expect.objectContaining({ rackId: 'yeast-dest' }));
+            expect(levainNoteOn).toHaveBeenCalledWith(67, 110, 0, 0, undefined);
+            expect(levainHandleCc).not.toHaveBeenCalled();
+        } finally {
+            readSpy.mockRestore();
+        }
     });
 });

@@ -1,9 +1,10 @@
 import { isMidiTransformDevice } from '#/modules/AudioEngine/useCases';
+import { resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
 
 import { prepareYeastTrackNotes, type PreparedYeastTrackNotes } from './prepareYeastTrackNotes';
 import { resolveMidiWindowClips } from './resolveMidiWindowClips';
 
-import type { Track, trackStore } from '#/modules/Arrangement/stores';
+import type { Device, Track, trackStore } from '#/modules/Arrangement/stores';
 import type { midiStore } from '#/modules/MIDI/stores';
 import type { TransportState } from '../../models/TransportState';
 import type { tempoMapStore } from '../../stores/tempoMapStore';
@@ -13,17 +14,48 @@ function collectEnabledBusIds(tracks: readonly Track[]): ReadonlySet<string> {
     return new Set(tracks.filter((track) => track.kind === 'bus' && !track.disabled).map((track) => track.id));
 }
 
-function shouldPrepareYeastTrack(track: Track, busIds: ReadonlySet<string>): boolean {
-    if (track.kind !== 'midi' || track.disabled) {
+function findTransformDevice(devices: readonly Device[]): Device | undefined {
+    return devices.find((device) => isMidiTransformDevice(device.type));
+}
+
+function isTrackFrozen(track: Track): boolean {
+    return track.freezeState.status === 'frozen' && Boolean(track.freezeState.frozenBufferId);
+}
+
+function hasAudiblePreFaderSend(track: Track, busIds: ReadonlySet<string>): boolean {
+    return track.sends.some((send) => send.preFader && busIds.has(send.busId));
+}
+
+function isAudibleDirectTrack(track: Track, busIds: ReadonlySet<string>): boolean {
+    if (track.disabled || isTrackFrozen(track)) {
         return false;
     }
-    if (track.muted && !track.sends.some((send) => send.preFader && busIds.has(send.busId))) {
-        return false;
+    return !track.muted || hasAudiblePreFaderSend(track, busIds);
+}
+
+function resolveInitialYeastDevice(
+    track: Track,
+    tracks: readonly Track[],
+    busIds: ReadonlySet<string>
+): Device | undefined {
+    if (track.kind !== 'midi' || track.disabled || isTrackFrozen(track)) {
+        return undefined;
     }
-    if (track.freezeState.status === 'frozen' && track.freezeState.frozenBufferId) {
-        return false;
+    const ownYeast = findTransformDevice(track.devices);
+    if (!track.midiOutputTrackId) {
+        if (!isAudibleDirectTrack(track, busIds)) {
+            return undefined;
+        }
+        return ownYeast;
     }
-    return track.devices.some((device) => isMidiTransformDevice(device.type));
+    if (track.muted) {
+        return undefined;
+    }
+    const destination = resolveMidiOutputDestinationTrack(tracks, track);
+    if (!destination || !isAudibleDirectTrack(destination, busIds)) {
+        return undefined;
+    }
+    return ownYeast ?? findTransformDevice(destination.devices);
 }
 
 /** Prepare only the external MIDI work. No controller, note or source is emitted here. */
@@ -48,7 +80,8 @@ export async function prepareInitialMidiWindow(
             if (!isCurrent()) {
                 return null;
             }
-            if (!shouldPrepareYeastTrack(track, busIds)) {
+            const yeastDevice = resolveInitialYeastDevice(track, tracks, busIds);
+            if (!yeastDevice) {
                 continue;
             }
             const clips = resolveMidiWindowClips(track, fromBeat, toBeat);
@@ -63,7 +96,8 @@ export async function prepareInitialMidiWindow(
                 toBeat,
                 tempoState?.changes ?? [],
                 transport,
-                { ...cancellation, isCurrent }
+                { ...cancellation, isCurrent },
+                yeastDevice
             );
             if (!prepared || !isCurrent()) {
                 return null;

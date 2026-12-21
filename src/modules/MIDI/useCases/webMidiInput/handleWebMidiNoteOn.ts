@@ -3,7 +3,6 @@ import { logger } from '#/infra/logger/appLogger';
 import { activeRecordingRef } from '#/modules/Arrangement/stores';
 import {
     applyNoteExpression,
-    findMidiTransformDevice,
     isBypassedNoteReceiver,
     readAudioEngine,
     resolveDrumKitBy,
@@ -25,16 +24,19 @@ import { releaseCapturedYeastVoices } from '../../repositories/webMidi/releaseCa
 import { activeNotes, channelToNote } from '../../repositories/webMidi/state';
 
 import { handleWebMidiNoteOff } from './handleWebMidiNoteOff';
+import { isRoutedLiveInputWithheld } from './isRoutedLiveInputWithheld';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { recordHeldNoteExpression } from './recordHeldNoteExpression';
 import { resolveAdmittedEventPosition } from './resolveAdmittedEventPosition';
 import { resolveBendRangeSemitones } from './resolveBendRangeSemitones';
 import { resolveChannelBendAtNoteStart } from './resolveChannelBendAtNoteStart';
 import { resolveDeviceNode } from './resolveDeviceNode';
+import { resolveHostedLiveSink } from './resolveHostedLiveSink';
 import { resolveInputDispatchFrame } from './resolveInputDispatchFrame';
 import { resolveInputEventTime, type CapturedInputEventTime } from './resolveInputEventTime';
-import { resolveInstrumentTrack } from './resolveInstrumentTrack';
 import { resolveLiveInputNoteReceiver } from './resolveLiveInputNoteReceiver';
+import { resolveLiveNoteOnTarget } from './resolveLiveNoteOnTarget';
+import { resolveLiveYeastOwner } from './resolveLiveYeastOwner';
 import { resolveNativeNoteSink } from './resolveNativeNoteSink';
 import { retireDrainOfRemovedYeast } from './retireDrainOfRemovedYeast';
 import { velocityCalibration } from './velocityCalibration';
@@ -104,13 +106,18 @@ export const handleWebMidiNoteOn = inject({
                 return;
             }
 
+            const noteTarget = resolveLiveNoteOnTarget(deps.getTrackStoreState(), targetTrackId);
+            if (!noteTarget) {
+                return;
+            }
+            const { targetTrack, instrumentTrack, instrumentTrackId, toasterChildPad } = noteTarget;
+
             const transport = deps.getTransportStoreValue();
             let recordingClipId: string | undefined;
             if (transport?.isRecording) {
-                recordingClipId = deps
-                    .getTrackStoreState()
-                    ?.tracks.find((track) => track.id === targetTrackId)
-                    ?.clips.find((clip) => clip.type === 'midi' && activeRecordingRef.current.includes(clip.id))?.id;
+                recordingClipId = targetTrack?.clips.find(
+                    (clip) => clip.type === 'midi' && activeRecordingRef.current.includes(clip.id)
+                )?.id;
             }
             const engine = readAudioEngine();
             // When the key was struck, not when this handler got its turn on
@@ -135,7 +142,8 @@ export const handleWebMidiNoteOn = inject({
                 velocity,
                 trackId: targetTrackId,
                 recordingClipId,
-                instrumentTrackId: targetTrackId,
+                instrumentTrackId,
+                toasterChildPad,
                 noteInstanceId,
                 pressure: memberExpression?.pressure,
                 slide: memberExpression?.slide,
@@ -155,13 +163,13 @@ export const handleWebMidiNoteOn = inject({
                 channelToNote.set(channel, noteKey);
             }
 
-            const trackState = deps.getTrackStoreState();
-            const resolvedInstrument = resolveInstrumentTrack(trackState, targetTrackId);
-            const instrumentTrack = resolvedInstrument?.instrumentTrack;
-            const instrumentTrackId = instrumentTrack?.id ?? targetTrackId;
-            const toasterChildPad = resolvedInstrument?.toasterChildPad ?? null;
-
-            noteData.instrumentTrackId = instrumentTrackId;
+            // The note remains registered so its recording and its future
+            // note-off survive a withheld route; only voicing on the routed
+            // destination is withheld while the source is muted or disabled,
+            // or the destination itself is disabled.
+            if (isRoutedLiveInputWithheld(deps.getTrackStoreState(), targetTrackId)) {
+                return;
+            }
 
             // A note starts under the bend its channel holds. The engines reset a
             // voice's bend at its note-on, so the bend is posted behind the note-on
@@ -192,8 +200,9 @@ export const handleWebMidiNoteOn = inject({
 
             const strip = engine.ensureTrackStrip(instrumentTrackId);
 
-            const yeastDevice =
-                instrumentTrack === undefined ? undefined : findMidiTransformDevice(instrumentTrack.devices);
+            const yeastOwner = resolveLiveYeastOwner(targetTrack, instrumentTrack);
+            const yeastDevice = yeastOwner?.device;
+            const yeastOwnerTrackId = yeastOwner?.track.id ?? targetTrackId;
             if (instrumentTrack && yeastDevice) {
                 noteData.yeastDeviceId = yeastDevice.id;
                 const sampleTime = dispatchFrame;
@@ -217,6 +226,10 @@ export const handleWebMidiNoteOn = inject({
                             if (generation !== memberExpressionGeneration.current) {
                                 return false;
                             }
+                            if (isRoutedLiveInputWithheld(deps.getTrackStoreState(), targetTrackId)) {
+                                noteData.yeastSessionEnded = true;
+                                return false;
+                            }
                             // The Yeast left the chain: its rack is still
                             // generating, but the notes are no longer the
                             // musician's to hear (#5222).
@@ -226,7 +239,7 @@ export const handleWebMidiNoteOn = inject({
                                     yeastDeviceId: yeastDevice.id,
                                     chainDevices: deps
                                         .getTrackStoreState()
-                                        ?.tracks.find((track) => track.id === instrumentTrackId)?.devices,
+                                        ?.tracks.find((track) => track.id === yeastOwnerTrackId)?.devices,
                                     sampleFrame: Math.round(engine.context.currentTime * engine.context.sampleRate),
                                 })
                             ) {
@@ -257,6 +270,10 @@ export const handleWebMidiNoteOn = inject({
                             channelToNote.delete(channel);
                         }
                     }
+                    return;
+                }
+                if (isRoutedLiveInputWithheld(deps.getTrackStoreState(), targetTrackId)) {
+                    noteData.yeastSessionEnded = true;
                     return;
                 }
                 const earliestDispatchFrame = Math.round(engine.context.currentTime * engine.context.sampleRate);
@@ -383,7 +400,11 @@ export const handleWebMidiNoteOn = inject({
             // The native body precedes every built-in branch below: a device the
             // engine is carrying is silent on Web Audio, so a carried device must
             // never fall into a built-in branch that would voice it there instead.
-            const nativeSink = instrumentTrack ? resolveNativeNoteSink(instrumentTrack, deps) : null;
+            const rawNativeSink = instrumentTrack ? resolveNativeNoteSink(instrumentTrack, deps) : null;
+            let nativeSink = rawNativeSink;
+            if (rawNativeSink?.externalInstanceId !== undefined) {
+                nativeSink = resolveHostedLiveSink(instrumentTrack, deps, targetTrack);
+            }
             if (nativeSink) {
                 noteData.nativeDeviceId = nativeSink.id;
                 void deps.sendNativeLiveMidiNote({
@@ -567,7 +588,7 @@ export const handleWebMidiNoteOn = inject({
             // The built-in synth, set from the track's synth device when it is the
             // receiver and from its defaults when the chain holds no instrument
             // live input can voice.
-            const synthParams = deps.getSynthParamsForTrack(targetTrackId);
+            const synthParams = deps.getSynthParamsForTrack(instrumentTrackId);
             oscillator = deps.scheduleNote(
                 engine.context,
                 strip.gainNode,

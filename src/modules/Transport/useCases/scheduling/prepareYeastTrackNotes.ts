@@ -1,4 +1,4 @@
-import { findMidiTransformDevice, getAudioContext } from '#/modules/AudioEngine/useCases';
+import { getAudioContext } from '#/modules/AudioEngine/useCases';
 import {
     frozenMidiTakeRepeats,
     projectFrozenMidiTakeWindow,
@@ -18,10 +18,11 @@ import { timeSignatureMapStore } from '../../stores/timeSignatureMapStore';
 import { getScheduledMidiNoteIndex, type ScheduledMidiNote } from './getScheduledMidiNoteIndex';
 import { processLiveYeastTrackBlock, type LiveYeastIteration, type LiveYeastNote } from './processLiveYeastTrackBlock';
 import { resolveRawClipYeastPasses } from './resolveRawClipYeastPasses';
+import { resolveYeastTrackDevice } from './resolveYeastTrackDevice';
 import { trackMidiFxWindow } from './trackMidiFxPassCache';
 import { addYeastLoopPhaseCandidates } from './yeastLoopPhaseIndex';
 
-import type { trackStore } from '#/modules/Arrangement/stores';
+import type { Device, trackStore } from '#/modules/Arrangement/stores';
 import type { MidiStoreState } from '#/modules/MIDI/stores';
 import type { TransportState } from '../../models/TransportState';
 import type { tempoMapStore } from '../../stores/tempoMapStore';
@@ -398,10 +399,11 @@ export async function prepareYeastTrackNotes(
     toBeat: number,
     changes: NonNullable<typeof tempoMapStore.value>['changes'],
     transport: TransportState,
-    cancellation?: SchedulerCancellation
+    cancellation?: SchedulerCancellation,
+    yeastDeviceOverride?: Device
 ) {
     const isCurrent = cancellation?.isCurrent ?? (() => true);
-    const yeastDevice = findMidiTransformDevice(track.devices);
+    const yeastDevice = resolveYeastTrackDevice(track, yeastDeviceOverride);
     const liveYeastIterations: LiveYeastIteration[] = [];
     let activeYeastCarrierRouteId: string | undefined;
 

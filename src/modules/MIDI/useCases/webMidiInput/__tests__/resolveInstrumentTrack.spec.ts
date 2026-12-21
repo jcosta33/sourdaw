@@ -6,8 +6,10 @@ import type { Device, Track, TrackStoreState } from '#/modules/Arrangement/store
 
 type CreateTrackInput = {
     id: string;
+    kind?: Track['kind'];
     devices?: Device[];
     parent_id?: string | null;
+    midiOutputTrackId?: string | null;
 };
 
 function create_device(input: { id: string; type: string }): Device {
@@ -24,7 +26,7 @@ function create_track(input: CreateTrackInput): Track {
     return {
         id: input.id,
         name: input.id,
-        kind: 'midi',
+        kind: input.kind ?? 'midi',
         muted: false,
         soloed: false,
         armed: false,
@@ -52,7 +54,7 @@ function create_track(input: CreateTrackInput): Track {
         activeAlternativeId: 'alt-1',
         alternatives: [{ id: 'alt-1', name: 'Alternative 1', clips: [] }],
         vcaGroupId: null,
-        midiOutputTrackId: null,
+        midiOutputTrackId: input.midiOutputTrackId ?? null,
         followChordTrack: false,
     };
 }
@@ -106,5 +108,47 @@ describe('resolveInstrumentTrack', () => {
             instrumentTrack: child_track,
             toasterChildPad: null,
         });
+    });
+
+    it('follows midiOutputTrackId to the destination instrument track, including chained routes', () => {
+        const source = create_track({ id: 'source', midiOutputTrackId: 'hop' });
+        const hop = create_track({ id: 'hop', midiOutputTrackId: 'dest' });
+        const dest = create_track({
+            id: 'dest',
+            devices: [create_device({ id: 'synth-1', type: 'levain' })],
+        });
+
+        expect(resolveInstrumentTrack(create_track_state([source, hop, dest]), 'source')).toEqual({
+            instrumentTrack: dest,
+            toasterChildPad: null,
+        });
+    });
+
+    it('resolves toaster child pad after following midiOutputTrackId', () => {
+        const source = create_track({ id: 'source', midiOutputTrackId: 'child-2' });
+        const parent = create_track({
+            id: 'parent',
+            devices: [create_device({ id: 'toaster-1', type: 'toaster' })],
+        });
+        const child1 = create_track({ id: 'child-1', parent_id: 'parent' });
+        const child2 = create_track({ id: 'child-2', parent_id: 'parent' });
+
+        expect(resolveInstrumentTrack(create_track_state([source, parent, child1, child2]), 'source')).toEqual({
+            instrumentTrack: parent,
+            toasterChildPad: 1,
+        });
+    });
+
+    it('returns null when midiOutputTrackId points to a cycle, missing track, or non-MIDI track', () => {
+        const cyclicA = create_track({ id: 'a', midiOutputTrackId: 'b' });
+        const cyclicB = create_track({ id: 'b', midiOutputTrackId: 'a' });
+        expect(resolveInstrumentTrack(create_track_state([cyclicA, cyclicB]), 'a')).toBeNull();
+
+        const missingDest = create_track({ id: 'src', midiOutputTrackId: 'missing' });
+        expect(resolveInstrumentTrack(create_track_state([missingDest]), 'src')).toBeNull();
+
+        const nonMidiSrc = create_track({ id: 'src', midiOutputTrackId: 'audio-1' });
+        const audioDest = create_track({ id: 'audio-1', kind: 'audio' });
+        expect(resolveInstrumentTrack(create_track_state([nonMidiSrc, audioDest]), 'src')).toBeNull();
     });
 });

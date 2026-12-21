@@ -676,8 +676,12 @@ describe('handleRemoveTrack', () => {
             expect(payload.routingPatches).toEqual([
                 {
                     trackId: routedSurvivor.id,
-                    expected: { outputId: track.outputId, sends: [] },
-                    replacement: { outputId: routedSurvivor.outputId, sends: routedSurvivor.sends },
+                    expected: { outputId: track.outputId, sends: [], midiOutputTrackId: null },
+                    replacement: {
+                        outputId: routedSurvivor.outputId,
+                        sends: routedSurvivor.sends,
+                        midiOutputTrackId: routedSurvivor.midiOutputTrackId,
+                    },
                 },
             ]);
             expect(payload.automationLaneSnapshots).toEqual([removedAutomationLane]);
@@ -814,10 +818,11 @@ describe('handleRemoveTrack', () => {
             expect(busDesc.inverseAction.payload.routingPatches).toEqual([
                 {
                     trackId: 't1',
-                    expected: { outputId: 'master', sends: [] },
+                    expected: { outputId: 'master', sends: [], midiOutputTrackId: null },
                     replacement: {
                         outputId: 'master',
                         sends: [{ busId: 'bus-1', level: 0.25, preFader: true }],
+                        midiOutputTrackId: null,
                     },
                 },
             ]);
@@ -906,6 +911,76 @@ describe('handleRemoveTrack', () => {
             expect(desc.inverseAction.payload.trackSnapshot).toMatchObject({
                 outputId: 'hw_out',
                 sends: [],
+            });
+        });
+
+        it('preserves a removed MIDI destination across a batch in describe', () => {
+            mocks.takeLaneStoreValue.value = { lanes: [] };
+            const destination = TrackDummy.create({ id: 'destination', name: 'Destination', kind: 'midi' });
+            const source = TrackDummy.create({
+                id: 'source',
+                name: 'Source',
+                kind: 'midi',
+                midiOutputTrackId: destination.id,
+            });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [source, destination], selectedTrackId: null });
+
+            const removeDestination = {
+                type: 'removeTrack' as const,
+                payload: { trackId: destination.id },
+            };
+            const removeSource = { type: 'removeTrack' as const, payload: { trackId: source.id } };
+            const desc = handleRemoveTrack.describe(removeSource, {
+                actions: [removeDestination, removeSource],
+                actionIndex: 1,
+            });
+            if (desc.inverseAction?.type !== 'restoreTrack') {
+                throw new Error('Expected restoreTrack inverse');
+            }
+
+            expect(desc.inverseAction.payload.trackSnapshot).toMatchObject({
+                midiOutputTrackId: destination.id,
+            });
+        });
+
+        it('does not overwrite an intervening MIDI output edit between removals in describe', () => {
+            mocks.takeLaneStoreValue.value = { lanes: [] };
+            const destination = TrackDummy.create({ id: 'destination', name: 'Destination', kind: 'midi' });
+            const newDestination = TrackDummy.create({
+                id: 'new-destination',
+                name: 'New Destination',
+                kind: 'midi',
+            });
+            const source = TrackDummy.create({
+                id: 'source',
+                name: 'Source',
+                kind: 'midi',
+                midiOutputTrackId: destination.id,
+            });
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [source, destination, newDestination],
+                selectedTrackId: null,
+            });
+
+            const removeDestination = {
+                type: 'removeTrack' as const,
+                payload: { trackId: destination.id },
+            };
+            const setNewDestination = {
+                type: 'setMidiOutput' as const,
+                payload: { trackId: source.id, destinationTrackId: newDestination.id },
+            };
+            const removeSource = { type: 'removeTrack' as const, payload: { trackId: source.id } };
+            const desc = handleRemoveTrack.describe(removeSource, {
+                actions: [removeDestination, setNewDestination, removeSource],
+                actionIndex: 2,
+            });
+            if (desc.inverseAction?.type !== 'restoreTrack') {
+                throw new Error('Expected restoreTrack inverse');
+            }
+
+            expect(desc.inverseAction.payload.trackSnapshot).toMatchObject({
+                midiOutputTrackId: newDestination.id,
             });
         });
 

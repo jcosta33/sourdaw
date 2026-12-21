@@ -14,6 +14,7 @@ import { activeNotes, channelToNote } from '../../repositories/webMidi/state';
 
 import { createRecordedAdmittedMidiNote } from './createRecordedAdmittedMidiNote';
 import { isRecordingOnArmedTrack } from './isRecordingOnArmedTrack';
+import { isRoutedLiveInputWithheld } from './isRoutedLiveInputWithheld';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { recordingMidiAdmissionPort } from './recordingMidiAdmissionPort';
 import { releaseKeyInRemovedYeastRack } from './releaseKeyInRemovedYeastRack';
@@ -107,14 +108,18 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
         const targetTrackId = noteData.trackId;
         const instrumentTrackId = noteData.instrumentTrackId;
         const instrumentTrackState = deps.getTrackStoreState();
+        const targetTrack = instrumentTrackState?.tracks.find((candidate) => candidate.id === targetTrackId);
         const instrumentTrack = instrumentTrackState?.tracks.find((candidate) => candidate.id === instrumentTrackId);
 
         // The release goes through the Yeast the note-on went through, never
         // through one the chain gained since.
         const yeastDeviceId = noteData.yeastDeviceId;
-        const yeastDevice = instrumentTrack?.devices.find(
-            (device) => yeastDeviceId !== undefined && device.id === yeastDeviceId && isMidiTransformDevice(device.type)
-        );
+        const isYeastDevice = (device: { id: string; type: string }): boolean =>
+            yeastDeviceId !== undefined && device.id === yeastDeviceId && isMidiTransformDevice(device.type);
+        const yeastOnTarget = targetTrack?.devices.find(isYeastDevice);
+        const yeastOnInstrument = yeastOnTarget ? undefined : instrumentTrack?.devices.find(isYeastDevice);
+        const yeastDevice = yeastOnTarget ?? yeastOnInstrument;
+        const yeastOwnerTrackId = yeastOnTarget ? targetTrackId : instrumentTrackId;
         if (yeastDeviceId !== undefined && yeastDevice === undefined) {
             // No key-up reaches the rack, so the note's idle pump is retired
             // here: a batch it still hands back voices nothing (#5222).
@@ -189,8 +194,10 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
             // release's own route and ownership (#4870).
             // The receiving instrument the note-on handler voices generated notes
             // on, so a tail generated at the release reaches the same device.
-            const toasterChildPad =
-                resolveInstrumentTrack(instrumentTrackState, targetTrackId)?.toasterChildPad ?? null;
+            let toasterChildPad = noteData.toasterChildPad;
+            if (toasterChildPad === undefined) {
+                toasterChildPad = resolveInstrumentTrack(instrumentTrackState, targetTrackId)?.toasterChildPad ?? null;
+            }
             const yeastReceiver = resolveLiveInputNoteReceiver(instrumentTrack.devices, toasterChildPad !== null);
             const voiceYeastEvents = (drainedEvents: readonly RealtimeMidiEvent[]): void => {
                 for (const event of drainedEvents) {
@@ -281,13 +288,18 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
                         if (generation !== memberExpressionGeneration.current) {
                             return false;
                         }
+                        if (isRoutedLiveInputWithheld(deps.getTrackStoreState(), targetTrackId)) {
+                            noteData.yeastSessionEnded = true;
+                            pendingYeastRelease.releaseAll(pendingRelease);
+                            return false;
+                        }
                         if (
                             retireDrainOfRemovedYeast({
                                 noteData,
                                 yeastDeviceId: yeastDevice.id,
                                 chainDevices: deps
                                     .getTrackStoreState()
-                                    ?.tracks.find((track) => track.id === instrumentTrackId)?.devices,
+                                    ?.tracks.find((track) => track.id === yeastOwnerTrackId)?.devices,
                                 sampleFrame: Math.round(context.currentTime * context.sampleRate),
                             })
                         ) {
@@ -301,7 +313,14 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
                 // idle-pump batch: a release-triggered tail's first generated
                 // note rides this batch, and the source note's own release
                 // still flows through the pending snapshot (#4870).
-                voiceYeastEvents(processedEvents);
+                if (
+                    noteData.yeastSessionEnded === true ||
+                    isRoutedLiveInputWithheld(deps.getTrackStoreState(), targetTrackId)
+                ) {
+                    pendingYeastRelease.releaseAll(pendingRelease);
+                } else {
+                    voiceYeastEvents(processedEvents);
+                }
             } catch (error: unknown) {
                 logger.warn('[MIDI] Yeast note release failed:', error);
                 pendingYeastRelease.releaseAll(pendingRelease);
@@ -371,7 +390,7 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
 
         if (noteData.osc) {
             const now = dispatchFrame / engine.context.sampleRate;
-            const synthParams = deps.getSynthParamsForTrack(targetTrackId);
+            const synthParams = deps.getSynthParamsForTrack(instrumentTrackId);
             const releaseTime = synthParams.release;
             if (noteData.osc._env) {
                 noteData.osc._env.gain.cancelScheduledValues(now);
