@@ -4,6 +4,10 @@ import { valuesEqual } from '#/utils/structuralEquality';
 type SetClipGainEnvelopeAction = Extract<AppAction, { type: 'setClipGainEnvelope' }>;
 type AddGainEnvelopePointAction = Extract<AppAction, { type: 'addGainEnvelopePoint' }>;
 
+function isEnvelopeForClip(clipId: string, envelope: { readonly clipId: string } | null | undefined): boolean {
+    return envelope === null || envelope === undefined || envelope.clipId === clipId;
+}
+
 function isGuardedSetClipGainEnvelopeReplayPair(
     clipId: string,
     inverseAction: SetClipGainEnvelopeAction,
@@ -15,6 +19,14 @@ function isGuardedSetClipGainEnvelopeReplayPair(
         return false;
     }
     if (inverse.expectedEnvelope === undefined || redo.expectedEnvelope === undefined) {
+        return false;
+    }
+    if (
+        !isEnvelopeForClip(clipId, inverse.envelope) ||
+        !isEnvelopeForClip(clipId, inverse.expectedEnvelope) ||
+        !isEnvelopeForClip(clipId, redo.envelope) ||
+        !isEnvelopeForClip(clipId, redo.expectedEnvelope)
+    ) {
         return false;
     }
     return valuesEqual(inverse.envelope, redo.expectedEnvelope) && valuesEqual(redo.envelope, inverse.expectedEnvelope);
@@ -33,6 +45,8 @@ export function isSetClipGainEnvelopeSessionEntry({
         return false;
     }
     return (
+        isEnvelopeForClip(action.payload.clipId, action.payload.envelope) &&
+        isEnvelopeForClip(action.payload.clipId, action.payload.expectedEnvelope) &&
         isGuardedSetClipGainEnvelopeReplayPair(action.payload.clipId, inverseAction, redoAction) &&
         valuesEqual(redoAction.payload.envelope, action.payload.envelope)
     );
@@ -142,6 +156,8 @@ function isNonEmptyAddPointReplayPair(
         redo.expectedEnvelope !== undefined &&
         redo.expectedEnvelope !== null &&
         redo.envelope !== null &&
+        isEnvelopeForClip(action.payload.clipId, redo.expectedEnvelope) &&
+        isEnvelopeForClip(action.payload.clipId, redo.envelope) &&
         redo.envelope.points.some((point) => point.id === pointId)
     );
 }

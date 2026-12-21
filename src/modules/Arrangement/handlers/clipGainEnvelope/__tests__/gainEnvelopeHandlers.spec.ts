@@ -638,4 +638,87 @@ describe('handleSetClipGainEnvelope', () => {
             })
         ).toBe(true);
     });
+
+    it('rejects guarded entries whose inner envelope clipId names another clip', () => {
+        mockedGetEnvelope.mockReturnValue(priorEnvelope);
+
+        const setAction = {
+            type: 'setClipGainEnvelope' as const,
+            payload: {
+                clipId: 'clip-vox',
+                envelope: { ...priorEnvelope, enabled: false },
+                expectedEnvelope: priorEnvelope,
+            },
+        };
+        const setDesc = handleSetClipGainEnvelope.describe(setAction);
+        if (
+            setDesc.inverseAction?.type !== 'setClipGainEnvelope' ||
+            setDesc.redoAction?.type !== 'setClipGainEnvelope'
+        ) {
+            throw new Error('Expected a guarded setClipGainEnvelope replay pair');
+        }
+        const setEntry = {
+            action: setAction,
+            inverseAction: setDesc.inverseAction,
+            redoAction: setDesc.redoAction,
+        };
+        expect(handleSetClipGainEnvelope.validateSessionEntry?.(setEntry)).toBe(true);
+
+        const wrongInverseEnvelope = structuredClone(setEntry);
+        wrongInverseEnvelope.inverseAction.payload.envelope = {
+            ...wrongInverseEnvelope.inverseAction.payload.envelope!,
+            clipId: 'clip-other',
+        };
+        wrongInverseEnvelope.redoAction.payload.expectedEnvelope = {
+            ...wrongInverseEnvelope.redoAction.payload.expectedEnvelope!,
+            clipId: 'clip-other',
+        };
+        expect(handleSetClipGainEnvelope.validateSessionEntry?.(wrongInverseEnvelope)).toBe(false);
+
+        const wrongExpectedEnvelope = structuredClone(setEntry);
+        const wrongEnvelope = { ...wrongExpectedEnvelope.action.payload.envelope!, clipId: 'clip-other' };
+        wrongExpectedEnvelope.action.payload.envelope = wrongEnvelope;
+        wrongExpectedEnvelope.redoAction.payload.envelope = structuredClone(wrongEnvelope);
+        wrongExpectedEnvelope.inverseAction.payload.expectedEnvelope = structuredClone(wrongEnvelope);
+        expect(handleSetClipGainEnvelope.validateSessionEntry?.(wrongExpectedEnvelope)).toBe(false);
+
+        const wrongActionExpectedEnvelope = structuredClone(setEntry);
+        wrongActionExpectedEnvelope.action.payload.expectedEnvelope = {
+            ...wrongActionExpectedEnvelope.action.payload.expectedEnvelope!,
+            clipId: 'clip-other',
+        };
+        expect(handleSetClipGainEnvelope.validateSessionEntry?.(wrongActionExpectedEnvelope)).toBe(false);
+
+        const addAction = {
+            type: 'addGainEnvelopePoint' as const,
+            payload: { clipId: 'clip-vox', beatOffset: 2, gainDb: -3, pointId: 'gep-1' },
+        };
+        const addDesc = handleAddGainEnvelopePoint.describe(addAction);
+        if (
+            addDesc.inverseAction?.type !== 'removeGainEnvelopePoint' ||
+            addDesc.redoAction?.type !== 'setClipGainEnvelope'
+        ) {
+            throw new Error('Expected a non-empty addGainEnvelopePoint replay pair');
+        }
+        const addEntry = {
+            action: addAction,
+            inverseAction: addDesc.inverseAction,
+            redoAction: addDesc.redoAction,
+        };
+        expect(handleAddGainEnvelopePoint.validateSessionEntry?.(addEntry)).toBe(true);
+
+        const wrongAddEnvelope = structuredClone(addEntry);
+        wrongAddEnvelope.redoAction.payload.envelope = {
+            ...wrongAddEnvelope.redoAction.payload.envelope!,
+            clipId: 'clip-other',
+        };
+        expect(handleAddGainEnvelopePoint.validateSessionEntry?.(wrongAddEnvelope)).toBe(false);
+
+        const wrongAddExpectedEnvelope = structuredClone(addEntry);
+        wrongAddExpectedEnvelope.redoAction.payload.expectedEnvelope = {
+            ...wrongAddExpectedEnvelope.redoAction.payload.expectedEnvelope!,
+            clipId: 'clip-other',
+        };
+        expect(handleAddGainEnvelopePoint.validateSessionEntry?.(wrongAddExpectedEnvelope)).toBe(false);
+    });
 });
