@@ -71,11 +71,11 @@ import {
     trustedDependencyGraphs,
     trustedDependencyPaths,
     trustedGitReadEnv,
-    trustedLocalImportClosure,
     trustedSnapshotEnv,
     type TrustedGithubWriteCommand,
     type OriginFetchSpawn,
 } from '../trustedGithubWriteBootstrap.ts';
+import { trustedLocalImportClosure } from '../trustedLocalImportClosure.ts';
 
 import { launcherFixtureOrigin, publishLauncherOrigin, writeLocalLauncher } from './fixtures/trustedLauncherOrigin.ts';
 import { spawnBoundedSync } from './helpers/boundedProcessTree.ts';
