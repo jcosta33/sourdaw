@@ -3,7 +3,10 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { addAutomationLane } from '../../useCases/automation/addAutomationLane';
-import { automationParameterRangePort } from '../../useCases/automation/automationParameterRangeDependencies';
+import {
+    automationParameterRangePort,
+    automationParameterUnavailableReasonPort,
+} from '../../useCases/automation/automationParameterRangeDependencies';
 import { getSendAutomationBusId } from '../../useCases/automation/getSendAutomationBusId';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
 
@@ -71,6 +74,10 @@ function isAutomatableTarget({ trackId, parameterId }: AddAutomationLaneAction['
     return resolveParameterRange({ trackId, parameterTargetId: parameterId }) !== null;
 }
 
+function findUnavailableReason({ trackId, parameterId }: AddAutomationLaneAction['payload']): string | null {
+    return automationParameterUnavailableReasonPort.read()({ trackId, parameterTargetId: parameterId });
+}
+
 function referencesLane(candidate: AppAction, laneId: string): boolean {
     const payload: unknown = 'payload' in candidate ? candidate.payload : undefined;
     return typeof payload === 'object' && payload !== null && 'laneId' in payload && payload.laneId === laneId;
@@ -136,6 +143,10 @@ function findAddAutomationLaneRefusal(
     if (!trackStore.value?.tracks.some((track) => track.id === trackId)) {
         return `Track is unavailable: ${trackId}`;
     }
+    const unavailableReason = findUnavailableReason(action.payload);
+    if (unavailableReason) {
+        return `Automation is unavailable: ${unavailableReason}`;
+    }
     if (!isAutomatableTarget(action.payload)) {
         return `Parameter ${parameterId} is not an automatable target on track ${trackId}.`;
     }
@@ -157,6 +168,10 @@ export const handleAddAutomationLane = createHandler<'addAutomationLane'>({
     },
     validate: (action, context) => findAddAutomationLaneRefusal(action, context) === null,
     validationRefusalReason: findAddAutomationLaneRefusal,
+    admitForwardDispatch: (action) => {
+        const reason = findUnavailableReason(action.payload);
+        return reason ? `Automation is unavailable: ${reason}` : null;
+    },
     describe: (action, context) => {
         const label = `Add automation: ${action.payload.parameterName}`;
         // A displaced lane must keep its own id, so validation can still see the

@@ -3,3 +3,4 @@ public/legal/MLC-WEB-NOTICES.txt -text whitespace=-trailing-space
 public/legal/MUTABLE-INSTRUMENTS-PLAITS-MIT.txt -text whitespace=-trailing-space
 release/dependency-license-proofs/** -text whitespace=-trailing-space
 release/upstream-proofs/** -text whitespace=-trailing-space
+public/wasm/daw-wasm-decoder/daw_wasm_decoder.js -text

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { selectValidationPlan, SMOKE_SPEC } from '../prValidationScope.ts';
+import { selectValidationPlan } from '../prValidationScope.ts';
 import {
     changedProductionLines,
     evaluateUnitCoverage,
@@ -47,6 +47,7 @@ function commit(root: string): string {
 const rootScript = join(dirname(fileURLToPath(import.meta.url)), '../unitCoverageGate.ts');
 const dependencies = join(dirname(rootScript), '../node_modules');
 const vitestBin = join(dependencies, 'vitest/vitest.mjs');
+const shardCount = 8;
 const floors = { version: 1, lines: 4000, statements: 4000, branches: 4000, functions: 4000 } satisfies ReturnType<
     typeof readCoverageFloors
 >;
@@ -66,12 +67,9 @@ afterEach(() => {
 });
 
 describe('PR unit coverage gate', () => {
-    it('selects broad non-browser validation for a floor-only change', () => {
-        const plan = selectValidationPlan(
-            ['scripts/unitCoverageFloors.json'],
-            [SMOKE_SPEC, 'tests/e2e/midiEditor.spec.ts']
-        );
-        expect(plan).toMatchObject({ profile: 'broad', browser: false });
+    it('selects broad validation for a floor-only change', () => {
+        const plan = selectValidationPlan(['scripts/unitCoverageFloors.json']);
+        expect(plan).toMatchObject({ profile: 'broad' });
     });
 
     it('compares Git content at the rename destination and ignores deleted, type declaration and test files', () => {
@@ -150,7 +148,7 @@ describe('PR unit coverage gate', () => {
             0: { start: { line: 33, column: 31 }, end: { line: 25, column: 9 } },
             1: { start: { line: 24, column: 20 }, end: { line: null, column: -1 } },
         };
-        for (let shard = 1; shard <= 6; shard++) {
+        for (let shard = 1; shard <= shardCount; shard++) {
             const sourceRoot = join(root, `isolated-${shard}`);
             const sourcePath = join(sourceRoot, path);
             writeFileSync(
@@ -160,12 +158,12 @@ describe('PR unit coverage gate', () => {
                     version: 1,
                     sourceRoot,
                     shard,
-                    elapsedMs: 1000,
+                    elapsedMs: 1000 + shard,
                     coverage: {
                         [sourcePath]: {
                             path: sourcePath,
                             statementMap,
-                            s: { 0: shard === 2 ? 1 : 0, 1: 0 },
+                            s: { 0: shard === shardCount ? 1 : 0, 1: 0 },
                             ...coveredStructures,
                         },
                     },
@@ -173,7 +171,8 @@ describe('PR unit coverage gate', () => {
             );
         }
 
-        await mergeUnitCoverage(input, output, root, identity, new Set([path]));
+        const timings = await mergeUnitCoverage(input, output, root, identity, new Set([path]));
+        expect(timings).toEqual(Array.from({ length: shardCount }, (_, index) => 1001 + index));
         const merged: Record<string, object> = JSON.parse(readFileSync(join(output, 'coverage-final.json'), 'utf8'));
         expect(merged[absolutePath]).toMatchObject({ statementMap, s: { 0: 1, 1: 0 } });
         const coverage = { [path]: { ...merged[absolutePath], path } };
@@ -270,7 +269,7 @@ it('collects complementary Istanbul hits across disjoint roots and enforces floo
         new Map([['src/choice.ts', [{ start: 5, count: 1 }]]])
     );
 
-    for (let shard = 1; shard <= 6; shard++) {
+    for (let shard = 1; shard <= shardCount; shard++) {
         const sourceRoot = join(root, `isolated-${shard}`);
         mkdirSync(join(sourceRoot, 'src'), { recursive: true });
         symlinkSync(dependencies, join(sourceRoot, 'node_modules'), 'junction');
@@ -358,7 +357,7 @@ it('collects complementary Istanbul hits across disjoint roots and enforces floo
     const rebindFixtureReports = () => {
         const prior = revision;
         revision = command(checkout, 'git', ['rev-parse', 'HEAD']);
-        for (let shard = 1; shard <= 6; shard++) {
+        for (let shard = 1; shard <= shardCount; shard++) {
             const packet = join(input, `shard-${shard}.json`);
             writeFileSync(packet, readFileSync(packet, 'utf8').replace(prior, revision));
         }
@@ -397,7 +396,7 @@ it('collects complementary Istanbul hits across disjoint roots and enforces floo
     expect(zeroLines.changed).toEqual({ covered: 0, total: 0, uncovered: [] });
 
     const originals = new Map<string, string>();
-    for (let shard = 1; shard <= 6; shard++) {
+    for (let shard = 1; shard <= shardCount; shard++) {
         const path = join(input, `shard-${shard}.json`);
         const original = readFileSync(path, 'utf8');
         const packet: { coverage: Record<string, unknown>; sourceRoot: string } = JSON.parse(original);
@@ -418,14 +417,18 @@ it('collects complementary Istanbul hits across disjoint roots and enforces floo
         writeFileSync(path, original);
     }
 
-    const reportPath = join(input, 'shard-4.json');
+    const reportPath = join(input, 'shard-8.json');
     const saved = readFileSync(reportPath, 'utf8');
     writeFileSync(reportPath, saved.replace('"attempt":"1"', '"attempt":"2"'));
     const stale = runGate();
     expect(stale.status).toBe(1);
-    expect(stale.stderr).toContain('Coverage identity mismatch in shard-4.json');
+    expect(stale.stderr).toContain('Coverage identity mismatch in shard-8.json');
     rmSync(reportPath);
     const missing = runGate();
     expect(missing.status).toBe(1);
-    expect(missing.stderr).toContain('exactly one report from each of the six unit shards');
+    expect(missing.stderr).toContain('exactly one report from each of the 8 unit shards');
+    writeFileSync(join(input, 'shard-9.json'), saved);
+    const unexpected = runGate();
+    expect(unexpected.status).toBe(1);
+    expect(unexpected.stderr).toContain('exactly one report from each of the 8 unit shards');
 }, 45_000);

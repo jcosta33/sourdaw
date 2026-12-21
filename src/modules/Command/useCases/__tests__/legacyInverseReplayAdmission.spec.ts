@@ -68,15 +68,18 @@ async function loadFreshModules() {
         { getLegacyInverseReplayFailure },
         { legacyInverseReplayAdmission },
         { undoReplayPreparationPort },
+        { undoRecordingSettlementPort },
     ] = await Promise.all([
         import('../undo'),
         import('../executeActionGroupUndo'),
         import('../getLegacyInverseReplayFailure'),
         import('../legacyInverseReplayAdmission'),
         import('../undoReplayPreparationPort'),
+        import('../undoRecordingSettlementPort'),
     ]);
-    // The fresh graph holds no shared spec fill; this spec is about the kernel admission, not replay preparation.
+    // The fresh graph holds no shared spec fill; this spec is about the kernel admission, not replay preparation or recording settlement.
     undoReplayPreparationPort.setProvider(() => null);
+    undoRecordingSettlementPort.setProvider(() => undefined);
     return { undo, executeActionGroupUndo, getLegacyInverseReplayFailure, legacyInverseReplayAdmission };
 }
 
@@ -102,6 +105,7 @@ describe('legacy inverse replay admission before registration', () => {
             skipUndo: true,
             skipMacroRecording: true,
             undoEntryId: 'gain',
+            replaysRecordedAction: true,
             onCommitted: expect.any(Function),
         });
         expect(mocks.undoStoreValue.value).toEqual({ past: [], future: [entry] });

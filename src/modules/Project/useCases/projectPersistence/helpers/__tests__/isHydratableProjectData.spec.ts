@@ -698,7 +698,23 @@ describe('isHydratableProjectData', () => {
             portId: 12,
             busId: 'return',
         };
-        expect(isHydratableProjectData({ ...buildValidProjectData(), clapAuxReturn })).toBe(true);
+        expect(isHydratableProjectData({ ...buildValidProjectData(), version: 2, clapAuxReturn })).toBe(true);
+        const second = { ...clapAuxReturn, busId: 'return-b', portId: 81 };
+        const pair = [clapAuxReturn, second];
+        expect(isHydratableProjectData({ ...buildValidProjectData(), version: 3, clapAuxReturn: pair })).toBe(true);
+        for (const version of [1, 2, 4]) {
+            expect(isHydratableProjectData({ ...buildValidProjectData(), version, clapAuxReturn: pair })).toBe(false);
+        }
+        for (const invalid of [
+            [clapAuxReturn],
+            [clapAuxReturn, second, { ...second, busId: 'third-return', portId: 82 }],
+            [clapAuxReturn, { ...second, busId: clapAuxReturn.busId }],
+            [clapAuxReturn, { ...second, portId: clapAuxReturn.portId }],
+            [clapAuxReturn, { ...second, deviceId: 'other-instance' }],
+            [clapAuxReturn, { ...second, layoutWitness: '57' }],
+        ]) {
+            expect(isHydratableProjectData({ ...buildValidProjectData(), clapAuxReturn: invalid })).toBe(false);
+        }
         expect(
             isHydratableProjectData({
                 ...buildValidProjectData(),
@@ -880,3 +896,70 @@ describe.each(['top-level', 'saved arrangement'])('project take placement admiss
         expect(isHydratableProjectData(withPlacement(placement))).toBe(false);
     });
 });
+
+describe.each(['top-level', 'active saved arrangement', 'inactive saved arrangement'])(
+    'project take time range admission: %s',
+    (route) => {
+        function withTakeRange(startBeat: unknown, endBeat: unknown): unknown {
+            const takeLanes = {
+                lanes: [
+                    {
+                        id: 'take-lane',
+                        trackId: validTrack.id,
+                        takes: [
+                            {
+                                id: 'selected-take',
+                                clipId: validClip.id,
+                                name: 'Selected',
+                                startBeat,
+                                endBeat,
+                                selected: true,
+                            },
+                        ],
+                        activeCompRegions: [{ startBeat: 0, endBeat: 4, takeId: 'selected-take' }],
+                    },
+                ],
+            };
+            const data = buildValidProjectData();
+            if (route === 'top-level') {
+                return { ...data, takeLanes };
+            }
+            if (route === 'active saved arrangement') {
+                return {
+                    ...data,
+                    arrangements: [{ id: 'saved', name: 'Saved', takeLanes }],
+                    activeArrangementId: 'saved',
+                };
+            }
+            return {
+                ...data,
+                arrangements: [
+                    { id: 'first', name: 'First' },
+                    { id: 'saved', name: 'Saved', takeLanes },
+                ],
+                activeArrangementId: 'first',
+            };
+        }
+
+        it.each([
+            { startBeat: 0, endBeat: 4 },
+            { startBeat: 2, endBeat: 2 },
+            { startBeat: 0, endBeat: 0 },
+        ])('accepts take range from $startBeat to $endBeat', ({ startBeat, endBeat }) => {
+            expect(isHydratableProjectData(withTakeRange(startBeat, endBeat))).toBe(true);
+        });
+
+        it.each([
+            { startBeat: -1, endBeat: 4 },
+            { startBeat: 4, endBeat: 2 },
+            { startBeat: 0, endBeat: -1 },
+            { startBeat: -1, endBeat: -1 },
+            { startBeat: Number.NaN, endBeat: 4 },
+            { startBeat: 0, endBeat: Number.POSITIVE_INFINITY },
+            { startBeat: 0, endBeat: Number.NEGATIVE_INFINITY },
+            { startBeat: '0', endBeat: 4 },
+        ])('rejects malformed take range from $startBeat to $endBeat before hydration', ({ startBeat, endBeat }) => {
+            expect(isHydratableProjectData(withTakeRange(startBeat, endBeat))).toBe(false);
+        });
+    }
+);

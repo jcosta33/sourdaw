@@ -7,6 +7,7 @@ import { LEVAIN_SAMPLE_CHUNK_FLOATS } from '#/infra/audioWorklet/levainSampleChu
 
 import { installWorkletGlobals, makeChannels } from '../../testing/wasmViewGrowthHarness';
 
+import { descriptorChunkFixture } from './levainZoneDescriptorFixture';
 import { oneNoteZones, stageAndCommitBank } from './levainZoneTableHarness';
 
 // The shipped engine, driven through the shipped processor: a sample uploads in
@@ -53,7 +54,7 @@ function pcm(length: number, seed = 0): Float32Array {
 }
 
 function send(processor: LevainProcessorLike, data: unknown): void {
-    processor.port.onmessage?.({ data });
+    processor.port.onmessage?.({ data: descriptorChunkFixture(data) });
 }
 
 function posted(processor: LevainProcessorLike): Posted[] {

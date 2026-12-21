@@ -250,7 +250,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         relocateNoteExpression: vi.fn(),
         registerScheduledSource: vi.fn(),
         scheduleFaustNote: vi.fn(),
-        audioEngine: {
+        AudioEngineToken: {
             beginAudioPreviewIntent: () => ({
                 signal: new AbortController().signal,
                 isCurrent: () => true,
@@ -258,6 +258,14 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
             }),
             setTransportInfo: (...args: unknown[]) => transportPublications.push(args),
         },
+        readAudioEngine: () => ({
+            beginAudioPreviewIntent: () => ({
+                signal: new AbortController().signal,
+                isCurrent: () => true,
+                release: vi.fn(),
+            }),
+            setTransportInfo: (...args: unknown[]) => transportPublications.push(args),
+        }),
         stopAllScheduled: vi.fn(),
         cancelTrackAutomationRamps: vi.fn(),
         startAudioRecording: vi.fn(),
@@ -288,6 +296,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         // scheduler's own integration.
         readNativeEnginePlayheadSeconds: (): number | null => null,
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };
@@ -329,7 +340,9 @@ vi.mock('#/modules/Yeast/useCases', () => ({
     getYeastSchedulingLookahead: () => ({ earlyBeats: 0, lateBeats: 0 }),
 }));
 vi.mock('#/modules/Yeast/stores', () => ({ readYeastRack: () => ({ processors: [] }) }));
-vi.mock('../../ensureTrackStrips', () => ({ ensureTrackStrips: vi.fn() }));
+vi.mock('../../ensureTrackStrips', () => ({
+    ensureTrackStrips: vi.fn(() => ({ status: 'ready', externalPluginActivations: [], hostedEffectActivations: [] })),
+}));
 vi.mock('../../transportControls/stopActiveRecording', () => ({ stopActiveRecording: () => Promise.resolve() }));
 // scheduleMetronome and resetMetronomeBeat run for real: the seam anchor is
 // their window boundary too, and the click dedup they rely on is exactly the

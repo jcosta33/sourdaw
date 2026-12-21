@@ -53,6 +53,7 @@ export const changesCompSourceByActionType: { readonly [Type in AppActionType]: 
     setLoopEnabled: false,
     setMetronomeEnabled: false,
     restoreLoopRegion: false,
+    restoreTimeSignatureChanges: false,
     addClip: true,
     moveClip: true,
     restoreClipPlacement: true,

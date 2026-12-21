@@ -88,6 +88,9 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     isValidTakePlacement: vi.fn(() => {
         throw new Error('Unexpected take placement admission in a helper lifecycle test');
     }),
+    isValidTakeRange: vi.fn(() => {
+        throw new Error('Unexpected take range admission in a helper lifecycle test');
+    }),
     trackStore: {
         get value() {
             return mockTrackStoreValue.value;

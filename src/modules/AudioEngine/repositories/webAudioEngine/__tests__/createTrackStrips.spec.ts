@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { TrackNode } from '../../../engine/TrackNode';
 import { createRuntimeGraphRevision } from '../createRuntimeGraphRevision';
 import { createTrackStrips, type TrackStripsPorts } from '../createTrackStrips';
 
@@ -11,6 +12,7 @@ vi.mock('../../../engine/TrackNode', async (importActual) => {
         readonly dispose = vi.fn();
         readonly disposeLeavingProject = vi.fn();
         readonly setMute = vi.fn();
+        readonly setSoloGate = vi.fn();
         constructor(readonly trackId: string) {
             this.strip = { outputId: undefined, deviceNodes: [], gainNode: { trackId } };
         }
@@ -42,6 +44,7 @@ type FakeNode = {
     dispose: ReturnType<typeof vi.fn>;
     disposeLeavingProject: ReturnType<typeof vi.fn>;
     setMute: ReturnType<typeof vi.fn>;
+    setSoloGate: ReturnType<typeof vi.fn>;
 };
 
 function createStrips(overrides: Partial<TrackStripsPorts> = {}) {
@@ -78,7 +81,6 @@ function createStrips(overrides: Partial<TrackStripsPorts> = {}) {
         deviceCollaborators: {} as TrackStripsPorts['deviceCollaborators'],
         readTransportBuffer: () => null,
         getAdjustmentBusForTrack: () => null,
-        ensureTrackStripThroughEngine: vi.fn(),
         ...overrides,
     };
     const strips = createTrackStrips(ports);
@@ -100,6 +102,55 @@ describe('createTrackStrips', () => {
 
         expect(order).toEqual(['forget-pending:ghost', 'pads-of:ghost']);
         expect(runtimeGraph.current()).toBe(0);
+    });
+
+    it('routes a newly created bus strip to master when a live master strip exists', () => {
+        const { strips, node } = createStrips();
+        strips.ensureTrackStrip('master');
+        strips.ensureBusStrip('bus-1');
+        expect(node('bus-1').strip.outputId).toBe('master');
+    });
+
+    it('preserves an explicit hw_out route when wrapping an already-initialized bus strip', () => {
+        const { strips, node } = createStrips();
+        strips.ensureTrackStrip('master');
+        strips.ensureTrackStrip('bus-hw');
+        strips.setTrackOutput('bus-hw', 'hw_out');
+        strips.ensureBusStrip('bus-hw');
+        expect(node('bus-hw').strip.outputId).toBe('hw_out');
+    });
+
+    it('leaves outputId undefined when ensuring a bus strip with no live master strip present', () => {
+        const { strips, node } = createStrips();
+        strips.ensureBusStrip('bus-1');
+        expect(node('bus-1').strip.outputId).toBeUndefined();
+    });
+
+    it('leaves outputId undefined when ensuring master itself as a bus strip', () => {
+        const { strips, node } = createStrips();
+        strips.ensureBusStrip('master');
+        expect(node('master').strip.outputId).toBeUndefined();
+    });
+
+    it('disposes the paired TrackNode and cleans both maps if setOutput throws during ensureBusStrip', () => {
+        const { strips } = createStrips();
+        strips.ensureTrackStrip('master');
+        const setSpy = vi.spyOn(strips.trackNodes, 'set');
+        const spy = vi.spyOn(TrackNode.prototype, 'setOutput').mockImplementationOnce(() => {
+            throw new Error('setOutput failed');
+        });
+        let pairedNode: FakeNode | undefined;
+        try {
+            expect(() => strips.ensureBusStrip('bus-err')).toThrow('setOutput failed');
+            pairedNode = setSpy.mock.calls.find(([id]) => id === 'bus-err')?.[1] as unknown as FakeNode | undefined;
+        } finally {
+            spy.mockRestore();
+            setSpy.mockRestore();
+        }
+        expect(pairedNode).toBeDefined();
+        expect(pairedNode?.dispose).toHaveBeenCalledOnce();
+        expect(strips.trackNodes.has('bus-err')).toBe(false);
+        expect(strips.busNodes.has('bus-err')).toBe(false);
     });
 
     it('sweeps the removed strip routing, reroutes its sources to hw_out and takes its devices out', () => {
@@ -157,18 +208,28 @@ describe('createTrackStrips', () => {
         expect(node('b').nativeCarried).toBe(false);
     });
 
-    it('ensures the strip through the assembled engine before muting it', () => {
-        // The engine builds the strip on demand, so a mute sent before the
-        // ensure would find no strip and be lost.
-        const engine: { strips?: ReturnType<typeof createTrackStrips> } = {};
-        const ensureTrackStripThroughEngine = vi.fn((trackId: string) => engine.strips?.ensureTrackStrip(trackId));
-        const { strips, node } = createStrips({ ensureTrackStripThroughEngine });
-        engine.strips = strips;
+    it('forwards mute and solo-gate controls on an existing strip in order', () => {
+        const { strips, node } = createStrips();
+        strips.ensureTrackStrip('t1');
 
         strips.setTrackMute('t1', true);
+        strips.setTrackMute('t1', false);
+        strips.setTrackSoloGate('t1', true);
+        strips.setTrackSoloGate('t1', false);
 
-        expect(ensureTrackStripThroughEngine).toHaveBeenCalledExactlyOnceWith('t1');
-        expect(node('t1').setMute).toHaveBeenCalledExactlyOnceWith(true);
+        expect(node('t1').setMute.mock.calls).toEqual([[true], [false]]);
+        expect(node('t1').setSoloGate.mock.calls).toEqual([[true], [false]]);
+    });
+
+    it('does not materialize bare strips for mute, unmute, or solo-gate updates on an absent strip', () => {
+        const { strips } = createStrips();
+
+        strips.setTrackMute('cold-bus', true);
+        strips.setTrackMute('cold-bus', false);
+        strips.setTrackSoloGate('cold-bus', false);
+        strips.setTrackSoloGate('cold-bus', true);
+
+        expect(strips.trackNodes.has('cold-bus')).toBe(false);
     });
 
     it('refuses an output route to an absent destination and leaves the output alone', () => {

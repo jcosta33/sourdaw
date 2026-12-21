@@ -2,7 +2,7 @@ import { renderHook, act, waitFor, cleanup } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach, afterEach, afterAll } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
-import * as engineApi from '#/modules/AudioEngine/useCases';
+import * as barrelApi from '#/modules/AudioEngine/useCases';
 import { auditionOutputStore } from '#/modules/ControlRoom/stores';
 
 import { usePreviewAudio } from '../usePreviewAudio';
@@ -134,12 +134,15 @@ function previewBuffer(): AudioBuffer {
     return webAudio.buffer();
 }
 
+// The engine every test drives, built once over the spec's stubbed AudioContext and registered per test.
+const engineApi = { ...barrelApi, audioEngine: barrelApi.createAudioEngine() };
 type Engine = typeof engineApi.audioEngine;
 const fixture: { engine: Engine | null } = { engine: engineApi.audioEngine };
 let mockContext: ReturnType<typeof webAudio.freshNodes>;
 
 describe('usePreviewAudio', () => {
     beforeEach(() => {
+        engineApi.registerAudioEngine(engineApi.audioEngine);
         vi.restoreAllMocks();
         auditionOutputStore.set('main');
         Object.assign(webAudio.ctx.destination, { maxChannelCount: 2 });
@@ -170,8 +173,8 @@ describe('usePreviewAudio', () => {
     });
 
     it('refuses a Cue route without its engine admission before allocating a source', () => {
-        const previewIntent = engineApi.beginAudioPreviewIntent();
-        const result = engineApi.playAudioBufferPreview({
+        const previewIntent = barrelApi.beginAudioPreviewIntent();
+        const result = barrelApi.playAudioBufferPreview({
             buffer: previewBuffer(),
             intent: previewIntent,
             route: 'cue',
@@ -350,7 +353,7 @@ describe('usePreviewAudio', () => {
     });
 
     it('validates preview gain and retires the setter with its engine intent', () => {
-        const preview = engineApi.playAudioBufferPreview({ buffer: previewBuffer(), gain: 0.7, onEnded: vi.fn() });
+        const preview = barrelApi.playAudioBufferPreview({ buffer: previewBuffer(), gain: 0.7, onEnded: vi.fn() });
         if (!preview) {
             throw new Error('Expected admitted preview');
         }
@@ -509,7 +512,7 @@ describe('usePreviewAudio', () => {
             const { source } = mockContext;
             const dispose = vi.fn();
             const onEnded = vi.fn();
-            const playback = engineApi.playAudioBufferPreview({
+            const playback = barrelApi.playAudioBufferPreview({
                 buffer: previewBuffer(),
                 onEnded,
                 schedule: ({ stop }) => {
@@ -542,7 +545,7 @@ describe('usePreviewAudio', () => {
         });
 
         expect(() =>
-            engineApi.playAudioBufferPreview({
+            barrelApi.playAudioBufferPreview({
                 buffer: previewBuffer(),
                 onEnded,
                 schedule: () => ({
@@ -938,7 +941,7 @@ describe('usePreviewAudio', () => {
             original = { ...intent, ready: ready.promise, release: vi.fn(intent.release) };
             return original;
         });
-        const playback = vi.spyOn(engineApi, 'playAudioBufferPreview');
+        const playback = vi.spyOn(barrelApi, 'playAudioBufferPreview');
         let currentContract = true;
         preset.render.mockResolvedValueOnce({ buffer: previewBuffer(), isCurrent: () => currentContract });
         const { result } = renderHook(() => usePreviewAudio());
@@ -983,7 +986,7 @@ describe('usePreviewAudio', () => {
             ...beginOriginal(),
             ready: ready.promise,
         }));
-        const playback = vi.spyOn(engineApi, 'playAudioBufferPreview');
+        const playback = vi.spyOn(barrelApi, 'playAudioBufferPreview');
         preset.render.mockResolvedValueOnce({ buffer: previewBuffer(), isCurrent: () => true });
         const { result } = renderHook(() => usePreviewAudio());
         act(() => result.current.play('a', { kind: 'preset', presetId: 'a' }));
@@ -1041,7 +1044,7 @@ describe('usePreviewAudio', () => {
                 ...beginOriginal(),
                 ready: ready.promise,
             }));
-            const playback = vi.spyOn(engineApi, 'playAudioBufferPreview');
+            const playback = vi.spyOn(barrelApi, 'playAudioBufferPreview');
             preset.render.mockResolvedValueOnce({ buffer: previewBuffer(), isCurrent: () => true });
             const { result, unmount } = renderHook(() => usePreviewAudio());
             act(() => result.current.play('a', { kind: 'preset', presetId: 'a' }));
@@ -1094,7 +1097,7 @@ describe('usePreviewAudio', () => {
             original = { ...beginOriginal(), ready: ready.promise };
             return original;
         });
-        const playback = vi.spyOn(engineApi, 'playAudioBufferPreview');
+        const playback = vi.spyOn(barrelApi, 'playAudioBufferPreview');
         preset.render.mockResolvedValueOnce({ buffer: previewBuffer(), isCurrent: () => true });
         const { result } = renderHook(() => usePreviewAudio());
         act(() => result.current.play('a', { kind: 'preset', presetId: 'a' }));
@@ -1130,7 +1133,7 @@ describe('usePreviewAudio', () => {
                 ...beginOriginal(),
                 ready: ready.promise,
             }));
-            const playback = vi.spyOn(engineApi, 'playAudioBufferPreview');
+            const playback = vi.spyOn(barrelApi, 'playAudioBufferPreview');
             preset.render.mockReturnValueOnce(held.promise);
             const { result } = renderHook(() => usePreviewAudio());
             act(() => result.current.play('a', { kind: 'preset', presetId: 'a' }));

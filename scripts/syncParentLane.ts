@@ -24,6 +24,7 @@ import {
 } from './laneStackForkMarkers.ts';
 import { fail, PR_STATE } from './prContract.ts';
 import { isAncestorCommit, parsePublishWorktrees, resolveAuthorLane, trustedPublishRuntime } from './publishLane.ts';
+import { runSharedConfigWrite, sharedConfigWriteEnv } from './sharedGitConfig.ts';
 import {
     assertStackAcyclic,
     parseHistoricalPullRequest,
@@ -384,7 +385,14 @@ export function historicalAdmissionShellPort(
         markers: () => readLaneStackForkMarkers(branch, local),
         saveReceipt: (receipt) => installExclusiveJson(`${laneStackPath(primaryRoot, branch)}.admission.json`, receipt),
         // Matching resumptions replace only their exact value; foreign values and duplicates remain visible.
-        addMarker: (fork) => run(gitPath, ['config', '--fixed-value', key, fork, fork], { cwd: lane, env: localEnv }),
+        addMarker: (fork) => {
+            runSharedConfigWrite(() =>
+                run(gitPath, ['config', '--fixed-value', key, fork, fork], {
+                    cwd: lane,
+                    env: sharedConfigWriteEnv(localEnv),
+                })
+            );
+        },
         installDescriptor: (descriptor) => installExclusiveJson(laneStackPath(primaryRoot, branch), descriptor),
         readStack: (ref) => readRegisteredLaneStack(primaryRoot, ref, local),
     };
@@ -489,10 +497,10 @@ export function syncParentShellPort(input: {
         run: (args) => run(gitPath, args, { cwd: primaryRoot, env: session.env }),
     };
     const credential = { token: session.env.GH_TOKEN ?? '', helperDir: session.configDir };
-    const fetch = (ref: string) =>
+    const fetchIsolatedCommit = (refspec: string, targetRef: string) =>
         withIsolatedGitTransport(primaryGit, credential, (transport) => {
-            transport.run(['fetch', GITHUB_HTTPS_REMOTE, ref]);
-            return transport.capture(['rev-parse', '--verify', 'FETCH_HEAD^{commit}']);
+            transport.run(['fetch', '--no-tags', GITHUB_HTTPS_REMOTE, refspec]);
+            return transport.capture(['rev-parse', '--verify', `${targetRef}^{commit}`]);
         });
     const disabledHooks = join(session.configDir, 'disabled-hooks');
     mkdirSync(disabledHooks, { recursive: true });
@@ -508,15 +516,15 @@ export function syncParentShellPort(input: {
             }
             return local(['status', '--porcelain=v1', '--untracked-files=all']) === '';
         },
-        main: () => {
-            fetch('+refs/heads/main:refs/remotes/origin/main');
-            return local(['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}']);
-        },
+        main: () => fetchIsolatedCommit('+refs/heads/main:refs/remotes/origin/main', 'refs/remotes/origin/main'),
         parents: (branch) =>
             parseStackParents(capture(ghPath, stackParentQuery(branch), { cwd: primaryRoot, env: session.env })),
         isAncestor: (ancestor, descendant) => isAncestorCommit(lane, ancestor, descendant, localEnv, gitPath),
         fetchParent: (_branch, expectedHead) => {
-            const fetched = fetch(expectedHead);
+            const fetched = fetchIsolatedCommit(
+                `+${expectedHead}:refs/sourdaw/fetch-parent`,
+                'refs/sourdaw/fetch-parent'
+            );
             if (fetched !== expectedHead) {
                 fail('stack parent moved during fetch');
             }

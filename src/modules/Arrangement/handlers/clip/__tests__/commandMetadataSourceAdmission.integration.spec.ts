@@ -50,6 +50,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import {
+    getChordTrackHandlers,
     getMidiGrooveHandlers,
     getMidiNoteTransformHandlers,
     isValidMidiTimeStateRestorePlan,
@@ -190,6 +191,7 @@ describe('completed command metadata and audio source admission', () => {
             getAutomationHandlers(),
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
             getMidiNoteTransformHandlers(),
+            getChordTrackHandlers(),
             getMidiGrooveHandlers(),
             getProjectHandlers(),
             getTransportHandlers(),

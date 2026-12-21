@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
 // unregistered event bus and a diverged undo would surface as a crash instead of a failed assertion.
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { defaultTrackState } from '#/modules/Arrangement/stores';
 import {
     addClip,
@@ -21,7 +22,7 @@ import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { getAutomationHandlers } from '#/modules/Automation/useCases';
 import { getDrumPreviewBranchHandlers } from '#/modules/CrdtDocument/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
-import { getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { getChordTrackHandlers, getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { getProjectHandlers } from '#/modules/Project/useCases';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
@@ -104,6 +105,7 @@ function registerAllProductionHandlers(): void {
         getAutomationHandlers(),
         getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
         getMidiNoteTransformHandlers(),
+        getChordTrackHandlers(),
         getMidiGrooveHandlers(),
         getProjectHandlers(),
         getTransportHandlers(),
@@ -164,6 +166,7 @@ function resetActionHistoryMetadataPort(): void {
 describe('addNotes command registration', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         clearHandlerRegistry();
         registerHandlerMap(getMidiNoteTransformHandlers());
         resetActionHistoryMetadataPort();

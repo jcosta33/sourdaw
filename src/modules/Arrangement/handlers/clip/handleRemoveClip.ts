@@ -28,9 +28,11 @@ import { rippleDeleteClips } from '../../useCases/rippleDelete/rippleDeleteClips
 
 import { captureClipReplayPublication } from './captureClipReplayPublication';
 import { createdClipMidiCapture } from './createdClipMidiCapture';
+import { describeProtectedClipLocation } from './describeProtectedTarget';
 import { isRemoveClipSessionPayload } from './isRemoveClipSessionPayload';
 import { pairedInverseForRedo } from './takeRetirementRedo';
 import { isRemoveClipSessionEntry } from './validateClipEditSessionEntries';
+import { admitWriteTargets, findWriteProtectionRefusal } from './writeProtection';
 
 // Minimal structural clip shape used to widen a concrete Clip into the structural
 // `ClipSnapshot` carried by the `restoreClip` inverse action payload.
@@ -286,6 +288,42 @@ function batchMembersAreIndependent(action: RemoveClipAction, context: HandlerVa
     );
 }
 
+function isRemoveClipAction(member: AppAction): member is RemoveClipAction {
+    return member.type === 'removeClip';
+}
+
+/**
+ * The protection refusal for every clip a delete batch names, so the whole gesture refuses
+ * before its first member writes and the musician sees every protected clip.
+ */
+function findRemovalProtectionRefusal(action: RemoveClipAction, context: HandlerValidationContext): string | null {
+    const namedClipIds = context.actions.filter(isRemoveClipAction).map((member) => member.payload.clipId);
+    const clipIds = [...new Set(namedClipIds.includes(action.payload.clipId) ? namedClipIds : [action.payload.clipId])];
+    const refusals = clipIds.flatMap((clipId) => {
+        const refusal = findWriteProtectionRefusal({ clipIds: [clipId] });
+        return refusal === null ? [] : [{ clipId, refusal }];
+    });
+    if (refusals.length === 0) {
+        return null;
+    }
+    if (clipIds.length === 1) {
+        return refusals[0]?.refusal ?? null;
+    }
+    const tracks = getTrackStoreState()?.tracks ?? [];
+    return refusals
+        .map(({ clipId, refusal }) => {
+            if (!refusal.startsWith('Track ')) {
+                return refusal;
+            }
+            const owner = tracks.find((track) => track.clips.some((clip) => clip.id === clipId));
+            const clip = owner?.clips.find((candidate) => candidate.id === clipId);
+            return owner && clip
+                ? `${refusal} and holds ${describeProtectedClipLocation(clip, owner, tracks)}`
+                : refusal;
+        })
+        .join('; ');
+}
+
 function prepareRemovalCapturePublication(
     alpha: RemoveClipAction,
     context: HandlerValidationContext | undefined,
@@ -364,6 +402,9 @@ function prepareRemovalCapturePublication(
 }
 
 export const handleRemoveClip: ActionHandler<RemoveClipAction> = createHandler<'removeClip'>({
+    admitForwardDispatch: admitWriteTargets((action: RemoveClipAction) => ({
+        clipIds: [action.payload.clipId],
+    })),
     validateSessionEntry: (entry) => {
         if (!isRemoveClipSessionEntry(entry)) {
             return false;
@@ -388,7 +429,9 @@ export const handleRemoveClip: ActionHandler<RemoveClipAction> = createHandler<'
             false) &&
         !hasForeignPendingProjectWrites() &&
         admittedRedoTarget(action, context) &&
-        batchMembersAreIndependent(action, context),
+        batchMembersAreIndependent(action, context) &&
+        findRemovalProtectionRefusal(action, context) === null,
+    validationRefusalReason: findRemovalProtectionRefusal,
     execute: (alpha, context) => {
         const trackId = findOwningTrackId(alpha.payload.clipId);
         if (!trackId) {

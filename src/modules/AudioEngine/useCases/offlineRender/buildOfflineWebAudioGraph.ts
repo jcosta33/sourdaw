@@ -1,4 +1,6 @@
+import { type Track } from '#/modules/Arrangement/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
+import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
 import { createExportError } from '../../errors/ExportError';
 import { type AudioGraphApplyResult, type AudioGraphCommand } from '../../models/AudioGraphBackend';
@@ -9,8 +11,10 @@ import { type LatencyCompensationInput } from '../latencyCompensation/compensati
 
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
 import { checkCancel } from './checkCancel';
+import { collectDisabledOutputSinks } from './collectDisabledOutputSinks';
 import { composeOfflineStripLevel } from './composeOfflineStripLevel';
 import { connectOfflineToasterPadRoutes } from './connectOfflineToasterPadRoutes';
+import { createDisabledSinkStripCommand } from './createDisabledSinkStripCommand';
 import { createOfflineAdjustmentBusChain } from './createOfflineAdjustmentBusChain';
 import { type WebAudioOfflineBackend } from './createWebAudioOfflineBackend';
 import { resolveTrackAdjustmentComposition } from './offlineAdjustmentLayers';
@@ -53,16 +57,38 @@ function assertBatchApplied(result: AudioGraphApplyResult, attempt: string): voi
     throw createExportError(`The audio backend refused to ${attempt}: ${result.reason}`);
 }
 
+async function routeDisabledOutputSinks({
+    backend,
+    disabledSinks,
+    trackStripsById,
+}: {
+    backend: WebAudioOfflineBackend;
+    disabledSinks: readonly Track[];
+    trackStripsById: ReadonlyMap<string, OfflineTrackStrip>;
+}): Promise<void> {
+    for (const sink of disabledSinks) {
+        if (!trackStripsById.has(sink.id)) {
+            continue;
+        }
+        const routingResult = await backend.apply({
+            schemaVersion: 1,
+            commands: [{ kind: 'set-track-output', trackId: sink.id, target: { kind: 'master' } }],
+        });
+        assertBatchApplied(routingResult, `route the output of disabled sink track "${sink.name}"`);
+    }
+}
+
 async function routeOfflineStrips(
     { backend, plan }: GraphInput,
     trackStripsById: ReadonlyMap<string, OfflineTrackStrip>,
-    busStripsById: ReadonlyMap<string, OfflineBusStrip>
+    busStripsById: ReadonlyMap<string, OfflineBusStrip>,
+    disabledSinks: readonly Track[]
 ) {
     const { allRenderableTracks } = plan;
+    const disabledSinkIds = new Set(disabledSinks.map((sink) => sink.id));
     const sendAutomationParamsByTrack = new Map<string, ReadonlyMap<string, AudioParam>>();
     for (const track of allRenderableTracks) {
-        const strip = trackStripsById.get(track.id);
-        if (!strip) {
+        if (!trackStripsById.has(track.id)) {
             continue;
         }
 
@@ -79,13 +105,15 @@ async function routeOfflineStrips(
             schemaVersion: 1,
             commands: [
                 { kind: 'set-track-output', trackId: track.id, target: outputTarget },
-                ...track.sends.map((send): AudioGraphCommand => ({
-                    kind: 'add-send',
-                    trackId: track.id,
-                    busId: send.busId,
-                    tap: send.preFader ? 'pre-fader' : 'post-fader',
-                    level: send.level,
-                })),
+                ...track.sends
+                    .filter((send) => !disabledSinkIds.has(send.busId))
+                    .map((send): AudioGraphCommand => ({
+                        kind: 'add-send',
+                        trackId: track.id,
+                        busId: send.busId,
+                        tap: send.preFader ? 'pre-fader' : 'post-fader',
+                        level: send.level,
+                    })),
             ],
         });
         assertBatchApplied(routingResult, `route the output and sends of track "${track.name}"`);
@@ -95,6 +123,7 @@ async function routeOfflineStrips(
         }
     }
 
+    await routeDisabledOutputSinks({ backend, disabledSinks, trackStripsById });
     return sendAutomationParamsByTrack;
 }
 
@@ -121,6 +150,7 @@ function insertAdjustmentBusChains({
     masterNode: AudioNode;
     onWarning?: OfflineRenderOptions['onWarning'];
 }): void {
+    const sum = offlineDeterministicSum(offlineCtx);
     let warnedMovingDsp = false;
     for (const track of plan.allRenderableTracks) {
         const strip = trackStripsById.get(track.id);
@@ -156,13 +186,13 @@ function insertAdjustmentBusChains({
             targetNode = trackStripsById.get(outputTarget.trackId)?.inputNode ?? masterNode;
         }
         try {
-            strip.outputNode.disconnect(targetNode);
+            sum.disconnect(strip.outputNode, targetNode);
         } catch {
             // The edge `set-track-output` wired is the one being replaced; if
             // it was already gone there is nothing to unwind.
         }
         const buses = createOfflineAdjustmentBusChain({ context: offlineCtx, layers: steadyDsp });
-        wireAdjustmentBusChain(strip.outputNode, buses, targetNode);
+        wireAdjustmentBusChain(strip.outputNode, buses, targetNode, offlineCtx);
     }
 }
 
@@ -266,38 +296,22 @@ function resolveTrackCompositionsForRender(
     };
 }
 
-export async function buildOfflineWebAudioGraph(args: GraphInput) {
-    const { input, plan, offlineCtx, backend, masterNode, onWarning, abortSignal } = args;
+async function createRenderableStrips({
+    plan,
+    backend,
+    compositionsByTrackId,
+    trackStripsById,
+    busStripsById,
+    abortSignal,
+}: {
+    plan: ReturnType<typeof resolveOfflineMixPlan>;
+    backend: WebAudioOfflineBackend;
+    compositionsByTrackId: ReadonlyMap<string, ReturnType<typeof resolveTrackAdjustmentComposition>>;
+    trackStripsById: Map<string, OfflineTrackStrip>;
+    busStripsById: Map<string, OfflineBusStrip>;
+    abortSignal?: AbortSignal;
+}): Promise<void> {
     const { allRenderableTracks, contributingTrackIds, soloGatedByTrackId, vcaMultiplierByTrackId } = plan;
-    const sidechainRoutes = input.scheduling.latency.routes;
-    const trackStripsById = new Map<string, OfflineTrackStrip>();
-    const busStripsById = new Map<string, OfflineBusStrip>();
-    // A live view of the backend's own map, not a copy: sidechain routing,
-    // Toaster routing, clip scheduling and the runtime-failure sweep all read
-    // exactly the set of devices `dispose()` will destroy, so the read model
-    // and the teardown root cannot diverge.
-    const deviceEntriesByTrack = backend.getDeviceEntriesByTrack();
-    // Before any strip exists: both out-of-band devices build their worklet
-    // node synchronously inside `createOfflineTrackStrip`, so a module
-    // registered afterwards is registered too late and the device degrades
-    // to its fallback. Shared with the stem path and the freeze path — the
-    // three used to carry this ordering constraint in three copies, and the
-    // freeze path carried neither prepare at all.
-    await prepareOfflineContext({
-        offlineCtx,
-        tracks: allRenderableTracks,
-        onWarning,
-    });
-
-    // One snapshot of the adjustment-layer stack for the whole render: every
-    // strip seed and every scheduled curve below reads the same layers,
-    // however long the render takes.
-    const {
-        layers: adjustmentLayers,
-        allTrackIds,
-        compositionsByTrackId,
-    } = resolveTrackCompositionsForRender(plan, input.sampleRate);
-
     for (const track of allRenderableTracks) {
         checkCancel(abortSignal);
         const vcaMultiplier = vcaMultiplierByTrackId.get(track.id) ?? 1;
@@ -340,14 +354,101 @@ export async function buildOfflineWebAudioGraph(args: GraphInput) {
             busStripsById.set(track.id, busStrip);
         }
     }
+}
+
+async function createDisabledSinkStrips({
+    backend,
+    disabledSinks,
+    trackStripsById,
+    busStripsById,
+    abortSignal,
+}: {
+    backend: WebAudioOfflineBackend;
+    disabledSinks: readonly Track[];
+    trackStripsById: Map<string, OfflineTrackStrip>;
+    busStripsById: Map<string, OfflineBusStrip>;
+    abortSignal?: AbortSignal;
+}): Promise<void> {
+    for (const sink of disabledSinks) {
+        checkCancel(abortSignal);
+        const stripResult = await backend.apply({
+            schemaVersion: 1,
+            commands: [createDisabledSinkStripCommand(sink)],
+        });
+        assertBatchApplied(stripResult, `build the disabled sink strip for track "${sink.name}"`);
+        const strip = backend.getTrackStrip(sink.id);
+        if (!strip) {
+            continue;
+        }
+        trackStripsById.set(sink.id, strip);
+        if (sink.kind === 'bus') {
+            const busStrip = backend.getBusStrip(sink.id);
+            if (busStrip) {
+                busStripsById.set(sink.id, busStrip);
+            }
+        }
+    }
+}
+
+export async function buildOfflineWebAudioGraph(args: GraphInput) {
+    const { input, plan, offlineCtx, backend, masterNode, onWarning, abortSignal } = args;
+    const { allRenderableTracks } = plan;
+    const sidechainRoutes = input.scheduling.latency.routes;
+    const trackStripsById = new Map<string, OfflineTrackStrip>();
+    const busStripsById = new Map<string, OfflineBusStrip>();
+    // A live view of the backend's own map, not a copy: sidechain routing,
+    // Toaster routing, clip scheduling and the runtime-failure sweep all read
+    // exactly the set of devices `dispose()` will destroy, so the read model
+    // and the teardown root cannot diverge.
+    const deviceEntriesByTrack = backend.getDeviceEntriesByTrack();
+    // Before any strip exists: both out-of-band devices build their worklet
+    // node synchronously inside `createOfflineTrackStrip`, so a module
+    // registered afterwards is registered too late and the device degrades
+    // to its fallback. Shared with the stem path and the freeze path — the
+    // three used to carry this ordering constraint in three copies, and the
+    // freeze path carried neither prepare at all.
+    await prepareOfflineContext({
+        offlineCtx,
+        tracks: allRenderableTracks,
+        onWarning,
+    });
+
+    // One snapshot of the adjustment-layer stack for the whole render: every
+    // strip seed and every scheduled curve below reads the same layers,
+    // however long the render takes.
+    const {
+        layers: adjustmentLayers,
+        allTrackIds,
+        compositionsByTrackId,
+    } = resolveTrackCompositionsForRender(plan, input.sampleRate);
+
+    await createRenderableStrips({
+        plan,
+        backend,
+        compositionsByTrackId,
+        trackStripsById,
+        busStripsById,
+        abortSignal,
+    });
+
+    const projectTracks = plan.renderContext.tracks?.tracks ?? [];
+    const disabledSinks = collectDisabledOutputSinks(allRenderableTracks, projectTracks);
+    await createDisabledSinkStrips({
+        backend,
+        disabledSinks,
+        trackStripsById,
+        busStripsById,
+        abortSignal,
+    });
 
     connectOfflineToasterPadRoutes({
-        tracks: plan.renderContext.tracks?.tracks ?? [],
+        tracks: projectTracks,
         trackStripsById,
         deviceEntriesByTrack,
     });
     connectOfflineSidechainRoutes({
         offlineCtx,
+        connector: offlineDeterministicSum(offlineCtx),
         routes: sidechainRoutes,
         trackStripsById,
         deviceEntriesByTrack,
@@ -356,7 +457,7 @@ export async function buildOfflineWebAudioGraph(args: GraphInput) {
         keyDelaySecFor: (route) => getSidechainKeyDelay(route, input.scheduling.latency),
     });
 
-    const sendAutomationParamsByTrack = await routeOfflineStrips(args, trackStripsById, busStripsById);
+    const sendAutomationParamsByTrack = await routeOfflineStrips(args, trackStripsById, busStripsById, disabledSinks);
 
     insertAdjustmentBusChains({
         offlineCtx,

@@ -1,14 +1,17 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
+import {
+    RECORDING_RING_CONTROL_BYTES,
+    RECORDING_RING_CONTROL_INTS,
+    RECORDING_RING_SEQUENCE_INDEX,
+} from '#/infra/audioWorklet/recordingRingLayout';
+
 import { acquireRingChunk } from '../../models/RecordingRingChunk';
 import {
     beginRecordingRingWrite,
     clearRecordingSampleZeroContextFrame,
     completeRecordingRingWrite,
     publishInvalidRecordingInput,
-    RECORDING_RING_CONTROL_BYTES,
-    RECORDING_RING_CONTROL_INTS,
-    RECORDING_RING_SEQUENCE_INDEX,
     storeRecordingSampleCount,
     storeRecordingSampleZeroContextFrame,
 } from '../../models/RecordingRingProtocol';
@@ -794,6 +797,18 @@ describe('recordingWorker ring overrun drop policy', () => {
         publishCount(control, 6);
         return sab;
     }
+
+    it('reports denied storage acquisition without ready or finalized output', async () => {
+        (navigator as unknown as { storage: unknown }).storage = {
+            getDirectory: () => Promise.reject(new DOMException('denied', 'SecurityError')),
+        };
+        const { sab } = makeRing(4);
+        sendToWorker({ type: 'init', sab, sampleRate: 48000, tempFile: 'rec-tmp-denied.pcm' });
+
+        const error = await waitFor('error');
+        expect(String(error.message)).toMatch(/denied/i);
+        expect(messages.some((message) => message.type === 'ready' || message.type === 'finalized')).toBe(false);
+    });
 
     it('abandons the take when a poll drain discovers the overrun', async () => {
         sendToWorker({ type: 'init', sab: lappedRingSab(), sampleRate: 48000, tempFile: 'rec-tmp-take.pcm' });

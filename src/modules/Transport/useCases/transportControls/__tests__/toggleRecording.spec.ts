@@ -14,6 +14,8 @@ import { recordingLifecycle } from '../recordingLifecycle';
 import { resolveRollStartBeat } from '../resolveRollStartBeat';
 import { toggleRecording } from '../toggleRecording';
 
+import type { EnsureTrackStripsResult } from '../../ensureTrackStrips';
+
 type TestRecordingBuffer = {
     duration: number;
 };
@@ -59,7 +61,10 @@ const mocks = vi.hoisted(() => {
         scheduleClick: vi.fn<(...args: unknown[]) => void>(),
         resumeEngine: vi.fn<() => Promise<void>>(),
         notifyUser: vi.fn<(...args: unknown[]) => void>(),
-        ensureTrackStrips: vi.fn<() => void>(),
+        ensureTrackStrips: vi.fn<() => EnsureTrackStripsResult>(() => ({
+            status: 'ready',
+            externalPluginActivations: [],
+        })),
         getAudioContext: vi.fn<() => { currentTime: number; baseLatency: number; outputLatency: number }>(),
         getTrackStoreState: vi.fn<() => TestTrackState | null>(() => ({ tracks: [] })),
         commitRecording: vi.fn<
@@ -178,11 +183,16 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     ensureCachedAudioBuffersDurable: vi.fn(),
     createNativeRecordingCaptureClock: () => ({ last: null, read: () => ({ carrier: 'browser' as const }) }),
-    audioEngine: {
+    AudioEngineToken: {
         beginAudioPreviewIntent: previewIntents.beginOrdinary,
         beginExclusiveAudioPreviewIntent: previewIntents.beginExclusive,
         setTransportInfo: vi.fn(),
     },
+    readAudioEngine: () => ({
+        beginAudioPreviewIntent: previewIntents.beginOrdinary,
+        beginExclusiveAudioPreviewIntent: previewIntents.beginExclusive,
+        setTransportInfo: vi.fn(),
+    }),
     resumeEngine: mocks.resumeEngine,
     getAudioContext: mocks.getAudioContext,
     scheduleClick: mocks.scheduleClick,
@@ -233,6 +243,7 @@ describe('toggleRecording', () => {
         // resumeEngine returns Promise<void>; default to resolved so the `.catch`
         // chain in the count-in path has a thenable.
         mocks.resumeEngine.mockResolvedValue(undefined);
+        mocks.ensureTrackStrips.mockReturnValue({ status: 'ready', externalPluginActivations: [] });
         sampleZeroFrame = 0;
         mocks.startAudioRecording.mockImplementation(() => {
             sampleZeroFrame = Math.round(audioClock.currentTime * 48000);
@@ -614,9 +625,12 @@ describe('toggleRecording', () => {
             endBeat: 14,
         });
 
-        // A delivered take is kept: no retirement and no failure notice.
+        // A delivered take is kept, with only the browser capture limit notice.
         expect(mocks.discardRecording).not.toHaveBeenCalled();
-        expect(mocks.notifyUser).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Browser recording in Arrangement captures one input channel per audio track.',
+            'info'
+        );
     });
 
     it('holds the take resident from before its cache write until its commit settles (#6003)', async () => {
@@ -1704,6 +1718,83 @@ describe('toggleRecording', () => {
             });
             expect(mocks.startRecording).toHaveBeenCalledWith(undefined, expect.any(Function));
             expect(updateTransportState).toHaveBeenCalledWith({ isRecording: true });
+        });
+
+        it('rejects count-in recording when strip bootstrap fails without arming clicks or timers, and allows retry', async () => {
+            mocks.getTrackStoreState.mockReturnValue({ tracks: armedAudioTrack() });
+            vi.mocked(getTransportState).mockReturnValue({
+                ...defaultTransportState,
+                isPlaying: false,
+                isRecording: false,
+                countInEnabled: true,
+                countInBars: 1,
+                timeSignatureNumerator: 4,
+                timeSignatureDenominator: 4,
+                playheadPosition: 0,
+            });
+            mocks.ensureTrackStrips.mockReturnValueOnce({
+                status: 'failed',
+                reason: 'The project has an ambiguous bus owner',
+            });
+
+            toggleRecording();
+
+            expect(mocks.ensureTrackStrips).toHaveBeenCalledOnce();
+            expect(mocks.scheduleClick).not.toHaveBeenCalled();
+            expect(mocks.startAudioRecording).not.toHaveBeenCalled();
+            expect(mocks.startRecording).not.toHaveBeenCalled();
+            expect(mocks.startPlayback).not.toHaveBeenCalled();
+            expect(updateTransportState).not.toHaveBeenCalled();
+            expect(recordingLifecycle.hasPendingRecordingStart()).toBe(false);
+            expect(recordingLifecycle.countInTimerId).toBeNull();
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                expect.stringContaining('The project has an ambiguous bus owner'),
+                'error'
+            );
+
+            elapse(2000);
+            await Promise.resolve();
+
+            expect(mocks.scheduleClick).not.toHaveBeenCalled();
+            expect(mocks.startRecording).not.toHaveBeenCalled();
+            expect(mocks.startAudioRecording).not.toHaveBeenCalled();
+            expect(mocks.startPlayback).not.toHaveBeenCalled();
+            expect(updateTransportState).not.toHaveBeenCalled();
+
+            toggleRecording();
+
+            expect(mocks.scheduleClick).toHaveBeenCalledTimes(4);
+            elapse(2000);
+            await vi.waitFor(() => expect(mocks.startRecording).toHaveBeenCalledOnce());
+            expect(mocks.startAudioRecording).toHaveBeenCalledOnce();
+        });
+
+        it('does not schedule count-in clicks after preview restoration when strip bootstrap failed', async () => {
+            const restored = Promise.withResolvers<void>();
+            previewIntents.beginExclusive();
+            previewIntents.holdRestoration(restored.promise);
+            mocks.getTrackStoreState.mockReturnValue({ tracks: armedAudioTrack() });
+            vi.mocked(getTransportState).mockReturnValue({
+                ...defaultTransportState,
+                isPlaying: false,
+                isRecording: false,
+                countInEnabled: true,
+                countInBars: 1,
+                timeSignatureNumerator: 4,
+                timeSignatureDenominator: 4,
+                playheadPosition: 0,
+            });
+            mocks.ensureTrackStrips.mockReturnValueOnce({
+                status: 'failed',
+                reason: 'The project has an ambiguous bus owner',
+            });
+
+            toggleRecording();
+            restored.resolve();
+            await vi.advanceTimersByTimeAsync(0);
+
+            expect(recordingLifecycle.hasPendingRecordingStart()).toBe(false);
+            expect(mocks.scheduleClick).not.toHaveBeenCalled();
         });
     });
 });

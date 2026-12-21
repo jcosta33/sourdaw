@@ -1,5 +1,6 @@
+import { RECORDING_RING_CONTROL_BYTES } from '#/infra/audioWorklet/recordingRingLayout';
+
 import { overdubPageByteLength, OVERDUB_POLL_MS } from '../models/LoopStationOverdubPages';
-import { RECORDING_RING_CONTROL_BYTES } from '../models/RecordingRingProtocol';
 
 import type { OverdubPageOptions, OverdubPreviewInit } from '../models/LoopStationOverdubPages';
 

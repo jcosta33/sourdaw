@@ -38,6 +38,7 @@ import {
     CLAUSE_HEAD,
     CLAUSE_JOINING_AMPERSAND,
     KEEP,
+    NOT_PERMITTED,
     PURPOSE_HEAD,
     RELEASED_GERUND,
     SCOPE_WORD,
@@ -3658,9 +3659,26 @@ describe('reading only governed protections and whole object names', () => {
         "you don't need to stop the mix from getting wider",
         'no need to prevent the vocal from getting louder',
         "there's no need to leave the width alone",
-        // a negation right before the keep permits the move too
+        // a negation right before the keep permits the move too, past comma-set stressing adverbs
         "don't keep the mix from getting wider",
+        "don't, ever, keep the mix wide",
+        "don't, ever, keep the vocal bright",
+        "don't really, keep the vocal bright",
+        "don't, ever , keep the vocal bright",
+        "don't , ever , keep the vocal bright",
+        "don't, ever\t, keep the vocal bright",
+        "don't\t, ever\t, keep the vocal bright",
+        "don't, ever, keep the mix from getting wider",
+        "don't, ever , keep the mix from getting wider",
         // the held-noun keep, the same-level keep and the low-end keep read the same guard
+        "don't, ever, keep the level of the vocal",
+        "don't, ever , keep the level of the vocal",
+        "don't, ever, keep the Keys at the same level",
+        "don't, ever , keep the Keys at the same level",
+        "don't, ever, keep every track from going wider",
+        "don't, ever , keep every track from going wider",
+        "don't, ever, keep them from getting wider",
+        "don't, ever, leave the low end untouched",
         "there's no need to keep the level of the vocal",
         "you don't have to keep the Keys at the same level",
         "there's no need to leave the low end untouched",
@@ -3800,6 +3818,7 @@ describe('reading only governed protections and whole object names', () => {
         ["I don't care about the reverb, keep the vocal bright", [VOCAL_BRIGHT], []],
         ["don't over-compress keep the vocal bright", [VOCAL_BRIGHT], []],
         ["don't over-compress, keep the vocal bright", [VOCAL_BRIGHT], []],
+        ["don't, keep the vocal bright", [VOCAL_BRIGHT], []],
         [
             'no fx please keep the vocal bright and the mix from getting wider',
             [
@@ -4650,11 +4669,48 @@ describe('whitespace guards in the clause vocabulary', () => {
         expect(firstMatch(RELEASED_GERUND, `stop${spaces(run)}keeping`)).toEqual({ index: 4 + run, length: 7 });
     });
 
+    it('reads permission once after a whitespace-only prefix', () => {
+        const run = 300_000;
+        expect(firstMatch(`${NOT_PERMITTED}keep`, `${spaces(run)}keep`)).toEqual({ index: run, length: 4 });
+    });
+
     it('reads a whitespace run once for a clause-joining ampersand it never finds', () => {
         const run = 300_000;
         expect(firstMatch(CLAUSE_JOINING_AMPERSAND, `a${spaces(run)}stop`)).toBeNull();
         expect(firstMatch(CLAUSE_JOINING_AMPERSAND, `a${spaces(run)}&stop`)).toEqual({ index: 1, length: run + 1 });
     });
+
+    it.each([' ', '\t'])(
+        'keeps a quality through a long whitespace run (%#)',
+        (whitespace) => {
+            const prompt = `keep${whitespace.repeat(5_000)}the mix wide`;
+            expect(readOnFixture(prompt)).toEqual({
+                constraints: [measured('stereo-width-held-v1', prompt, MIX)],
+                unsupported: [],
+            });
+        },
+        5_000
+    );
+
+    it.each([' ', '\t'])(
+        'keeps separate protections through a long whitespace run (%#)',
+        (whitespace) => {
+            const prompt = `don't boost the bass,${whitespace.repeat(20_000)}keep the vocal intimate`;
+            expect(readOnFixture(prompt)).toEqual({
+                constraints: [
+                    measured('loudness-not-raised-v1', "don't boost the bass", onTracks('bass')),
+                    {
+                        constraintId: 'vocal-intimacy-v1',
+                        clause: 'keep the vocal intimate',
+                        scope: onTracks('vocal'),
+                        protection: { kind: 'exclude-dimension', dimension: 'ambience' },
+                    },
+                ],
+                unsupported: [],
+            });
+        },
+        5_000
+    );
 });
 
 describe('which built-in device types edit a perceptual dimension', () => {
@@ -4901,6 +4957,17 @@ describe('recording the unmeasured members a list names on their own objects', (
             [LOUDER],
             [unread("don't make the vocal louder & the drums punchier", unmeasured('punchier'))],
         ],
+        // a member naming a track with no determiner is still a member
+        [
+            "don't make the vocal louder or Verb Bus punchier",
+            [LOUDER],
+            [unread("don't make the vocal louder or Verb Bus punchier", unmeasured('punchier'))],
+        ],
+        [
+            "don't make Verb Bus punchier or the vocal louder",
+            [measured('loudness-not-raised-v1', "don't make Verb Bus punchier or the vocal louder", onTracks('vocal'))],
+            [unread("don't make Verb Bus punchier or the vocal louder", unmeasured('punchier'))],
+        ],
         [
             "I don't want the vocal louder, the bass boomier, or the keys thinner",
             [measured('loudness-not-raised-v1', "don't want the vocal louder", onTracks('vocal'))],
@@ -4921,6 +4988,110 @@ describe('reading plural pronouns as naming no single scope', () => {
         ["don't turn them down", [], [unread("don't turn them down", them('them'))]],
         ["don't turn them all up", [], [unread("don't turn them all up", them('them all'))]],
         ["make the drums punchier, don't turn them up", [], [unread("don't turn them up", them('them'))]],
+    ])('reads "%s"', readsAs);
+});
+
+describe('recording each protective list member, pronoun and gapped protection', () => {
+    const them = (object: string) => `“${object}” names no track or mix whose loudness can be measured.`;
+    const reverb = '“the vocal and the reverb” names no track or mix whose loudness can be measured.';
+    const vocalLouder = (clause: string) => measured('loudness-not-raised-v1', clause, onTracks('vocal'));
+    it.each<ReadingRow>([
+        // a pronoun with no track named before it is the mix
+        ["don't turn it up", [measured('loudness-not-raised-v1', "don't turn it up", MIX)], []],
+        ["don't make them louder", [], [unread("don't make them louder", them('them'))]],
+        [
+            'keep the level of the vocal and the reverb',
+            [],
+            [unread('keep the level of the vocal and the reverb', reverb)],
+        ],
+        [
+            "don't touch the vocal or the reverb level",
+            [],
+            [unread("don't touch the vocal or the reverb level", reverb.replace('and', 'or'))],
+        ],
+        [
+            "don't make the drums punchier, harsher, or muddier",
+            [],
+            [
+                unread(
+                    "don't make the drums punchier, harsher, or muddier",
+                    'No measurement the application takes shows that “punchier” and “harsher” and “muddier” holds.'
+                ),
+            ],
+        ],
+        // a later object that takes an unmeasured move names that move once
+        [
+            "don't make the drums punchier, nor the vocal",
+            [],
+            [
+                unread(
+                    "don't make the drums punchier, nor the vocal",
+                    'No measurement the application takes shows that “punchier” holds.'
+                ),
+            ],
+        ],
+        [
+            "make sure the vocal doesn't get louder or harsher and the drums don't get punchier",
+            [vocalLouder("make sure the vocal doesn't get louder or harsher and the drums don't get punchier")],
+            [
+                unread(
+                    "make sure the vocal doesn't get louder or harsher and the drums don't get punchier",
+                    'No measurement the application takes shows that “harsher” and “punchier” holds.'
+                ),
+            ],
+        ],
+        [
+            "make sure the vocal doesn't get louder and the drums don't get louder",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "make sure the vocal doesn't get louder and the drums don't get louder",
+                    onTracks('vocal')
+                ),
+                measured(
+                    'loudness-not-raised-v1',
+                    "make sure the vocal doesn't get louder and the drums don't get louder",
+                    onTracks('drums')
+                ),
+            ],
+            [],
+        ],
+        [
+            "don't make the vocal louder (or the drums punchier)",
+            [vocalLouder("don't make the vocal louder")],
+            [unread("don't make the vocal louder (or the drums punchier", unmeasured('punchier'))],
+        ],
+        [
+            "don't make the drums punchier or the vocal louder",
+            [vocalLouder("don't make the drums punchier or the vocal louder")],
+            [unread("don't make the drums punchier or the vocal louder", unmeasured('punchier'))],
+        ],
+        // a measured move after an unmeasured one on the same object
+        [
+            "don't make the drums punchier or louder",
+            [measured('loudness-not-raised-v1', "don't make the drums punchier or louder", onTracks('drums'))],
+            [unread("don't make the drums punchier or louder", unmeasured('punchier'))],
+        ],
+        [
+            "don't make the drums punchier, the vocal louder or the bass boomier",
+            [vocalLouder("don't make the drums punchier, the vocal louder")],
+            [
+                unread(
+                    "don't make the drums punchier, the vocal louder or the bass boomier",
+                    'No measurement the application takes shows that “punchier” and “boomier” holds.'
+                ),
+            ],
+        ],
+        [
+            "I don't want the vocal louder, the bass boomier, or the keys thinner",
+            [vocalLouder("don't want the vocal louder")],
+            [
+                unread(
+                    "don't want the vocal louder, the bass boomier, or the keys thinner",
+                    'No measurement the application takes shows that “boomier” and “thinner” holds.'
+                ),
+            ],
+        ],
     ])('reads "%s"', readsAs);
 });
 

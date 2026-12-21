@@ -2,11 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 
-import { AppActionCommittedError } from '../../errors/AppActionExecutionError';
+import { AppActionCommittedError, AppActionConflictError } from '../../errors/AppActionExecutionError';
 import { type UndoEntry } from '../../models/UndoEntry';
 import { revertActionGroup } from '../revertActionGroup';
 import { revertActionGroupAtomically } from '../revertActionGroupAtomically';
 import { runUndoRedoExclusive } from '../undoRedo';
+import { UNDO_CONFLICT } from '../undoResult';
 
 const mocks = vi.hoisted(() => ({
     undoStoreValue: {
@@ -77,12 +78,12 @@ describe('revertActionGroup', () => {
         expect(mocks.executeAppAction).toHaveBeenNthCalledWith(
             1,
             { type: 'toggleRecording' },
-            { skipUndo: true, skipMacroRecording: true, undoEntryId: g2.id }
+            { skipUndo: true, skipMacroRecording: true, replaysRecordedAction: true, undoEntryId: g2.id }
         );
         expect(mocks.executeAppAction).toHaveBeenNthCalledWith(
             2,
             { type: 'toggleRecording' },
-            { skipUndo: true, skipMacroRecording: true, undoEntryId: g1.id }
+            { skipUndo: true, skipMacroRecording: true, replaysRecordedAction: true, undoEntryId: g1.id }
         );
         expect(mocks.executeAppAction).toHaveBeenCalledTimes(2);
         // Group entries are stripped from past and prepended (in order) to future.
@@ -130,6 +131,7 @@ describe('revertActionGroup', () => {
             {
                 skipUndo: true,
                 skipMacroRecording: true,
+                replaysRecordedAction: true,
                 undoEntryId: legacy.id,
                 authorizeFirstHandler: expect.any(Function),
             }
@@ -170,7 +172,7 @@ describe('revertActionGroup', () => {
                     replacement: { present: true, enabled: true, loopOriginBeat: null },
                 },
             },
-            { skipUndo: true, skipMacroRecording: true, undoEntryId: legacy.id }
+            { skipUndo: true, skipMacroRecording: true, replaysRecordedAction: true, undoEntryId: legacy.id }
         );
     });
 
@@ -219,7 +221,7 @@ describe('revertActionGroup', () => {
         await Promise.all([inFlightMutation, revert]);
         expect(mocks.executeAppAction).toHaveBeenCalledExactlyOnceWith(
             { type: 'toggleRecording' },
-            { skipUndo: true, skipMacroRecording: true, undoEntryId: '1' }
+            { skipUndo: true, skipMacroRecording: true, replaysRecordedAction: true, undoEntryId: '1' }
         );
     });
 
@@ -273,6 +275,27 @@ describe('revertActionGroup', () => {
         await expect(revertActionGroup('g1')).rejects.toBe(failure);
 
         expect(mocks.undoStoreSet).toHaveBeenCalledWith({ past: [], future: [committed] });
+    });
+
+    it('throws AppActionConflictError and leaves history untouched when a callback undo returns UNDO_CONFLICT', async () => {
+        const callbackEntry: UndoEntry = {
+            kind: 'callback',
+            id: 'callback-conflict',
+            label: 'callback-conflict',
+            timestamp: 0,
+            source: 'ai',
+            groupId: 'g1',
+            undo: vi.fn(() => UNDO_CONFLICT),
+            redo: vi.fn(),
+        };
+        mocks.undoStoreValue.value = { past: [callbackEntry], future: [] };
+
+        await expect(revertActionGroup('g1')).rejects.toBeInstanceOf(AppActionConflictError);
+
+        expect(callbackEntry.undo).toHaveBeenCalledOnce();
+        expect(mocks.undoStoreSet).not.toHaveBeenCalled();
+        expect(mocks.undoTreeMoveTo).not.toHaveBeenCalled();
+        expect(mocks.undoStoreValue.value).toEqual({ past: [callbackEntry], future: [] });
     });
 });
 

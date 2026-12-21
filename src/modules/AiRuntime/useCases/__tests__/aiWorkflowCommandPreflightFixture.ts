@@ -1,6 +1,9 @@
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { captureAgentProjectInspectionState } from '#/app/captureCommandBatchPreflightState';
-import { runtimeGraphTopology } from '#/modules/Arrangement/useCases';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
+import { ensureSendTargetLiveStrip, runtimeGraphTopology } from '#/modules/Arrangement/useCases';
 import {
+    configureAudioDeviceRuntimeSink,
     configureRuntimeGraphProjectRevisionValidator,
     configureRuntimeGraphTopologyValidator,
 } from '#/modules/AudioEngine/useCases';
@@ -18,6 +21,7 @@ import {
     getCrdtDoc,
     inspectAgentProjectDivergence,
 } from '#/modules/CrdtDocument/useCases';
+import { sendTargetStripProjection } from '#/modules/Routing/useCases';
 
 import {
     configureAiWorkflowCommandCheckpointRuntime,
@@ -56,11 +60,14 @@ function captureFixturePreflightState({
 
 export function configureAiWorkflowCommandPreflightFixture(projectId?: string): void {
     fixtureProjectId = projectId;
+    fillAudioEngineToken();
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     configureAiWorkflowCommandCheckpointRuntime();
     configureRuntimeGraphProjectRevisionValidator(
         (expectedProjectRevision) => captureProjectRevision() === expectedProjectRevision
     );
     configureRuntimeGraphTopologyValidator(runtimeGraphTopology.matchesCurrentProject);
+    sendTargetStripProjection.configure(ensureSendTargetLiveStrip);
     commandBatchPreflightPort.setProvider(captureFixturePreflightState);
     // Bootstrap wires these three from the same providers. A fixture that supplies only the preflight
     // seam leaves divergence classification, project inspection and command preview answering from
@@ -93,6 +100,7 @@ export function ambiguousSameObjectDivergenceMessage(targetIds: readonly string[
 }
 
 export function resetAiWorkflowCommandPreflightFixture(): void {
+    fillAudioEngineToken();
     resetAiWorkflowCommandCheckpointRuntime();
     fixtureProjectId = undefined;
     configureRuntimeGraphProjectRevisionValidator(null);

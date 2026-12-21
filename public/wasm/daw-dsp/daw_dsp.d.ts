@@ -1,4 +1,4 @@
-// @wasm-bindgen-dts crate-source: sha256:bff848645c833d5b033decb7a42fb1fc4bc0bd9b90d3518490ee0baa7dcabab6
+// @wasm-bindgen-dts crate-source: sha256:d5ac7638171c165046bc1d9f340fd298315a68e3e1e5cfa987826d196aa0c251
 /* tslint:disable */
 /* eslint-disable */
 
@@ -776,6 +776,10 @@ export class LevainInstance {
      */
     attach_sample_bank(bank_key: string): boolean;
     /**
+     * Start a bounded render quantum before writing its first nonempty span.
+     */
+    begin_render_quantum(frames: number): boolean;
+    /**
      * Start uploading a sample into the staged bank, reserving storage for
      * all of its PCM. Returns the id the sample will have once sealed, or
      * `None` when the engine refuses (no staged bank, a sample already open,
@@ -802,6 +806,7 @@ export class LevainInstance {
      * (`benches/wasm/deviceRecipes.js`) still use this one.
      */
     build_zone_map(num_articulations: number, num_mics: number): boolean;
+    build_zone_map_with_velocity_fallback(num_articulations: number, num_mics: number): boolean;
     /**
      * Clear all loaded zones and samples from the engine.
      */
@@ -898,6 +903,11 @@ export class LevainInstance {
      * Caller reads left + right from WASM memory.
      */
     process(block_size: number): number;
+    /**
+     * Render the next span to the stereo buffer prefixes. A null return
+     * means there is no active quantum or the span exceeds its remainder.
+     */
+    process_render_span(frames: number): number;
     /**
      * Publish the complete immutable PCM bank for sibling Levain instances.
      */
@@ -1002,11 +1012,13 @@ export class LevainZoneTableBuilder {
      * no tables, for the dimensions or capacities `build_zone_map` refuses.
      */
     build(num_articulations: number, num_mics: number): boolean;
+    build_with_velocity_fallback(num_articulations: number, num_mics: number): boolean;
     /**
      * The built LUT as interleaved (offset, count) words, the layout a LUT
      * chunk travels in. Empty before a successful `build`.
      */
     lut(): Uint32Array;
+    mark_last_zone_release(): void;
     constructor();
 }
 
@@ -1343,9 +1355,11 @@ export interface InitOutput {
     readonly levaininstance_add_zone: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number, w: number) => void;
     readonly levaininstance_all_notes_off: (a: number) => void;
     readonly levaininstance_attach_sample_bank: (a: number, b: number, c: number) => number;
+    readonly levaininstance_begin_render_quantum: (a: number, b: number) => number;
     readonly levaininstance_begin_sample: (a: number, b: number, c: number, d: number) => number;
     readonly levaininstance_begin_sample_bank: (a: number, b: number, c: number) => void;
     readonly levaininstance_build_zone_map: (a: number, b: number, c: number) => number;
+    readonly levaininstance_build_zone_map_with_velocity_fallback: (a: number, b: number, c: number) => number;
     readonly levaininstance_clear_zones: (a: number) => void;
     readonly levaininstance_commit_sample_bank: (a: number) => number;
     readonly levaininstance_commit_sample_frames: (a: number, b: number, c: number) => number;
@@ -1363,6 +1377,7 @@ export interface InitOutput {
     readonly levaininstance_note_on_with_channel: (a: number, b: number, c: number, d: number) => void;
     readonly levaininstance_note_on_with_channel_and_articulation: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly levaininstance_process: (a: number, b: number) => number;
+    readonly levaininstance_process_render_span: (a: number, b: number) => number;
     readonly levaininstance_publish_sample_bank: (a: number, b: number, c: number) => number;
     readonly levaininstance_release_retired_bank: (a: number, b: number) => number;
     readonly levaininstance_reserve_zone_tables: (a: number, b: number, c: number, d: number, e: number) => number;
@@ -1379,7 +1394,9 @@ export interface InitOutput {
     readonly levainzonetablebuilder_add_zone: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly levainzonetablebuilder_arena: (a: number) => [number, number];
     readonly levainzonetablebuilder_build: (a: number, b: number, c: number) => number;
+    readonly levainzonetablebuilder_build_with_velocity_fallback: (a: number, b: number, c: number) => number;
     readonly levainzonetablebuilder_lut: (a: number) => [number, number];
+    readonly levainzonetablebuilder_mark_last_zone_release: (a: number) => void;
     readonly levainzonetablebuilder_new: () => number;
     readonly proofinstance_get_ab_gain_offset: (a: number) => number;
     readonly proofinstance_get_correlation: (a: number) => number;

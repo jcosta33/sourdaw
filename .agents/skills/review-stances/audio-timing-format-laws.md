@@ -2,7 +2,7 @@
 
 Defects where tempo projection, the frame a parameter change lands on, the instant a scheduled source starts or
 stops, musical or MIDI event law, a fresh instance, the highest admitted rate or an encoded format disagrees with
-an independent reference. A stance matching this class carries this file instead of `correctness.md`. Audio
+an independent reference. See also `correctness.md`. Audio
 source offsets and every source reader belong to `audio-source-time.md`. Each probe names the failure mode, the
 input, state or mutation to run, and the check that must go red. Report the concrete break or none.
 
@@ -65,8 +65,8 @@ input, state or mutation to run, and the check that must go red. Report the conc
    on frame `n` after `Math.ceil(time * sampleRate)`. Asserting the raw `currentTime` value pins the defect
    instead of observing it. A fake context cannot show Chromium's clamp; immediate writes need probe 6.
 6. **An immediate or already reached write cannot reach its frame through an AudioParam (#5867, #5988).**
-   Runs: CI; the reviewer reads the Affected end-to-end job running `tests/e2e/transientShaperEffect.spec.ts`
-   on the head. Chromium clamps any event time below `currentTime` up to `currentTime`, so on such a frame an
+   Run `tests/e2e/transientShaperEffect.spec.ts` on the head
+   under the guard (`pnpm guard --profile broad -- pnpm test:e2e <spec>`) and read the latest nightly result for it. Chromium clamps any event time below `currentTime` up to `currentTime`, so on such a frame an
    a-rate value lands one sample late and a k-rate value a whole quantum late; encoding a write one step below
    the quotient is clamped back. A unit case asserting the raw `currentTime` while the browser case re-entering
    from bypass in a suspended context reads the pre-change gain on its first sample is the tell. In real
@@ -80,8 +80,7 @@ input, state or mutation to run, and the check that must go red. Report the conc
    the processor until the resumed quantum is captured.
    The same gap affected offline Faust notes (#6446). Commit `226a0c4868` added suspend, untimed post and
    immediate resume, and #886 used the path for exports. The review of #4492 covered suspend key calculation
-   and coalescing. Its fixtures could prove callback time but never saw the receiving worklet. Runs: CI; the
-   reviewer reads the Affected end-to-end job running `tests/e2e/offlineFaustNoteTiming.spec.ts` on the head.
+   and coalescing. Its fixtures could prove callback time but never saw the receiving worklet. Run `tests/e2e/offlineFaustNoteTiming.spec.ts` on the head under the guard (`pnpm guard --profile broad -- pnpm test:e2e <spec>`) and read the latest nightly result for it.
    In real Chromium require the effect-free Rhodes processor to acknowledge the plan before processing, then
    apply both channel-addressed strikes together and both releases at their intended quanta. Compare every
    unshifted stereo sample, including the final release and tail, against fresh direct DSP replay. Omitting
@@ -149,7 +148,7 @@ arrival frame behind an unrelated note-on`). Running expression immediately inst
     monotonic clock and tiny legal loops, and name actual unadmitted coverage on shortfall. Admission that waits
     for the old window, prepares only one successor, skips future-input reconciliation or clears promoted-pass
     keys must fail `startPlayheadSchedulerLoopAudioStall.spec.ts`.
-14. **Recovered clocks do not prove rendered loop continuity (#6277).** Runs: author. Capture real Chromium
+14. **Recovered clocks do not prove rendered loop continuity (#6277).** Capture real Chromium
     programme PCM through a 200 ms main-thread block across a loop seam and compare an unstalled reference for
     missing intervals, phase and duplicates, including existing fades. From the fixed commit, the reviewer checks
     only that no claim of continuity rests on source-call ledgers, positive meters, recovered wrap counts or an
@@ -178,3 +177,10 @@ arrival frame behind an unrelated note-on`). Running expression immediately inst
     take the return the format SDK's own base class gives by default and drive a fixture returning exactly
     it; the host must treat that answer the way the SDK documents it. Narrowing acceptance to `kResultOk`
     must fail the processed-block case in `vst3_hosting.rs`.
+17. **An existing post-fader send level edit must reach the rolling native graph (#5188, MIX-3772 AC-002).**
+    The native bus-source send review exercised startup, scheduled automation, latency and routing, missing the
+    ordinary send control during playback. Begin with an installed native send at a settled nonzero level and
+    isolate its return. Commit zero through the Inspector while rolling. Require native application, a live
+    upstream source and a silent return on the same roll. Restore the original level and require the return to
+    recover. With a send lane active, the scheduled curve keeps control. Base level edits require the installed
+    edge and tap. Separate level and batch evidence from phase, PCM and transition behavior.

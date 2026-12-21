@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
+import { createReadyHandshake } from '#/infra/audioWorklet/workletInitShared';
 
 import { TOASTER_PAD_PARAM_IDS } from '../../models/ToasterPadParamIds';
 import { telemetryAllocator, TELEMETRY_SEQ_IDX, TOASTER_IDX } from '../telemetryAllocator';
@@ -57,20 +58,24 @@ describe('createToasterNode', () => {
         stateChangeListener = null;
         contextState = 'running';
 
-        class FakeWorkletNode {
+        class FakeWorkletPort extends EventTarget {
+            postMessage = postMessage;
+            close = close;
+            start = vi.fn();
+            get onmessage() {
+                return onmessage;
+            }
+            set onmessage(handler: ((event: MessageEvent<unknown>) => void) | null) {
+                onmessage = handler;
+            }
+        }
+
+        class FakeWorkletNode extends EventTarget {
             constructor(_context: BaseAudioContext, _name: string, options?: AudioWorkletNodeOptions) {
+                super();
                 workletOptions = options;
             }
-            port = {
-                postMessage,
-                close,
-                get onmessage() {
-                    return onmessage;
-                },
-                set onmessage(handler: ((event: MessageEvent<unknown>) => void) | null) {
-                    onmessage = handler;
-                },
-            };
+            port = new FakeWorkletPort();
             onprocessorerror: ((event: Event) => unknown) | null = null;
             connect = connect;
             disconnect = disconnect;
@@ -84,9 +89,9 @@ describe('createToasterNode', () => {
         vi.restoreAllMocks();
     });
 
-    function makeCtx(state: 'running' | 'suspended' = 'running') {
+    function makeCtx(state: 'running' | 'suspended' = 'running', kind: 'live' | 'offline' = 'live') {
         contextState = state;
-        class FakeAudioContext {
+        class FakeBaseAudioContext {
             get state() {
                 return contextState;
             }
@@ -108,8 +113,12 @@ describe('createToasterNode', () => {
                 return gainNode;
             }
         }
+        class FakeAudioContext extends FakeBaseAudioContext {}
+        class FakeOfflineAudioContext extends FakeBaseAudioContext {}
         vi.stubGlobal('AudioContext', FakeAudioContext);
-        return new FakeAudioContext() as unknown as BaseAudioContext;
+        vi.stubGlobal('OfflineAudioContext', FakeOfflineAudioContext);
+        const context = kind === 'offline' ? new FakeOfflineAudioContext() : new FakeAudioContext();
+        return context as unknown as BaseAudioContext;
     }
 
     it('should resume the context only when it starts out suspended', async () => {
@@ -475,6 +484,64 @@ describe('createToasterNode', () => {
 
         expect(releaseSlot).toHaveBeenCalledTimes(1);
         expect(close).toHaveBeenCalledTimes(1);
+    });
+
+    it('seals a frame-ordered offline batch and waits for its distinct processor receipt', async () => {
+        const realHandshake = await vi.importActual<typeof import('#/infra/audioWorklet/workletInitShared')>(
+            '#/infra/audioWorklet/workletInitShared'
+        );
+        vi.mocked(createReadyHandshake)
+            .mockImplementationOnce(realHandshake.createReadyHandshake)
+            .mockImplementationOnce(realHandshake.createReadyHandshake);
+        vi.useFakeTimers();
+        const node = await createToasterNode(makeCtx('suspended', 'offline'));
+        function receive(type: string): void {
+            const message = new MessageEvent('message', { data: { type } });
+            onmessage?.(message);
+            node.workletNode.port.dispatchEvent(message);
+        }
+
+        try {
+            receive('ready');
+            await expect(node.ready).resolves.toEqual({ type: 'ready' });
+            postMessage.mockClear();
+
+            node.noteOff(5, 512);
+            node.noteOn(3, 94, 63, 128);
+            node.noteOn(5, 110);
+            expect(postMessage).not.toHaveBeenCalled();
+
+            const admit = node.admitOfflineNotes;
+            if (!admit) {
+                throw new Error('Offline Toaster did not expose its admission operation');
+            }
+            const signal = new AbortController().signal;
+            const admitted = admit(signal);
+            const settle = vi.fn();
+            void admitted.then(settle, settle);
+            expect(postMessage).toHaveBeenCalledExactlyOnceWith({
+                type: 'admit-offline-toaster-notes',
+                notes: [
+                    { type: 'noteOn', pad: 5, velocity: 110, note: 60, sampleFrame: 0 },
+                    { type: 'noteOn', pad: 3, velocity: 94, note: 63, sampleFrame: 128 },
+                    { type: 'noteOff', pad: 5, sampleFrame: 512 },
+                ],
+            });
+
+            receive('ready');
+            await vi.advanceTimersByTimeAsync(0);
+            expect(settle).not.toHaveBeenCalled();
+            await expect(admit(signal)).rejects.toThrow('Toaster offline note plan is closed');
+            expect(() => node.noteOff(5, 768)).toThrow('Toaster offline note plan is closed');
+
+            receive('offline-toaster-notes-admitted');
+            await expect(admitted).resolves.toBeUndefined();
+            expect(postMessage).toHaveBeenCalledTimes(1);
+        } finally {
+            node.destroy();
+            receive('disposed');
+            vi.useRealTimers();
+        }
     });
 
     it('should expose the underlying worklet node and a ready promise', async () => {

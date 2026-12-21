@@ -7,27 +7,57 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { prepareAutomationTimeOperation, prepareAutomationTimeStateRestore } from '#/modules/Automation/useCases';
+import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
+import {
+    getAutomationHandlers,
+    isValidAutomationTimeStateRestorePlan,
+    prepareAutomationTimeOperation,
+    prepareAutomationTimeStateRestore,
+} from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
+    redo,
+    registerProductionCommandHandlers,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
+    undo,
 } from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
+    getDrumPreviewBranchHandlers,
     projectCrdtToStores,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
     setupProjectionBridge,
 } from '#/modules/CrdtDocument/useCases';
-import { prepareMidiGlobalTimeTransaction, prepareMidiTimeStateRestore } from '#/modules/MIDI/useCases';
+import {
+    getChordTrackHandlers,
+    getMidiGrooveHandlers,
+    getMidiNoteTransformHandlers,
+    isValidMidiTimeStateRestorePlan,
+    prepareMidiGlobalTimeTransaction,
+    prepareMidiTimeStateRestore,
+} from '#/modules/MIDI/useCases';
+import { getProjectHandlers } from '#/modules/Project/useCases';
 import { readBarStartBeat, tempoMapStore, timeSignatureMapStore } from '#/modules/Transport/stores';
-import { prepareTimelineMapStateRestore, prepareTimelineMapTimeOperation } from '#/modules/Transport/useCases';
+import {
+    getTransportHandlers,
+    isValidTimelineMapStateRestorePlan,
+    prepareTimelineMapStateRestore,
+    prepareTimelineMapTimeOperation,
+} from '#/modules/Transport/useCases';
+import { getYeastHandlers } from '#/modules/Yeast/useCases';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
+import {
+    arrangeMapsAroundTimeEdit,
+    countUndoEntriesIn,
+    expectedOriginalMaps,
+    readMapsAroundTimeEdit,
+} from '../../../__tests__/timeEditMapFixture';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { markerStore } from '../../../stores/markerStore';
 import { trackStore } from '../../../stores/trackStore';
@@ -51,6 +81,22 @@ const noActionHistoryMetadataPort = {
 };
 
 let stopProjectionBridge: () => void;
+
+function hydrateProductionContracts(): void {
+    clearHandlerRegistry();
+    registerProductionCommandHandlers([
+        getArrangementHandlers(),
+        getAudioRenderingHandlers(),
+        getAutomationHandlers(),
+        getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
+        getMidiNoteTransformHandlers(),
+        getChordTrackHandlers(),
+        getMidiGrooveHandlers(),
+        getProjectHandlers(),
+        getTransportHandlers(),
+        getYeastHandlers(),
+    ]);
+}
 
 function arrangeMaterialAt(beat: number): void {
     trackStore.set({
@@ -174,6 +220,150 @@ describe('Insert Time moves each tempo and meter change with the material on its
         const clipStart = trackStore.value?.tracks[0]?.clips.find((clip) => clip.id === 'clip')?.startBeat;
         expect(clipStart).toBe(clipBeat + 2);
         expect(readBarStartBeat({ bar: 3 })).toBe(clipStart);
+    });
+
+    describe('the meter list, tempo map and automation points through undo, redo and a reload', () => {
+        beforeEach(() => {
+            hydrateProductionContracts();
+            setTimeOperationDependencies({
+                savedRestorePlanValidators: {
+                    automation: isValidAutomationTimeStateRestorePlan,
+                    midi: isValidMidiTimeStateRestorePlan,
+                    timelineMap: isValidTimelineMapStateRestorePlan,
+                },
+                prepareAutomationTimeOperation,
+                prepareAutomationTimeStateRestore,
+                prepareMidiGlobalTimeTransaction,
+                prepareMidiTimeStateRestore,
+                prepareTimelineMapTimeOperation,
+                prepareTimelineMapStateRestore,
+            });
+        });
+
+        it.each([
+            { name: 'Insert Time', action: { type: 'insertTime' as const, payload: { atBeat: 8, durationBeats: 4 } } },
+            {
+                // The copy goes in at the range end, so this inserts four beats at beat 8.
+                name: 'Duplicate Time Range',
+                action: { type: 'duplicateTimeRange' as const, payload: { startBeat: 4, endBeat: 8 } },
+            },
+        ])('$name restores the maps on undo, redo and a reload followed by undo', async ({ action }) => {
+            arrangeMapsAroundTimeEdit();
+            const original = expectedOriginalMaps();
+            expect(readMapsAroundTimeEdit()).toEqual(original);
+
+            await executeAppAction(action);
+            const edited = readMapsAroundTimeEdit();
+            expect(edited.meters).toEqual([original.meters[0], { ...original.meters[1], beat: 20 }]);
+            expect(edited.tempo).toEqual([original.tempo[0], { ...original.tempo[1], beat: 20 }]);
+            expect(edited.automationPoints).not.toEqual(original.automationPoints);
+
+            await undo();
+            expect(readMapsAroundTimeEdit()).toEqual(original);
+
+            await redo();
+            expect(readMapsAroundTimeEdit()).toEqual(edited);
+
+            await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+            projectCrdtToStores({ resetProjections: true });
+            hydrateProductionContracts();
+            expect(readMapsAroundTimeEdit()).toEqual(edited);
+            await undo();
+            expect(readMapsAroundTimeEdit()).toEqual(original);
+        });
+
+        it('Insert Time splits a straddling audio clip and restores it across undo, redo and a reload', async () => {
+            const straddler = ClipDummy.create({
+                id: 'straddler',
+                trackId: 'track-1',
+                name: 'Vocal',
+                type: 'audio',
+                startBeat: 0,
+                endBeat: 16,
+                audioOffsetBeats: 0,
+            });
+            const afterClip = ClipDummy.create({
+                id: 'after',
+                trackId: 'track-2',
+                name: 'Guitar',
+                type: 'audio',
+                startBeat: 8,
+                endBeat: 12,
+                audioOffsetBeats: 0,
+            });
+            trackStore.set({
+                tracks: [
+                    TrackDummy.create({ id: 'track-1', kind: 'audio', clips: [straddler] }),
+                    TrackDummy.create({ id: 'track-2', kind: 'audio', clips: [afterClip] }),
+                ],
+                selectedTrackId: 'track-1',
+                ghostClips: [],
+            });
+            flushAutomergeStorageWrites();
+
+            await executeAppAction({ type: 'insertTime', payload: { atBeat: 4, durationBeats: 4 } });
+
+            const readClips = () => ({
+                track1: trackStore.value?.tracks[0]?.clips ?? [],
+                track2: trackStore.value?.tracks[1]?.clips ?? [],
+            });
+
+            const afterInsert = readClips();
+            expect(afterInsert.track1).toHaveLength(2);
+            const leftFragment = afterInsert.track1[0]!;
+            const rightFragment = afterInsert.track1[1]!;
+            expect(leftFragment.id).toBe('straddler');
+            expect(leftFragment.name).toBe('Vocal (L)');
+            expect(leftFragment.startBeat).toBe(0);
+            expect(leftFragment.endBeat).toBe(4);
+            expect(leftFragment.audioOffsetSeconds).toBe(0);
+
+            expect(rightFragment.id).not.toBe('straddler');
+            expect(rightFragment.name).toBe('Vocal (R)');
+            expect(rightFragment.startBeat).toBe(8);
+            expect(rightFragment.endBeat).toBe(20);
+            expect(rightFragment.audioOffsetBeats).toBe(4);
+            expect(rightFragment.audioOffsetSeconds).toBe(2);
+
+            expect(afterInsert.track2).toHaveLength(1);
+            expect(afterInsert.track2[0]?.startBeat).toBe(12);
+            expect(afterInsert.track2[0]?.endBeat).toBe(16);
+
+            await undo();
+            const afterUndo = readClips();
+            expect(afterUndo.track1.map((clip) => [clip.id, clip.startBeat, clip.endBeat])).toEqual([
+                ['straddler', 0, 16],
+            ]);
+            expect(afterUndo.track2.map((clip) => [clip.id, clip.startBeat, clip.endBeat])).toEqual([['after', 8, 12]]);
+
+            await redo();
+            const afterRedo = readClips();
+            expect(afterRedo.track1.map((clip) => [clip.id, clip.name, clip.startBeat, clip.endBeat])).toEqual([
+                ['straddler', 'Vocal (L)', 0, 4],
+                [rightFragment.id, 'Vocal (R)', 8, 20],
+            ]);
+            expect(afterRedo.track2.map((clip) => [clip.id, clip.startBeat, clip.endBeat])).toEqual([
+                ['after', 12, 16],
+            ]);
+
+            await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+            projectCrdtToStores({ resetProjections: true });
+            hydrateProductionContracts();
+            const afterReload = readClips();
+            expect(afterReload.track1.map((clip) => [clip.id, clip.name, clip.startBeat, clip.endBeat])).toEqual([
+                ['straddler', 'Vocal (L)', 0, 4],
+                [rightFragment.id, 'Vocal (R)', 8, 20],
+            ]);
+
+            await undo();
+            const afterReloadUndo = readClips();
+            expect(afterReloadUndo.track1.map((clip) => [clip.id, clip.startBeat, clip.endBeat])).toEqual([
+                ['straddler', 0, 16],
+            ]);
+            expect(afterReloadUndo.track2.map((clip) => [clip.id, clip.startBeat, clip.endBeat])).toEqual([
+                ['after', 8, 12],
+            ]);
+        });
     });
 
     describe('a point inside a bar keeps the clips after it on their beats', () => {

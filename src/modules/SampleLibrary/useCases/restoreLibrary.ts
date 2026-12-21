@@ -9,9 +9,13 @@ import { buildFolderTree } from './buildFolderTree';
  * the folder-tree rebuild for each restored root — keeping the layer direction
  * one-way (a use case orchestrates the repository, never the reverse).
  */
-export async function restoreLibrary(): Promise<void> {
+export async function restoreLibrary(): Promise<'restored' | 'failed'> {
     const restoredRootIds = await restoreLibraryFromRepo();
+    if (restoredRootIds === null) {
+        return 'failed';
+    }
     for (const rootId of restoredRootIds) {
         buildFolderTree(rootId);
     }
+    return 'restored';
 }

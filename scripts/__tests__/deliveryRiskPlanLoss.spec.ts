@@ -38,7 +38,7 @@ function authorizationReader(root: string) {
                 throw new Error('delivery authorization must not mutate GitHub');
             },
         },
-        { primaryRoot: root }
+        { primaryRoot: root, reviewPolicy: () => ({ general: false, base: BASE }) }
     ).reviewBundleDeliveryAuthorization;
 }
 

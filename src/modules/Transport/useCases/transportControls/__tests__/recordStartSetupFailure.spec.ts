@@ -4,6 +4,8 @@ import { defaultTransportState, type TransportState } from '../../../models/Tran
 import { recordingLifecycle } from '../recordingLifecycle';
 import { toggleRecording } from '../toggleRecording';
 
+import type { EnsureTrackStripsResult } from '../../ensureTrackStrips';
+
 const fixture = vi.hoisted(() => {
     const state: { current: TransportState | null } = { current: null };
     const activeRecordingRef: { current: string[]; capturedRootIdentity: string | null } = {
@@ -27,7 +29,7 @@ const fixture = vi.hoisted(() => {
         root: { current: 'root-a' },
         setupWitness: { recordingIds: [] as string[], state: null as TransportState | null },
         audioClock: { currentTime: 10, baseLatency: 0, outputLatency: 0 },
-        ensureTrackStrips: vi.fn<() => void>(),
+        ensureTrackStrips: vi.fn<() => EnsureTrackStripsResult>(),
         stopAudioRecording: vi.fn<() => Promise<void>>(),
         stopRecording: vi.fn<() => Promise<'closed'>>(),
         commitRecording: vi.fn<() => Promise<void>>(),
@@ -59,7 +61,8 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     prepareRecoveredRecording: vi.fn(),
 }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({
-    audioEngine: { beginAudioPreviewIntent: () => ({ release: vi.fn() }) },
+    AudioEngineToken: { beginAudioPreviewIntent: () => ({ release: vi.fn() }) },
+    readAudioEngine: () => ({ beginAudioPreviewIntent: () => ({ release: vi.fn() }) }),
     createNativeRecordingCaptureClock: () => ({ last: null, read: () => ({ carrier: 'browser' as const }) }),
     resumeEngine: () => Promise.resolve(),
     nativeLiveGraphSessionOffered: () => false,

@@ -7,13 +7,17 @@ let configuredBuilder: LevainZoneTableBuilder | null = null;
  * The composition root passes AudioEngine's, so Levain takes the Worker as an
  * injected collaborator rather than importing AudioEngine's use case itself.
  */
-export function configureLevainZoneTableBuilder(builder: LevainZoneTableBuilder | null): void {
+export function configureLevainZoneTableBuilder(builder: LevainZoneTableBuilder): void {
     configuredBuilder = builder;
 }
 
 const buildWithConfiguredBuilder: LevainZoneTableBuilder = (request, signal) => {
     if (configuredBuilder === null) {
-        return Promise.reject(new Error('Levain zone table builder is not configured'));
+        return Promise.reject(
+            new Error(
+                'configuredLevainZoneTableBuilder.build: no zone table builder is registered; call configureLevainZoneTableBuilder() from wireModuleEventBuses() in src/app/bootstrap.ts'
+            )
+        );
     }
     return configuredBuilder(request, signal);
 };

@@ -1,5 +1,20 @@
 # Lane operations
 
+## Author lane setup
+
+Use `pnpm lane:open` from the [claim procedure](../SKILL.md#a-claim). The default
+is `.agents/worktrees/`. The command uses `git worktree add`, records the actual
+author model as branch metadata and locks the checkout as `active:sourdaw-author`.
+It stamps the author App identity without minting a token or running `gh`.
+`pnpm lane:identity` restamps it.
+
+Enable hooks with `git config core.hooksPath .githooks`. Use a conventional
+`type(scope)!: subject` of at most 100 characters without control characters or
+issue-closing keywords. Keep failed checkpoint receipts private.
+
+For browser work derive a lane-unique `SOURDAW_E2E_PORT` from the slug. Verify the
+server belongs to this checkout through warmup and the UI scripts.
+
 ## Checkpoint receipts
 
 For owned staging and checkpoint commits, run `node scripts/gitCheckpoint.ts add -- <paths>` or
@@ -9,9 +24,13 @@ writer PID. The initial private receipt must be created before Git starts; failu
 refuses the checkpoint. Once Git starts, a diagnostic storage failure does not change its result.
 Receipts contain selected source and index hashes, Git metadata, bounded stderr and a
 stall observation; retain them when a checkpoint fails. They may contain private paths and Git
-output. They default to `~/.agents/artifacts/sourdaw/git-checkpoints`; set `SOURDAW_CHECKPOINT_DIR`
-to a private directory outside the worktree to choose their location, under the artifact workspace
-([Artifacts](../../../../AGENTS.md#artifacts)) when the checkout's drive is not the home directory's. The watchdog does not stop a stalled writer or prevent Trace2 backpressure. Writer sampling uses a
+output. They default to the artifact workspace ([Artifacts](../../../../AGENTS.md#artifacts)): discovery resolves the
+primary checkout as the parent of `git rev-parse --git-common-dir`, then compares the primary and home mount points
+from strictly parsed `df -P` output. Same-mount artifacts use the home directory; otherwise they use the primary
+checkout's mount. Unsupported or malformed discovery, including a primary checkout that is itself the mount point,
+refuses the checkpoint before receipt creation or the Git writer and requires an explicit `SOURDAW_CHECKPOINT_DIR`.
+That override bypasses discovery and chooses a private directory outside the worktree. The watchdog does not stop a
+stalled writer or prevent Trace2 backpressure. Writer sampling uses a
 best-effort PID and start identity check; the check is not atomic and the process can exit or its
 PID can be reused before sampling. Shared receivers are never sampled. A failed
 syscall pathname requires separately authorized observation arranged before the write; a receipt or
@@ -75,3 +94,7 @@ when that ref or a same-lane receipt already records a different head; a retry a
 reuses both. After writing the receipt it
 removes the worktree and deletes the lane's local branch with `git branch -D`;
 `git branch <name> refs/sourdaw/strands/<lane>` revives the work. `lane:remove` leaves the local branch: delete it after removal.
+Both commands accept a lane that is still registered but whose folder is gone. They resolve it from
+the worktree registry, apply the same lock, ownership and open-PR checks to its registered head,
+still refuse an in-flight operation recorded in its administration directory, and unregister it
+natively.

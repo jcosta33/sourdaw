@@ -16,6 +16,7 @@ import { setTrackState } from '../../repositories/track/setTrackState';
 import { removeTrack } from '../removeTrack';
 
 const ownerUseCases = vi.hoisted(() => ({
+    getTrackStrip: vi.fn(),
     removeAutomationLanesForTrack: vi.fn(),
     removeMidiClipData: vi.fn(),
     removeTrackStrip: vi.fn(),
@@ -47,6 +48,7 @@ vi.mock('#/modules/MIDI/useCases', async (importOriginal) => ({
 }));
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    getTrackStrip: ownerUseCases.getTrackStrip,
     removeTrackStrip: ownerUseCases.removeTrackStrip,
     stopTrackInputMonitoring: ownerUseCases.stopTrackInputMonitoring,
     removeBusStrip: ownerUseCases.removeBusStrip,
@@ -82,6 +84,8 @@ describe('removeTrack', () => {
         vi.mocked(getTrackById).mockReset();
         vi.mocked(setTrackState).mockReset();
         mockEventBus.emit.mockReset();
+        ownerUseCases.getTrackStrip.mockReset();
+        ownerUseCases.getTrackStrip.mockReturnValue(undefined);
         ownerUseCases.removeAutomationLanesForTrack.mockReset();
         ownerUseCases.removeMidiClipData.mockReset();
         ownerUseCases.removeTrackStrip.mockReset();
@@ -579,6 +583,31 @@ describe('removeTrack', () => {
         expect(ownerUseCases.removeTrackStrip).not.toHaveBeenCalled();
         expect(ownerUseCases.removeBusStrip).not.toHaveBeenCalled();
         expect(mockEventBus.emit).toHaveBeenCalledWith('track.removed', { trackId: 'folder-1' });
+    });
+
+    it('tears down a live engine strip when removing a folder track whose devices were already cleared', () => {
+        const strippedFolder = {
+            id: 'folder-1',
+            name: 'Toaster Kit',
+            kind: 'folder' as const,
+            clips: [],
+            alternatives: [],
+            devices: [],
+            outputId: 'master',
+            sends: [],
+        };
+        vi.mocked(getTrackState).mockReturnValue({
+            tracks: [strippedFolder as never],
+            selectedTrackId: null,
+        });
+        vi.mocked(getTrackById).mockReturnValue(strippedFolder as never);
+        ownerUseCases.getTrackStrip.mockReturnValue({ trackId: 'folder-1' });
+
+        removeTrack('folder-1');
+
+        expect(ownerUseCases.getTrackStrip).toHaveBeenCalledWith('folder-1');
+        expect(ownerUseCases.removeTrackStrip).toHaveBeenCalledWith('folder-1');
+        expect(ownerUseCases.removeBusStrip).not.toHaveBeenCalled();
     });
 
     it('should remove the engine track strip when a Toaster folder is deleted', () => {

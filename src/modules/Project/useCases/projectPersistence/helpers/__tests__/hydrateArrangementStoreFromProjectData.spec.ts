@@ -222,6 +222,39 @@ describe('hydrateArrangementStoreFromProjectData', () => {
         expect(midiStore.value?.probabilitySeed).toBe(3_735_928_559);
     });
 
+    it('breaks parent cycles in saved arrangements, including the ones that are not active', () => {
+        const data = projectData();
+        const cyclic = (id: string, parentId: string): ProjectTrack => ({
+            ...projectTrack(id, `${id}-buffer`),
+            kind: 'folder',
+            parentId,
+        });
+        data.arrangements = [
+            {
+                id: 'active',
+                name: 'Active',
+                tracks: { tracks: [projectTrack('active-track', 'active-buffer')], selectedTrackId: null },
+            },
+            {
+                id: 'inactive',
+                name: 'Inactive',
+                tracks: {
+                    tracks: [cyclic('folder-b', 'folder-a'), cyclic('folder-a', 'folder-b')],
+                    selectedTrackId: null,
+                },
+            },
+        ];
+        data.activeArrangementId = 'active';
+
+        hydrateArrangementStoreFromProjectData({ data, preserveSavedArrangements: true });
+
+        const inactive = arrangementStore.value?.arrangements.find((snapshot) => snapshot.id === 'inactive');
+        expect(inactive?.tracks.tracks.map((track) => [track.id, track.parentId])).toEqual([
+            ['folder-b', 'folder-a'],
+            ['folder-a', null],
+        ]);
+    });
+
     it('uses empty MIDI and automation state for accepted sparse snapshots', () => {
         const completeData = projectData();
         const sparseData = { ...completeData, midi: undefined, automation: undefined };
@@ -346,4 +379,111 @@ describe('project take admission and hydration', () => {
         markerStore.set({ markers: [], sections: [] });
         takeLaneStore.set({ lanes: [] });
     });
+});
+
+const takeRangeRoutes = ['top-level', 'active saved arrangement', 'inactive saved arrangement'] as const;
+type TakeRangeRoute = (typeof takeRangeRoutes)[number];
+
+describe('project take time range admission and hydration', () => {
+    function takeRangeData(route: TakeRangeRoute, startBeat: number, endBeat: number) {
+        const data = projectData();
+        data.meta.projectId = deriveProjectIdFromMeta(data.meta);
+        const track = projectTrack('take-track', 'take-buffer');
+        data.arrangement.tracks = [track];
+        const takeLanes = {
+            lanes: [
+                {
+                    id: 'take-lane',
+                    trackId: track.id,
+                    takes: [
+                        {
+                            id: 'selected-take',
+                            clipId: track.clips[0]!.id,
+                            name: 'Selected',
+                            startBeat,
+                            endBeat,
+                            selected: true,
+                        },
+                    ],
+                    activeCompRegions: [{ startBeat, endBeat, takeId: 'selected-take' }],
+                },
+            ],
+        };
+        if (route === 'top-level') {
+            data.takeLanes = takeLanes;
+        } else if (route === 'active saved arrangement') {
+            data.arrangements = [{ id: 'saved', name: 'Saved', takeLanes }];
+            data.activeArrangementId = 'saved';
+        } else {
+            data.arrangements = [
+                { id: 'first', name: 'First' },
+                { id: 'saved', name: 'Saved', takeLanes },
+            ];
+            data.activeArrangementId = 'first';
+        }
+        return { data, takeLanes };
+    }
+
+    function hydratedTakeLanes(route: TakeRangeRoute) {
+        if (route === 'inactive saved arrangement') {
+            return arrangementStore.value?.arrangements.find((item) => item.id === 'saved')?.takeLanes;
+        }
+        return takeLaneStore.value;
+    }
+
+    afterEach(() => {
+        arrangementStore.set(structuredClone(defaultArrangementStoreState));
+        trackStore.set({ tracks: [], selectedTrackId: null });
+        automationStore.set({ lanes: [] });
+        midiStore.set({ notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} });
+        tempoMapStore.set({ changes: [] });
+        timeSignatureMapStore.set({ changes: [] });
+        markerStore.set({ markers: [], sections: [] });
+        takeLaneStore.set({ lanes: [] });
+    });
+
+    it.each(
+        takeRangeRoutes.flatMap((route) =>
+            [
+                { startBeat: 0, endBeat: 4 },
+                { startBeat: 2, endBeat: 2 },
+            ].map((range) => ({ route, ...range }))
+        )
+    )(
+        'retains a selected take and its comp region for range from $startBeat to $endBeat through $route hydration',
+        ({ route, startBeat, endBeat }) => {
+            const { data, takeLanes } = takeRangeData(route, startBeat, endBeat);
+            const content = JSON.stringify(data);
+            const roundtrip: unknown = JSON.parse(content);
+            expect(isHydratableProjectData(roundtrip)).toBe(true);
+            if (!isHydratableProjectData(roundtrip)) {
+                throw new Error('Valid take time range rejected');
+            }
+            hydrateArrangementStoreFromProjectData({ data: roundtrip, preserveSavedArrangements: true });
+            expect(hydratedTakeLanes(route)).toEqual(takeLanes);
+        }
+    );
+
+    it.each(
+        (['top-level', 'active saved arrangement'] as const).flatMap((route) =>
+            [
+                { startBeat: -1, endBeat: 4 },
+                { startBeat: 4, endBeat: 2 },
+            ].map((range) => ({ route, ...range }))
+        )
+    )(
+        'rejects malformed take range from $startBeat to $endBeat in $route where hydration would drop its selected material',
+        ({ route, startBeat, endBeat }) => {
+            const { data } = takeRangeData(route, startBeat, endBeat);
+            const content = JSON.stringify(data);
+            const roundtrip: unknown = JSON.parse(content);
+            expect(isHydratableProjectData(roundtrip)).toBe(false);
+            // Bypassing admission shows the loss the rejection prevents: the take
+            // sanitizer drops the take and the comp region that depends on it.
+            hydrateArrangementStoreFromProjectData({ data, preserveSavedArrangements: true });
+            const hydrated = hydratedTakeLanes(route);
+            expect(hydrated?.lanes.flatMap((lane) => lane.takes)).toEqual([]);
+            expect(hydrated?.lanes.flatMap((lane) => lane.activeCompRegions)).toEqual([]);
+        }
+    );
 });

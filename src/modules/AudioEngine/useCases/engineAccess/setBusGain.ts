@@ -1,8 +1,8 @@
 import { inject } from '#/infra/di/inject';
 
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { AudioEngineToken } from './audioEngineToken';
 
-export const setBusGain = inject({ audioEngine })(
+export const setBusGain = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function setBusGain(busId: string, gain: number): void {
             audioEngine.setBusGain(busId, gain);

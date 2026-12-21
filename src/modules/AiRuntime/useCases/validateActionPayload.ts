@@ -27,25 +27,19 @@
  * transient AI lifecycle events. The line is "would a malformed payload
  * cause data loss, persistent corruption, or an exploit".
  */
-import {
-    CLIP_GAIN_LAW,
-    CLIP_MAX_GAIN,
-    FADER_MAX_GAIN,
-    METRONOME_LEVEL_LAW,
-    SEND_LEVEL_LAW,
-    TRACK_FADER_LAW,
-    VCA_LEVEL_LAW,
-    VCA_MAX_GAIN,
-} from '#/utils/audioLevelLaw';
+import { TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
 import { MIN_CLIP_LOOP_LENGTH_BEATS } from '#/utils/clipLoopProjection';
 import { normalizeDeviceParameterValueUnit } from '#/utils/deviceParameterValueUnit';
 import { resolveMarkerColorName } from '#/utils/markerColorPalette';
 import { MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
 import { MAX_TRACK_NOTES_LENGTH } from '#/utils/trackNotesLimits';
+import { MAX_TRANSPORT_BARS, MIN_TRANSPORT_BARS } from '#/utils/transportBarsLimits';
 
 import { type RuntimeAction, type RuntimeActionType } from '../models/RuntimeAction';
 import { isMidiNoteEditProposal } from '../transformers/isMidiNoteEditProposal';
 import { normalizeSafeProjectName } from '../validators/normalizeSafeProjectName';
+
+import { LEVEL_PAYLOAD_FIELDS, statesLevelOnce, type LevelPayloadFields } from './levelPayloadFields';
 
 type Extract2<ActionUnion, TypeString> = ActionUnion extends { type: TypeString } ? ActionUnion : never;
 type PayloadOf<ActionType extends RuntimeActionType> =
@@ -118,16 +112,49 @@ function hasOnlyKeys(value: Record<string, unknown>, keys: readonly string[]): b
  */
 const MAX_LEVEL_DELTA_DB = 60;
 
+const VELOCITY_CURVE_NAMES = new Set(['linear', 'exponential', 'logarithmic', 's-curve', 'compress', 'expand']);
+
+function isVelocityCurve(value: unknown): value is string {
+    return isString(value) && VELOCITY_CURVE_NAMES.has(value);
+}
+
+function isMidiVelocity(value: unknown): value is number {
+    return isInRange(value, 1, 127) && Number.isInteger(value);
+}
+
+const CHORD_QUALITY_NAMES: Readonly<Record<string, true>> = {
+    major: true,
+    minor: true,
+    dim: true,
+    aug: true,
+    sus2: true,
+    sus4: true,
+    '7': true,
+    maj7: true,
+    min7: true,
+    dim7: true,
+    aug7: true,
+    '6': true,
+    min6: true,
+    '9': true,
+    add9: true,
+    min9: true,
+    '7sus4': true,
+};
+
 function isLevelDelta(value: unknown): value is number {
     return isInRange(value, -MAX_LEVEL_DELTA_DB, MAX_LEVEL_DELTA_DB);
 }
 
-/**
- * A level is stated once. Two forms in one payload are a contradiction rather
- * than a preference, and none at all leaves nothing to write.
- */
-function statesLevelOnce(param: Record<string, unknown>, linearKey: string, absoluteKey: string): boolean {
-    return [linearKey, absoluteKey, 'deltaDb'].filter((key) => Object.hasOwn(param, key)).length === 1;
+function hasAdmissibleLevel(param: Record<string, unknown>, fields: LevelPayloadFields): boolean {
+    return (
+        statesLevelOnce(param, fields.linearKey, fields.absoluteKey) &&
+        isOptionalOwn(param, fields.linearKey, (value): value is number => isInRange(value, 0, fields.linearMax)) &&
+        isOptionalOwn(param, fields.absoluteKey, (value): value is number =>
+            isInRange(value, fields.law.floorDb, fields.law.ceilingDb)
+        ) &&
+        isOptionalOwn(param, 'deltaDb', isLevelDelta)
+    );
 }
 
 function isBarNumber(value: unknown): value is number {
@@ -382,9 +409,7 @@ const validators = {
     renameTrack: (param): param is PayloadOf<'renameTrack'> =>
         isObj(param) && isString(param.trackId) && isString(param.name),
     duplicateTrack: hasTrackId,
-    freezeTrack: hasTrackId,
     unfreezeTrack: hasTrackId,
-    flattenTrack: hasTrackId,
 
     // Clip lifecycle
     addClip: (param): param is PayloadOf<'addClip'> =>
@@ -503,21 +528,11 @@ const validators = {
     setMasterGain: (param): param is PayloadOf<'setMasterGain'> =>
         isObj(param) &&
         hasOnlyKeys(param, ['gain', 'gainDb', 'deltaDb']) &&
-        statesLevelOnce(param, 'gain', 'gainDb') &&
-        isOptionalOwn(param, 'gain', (value): value is number => isInRange(value, 0, FADER_MAX_GAIN)) &&
-        isOptionalOwn(param, 'gainDb', (value): value is number =>
-            isInRange(value, TRACK_FADER_LAW.floorDb, TRACK_FADER_LAW.ceilingDb)
-        ) &&
-        isOptionalOwn(param, 'deltaDb', isLevelDelta),
+        hasAdmissibleLevel(param, LEVEL_PAYLOAD_FIELDS.setMasterGain),
     setMetronomeVolume: (param): param is PayloadOf<'setMetronomeVolume'> =>
         isObj(param) &&
         hasOnlyKeys(param, ['volume', 'volumeDb', 'deltaDb']) &&
-        statesLevelOnce(param, 'volume', 'volumeDb') &&
-        isOptionalOwn(param, 'volume', (value): value is number => isInRange(value, 0, 1)) &&
-        isOptionalOwn(param, 'volumeDb', (value): value is number =>
-            isInRange(value, METRONOME_LEVEL_LAW.floorDb, METRONOME_LEVEL_LAW.ceilingDb)
-        ) &&
-        isOptionalOwn(param, 'deltaDb', isLevelDelta),
+        hasAdmissibleLevel(param, LEVEL_PAYLOAD_FIELDS.setMetronomeVolume),
     setLoopEnabled: (param): param is PayloadOf<'setLoopEnabled'> =>
         isObj(param) && hasExactKeys(param, ['enabled']) && typeof param.enabled === 'boolean',
     setMetronomeEnabled: (param): param is PayloadOf<'setMetronomeEnabled'> =>
@@ -717,13 +732,20 @@ const validators = {
     removeSection: (param): param is PayloadOf<'removeSection'> =>
         isObj(param) && hasExactKeys(param, ['sectionId']) && isNonEmptyString(param.sectionId),
     removeTimeSignatureChange: (param): param is PayloadOf<'removeTimeSignatureChange'> =>
-        isObj(param) && isString(param.changeId),
+        isObj(param) && hasExactKeys(param, ['beat']) && isNonNegativeNumber(param.beat),
 
     // Time operations
     deleteTime: (param): param is PayloadOf<'deleteTime'> =>
-        isObj(param) && isNumber(param.startBeat) && isNumber(param.endBeat),
+        isObj(param) &&
+        hasExactKeys(param, ['startBeat', 'endBeat']) &&
+        isNonNegativeNumber(param.startBeat) &&
+        isNumber(param.endBeat) &&
+        param.endBeat > param.startBeat,
     insertTime: (param): param is PayloadOf<'insertTime'> =>
-        isObj(param) && isNumber(param.atBeat) && isNumber(param.durationBeats),
+        isObj(param) &&
+        hasExactKeys(param, ['atBeat', 'durationBeats']) &&
+        isNonNegativeNumber(param.atBeat) &&
+        isPositiveNumber(param.durationBeats),
 
     // Imports / exports / project lifecycle
     exportProject: (param): param is PayloadOf<'exportProject'> => isObj(param) && isOptional(param.format, isString),
@@ -750,12 +772,22 @@ const validators = {
     togglePlayback: 'unchecked',
     stopPlayback: hasNoPayload,
     toggleRecording: 'unchecked',
-    toggleCountIn: 'unchecked',
-    togglePreRoll: 'unchecked',
+    toggleCountIn: (param): param is PayloadOf<'toggleCountIn'> =>
+        isObj(param) && hasExactKeys(param, ['enabled']) && typeof param.enabled === 'boolean',
+    togglePreRoll: (param): param is PayloadOf<'togglePreRoll'> =>
+        isObj(param) && hasExactKeys(param, ['enabled']) && typeof param.enabled === 'boolean',
     setPunchIn: hasValidPunchInBeat,
     setPunchOut: hasValidPunchOutBeat,
-    setCountInBars: 'unchecked',
-    setPreRollBars: 'unchecked',
+    setCountInBars: (param): param is PayloadOf<'setCountInBars'> =>
+        isObj(param) &&
+        hasExactKeys(param, ['bars']) &&
+        isInRange(param.bars, MIN_TRANSPORT_BARS, MAX_TRANSPORT_BARS) &&
+        Number.isInteger(param.bars),
+    setPreRollBars: (param): param is PayloadOf<'setPreRollBars'> =>
+        isObj(param) &&
+        hasExactKeys(param, ['bars']) &&
+        isInRange(param.bars, MIN_TRANSPORT_BARS, MAX_TRANSPORT_BARS) &&
+        Number.isInteger(param.bars),
     seekPlayhead: (param): param is PayloadOf<'seekPlayhead'> =>
         isObj(param) && hasExactKeys(param, ['beat']) && isNonNegativeNumber(param.beat),
     setEditingTool: 'unchecked',
@@ -809,12 +841,7 @@ const validators = {
         isObj(param) &&
         hasOnlyKeys(param, ['trackId', 'gain', 'gainDb', 'deltaDb']) &&
         isNonEmptyString(param.trackId) &&
-        statesLevelOnce(param, 'gain', 'gainDb') &&
-        isOptionalOwn(param, 'gain', (value): value is number => isInRange(value, 0, FADER_MAX_GAIN)) &&
-        isOptionalOwn(param, 'gainDb', (value): value is number =>
-            isInRange(value, TRACK_FADER_LAW.floorDb, TRACK_FADER_LAW.ceilingDb)
-        ) &&
-        isOptionalOwn(param, 'deltaDb', isLevelDelta),
+        hasAdmissibleLevel(param, LEVEL_PAYLOAD_FIELDS.setTrackGain),
     setTrackPan: (param): param is PayloadOf<'setTrackPan'> =>
         isObj(param) &&
         hasExactKeys(param, ['trackId', 'pan']) &&
@@ -921,12 +948,7 @@ const validators = {
         isObj(param) &&
         hasOnlyKeys(param, ['clipId', 'gain', 'gainDb', 'deltaDb']) &&
         isNonEmptyString(param.clipId) &&
-        statesLevelOnce(param, 'gain', 'gainDb') &&
-        isOptionalOwn(param, 'gain', (value): value is number => isInRange(value, 0, CLIP_MAX_GAIN)) &&
-        isOptionalOwn(param, 'gainDb', (value): value is number =>
-            isInRange(value, CLIP_GAIN_LAW.floorDb, CLIP_GAIN_LAW.ceilingDb)
-        ) &&
-        isOptionalOwn(param, 'deltaDb', isLevelDelta),
+        hasAdmissibleLevel(param, LEVEL_PAYLOAD_FIELDS.setClipGain),
     setClipColor: (param): param is PayloadOf<'setClipColor'> =>
         isObj(param) &&
         hasExactKeys(param, ['clipId', 'color']) &&
@@ -995,7 +1017,7 @@ const validators = {
         }
         return !hasTargetDb || isInRange(param.targetDb, -60, 0);
     },
-    reverseClip: 'unchecked',
+    reverseClip: hasClipId,
     glueClips: (param): param is PayloadOf<'glueClips'> =>
         isObj(param) &&
         hasExactKeys(param, ['clipIds']) &&
@@ -1027,7 +1049,12 @@ const validators = {
         isNonEmptyString(param.clipId) &&
         isOptionalOwn(param, 'threshold', (value): value is number => isInRange(value, -96, 0)) &&
         isOptionalOwn(param, 'minDuration', (value): value is number => isPositiveNumber(value) && value <= 16),
-    duplicateTimeRange: 'unchecked',
+    duplicateTimeRange: (param): param is PayloadOf<'duplicateTimeRange'> =>
+        isObj(param) &&
+        hasExactKeys(param, ['startBeat', 'endBeat']) &&
+        isNonNegativeNumber(param.startBeat) &&
+        isNumber(param.endBeat) &&
+        param.endBeat > param.startBeat,
 
     // Bus / folder / send
     createBus: (param): param is PayloadOf<'createBus'> =>
@@ -1049,12 +1076,7 @@ const validators = {
         isNonEmptyString(param.trackId) &&
         isNonEmptyString(param.busId) &&
         param.trackId !== param.busId &&
-        statesLevelOnce(param, 'level', 'levelDb') &&
-        isOptionalOwn(param, 'level', (value): value is number => isInRange(value, 0, 1)) &&
-        isOptionalOwn(param, 'levelDb', (value): value is number =>
-            isInRange(value, SEND_LEVEL_LAW.floorDb, SEND_LEVEL_LAW.ceilingDb)
-        ) &&
-        isOptionalOwn(param, 'deltaDb', isLevelDelta) &&
+        hasAdmissibleLevel(param, LEVEL_PAYLOAD_FIELDS.setSend) &&
         isOptionalOwn(param, 'preFader', (value): value is boolean => typeof value === 'boolean') &&
         isOptionalOwn(param, 'expectedLevel', (value): value is number => isInRange(value, 0, 1)) &&
         isOptionalOwn(param, 'expectedPreFader', (value): value is boolean => typeof value === 'boolean'),
@@ -1066,12 +1088,7 @@ const validators = {
         isNonEmptyString(param.trackId) &&
         isNonEmptyString(param.busId) &&
         param.trackId !== param.busId &&
-        statesLevelOnce(param, 'level', 'levelDb') &&
-        isOptionalOwn(param, 'level', (value): value is number => isInRange(value, 0, 1)) &&
-        isOptionalOwn(param, 'levelDb', (value): value is number =>
-            isInRange(value, SEND_LEVEL_LAW.floorDb, SEND_LEVEL_LAW.ceilingDb)
-        ) &&
-        isOptionalOwn(param, 'deltaDb', isLevelDelta) &&
+        hasAdmissibleLevel(param, LEVEL_PAYLOAD_FIELDS.addSend) &&
         isOptionalOwn(param, 'preFader', (value): value is boolean => typeof value === 'boolean') &&
         isOptionalOwn(param, 'expectedAbsent', (value): value is true => value === true),
     removeSend: (param): param is PayloadOf<'removeSend'> =>
@@ -1109,7 +1126,16 @@ const validators = {
         hasExactKeys(param, ['sectionId', 'name']) &&
         isNonEmptyString(param.sectionId) &&
         normalizeSafeProjectName(param.name) !== null,
-    addTimeSignatureChange: 'unchecked',
+    addTimeSignatureChange: (param): param is PayloadOf<'addTimeSignatureChange'> =>
+        isObj(param) &&
+        hasExactKeys(param, ['beat', 'numerator', 'denominator']) &&
+        isNonNegativeNumber(param.beat) &&
+        isNumber(param.numerator) &&
+        Number.isInteger(param.numerator) &&
+        param.numerator >= 1 &&
+        param.numerator <= 32 &&
+        isNumber(param.denominator) &&
+        [2, 4, 8, 16].includes(param.denominator),
     addAdjustmentRegion: (param): param is PayloadOf<'addAdjustmentRegion'> =>
         isObj(param) &&
         hasExactKeys(param, ['layerId', 'startBeat', 'endBeat', 'blend', 'fadeInBeats', 'fadeOutBeats']) &&
@@ -1123,8 +1149,25 @@ const validators = {
         param.fadeInBeats + param.fadeOutBeats <= param.endBeat - param.startBeat,
 
     // MIDI-note ops (non-destructive enough: they're scoped by clipId on the handler)
-    humanizeNotes: 'unchecked',
-    scaleVelocities: 'unchecked',
+    humanizeNotes: (param): param is PayloadOf<'humanizeNotes'> =>
+        isObj(param) &&
+        hasOnlyKeys(param, ['clipId', 'amount', 'velocityAmount', 'seed']) &&
+        Object.hasOwn(param, 'clipId') &&
+        Object.hasOwn(param, 'amount') &&
+        isNonEmptyString(param.clipId) &&
+        isInRange(param.amount, 0, 1) &&
+        isOptionalOwn(param, 'velocityAmount', (value): value is number => isInRange(value, 0, 1)) &&
+        isOptionalOwn(param, 'seed', isNumber),
+    scaleVelocities: (param): param is PayloadOf<'scaleVelocities'> =>
+        isObj(param) &&
+        hasOnlyKeys(param, ['clipId', 'curve', 'minVelocity', 'maxVelocity']) &&
+        Object.hasOwn(param, 'clipId') &&
+        Object.hasOwn(param, 'curve') &&
+        isNonEmptyString(param.clipId) &&
+        isVelocityCurve(param.curve) &&
+        isOptionalOwn(param, 'minVelocity', isMidiVelocity) &&
+        isOptionalOwn(param, 'maxVelocity', isMidiVelocity) &&
+        (param.minVelocity ?? 1) <= (param.maxVelocity ?? 127),
     addNotes: (param): param is PayloadOf<'addNotes'> =>
         isObj(param) &&
         hasExactKeys(param, ['clipId', 'notes']) &&
@@ -1200,10 +1243,22 @@ const validators = {
     toggleScratchPad: 'unchecked',
 
     // Chord track
-    addChordEvent: 'unchecked',
-    removeChordEvent: 'unchecked',
-    clearChordTrack: 'unchecked',
-    toggleChordTrack: 'unchecked',
+    addChordEvent: (param): param is PayloadOf<'addChordEvent'> =>
+        isObj(param) &&
+        hasOnlyKeys(param, ['beat', 'root', 'quality', 'duration', 'eventId']) &&
+        Object.hasOwn(param, 'beat') &&
+        Object.hasOwn(param, 'root') &&
+        Object.hasOwn(param, 'quality') &&
+        isNonNegativeNumber(param.beat) &&
+        isInRange(param.root, 0, 11) &&
+        Number.isInteger(param.root) &&
+        isString(param.quality) &&
+        Object.hasOwn(CHORD_QUALITY_NAMES, param.quality) &&
+        isOptionalOwn(param, 'duration', (value): value is number => isNumber(value) && value >= 0.25) &&
+        isOptionalOwn(param, 'eventId', isNonEmptyString),
+    clearChordTrack: hasNoPayload,
+    toggleChordTrack: (param): param is PayloadOf<'toggleChordTrack'> =>
+        isObj(param) && hasExactKeys(param, ['enabled']) && typeof param.enabled === 'boolean',
 
     connectPush: 'unchecked',
     disconnectPush: 'unchecked',
@@ -1230,12 +1285,7 @@ const validators = {
         isObj(param) &&
         hasOnlyKeys(param, ['vcaGroupId', 'gain', 'gainDb', 'deltaDb']) &&
         isNonEmptyString(param.vcaGroupId) &&
-        statesLevelOnce(param, 'gain', 'gainDb') &&
-        isOptionalOwn(param, 'gain', (value): value is number => isInRange(value, 0, VCA_MAX_GAIN)) &&
-        isOptionalOwn(param, 'gainDb', (value): value is number =>
-            isInRange(value, VCA_LEVEL_LAW.floorDb, VCA_LEVEL_LAW.ceilingDb)
-        ) &&
-        isOptionalOwn(param, 'deltaDb', isLevelDelta),
+        hasAdmissibleLevel(param, LEVEL_PAYLOAD_FIELDS.setVcaGain),
 
     // Groove
     // A provider names the clip and the grid; the template and its source revision are application-materialized.
@@ -1255,8 +1305,13 @@ const validators = {
         isOptionalOwn(param, 'amount', (value): value is number => isInRange(value, 0, 1)),
 
     // Pattern instance
-    createPatternInstance: 'unchecked',
-    detachPatternInstance: 'unchecked',
+    createPatternInstance: (param): param is PayloadOf<'createPatternInstance'> =>
+        isObj(param) &&
+        hasExactKeys(param, ['sourceClipId', 'targetTrackId', 'startBeat']) &&
+        isNonEmptyString(param.sourceClipId) &&
+        isNonEmptyString(param.targetTrackId) &&
+        isNonNegativeNumber(param.startBeat),
+    detachPatternInstance: hasClipId,
 
     // Warp
     // A provider names the edit; the plan is application-materialized and never accepted from it.
@@ -1280,9 +1335,6 @@ const validators = {
         isOptionalOwn(param, 'startBeat', isNumber) &&
         isOptionalOwn(param, 'endBeat', isNumber) &&
         (!isNumber(param.startBeat) || !isNumber(param.endBeat) || param.endBeat > param.startBeat),
-
-    // Comping
-    createCompGroup: 'unchecked',
 
     // Macros + undo tree
     startMacroRecording: 'unchecked',

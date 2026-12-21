@@ -1,6 +1,6 @@
 import { inject } from '#/infra/di/inject';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { AudioEngineToken, type readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { readSecondsAtBeat, readTempoAtBeat, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 import { resolveAudioSourceOffsetSeconds } from '#/utils/audioSourceTime';
 
@@ -31,7 +31,7 @@ type EngineKneadState = KneadClipState & { startBeat: number; endBeat: number; s
  * hosts a Knead device. Reads both the knead and track stores at call time, so
  * it produces correct engine state regardless of which store last mutated.
  */
-function pushKneadStateToEngine(engine: Pick<typeof audioEngine, 'syncKneadState'>): void {
+function pushKneadStateToEngine(engine: Pick<ReturnType<typeof readAudioEngine>, 'syncKneadState'>): void {
     const state = kneadStore.value;
     if (!state) {
         return;
@@ -81,7 +81,7 @@ function pushKneadStateToEngine(engine: Pick<typeof audioEngine, 'syncKneadState
  * stale anchor puts the engine back on a clip time the scheduler is not
  * playing.
  */
-export const syncKneadToEngine = inject({ audioEngine })(
+export const syncKneadToEngine = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function syncKneadToEngine(): () => void {
             const unsubscribeKnead = kneadStore.subscribe(() => pushKneadStateToEngine(audioEngine));

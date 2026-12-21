@@ -1,4 +1,5 @@
 import { settleFreezingSnapshot } from '#/utils/settleFreezingSnapshot';
+import { breakTrackParentCycles } from '#/utils/trackParentCycles';
 
 import {
     type ProjectClip as SerializedProjectClip,
@@ -134,5 +135,5 @@ function hydrateTrack(track: HydratableProjectTrack): ProjectTrack {
 }
 
 export function hydrateArrangementTracks(tracks: readonly HydratableProjectTrack[]): ProjectTrack[] {
-    return tracks.map(hydrateTrack);
+    return breakTrackParentCycles(tracks.map(hydrateTrack));
 }

@@ -20,6 +20,8 @@ const { cancelPreparedBuffers, prepareCachedAudioBuffersFromIdb, publishPrepared
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        isNativeProgrammeOutputOwned: () => false,
+        requestNativeLiveClipMove: vi.fn(),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         engineSampleRateOf: vi.fn((): number | null => null),
         acceptsSidechainInput: actual.acceptsSidechainInput,
@@ -87,7 +89,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         advanceNoteExpression: vi.fn(),
         relocateNoteExpression: vi.fn(),
         applyRuntimeGraphDelta: vi.fn(),
-        audioEngine: vi.fn(),
+        AudioEngineToken: vi.fn(),
+        readAudioEngine: vi.fn(),
         cacheAudioBuffer: vi.fn(),
         cancelPendingAudioBufferImport: vi.fn(),
         cancelTrackAutomationRamps: vi.fn(),
@@ -167,6 +170,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         updateMidiFxParam: vi.fn(),
         updateNativeLiveGraphSessionTransportMaps: vi.fn(),
         wireSidechainRoute: vi.fn(),
+        sendNativeLiveMidiChannel: () => Promise.resolve(true),
+        releaseNativeLiveHolds: () => Promise.resolve(),
+        discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };
@@ -203,6 +209,7 @@ vi.mock('#/modules/Command/useCases', async () => {
         isAppActionCommittedError: vi.fn(),
         pushUndoEntry: vi.fn(),
         REDO_NOT_APPLIED: vi.fn(),
+        UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
         syncActionReplayMetadata: vi.fn(),
     };
 });
@@ -236,6 +243,7 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         getAutomationDeviceDescriptor: actual.getAutomationDeviceDescriptor,
         getEffectiveGain: vi.fn(),
         getGainAtBeat: vi.fn(),
+        getHeldClips: actual.getHeldClips,
         getLastClipEndBeat: vi.fn(() => 0),
         getMarkerState: vi.fn(),
         getSynthParamsForTrack: vi.fn(),
@@ -310,9 +318,12 @@ vi.mock('#/modules/MIDI/useCases', async () => {
         adaptGrooveTemplateForConsumer: vi.fn(),
         appendMidiNotes: vi.fn(),
         arpeggiate: vi.fn(),
+        isValidMidiNoteSnapshot: actual.isValidMidiNoteSnapshot,
+        projectSyncopatedArpeggio: actual.projectSyncopatedArpeggio,
         canPrepareMidiClipGlueState: vi.fn(),
         downloadMidiFile: vi.fn(),
         commitRecordedControllers: vi.fn(),
+        endRecordedControllerTake: vi.fn(() => Promise.resolve()),
         discardRecordedControllers: vi.fn(),
         planRecordedControllers: vi.fn(),
         isOverdubLanding: () => false,
