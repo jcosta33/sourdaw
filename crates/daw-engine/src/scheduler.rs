@@ -4374,8 +4374,8 @@ const _: () = assert!(LEVAIN_RUN_FRAMES <= LEVAIN_BLOCK_FRAMES);
 /// each write their own half of the envelope scaling and then push the pair
 /// recomposed from both halves rather than from the half just written
 /// (`effective_envelope_scaling`), so neither undoes the other;
-/// `expression_dynamic_crossfade_time` rebuilds the dynamic crossfader but
-/// carries its CC1 curve across, and no other name writes that curve; and a
+/// `expression_dynamic_crossfade_time` updates the dynamic crossfader's time in
+/// place, preserving its CC1 position, target and curve; and a
 /// `mic_<n>_<name>` address reaches one field of one mic
 /// position.
 ///
@@ -4648,8 +4648,8 @@ impl LevainBody {
     /// Real-time safe: the name arrives inline in the command
     /// ([`BuiltinParamName`]), the instrument resolves it by comparison, and
     /// every arm stores, clamps or recomputes over state the constructor
-    /// already sized — `expression_dynamic_crossfade_time` rebuilds the dynamic
-    /// crossfader, which is a fixed-size struct holding no buffer
+    /// already sized — `expression_dynamic_crossfade_time` updates the fixed-size
+    /// crossfader's time constant in place without allocating
     /// (`DynamicCrossfader`, `crates/daw-dsp/src/levain/expression.rs`).
     fn set_param(&mut self, name: &str, value: f32) {
         self.instance.set_param(name, value);

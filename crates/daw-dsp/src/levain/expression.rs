@@ -37,6 +37,10 @@ impl DynamicCrossfader {
         self.cc1.set_target(normalized);
     }
 
+    pub(super) fn set_crossfade_time(&mut self, seconds: f32) {
+        self.cc1.set_time_constant(seconds);
+    }
+
     /// Advance the CC1 smooth over `frames` rendered samples and return the
     /// smoothed position.
     pub(super) fn advance(&mut self, frames: usize) -> f32 {
