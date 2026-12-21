@@ -27,6 +27,7 @@ export function applyDuplicatedTrackFields(base: Track, source: Track, copies: D
         clips: copies.alternatives.find((alt) => alt.id === copies.activeAlternativeId)?.clips ?? [],
         vcaGroupId: source.vcaGroupId,
         outputId: source.outputId,
+        midiOutputTrackId: source.midiOutputTrackId,
         followChordTrack: source.followChordTrack,
         notes: source.notes,
     };

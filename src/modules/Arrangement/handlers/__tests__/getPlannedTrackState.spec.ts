@@ -159,6 +159,25 @@ describe('getPlannedTrackState', () => {
         expect(planned?.midiFx[0]?.parameterValues).not.toBe(midiFx[0]?.parameterValues);
     });
 
+    it('plans a duplicate with the source MIDI output route', () => {
+        trackStore.set({
+            ...defaultTrackState,
+            tracks: [
+                {
+                    ...createTrack({ id: 'source', name: 'Source', kind: 'midi', gain: 0.5 }),
+                    midiOutputTrackId: 'destination',
+                },
+            ],
+        });
+
+        const planned = plan(
+            [{ type: 'duplicateTrack', payload: { trackId: 'source', targetTrackId: 'copy' } }],
+            'copy'
+        );
+
+        expect(planned?.midiOutputTrackId).toBe('destination');
+    });
+
     it('plans no copy of a source that does not exist', () => {
         expect(
             plan([{ type: 'duplicateTrack', payload: { trackId: 'nope', targetTrackId: 'copy' } }], 'copy')

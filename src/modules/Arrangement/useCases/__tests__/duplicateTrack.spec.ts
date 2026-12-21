@@ -230,6 +230,20 @@ describe('duplicateTrack', () => {
         expect(mocks.updateTrack).toHaveBeenCalledWith('track-ai-copy', expect.any(Function));
     });
 
+    it('preserves the source MIDI output route on the duplicate', () => {
+        const source = createTrack({
+            id: 'track-source',
+            kind: 'midi',
+            midiOutputTrackId: 'destination-track',
+        });
+        mocks.getTrackById.mockReturnValue(source);
+        returnCreatedTrack();
+
+        duplicateTrack(source.id);
+
+        expect(requireUpdatedTrack().midiOutputTrackId).toBe('destination-track');
+    });
+
     it('does not create satellite state when adding the duplicate track fails', () => {
         const source = createTrack({
             id: 'track-source',
