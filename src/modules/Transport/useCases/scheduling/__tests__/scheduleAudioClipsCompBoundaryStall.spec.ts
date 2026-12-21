@@ -186,6 +186,7 @@ describe('scheduleAudioClips — comp parts', () => {
         audioClock.seconds = 0;
         schedulerSession.pendingSeam = null;
         schedulerSession.lastLoopSeamAudioTime = null;
+        vi.mocked(getCompensationDelay).mockReturnValue(0);
         disposeAudioClipScheduling();
         resolvedParts.byTrack = {};
         vi.mocked(createBufferSource).mockImplementation(() => makeFakeSource() as unknown as AudioBufferSourceNode);
@@ -860,6 +861,101 @@ describe('scheduleAudioClips — comp parts', () => {
             expect(restarted).toHaveLength(1);
             expectStart(restarted[0], { when: 4.2, offset: 0.2, duration: 1.8 });
         });
+
+        it('rejoins the rest of a clip at the playhead when its cached buffer was replaced after onended', () => {
+            const playback = newPlayback();
+            const shortBuffer = { duration: 1 } as AudioBuffer;
+            vi.mocked(getCachedAudioBuffer).mockImplementation(({ bufferId }) =>
+                bufferId === 'buf-1' ? shortBuffer : null
+            );
+            resolvedParts.value = [compPart(8, 12, 0)];
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4, offset: 0, duration: 1 });
+            sources[0]!.onended?.();
+
+            const longBuffer = { duration: 20 } as AudioBuffer;
+            vi.mocked(getCachedAudioBuffer).mockImplementation(({ bufferId }) =>
+                bufferId === 'buf-1' ? longBuffer : null
+            );
+            const restarted = steadyWindow(playback, 10.2);
+
+            expect(restarted).toHaveLength(1);
+            expectStart(restarted[0], { when: 5.1, offset: 1.1, duration: 0.9 });
+        });
+
+        it('rejoins a shorter replacement clip that starts before the look-ahead window after the old clip ended', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0)];
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4, offset: 0, duration: 2 });
+            sources[0]!.onended?.();
+
+            resolvedParts.value = [compPart(8, 9.95, 0, { id: 'clip-2' })];
+            const restarted = steadyWindow(playback, 9.9);
+
+            expect(restarted).toHaveLength(1);
+            expectStart(restarted[0], { when: 4.95, offset: 0.95, duration: 0.025 });
+        });
+
+        it('rejoins the compensated loop tail at the playhead after a stretch ratio edit', () => {
+            vi.mocked(getCompensationDelay).mockReturnValue(0.25);
+            const playback = newPlayback();
+            resolvedParts.value = [
+                compPart(8, 12, 0, {
+                    loopEnabled: true,
+                    loopLength: 1,
+                    stretchMode: 'timestretch',
+                    stretchRatio: 1,
+                }),
+            ];
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4.25, offset: 0, duration: 0.5 });
+            sources[0]!.onended?.();
+
+            resolvedParts.value = [
+                compPart(8, 12, 0, {
+                    loopEnabled: true,
+                    loopLength: 1,
+                    stretchMode: 'timestretch',
+                    stretchRatio: 2,
+                }),
+            ];
+            const restarted = steadyWindow(playback, 9.1);
+
+            expect(restarted).toHaveLength(2);
+            expectStart(restarted[0], { when: 4.55, offset: 0.6, duration: 0.4 });
+            expect(restarted[0]!.playbackRate.value).toBe(2);
+            expectStart(restarted[1], { when: 4.75, offset: 0, duration: 1 });
+            expect(restarted[1]!.playbackRate.value).toBe(2);
+        });
+
+        it('rejoins at the playhead when only startBeat changes inside the same region bounds', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0)];
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4, offset: 0, duration: 2 });
+            sources[0]!.onended?.();
+
+            resolvedParts.value = [compPart(8, 12, 0, { startBeat: 8.2 })];
+            const restarted = steadyWindow(playback, 8.4);
+
+            expect(restarted).toHaveLength(1);
+            expectStart(restarted[0], { when: 4.2, offset: 0.1, duration: 1.8 });
+        });
+
+        it('rejoins at the playhead when only endBeat changes inside the same region bounds', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0)];
+            runWindow(playback, 8, 8.2, 8);
+            expectStart(sources[0], { when: 4, offset: 0, duration: 2 });
+            sources[0]!.onended?.();
+
+            resolvedParts.value = [compPart(8, 12, 0, { endBeat: 11.5 })];
+            const restarted = steadyWindow(playback, 8.4);
+
+            expect(restarted).toHaveLength(1);
+            expectStart(restarted[0], { when: 4.2, offset: 0.2, duration: 1.55 });
+        });
     });
 
     describe('a cut on one track rejoins its replacement on another', () => {
@@ -923,6 +1019,23 @@ describe('scheduleAudioClips — comp parts', () => {
                 bufferId === 'buf-1' ? original : decoded
             );
             resolvedParts.value = [compPart(8, 9.6, 0, { muted: true }), otherClip];
+
+            expect(steadyWindow(playback, 9.9)).toEqual([]);
+        });
+
+        it("does not pull a decoded unrelated clip forward when the retired part's cached buffer is null", () => {
+            const playback = newPlayback();
+            const otherClip = compPart(9.8, 10, 6, { id: 'clip-2', audioBufferId: 'buf-2' });
+            resolvedParts.value = [compPart(8, 9.6, 0), otherClip];
+            runWindow(playback, 8, 8.2, 8);
+            expect(sources).toHaveLength(1);
+            sources[0]!.onended?.();
+
+            const decoded = { duration: 20 } as AudioBuffer;
+            vi.mocked(getCachedAudioBuffer).mockImplementation(({ bufferId }) =>
+                bufferId === 'buf-2' ? decoded : null
+            );
+            resolvedParts.value = [compPart(8, 9.6, 0, { gain: 0.5 }), otherClip];
 
             expect(steadyWindow(playback, 9.9)).toEqual([]);
         });

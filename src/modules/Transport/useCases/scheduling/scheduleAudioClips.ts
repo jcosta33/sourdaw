@@ -20,7 +20,7 @@ import { boundStretchRatio } from '#/utils/stretchRatioBound';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type SourceWithFade } from '../../models/SourceWithFade';
-import { getTempoAtBeat, secondsBetweenBeats } from '../../models/TempoMap';
+import { beatAtSecondsFromAnchor, getTempoAtBeat, secondsBetweenBeats } from '../../models/TempoMap';
 import { type TransportState } from '../../models/TransportState';
 import { type TempoChange, tempoMapStore } from '../../stores/tempoMapStore';
 import { cutSource } from '../playheadScheduler/cutSource';
@@ -204,10 +204,12 @@ function cutSupersededParts(
     return cutAny;
 }
 
-type ScheduledPartMeta = {
+type ScheduledPartSpan = { startBeat: number; endBeat: number };
+
+type ScheduledPartMeta = ScheduledPartSpan & {
     trackId: string;
-    clipId: string;
     partKey: string;
+    buffer: AudioBuffer;
 };
 
 const scheduledPartMetadataBySet = new WeakMap<Set<string>, Map<string, ScheduledPartMeta>>();
@@ -227,32 +229,39 @@ function recordScheduledPartKey(
 
 function collectTrackAudioKeys(
     audioTracks: readonly { track: { id: string }; parts: readonly ResolvedAudioPart[] }[]
-): { activeTrackKeys: Map<string, Set<string>>; playableClipIds: Set<string> } {
-    const activeTrackKeys = new Map<string, Set<string>>();
-    const playableClipIds = new Set<string>();
+): {
+    activeTrackKeys: Map<string, Map<string, AudioBuffer | null>>;
+    playableParts: Map<string, ScheduledPartSpan[]>;
+} {
+    const activeTrackKeys = new Map<string, Map<string, AudioBuffer | null>>();
+    const playableParts = new Map<string, ScheduledPartSpan[]>();
     for (const { track, parts } of audioTracks) {
-        const partKeys = new Set<string>();
+        const partKeys = new Map<string, AudioBuffer | null>();
+        const playable: ScheduledPartSpan[] = [];
         for (const part of parts) {
             const bufferId = playableAudioBufferId(part);
             if (bufferId === null) {
                 continue;
             }
-            partKeys.add(audioPartKey(part, bufferId));
-            if (getCachedAudioBuffer({ bufferId }) !== null) {
-                playableClipIds.add(part.id);
+            const buffer = getCachedAudioBuffer({ bufferId });
+            partKeys.set(audioPartKey(part, bufferId), buffer);
+            if (buffer !== null) {
+                playable.push({ startBeat: part.startBeat, endBeat: part.endBeat });
             }
         }
         activeTrackKeys.set(track.id, partKeys);
+        playableParts.set(track.id, playable);
     }
-    return { activeTrackKeys, playableClipIds };
+    return { activeTrackKeys, playableParts };
 }
 
 /**
  * Retire dedup keys recorded for an earlier or faster source that already
  * ended (`onended` emptied `activeAudioSources`) once the track's current
- * resolution no longer holds that `partKey`. Returns true when a retired key's
- * clip still has a playable cached part so the replacement rejoins at the
- * playhead; never-emitted parts have no recorded key and stay unaffected.
+ * resolution no longer holds that `partKey` with the same cached AudioBuffer.
+ * Returns true when a current playable part overlaps a retired part's span so
+ * its replacement rejoins at the playhead; never-emitted parts have no
+ * recorded key and stay unaffected.
  */
 function retireSupersededKeys(
     audioTracks: readonly { track: { id: string }; parts: readonly ResolvedAudioPart[] }[],
@@ -262,7 +271,7 @@ function retireSupersededKeys(
     if (!metadata || metadata.size === 0) {
         return false;
     }
-    const { activeTrackKeys, playableClipIds } = collectTrackAudioKeys(audioTracks);
+    const { activeTrackKeys, playableParts } = collectTrackAudioKeys(audioTracks);
     let supersededPlayable = false;
     for (const [scheduledKey, meta] of metadata) {
         if (!scheduledAudioClipsSet.has(scheduledKey)) {
@@ -270,12 +279,16 @@ function retireSupersededKeys(
             continue;
         }
         const trackKeys = activeTrackKeys.get(meta.trackId);
-        if (!trackKeys || trackKeys.has(meta.partKey)) {
+        if (!trackKeys) {
+            continue;
+        }
+        if (trackKeys.get(meta.partKey) === meta.buffer) {
             continue;
         }
         scheduledAudioClipsSet.delete(scheduledKey);
         metadata.delete(scheduledKey);
-        if (playableClipIds.has(meta.clipId)) {
+        const playable = playableParts.get(meta.trackId) ?? [];
+        if (playable.some((part) => part.startBeat < meta.endBeat && part.endBeat > meta.startBeat)) {
             supersededPlayable = true;
         }
     }
@@ -457,8 +470,10 @@ function emitAudioPart(
         scheduledAudioClipsSet.add(scheduledIterationKey);
         recordScheduledPartKey(scheduledAudioClipsSet, scheduledIterationKey, {
             trackId,
-            clipId: clip.id,
             partKey: clipKey,
+            buffer,
+            startBeat: clip.startBeat,
+            endBeat: clip.endBeat,
         });
         strip ??= ensureTrackStrip(trackId);
         const partTag: ScheduledPartTag = {
@@ -867,12 +882,23 @@ export function scheduleAudioClips(
             );
         }
         const windowTiming: EmissionTiming = { beatToAudioTime, now: null };
+        // The rejoining window starts at the beat audible at the clock once the
+        // track's compensation is accounted for; the raw accumulated beat could
+        // begin a loop pass after its still-audible tail already ends.
+        const emissionFromBeat = rejoinsAtPlayhead
+            ? beatAtSecondsFromAnchor(
+                  changes,
+                  accumulatedPosition,
+                  getCurrentTime() - beatToAudioTime(accumulatedPosition),
+                  transport.tempo
+              )
+            : fromBeat;
         const emission: TrackAudioEmission = {
             trackId: track.id,
             ctx,
             changes,
             transport,
-            fromBeat: rejoinsAtPlayhead ? accumulatedPosition : fromBeat,
+            fromBeat: emissionFromBeat,
             toBeat,
             floorsToWindowStart,
             initialSchedulingAnchor,
