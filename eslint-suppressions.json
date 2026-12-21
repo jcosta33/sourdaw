@@ -460,14 +460,6 @@
       "count": 10
     }
   },
-  "src/modules/MixerConsole/presentations/views/Mixer/ExpandedChannelStrip.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 4
-    },
-    "no-void": {
-      "count": 6
-    }
-  },
   "src/modules/MixerConsole/presentations/views/Mixer/MasterChannelStrip.tsx": {
     "@eslint-react/naming-convention-ref-name": {
       "count": 4
