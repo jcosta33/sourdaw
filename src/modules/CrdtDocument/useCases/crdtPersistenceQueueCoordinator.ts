@@ -170,6 +170,8 @@ type LoadCrdtPersistenceOperationResult = {
     snapshot: CrdtPersistenceSnapshot | null;
     /** Only heads captured while installing this exact durable bundle, before observers run. */
     durableHeadsByDoc?: Map<DocId, string[]>;
+    /** The branch the installed root belongs to, which can differ from the stored lineage. */
+    rootLineage?: string;
 };
 
 export type LoadCrdtPersistenceOperation = (input: {
@@ -386,6 +388,9 @@ function runCrdtPersistenceLoad(operation: LoadCrdtPersistenceOperation): Promis
             if (result.loaded && result.durableHeadsByDoc) {
                 persistenceState.exportFrontiers = new Map(result.durableHeadsByDoc);
             }
+            if (result.loaded && result.rootLineage !== undefined) {
+                relabelLoadedRoot(result.rootLineage);
+            }
         }
         return result.loaded;
     });
@@ -528,6 +533,16 @@ function adoptPersistenceSnapshot(snapshot: CrdtPersistenceSnapshot): void {
     for (const id of getDurableDocumentIds(snapshot.bundle)) {
         persistenceState.persistedBaseDocIds.add(id);
     }
+}
+
+/** Leave a transition pending so the next compaction stores the loaded root's lineage. */
+function relabelLoadedRoot(rootLineage: string): void {
+    if (rootLineage === persistenceState.activeRootLineage) {
+        return;
+    }
+    persistenceState.rootLineageTransitionFrom = persistenceState.activeRootLineage;
+    persistenceState.activeRootLineage = rootLineage;
+    persistenceState.nextRootLineage = rootLineage;
 }
 
 function noOpPersistenceOperation(): Promise<void> {

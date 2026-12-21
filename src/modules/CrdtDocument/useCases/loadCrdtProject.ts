@@ -5,7 +5,7 @@ import { loadPersistenceSnapshotFromIdb } from '../repositories/crdtPersistence/
 import { saveAllToIdb } from '../repositories/crdtPersistence/saveAllToIdb';
 import { sanitizePersistedActionHistoryBundle } from '../repositories/sanitizePersistedActionHistoryBundle';
 
-import { restoreActiveBranchSlot } from './restoreActiveBranchSlot';
+import { reconcileLoadedRootBranch } from './reconcileLoadedRootBranch';
 import { runCrdtPersistenceLoad } from './runCrdtPersistenceLoad';
 import { whenBranchStateSettled } from './whenBranchStateSettled';
 
@@ -76,14 +76,14 @@ export function loadCrdtProject({ shouldCommit }: LoadCrdtProjectInput = {}): Pr
             return { loaded: false, snapshot: null };
         }
         // The active branch is only meaningful once the boot recovery has
-        // decided who owns the branch list. Read before it, the first project
-        // load can open the branch an abandoned collaboration session projected
-        // and make it the live root.
+        // decided who owns the branch list. Read before it, the loaded root can
+        // be attributed to a branch an abandoned collaboration session projected.
         await whenBranchStateSettled();
-        restoreActiveBranchSlot();
+        const rootLineage = reconcileLoadedRootBranch(active_authority);
         return {
             loaded: true,
             durableHeadsByDoc: installed.headsByDoc,
+            rootLineage,
             snapshot: {
                 ...snapshot,
                 authority: active_authority,
