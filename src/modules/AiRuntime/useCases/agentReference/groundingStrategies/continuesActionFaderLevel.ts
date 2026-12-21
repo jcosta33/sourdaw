@@ -9,7 +9,6 @@ import { type ActionPromptScope, type PromptClause } from './promptScope';
 /**
  * Whether a clause continues the level change before it onto this action's own fader: one more track
  * reference and its figure in decibels or percent, naming no other fader and no object other than a track.
- * `targetCapability` is the capability of the action's first target.
  */
 export function continuesActionFaderLevel(input: {
     actionName: string;
@@ -18,7 +17,7 @@ export function continuesActionFaderLevel(input: {
     decibelLevelForms: readonly ('absolute-decibel' | 'relative-decibel')[];
     inPurePercentList: boolean;
     previousScope: ActionPromptScope | undefined;
-    targetCapability: string | undefined;
+    targetRules: readonly { capability: string }[];
 }): boolean {
     const { actionName, clause, context } = input;
     return (
@@ -26,6 +25,6 @@ export function continuesActionFaderLevel(input: {
         (continuesLevelChange(clause, input.decibelLevelForms, input.previousScope, context) ||
             (input.inPurePercentList && continuesPurePercentList(clause, input.previousScope, context))) &&
         !namesLevelOutsideActionFader(actionName, clause, context) &&
-        !continuesOntoNonTrackObject(input.targetCapability, clause, context)
+        !continuesOntoNonTrackObject(input.targetRules[0]?.capability, clause, context)
     );
 }

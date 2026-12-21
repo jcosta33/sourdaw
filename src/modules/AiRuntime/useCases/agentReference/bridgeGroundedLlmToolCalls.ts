@@ -1831,7 +1831,7 @@ function resolveActionPromptScope({
                 decibelLevelForms,
                 inPurePercentList,
                 previousScope,
-                targetCapability: groundingRules.targetRules[0]?.capability,
+                targetRules: groundingRules.targetRules,
             })
         ) {
             if (previousScope) {
