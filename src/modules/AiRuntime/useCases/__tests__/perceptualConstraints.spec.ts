@@ -5264,12 +5264,12 @@ describe('reading make-sure subjects, stressed adverbs, wishes and level verbs',
     ])('reads "%s"', readsAs);
 });
 
-describe('reading a clause that states one unmeasured move and nothing else', () => {
+describe('reading one lone unmeasured move under a negation and under a keep', () => {
     it.each<ReadingRow>([
         ["don't make the drums punchier", [], []],
         ["the drums mustn't get punchier", [], []],
         ["don't make the drums and the vocal punchier", [], []],
-    ])('records nothing for "%s"', readsAs);
+    ])('records nothing for the negation "%s"', readsAs);
 
     it.each<ReadingRow>([
         [
@@ -5277,5 +5277,5 @@ describe('reading a clause that states one unmeasured move and nothing else', ()
             [],
             [unread('keep the drums from getting punchier', unmeasured('punchier'))],
         ],
-    ])('records the recipe catalog quality "%s" prevents', readsAs);
+    ])('records the catalog quality prevented by the keep "%s"', readsAs);
 });
