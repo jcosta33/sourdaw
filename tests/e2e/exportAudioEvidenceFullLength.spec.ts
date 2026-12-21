@@ -9,9 +9,9 @@ import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, setupWorkspace, wait_for_workspac
 import { expectNebulaMixQuality, watchExportRun } from './exportAudioEvidenceHarness';
 import { installFilePickerCapture } from './exportFilePickerCapture';
 
-// #5960: the whole 301 s project renders in minutes on one Web Audio offline thread, far past what
-// a PR browser shard should pay. exportAudioEvidence.spec.ts proves the same quality bounds on a
-// 30 s loop region there; this file keeps the full-length proof on the nightly and local runs,
+// #5960: a built shard run should not pay for a 301 s project render, however fast it is.
+// exportAudioEvidence.spec.ts proves the same quality bounds on a 30 s loop region there; this file
+// keeps the full-length proof, and the real-time-factor record below, on the nightly and local runs,
 // which never set CI together with E2E_SPECS.
 test.skip(
     isBuiltE2eShardRun(process.env),
@@ -63,10 +63,12 @@ test('exports the complete Nebula Drift mix as a stereo WAV', async ({ page }, t
         await expect(tailInput).toHaveValue('2');
 
         const pickerFilename = capture.pickerFilename;
+        const exportStartedAtMs = performance.now();
         await dialog.getByRole('button', { name: 'Export mixdown' }).click();
         await expect(dialog.getByRole('button', { name: 'Close' })).toBeVisible({
             timeout: EXPORT_COMPLETION_TIMEOUT_MS,
         });
+        const exportWallSeconds = (performance.now() - exportStartedAtMs) / 1000;
         await capture.waitForClose();
 
         expect(await pickerFilename).toMatch(/^Sourdaw_Mixdown_\d+\.wav$/);
@@ -90,6 +92,16 @@ test('exports the complete Nebula Drift mix as a stereo WAV', async ({ page }, t
             contentType: 'audio/wav',
         });
         findings.expectClean();
+
+        // Rendered seconds of audio per wall second, from the click that starts the export to the
+        // completion this test waits on. Recorded only: no floor is asserted until #8680 sets one
+        // from factors observed on the nightly runner.
+        const realTimeFactor = wav.durationSeconds / exportWallSeconds;
+        testInfo.annotations.push(
+            { type: 'export-wall-seconds', description: exportWallSeconds.toFixed(1) },
+            { type: 'export-rendered-seconds', description: wav.durationSeconds.toFixed(1) },
+            { type: 'export-real-time-factor', description: realTimeFactor.toFixed(2) }
+        );
     } finally {
         if (!page.isClosed()) {
             await page.close();

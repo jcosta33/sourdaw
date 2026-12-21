@@ -18,6 +18,7 @@ import {
     foldGainCurveAnchorsToAudibleStart,
     type GainCurveAnchor,
 } from '#/utils/clipGainEnvelopeSchedule';
+import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
 export type OfflineClipFadeIn = {
     /**
@@ -109,6 +110,7 @@ export function scheduleOfflineClipSource(input: ScheduleOfflineClipSourceInput)
     if (playbackRate !== 1) {
         source.playbackRate.value = playbackRate;
     }
+    const sum = offlineDeterministicSum(context);
 
     const endSec = startSec + playDuration;
 
@@ -120,7 +122,7 @@ export function scheduleOfflineClipSource(input: ScheduleOfflineClipSourceInput)
     const envelopeGain = context.createGain();
     source.connect(envelopeGain);
     envelopeGain.connect(fadeGain);
-    fadeGain.connect(destinationNode);
+    sum.connect(fadeGain, destinationNode);
 
     if (envelope && envelope.length > 0) {
         // Folded to where this playback's sound begins — the same hold the

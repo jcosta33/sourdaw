@@ -4,6 +4,7 @@ import {
     type HandlerDescribeResult,
     type HandlerExecutionResult,
     type HandlerMaterializationContext,
+    type HandlerNoopContext,
     type HandlerDeviceOwnerChange,
     type HandlerSessionActionEntry,
     type HandlerValidationContext,
@@ -52,7 +53,7 @@ type HandlerConfig<ActionType extends AppAction['type']> = {
     ) => () => void | Promise<void>;
     /** See `ActionHandlerCommon.afterRedoReplay`; runs when a redo replays the entry this inverse inverts. */
     afterRedoReplay?: (action: Extract<AppAction, { type: ActionType }>) => void;
-    isNoop?: (action: Extract<AppAction, { type: ActionType }>) => boolean;
+    isNoop?: (action: Extract<AppAction, { type: ActionType }>, context?: HandlerNoopContext) => boolean;
     validateSessionEntry?: (entry: HandlerSessionActionEntry) => boolean;
     /** See `ActionHandlerCommon.restoreSessionEntry`. */
     restoreSessionEntry?: (entry: HandlerSessionActionEntry) => void;
