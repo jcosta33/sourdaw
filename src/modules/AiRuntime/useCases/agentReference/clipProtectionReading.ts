@@ -146,6 +146,10 @@ function blankObjectNames(maskedText: string, prompt: string, context: ProjectCo
     };
 }
 
+function isStateVerbSlot(slot: Slot): boolean {
+    return slot.stateVerb !== null;
+}
+
 function getProtectedReferenceTexts(prompt: string, context: ProjectContext): ProtectedReferenceParse {
     const quoteScan = scanPromptQuotedText(prompt);
     const clips = projectClips(context);
@@ -186,7 +190,7 @@ function getProtectedReferenceTexts(prompt: string, context: ProjectContext): Pr
         if (
             range === null ||
             !slot.strict ||
-            slot.stateVerb !== null ||
+            isStateVerbSlot(slot) ||
             completeVerbStarts.has(range.start) ||
             !opensProtectionClause(slot, quoteScan.maskedText, range)
         ) {
