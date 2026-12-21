@@ -1,4 +1,4 @@
-import { canonicalGroundingJson } from './canonicalGroundingJson';
+import { canonicalJson } from './canonicalJson';
 import { type ActionPromptScope } from './promptScope';
 
 /**
@@ -13,7 +13,7 @@ function matchesCoordinatedTargets(input: {
 }): boolean {
     const assertedIds = input.assignedArguments.map((arguments_) => arguments_[input.targetArgument]);
     const [first, ...siblings] = input.assignedArguments.map((arguments_) =>
-        canonicalGroundingJson({ ...arguments_, [input.targetArgument]: null })
+        canonicalJson({ ...arguments_, [input.targetArgument]: null })
     );
     return (
         assertedIds.length === input.targetIds.length &&

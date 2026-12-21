@@ -125,7 +125,7 @@ import {
 import { getUnresolvedClipProtectionMembers } from './getUnresolvedClipProtectionMembers';
 import { answersCoordinatedTargets } from './groundingStrategies/answersCoordinatedTargets';
 import { bindDecibelFiguresToReferences } from './groundingStrategies/bindDecibelFiguresToReferences';
-import { canonicalGroundingJson } from './groundingStrategies/canonicalGroundingJson';
+import { canonicalJson } from './groundingStrategies/canonicalJson';
 import {
     classifyPromptDecibelFigures,
     type PromptDecibelFigure,
@@ -356,9 +356,7 @@ function hasExactCanonicalToolCallOrder(
 ): boolean {
     return (
         expected.length === actual.length &&
-        expected.every(
-            (expectedCall, index) => canonicalGroundingJson(expectedCall) === canonicalGroundingJson(actual[index])
-        )
+        expected.every((expectedCall, index) => canonicalJson(expectedCall) === canonicalJson(actual[index]))
     );
 }
 
@@ -6532,7 +6530,7 @@ function getCarriedCommandIndexes(
             (command, index) =>
                 !carried.has(index) &&
                 proposalCommandShape.targetKey(command.type, command.payload) === key &&
-                canonicalGroundingJson(command.payload) === canonicalGroundingJson(call.arguments)
+                canonicalJson(command.payload) === canonicalJson(call.arguments)
         );
         if (exact !== -1) {
             carried.add(exact);
@@ -6605,7 +6603,7 @@ function validateBoundToggle(
     const changedArgument = [...new Set([...Object.keys(call.arguments), ...Object.keys(command.payload)])].find(
         (candidate) =>
             candidate !== argument &&
-            canonicalGroundingJson(call.arguments[candidate]) !== canonicalGroundingJson(command.payload[candidate])
+            canonicalJson(call.arguments[candidate]) !== canonicalJson(command.payload[candidate])
     );
     if (changedArgument !== undefined) {
         return getValueMismatchReason(changedArgument);
@@ -6635,7 +6633,7 @@ function validateBoundValue(
     const changedArgument = [...new Set([...Object.keys(call.arguments), ...Object.keys(command.payload)])].find(
         (argument) =>
             !valueArguments.has(argument) &&
-            canonicalGroundingJson(call.arguments[argument]) !== canonicalGroundingJson(command.payload[argument])
+            canonicalJson(call.arguments[argument]) !== canonicalJson(command.payload[argument])
     );
     if (changedArgument !== undefined) {
         return getValueMismatchReason(changedArgument);
@@ -6735,7 +6733,7 @@ function groundInheritedCall(input: {
     }
     const bound = binding.values.get(commandIndex);
     if (bound === undefined) {
-        if (canonicalGroundingJson(call.arguments) !== canonicalGroundingJson(command.payload)) {
+        if (canonicalJson(call.arguments) !== canonicalJson(command.payload)) {
             return {
                 status: 'refused',
                 reason: `Refined proposal changes the pending ${describePendingCommand(command, context)} value the refinement does not state`,
@@ -6819,8 +6817,7 @@ function findDirectComparativeOutcome(
     const compared = calls.flatMap((call, index) => {
         const command = basis.commands[inheritedCommandIndexes[index] ?? -1];
         const argument = proposalCommandShape.value(call.name, call.arguments)?.argument;
-        const changed =
-            command !== undefined && canonicalGroundingJson(call.arguments) !== canonicalGroundingJson(command.payload);
+        const changed = command !== undefined && canonicalJson(call.arguments) !== canonicalJson(command.payload);
         return command === undefined || argument === undefined || !changed ? [] : [{ call, command, argument }];
     });
     if (compared.length === 0) {
@@ -6987,9 +6984,7 @@ function changesPendingValue(
 ): boolean {
     return calls.some((call, index) => {
         const command = basis.commands[inheritedCommandIndexes[index] ?? -1];
-        return (
-            command !== undefined && canonicalGroundingJson(call.arguments) !== canonicalGroundingJson(command.payload)
-        );
+        return command !== undefined && canonicalJson(call.arguments) !== canonicalJson(command.payload);
     });
 }
 
@@ -8307,8 +8302,8 @@ function bridgeUnrefinedLlmToolCalls(
                               candidate.name === call.name &&
                               valueRules.every(
                                   (rule) =>
-                                      canonicalGroundingJson(candidate.arguments[rule.argument]) ===
-                                      canonicalGroundingJson(call.arguments[rule.argument])
+                                      canonicalJson(candidate.arguments[rule.argument]) ===
+                                      canonicalJson(call.arguments[rule.argument])
                               )
                       )
                       .map((candidate) => candidate.arguments)
