@@ -1,6 +1,7 @@
 import { projectPendingFlush } from './projectPendingFlush';
 import { rebaseDurableFields } from './rebaseDurableFields';
 import { type CrdtEntityIdentityByField, type CrdtSlotPresence } from './reconcileCrdtSlot';
+
 import type { AutomergeStorageRebasePendingInput } from './types';
 
 export type RebaseablePendingWrite<TData, TWriteMetadata> = {
