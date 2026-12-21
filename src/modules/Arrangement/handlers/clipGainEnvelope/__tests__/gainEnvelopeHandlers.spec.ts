@@ -413,6 +413,39 @@ describe('handleSetClipGainEnvelope', () => {
         expect(toggleClipGainEnvelope).not.toHaveBeenCalled();
     });
 
+    it('conflicts when a guarded replay targets a deleted clip even if an orphan envelope remains', () => {
+        mockedGetTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        mockedGetEnvelope.mockReturnValue(priorEnvelope);
+
+        expect(
+            handleSetClipGainEnvelope.execute({
+                type: 'setClipGainEnvelope',
+                payload: { clipId: 'clip-deleted', envelope: null, expectedEnvelope: priorEnvelope },
+            })
+        ).toEqual({ status: 'conflict' });
+        expect(removeEnvelope).not.toHaveBeenCalled();
+
+        expect(
+            handleRemoveGainEnvelopePoint.execute({
+                type: 'removeGainEnvelopePoint',
+                payload: {
+                    clipId: 'clip-deleted',
+                    pointId: 'p2',
+                    expectedPoint: { id: 'p2', beatOffset: 4, gainDb: -9 },
+                },
+            })
+        ).toEqual({ status: 'conflict' });
+        expect(removeGainEnvelopePoint).not.toHaveBeenCalled();
+
+        expect(
+            handleToggleClipGainEnvelope.execute({
+                type: 'toggleClipGainEnvelope',
+                payload: { clipId: 'clip-deleted', expectedEnabled: true },
+            })
+        ).toEqual({ status: 'conflict' });
+        expect(toggleClipGainEnvelope).not.toHaveBeenCalled();
+    });
+
     it('rejects unguarded pre-PR gain envelope session entries and accepts newly described guarded entries', () => {
         expect(handleSetClipGainEnvelope.validateSessionEntry).toBeDefined();
         expect(handleRemoveGainEnvelopePoint.validateSessionEntry).toBeDefined();

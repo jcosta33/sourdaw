@@ -221,6 +221,32 @@ describe('direct timeline and mixer edits and Undo', () => {
     });
 
     it('undoes a clip gain envelope reset from the inspector', async () => {
+        setTrackStoreState({
+            ...defaultTrackState,
+            tracks: [
+                {
+                    ...createTrack({ id: 't-drums', name: 'Drums', kind: 'midi' }),
+                    clips: [
+                        {
+                            id: 'clip-vox',
+                            trackId: 't-drums',
+                            name: 'Vocal',
+                            type: 'audio',
+                            startBeat: 0,
+                            endBeat: 8,
+                            fadeInBeats: 0,
+                            fadeOutBeats: 0,
+                            gain: 1,
+                            muted: false,
+                            locked: false,
+                            color: '#4488ff',
+                        },
+                    ],
+                },
+                createTrack({ id: 't-bass', name: 'Bass', kind: 'midi' }),
+            ],
+            selectedTrackId: 't-drums',
+        });
         gainEnvelopeStore.set({
             envelopes: {
                 'clip-vox': {

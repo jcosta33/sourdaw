@@ -1,12 +1,11 @@
-import { getEnvelope } from '../../stores/gainEnvelopeStore';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 
 /**
  * Pre-flight check for gain-envelope replay handlers: refuses MIDI clips with
- * `no-write` and rejects guarded replays whose target clip and envelope are
- * absent (e.g. clip deleted via `removeClip`) with `conflict`. Leaves
- * uninitialized unit-mocked `trackStore` (`null`) and store-only envelope tests
- * untouched.
+ * `no-write` and rejects guarded replays whose target clip is absent (e.g.
+ * clip deleted via `removeClip`) with `conflict`, even when an orphan envelope
+ * remains. Leaves uninitialized unit-mocked `trackStore` (`null`) and
+ * store-only envelope tests untouched.
  */
 export function preflightGainEnvelopeClip(
     clipId: string,
@@ -20,7 +19,7 @@ export function preflightGainEnvelopeClip(
     if (clip?.type === 'midi') {
         return { status: 'no-write' };
     }
-    if (!clip && isGuarded && getEnvelope(clipId) === undefined) {
+    if (!clip && isGuarded) {
         return { status: 'conflict' };
     }
     return null;
