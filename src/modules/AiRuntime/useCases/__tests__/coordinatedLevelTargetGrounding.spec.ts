@@ -2784,6 +2784,21 @@ describe('a protection of the rest of the mix, a plural pronoun or the selected 
         expect(result.actions).toEqual([gainAction(vocals.id, { deltaDb: -3 })]);
     });
 
+    // The other clips are the clip reader's: the rest-of-mix backstop leaves editing the named clip alone.
+    it('grounds a velocity edit of the Loop clip beside "keep all other clips unchanged"', () => {
+        const loop = { id: 'clip-loop', name: 'Loop', type: 'midi' as const, startBeat: 0, endBeat: 8, noteCount: 4 };
+        const context = { ...projectContext, tracks: [{ ...drums, clipCount: 1, clips: [loop] }, vocals, master] };
+
+        const result = bridge(
+            [{ name: 'setAllVelocities', arguments: { clipId: loop.id, velocity: 96 } }],
+            'set note velocities in Loop to 96, keep all other clips unchanged',
+            context
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([{ type: 'setAllVelocities', payload: { clipId: loop.id, velocity: 96 } }]);
+    });
+
     it.each(['keep them unchanged', 'keep them locked'])(
         'refuses "turn the Vocals down 3 dB and %s", naming the pronoun',
         (protection) => {

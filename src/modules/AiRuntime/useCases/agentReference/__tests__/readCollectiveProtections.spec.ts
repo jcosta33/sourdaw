@@ -318,6 +318,11 @@ describe('a collective protection the closed forms do not read', () => {
         'keep everything balanced',
         'keep any reverb unchanged',
         'keep all the drums unchanged',
+        'keep all other clips unchanged',
+        'keep the other Drums clips unchanged',
+        'keep both Drums clips unchanged',
+        'keep the other effects unchanged',
+        'keep both sends unchanged',
     ])('reads nothing from "%s"', (protection) => {
         expect(readCore(`${CUT}${protection}`)).toEqual(NOTHING);
     });
