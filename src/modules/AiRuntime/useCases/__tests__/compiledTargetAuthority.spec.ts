@@ -5238,6 +5238,8 @@ describe('a control list before a state instruction stays protected inside an or
         ["don't change Keys, pan and solo Drums.", trackItem('soloTrack', mixDrums, { soloed: true })],
         ["don't change Keys, pan and mute Drums.", trackItem('muteTrack', mixDrums, { muted: true })],
         ["don't change Keys, pan and arm Drums.", trackItem('armTrack', mixDrums, { armed: true })],
+        ["don't change Keys, the pan and solo Drums.", trackItem('soloTrack', mixDrums, { soloed: true })],
+        ["don't change Keys, pan and both solo and mute Drums.", trackItem('muteTrack', mixDrums, { muted: true })],
     ])('refuses the protected Drums change in "%s"', (prompt, item) => {
         const result = compileMix(prompt, [item]);
 

@@ -1212,6 +1212,88 @@ describe('readExplicitProtections', () => {
                 "Don't change pan and solo Drums.",
                 { protectedControls: [{ trackId: drums.id, actionTypes: ['setTrackPan', 'soloTrack'] }] },
             ],
+            [
+                "don't change Keys, the pan and solo Drums.",
+                {
+                    protectedTrackIds: [keys.id],
+                    namedTrackIds: [keys.id],
+                    protectedControls: [{ trackId: drums.id, actionTypes: ['setTrackPan', 'soloTrack'] }],
+                },
+            ],
+            [
+                "don't change Keys, the pan, solo Drums.",
+                {
+                    protectedTrackIds: [keys.id],
+                    namedTrackIds: [keys.id],
+                    protectedControls: [{ trackId: drums.id, actionTypes: ['setTrackPan', 'soloTrack'] }],
+                },
+            ],
+            [
+                "don't change Keys, the gain and solo Drums.",
+                {
+                    protectedTrackIds: [keys.id],
+                    namedTrackIds: [keys.id],
+                    protectedControls: [{ trackId: drums.id, actionTypes: ['setTrackGain', 'soloTrack'] }],
+                },
+            ],
+            [
+                "don't change Keys, both pan and solo Drums.",
+                {
+                    protectedTrackIds: [keys.id],
+                    namedTrackIds: [keys.id],
+                    protectedControls: [{ trackId: drums.id, actionTypes: ['setTrackPan', 'soloTrack'] }],
+                },
+            ],
+            [
+                "don't change Keys, pan, and solo Drums.",
+                {
+                    protectedTrackIds: [keys.id],
+                    namedTrackIds: [keys.id],
+                    protectedControls: [{ trackId: drums.id, actionTypes: ['setTrackPan', 'soloTrack'] }],
+                },
+            ],
+            [
+                "don't change Keys, gain, pan, and solo Drums.",
+                {
+                    protectedTrackIds: [keys.id],
+                    namedTrackIds: [keys.id],
+                    protectedControls: [
+                        { trackId: drums.id, actionTypes: ['setTrackGain', 'setTrackPan', 'soloTrack'] },
+                    ],
+                },
+            ],
+            [
+                "don't change Keys, pan of Drums and solo Drums.",
+                {
+                    protectedTrackIds: [keys.id],
+                    namedTrackIds: [keys.id],
+                    protectedControls: [{ trackId: drums.id, actionTypes: ['setTrackPan', 'soloTrack'] }],
+                },
+            ],
+            [
+                "don't change Keys, pan and both solo and mute Drums.",
+                {
+                    protectedTrackIds: [keys.id],
+                    namedTrackIds: [keys.id],
+                    protectedControls: [{ trackId: drums.id, actionTypes: ['setTrackPan', 'soloTrack', 'muteTrack'] }],
+                },
+            ],
+            [
+                "don't change Keys, its pan and solo Drums.",
+                {
+                    protectedTrackIds: [keys.id],
+                    namedTrackIds: [keys.id],
+                    protectedControls: [{ trackId: drums.id, actionTypes: ['soloTrack'] }],
+                },
+            ],
+            [
+                "don't change Keys, their pan and solo Drums.",
+                {
+                    protectedTrackIds: [keys.id],
+                    namedTrackIds: [keys.id],
+                    protectedControls: [{ trackId: drums.id, actionTypes: ['soloTrack'] }],
+                },
+            ],
         ])('keeps the whole control list inside the prohibition in "%s"', (prompt, expected) => {
             expect(readExplicitProtections(prompt, context)).toEqual({ ...NOTHING, ...expected });
         });

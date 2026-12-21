@@ -1,5 +1,6 @@
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import {
+    CONNECTIVE_WORDS,
     CONTROL_WORDS,
     protectionObjectForms,
     REST_OF_MIX,
@@ -431,17 +432,27 @@ function continuesStateProhibition(
     return continuesProtectionOwner(masked, event, lead);
 }
 
-/** Whether the text before an instruction ends on a member listing only controls, still waiting for its owner. */
+/** Whether the text before an instruction ends on a control member still in the list, so a state verb must not cut it off. */
 function hasOwnerlessControlMember(masked: string, start: number, end: number): boolean {
-    const last = masked
+    const text = masked
         .slice(start, end)
-        .split(MEMBER_SEPARATOR)
-        .findLast((member) => member.trim() !== '');
+        .trimEnd()
+        .replace(/(?:^|\s)(?:and|or|nor|plus)\s*$/iu, '')
+        .trimEnd();
+    const last = text.split(MEMBER_SEPARATOR).findLast((member) => member.trim() !== '');
     if (last === undefined) {
         return false;
     }
-    const words = last.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-    return words.length > 0 && words.every((word) => protectionObjectForms.isControl(word));
+    const words = (last.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter(
+        (word) => !CONNECTIVE_WORDS.has(word) && word !== 'its' && word !== 'their'
+    );
+    if (words.length === 0) {
+        return false;
+    }
+    if (words.every((word) => protectionObjectForms.isControl(word))) {
+        return true;
+    }
+    return /\b(?:of|on)\b/iu.test(last) && words.some((word) => protectionObjectForms.isControl(word));
 }
 
 /** Whether an instruction verb or a coordinated "not" belongs to the protection still open before it. */
