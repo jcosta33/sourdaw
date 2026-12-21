@@ -2651,6 +2651,7 @@ describe('a plan with no chord call is refused only for a worded chord add it le
         { prompt: 'Create a Chord Pad bus', calls: [createBus('Chord Pad')] },
         { prompt: 'Create a Chord Stabs bus', calls: [createBus('Chord Stabs')] },
         { prompt: 'Add a Chords bus', calls: [createBus('Chords')] },
+        { prompt: 'Add a C chord bus', calls: [createBus('C chord')] },
         { prompt: 'Create a Am MIDI track', calls: [addTrack('Am')] },
         { prompt: 'Create a Dm7 MIDI track', calls: [addTrack('Dm7')] },
         { prompt: 'Add a Am bus', calls: [createBus('Am')] },
