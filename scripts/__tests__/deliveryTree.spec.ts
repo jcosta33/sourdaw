@@ -3055,7 +3055,6 @@ describe('delivery entry points', () => {
         expect(ticket.status).toBe('pending');
         const blob = git(lanePath, 'rev-parse', `${String(range.headSha)}:example`);
         const forgedContent = Buffer.from('forged review content');
-        git(repository, 'repack', '-ad');
         const alternateObjects = join(temp, 'forged-review-blob-alternate');
         cpSync(join(repository, '.git', 'objects'), alternateObjects, { recursive: true });
         for (const entry of readdirSync(join(repository, '.git', 'objects'))) {
