@@ -7,10 +7,13 @@ import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
 import { type MidiLearnMappingsActionSnapshot } from '../../events/controlSurfaceAppActions';
 import {
     midiLearnStore,
+    type LearningTarget,
     type MidiLearnState,
     type MidiMapping,
     type MidiMappingScaleMode,
 } from '../../stores/midiLearnStore';
+import { getMidiLearnDependencies } from '../../useCases/midiLearn/getMidiLearnDependencies';
+import { type MidiLearnParameterRange } from '../../useCases/midiLearn/midiLearnDependencies';
 
 type MidiLearnMutationAction = Extract<AppAction, { type: 'completeMidiLearn' | 'removeMidiMapping' }>;
 
@@ -23,13 +26,16 @@ function cloneSnapshotMappings(snapshot: MidiLearnMappingsActionSnapshot): MidiM
 }
 
 /**
- * Per-target value contract for MIDI Learn. Ranges mirror the real param
- * contracts each target writes to:
+ * Default per-target value contract for MIDI Learn. Ranges mirror the real
+ * param contracts each target writes to:
  *  - `trackGain`  → `setTrackGain` clamps [0, {@link FADER_MAX_GAIN}] (linear
- *    amplitude, the same +6 dB headroom the track fader itself allows), but a
- *    knob/fader feels right with a perceptual `log` taper, so that is the default.
+ *    amplitude, the same +6 dB headroom the track fader itself allows), with a
+ *    perceptual `log` taper.
  *  - `trackPan`   → `setTrackPan` clamps [-50, 50] (linear, symmetric).
- *  - `deviceParam` / `fermenterGlobalParam` → normalised [0, 1], linear.
+ *  - `deviceParam` / `fermenterGlobalParam` → resolved at learn time from the
+ *    parameter's declared physical `[min, max]` and `scaling` via the
+ *    `midiLearnDependencies` DI seam, falling back to `[0, 1]` linear only when
+ *    no descriptor contract can be resolved.
  */
 const RANGE_BY_TARGET_TYPE: Record<
     'trackGain' | 'trackPan' | 'deviceParam' | 'fermenterGlobalParam',
@@ -40,6 +46,57 @@ const RANGE_BY_TARGET_TYPE: Record<
     deviceParam: { min: 0, max: 1, scaleMode: 'linear' },
     fermenterGlobalParam: { min: 0, max: 1, scaleMode: 'linear' },
 };
+
+function isValidParameterRange(range: MidiLearnParameterRange | null | undefined): range is MidiLearnParameterRange {
+    return (
+        range !== null &&
+        range !== undefined &&
+        Number.isFinite(range.min) &&
+        Number.isFinite(range.max) &&
+        range.max > range.min
+    );
+}
+
+function resolveLearnedRange(target: LearningTarget): MidiLearnParameterRange | null {
+    const deps = getMidiLearnDependencies();
+    if (!target.paramId) {
+        return null;
+    }
+
+    if (target.targetType === 'deviceParam') {
+        if (!target.deviceId) {
+            return null;
+        }
+        return deps.resolveDeviceParameterRange({
+            deviceId: target.deviceId,
+            paramId: target.paramId,
+            trackId: target.trackId,
+        });
+    }
+
+    if (target.targetType === 'fermenterGlobalParam') {
+        return deps.resolveFermenterParameterRange(target.paramId);
+    }
+
+    return null;
+}
+
+function resolveTargetRange(target: LearningTarget): { min: number; max: number; scaleMode: MidiMappingScaleMode } {
+    if (target.targetType !== 'deviceParam' && target.targetType !== 'fermenterGlobalParam') {
+        return RANGE_BY_TARGET_TYPE[target.targetType];
+    }
+
+    const resolved = resolveLearnedRange(target);
+    if (!isValidParameterRange(resolved)) {
+        return RANGE_BY_TARGET_TYPE[target.targetType];
+    }
+
+    return {
+        min: resolved.min,
+        max: resolved.max,
+        scaleMode: resolved.scaleMode ?? 'linear',
+    };
+}
 
 /**
  * Project the mapping table forward for a MIDI Learn mutation, without
@@ -61,7 +118,7 @@ function projectMappings(state: MidiLearnState, action: MidiLearnMutationAction)
         }
 
         const target = state.learningTarget;
-        const defaults = RANGE_BY_TARGET_TYPE[target.targetType];
+        const defaults = resolveTargetRange(target);
         const mapping: MidiMapping = {
             id: action.payload.mappingId,
             channel: action.payload.channel,
@@ -114,13 +171,22 @@ export const handleCompleteMidiLearn = createHandler<'completeMidiLearn'>({
         if (!state) {
             return { label: 'Learn MIDI mapping' };
         }
+        const before = snapshotMappings(state.mappings);
+        const after = snapshotMappings(projectMappings(state, action));
         return {
             label: `Learn MIDI mapping (CC ${String(action.payload.cc)} ch ${String(action.payload.channel)})`,
             inverseAction: {
                 type: 'restoreMidiLearnMappings',
                 payload: {
-                    expected: snapshotMappings(projectMappings(state, action)),
-                    replacement: snapshotMappings(state.mappings),
+                    expected: after,
+                    replacement: before,
+                },
+            },
+            redoAction: {
+                type: 'restoreMidiLearnMappings',
+                payload: {
+                    expected: before,
+                    replacement: after,
                 },
             },
         };
