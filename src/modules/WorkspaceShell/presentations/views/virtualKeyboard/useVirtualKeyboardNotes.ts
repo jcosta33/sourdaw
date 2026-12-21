@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+    type Dispatch,
+    type RefObject,
+    type SetStateAction,
+    useEffect,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from 'react';
 
 import { logger } from '#/infra/logger/appLogger';
 import { triggerLiveNoteOn, triggerLiveNoteOff } from '#/modules/MIDI/useCases';
@@ -15,6 +23,72 @@ type LiveNoteOperation = 'on' | 'off';
 export const handleLiveNotePromise = (operation: LiveNoteOperation, promise: Promise<void>): void => {
     void promise.catch((error: unknown) => {
         logger.warn(`[MIDI] Virtual keyboard note-${operation} failed:`, error);
+    });
+};
+
+type NotesContext = {
+    velocity: number;
+    pressedNotesRef: RefObject<Set<number>>;
+    pendingNoteOnAttemptsRef: RefObject<Map<number, symbol>>;
+    setPressed: (updater: (prev: Set<number>) => Set<number>) => void;
+    setLiveNoteStatus: Dispatch<SetStateAction<string | null>>;
+};
+
+const startKeyboardNote = (midiNote: number, context: NotesContext): void => {
+    if (midiNote < 0 || midiNote > 127) {
+        return;
+    }
+    const attempt = Symbol();
+    context.pendingNoteOnAttemptsRef.current.set(midiNote, attempt);
+    void (async () => {
+        try {
+            await triggerLiveNoteOn(OMNI_CHANNEL, midiNote, context.velocity);
+            if (context.pendingNoteOnAttemptsRef.current.get(midiNote) === attempt) {
+                context.pendingNoteOnAttemptsRef.current.delete(midiNote);
+            }
+            // A note played: the engine has recovered, so clear any lingering failure
+            // banner and restore the keyboard-shortcut hint.
+            context.setLiveNoteStatus(null);
+        } catch (error: unknown) {
+            logger.warn('[MIDI] Virtual keyboard note-on failed:', error);
+            if (context.pendingNoteOnAttemptsRef.current.get(midiNote) !== attempt) {
+                return;
+            }
+            context.pendingNoteOnAttemptsRef.current.delete(midiNote);
+            context.setPressed((prev) => {
+                if (!prev.has(midiNote)) {
+                    return prev;
+                }
+                const next = new Set(prev);
+                next.delete(midiNote);
+                return next;
+            });
+            // Defense in depth: the engine un-registers a note whose awaited processing
+            // rejected, but a synchronous failure after registration would still leak it.
+            handleLiveNotePromise('off', triggerLiveNoteOff(OMNI_CHANNEL, midiNote));
+            context.setLiveNoteStatus((current) => current ?? LIVE_NOTE_FAILURE_MESSAGE);
+        }
+    })();
+    context.setPressed((prev) => {
+        if (prev.has(midiNote)) {
+            return prev;
+        }
+        const next = new Set(prev);
+        next.add(midiNote);
+        return next;
+    });
+};
+
+const stopKeyboardNote = (midiNote: number, context: NotesContext): void => {
+    context.pendingNoteOnAttemptsRef.current.delete(midiNote);
+    handleLiveNotePromise('off', triggerLiveNoteOff(OMNI_CHANNEL, midiNote));
+    context.setPressed((prev) => {
+        if (!prev.has(midiNote)) {
+            return prev;
+        }
+        const next = new Set(prev);
+        next.delete(midiNote);
+        return next;
     });
 };
 
@@ -57,63 +131,15 @@ export const useVirtualKeyboardNotes = (velocity: number): VirtualKeyboardNotes 
         setPressedNotes(next);
     };
 
-    const triggerNoteOn = (midiNote: number): void => {
-        if (midiNote < 0 || midiNote > 127) {
-            return;
-        }
-        const attempt = Symbol();
-        pendingNoteOnAttemptsRef.current.set(midiNote, attempt);
-        void (async () => {
-            try {
-                await triggerLiveNoteOn(OMNI_CHANNEL, midiNote, velocity);
-                if (pendingNoteOnAttemptsRef.current.get(midiNote) === attempt) {
-                    pendingNoteOnAttemptsRef.current.delete(midiNote);
-                }
-                // A note played: the engine has recovered, so clear any lingering failure
-                // banner and restore the keyboard-shortcut hint.
-                setLiveNoteStatus(null);
-            } catch (error: unknown) {
-                logger.warn('[MIDI] Virtual keyboard note-on failed:', error);
-                if (pendingNoteOnAttemptsRef.current.get(midiNote) !== attempt) {
-                    return;
-                }
-                pendingNoteOnAttemptsRef.current.delete(midiNote);
-                setPressed((prev) => {
-                    if (!prev.has(midiNote)) {
-                        return prev;
-                    }
-                    const next = new Set(prev);
-                    next.delete(midiNote);
-                    return next;
-                });
-                // Defense in depth: the engine un-registers a note whose awaited processing
-                // rejected, but a synchronous failure after registration would still leak it.
-                handleLiveNotePromise('off', triggerLiveNoteOff(OMNI_CHANNEL, midiNote));
-                setLiveNoteStatus((current) => current ?? LIVE_NOTE_FAILURE_MESSAGE);
-            }
-        })();
-        setPressed((prev) => {
-            if (prev.has(midiNote)) {
-                return prev;
-            }
-            const next = new Set(prev);
-            next.add(midiNote);
-            return next;
-        });
+    const context: NotesContext = {
+        velocity,
+        pressedNotesRef,
+        pendingNoteOnAttemptsRef,
+        setPressed,
+        setLiveNoteStatus,
     };
-
-    const triggerNoteOff = (midiNote: number): void => {
-        pendingNoteOnAttemptsRef.current.delete(midiNote);
-        handleLiveNotePromise('off', triggerLiveNoteOff(OMNI_CHANNEL, midiNote));
-        setPressed((prev) => {
-            if (!prev.has(midiNote)) {
-                return prev;
-            }
-            const next = new Set(prev);
-            next.delete(midiNote);
-            return next;
-        });
-    };
+    const triggerNoteOn = (midiNote: number): void => startKeyboardNote(midiNote, context);
+    const triggerNoteOff = (midiNote: number): void => stopKeyboardNote(midiNote, context);
 
     /**
      * Release every sounding note and clear all held-key bookkeeping. Reads the live

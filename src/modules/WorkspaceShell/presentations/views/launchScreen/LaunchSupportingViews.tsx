@@ -7,6 +7,7 @@ import { Button } from '#/components/ui/button';
 import { TemplateGallery } from '#/modules/Project/presentations/views';
 
 import { SourdawLogo } from '../../components/SourdawLogo';
+
 import { LOADING_QUIPS } from './LaunchCards';
 import { type LaunchFlow } from './useLaunchFlow';
 

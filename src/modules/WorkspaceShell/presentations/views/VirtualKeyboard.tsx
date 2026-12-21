@@ -28,6 +28,7 @@ import { Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
 
 import { defaultWorkspaceState, workspaceStore } from '../../stores/workspaceStore';
+
 import { KEY_W, octaveToFirstWhiteIdx } from './virtualKeyboard/keyboardKeys';
 import { useVirtualKeyboardInput } from './virtualKeyboard/useVirtualKeyboardInput';
 import { useVirtualKeyboardNotes, useVirtualKeyboardTeardown } from './virtualKeyboard/useVirtualKeyboardNotes';

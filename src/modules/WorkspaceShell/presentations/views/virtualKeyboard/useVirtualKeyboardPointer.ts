@@ -1,4 +1,4 @@
-import { type PointerEvent as ReactPointerEvent, useEffect, useLayoutEffect, useRef } from 'react';
+import { type PointerEvent as ReactPointerEvent, type RefObject, useEffect, useLayoutEffect, useRef } from 'react';
 
 export type VirtualKeyboardPointerInput = {
     triggerNoteOn: (midiNote: number) => void;
@@ -18,6 +18,12 @@ export type VirtualKeyboardPointerHandlers = {
 export type VirtualKeyboardPointer = {
     handlers: VirtualKeyboardPointerHandlers;
     clearMouseNote: () => void;
+};
+
+type PointerContext = {
+    mouseNoteRef: RefObject<number | null>;
+    triggerNoteOn: (midiNote: number) => void;
+    triggerNoteOff: (midiNote: number) => void;
 };
 
 /**
@@ -42,6 +48,92 @@ const midiNoteAtPoint = (clientX: number, clientY: number): number | null => {
     return parsed;
 };
 
+/**
+ * Glide the held mouse note to `midiNote` while the primary button is down.
+ * Re-entering the note that is already sounding (mouseNoteRef.current) is a no-op, so
+ * dragging off a key and back onto it — including across an overlapping black key —
+ * sustains the note instead of re-triggering a fresh noteOff/noteOn.
+ */
+const glideToNote = (midiNote: number, event: ReactPointerEvent<HTMLDivElement>, context: PointerContext): void => {
+    const current = context.mouseNoteRef.current;
+    if (event.buttons !== 1 || current === null || current === midiNote) {
+        return;
+    }
+    context.triggerNoteOff(current);
+    context.mouseNoteRef.current = midiNote;
+    context.triggerNoteOn(midiNote);
+};
+
+/** Glide the held note to whichever key the pointer is currently over. */
+const glideToPoint = (event: ReactPointerEvent<HTMLDivElement>, context: PointerContext): void => {
+    const current = context.mouseNoteRef.current;
+    if (event.buttons !== 1 || current === null) {
+        return;
+    }
+    const midiNote = midiNoteAtPoint(event.clientX, event.clientY);
+    if (midiNote === null || midiNote === current) {
+        return;
+    }
+    context.triggerNoteOff(current);
+    context.mouseNoteRef.current = midiNote;
+    context.triggerNoteOn(midiNote);
+};
+
+const pressMouseNote = (midiNote: number, context: PointerContext): void => {
+    const current = context.mouseNoteRef.current;
+    if (current !== null && current !== midiNote) {
+        context.triggerNoteOff(current);
+    }
+    context.mouseNoteRef.current = midiNote;
+    context.triggerNoteOn(midiNote);
+};
+
+const releaseMouseNote = (midiNote: number, context: PointerContext): void => {
+    if (context.mouseNoteRef.current === midiNote) {
+        context.triggerNoteOff(midiNote);
+        context.mouseNoteRef.current = null;
+    }
+};
+
+const handleWhitePointerDown = (
+    midiNote: number,
+    event: ReactPointerEvent<HTMLDivElement>,
+    context: PointerContext
+): void => {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    pressMouseNote(midiNote, context);
+};
+
+const handleWhitePointerUp = (
+    midiNote: number,
+    event: ReactPointerEvent<HTMLDivElement>,
+    context: PointerContext
+): void => {
+    event.preventDefault();
+    releaseMouseNote(midiNote, context);
+};
+
+const handleBlackPointerDown = (
+    midiNote: number,
+    event: ReactPointerEvent<HTMLDivElement>,
+    context: PointerContext
+): void => {
+    event.preventDefault();
+    event.stopPropagation();
+    pressMouseNote(midiNote, context);
+};
+
+const handleBlackPointerUp = (
+    midiNote: number,
+    event: ReactPointerEvent<HTMLDivElement>,
+    context: PointerContext
+): void => {
+    event.preventDefault();
+    event.stopPropagation();
+    releaseMouseNote(midiNote, context);
+};
+
 export const useVirtualKeyboardPointer = ({
     triggerNoteOn,
     triggerNoteOff,
@@ -52,78 +144,15 @@ export const useVirtualKeyboardPointer = ({
         latestHandlersRef.current = { triggerNoteOn, triggerNoteOff };
     });
 
-    /**
-     * Glide the held mouse note to `midiNote` while the primary button is down.
-     * Re-entering the note that is already sounding (mouseNoteRef.current) is a no-op, so
-     * dragging off a key and back onto it — including across an overlapping black key —
-     * sustains the note instead of re-triggering a fresh noteOff/noteOn.
-     */
-    const glideTo = (midiNote: number, event: ReactPointerEvent<HTMLDivElement>): void => {
-        if (event.buttons !== 1 || mouseNoteRef.current === null || mouseNoteRef.current === midiNote) {
-            return;
-        }
-        triggerNoteOff(mouseNoteRef.current);
-        mouseNoteRef.current = midiNote;
-        triggerNoteOn(midiNote);
-    };
-
-    /** Glide the held note to whichever key the pointer is currently over. */
-    const glideToPoint = (event: ReactPointerEvent<HTMLDivElement>): void => {
-        if (event.buttons !== 1 || mouseNoteRef.current === null) {
-            return;
-        }
-        const midiNote = midiNoteAtPoint(event.clientX, event.clientY);
-        if (midiNote === null || midiNote === mouseNoteRef.current) {
-            return;
-        }
-        triggerNoteOff(mouseNoteRef.current);
-        mouseNoteRef.current = midiNote;
-        triggerNoteOn(midiNote);
-    };
-
-    const onWhitePointerDown = (midiNote: number, event: ReactPointerEvent<HTMLDivElement>): void => {
-        event.preventDefault();
-        event.currentTarget.setPointerCapture(event.pointerId);
-        if (mouseNoteRef.current !== null && mouseNoteRef.current !== midiNote) {
-            triggerNoteOff(mouseNoteRef.current);
-        }
-        mouseNoteRef.current = midiNote;
-        triggerNoteOn(midiNote);
-    };
-
-    const onWhitePointerUp = (midiNote: number, event: ReactPointerEvent<HTMLDivElement>): void => {
-        event.preventDefault();
-        if (mouseNoteRef.current === midiNote) {
-            triggerNoteOff(midiNote);
-            mouseNoteRef.current = null;
-        }
-    };
-
-    const onWhitePointerEnter = (midiNote: number, event: ReactPointerEvent<HTMLDivElement>): void => {
-        glideTo(midiNote, event);
-    };
-
-    const onBlackPointerDown = (midiNote: number, event: ReactPointerEvent<HTMLDivElement>): void => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (mouseNoteRef.current !== null && mouseNoteRef.current !== midiNote) {
-            triggerNoteOff(mouseNoteRef.current);
-        }
-        mouseNoteRef.current = midiNote;
-        triggerNoteOn(midiNote);
-    };
-
-    const onBlackPointerUp = (midiNote: number, event: ReactPointerEvent<HTMLDivElement>): void => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (mouseNoteRef.current === midiNote) {
-            triggerNoteOff(midiNote);
-            mouseNoteRef.current = null;
-        }
-    };
-
-    const onBlackPointerEnter = (midiNote: number, event: ReactPointerEvent<HTMLDivElement>): void => {
-        glideTo(midiNote, event);
+    const context: PointerContext = { mouseNoteRef, triggerNoteOn, triggerNoteOff };
+    const handlers: VirtualKeyboardPointerHandlers = {
+        onWhitePointerDown: (midiNote, event) => handleWhitePointerDown(midiNote, event, context),
+        onWhitePointerUp: (midiNote, event) => handleWhitePointerUp(midiNote, event, context),
+        onWhitePointerEnter: (midiNote, event) => glideToNote(midiNote, event, context),
+        onBlackPointerDown: (midiNote, event) => handleBlackPointerDown(midiNote, event, context),
+        onBlackPointerUp: (midiNote, event) => handleBlackPointerUp(midiNote, event, context),
+        onBlackPointerEnter: (midiNote, event) => glideToNote(midiNote, event, context),
+        glideToPoint: (event) => glideToPoint(event, context),
     };
 
     // Release the held mouse note on global pointer-up (handles releasing outside the panel)
@@ -146,15 +175,7 @@ export const useVirtualKeyboardPointer = ({
     }, []);
 
     return {
-        handlers: {
-            onWhitePointerDown,
-            onWhitePointerUp,
-            onWhitePointerEnter,
-            onBlackPointerDown,
-            onBlackPointerUp,
-            onBlackPointerEnter,
-            glideToPoint,
-        },
+        handlers,
         clearMouseNote: () => {
             mouseNoteRef.current = null;
         },

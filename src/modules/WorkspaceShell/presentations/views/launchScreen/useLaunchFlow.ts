@@ -12,6 +12,7 @@ import {
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { importDroppedLaunchFiles } from '../../../useCases/importDroppedLaunchFiles';
+
 import {
     LOADING_QUIPS,
     PROJECT_ACTIVATION_FAILURE_MESSAGE,
@@ -61,7 +62,7 @@ const refreshRecentProjects = (setRecentProjects: Dispatch<SetStateAction<Recent
     setRecentProjects(getRecentProjects().slice(0, RECENT_PROJECTS_LIMIT));
 };
 
-const useLaunchProjectActions = ({
+const createLaunchProjectActions = ({
     templates,
     setView,
     setLoadingName,
@@ -117,7 +118,7 @@ type LaunchDropInput = {
     setIsDragOver: Dispatch<SetStateAction<boolean>>;
 };
 
-const useLaunchDrop = ({
+const createLaunchDropHandler = ({
     setView,
     setLoadingName,
     setIsDragOver,
@@ -165,7 +166,7 @@ type LaunchDawActions = {
     handleExportDawProject: () => void;
 };
 
-const useLaunchDawActions = ({
+const createLaunchDawActions = ({
     importingDawProject,
     setImportingDawProject,
     setView,
@@ -231,9 +232,9 @@ export const useLaunchFlow = (): LaunchFlow => {
     );
     const templates = getTemplates();
     const quipIndex = useQuipRotation(view);
-    const projectActions = useLaunchProjectActions({ templates, setView, setLoadingName, setRecentProjects });
-    const handleDrop = useLaunchDrop({ setView, setLoadingName, setIsDragOver });
-    const dawActions = useLaunchDawActions({
+    const projectActions = createLaunchProjectActions({ templates, setView, setLoadingName, setRecentProjects });
+    const handleDrop = createLaunchDropHandler({ setView, setLoadingName, setIsDragOver });
+    const dawActions = createLaunchDawActions({
         importingDawProject,
         setImportingDawProject,
         setView,

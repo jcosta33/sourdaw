@@ -4,11 +4,12 @@ import { FolderOpen } from 'lucide-react';
 
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { type TemplateGallery } from '#/modules/Project/presentations/views';
-import { getRecentProjects } from '#/modules/Project/useCases';
 import { cn } from '#/utils/Styles/cn';
 
 import { SourdawLogo } from '../../components/SourdawLogo';
+
+import type { TemplateGallery } from '#/modules/Project/presentations/views';
+import type { getRecentProjects } from '#/modules/Project/useCases';
 
 export type LaunchView = 'home' | 'grid' | 'loading';
 export type GalleryCategory = NonNullable<ComponentProps<typeof TemplateGallery>['initialCategory']>;

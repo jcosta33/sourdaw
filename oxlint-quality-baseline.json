@@ -17956,28 +17956,6 @@
             "count": 1
         }
     },
-    "src/modules/WorkspaceShell/presentations/views/AppShell.tsx": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "eslint/max-params": {
-            "count": 1
-        }
-    },
-    "src/modules/WorkspaceShell/presentations/views/LaunchScreen.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
     "src/modules/WorkspaceShell/presentations/views/MidiStatusBadge.tsx": {
         "eslint/complexity": {
             "count": 1
@@ -18053,14 +18031,6 @@
         }
     },
     "src/modules/WorkspaceShell/presentations/views/TransportBar.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/WorkspaceShell/presentations/views/VirtualKeyboard.tsx": {
         "eslint/complexity": {
             "count": 1
         },

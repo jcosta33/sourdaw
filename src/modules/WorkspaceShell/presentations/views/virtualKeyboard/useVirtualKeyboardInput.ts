@@ -5,6 +5,7 @@ import { cancelActiveTimelineGesture } from '#/modules/Arrangement/useCases';
 import { resumeEngine } from '#/modules/AudioEngine/useCases';
 
 import { setVirtualKeyboardOctave } from '../../../useCases/togglePanel/panelToggles/setVirtualKeyboardOctave';
+
 import {
     classifyKeydown,
     consumeKeyEvent,
@@ -166,7 +167,7 @@ export const useVirtualKeyboardInput = ({
             window.removeEventListener('keydown', onKeyDown, { capture: true });
             window.removeEventListener('keyup', onKeyUp, { capture: true });
         };
-    }, []);
+    }, [panelRef]);
 
     return {
         clearHeldKeyboardState: () => {
