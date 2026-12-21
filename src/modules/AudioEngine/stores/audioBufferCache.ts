@@ -30,7 +30,6 @@ import {
 } from '../models/FolderPcmStorage';
 import {
     isValidPreparedSerializedAudioBuffer,
-    isValidStoredAudioPcm,
     readDurableAudioBufferRevision,
     readPersistentPcmRevision,
     readPreparedOwner,
@@ -70,7 +69,7 @@ import {
     PreparedAudioStoragePhaseUnavailableError,
 } from './preparedAudioBufferLifecycle';
 
-import type { BlobAudioPcm, StoredAudioPcm } from '../models/SerializedAudioBuffer';
+import type { BlobAudioPcm } from '../models/SerializedAudioBuffer';
 
 export type { ExportedAudioBuffer } from './audioBufferCacheArchive';
 
@@ -1262,7 +1261,7 @@ function createRuntimeBuffer(data: SerializedBuffer): AudioBuffer {
     return buffer;
 }
 
-function constructStoredRuntimeBuffer(data: StoredAudioPcm): Promise<AudioBuffer | null> {
+function constructStoredRuntimeBuffer(data: Parameters<typeof decodeStoredAudioPcm>[0]): Promise<AudioBuffer | null> {
     return decodeStoredAudioPcm(
         data,
         (numberOfChannels, length, sampleRate) => new AudioBuffer({ numberOfChannels, length, sampleRate }),
@@ -1782,6 +1781,8 @@ type UnpinnedStoredPcmRestoration = {
      * that id alone stays unrestored and is not reported absent.
      */
     readFailed: boolean;
+    /** A project transition (`clearRuntimeAudioBufferCache`) or caller guard superseded this read. */
+    superseded: boolean;
 };
 
 /**
@@ -1843,14 +1844,15 @@ async function readWithoutStoredRecord(
 
 async function readUnpinnedStoredPcm(tx: IDBTransaction, id: string): Promise<UnpinnedStoredPcmRead> {
     // A failed get fails the read transaction itself, so it rejects the whole read.
-    const [data, meta] = await readOrdinaryPcmAndMetadata(tx, id);
+    const [storedData, meta] = await readOrdinaryPcmAndMetadata(tx, id);
     const source = durabilitySourceById.get(id);
-    if (data === undefined && meta === undefined) {
+    if (storedData === undefined && meta === undefined) {
         return readWithoutStoredRecord(id, source);
     }
+    const data = readOrdinaryStoredBuffer(storedData);
     if (
         preparedAudioBufferLifecycle.shouldSuppressNonLeaseRead(id, readPreparedOwner(meta)) ||
-        !isValidStoredAudioPcm(data) ||
+        data === null ||
         !hasMatchingStoredPcmMetadata(data, meta)
     ) {
         return { status: 'refused', id };
@@ -1873,6 +1875,32 @@ async function readUnpinnedStoredPcm(tx: IDBTransaction, id: string): Promise<Un
     return { status: 'staged', buffer, id, metadata: meta, persistenceRevision, source };
 }
 
+function applyUnpinnedStoredPcmRead(
+    read: UnpinnedStoredPcmRead,
+    absent: string[],
+    restored: Map<string, AudioBuffer>
+): void {
+    if (read.status === 'refused' || cache.has(read.id)) {
+        return;
+    }
+    // A write or removal that landed while storage was read supersedes it.
+    if (durabilitySourceById.get(read.id) !== read.source) {
+        return;
+    }
+    if (read.status === 'absent') {
+        absent.push(read.id);
+        return;
+    }
+    if (read.status === 'session') {
+        audioCacheSet(read.id, read.buffer, read.source.freezeProjectId, true);
+        restored.set(read.id, read.buffer);
+        return;
+    }
+    audioCacheSet(read.id, read.buffer, read.metadata?.freezeProjectId, read.metadata !== undefined);
+    recordHydratedDurabilitySource(read.id, read.metadata, read.persistenceRevision);
+    restored.set(read.id, read.buffer);
+}
+
 /**
  * Puts stored PCM back into the runtime cache for buffers a caller is about to
  * play, whether this session or an earlier one stored it: a library sample, or
@@ -1892,11 +1920,18 @@ async function restoreUnpinnedStoredBuffers(
     ids: readonly string[],
     isCurrent?: () => boolean
 ): Promise<UnpinnedStoredPcmRestoration> {
+    const admittedTransitionRevision = globalAudioStorageIntentRevision;
     const candidateIds = [...new Set(ids)].filter((id) => !cache.has(id));
     const initiallyUncached = [...candidateIds];
     const restored = new Map<string, AudioBuffer>();
     if (candidateIds.length === 0) {
-        return { absent: [], initiallyUncached, restored, readFailed: false };
+        return {
+            absent: [],
+            initiallyUncached,
+            restored,
+            readFailed: false,
+            superseded: isCurrent?.() === false,
+        };
     }
     let reads: UnpinnedStoredPcmRead[];
     try {
@@ -1908,31 +1943,28 @@ async function restoreUnpinnedStoredBuffers(
             ids: candidateIds,
             error,
         });
-        return { absent: [], initiallyUncached, restored, readFailed: true };
+        return {
+            absent: [],
+            initiallyUncached,
+            restored,
+            readFailed: true,
+            superseded: globalAudioStorageIntentRevision !== admittedTransitionRevision || isCurrent?.() === false,
+        };
     }
     const absent: string[] = [];
+    let superseded = globalAudioStorageIntentRevision !== admittedTransitionRevision;
     for (const read of reads) {
-        if (isCurrent?.() === false || read.status === 'refused' || cache.has(read.id)) {
-            continue;
+        if (globalAudioStorageIntentRevision !== admittedTransitionRevision) {
+            superseded = true;
+            break;
         }
-        // A write or removal that landed while storage was read supersedes it.
-        if (durabilitySourceById.get(read.id) !== read.source) {
-            continue;
+        if (isCurrent?.() === false) {
+            superseded = true;
+            break;
         }
-        if (read.status === 'absent') {
-            absent.push(read.id);
-            continue;
-        }
-        if (read.status === 'session') {
-            audioCacheSet(read.id, read.buffer, read.source.freezeProjectId, true);
-            restored.set(read.id, read.buffer);
-            continue;
-        }
-        audioCacheSet(read.id, read.buffer, read.metadata?.freezeProjectId, read.metadata !== undefined);
-        recordHydratedDurabilitySource(read.id, read.metadata, read.persistenceRevision);
-        restored.set(read.id, read.buffer);
+        applyUnpinnedStoredPcmRead(read, absent, restored);
     }
-    return { absent, initiallyUncached, restored, readFailed: false };
+    return { absent, initiallyUncached, restored, readFailed: false, superseded };
 }
 
 type GarbageCollectFreezeFilesInput = {
@@ -2596,6 +2628,10 @@ export const audioBufferCache = {
         shouldContinue?: () => boolean;
     }): Promise<PreparedStoredAudioBuffers | null> {
         return prepareBuffersFromIdb({ context, ids, shouldContinue });
+    },
+
+    readTransitionRevision(): number {
+        return globalAudioStorageIntentRevision;
     },
 
     restoreUnpinned: restoreUnpinnedStoredBuffers,

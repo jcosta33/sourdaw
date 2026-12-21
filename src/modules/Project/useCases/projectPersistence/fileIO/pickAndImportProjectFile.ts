@@ -1,6 +1,7 @@
 import { logger } from '#/infra/logger/appLogger';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { projectOriginalMediaPort } from '../../../ports/projectOriginalMediaPort';
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { projectStore } from '../../../stores/projectStore';
 import { pickFiles } from '../../fileDialog';
@@ -9,7 +10,6 @@ import { isHydratableProjectData } from '../helpers/isHydratableProjectData';
 import { normalizeLegacyProjectData } from '../helpers/normalizeLegacyProjectData';
 import { runProjectLoadTransaction } from '../helpers/runProjectLoadTransaction';
 import { pendingProjectReplacements } from '../pendingProjectReplacements';
-import { projectOriginalMediaPort } from '../projectOriginalMediaPort';
 import { saveProjectBeforeReplacement } from '../saveProject/saveProjectBeforeReplacement';
 
 import { applyImportedProjectData } from './applyImportedProjectData';

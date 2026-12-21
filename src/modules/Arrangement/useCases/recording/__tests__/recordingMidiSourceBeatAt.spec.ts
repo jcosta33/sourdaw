@@ -21,6 +21,7 @@ describe('recording MIDI media origin', () => {
         activeRecordingRef.startedLooping = true;
         activeRecordingRef.passOrigins = new Map([[1, { beat: 8, unwrappedBeat: 12 }]]);
         activeRecordingRef.midiAdmissions = [];
+        activeRecordingRef.overdubTargets = [];
         transportStore.set({ ...defaultTransportState, isRecording: true, isPlaying: true });
     });
 
@@ -28,6 +29,7 @@ describe('recording MIDI media origin', () => {
         activeRecordingRef.current = [];
         activeRecordingRef.midiAdmissions = [];
         activeRecordingRef.passOrigins = new Map();
+        activeRecordingRef.overdubTargets = [];
         recordingMidiBound.clear();
     });
 
@@ -98,5 +100,13 @@ describe('recording MIDI media origin', () => {
         });
         expect(admitted?.releaseSourceBeat).toBeCloseTo(1.5 + offset, 10);
         expect(admitted?.releaseAudioTime).toBe(1.5);
+    });
+
+    it('does not admit an overdub target through the opened recording clip coordinate', () => {
+        seed(0);
+        activeRecordingRef.current = [];
+        activeRecordingRef.overdubTargets = [{ clipId: 'capture', trackId: 'track', incarnation: 'take' }];
+
+        expect(recordingMidiSourceBeatAt('capture', { beat: 11, passIndex: 0 })).toBeNull();
     });
 });

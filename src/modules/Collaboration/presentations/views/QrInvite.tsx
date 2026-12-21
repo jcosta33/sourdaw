@@ -8,6 +8,7 @@ import { DawInlineHint } from '#/components/daw/DawInlineHint';
 import { Button } from '#/components/ui/button';
 
 import { CollaborationBlock } from '../components/CollaborationBlock';
+import { useClipboardFeedback } from '../hooks/useClipboardFeedback';
 
 type QrInviteProps = {
     inviteString: string;
@@ -20,18 +21,8 @@ type QrInviteProps = {
  */
 export const QrInvite = ({ inviteString }: QrInviteProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const [copied, setCopied] = useState(false);
+    const { copied, copy: handleCopy } = useClipboardFeedback(inviteString);
     const [tooLong, setTooLong] = useState(false);
-    const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-    useEffect(() => {
-        return () => {
-            if (copiedTimerRef.current !== null) {
-                clearTimeout(copiedTimerRef.current);
-            }
-        };
-    }, []);
-
     useEffect(() => {
         if (!canvasRef.current || !inviteString) {
             return;
@@ -48,18 +39,6 @@ export const QrInvite = ({ inviteString }: QrInviteProps): ReactElement => {
             setTooLong(true);
         });
     }, [inviteString]);
-
-    const handleCopy = () => {
-        void navigator.clipboard.writeText(inviteString);
-        setCopied(true);
-        if (copiedTimerRef.current !== null) {
-            clearTimeout(copiedTimerRef.current);
-        }
-        copiedTimerRef.current = setTimeout(() => {
-            setCopied(false);
-            copiedTimerRef.current = null;
-        }, 2000);
-    };
 
     if (tooLong) {
         return (

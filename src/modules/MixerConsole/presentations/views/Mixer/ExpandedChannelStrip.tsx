@@ -756,6 +756,7 @@ export const ExpandedChannelStrip = ({
                         }}
                         min={-50}
                         max={50}
+                        defaultValue={0}
                         size="sm"
                         aria-label={`${track.name} pan`}
                         bipolar

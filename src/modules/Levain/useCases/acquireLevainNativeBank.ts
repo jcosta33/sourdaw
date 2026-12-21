@@ -45,7 +45,7 @@ export async function acquireLevainNativeBank(bankKey: string) {
 
     try {
         return {
-            bank: decodedBankToNativeSampleBank(lease.bank),
+            bank: { ...decodedBankToNativeSampleBank(lease.bank), velocityFallback: true },
             release: lease.release,
             reportActivity: lease.reportActivity,
         };

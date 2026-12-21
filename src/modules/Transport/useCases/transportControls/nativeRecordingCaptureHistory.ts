@@ -33,6 +33,7 @@ function incomingAnchor(boundary: NativeCaptureBoundary): NativeCaptureSnapshot 
 /** Confirmed native occurrences stay with the input that captured their PCM. */
 class NativeRecordingCaptureHistory {
     private projectionKnown = false;
+    private boundedByObservedDates = false;
     private historyComplete = true;
     private endingRefused = false;
     private automaticEnding: { outBeat: number; contextSeconds: number; anchor: NativeCaptureSnapshot } | null = null;
@@ -85,6 +86,9 @@ class NativeRecordingCaptureHistory {
             }
         }
         this.projectionKnown = snapshot.forwardAuthorized !== false;
+        if (this.projectionKnown) {
+            this.boundedByObservedDates = false;
+        }
     }
 
     isProjectionKnown(): boolean {
@@ -150,6 +154,14 @@ class NativeRecordingCaptureHistory {
         };
     }
 
+    boundProjectionByObservedDates(): void {
+        this.boundedByObservedDates = true;
+    }
+
+    isProjectionBoundedByObservedDates(): boolean {
+        return this.boundedByObservedDates;
+    }
+
     refuseProjection(reason: 'unavailable' | 'ending' = 'unavailable'): void {
         this.projectionKnown = false;
         if (reason === 'ending') {
@@ -185,6 +197,9 @@ class NativeRecordingCaptureHistory {
 
     entryAt(sampleZeroContextSeconds: number): Entry | null {
         const target = sampleZeroContextSeconds - this.latencySeconds;
+        if (this.boundedByObservedDates && target > (this.lastObservation?.contextSeconds ?? -Infinity)) {
+            return null;
+        }
         const anchors: NativeCaptureSnapshot[] = [];
         for (const epoch of this.epochs.values()) {
             for (const snapshot of [epoch.first, epoch.last]) {

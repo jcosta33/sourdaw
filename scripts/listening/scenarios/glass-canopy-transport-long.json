@@ -1,0 +1,35 @@
+{
+    "schema": "sourdaw.listening-scenario/v1",
+    "id": "glass-canopy-transport-long",
+    "description": "Glass Canopy (74 BPM, constant 4/4, 272.4 s): play the first 90 s (111 beats, from First Light into Open Sky; pads, the piano arpeggio and the forest air sound throughout) live through BlackHole from bar 1 with the loop off. The live take must be free of dropouts, start within 2 s, still sound in its last 0.25 s and land within the loudness bounds. Live only, with no song export: a whole-song Glass Canopy export was not measured, and the live-vs-export null it would feed is not applicable while the live strips play through Web Audio, because a live-vs-export null is meaningful only when both run the native engine. Render repeatability and export levels are covered by glass-canopy-render-twice. There is no seam in this run, so discontinuities are not checked. Thresholds are first-pilot bounds, not acceptance truth.",
+    "fixture": { "kind": "template", "template": "demo-glass-canopy" },
+    "steps": [
+        { "kind": "loopOff" },
+        { "kind": "capture", "id": "live", "capture": { "kind": "loopback", "seconds": 90, "fromBar": 1 } }
+    ],
+    "expectations": [
+        { "kind": "absent", "id": "live-no-dropouts", "capture": "live", "event": "silenceGaps" },
+        {
+            "kind": "threshold",
+            "id": "live-integrated-loudness",
+            "capture": "live",
+            "metric": "integratedLufs",
+            "min": -30,
+            "max": -8
+        },
+        {
+            "kind": "threshold",
+            "id": "live-starts-promptly",
+            "capture": "live",
+            "metric": "silenceGaps.leadingSilenceSeconds",
+            "max": 2
+        },
+        {
+            "kind": "threshold",
+            "id": "live-plays-to-end",
+            "capture": "live",
+            "metric": "silenceGaps.trailingSilenceSeconds",
+            "max": 0.25
+        }
+    ]
+}

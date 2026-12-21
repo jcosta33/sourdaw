@@ -30,8 +30,7 @@ function createPlanarAudioBuffer(samples: Float32Array, channels: number, frames
         throw createAiGenerationError('Denoise returned an invalid channel layout');
     }
 
-    const context = new OfflineAudioContext(channels, frames, sampleRate);
-    const buffer = context.createBuffer(channels, frames, sampleRate);
+    const buffer = new AudioBuffer({ numberOfChannels: channels, length: frames, sampleRate });
     for (let channel = 0; channel < channels; channel++) {
         const channelStart = channel * frames;
         buffer.getChannelData(channel).set(samples.subarray(channelStart, channelStart + frames));

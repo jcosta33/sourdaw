@@ -1,8 +1,7 @@
 # Standing probes: AI action bridge, prompt segmentation and request authority
 
 Defects where an AI-originated request reaches project state with context, qualifiers, authority or protections
-other than the user's original text granted. Split out of `correctness.md`; a stance matching this class carries this
-file instead of it.
+other than the user's original text granted. See also `correctness.md`.
 Each probe names the failure mode, the input, state or mutation to run, and the check that must go red.
 Report the concrete break or none.
 

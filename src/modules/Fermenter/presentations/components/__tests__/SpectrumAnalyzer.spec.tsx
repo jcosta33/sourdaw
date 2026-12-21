@@ -1,7 +1,7 @@
 import { render } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
-import { setFermenterTelemetry } from '../../../stores/fermenterTelemetryStore';
+import { setFermenterTelemetry } from '../../../__tests__/telemetryFixture';
 import { SpectrumAnalyzer } from '../SpectrumAnalyzer';
 
 const DEVICE = 'device-spec';

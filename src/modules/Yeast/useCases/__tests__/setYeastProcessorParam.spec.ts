@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { YeastRuntimeStatus } from '../../models/YeastProcessorProjection';
 import type { YeastPreviewRevision } from '../../stores/yeastPreviewRevision';
 
+const OTHER_DEVICE_ID = 'yeast-device-b';
+
 const store = vi.hoisted(() => ({
     value: {
         processors: [
@@ -42,7 +44,21 @@ const runtimeMocks = vi.hoisted(() => ({
     getYeastRuntimeError: vi.fn((): string | undefined => undefined),
 }));
 
-vi.mock('../../stores/yeastStore', () => ({ yeastStore: store }));
+const deviceMocks = vi.hoisted(() => ({
+    // By default every edit addresses the active rack the mocked store holds.
+    nonActiveYeastDeviceId: vi.fn((_deviceId: string | null): string | null => null),
+    writeYeastRackForDevice: vi.fn(),
+}));
+
+// Another device's rack, when a case names one, holds the same processors as the mocked store.
+vi.mock('../../stores/yeastStore', () => ({
+    yeastStore: store,
+    nonActiveYeastDeviceId: deviceMocks.nonActiveYeastDeviceId,
+    yeastDeviceIdsInProjectOrder: () => [OTHER_DEVICE_ID],
+    readYeastRack: () => store.value,
+    writeYeastRackForDevice: deviceMocks.writeYeastRackForDevice,
+}));
+vi.mock('../reconcileYeastGrooveAssignments', () => ({ reconcileYeastGrooveAssignments: () => false }));
 vi.mock('../../engine/yeastRuntime', () => ({
     applyYeastRuntimeProjection: runtimeMocks.applyYeastRuntimeProjection,
     getYeastRuntimeStatus: runtimeMocks.getYeastRuntimeStatus,
@@ -63,12 +79,51 @@ const { subscribeYeastPreviewRevision } = await import('../../stores/yeastPrevie
 describe('setYeastProcessorParam', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        deviceMocks.nonActiveYeastDeviceId.mockImplementation(() => null);
         runtimeMocks.getYeastRuntimeStatus.mockReturnValue('ready');
         runtimeMocks.getYeastRuntimeError.mockReturnValue(undefined);
     });
 
+    describe('on a device that is not the active one', () => {
+        beforeEach(() => {
+            deviceMocks.nonActiveYeastDeviceId.mockImplementation((deviceId) => deviceId);
+        });
+
+        function expectNothingWritten(): void {
+            expect(deviceMocks.writeYeastRackForDevice).not.toHaveBeenCalled();
+            expect(commit).not.toHaveBeenCalled();
+            expect(grooveMocks.setYeastGrooveTemplate).not.toHaveBeenCalled();
+            expect(runtimeMocks.applyYeastRuntimeProjection).not.toHaveBeenCalled();
+        }
+
+        it('refuses a transient preview, which only the rack on screen plays', async () => {
+            expect(
+                await setYeastProcessorParam(OTHER_DEVICE_ID, 'cm-1', { name: 'transpose_mode', value: 0 }, true)
+            ).toBe(false);
+            expectNothingWritten();
+        });
+
+        it('refuses the groove amount, which the groove assignment owns', async () => {
+            expect(await setYeastProcessorParam(OTHER_DEVICE_ID, 'groove-1', { name: 'amount', value: 0.75 })).toBe(
+                false
+            );
+            expectNothingWritten();
+        });
+
+        it('commits a plain parameter to that device rack alone', async () => {
+            await setYeastProcessorParam(OTHER_DEVICE_ID, 'cm-1', { name: 'transpose_mode', value: 0 });
+
+            expect(deviceMocks.writeYeastRackForDevice).toHaveBeenCalledWith(OTHER_DEVICE_ID, [
+                expect.objectContaining({ id: 'cm-1', params: { transpose_mode: 0 } }),
+                expect.objectContaining({ id: 'groove-1' }),
+            ]);
+            expect(commit).not.toHaveBeenCalled();
+            expect(runtimeMocks.applyYeastRuntimeProjection).not.toHaveBeenCalled();
+        });
+    });
+
     it.each(['learn', 'clear'])('does not persist the Chord Memory %s command as a parameter', async (name) => {
-        await setYeastProcessorParam('cm-1', name, 1);
+        await setYeastProcessorParam(null, 'cm-1', { name, value: 1 });
 
         expect(commit).not.toHaveBeenCalled();
         expect(store.value.processors[0]?.params).toEqual({ transpose_mode: 1 });
@@ -76,7 +131,7 @@ describe('setYeastProcessorParam', () => {
 
     it('still persists durable Chord Memory parameters', async () => {
         commit.mockReturnValueOnce(true);
-        expect(await setYeastProcessorParam('cm-1', 'transpose_mode', 0)).toBe(true);
+        expect(await setYeastProcessorParam(null, 'cm-1', { name: 'transpose_mode', value: 0 })).toBe(true);
 
         expect(commit).toHaveBeenCalledWith([
             {
@@ -88,7 +143,7 @@ describe('setYeastProcessorParam', () => {
     });
 
     it('should route groove amount through the MIDI-owned assignment without changing Yeast storage', async () => {
-        await setYeastProcessorParam('groove-1', 'amount', 0.75);
+        await setYeastProcessorParam(null, 'groove-1', { name: 'amount', value: 0.75 });
 
         expect(grooveMocks.setYeastGrooveTemplate).toHaveBeenCalledWith('groove-1', 'pocket-1', 0.75);
         expect(commit).not.toHaveBeenCalled();
@@ -99,11 +154,11 @@ describe('setYeastProcessorParam', () => {
         const error = new Error('assignment failed');
         grooveMocks.setYeastGrooveTemplate.mockRejectedValueOnce(error);
 
-        await expect(setYeastProcessorParam('groove-1', 'amount', 0.75)).rejects.toBe(error);
+        await expect(setYeastProcessorParam(null, 'groove-1', { name: 'amount', value: 0.75 })).rejects.toBe(error);
     });
 
     it('previews a transient groove amount without creating an assignment or durable store write', async () => {
-        expect(await setYeastProcessorParam('groove-1', 'amount', 0.75, true)).toBe(false);
+        expect(await setYeastProcessorParam(null, 'groove-1', { name: 'amount', value: 0.75 }, true)).toBe(false);
 
         expect(runtimeMocks.applyYeastRuntimeProjection).toHaveBeenCalledWith([
             {
@@ -125,8 +180,8 @@ describe('setYeastProcessorParam', () => {
         });
 
         commit.mockReturnValueOnce(true);
-        expect(await setYeastProcessorParam('cm-1', 'transpose_mode', 0)).toBe(true);
-        expect(await setYeastProcessorParam('groove-1', 'amount', 0.75, true)).toBe(false);
+        expect(await setYeastProcessorParam(null, 'cm-1', { name: 'transpose_mode', value: 0 })).toBe(true);
+        expect(await setYeastProcessorParam(null, 'groove-1', { name: 'amount', value: 0.75 }, true)).toBe(false);
         unsubscribe();
 
         expect(revisions).toHaveLength(4);
@@ -171,7 +226,12 @@ describe('setYeastProcessorParam', () => {
             revisions.push(revision);
         });
 
-        const update = setYeastProcessorParam(input.processorId, input.parameterName, input.value, input.transient);
+        const update = setYeastProcessorParam(
+            null,
+            input.processorId,
+            { name: input.parameterName, value: input.value },
+            input.transient
+        );
         expect(revisions).toHaveLength(1);
         expect(revisions[0]).toMatchObject({ phase: 'pending', transient: input.transient });
 
@@ -194,7 +254,9 @@ describe('setYeastProcessorParam', () => {
             revisions.push(revision);
         });
 
-        await expect(setYeastProcessorParam('groove-1', 'amount', 0.75, true)).rejects.toBe(error);
+        await expect(setYeastProcessorParam(null, 'groove-1', { name: 'amount', value: 0.75 }, true)).rejects.toBe(
+            error
+        );
         unsubscribe();
 
         expect(revisions).toHaveLength(1);

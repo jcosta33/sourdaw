@@ -374,8 +374,8 @@ describe('shipped Faust DSP compile', () => {
     });
 
     it('stereo-widener.dsp compiles and exposes the params its descriptors declare', () => {
-        // builtinDSP.ts declares /Stereo_Widener/{width,mono_bass}.
+        // builtinDSP.ts declares /Stereo_Widener/{width,mono_bass,mono_bass_steep}.
         expect(compiled.failures['stereo-widener.dsp']).toBeUndefined();
-        expect(bareNamesOf('stereo-widener.dsp', compiled)).toEqual(['mono_bass', 'width']);
+        expect(bareNamesOf('stereo-widener.dsp', compiled)).toEqual(['mono_bass', 'mono_bass_steep', 'width']);
     });
 });

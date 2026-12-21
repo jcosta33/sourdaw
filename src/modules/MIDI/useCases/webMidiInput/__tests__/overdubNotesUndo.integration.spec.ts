@@ -479,6 +479,9 @@ describe('overdub notes and controller undo integration', () => {
     it('lands a suffix-window note released after commitRecording describe and before finish via appendOverdubControllers across Undo/Redo', async () => {
         const arrangementHandlers = getArrangementHandlers();
         const originalCommit = arrangementHandlers.commitRecording;
+        if (originalCommit.previewExecution !== 'unsupported-external') {
+            throw new Error('Suffix-window fixture requires the recording handler’s external contract');
+        }
         clearHandlerRegistry();
         registerHandlerMap(getWebMidiInputHandlers());
         registerHandlerMap({

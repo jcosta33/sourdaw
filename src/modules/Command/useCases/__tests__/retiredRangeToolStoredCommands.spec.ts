@@ -27,7 +27,7 @@ import {
     replaceCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { getChordTrackHandlers, getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { getProjectHandlers } from '#/modules/Project/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
@@ -240,7 +240,7 @@ describe('the range write a retired tool now asks for', () => {
     beforeEach(() => {
         clearHandlerRegistry();
         registerHandlerMap(getAutomationHandlers());
-        setAutomationParameterRangeResolver(getAutomationParameterRange);
+        setAutomationParameterRangeResolver(getAutomationParameterRange, () => null);
         clearUndoHistory();
         primeProject();
     });
@@ -308,6 +308,7 @@ function registerProduction(deferSessionRestore = false): void {
             getAutomationHandlers(),
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
             getMidiNoteTransformHandlers(),
+            getChordTrackHandlers(),
             getMidiGrooveHandlers(),
             getProjectHandlers(),
             getTransportHandlers(),
@@ -409,7 +410,7 @@ describe('a range write in the undo history a project reload restores', () => {
         sessionStorage.removeItem(UNDO_SESSION_KEY);
         clearUndoHistory();
         registerProduction();
-        setAutomationParameterRangeResolver(getAutomationParameterRange);
+        setAutomationParameterRangeResolver(getAutomationParameterRange, () => null);
         primeProject();
         flushAutomergeStorageWrites();
         reconcile();

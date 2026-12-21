@@ -52,6 +52,8 @@ export function getExecutableCommandRegistration<ActionType extends ExecutableAp
         mutationIdentityRules: executableAppActionMutationIdentityRulesByType[actionType],
         capabilityChecks: descriptor.targetRules.map(({ argument, capability }) => ({ argument, capability })),
         valueRules: 'valueRules' in descriptor ? descriptor.valueRules : [],
+        timePhrases: 'timePhrases' in descriptor ? descriptor.timePhrases : undefined,
+        figures: 'figures' in descriptor ? descriptor.figures : undefined,
         risk: descriptor.risk,
         confirmation,
         get handler() {

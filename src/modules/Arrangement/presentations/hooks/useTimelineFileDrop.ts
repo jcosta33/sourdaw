@@ -2,7 +2,7 @@ import { type DragEvent, useState } from 'react';
 
 import {
     decodeAudioFile,
-    discardDecodedAudioFile,
+    discardDecodedAudioFileIfCurrent,
     getCachedAudioBuffer,
     openCachedAudioBufferHold,
 } from '#/modules/AudioEngine/useCases';
@@ -312,16 +312,16 @@ export const useTimelineFileDrop = ({
                     continue;
                 }
 
-                let decodedBufferId: string | undefined;
+                let decoded: { id: string; buffer: AudioBuffer } | undefined;
                 let stagedAssetLeaseId: string | undefined;
                 let committed = false;
                 const assetTransfer = getAssetTransfer();
                 const hold = openCachedAudioBufferHold();
                 try {
                     const { id: bufferId, buffer } = await decodeAudioFile(file, hold);
-                    decodedBufferId = bufferId;
+                    decoded = { id: bufferId, buffer };
                     if (!authority.isCurrent()) {
-                        discardDecodedAudioFile(bufferId);
+                        discardDecodedAudioFileIfCurrent(bufferId, buffer);
                         return;
                     }
                     const model = buildTimelineRenderModel();
@@ -333,7 +333,7 @@ export const useTimelineFileDrop = ({
                         if (stagedAsset) {
                             assetTransfer?.releaseStagedAsset(stagedAsset.leaseId);
                         }
-                        discardDecodedAudioFile(bufferId);
+                        discardDecodedAudioFileIfCurrent(bufferId, buffer);
                         return;
                     }
 
@@ -342,7 +342,7 @@ export const useTimelineFileDrop = ({
                         if (stagedAsset) {
                             assetTransfer?.releaseStagedAsset(stagedAsset.leaseId);
                         }
-                        discardDecodedAudioFile(bufferId);
+                        discardDecodedAudioFileIfCurrent(bufferId, buffer);
                         return;
                     }
 
@@ -371,7 +371,7 @@ export const useTimelineFileDrop = ({
                         if (stagedAsset) {
                             assetTransfer?.releaseStagedAsset(stagedAsset.leaseId);
                         }
-                        discardDecodedAudioFile(bufferId);
+                        discardDecodedAudioFileIfCurrent(bufferId, buffer);
                         return;
                     }
                     committed = true;
@@ -385,8 +385,8 @@ export const useTimelineFileDrop = ({
                         if (stagedAssetLeaseId) {
                             assetTransfer?.releaseStagedAsset(stagedAssetLeaseId);
                         }
-                        if (decodedBufferId) {
-                            discardDecodedAudioFile(decodedBufferId);
+                        if (decoded) {
+                            discardDecodedAudioFileIfCurrent(decoded.id, decoded.buffer);
                         }
                     }
                     if (authority.isCurrent()) {

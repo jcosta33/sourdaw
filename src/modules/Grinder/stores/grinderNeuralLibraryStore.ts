@@ -7,6 +7,7 @@ export type GrinderNeuralLibraryState = {
     loading: boolean;
     importing: boolean;
     error: string | null;
+    restoreError: string | null;
     entries: GrinderImportedNeuralModel[];
 };
 
@@ -15,6 +16,7 @@ export const DEFAULT_GRINDER_NEURAL_LIBRARY_STATE: GrinderNeuralLibraryState = {
     loading: false,
     importing: false,
     error: null,
+    restoreError: null,
     entries: [],
 };
 
@@ -42,6 +44,7 @@ export function upsertGrinderNeuralLibraryEntries(entries: readonly GrinderImpor
         loading: false,
         importing: current.importing,
         error: null,
+        restoreError: current.restoreError,
         entries: [...next_by_id.values()].sort((left, right) => right.importedAt - left.importedAt),
     });
 }
@@ -54,6 +57,7 @@ export function removeGrinderNeuralLibraryEntry(entry_id: string): GrinderImport
         loading: false,
         importing: current.importing,
         error: null,
+        restoreError: current.restoreError,
         entries: next_entries,
     });
     return next_entries;

@@ -125,6 +125,13 @@ boundaries.
    still refuse, so a value mismatch cannot mask missing shape admission. Drive normal Reverse/Invert through
    registered Command, raw CRDT, projection and Undo/Redo as well as direct handlers. Caller fixtures must register
    the real Automation handler map used by bootstrap when recording now replays through typed restores.
+   In #7018 (introduced by #2387, `47faad5160`, historical review draws unknown), `handleRestoreTrackAlternativeState`
+   checked only `activeAlternativeId` and the `alternatives` ID sequence while replacing the whole
+   `alternatives`/`clips` snapshot, erasing unrelated peer clips added to the active collection after an inactive
+   alternative deletion and failing to guard promoted active-collection / removed-alternative clips before writing.
+   Require inactive-deletion Undo/Redo to preserve unrelated active `clips` and surviving alternatives, while
+   active-switch restores and inactive removals guard promoted `clips` and removed-alternative `name`/`clips` against
+   peer divergence (`deleteTrackAlternativeClipSatellites.integration.spec.ts`).
 7. **Grouped inverse capture must read the owning action prefix (#4083, #4073, #4071).** Failure:
    `executeAppActionBatch` describes members before executing, so later inverses capture pre-batch state. Probe: real
    grouped Undo/Redo against raw CRDT and projection; swap the earlier-sibling projection for live pre-batch state and

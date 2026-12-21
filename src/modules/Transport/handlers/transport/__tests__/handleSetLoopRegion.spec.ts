@@ -72,4 +72,74 @@ describe('handleSetLoopRegion', () => {
             true
         );
     });
+
+    it('clears isLooping in describe when setting equal bounds while looping is active', () => {
+        vi.mocked(getTransportState).mockReturnValue({
+            ...defaultTransportState,
+            loopStart: 4,
+            loopEnd: 12,
+            isLooping: true,
+        });
+
+        expect(
+            handleSetLoopRegion.describe({ type: 'setLoopRegion', payload: { startBeat: 8, endBeat: 8 } })
+        ).toMatchObject({
+            inverseAction: {
+                type: 'restoreLoopRegion',
+                payload: {
+                    expected: { loopStart: 8, loopEnd: 8, isLooping: false },
+                    replacement: { loopStart: 4, loopEnd: 12, isLooping: true },
+                },
+            },
+        });
+        expect(handleSetLoopRegion.isNoop?.({ type: 'setLoopRegion', payload: { startBeat: 8, endBeat: 8 } })).toBe(
+            false
+        );
+    });
+
+    it('treats equal bounds as non-noop while looping is active and noop when looping is inactive', () => {
+        vi.mocked(getTransportState).mockReturnValue({
+            ...defaultTransportState,
+            loopStart: 8,
+            loopEnd: 8,
+            isLooping: true,
+        });
+        expect(handleSetLoopRegion.isNoop?.({ type: 'setLoopRegion', payload: { startBeat: 8, endBeat: 8 } })).toBe(
+            false
+        );
+
+        vi.mocked(getTransportState).mockReturnValue({
+            ...defaultTransportState,
+            loopStart: 8,
+            loopEnd: 8,
+            isLooping: false,
+        });
+        expect(handleSetLoopRegion.isNoop?.({ type: 'setLoopRegion', payload: { startBeat: 8, endBeat: 8 } })).toBe(
+            true
+        );
+    });
+
+    it('normalizes both-negative bounds to 0..0 and clears isLooping in describe', () => {
+        vi.mocked(getTransportState).mockReturnValue({
+            ...defaultTransportState,
+            loopStart: 4,
+            loopEnd: 12,
+            isLooping: true,
+        });
+
+        const described = handleSetLoopRegion.describe({
+            type: 'setLoopRegion',
+            payload: { startBeat: -8, endBeat: -4 },
+        });
+        expect(described.label).toBe('Set loop region from beat 0 to 0');
+        expect(described).toMatchObject({
+            inverseAction: {
+                type: 'restoreLoopRegion',
+                payload: {
+                    expected: { loopStart: 0, loopEnd: 0, isLooping: false },
+                    replacement: { loopStart: 4, loopEnd: 12, isLooping: true },
+                },
+            },
+        });
+    });
 });

@@ -20,7 +20,9 @@ import {
     clampDeviceParameterValue,
     getAllTracks,
     getAutomationParameterRange,
+    getDeviceParameterRange,
     getPluginById,
+    getAutomationParameterUnavailableReason,
     persistDevicePatch,
     quantiseDeviceParameterValue,
     cleanupUnusedFreezeFiles,
@@ -58,10 +60,10 @@ import {
 } from '#/modules/Automation/useCases';
 import { initBacteriaModAssignmentsPersistence, initBacteriaSubscribers } from '#/modules/Bacteria/useCases';
 import { initBrowserAi, initRaveModels } from '#/modules/BrowserAi/useCases';
+import { configureCollaborationAssetOwner } from '#/modules/Collaboration/ports';
 import {
     canExecuteCommandBatch,
     canMutateBranchMetadata,
-    configureCollaborationAssetOwner,
     configureDurableAssetCommitProof,
     getAssetTransfer,
     leaveSession,
@@ -96,7 +98,8 @@ import { setCrumbsEventBus } from '#/modules/Crumbs/stores';
 import { initCrumbsDeviceStatePersistence, syncCrumbsNativeInstances } from '#/modules/Crumbs/useCases';
 import { findFermenterDevice, setFermenterMappedParam, setFermenterDependencies } from '#/modules/Fermenter/useCases';
 import { initGrandBouleDocumentReconciliation } from '#/modules/GrandBoule/useCases';
-import { configureLevainZoneTableBuilder } from '#/modules/Levain/useCases';
+import { initGrinderSubscribers } from '#/modules/Grinder/useCases';
+import { configureLevainZoneTableBuilder } from '#/modules/Levain/ports';
 import {
     prepareMidiGlobalTimeTransaction,
     prepareMidiTimeStateRestore,
@@ -327,6 +330,37 @@ function installPageLifecycleHandlers(disposeWebMidiRealtimeProcessor: () => voi
     });
 }
 
+function resolveDeviceParameterRangeForMidiLearn(input: {
+    deviceId: string;
+    paramId: string;
+    trackId?: string;
+}): { min: number; max: number; scaleMode: 'linear' | 'log' } | null {
+    const range = getDeviceParameterRange(input);
+    if (!range) {
+        return null;
+    }
+    return { min: range.min, max: range.max, scaleMode: range.scaling };
+}
+
+function resolveFermenterParameterRangeForMidiLearn(
+    paramId: string
+): { min: number; max: number; scaleMode: 'linear' | 'log' } | null {
+    const paramDef = getPluginById('fermenter')?.parameters.find((param) => param.id === paramId);
+    if (
+        !paramDef ||
+        !Number.isFinite(paramDef.minValue) ||
+        !Number.isFinite(paramDef.maxValue) ||
+        paramDef.maxValue <= paramDef.minValue
+    ) {
+        return null;
+    }
+    return {
+        min: paramDef.minValue,
+        max: paramDef.maxValue,
+        scaleMode: paramDef.scaling === 'log' ? 'log' : 'linear',
+    };
+}
+
 function configureDeviceControlDependencies(): void {
     setFermenterDependencies({
         clampDeviceParameterValue,
@@ -343,7 +377,7 @@ function configureDeviceControlDependencies(): void {
         });
     });
 
-    setAutomationParameterRangeResolver(getAutomationParameterRange);
+    setAutomationParameterRangeResolver(getAutomationParameterRange, getAutomationParameterUnavailableReason);
 
     setAutomationRecordingDependencies({
         getAudioContext,
@@ -378,6 +412,8 @@ function configureDeviceControlDependencies(): void {
         getTransportIsPlaying: () => getTransportState()?.isPlaying ?? false,
         getTransportPlayheadPosition: () => getTransportState()?.playheadPosition ?? 0,
         getAllTracks,
+        resolveDeviceParameterRange: resolveDeviceParameterRangeForMidiLearn,
+        resolveFermenterParameterRange: resolveFermenterParameterRangeForMidiLearn,
     });
 }
 
@@ -402,6 +438,7 @@ function startDeviceStateSubscribers(): void {
     // appearance already carries the routing table read back from the document:
     // `modAssignments` is a routing table, not a number `parameterValues` can hold.
     initBacteriaModAssignmentsPersistence();
+    initGrinderSubscribers({ eventBus, logger });
     composeGrandBoule({ eventBus, logger });
     // Beside the load subscriber it mirrors: a peer's device-state commit, an undo,
     // or a bulk load rewrites the document without re-running any app action, so the

@@ -288,7 +288,7 @@ function readStripValues(stripTracks: readonly Track[]): LiveAutomationWriterPas
             {
                 multiplier: deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, groups }),
                 gain: track.gain,
-                muted: track.muted,
+                muted: track.disabled || track.muted,
                 soloGated: soloGatedByTrackId.get(track.id) ?? false,
             },
         ])

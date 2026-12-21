@@ -38,16 +38,16 @@ limitation, never as passed.
    moving electron-builder's config into a top-level `package.json` `build` key and confirming the pin moves. The inventory pins the proof file only by its curated `packages`;
    the generated Cargo runtime inventory is checked live by the licence preflight. A diff that narrows a
    projection must show a still-fail spec row for every field it drops.
-3. **A new URL literal lacks its external-reference assignment (#3127, #5625).** Runs: CI; the reviewer reads the
+3. **A new URL literal lacks its external-reference assignment (#3127, #5625).** Read the
    Release inventory step on the head. Every new URL literal needs an external-reference assignment in the
    `externalReferences` list of `release/open-source-inventory.json`; the reviewer lists URL literals the diff adds and checks each has one at
    the fixed commit. The author confirms that removing one assignment makes `pnpm test:release-inventory` name the
    exact missing reference.
-4. **A new device type or registry name escapes the mark census (#5846).** Runs: CI; the reviewer reads the
+4. **A new device type or registry name escapes the mark census (#5846).** Read the
    Release inventory step on the head. Every new device type or registry name the mark census reports needs
    classification; the reviewer lists types and registry names the diff adds and checks each is classified at the
    fixed commit.
-5. **A merge resolution drops curated provenance (#5846, #5851).** Runs: CI; the reviewer reads the Release
+5. **A merge resolution drops curated provenance (#5846, #5851).** Read the Release
    inventory step on the merge head. When resolving shared inventory, keep the union of curated external-reference
    assignments: compare the resolved file's assignments with both merge parents (`git show <parent>:<path>`) and
    require every assignment either side carried to survive, and the census to pass against the merged tree.

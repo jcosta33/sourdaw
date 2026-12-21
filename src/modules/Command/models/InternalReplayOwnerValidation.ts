@@ -43,6 +43,8 @@ export const internalReplayOwnerValidationByActionType = {
     restoreTrackDisabled: 'optional',
     restoreTimeSignatureChanges: 'required',
     restoreFreezeState: 'optional',
+    restoreLoopRegion: 'required',
+    restoreSoloSafe: 'required',
     removeOverdubControllers: 'required',
 } as const satisfies Readonly<Record<string, InternalReplayOwnerValidation>>;
 

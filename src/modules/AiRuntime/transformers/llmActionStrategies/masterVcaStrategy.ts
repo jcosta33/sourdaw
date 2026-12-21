@@ -12,7 +12,12 @@ import { normalizeSafeProjectName } from '../../validators/normalizeSafeProjectN
 import { type LlmActionRejection } from '../llmActionBridgeContracts';
 import { type ToolCallResult } from '../toolCallParser';
 
-import { hasExactKeys, readResolvedLevelArgument, rejection } from './bridgeArgumentGuards';
+import {
+    describeLevelArgumentRefusal,
+    hasExactKeys,
+    readResolvedLevelArgument,
+    rejection,
+} from './bridgeArgumentGuards';
 import { createLlmActionStrategyRegistry } from './createLlmActionStrategyRegistry';
 
 /** The master level in the form the request stated, for the handler to resolve. */
@@ -107,16 +112,19 @@ const masterVcaStrategyDefinitions = [
         name: 'setMasterGain',
         transform: ({ call, context, index }) => {
             const args = call.arguments;
-            const level = readResolvedLevelArgument(
-                args,
-                { linear: 'gain', absolute: 'gainDb', relative: 'deltaDb' },
-                { current: context.masterGain, law: TRACK_FADER_LAW, linearBounds: { min: 0, max: FADER_MAX_GAIN } }
-            );
+            const keys = { linear: 'gain', absolute: 'gainDb', relative: 'deltaDb' };
+            const control = {
+                current: context.masterGain,
+                law: TRACK_FADER_LAW,
+                linearBounds: { min: 0, max: FADER_MAX_GAIN },
+            };
+            const level = readResolvedLevelArgument(args, keys, control);
             if (level === null || !hasExactKeys(args, [level.statedKey]) || level.linear === context.masterGain) {
                 return rejection(
                     index,
                     call.name,
-                    `Expected only a changed finite master gain from 0 through ${FADER_MAX_GAIN}`
+                    describeLevelArgumentRefusal(args, keys, control) ??
+                        `Expected only a changed finite master gain from 0 through ${FADER_MAX_GAIN}`
                 );
             }
             return { type: 'setMasterGain', payload: toMasterGainPayload(level.argument) };
@@ -134,16 +142,19 @@ const masterVcaStrategyDefinitions = [
                     `Expected an existing VCA group and a changed finite gain from 0 through ${VCA_MAX_GAIN}`
                 );
             }
-            const level = readResolvedLevelArgument(
-                args,
-                { linear: 'gain', absolute: 'gainDb', relative: 'deltaDb' },
-                { current: group.gain, law: VCA_LEVEL_LAW, linearBounds: { min: 0, max: VCA_MAX_GAIN } }
-            );
+            const keys = { linear: 'gain', absolute: 'gainDb', relative: 'deltaDb' };
+            const control = {
+                current: group.gain,
+                law: VCA_LEVEL_LAW,
+                linearBounds: { min: 0, max: VCA_MAX_GAIN },
+            };
+            const level = readResolvedLevelArgument(args, keys, control);
             if (!level || !hasExactKeys(args, ['vcaGroupId', level.statedKey]) || level.linear === group.gain) {
                 return rejection(
                     index,
                     call.name,
-                    `Expected an existing VCA group and a changed finite gain from 0 through ${VCA_MAX_GAIN}`
+                    describeLevelArgumentRefusal(args, keys, control) ??
+                        `Expected an existing VCA group and a changed finite gain from 0 through ${VCA_MAX_GAIN}`
                 );
             }
             return { type: 'setVcaGain', payload: { vcaGroupId: group.id, ...toMasterGainPayload(level.argument) } };

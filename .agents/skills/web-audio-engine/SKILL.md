@@ -60,6 +60,8 @@ Update the changed parameter, the changed routing edge, the affected nodes. Neve
 
 Rebuild the graph from project truth. Never piggyback on live playback state or UI timing.
 
+Own and release offline graph and resampling resources at their operation boundaries. Use `AudioBuffer` for PCM allocation. Follow the [offline ownership contract](../../../docs/architecture/01-system.md#74-runtime-state-is-runtime-owned) for cancellation, settlement and adapter-specific rules.
+
 **Why:** the live engine carries transient runtime state; reusing it makes exports non-deterministic.
 
 **Enforced by:** review only.
@@ -92,6 +94,8 @@ The playhead scheduler owns its timer worker and its generation. Restart advance
 ### 9. Recording rings publish a cumulative, versioned position
 
 A recording worklet must never publish a signed 32-bit cursor as the history contract. Publish an odd sequence before overwriting ring data, then the full nonnegative cumulative sample count, then an even sequence. A worker copies only an interval bracketed by the same stable sequence and cumulative count; it retries an in-progress or changed copy and abandons a lapped interval rather than writing substituted PCM.
+
+Worker-owned recording storage stays in the recording worker's realm. A denied storage acquisition reports an error without declaring the take ready or finalized; successful stop waits for pending writes and the final drain.
 
 Stopping has the same ownership fence: accept only the captured session's producer-stop acknowledgment, make one final worker drain against that count, and keep the original flush deadline armed through acknowledgment. A missing acknowledgment or flush cleans that exact captured session without touching a successor for the same track.
 

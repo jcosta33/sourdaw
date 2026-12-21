@@ -1,7 +1,7 @@
 import { bytesToBase64 } from '#/utils/base64';
 
+import { projectOriginalMediaPort } from '../../../ports/projectOriginalMediaPort';
 import { collectProjectOriginalHashes } from '../helpers/collectProjectOriginalHashes';
-import { projectOriginalMediaPort } from '../projectOriginalMediaPort';
 
 import type { ProjectData } from '../../../models/ProjectData';
 

@@ -8,8 +8,10 @@ import { saveProjectBeforeReplacement } from '../saveProjectBeforeReplacement';
 
 type OpenProject = { createdAt: number; dirty: boolean; loading: boolean; name: string };
 
+type SaveProjectMock = (options?: { outgoingProject?: { shouldContinue: () => boolean } }) => Promise<boolean>;
+
 const mocks = vi.hoisted(() => ({
-    saveProject: vi.fn<() => Promise<boolean>>(),
+    saveProject: vi.fn<SaveProjectMock>(),
     projectStoreValue: { value: null as OpenProject | null },
     identity: { value: 'identity-a' },
 }));
@@ -159,5 +161,46 @@ describe('saveProjectBeforeReplacement', () => {
         });
 
         await expect(saveProjectBeforeReplacement()).resolves.toBe('stay');
+    });
+
+    it('threads shouldContinue to saveProject and stays without asking when superseded during save', async () => {
+        let shouldContinueValue = true;
+        const shouldContinue = (): boolean => shouldContinueValue;
+        mocks.projectStoreValue.value = openProject({ dirty: true, name: 'Successor Session' });
+        mocks.saveProject.mockImplementationOnce(async () => {
+            shouldContinueValue = false;
+            return false;
+        });
+
+        await expect(saveProjectBeforeReplacement({ shouldContinue })).resolves.toBe('stay');
+        expect(mocks.saveProject).toHaveBeenCalledWith({ outgoingProject: { shouldContinue } });
+        expect(confirmUser).not.toHaveBeenCalled();
+    });
+
+    it('returns stay even on a clean save when shouldContinue turned false during saveProject', async () => {
+        let shouldContinueValue = true;
+        const shouldContinue = (): boolean => shouldContinueValue;
+        mocks.projectStoreValue.value = openProject({ dirty: false });
+        mocks.saveProject.mockImplementationOnce(async () => {
+            shouldContinueValue = false;
+            return true;
+        });
+
+        await expect(saveProjectBeforeReplacement({ shouldContinue })).resolves.toBe('stay');
+        expect(confirmUser).not.toHaveBeenCalled();
+    });
+
+    it('stays without discarding when shouldContinue turns false while the dialog is open', async () => {
+        let shouldContinueValue = true;
+        const shouldContinue = (): boolean => shouldContinueValue;
+        mocks.saveProject.mockResolvedValue(false);
+        mocks.projectStoreValue.value = openProject();
+        vi.mocked(confirmUser).mockImplementationOnce(async () => {
+            shouldContinueValue = false;
+            return true;
+        });
+
+        await expect(saveProjectBeforeReplacement({ shouldContinue })).resolves.toBe('stay');
+        expect(confirmUser).toHaveBeenCalledTimes(1);
     });
 });

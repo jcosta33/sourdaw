@@ -159,6 +159,10 @@ describe('StatusBar', () => {
             await waitFor(() => {
                 expect(screen.getByRole('menuitem', { name: 'Source' })).toBeInTheDocument();
             });
+            expectExternalProjectLink(
+                screen.getByRole('menuitem', { name: 'Report a bug' }),
+                'https://github.com/jcosta33/sourdaw/discussions/categories/bugs'
+            );
         });
 
         it('closes the inactive disclosure and restores footer focus across the admission boundary', async () => {
@@ -478,7 +482,7 @@ describe('StatusBar', () => {
             );
             expectExternalProjectLink(
                 screen.getByRole('menuitem', { name: 'Report a bug' }),
-                'https://github.com/jcosta33/sourdaw/discussions/categories/general'
+                'https://github.com/jcosta33/sourdaw/discussions/categories/bugs'
             );
         });
     });

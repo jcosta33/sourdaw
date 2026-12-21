@@ -5,14 +5,13 @@
 #import <CoreAudio/AudioHardwareTapping.h>
 #import <Foundation/Foundation.h>
 #import <libproc.h>
-#import <fcntl.h>
 #import <math.h>
-#import <unistd.h>
 #import <signal.h>
 #import <stdint.h>
 #import <time.h>
+#import "desktopGrandBouleReturnChannel.h"
 
-enum { MaxFrames = 48000 * 16, MaxBlocks = 8192, ReturnPipe = 3 };
+enum { MaxFrames = 48000 * 16, MaxBlocks = 8192 };
 // The launcher classifies these exit codes only before the ready sentinel.
 enum TapStartupExit {
     ProcessOrDeviceValidation = 3,
@@ -37,7 +36,7 @@ static void reportStartupStage(enum TapStartupStage stage) {
 
 // Monotonic milliseconds relative to helper startup, emitted only on the control thread.
 static uint64_t startupOriginMs;
-static bool returnPipeReady;
+static enum ReturnChannelArm returnChannelArm;
 static uint64_t monotonicMs(void) {
     return clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1000000;
 }
@@ -163,13 +162,20 @@ static OSStatus disableOutput(AudioObjectID device, AudioDeviceIOProcID proc) {
 
 static OSStatus startInput(Input *input, AudioObjectID device, Capture *capture, bool disableDeviceOutput) {
     input->device = device;
+    enum ReturnChannelWrite entryWrite = ReturnChannelDropped;
     if (!disableDeviceOutput) {
         traceEntered("source-create");
+        entryWrite = returnChannelEntered(returnChannelArm);
     }
     OSStatus status = AudioDeviceCreateIOProcID(device, captureInput, capture, &input->proc);
     if (!disableDeviceOutput) {
-        const char marker[] = "returned\n";
-        if (returnPipeReady) (void)write(ReturnPipe, marker, sizeof(marker) - 1);
+        enum ReturnChannelWrite returnWrite = returnChannelReturned(returnChannelArm);
+        if (returnChannelArm == ReturnChannelArmed && entryWrite == ReturnChannelDropped) {
+            printf("return-channel entry-dropped\n");
+        }
+        if (returnChannelArm == ReturnChannelArmed && returnWrite == ReturnChannelDropped) {
+            printf("return-channel return-dropped\n");
+        }
         traceReturned("source-create", status);
     }
     if (status != noErr) return status;
@@ -244,9 +250,10 @@ static bool writeCapture(const char *path, const Capture *capture) {
 
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
-        int flags = fcntl(ReturnPipe, F_GETFL);
-        returnPipeReady = flags >= 0 && fcntl(ReturnPipe, F_SETFL, flags | O_NONBLOCK) >= 0 &&
-                          fcntl(ReturnPipe, F_SETNOSIGPIPE, 1) >= 0;
+        returnChannelArm = armReturnChannel();
+        if (returnChannelArm == ReturnChannelUnavailable) printf("return-channel unavailable\n");
+        if (returnChannelArm == ReturnChannelNonblockingFailure) printf("return-channel nonblocking-failure\n");
+        if (returnChannelArm == ReturnChannelSignalSafetyFailure) printf("return-channel signal-safety-failure\n");
         startupOriginMs = monotonicMs();
         reportStartupStage(ValidatingProcessAndDevice);
         if (argc != 5) return 2;

@@ -16,6 +16,7 @@ import { type CapabilityReport } from '../../models/CapabilityReport';
 import { DDSP_INSTRUMENT_CATALOG } from '../../models/DdspInstrumentCatalog';
 import { KOKORO_MODEL_ARTIFACT } from '../../models/KokoroArtifactManifest';
 import { type StorageStatus } from '../../models/StorageStatus';
+import { requestPersistentStorage } from '../../repositories/requestPersistentStorage';
 import { capabilityStore, isWebGpuAvailable } from '../../stores/capabilityStore';
 import { modelRegistryStore } from '../../stores/modelRegistryStore';
 import { renderQueueStore } from '../../stores/renderQueueStore';
@@ -126,6 +127,7 @@ describe('initBrowserAi', () => {
         const check_verified_model = vi.fn<CheckVerifiedModel>().mockResolvedValue(false);
 
         injectDependencies(initBrowserAi, {
+            requestPersistentStorage,
             logger: create_logger_mock(),
             detectCapabilitiesRepo: detect_capabilities_repo,
             checkVerifiedModel: check_verified_model,
@@ -148,6 +150,7 @@ describe('initBrowserAi', () => {
         const startupProbe = createDeferred<CapabilityReport>();
         const logger = { ...create_logger_mock(), error: vi.fn() };
         injectDependencies(initBrowserAi, {
+            requestPersistentStorage,
             logger,
             detectCapabilitiesRepo: vi.fn<DetectCapabilitiesRepo>(({ forceRefresh } = {}) =>
                 forceRefresh ? startupProbe.promise : Promise.reject(new Error('adapter unavailable'))
@@ -173,6 +176,7 @@ describe('initBrowserAi', () => {
         const check_ddsp_instrument_ready = vi.fn().mockResolvedValue(false);
 
         injectDependencies(initBrowserAi, {
+            requestPersistentStorage,
             logger: create_logger_mock(),
             detectCapabilitiesRepo: detect_capabilities_repo,
             checkVerifiedModel: check_verified_model,
@@ -205,6 +209,7 @@ describe('initBrowserAi', () => {
         const with_ddsp_instrument_lock = vi.fn();
 
         injectDependencies(initBrowserAi, {
+            requestPersistentStorage,
             logger: create_logger_mock(),
             detectCapabilitiesRepo: vi.fn().mockResolvedValue(fresh_capability_report),
             checkVerifiedModel: vi.fn().mockResolvedValue(false),
@@ -227,6 +232,7 @@ describe('initBrowserAi', () => {
             (_id: string, _mode: 'exclusive' | 'shared', operation: () => Promise<boolean>) => operation()
         );
         injectDependencies(initBrowserAi, {
+            requestPersistentStorage,
             logger: create_logger_mock(),
             detectCapabilitiesRepo: vi.fn().mockResolvedValue(fresh_capability_report),
             checkVerifiedModel: vi.fn().mockResolvedValue(false),
@@ -258,6 +264,7 @@ describe('initBrowserAi', () => {
         release_gate.ddsp = true;
         const logger_mock = create_logger_mock();
         injectDependencies(initBrowserAi, {
+            requestPersistentStorage,
             logger: logger_mock,
             detectCapabilitiesRepo: vi.fn().mockResolvedValue(fresh_capability_report),
             checkVerifiedModel: vi.fn().mockResolvedValue(false),
@@ -281,6 +288,7 @@ describe('initBrowserAi', () => {
         const check_verified_model = vi.fn<CheckVerifiedModel>().mockResolvedValue(true);
 
         injectDependencies(initBrowserAi, {
+            requestPersistentStorage,
             logger: create_logger_mock(),
             detectCapabilitiesRepo: detect_capabilities_repo,
             checkVerifiedModel: check_verified_model,
@@ -304,6 +312,7 @@ describe('initBrowserAi', () => {
         });
 
         injectDependencies(initBrowserAi, {
+            requestPersistentStorage,
             logger: create_logger_mock(),
             detectCapabilitiesRepo: vi.fn().mockResolvedValue(fresh_capability_report),
             checkVerifiedModel: check_verified_model,
@@ -337,6 +346,7 @@ describe('initBrowserAi', () => {
             .mockRejectedValue(new DOMException('OPFS estimate denied', 'NotAllowedError'));
 
         injectDependencies(initBrowserAi, {
+            requestPersistentStorage,
             logger: logger_mock,
             detectCapabilitiesRepo: vi.fn().mockResolvedValue(fresh_capability_report),
             checkVerifiedModel: vi.fn().mockResolvedValue(true),
@@ -365,6 +375,7 @@ describe('initBrowserAi', () => {
             .mockRejectedValueOnce(new DOMException('denied', 'NotAllowedError'));
 
         injectDependencies(initBrowserAi, {
+            requestPersistentStorage,
             logger: create_logger_mock(),
             detectCapabilitiesRepo: detect_capabilities_repo,
             checkVerifiedModel: check_verified_model,
@@ -387,6 +398,7 @@ describe('initBrowserAi', () => {
         const logger_mock = create_logger_mock();
 
         injectDependencies(initBrowserAi, {
+            requestPersistentStorage,
             logger: logger_mock,
             detectCapabilitiesRepo: detect_capabilities_repo,
             checkVerifiedModel: check_verified_model,
@@ -403,6 +415,43 @@ describe('initBrowserAi', () => {
         expect(modelRegistryStore.value?.kokoroModel?.status).toBe('not-downloaded');
     });
 
+    it('continues initialization when storage is present but unavailable', async () => {
+        Object.defineProperty(globalThis.navigator, 'storage', { configurable: true, value: undefined });
+        const request_persistent_storage = vi.fn(requestPersistentStorage);
+        injectDependencies(initBrowserAi, {
+            requestPersistentStorage: request_persistent_storage,
+            logger: create_logger_mock(),
+            detectCapabilitiesRepo: vi.fn().mockResolvedValue(fresh_capability_report),
+            checkVerifiedModel: vi.fn().mockResolvedValue(false),
+            checkDdspInstrumentReady: vi.fn().mockResolvedValue(false),
+            getStorageStatus: vi.fn().mockResolvedValue(empty_storage_status),
+            withDdspInstrumentLock: pass_through_ddsp_lock,
+        });
+
+        await expect(initBrowserAi()).resolves.toBeUndefined();
+        expect(request_persistent_storage).toHaveBeenCalledOnce();
+        expect(modelRegistryStore.value?.kokoroModel?.status).toBe('not-downloaded');
+        expect(subscribe_to_midi_store).toHaveBeenCalledOnce();
+    });
+
+    it('continues when the persistence repository rejects', async () => {
+        const request_persistent_storage = vi.fn().mockRejectedValue(new Error('unavailable'));
+        injectDependencies(initBrowserAi, {
+            requestPersistentStorage: request_persistent_storage,
+            logger: create_logger_mock(),
+            detectCapabilitiesRepo: vi.fn().mockResolvedValue(fresh_capability_report),
+            checkVerifiedModel: vi.fn().mockResolvedValue(false),
+            checkDdspInstrumentReady: vi.fn().mockResolvedValue(false),
+            getStorageStatus: vi.fn().mockResolvedValue(empty_storage_status),
+            withDdspInstrumentLock: pass_through_ddsp_lock,
+        });
+
+        await expect(initBrowserAi()).resolves.toBeUndefined();
+        expect(request_persistent_storage).toHaveBeenCalledOnce();
+        expect(modelRegistryStore.value?.kokoroModel?.status).toBe('not-downloaded');
+        expect(subscribe_to_midi_store).toHaveBeenCalledOnce();
+    });
+
     it('should request persistent storage when the browser supports it', async () => {
         const persist = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
         Object.defineProperty(globalThis.navigator, 'storage', {
@@ -413,6 +462,7 @@ describe('initBrowserAi', () => {
         const check_verified_model = vi.fn<CheckVerifiedModel>().mockResolvedValue(false);
 
         injectDependencies(initBrowserAi, {
+            requestPersistentStorage,
             logger: create_logger_mock(),
             detectCapabilitiesRepo: detect_capabilities_repo,
             checkVerifiedModel: check_verified_model,
@@ -437,6 +487,7 @@ describe('initBrowserAi', () => {
         const logger_mock = create_logger_mock();
 
         injectDependencies(initBrowserAi, {
+            requestPersistentStorage,
             logger: logger_mock,
             detectCapabilitiesRepo: detect_capabilities_repo,
             checkVerifiedModel: check_verified_model,
@@ -462,6 +513,7 @@ describe('initBrowserAi', () => {
         });
 
         injectDependencies(initBrowserAi, {
+            requestPersistentStorage,
             logger: create_logger_mock(),
             detectCapabilitiesRepo: detect_capabilities_repo,
             checkVerifiedModel: check_verified_model,
@@ -496,6 +548,7 @@ describe('initBrowserAi', () => {
         });
 
         injectDependencies(initBrowserAi, {
+            requestPersistentStorage,
             logger: create_logger_mock(),
             detectCapabilitiesRepo: detect_capabilities_repo,
             checkVerifiedModel: check_verified_model,
@@ -537,6 +590,7 @@ describe('initBrowserAi', () => {
         });
 
         injectDependencies(initBrowserAi, {
+            requestPersistentStorage,
             logger: create_logger_mock(),
             detectCapabilitiesRepo: detect_capabilities_repo,
             checkVerifiedModel: check_verified_model,

@@ -75,6 +75,17 @@ it('checks literal supported paths and defers unsupported names and files', () =
     expect(result.stdout).not.toContain('unsafe[glob].ts');
 });
 
+it('checks direct E2E TypeScript while deferring unsupported test paths', () => {
+    const f = fixture();
+    f.write('tests/e2e/clean.ts', 'export const value = 1;\n');
+    f.write('tests/e2e/ignored.js', 'bad formatting\n');
+    f.write('tests/e2e/ignored.tsx', 'bad formatting\n');
+    f.write('tests/unit/ignored.ts', 'bad formatting\n');
+    const result = f.run();
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(result.stdout).toContain('All matched files use Prettier code style');
+});
+
 it('fails the entry point for changed formatting errors', () => {
     const f = fixture();
     f.write('src/space café.ts', 'export const value=1\n');
@@ -89,6 +100,17 @@ it('fails the entry point for public lint errors after formatting passes', () =>
     const result = f.run();
     expect(result.status).not.toBe(0);
     expect(result.stdout + result.stderr).toContain('no-type-assertion-escape');
+});
+
+it('rejects a silent catch in nested E2E TypeScript', () => {
+    const f = fixture();
+    f.write(
+        'tests/e2e/helpers/fixture.ts',
+        "export function check() {\n    try {\n        throw new Error('failure');\n    } catch {\n        // ignored\n    }\n}\n"
+    );
+    const result = f.run();
+    expect(result.status).not.toBe(0);
+    expect(result.stdout + result.stderr).toContain('no-silent-catch');
 });
 
 it('checks a rename destination and ignores its removed source', () => {

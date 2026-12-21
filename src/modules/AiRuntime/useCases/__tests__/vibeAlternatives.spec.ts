@@ -54,6 +54,7 @@ import { readBriefMixIntent } from '../readBriefMixIntent';
 import { reproposePendingChatActions } from '../reproposePendingChatActions';
 import { planVibeRunSchedule } from '../vibeRun/planVibeRunSchedule';
 import { prepareVibeRunSchedule } from '../vibeRun/prepareVibeRunSchedule';
+import { readOpposingBriefAlternatives } from '../vibeRun/readOpposingBriefAlternatives';
 
 registerDeviceEnginePorts();
 registerSupportingServicePorts();
@@ -542,6 +543,43 @@ describe('a single selection whose characters oppose', () => {
         const result = compileOpposing(OPPOSING_CHARACTERS, prompt, createLiveRun());
         expect(result.mixAlternatives).toBeUndefined();
         expect(result.mixIntent?.requestedDescriptors).toEqual(OPPOSING_CHARACTERS);
+    });
+
+    it('derives no readings when a held-state word the protection reader cannot read stands in the request', () => {
+        const prompt = `${OPPOSING_PROMPT}, and keep the Overall Level locked`;
+        const result = compileOpposing(OPPOSING_CHARACTERS, prompt, createLiveRun());
+
+        expect(result.mixAlternatives).toBeUndefined();
+        expect(result.mixIntent?.requestedDescriptors).toEqual(OPPOSING_CHARACTERS);
+    });
+
+    it('schedules no batch, saying the held-state protection is unread, for a request holding one', () => {
+        const prompt = `${OPPOSING_PROMPT}, and keep the Overall Level locked`;
+        const runId = createLiveRun();
+        const result = compileOpposing(['warm'], prompt, runId);
+
+        expect(refusalOfPooledRun(result, ['warm'], prompt, runId)).toBe(
+            'No batches were scheduled after the brief: unread held-state original-request protection: "keep the Overall Level locked".'
+        );
+    });
+
+    it('reads no opposing readings for a request holding an unread held clause, whatever the later planning refuses', () => {
+        // Called directly: through `executeBriefCompile` the derived readings are also planned, and that planning
+        // refuses an unread held clause itself, so only a direct call shows this reader's own gate.
+        const result = compileOpposing(OPPOSING_CHARACTERS, OPPOSING_PROMPT, createLiveRun());
+        const brief = result.composedBrief;
+        const mixIntent = readBriefMixIntent({
+            catalogId: getBriefMixIntentCatalog().catalogId,
+            requestedDescriptors: OPPOSING_CHARACTERS,
+        });
+        if (brief === null || mixIntent === null) {
+            throw new TypeError('Expected a composed brief and a selection from the live catalogue');
+        }
+        const read = (prompt: string) =>
+            readOpposingBriefAlternatives({ prompt, context: getProjectContext(), brief, mixIntent });
+
+        expect(read(OPPOSING_PROMPT).map(({ name }) => name)).toEqual(['warm', 'tight']);
+        expect(read(`${OPPOSING_PROMPT}, and keep the Overall Level locked`)).toEqual([]);
     });
 
     it('plans only the chosen character when a reading is chosen', async () => {

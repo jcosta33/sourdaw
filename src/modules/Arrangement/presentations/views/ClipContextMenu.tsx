@@ -1,4 +1,4 @@
-import { type ReactElement, useRef, useState } from 'react';
+import { type ReactElement, useId, useRef, useState } from 'react';
 
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuInlineEditor } from '#/components/daw/DawMenuInlineEditor';
@@ -9,7 +9,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
 import { handleAiDenoiseClip } from '#/modules/AiGeneration/useCases';
 import { runAiActionWithToast } from '#/modules/AiRuntime/useCases';
-import { detectTempo, detectKey, describeDetectedKey } from '#/modules/AudioAnalysis/useCases';
+import { detectTempo } from '#/modules/AudioAnalysis/useCases';
 import { executeAppAction, executeAppActionBatch, executeUserAppAction } from '#/modules/Command/useCases';
 import {
     projectRevisionMatchesLiveIgnoringSaveWrites,
@@ -47,6 +47,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
     const clip = trackState.tracks.flatMap((track) => track.clips).find((candidate) => candidate.id === clipId);
     const [isRenaming, setIsRenaming] = useState(false);
     const [newName, setNewName] = useState(clip?.name ?? '');
+    const midiExportDisclosureId = useId();
     const isMidi = clip?.type === 'midi';
     const isAudio = clip?.type === 'audio';
     const isLocked = clip?.locked ?? false;
@@ -148,7 +149,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
                 role="menuitem"
                 onClick={act(() => {
                     if (clip?.audioBufferId) {
-                        notifyUser(describeDetectedKey(detectKey(clip.audioBufferId)));
+                        void executeUserAppAction({ type: 'detectKey', payload: { clipId } });
                     }
                 })}
             >
@@ -270,7 +271,15 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
             >
                 Reverse (Retrograde)
             </DawMenuButton>
-            <DawMenuButton role="menuitem" onClick={act(() => exportMidiClip(clipId))}>
+            <DawMenuMutedRow id={midiExportDisclosureId} className="max-w-[260px] whitespace-normal">
+                Exported MIDI uses song positions from beat 0, so a later clip keeps the silence before it. Pitch bends
+                are omitted.
+            </DawMenuMutedRow>
+            <DawMenuButton
+                role="menuitem"
+                aria-describedby={midiExportDisclosureId}
+                onClick={act(() => exportMidiClip(clipId))}
+            >
                 Export as MIDI…
             </DawMenuButton>
             <DawMenuSeparator className="border-border/50" />

@@ -59,7 +59,7 @@ type CreateOfflineTrackStripOptions = Pick<
     /**
      * The owning render's cancellation signal (#4440), threaded into the
      * device-chain build so instrument preparation can abort at cancellation.
-     * Absent for renders that do not own cancellation (the freeze path).
+     * Absent for renders that do not supply cancellation.
      */
     cancellationSignal?: AbortSignal;
 };
@@ -100,6 +100,11 @@ export async function createOfflineTrackStrip(
     const outputNode = offlineCtx.createGain();
     outputNode.gain.value = 1;
 
+    preFaderTap.connect(faderNode);
+    faderNode.connect(postFaderGain);
+    postFaderGain.connect(panNode);
+    panNode.connect(outputNode);
+
     const deviceEntries = await buildDeviceChain(offlineCtx, track.devices, inputNode, preFaderTap, {
         trackName: track.name,
         instruments: options.instruments,
@@ -110,11 +115,6 @@ export async function createOfflineTrackStrip(
         refuseFailedFaustDevices: options.refuseFailedFaustDevices,
         deviceLatencyMs: options.deviceLatencyMs,
     });
-
-    preFaderTap.connect(faderNode);
-    faderNode.connect(postFaderGain);
-    postFaderGain.connect(panNode);
-    panNode.connect(outputNode);
 
     return {
         trackId: track.id,

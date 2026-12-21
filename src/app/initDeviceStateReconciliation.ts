@@ -1,5 +1,6 @@
 import { DOC_PREFIX_ROOT, subscribeToCrdtChanges } from '#/modules/CrdtDocument/useCases';
 import { configureCrumbsSampleProjectAccess, reconcileCrumbsDeviceStatesFromProject } from '#/modules/Crumbs/useCases';
+import { reconcileGrinderNeuralModelsFromProject } from '#/modules/Grinder/useCases';
 import { reconcileLevainDeviceStatesFromProject } from '#/modules/Levain/useCases';
 import { reconcileToasterKitsFromProject } from '#/modules/Toaster/useCases';
 
@@ -59,6 +60,7 @@ export function initDeviceStateReconciliation(): () => void {
             reconcileToasterKitsFromProject();
             reconcileLevainDeviceStatesFromProject();
             reconcileCrumbsDeviceStatesFromProject();
+            reconcileGrinderNeuralModelsFromProject();
         });
     });
     return () => {

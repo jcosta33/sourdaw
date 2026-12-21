@@ -51,7 +51,6 @@ export { parseSemanticProjectQueryInput } from './parseSemanticProjectQueryInput
 export { getSemanticProjectQueryFiltersSchema } from './getSemanticProjectQueryFiltersSchema';
 export { parseAgentDiscoveryInput } from './parseAgentDiscoveryInput';
 export { agentCapabilityDiscoveryPort } from './agentCapabilityDiscoveryPort';
-export { projectOriginalMediaPort } from './projectPersistence/projectOriginalMediaPort';
 export { rackProcessorReader } from './projectPersistence/fileIO/rackProcessorReader';
 export { cvGateProjection } from './projectPersistence/fileIO/cvGateProjection';
 export { midiLearnProjection } from './projectPersistence/fileIO/midiLearnProjection';

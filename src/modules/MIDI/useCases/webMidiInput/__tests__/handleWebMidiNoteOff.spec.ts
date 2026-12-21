@@ -93,6 +93,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         sendNativeLiveMidiNote: async () => true,
         takesCarriedNativeNotes: () => false,
         startFaustNote: vi.fn(() => () => {}),
+        builtinSynthVoice: { read: vi.fn() },
+        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
     };
 });
 

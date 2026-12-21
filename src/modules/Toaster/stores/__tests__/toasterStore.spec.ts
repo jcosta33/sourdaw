@@ -128,6 +128,13 @@ describe('registerToasterDevice', () => {
         expect(toasterStore.value?.dev1?.kit.swing).toBe(0.6);
     });
 
+    it('keeps the legacy unauthored kit for a device with no stored state', () => {
+        registerToasterDevice('legacy');
+
+        expect(toasterStore.value?.legacy?.kit).toEqual(createDefaultKit());
+        expect(toasterStore.value?.legacy?.kit.pads[9]?.engineParams.cymbal_articulation).toBeUndefined();
+    });
+
     it('gives each device its own kit, so an edit on one does not reach the other', () => {
         registerToasterDevice('dev1');
         registerToasterDevice('dev2');

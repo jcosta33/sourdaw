@@ -10,7 +10,7 @@ export type StorageIdentityState = 'alive' | 'dead' | 'unknown' | 'replaced';
 export function storageIdentityState(
     identity: StorageProcessIdentity,
     report: ((reason: string) => void) | undefined,
-    host: Pick<ProcessTreeHost, 'kill' | 'processStartedAt'>
+    host: Pick<ProcessTreeHost, 'kill' | 'processStartedAt' | 'processStartedAtInherited'>
 ): StorageIdentityState {
     const observation = observeProcessIdentity(identity.pid, identity.startedAt, host);
     if (observation.state === 'absent') {

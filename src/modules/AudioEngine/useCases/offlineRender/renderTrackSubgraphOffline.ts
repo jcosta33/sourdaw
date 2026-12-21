@@ -1,6 +1,7 @@
 import { getVcaGroupsState, trackStore, type Track } from '#/modules/Arrangement/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
+import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
 import { clampRenderFrameCount } from '../../repositories/clampRenderFrameCount';
 import { connectOfflineSidechainRoutes } from '../../repositories/offlineRouting/connectOfflineSidechainRoutes';
@@ -386,8 +387,14 @@ export async function renderTrackSubgraphOffline({
                     instruments: captured?.instruments,
                     loadedExternalInstanceIds: captured?.loadedExternalInstanceIds,
                     deviceLatencyMs: latency.deviceLatencyMs,
+                    cancellationSignal: abortSignal,
                 }
-            );
+            ).catch((error: unknown) => {
+                if (abortSignal?.aborted) {
+                    throw new Error('Render aborted');
+                }
+                throw error;
+            });
             trackStripsById.set(track.id, strip);
             deviceEntriesByTrack.set(track.id, strip.deviceEntries);
         }
@@ -396,6 +403,7 @@ export async function renderTrackSubgraphOffline({
 
         connectOfflineSidechainRoutes({
             offlineCtx,
+            connector: offlineDeterministicSum(offlineCtx),
             routes: sidechainRoutes,
             trackStripsById,
             deviceEntriesByTrack,
@@ -408,9 +416,7 @@ export async function renderTrackSubgraphOffline({
                 continue;
             }
 
-            // The destination — the print, or the next strip downstream — with
-            // the track's DSP adjustment buses inserted in between when it has
-            // them (live routes the strip output through the bus chain).
+            // The destination — the print or next strip downstream — with the track's DSP adjustment buses in between.
             let destination: AudioNode | null = trackStripsById.get(track.outputId)?.inputNode ?? null;
             if (track.id === targetTrackId || printTrackIds.includes(track.id)) {
                 destination = offlineCtx.destination;
@@ -418,9 +424,9 @@ export async function renderTrackSubgraphOffline({
             if (destination) {
                 const buses = adjustmentBusesByTrackId.get(track.id);
                 if (buses) {
-                    wireAdjustmentBusChain(strip.outputNode, buses, destination);
+                    wireAdjustmentBusChain(strip.outputNode, buses, destination, offlineCtx);
                 } else {
-                    strip.outputNode.connect(destination);
+                    offlineDeterministicSum(offlineCtx).connect(strip.outputNode, destination);
                 }
             }
 
@@ -437,7 +443,7 @@ export async function renderTrackSubgraphOffline({
                 sendGain.gain.value = Math.max(0, Math.min(1, send.level));
                 const tapNode = send.preFader ? strip.preFaderTap : strip.outputNode;
                 tapNode.connect(sendGain);
-                sendGain.connect(busStrip.inputNode);
+                offlineDeterministicSum(offlineCtx).connect(sendGain, busStrip.inputNode);
             }
         }
 

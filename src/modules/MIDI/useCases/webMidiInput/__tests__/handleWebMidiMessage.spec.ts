@@ -77,6 +77,8 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     sendNativeLiveMidiControl: async () => true,
     sendNativeLiveMidiNote: async () => true,
     takesCarriedNativeNotes: () => false,
+    builtinSynthVoice: { read: vi.fn() },
+    resolveStoredControllerHosting: () => null,
 }));
 
 const { handleWebMidiMessage } = await import('../handleWebMidiMessage');

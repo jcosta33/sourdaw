@@ -19,6 +19,7 @@ export type RecordedCcRow = Omit<MidiCC, 'id'>;
 export type RecordedPitchBendRow = Omit<MidiPitchBend, 'id'>;
 
 export type RecordedControllerBuffer = {
+    /** Notes buffered for an overdub pass landing; empty for an opened clip's commit. */
     notes: MidiNote[];
     cc: MidiCC[];
     pitchBend: MidiPitchBend[];

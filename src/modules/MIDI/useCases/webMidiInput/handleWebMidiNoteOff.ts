@@ -406,7 +406,13 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
             const recorded = createRecordedAdmittedMidiNote(admission, eventTime);
             retireRecordingMidiAdmission(admission.id);
             if (recorded) {
-                deps.appendRecordedMidiNote({ clipId: admission.clipId, note: recorded });
+                const joinsOverdubPass =
+                    admission.overdubPlacement !== undefined && !isOpenedRecordingClip(admission.clipId);
+                if (joinsOverdubPass) {
+                    deps.bufferRecordedMidiNote({ clipId: admission.clipId, note: recorded });
+                } else {
+                    deps.appendRecordedMidiNote({ clipId: admission.clipId, note: recorded });
+                }
             }
             return;
         }

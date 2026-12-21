@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     toasterSweep: vi.fn(),
     levainSweep: vi.fn(),
     crumbsSweep: vi.fn(),
+    grinderSweep: vi.fn(),
     configureSampleAccess: vi.fn((_capture: (deviceId: string) => number | null) => vi.fn()),
     initSamplePush: vi.fn(() => vi.fn()),
 }));
@@ -24,6 +25,9 @@ vi.mock('#/modules/Levain/useCases', () => ({ reconcileLevainDeviceStatesFromPro
 vi.mock('#/modules/Crumbs/useCases', () => ({
     reconcileCrumbsDeviceStatesFromProject: mocks.crumbsSweep,
     configureCrumbsSampleProjectAccess: mocks.configureSampleAccess,
+}));
+vi.mock('#/modules/Grinder/useCases', () => ({
+    reconcileGrinderNeuralModelsFromProject: mocks.grinderSweep,
 }));
 vi.mock('../initCrumbsSamplePush', () => ({ initCrumbsSamplePush: mocks.initSamplePush }));
 
@@ -61,6 +65,7 @@ describe('initDeviceStateReconciliation', () => {
         expect(mocks.toasterSweep).toHaveBeenCalledTimes(1);
         expect(mocks.levainSweep).toHaveBeenCalledTimes(1);
         expect(mocks.crumbsSweep).toHaveBeenCalledTimes(1);
+        expect(mocks.grinderSweep).toHaveBeenCalledTimes(1);
     });
 
     it('registers the current sample owner reader and disposes that registration', () => {
@@ -107,6 +112,7 @@ describe('initDeviceStateReconciliation', () => {
         expect(mocks.toasterSweep).not.toHaveBeenCalled();
         expect(mocks.levainSweep).not.toHaveBeenCalled();
         expect(mocks.crumbsSweep).not.toHaveBeenCalled();
+        expect(mocks.grinderSweep).not.toHaveBeenCalled();
     });
 
     it('coalesces a burst of notifications into one sweep', async () => {

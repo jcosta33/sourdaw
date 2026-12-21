@@ -9,11 +9,13 @@ type PushUndoEntryOptions = {
     source?: UndoSource;
     /** Audio buffer ids the closures can restore. See `CallbackUndoEntry`. */
     restoresBufferIds?: readonly string[];
+    /** Optional sibling-replay observer hook. See `CallbackUndoEntry`. */
+    prepareSiblingReplay?: () => (() => void) | undefined;
 };
 
 export function pushUndoEntry(
     label: string,
-    undoFn: () => void,
+    undoFn: () => unknown,
     redoFn: () => unknown,
     options?: PushUndoEntryOptions
 ): void {
@@ -23,6 +25,7 @@ export function pushUndoEntry(
         redo: redoFn,
         source: options?.source ?? 'manual',
         restoresBufferIds: options?.restoresBufferIds,
+        prepareSiblingReplay: options?.prepareSiblingReplay,
     });
     if (options?.groupId) {
         entry.groupId = options.groupId;

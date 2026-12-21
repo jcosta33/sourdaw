@@ -12,6 +12,8 @@ import {
     upsertGrinderNeuralLibraryEntries,
 } from '../stores/grinderNeuralLibraryStore';
 
+import { reconcileGrinderNeuralModelsFromProject } from './reconcileGrinderNeuralModelsFromProject';
+
 export async function importGrinderNeuralModels(): Promise<GrinderImportedNeuralModel[]> {
     // The store owns the in-flight status so every panel instance observes the same
     // 'importing' flag and an unmount mid-import cannot strand a component-local one.
@@ -65,6 +67,7 @@ export async function importGrinderNeuralModels(): Promise<GrinderImportedNeural
                 grinderNeuralLibraryStore.value?.entries ?? DEFAULT_GRINDER_NEURAL_LIBRARY_STATE.entries;
             return persistGrinderNeuralLibrary({ entries: next_entries });
         });
+        reconcileGrinderNeuralModelsFromProject();
 
         if (!persisted.ok) {
             setGrinderNeuralLibraryState({

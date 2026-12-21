@@ -6,7 +6,7 @@ parked, replaced or disposed while a gesture, continuation or captured owner sti
 Controlled ports (media, graph, scheduler, wall-clock) prove ordering, ownership and cleanup; they never establish
 physical hardware audibility.
 
-Split out by defect class (a stance matching one carries that file, not this one): strip, device, engine and
+Related defect classes: strip, device, engine and
 settlement lifetimes in `runtime-instance-lifetimes.md`; collaboration teardown and receive-side sync in
 `collaboration-teardown.md`; input capture, monitor owners, recording first frame, rings, stop fence and artifact
 identity in `input-monitoring-ownership.md`.

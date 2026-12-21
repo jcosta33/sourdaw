@@ -3,8 +3,10 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { addAutomationPoint } from '../../useCases/automation/addAutomationPoint';
+import { automationParameterUnavailableReasonPort } from '../../useCases/automation/automationParameterRangeDependencies';
 import { getAutomationLaneCeiling } from '../../useCases/automation/getAutomationLaneCeiling';
 import { getAutomationValueAtBeat } from '../../useCases/automation/getAutomationValueAtBeat';
+import { getSendAutomationBusId } from '../../useCases/automation/getSendAutomationBusId';
 import { isLinearGainAutomationLane } from '../../useCases/automation/isLinearGainAutomationLane';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
 
@@ -81,6 +83,19 @@ function findFollowerRefusal(lane: StoredAutomationLane): string | null {
     return `Lane "${lane.parameterName}" follows automation lane ${lane.linkedLaneId}; add points to its source lane instead.`;
 }
 
+function unavailableReason(trackId: string, parameterId: string): string | null {
+    if (parameterId === 'gain' || parameterId === 'pan' || getSendAutomationBusId(parameterId) !== null) {
+        return null;
+    }
+    const reason = automationParameterUnavailableReasonPort.read()({ trackId, parameterTargetId: parameterId });
+    return reason ? `Automation is unavailable: ${reason}` : null;
+}
+
+function findFreshPointRefusal(action: AddAutomationPointAction): string | null {
+    const lane = findLane(action.payload.laneId);
+    return lane && !lane.linkedLaneId ? unavailableReason(lane.trackId, lane.parameterId) : null;
+}
+
 function earlierBatchActions(context: HandlerValidationContext): readonly AppAction[] {
     return context.actions.slice(0, context.actionIndex);
 }
@@ -113,7 +128,10 @@ function findAddAutomationPointRefusal(
 ): string | null {
     const lane = findLane(action.payload.laneId);
     if (lane) {
-        return findFollowerRefusal(lane);
+        return (
+            findFollowerRefusal(lane) ??
+            (context.replaysRecordedHistory ? null : unavailableReason(lane.trackId, lane.parameterId))
+        );
     }
     const producer = findEarlierLaneProducer(action, context);
     if (!producer) {
@@ -154,6 +172,7 @@ function findInsertedPointIndex(
 }
 
 export const handleAddAutomationPoint = createHandler<'addAutomationPoint'>({
+    admitForwardDispatch: findFreshPointRefusal,
     validate: (action, context) => findAddAutomationPointRefusal(action, context) === null,
     validationRefusalReason: findAddAutomationPointRefusal,
     execute: (action) => {

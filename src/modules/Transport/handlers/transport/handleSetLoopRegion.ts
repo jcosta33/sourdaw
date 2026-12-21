@@ -3,12 +3,7 @@ import { createHandler } from '#/utils/createHandler';
 import { setLoopRegion } from '../../useCases/transportControls/setLoopRegion';
 import { getTransportState } from '../../useCases/transportQueries/getTransportState';
 
-function normalizeLoopRegion(startBeat: number, endBeat: number) {
-    return {
-        loopStart: Math.max(0, Math.min(startBeat, endBeat)),
-        loopEnd: Math.max(startBeat, endBeat),
-    };
-}
+import { isSetLoopRegionSessionEntry, normalizeLoopRegionBounds } from './isLoopRegionSessionEntry';
 
 function restoreLoopRegionAction(
     expected: { loopStart: number; loopEnd: number; isLooping: boolean },
@@ -27,12 +22,12 @@ export const handleSetLoopRegion = createHandler<'setLoopRegion'>({
     }),
     isNoop: (action) => {
         const state = getTransportState();
-        const { loopStart, loopEnd } = normalizeLoopRegion(action.payload.startBeat, action.payload.endBeat);
-        return state?.loopStart === loopStart && state.loopEnd === loopEnd;
+        const { loopStart, loopEnd } = normalizeLoopRegionBounds(action.payload.startBeat, action.payload.endBeat);
+        return state?.loopStart === loopStart && state.loopEnd === loopEnd && (!state.isLooping || loopEnd > loopStart);
     },
     describe: (action) => {
         const previous = getTransportState();
-        const { loopStart, loopEnd } = normalizeLoopRegion(action.payload.startBeat, action.payload.endBeat);
+        const { loopStart, loopEnd } = normalizeLoopRegionBounds(action.payload.startBeat, action.payload.endBeat);
         const label = `Set loop region from beat ${loopStart} to ${loopEnd}`;
 
         if (!previous) {
@@ -44,7 +39,7 @@ export const handleSetLoopRegion = createHandler<'setLoopRegion'>({
             loopEnd: previous.loopEnd,
             isLooping: previous.isLooping,
         };
-        const after = { loopStart, loopEnd, isLooping: previous.isLooping };
+        const after = { loopStart, loopEnd, isLooping: previous.isLooping && loopEnd > loopStart };
 
         return {
             label,
@@ -53,4 +48,5 @@ export const handleSetLoopRegion = createHandler<'setLoopRegion'>({
         };
     },
     undoable: true,
+    validateSessionEntry: isSetLoopRegionSessionEntry,
 });

@@ -3,9 +3,9 @@ import { change, clone as cloneDoc, getHeads, type Doc, type Heads } from '@auto
 import { type AppAction } from '#/utils/handlerContract';
 
 import { DOC_PREFIX_ROOT } from '../../models/CrdtDocumentTypes';
+import { drumPreviewSourcePort } from '../../ports/drumPreviewSourcePort';
 import { automergeRepository } from '../../repositories/automergeRepository';
 import { branchStore, type BranchRecord } from '../../stores/branchStore';
-import { drumPreviewSourcePort } from '../drumPreviewSourcePort';
 
 type CreateDrumPreviewBranchesAction = Extract<AppAction, { type: 'createDrumPreviewBranches' }>;
 

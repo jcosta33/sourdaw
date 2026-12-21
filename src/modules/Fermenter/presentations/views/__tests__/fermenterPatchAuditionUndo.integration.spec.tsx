@@ -1498,7 +1498,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         expect(notices).toEqual([]);
     });
 
-    it('refuses a rebased patch missing its intent while preserving unrelated peer fields', async () => {
+    it('merges a pending patch over disjoint peer fields while preserving the peer fields', async () => {
         const next = patchNamed('Staged audition', 1800);
         const prepared = prepareFermenterPatchWrite({ deviceId: DEVICE_ID, patch: next, label: 'Peer rebase' });
         if (!prepared) {
@@ -1539,15 +1539,12 @@ describe('Fermenter whole-patch auditioning through Command', () => {
                 skipUndo: true,
                 skipMacroRecording: true,
             });
-            expect(result.status).toBe('conflicted');
-            if (result.status === 'conflicted') {
-                expect(result.reason).toContain('Device patch did not reach its owned written intent');
-            }
+            expect(result.status).toBe('committed');
         });
         prepared.release();
         await intervention.promise;
         expect(executions).toBe(1);
-        expect(committedPatch()).toEqual(initialPatch);
+        expect(committedPatch()).toEqual(next);
         expect(projectedTrack().devices[0]).toEqual(rawDevice());
         expect(rawDevice().name).toBe('Peer alias');
         expect(rawDevice().parameterValues.unlisted).toBe(11);

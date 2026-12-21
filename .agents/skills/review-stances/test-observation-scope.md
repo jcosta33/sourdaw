@@ -2,11 +2,8 @@
 
 A test is invalid when it observes project truth or output in one place only, or when the boundary its claim depends on
 is replaced by a controlled one.
-Each probe answers the baseline question from the Review section of root `AGENTS.md` (what must break for this
-check to fail, and does it observe what its name claims?) and carries its baseline mechanical probe unrestated:
-revert the behavioral hunk or apply one targeted mutation, run the named spec, and a remaining green fails the
-round. Run mutations only on a committed head through [reviewer isolation](README.md#reviewer-isolation).
-Report a probe that cannot run with its exact mutation, named check and limitation, never as passed.
+Determine what should make each check fail and whether it observes its claim. For temporary mutations,
+follow [reviewer isolation](README.md#reviewer-isolation). Report unrun checks and their limitations.
 
 ## Standing probes
 
@@ -133,8 +130,8 @@ Report a probe that cannot run with its exact mutation, named check and limitati
    configuration, drive checkout depth through a real fetch topology, and prove a reload by a changed
    `performance.timeOrigin`. Confirm the run checked the integration that lands.
    For keyboard controls, assert owned effects and that unowned keys during playback cause no state change or
-   default prevention. Follow surviving Tab and focus moves needs a browser case: read the affected end-to-end
-   job that runs it on the head, since a component case cannot show it.
+   default prevention. Follow surviving Tab and focus moves needs a browser case: run it on the head with a guarded `pnpm guard --profile broad -- pnpm test:e2e <spec>` and read the latest nightly `e2e`
+   job, since a component case cannot show it.
    (#5243, #3548, #3170)
 
 8. **The evidence claims more than its scope.**

@@ -1,12 +1,13 @@
 import { getStraightGrooveTemplateId } from '#/modules/MIDI/useCases';
 
 import { publishAppliedYeastPreviewRevision, publishPendingYeastPreviewRevision } from '../stores/yeastPreviewRevision';
-import { yeastStore } from '../stores/yeastStore';
+import { nonActiveYeastDeviceId, yeastStore, type YeastProcessorInfo, type YeastState } from '../stores/yeastStore';
 
 import { applyYeastControlProjection } from './applyYeastControlProjection';
-import { commitYeastProjection } from './commitYeastProjection';
+import { commitYeastDeviceRack } from './commitYeastDeviceRack';
 import { createYeastRuntimeProjection } from './createYeastRuntimeProjection';
 import { getYeastGrooveAssignment } from './getYeastGrooveAssignment';
+import { readYeastDeviceRack } from './readYeastDeviceRack';
 import { setYeastGrooveTemplate } from './setYeastGrooveTemplate';
 
 /**
@@ -44,56 +45,61 @@ function createPreviewYeastProcessorProjection(id: string, name: string, value: 
     });
 }
 
-export async function setYeastProcessorParam(
+function withParam(
+    processors: readonly YeastProcessorInfo[],
     id: string,
     name: string,
-    value: number,
-    isTransient = false
-): Promise<boolean> {
-    const state = yeastStore.value;
-    if (!state) {
-        return false;
-    }
+    value: number
+): YeastProcessorInfo[] {
+    return processors.map((entry) =>
+        entry.id === id ? { ...entry, params: { ...entry.params, [name]: value } } : entry
+    );
+}
 
-    const processor = state.processors.find((entry) => entry.id === id);
-    if (!processor) {
+type YeastParamWrite = { name: string; value: number };
+
+/** Chord Memory's learn and clear are commands to the running processor, never stored parameters. */
+function isChordMemoryCommand(processor: YeastProcessorInfo, name: string): boolean {
+    return processor.type === 'chordMemory' && (name === 'learn' || name === 'clear');
+}
+
+function isGrooveAmount(processor: YeastProcessorInfo, name: string): boolean {
+    return processor.type === 'groove' && name === GROOVE_AMOUNT_PARAM;
+}
+
+/** Plays a mid-gesture value through the active rack's runtime without writing project truth. */
+async function previewActiveParam(id: string, { name, value }: YeastParamWrite): Promise<false> {
+    const projection = createPreviewYeastProcessorProjection(id, name, value);
+    if (!projection) {
         return false;
     }
-    if (processor.type === 'chordMemory' && (name === 'learn' || name === 'clear')) {
-        return false;
-    }
-    if (isTransient) {
-        const projection = createPreviewYeastProcessorProjection(id, name, value);
-        if (!projection) {
-            return false;
-        }
-        const revisionDetails = { processorId: id, parameterName: name, transient: true };
-        const revision = publishPendingYeastPreviewRevision(revisionDetails);
-        await applyYeastControlProjection(projection);
-        publishAppliedYeastPreviewRevision({ ...revisionDetails, revision });
-        return false;
-    }
-    if (processor.type === 'groove' && name === GROOVE_AMOUNT_PARAM) {
-        const assignment = getYeastGrooveAssignment(id);
-        const clampedAmount = Math.max(0, Math.min(1, value));
-        const revisionDetails = { processorId: id, parameterName: name, transient: false };
-        const revision = publishPendingYeastPreviewRevision(revisionDetails);
-        await setYeastGrooveTemplate(id, assignment?.templateId ?? getStraightGrooveTemplateId(), clampedAmount);
-        const currentState = yeastStore.value;
-        if (!currentState) {
-            return false;
-        }
-        await applyYeastControlProjection(createYeastRuntimeProjection(currentState.processors));
-        publishAppliedYeastPreviewRevision({ ...revisionDetails, revision });
-        return false;
-    }
+    const revisionDetails = { processorId: id, parameterName: name, transient: true };
+    const revision = publishPendingYeastPreviewRevision(revisionDetails);
+    await applyYeastControlProjection(projection);
+    publishAppliedYeastPreviewRevision({ ...revisionDetails, revision });
+    return false;
+}
+
+/** The groove amount is the groove assignment's, so it commits through `setYeastGrooveTemplate`. */
+async function commitActiveGrooveAmount(id: string, { name, value }: YeastParamWrite): Promise<false> {
+    const assignment = getYeastGrooveAssignment(id);
+    const clampedAmount = Math.max(0, Math.min(1, value));
     const revisionDetails = { processorId: id, parameterName: name, transient: false };
     const revision = publishPendingYeastPreviewRevision(revisionDetails);
-    const grooveChanged = commitYeastProjection(
-        state.processors.map((entry) =>
-            entry.id === id ? { ...entry, params: { ...entry.params, [name]: value } } : entry
-        )
-    );
+    await setYeastGrooveTemplate(id, assignment?.templateId ?? getStraightGrooveTemplateId(), clampedAmount);
+    const currentState = yeastStore.value;
+    if (!currentState) {
+        return false;
+    }
+    await applyYeastControlProjection(createYeastRuntimeProjection(currentState.processors));
+    publishAppliedYeastPreviewRevision({ ...revisionDetails, revision });
+    return false;
+}
+
+async function commitActiveParam(state: YeastState, id: string, { name, value }: YeastParamWrite): Promise<boolean> {
+    const revisionDetails = { processorId: id, parameterName: name, transient: false };
+    const revision = publishPendingYeastPreviewRevision(revisionDetails);
+    const grooveChanged = commitYeastDeviceRack(null, withParam(state.processors, id, name, value));
     const currentState = yeastStore.value;
     if (!currentState) {
         return grooveChanged;
@@ -101,4 +107,36 @@ export async function setYeastProcessorParam(
     await applyYeastControlProjection(createYeastRuntimeProjection(currentState.processors));
     publishAppliedYeastPreviewRevision({ ...revisionDetails, revision });
     return grooveChanged;
+}
+
+/**
+ * Write one processor parameter on `deviceId`'s rack (`null`: the active rack). Transient
+ * previews, preview revisions and the groove-amount route serve the rack the panel shows, so
+ * another device's rack takes committed plain parameters only.
+ */
+export async function setYeastProcessorParam(
+    deviceId: string | null,
+    id: string,
+    write: YeastParamWrite,
+    isTransient = false
+): Promise<boolean> {
+    const state = readYeastDeviceRack(deviceId);
+    const processor = state?.processors.find((entry) => entry.id === id);
+    if (!state || !processor || isChordMemoryCommand(processor, write.name)) {
+        return false;
+    }
+    const otherDeviceId = nonActiveYeastDeviceId(deviceId);
+    if (otherDeviceId !== null) {
+        if (isTransient || isGrooveAmount(processor, write.name)) {
+            return false;
+        }
+        return commitYeastDeviceRack(otherDeviceId, withParam(state.processors, id, write.name, write.value));
+    }
+    if (isTransient) {
+        return previewActiveParam(id, write);
+    }
+    if (isGrooveAmount(processor, write.name)) {
+        return commitActiveGrooveAmount(id, write);
+    }
+    return commitActiveParam(state, id, write);
 }

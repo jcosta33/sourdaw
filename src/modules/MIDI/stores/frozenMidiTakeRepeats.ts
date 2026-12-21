@@ -1,3 +1,4 @@
+import { LOOP_MODULO_NOISE_TOLERANCE } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
 import { type FrozenMidiTakeSource } from './isFrozenMidiTakeSource';
@@ -34,24 +35,40 @@ export type FrozenMidiTakeRepeat = {
 };
 
 function fragmentLoop(fragment: FrozenMidiTakeFragment) {
-    return projectClipLoopExpansion({
+    const expansion = projectClipLoopExpansion({
         clipDurationBeats: fragment.endBeat - fragment.startBeat,
         configuredLoopLengthBeats: fragment.loopLength,
         loopEnabled: fragment.loopEnabled ?? false,
     });
+    if (
+        fragment.loopEnabled &&
+        expansion.iterationCount > 1 &&
+        fragment.endBeat - (fragment.startBeat + (expansion.iterationCount - 1) * expansion.loopLengthBeats) <=
+            LOOP_MODULO_NOISE_TOLERANCE
+    ) {
+        return { ...expansion, iterationCount: expansion.iterationCount - 1 };
+    }
+    return expansion;
 }
 
 function repeatOf(
     source: FrozenMidiTakeSource,
     fragment: FrozenMidiTakeFragment,
-    loopLengthBeats: number,
+    { iterationCount, loopLengthBeats }: { iterationCount: number; loopLengthBeats: number },
     absoluteOccurrenceIndex: number
 ): FrozenMidiTakeRepeat {
     const startBeat = fragment.startBeat + absoluteOccurrenceIndex * loopLengthBeats;
+    let endBeat = Math.min(fragment.endBeat, startBeat + loopLengthBeats);
+    if (
+        absoluteOccurrenceIndex === iterationCount - 1 &&
+        Math.abs(fragment.endBeat - endBeat) <= LOOP_MODULO_NOISE_TOLERANCE
+    ) {
+        endBeat = fragment.endBeat;
+    }
     return {
         absoluteOccurrenceIndex,
         startBeat,
-        endBeat: Math.min(fragment.endBeat, startBeat + loopLengthBeats),
+        endBeat,
         passHeadBeat: source.phaseHeadBeat + absoluteOccurrenceIndex * loopLengthBeats,
         strideBeats: loopLengthBeats,
         loops: fragment.loopEnabled === true,
@@ -69,7 +86,7 @@ export function frozenMidiTakeRepeat(
     fragment: FrozenMidiTakeFragment,
     absoluteOccurrenceIndex: number
 ): FrozenMidiTakeRepeat {
-    return repeatOf(source, fragment, fragmentLoop(fragment).loopLengthBeats, absoluteOccurrenceIndex);
+    return repeatOf(source, fragment, fragmentLoop(fragment), absoluteOccurrenceIndex);
 }
 
 /** Every repeat that ends after `fromBeat` and starts before `toBeat`, in order. */
@@ -84,7 +101,7 @@ export function frozenMidiTakeRepeats(
     const last = Math.min(iterationCount, Math.ceil((toBeat - fragment.startBeat) / loopLengthBeats));
     const repeats: FrozenMidiTakeRepeat[] = [];
     for (let absoluteOccurrenceIndex = first; absoluteOccurrenceIndex < last; absoluteOccurrenceIndex++) {
-        repeats.push(repeatOf(source, fragment, loopLengthBeats, absoluteOccurrenceIndex));
+        repeats.push(repeatOf(source, fragment, { iterationCount, loopLengthBeats }, absoluteOccurrenceIndex));
     }
     return repeats;
 }
@@ -98,8 +115,9 @@ export function frozenMidiTakeRepeatAt(
     if (beat < fragment.startBeat || beat >= fragment.endBeat) {
         return null;
     }
-    const { loopLengthBeats } = fragmentLoop(fragment);
-    return repeatOf(source, fragment, loopLengthBeats, Math.floor((beat - fragment.startBeat) / loopLengthBeats));
+    const { iterationCount, loopLengthBeats } = fragmentLoop(fragment);
+    const index = Math.min(iterationCount - 1, Math.floor((beat - fragment.startBeat) / loopLengthBeats));
+    return repeatOf(source, fragment, { iterationCount, loopLengthBeats }, index);
 }
 
 /**
@@ -114,6 +132,9 @@ export function frozenMidiTakeSourceBeat(
     timelineBeat: number,
     passHeadBeat: number = source.phaseHeadBeat
 ): number {
+    if (timelineBeat === passHeadBeat) {
+        return source.sourceEntryBeat;
+    }
     return timelineBeat - (passHeadBeat - source.sourceEntryBeat);
 }
 

@@ -41,17 +41,21 @@ beforeEach(async () => {
 });
 
 describe('registerKernelPorts before registration', () => {
-    it('refuses every port read and names the function that registers it', () => {
+    it('refuses every port read and names the function that registers it', async () => {
         const { command, crdtDocument } = modules;
         const reads: [string, () => unknown][] = [
             ['admissionCaller', () => command.legacyInverseReplayAdmission.read('admissionCaller')],
             ['macroCaller', () => command.macroCoreReads.read('macroCaller')],
             ['switchCaller', () => crdtDocument.branchSwitchTransport.read('switchCaller')],
+            ['settlementCaller', () => command.undoRecordingSettlementPort.read('settlementCaller')],
         ];
 
         for (const [caller, read] of reads) {
             expect(read).toThrow(new RegExp(`^${caller}: .*registerKernelPorts\\(\\) from #/app/registerKernelPorts`));
         }
+        await expect(command.undoRecordingSettlementPort.waitUntilSettled()).rejects.toThrow(
+            /undoRecordingSettlementPort\.waitUntilSettled: .*registerKernelPorts\(\) from #\/app\/registerKernelPorts/
+        );
     });
 });
 
@@ -105,6 +109,11 @@ describe('registerKernelPorts after registration', () => {
 
         expect(switchTransport.isIdle).toBe(transport.isTransportIdle);
         expect(switchTransport.stop).toBe(transport.stopPlayback);
+    });
+
+    it("waits for recording settlement through Transport's waitUntilRecordingClosed", () => {
+        const { command, transport } = modules;
+        expect(command.undoRecordingSettlementPort.read('spec')).toBe(transport.waitUntilRecordingClosed);
     });
 
     it('binds the real command mutation authority before owned publications and rejects a foreign listener', () => {

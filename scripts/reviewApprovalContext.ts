@@ -3,16 +3,16 @@ import {
     REQUIRED_REPOSITORY,
     REQUIRED_BASE_BRANCH,
     parseJson,
-    githubAuthorizationGitEnv,
     ORCHESTRATOR_USER_NODE_ID,
     type GhSession,
     type spawnCapture,
     spawnCaptureBytes,
 } from './githubAppIdentity.ts';
 import { type GitRunner, withIsolatedGitTransport } from './isolatedGitTransport.ts';
-import { fail, PR_STATE, TRUSTED_ORIGIN_COMMIT_ENV } from './prContract.ts';
+import { fail, PR_STATE } from './prContract.ts';
 import { readReviewBundleContext, reviewBundlePath, type ReviewBundleContext } from './prepareReview.ts';
 import { assertReviewerModelDiversity, type AuthorshipLabel } from './reviewerModelDiversity.ts';
+import { readReviewPolicyMarker } from './reviewPolicyMarker.ts';
 import { prepareReviewDossierPublication } from './reviewPublicationBinding.ts';
 import {
     assertLandedStackParent,
@@ -24,31 +24,13 @@ import {
 
 import type { PublishReviewPort, ReviewDocument } from './publishReview.ts';
 
-/** Read the opt-in from the verified base and its unique trusted-pin ancestor. */
+/** Read the historical policy from the verified base and trusted ancestor. */
 export function readSameModelBlindSessionsPolicy(
     primaryRoot: string,
     base: string,
     capture: typeof spawnCapture
 ): boolean {
-    const pin = process.env[TRUSTED_ORIGIN_COMMIT_ENV];
-    if (!/^[0-9a-f]{40,64}$/u.test(base) || pin === undefined || !/^[0-9a-f]{40,64}$/u.test(pin)) {
-        return false;
-    }
-    const env = githubAuthorizationGitEnv();
-    let ancestor: string;
-    try {
-        ancestor = capture('git', ['merge-base', '--all', base, pin], { cwd: primaryRoot, env });
-    } catch {
-        return false;
-    }
-    if (!/^[0-9a-f]{40,64}$/u.test(ancestor)) {
-        return false;
-    }
-    const marked = (sha: string) =>
-        capture('git', ['show', `${sha}:AGENTS.md`], { cwd: primaryRoot, env })
-            .split(/\r?\n/u)
-            .includes('<!-- sourdaw-review-same-model-blind-sessions-v1 -->');
-    return marked(ancestor) && (ancestor === base || marked(base));
+    return readReviewPolicyMarker(primaryRoot, base, capture, '<!-- sourdaw-review-same-model-blind-sessions-v1 -->');
 }
 
 /** Apply fresh reviewer admission after the plan's live comparison is verified. */
@@ -63,6 +45,10 @@ export function prepareReviewerPolicyDossier(input: {
     actorNodeId: string;
     approvalContext?: ReviewBundleContext;
     replaysRecordedPublication: boolean;
+    roundBundle?: string;
+    general?: boolean;
+    generalBase?: string;
+    generalBaseRefName?: string;
 }): string | undefined {
     const {
         number,
@@ -77,11 +63,21 @@ export function prepareReviewerPolicyDossier(input: {
         replaysRecordedPublication,
     } = input;
     if (actorNodeId === ORCHESTRATOR_USER_NODE_ID) {
+        if (input.general === true) {
+            fail('legacy acceptance cannot authorize a general review');
+        }
         return undefined;
     }
-    let blindSessionBase: string | undefined;
+    if (
+        input.general === true &&
+        (input.generalBase === undefined ||
+            (document.event === 'APPROVE' && approvalContext?.baseSha !== input.generalBase))
+    ) {
+        fail('general review approval context does not match the selected merge base');
+    }
+    let blindSessionBase: string | undefined = input.general ? input.generalBase : undefined;
     let freshAdmission: ((base: string | undefined) => void) | undefined;
-    if (!replaysRecordedPublication) {
+    if (!replaysRecordedPublication && input.general !== true) {
         freshAdmission = (base) => {
             assertReviewerModelDiversity({
                 actorNodeId,
@@ -102,7 +98,19 @@ export function prepareReviewerPolicyDossier(input: {
             });
         };
     }
-    prepareReviewDossierPublication({ number, head, createdAt, bundle, document, port, freshAdmission });
+    prepareReviewDossierPublication({
+        number,
+        head,
+        createdAt,
+        bundle,
+        document,
+        port,
+        freshAdmission,
+        roundBundle: input.roundBundle,
+        general: input.general,
+        generalBase: input.generalBase,
+        generalBaseRefName: input.generalBaseRefName,
+    });
     return blindSessionBase;
 }
 
@@ -194,6 +202,24 @@ export function readLiveReviewMergeBase(
     }
     fetch([pr.baseRefOid, head]);
     return git(['merge-base', pr.baseRefOid, head]);
+}
+
+export function readLiveReviewBaseRefName(
+    primaryRoot: string,
+    number: number,
+    head: string,
+    session: GhSession,
+    capture: typeof spawnCapture
+): string {
+    const { gh } = liveCommands(primaryRoot, session, capture);
+    const pr = parseJson<{ headRefOid?: unknown; baseRefName?: unknown }>(
+        gh(['pr', 'view', String(number), '--repo', REQUIRED_REPOSITORY, '--json', 'headRefOid,baseRefName']),
+        'live review base branch'
+    );
+    if (pr.headRefOid !== head || typeof pr.baseRefName !== 'string' || pr.baseRefName.trim() === '') {
+        fail('fresh review requires the current head and a readable base branch');
+    }
+    return pr.baseRefName;
 }
 
 export function readLiveReviewComparison(

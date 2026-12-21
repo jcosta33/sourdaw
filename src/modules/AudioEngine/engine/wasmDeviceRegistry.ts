@@ -183,15 +183,9 @@ const fermenterDescriptor: WasmDeviceDescriptor = {
         const placeholder = loadingBypassNode(context, deviceId, deviceType);
         let runtimeFailureMessage: string | null = null;
         let publishedNode: BuiltinDeviceNode | null = null;
-        let publishedResult: FermenterNodeResult | null = null;
         let runtimeFailureHandled = false;
         const applyRuntimeFailure = (): void => {
-            if (
-                runtimeFailureHandled ||
-                runtimeFailureMessage === null ||
-                publishedNode === null ||
-                publishedResult === null
-            ) {
+            if (runtimeFailureHandled || runtimeFailureMessage === null || publishedNode === null) {
                 return;
             }
             runtimeFailureHandled = true;
@@ -209,7 +203,7 @@ const fermenterDescriptor: WasmDeviceDescriptor = {
             }
             const replaced = replaceRuntimeFailure?.(publishedNode, placeholder) === true;
             try {
-                publishedResult.destroy();
+                publishedNode.dispose?.();
             } catch (error) {
                 logger.warn(`[WebAudioEngine] ${deviceType} runtime cleanup failed: ${String(error)}`);
             }
@@ -255,16 +249,23 @@ const fermenterDescriptor: WasmDeviceDescriptor = {
                 if (pendingPatch) {
                     result.setPatch(pendingPatch);
                 }
-                result.onTelemetry((data) => {
-                    getAudioDeviceRuntimeSink().setFermenterTelemetry(deviceId, data);
-                });
+                let releaseTelemetry = () => {};
+                let destroyed = false;
+                function isDestroyed(): boolean {
+                    return destroyed;
+                }
+                const destroy = () => {
+                    destroyed = true;
+                    releaseTelemetry();
+                    result.destroy();
+                };
                 const loadedNode: BuiltinDeviceNode = {
                     deviceId,
                     type: deviceType,
                     nodes: [result.workletNode],
                     inputNode: result.workletNode,
                     outputNode: result.workletNode,
-                    dispose: result.destroy,
+                    dispose: destroy,
                     processorLifecycle: result.processorLifecycle,
                     controller: {
                         ready: true,
@@ -274,7 +275,7 @@ const fermenterDescriptor: WasmDeviceDescriptor = {
                         setParam: result.setParam,
                         setPatch: result.setPatch,
                         setBypass: result.setBypass,
-                        destroy: result.destroy,
+                        destroy,
                     },
                     fermenterControls: {
                         ready: true,
@@ -285,15 +286,21 @@ const fermenterDescriptor: WasmDeviceDescriptor = {
                         setParam: result.setParam,
                         setPatch: result.setPatch,
                         setBypass: result.setBypass,
-                        destroy: result.destroy,
+                        destroy,
                     },
                 };
                 const accepted = onLoaded(loadedNode);
-                if (accepted === false) {
+                if (accepted === false || isDestroyed()) {
                     return;
                 }
                 publishedNode = loadedNode;
-                publishedResult = result;
+                const telemetry = getAudioDeviceRuntimeSink().acquireFermenterTelemetry(deviceId);
+                releaseTelemetry = telemetry.release;
+                if (isDestroyed()) {
+                    releaseTelemetry();
+                    return;
+                }
+                result.onTelemetry(telemetry.publish);
                 applyRuntimeFailure();
                 return;
             })
@@ -1238,6 +1245,24 @@ const bacteriaDescriptor: WasmDeviceDescriptor = {
     },
 };
 
+function forwardGrinderTelemetry(
+    deviceId: string,
+    data: Parameters<Parameters<GrinderNodeResult['onMeterData']>[0]>[0]
+): void {
+    getAudioDeviceRuntimeSink().updateGrinderTelemetry(deviceId, {
+        inputDb: data.inputDb,
+        preampDb: data.preampDb,
+        powerAmpDb: data.powerAmpDb,
+        outputDb: data.outputDb,
+        gateOpen: data.gateOpen,
+        gateEnvelopeDb: data.gateEnvelopeDb,
+        sagVoltage: data.sagVoltage,
+        latency: data.latency,
+        neuralCpuPercent: data.neuralCpuPercent,
+        neuralWarmupProgress: data.neuralWarmupProgress,
+    });
+}
+
 const grinderDescriptor: WasmDeviceDescriptor = {
     requiresContent: false,
     matches: isGrinderDevice,
@@ -1358,18 +1383,7 @@ const grinderDescriptor: WasmDeviceDescriptor = {
                     collaborators.reportLatency(deviceId, (latency / context.sampleRate) * 1000);
                 });
                 result.onMeterData((data) => {
-                    getAudioDeviceRuntimeSink().updateGrinderTelemetry(deviceId, {
-                        inputDb: data.inputDb,
-                        preampDb: data.preampDb,
-                        powerAmpDb: data.powerAmpDb,
-                        outputDb: data.outputDb,
-                        gateOpen: data.gateOpen,
-                        gateEnvelopeDb: data.gateEnvelopeDb,
-                        sagVoltage: data.sagVoltage,
-                        latency: data.latency,
-                        neuralCpuPercent: data.neuralCpuPercent,
-                        neuralWarmupProgress: data.neuralWarmupProgress,
-                    });
+                    forwardGrinderTelemetry(deviceId, data);
                 });
                 if (pendingBypass) {
                     result.setBypass(true);
@@ -1404,6 +1418,10 @@ const grinderDescriptor: WasmDeviceDescriptor = {
                 }
                 publishedNode = loadedNode;
                 applyRuntimeFailure();
+                if (runtimeFailureHandled) {
+                    return;
+                }
+                getAudioDeviceRuntimeSink().emitDeviceLoaded({ deviceId, deviceType });
                 return;
             })
             .catch((error) => {
