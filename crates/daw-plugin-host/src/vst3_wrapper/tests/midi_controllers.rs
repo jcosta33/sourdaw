@@ -259,3 +259,25 @@ fn a_plugin_without_an_event_input_stages_no_mapped_message_on_any_block() {
 
     assert!(points(&state).is_empty());
 }
+
+/// Host writes to 64 other parameters take every queue, so the controller's
+/// move waits for the next block instead of being lost.
+#[test]
+fn a_mapped_controller_that_finds_the_table_full_lands_on_the_next_block() {
+    let state = mapped_instrument();
+    let mut wrapper = load(&state, INSTRUMENT_CID);
+    render(&mut wrapper, 0.0, 128);
+    let writes: Vec<HostParameterUpdate> = (0..MAX_PARAMETER_QUEUES as ParamID)
+        .map(|index| HostParameterUpdate {
+            param_id: 1_000 + index,
+            value: 0.5,
+            sample_offset: 0,
+        })
+        .collect();
+
+    process(&mut wrapper, &[message(2, control(1, 127), 40)], &writes);
+    state.parameter_points.lock().expect("points").clear();
+    process(&mut wrapper, &[], &[]);
+
+    assert_eq!(points(&state), vec![(MOD_WHEEL_PARAM, 0, 1.0)]);
+}

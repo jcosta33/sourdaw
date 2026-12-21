@@ -1,0 +1,334 @@
+//! Parameter writes and reports that do not fit one block, and the caches the
+//! wrapper keeps from the controller.
+
+use super::*;
+use crate::vst3_host::Vst3HostState;
+use crate::PluginParameterEvent;
+
+/// Ids clear of the fake's declared parameters.
+const FIRST_ID: ParamID = 1_000;
+const FRAMES: usize = 128;
+const TABLE: usize = MAX_PARAMETER_QUEUES;
+
+fn write(index: usize, value: f64, sample_offset: u32) -> HostParameterUpdate {
+    HostParameterUpdate {
+        param_id: FIRST_ID + index as ParamID,
+        value,
+        sample_offset,
+    }
+}
+
+/// One write at the block head for each of `count` parameters.
+fn writes(count: usize) -> Vec<HostParameterUpdate> {
+    (0..count)
+        .map(|index| write(index, index as f64 / 200.0, 0))
+        .collect()
+}
+
+/// Process one block and answer the points the plugin was handed in it.
+fn block(
+    wrapper: &mut Vst3Wrapper,
+    state: &FakeState,
+    updates: &[HostParameterUpdate],
+) -> Vec<(ParamID, int32, f64)> {
+    state.parameter_points.lock().expect("points").clear();
+    wrapper.process_with_midi_and_parameters(
+        &[&[0.0; FRAMES], &[0.0; FRAMES]],
+        &mut [&mut [0.0; FRAMES], &mut [0.0; FRAMES]],
+        FRAMES,
+        &[],
+        updates,
+    );
+    let mut points = state.parameter_points.lock().expect("points").clone();
+    points.sort_by_key(|(id, offset, _)| (*id, *offset));
+    points
+}
+
+fn points_of(points: &[(ParamID, int32, f64)], index: usize) -> Vec<(int32, f64)> {
+    points
+        .iter()
+        .filter(|(id, ..)| *id == FIRST_ID + index as ParamID)
+        .map(|&(_, offset, value)| (offset, value))
+        .collect()
+}
+
+fn waiting(state: &Vst3HostState) -> usize {
+    let mut waiting = [HostParameterUpdate::default(); TABLE];
+    state.peek_parameter_edits(&mut waiting)
+}
+
+fn observed(wrapper: &Vst3Wrapper) -> Vec<PluginParameterEvent> {
+    let mut events = Vec::new();
+    wrapper.parameter_event_queue().drain(&mut events);
+    events
+}
+
+fn running(state: &Arc<FakeState>) -> Vst3Wrapper {
+    let mut wrapper = load(state, COMBINED_CID);
+    render(&mut wrapper, 0.0, FRAMES);
+    wrapper
+}
+
+/// Tests that lose a write raise a process-wide hint others read.
+fn refusal_hint_guard() -> std::sync::MutexGuard<'static, ()> {
+    PROCESS_REFUSAL_HINT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+// ── Writes past the queue table ─────────────────────────────────────────
+
+#[test]
+fn writes_past_the_queue_table_reach_the_plugin_at_the_head_of_the_next_block() {
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let updates: Vec<HostParameterUpdate> = (0..100)
+        .flat_map(|index| [write(index, 0.1, 0), write(index, index as f64 / 200.0, 90)])
+        .collect();
+
+    let first = block(&mut wrapper, &state, &updates);
+    let second = block(&mut wrapper, &state, &[]);
+
+    assert_eq!(first.len(), TABLE * 2);
+    let held: Vec<(ParamID, int32, f64)> = (TABLE..100)
+        .map(|index| (FIRST_ID + index as ParamID, 0, index as f64 / 200.0))
+        .collect();
+    assert_eq!(
+        second, held,
+        "each held write lands at offset 0 with its last value"
+    );
+    assert_eq!(wrapper.host_state().dropped_parameter_edits(), 0);
+}
+
+#[test]
+fn a_block_that_holds_writes_for_the_next_allocates_nothing() {
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let updates = writes(100);
+    state.parameter_points.lock().expect("points").clear();
+    let inputs: [&[f32]; 2] = [&[0.0; FRAMES], &[0.0; FRAMES]];
+    let mut left = [0.0; FRAMES];
+    let mut right = [0.0; FRAMES];
+    let mut outputs: [&mut [f32]; 2] = [&mut left, &mut right];
+
+    let before = allocation_count();
+    wrapper.process_with_midi_and_parameters(&inputs, &mut outputs, FRAMES, &[], &updates);
+    let after = allocation_count();
+
+    assert_eq!(block(&mut wrapper, &state, &[]).len(), 100 - TABLE);
+    assert_eq!(after - before, 0);
+}
+
+#[test]
+fn parameters_written_every_block_each_reach_the_plugin_within_two_blocks() {
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let updates = writes(100);
+
+    let blocks: Vec<Vec<(ParamID, int32, f64)>> = (0..6)
+        .map(|_| block(&mut wrapper, &state, &updates))
+        .collect();
+
+    for (first, pair) in blocks.windows(2).enumerate() {
+        for index in 0..100 {
+            assert!(
+                pair.iter()
+                    .any(|points| !points_of(points, index).is_empty()),
+                "parameter {index} missed blocks {first} and {}",
+                first + 1
+            );
+        }
+    }
+    assert_eq!(wrapper.host_state().dropped_parameter_edits(), 0);
+}
+
+#[test]
+fn a_newer_write_in_the_next_block_follows_the_held_one_at_its_own_offset() {
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let mut updates = writes(TABLE);
+    updates.push(write(TABLE, 0.25, 0));
+    block(&mut wrapper, &state, &updates);
+
+    let next = block(&mut wrapper, &state, &[write(TABLE, 0.75, 30)]);
+
+    assert_eq!(points_of(&next, TABLE), [(0, 0.25), (30, 0.75)]);
+}
+
+#[test]
+fn a_control_write_replaces_a_held_one() {
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let mut updates = writes(TABLE);
+    updates.push(write(TABLE, 0.25, 0));
+    block(&mut wrapper, &state, &updates);
+    assert_eq!(waiting(&wrapper.host_state()), 1, "one write is held");
+
+    wrapper.set_parameter(FIRST_ID + TABLE as ParamID, 0.75);
+
+    let next = block(&mut wrapper, &state, &[]);
+    assert_eq!(points_of(&next, TABLE), [(0, 0.75)]);
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+}
+
+#[test]
+fn restoring_state_clears_a_held_write() {
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let saved = wrapper.get_state().expect("the fake reports its state");
+    block(&mut wrapper, &state, &writes(TABLE + 1));
+    assert_eq!(waiting(&wrapper.host_state()), 1, "one write is held");
+
+    wrapper.set_state(&saved).expect("the fake takes its state");
+
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+}
+
+#[test]
+fn writes_past_the_table_and_the_store_are_counted_exactly() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    take_pending_process_refusal_signal();
+
+    block(&mut wrapper, &state, &writes(TABLE * 2 + 7));
+
+    assert_eq!(wrapper.host_state().dropped_parameter_edits(), 7);
+    assert!(
+        take_pending_process_refusal_signal(),
+        "the loss asks the control path to report it"
+    );
+}
+
+#[test]
+fn an_offline_instance_counts_the_writes_still_held_when_it_drops() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = load_in_mode(&state, COMBINED_CID, ProcessMode::Offline);
+    render(&mut wrapper, 0.0, FRAMES);
+    block(&mut wrapper, &state, &writes(TABLE + 6));
+    let host = wrapper.host_state();
+
+    drop(wrapper);
+
+    assert_eq!(host.dropped_parameter_edits(), 6);
+}
+
+#[test]
+fn a_live_instance_discards_its_held_writes_uncounted_when_it_drops() {
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    block(&mut wrapper, &state, &writes(TABLE + 6));
+    let host = wrapper.host_state();
+    assert_eq!(waiting(&host), 6, "six writes are held");
+
+    drop(wrapper);
+
+    assert_eq!(host.dropped_parameter_edits(), 0);
+}
+
+// ── Controller caches ───────────────────────────────────────────────────
+
+#[test]
+fn a_title_change_re_reads_the_read_only_set_with_no_reactivation() {
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    *state.output_reports.lock().expect("reports") = vec![(METER_PARAM, 0.5)];
+    block(&mut wrapper, &state, &[]);
+    assert_eq!(observed(&wrapper), [], "a read-only meter is not observed");
+
+    state.meter_writable.store(true, Ordering::Release);
+    state.request_restart(RestartFlags_::kParamTitlesChanged);
+    assert_eq!(wrapper.apply_component_restart().ok(), Some(false));
+    block(&mut wrapper, &state, &[]);
+
+    assert_eq!(
+        observed(&wrapper),
+        [PluginParameterEvent::value(METER_PARAM, 0.5)]
+    );
+    assert_eq!(state.set_active_calls.load(Ordering::Acquire), 1);
+}
+
+#[test]
+fn a_controller_map_change_is_re_read_with_no_reactivation() {
+    let state = FakeState::with_event_input();
+    *state.midi_assignments.lock().expect("assignments") = vec![(0, 1, FIRST_ID)];
+    let mut wrapper = running(&state);
+
+    *state.midi_assignments.lock().expect("assignments") = vec![(0, 1, FIRST_ID + 1)];
+    state.request_restart(RestartFlags_::kMidiCCAssignmentChanged);
+    assert_eq!(wrapper.apply_component_restart().ok(), Some(false));
+    state.parameter_points.lock().expect("points").clear();
+    wrapper.process_with_midi_and_parameters(
+        &[&[0.0; FRAMES], &[0.0; FRAMES]],
+        &mut [&mut [0.0; FRAMES], &mut [0.0; FRAMES]],
+        FRAMES,
+        &[HostMidiEvent {
+            message: HostMidiMessage::ControlChange {
+                controller: 1,
+                value: 127,
+            },
+            ..HostMidiEvent::default()
+        }],
+        &[],
+    );
+
+    assert_eq!(
+        *state.parameter_points.lock().expect("points"),
+        [(FIRST_ID + 1, 0, 1.0)]
+    );
+    assert_eq!(state.set_active_calls.load(Ordering::Acquire), 1);
+}
+
+#[test]
+fn a_pending_re_read_runs_when_the_reactivation_beside_it_fails() {
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    assert!(wrapper.read_only_parameters.contains(&METER_PARAM));
+
+    state.meter_writable.store(true, Ordering::Release);
+    state.buses.lock().expect("bus mutex").inputs = vec![FakeBus::main(SIX_CHANNELS)];
+    state.refuses_arrangements.store(true, Ordering::Release);
+    state.request_restart(RestartFlags_::kIoChanged | RestartFlags_::kParamTitlesChanged);
+
+    assert!(wrapper.apply_component_restart().is_err());
+    assert!(wrapper.read_only_parameters.is_empty());
+}
+
+#[test]
+fn a_title_change_raised_during_activation_is_re_read_before_the_first_block() {
+    let state = FakeState::new();
+    state
+        .retitle_during_activation
+        .store(true, Ordering::Release);
+    *state.output_reports.lock().expect("reports") = vec![(METER_PARAM, 0.5)];
+    let mut wrapper = load(&state, COMBINED_CID);
+
+    block(&mut wrapper, &state, &[]);
+
+    assert_eq!(
+        observed(&wrapper),
+        [PluginParameterEvent::value(METER_PARAM, 0.5)]
+    );
+}
+
+// ── A component with no controller ──────────────────────────────────────
+
+#[test]
+fn a_component_with_no_controller_forwards_no_reports() {
+    let state = FakeState::new();
+    let mut wrapper = load(&state, PROCESSOR_ONLY_CID);
+    assert!(wrapper.instance.controller().is_none());
+    render(&mut wrapper, 0.0, FRAMES);
+    *state.output_reports.lock().expect("reports") = (0..TABLE as ParamID + 6)
+        .map(|index| (FIRST_ID + index, 0.5))
+        .collect();
+
+    block(&mut wrapper, &state, &[]);
+
+    assert_eq!(observed(&wrapper), []);
+    let host = wrapper.host_state();
+    let mut updates = [HostParameterUpdate::default(); TABLE];
+    assert_eq!(host.drain_controller_updates(&mut updates), 0);
+    assert_eq!(host.dropped_controller_updates(), 0);
+}
