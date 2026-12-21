@@ -163,7 +163,7 @@ function collectAlternativeIntroductions(action: AppAction, state: BatchEntityId
     if (action.type === 'restoreTrackAlternativeState') {
         const { trackId, replacement } = action.payload;
         for (const alternative of replacement.alternatives) {
-            if (!hasAlternativeSnapshotClips(alternative)) {
+            if (alternative.id === replacement.activeAlternativeId || !hasAlternativeSnapshotClips(alternative)) {
                 addOwnedIds(state, trackId, [alternative.id]);
                 continue;
             }

@@ -6,6 +6,7 @@ import { ClipDummy } from '../../__tests__/ClipDummy';
 import { TrackDummy } from '../../__tests__/TrackDummy';
 import { defaultTrackState, type Track } from '../../stores/trackStore';
 import { setTrackStoreState } from '../../useCases/setTrackStoreState';
+import { handleAddClip } from '../clip/handleAddClip';
 import { hasAnyProjectEntityIdCollision, hasProjectEntityIdCollision } from '../projectEntityIdCollision';
 
 function contextFor(action: AppAction, prefix: readonly AppAction[] = []) {
@@ -291,5 +292,41 @@ describe('hasProjectEntityIdCollision', () => {
         const current = clipAction(inactiveClip.id);
 
         expect(hasProjectEntityIdCollision(inactiveClip.id, contextFor(current, [restore]))).toBe(true);
+    });
+
+    it("does not introduce the restored active alternative's stale stored clips", () => {
+        seed([TrackDummy.create({ id: 'track-live', kind: 'audio' })]);
+        const staleClip = ClipDummy.create({ id: 'clip-active-stale', trackId: 'track-live' });
+        const restore = restoreAlternativeStateAction('track-live', {
+            alternatives: [
+                { id: 'alt-active', name: 'Active', clips: [staleClip] },
+                { id: 'alt-inactive', name: 'Inactive', clips: [] },
+            ],
+            activeAlternativeId: 'alt-active',
+            clips: [],
+        });
+        const current = clipAction(staleClip.id);
+        const context = contextFor(current, [restore]);
+
+        expect(hasProjectEntityIdCollision(staleClip.id, context)).toBe(false);
+        expect(handleAddClip.validate?.(current, context)).toBe(true);
+    });
+
+    it('keeps an id another prefix action introduced when the restored active alternative is deleted', () => {
+        seed([TrackDummy.create({ id: 'track-live', kind: 'audio' })]);
+        const staleClip = ClipDummy.create({ id: 'clip-shared-stale', trackId: 'track-live' });
+        const earlier = clipAction(staleClip.id);
+        const restore = restoreAlternativeStateAction('track-live', {
+            alternatives: [{ id: 'alt-active', name: 'Active', clips: [staleClip] }],
+            activeAlternativeId: 'alt-active',
+            clips: [],
+        });
+        const removed: Extract<AppAction, { type: 'deleteTrackAlternative' }> = {
+            type: 'deleteTrackAlternative',
+            payload: { trackId: 'track-live', alternativeId: 'alt-active' },
+        };
+        const current = clipAction('clip-other');
+
+        expect(hasProjectEntityIdCollision(staleClip.id, contextFor(current, [earlier, restore, removed]))).toBe(true);
     });
 });
