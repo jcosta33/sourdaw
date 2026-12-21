@@ -33,16 +33,16 @@ function readVcaMemberTracks(input: {
     references: readonly NamedRange[];
     range: Range;
     vcaGroups: ReadonlyMap<string, readonly string[]>;
-}): { trackIds: string[]; ownerBinds: boolean } {
+}): { trackIds: string[]; ownerBinds: boolean; stateVerb: string | null } {
     const { slot, memberKind, references, range, vcaGroups } = input;
     if (slot.stateVerb === null || memberKind !== 'bound') {
-        return { trackIds: [], ownerBinds: false };
+        return { trackIds: [], ownerBinds: false, stateVerb: slot.stateVerb };
     }
     const memberReferences = references.filter(
         (reference) => reference.start >= range.start && reference.end <= range.end
     );
     const trackIds = slotReferences.readVcaMemberTracks(references, range, vcaGroups, []);
-    return { trackIds, ownerBinds: memberReferences.length === 1 && trackIds.length > 0 };
+    return { trackIds, ownerBinds: memberReferences.length === 1 && trackIds.length > 0, stateVerb: slot.stateVerb };
 }
 
 function recordVcaMember(
@@ -83,6 +83,27 @@ function bindVcaMemberToOwner(
 
 function vcaMemberOwner(vcaMember: SlotReading['vcaMembers'][number] | null): SlotReading['vcaMembers'][number] | null {
     return vcaMember !== null && vcaMember.controls.length > 0 ? vcaMember : null;
+}
+
+/**
+ * Gives an owner naming a control the controls listed before it, and returns it when later controls may join it.
+ * A bare owner of a state-verb prohibition gets that state first, so a following control does not replace it.
+ */
+function adoptControls<Owner extends { controls: string[] }>(
+    owner: Owner,
+    pending: readonly string[],
+    stateVerb: string | null
+): Owner | null {
+    if (owner.controls.length === 0) {
+        if (stateVerb === null) {
+            return null;
+        }
+        owner.controls.push(stateVerb);
+        owner.controls.unshift(...pending.filter((control) => control !== stateVerb));
+        return owner;
+    }
+    owner.controls.unshift(...pending);
+    return owner;
 }
 
 /** A member that names only a track position, in a closed protection, when nothing beside the position states a control. */
@@ -156,6 +177,7 @@ export const stateProtectionReading = {
     boundMemberOwns,
     bindVcaMemberToOwner,
     vcaMemberOwner,
+    adoptControls,
     readResolvedStateClause,
     protectStrictSlot,
 } as const;

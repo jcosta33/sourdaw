@@ -98,6 +98,16 @@ describe('readExplicitProtections over a role family', () => {
         ]);
     });
 
+    it("keeps an appended control after a bare family state-verb owner: don't mute the drums, pan", () => {
+        expect(readExplicitProtections("don't mute the drums, pan", context)).toEqual({
+            ...NOTHING,
+            protectedControls: DRUM_IDS.map((trackId) => ({
+                trackId,
+                actionTypes: ['muteTrack', 'setTrackPan'],
+            })),
+        });
+    });
+
     it.each([
         "make the mix warmer, but don't touch the drums",
         'make the mix warmer and leave the drums alone',

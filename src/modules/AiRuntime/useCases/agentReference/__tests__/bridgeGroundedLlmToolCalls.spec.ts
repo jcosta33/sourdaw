@@ -10540,6 +10540,23 @@ describe('a negated state verb protects only the state it names on a direct call
     const mute = (trackId: string) => ({ name: 'muteTrack', arguments: { trackId, muted: true } });
     const vocalsGain = { name: 'setTrackGain', arguments: { trackId: vocals.id, gain: 0.75 } };
     const eqBypass = { name: 'bypassDevice', arguments: { deviceId: 'device-eq', bypassed: true } };
+    const keys = createTrack({
+        id: 'track-keys',
+        name: 'Keys',
+        devices: [{ id: 'device-keys-eq', name: 'EQ', type: 'builtin-eq', bypassed: false, parameters: [] }],
+    });
+    const keysContext = {
+        ...projectContext,
+        tracks: [keys, guitar, master],
+        selectedTrackId: keys.id,
+        vcaGroups: [],
+        automationLanes: [],
+        availableDeviceTypes: [{ id: 'builtin-eq', name: 'EQ' }],
+    };
+    const keysEqBypass = {
+        name: 'bypassDevice',
+        arguments: { deviceId: 'device-keys-eq', bypassed: true },
+    };
 
     it.each([
         ["set Guitar volume to 75% and don't mute Guitar", 'the Guitar gain', true, guitarGain],
@@ -10559,5 +10576,30 @@ describe('a negated state verb protects only the state it names on a direct call
             actions: admitted ? 1 : 0,
             refused: !admitted,
         });
+    });
+
+    it.each(["bypass the Keys EQ and don't bypass Keys", "bypass the Keys EQ, but don't bypass Keys"])(
+        'refuses an actual bypass of the protected Keys state in "%s"',
+        (prompt) => {
+            const result = bridge([keysEqBypass], prompt, keysContext);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                {
+                    index: 0,
+                    name: '<batch>',
+                    reason: 'Request changes "Keys", which a protection in it leaves alone',
+                },
+            ]);
+        }
+    );
+
+    it('still admits a bypass of the Keys EQ when the state protection only keeps Keys muted', () => {
+        const result = bridge([keysEqBypass], "bypass the Keys EQ and don't mute Keys", keysContext);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([
+            { type: 'bypassDevice', payload: { deviceId: 'device-keys-eq', bypassed: true } },
+        ]);
     });
 });

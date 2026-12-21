@@ -1198,6 +1198,24 @@ describe('readExplicitProtections', () => {
             expect(readExplicitProtections(prompt, context)).toEqual({ ...NOTHING, protectedControls });
         });
 
+        it.each([
+            ["don't mute Keys, pan", ['muteTrack', 'setTrackPan']],
+            ["don't mute Keys and pan", ['muteTrack', 'setTrackPan']],
+            ["don't mute Keys pan", ['muteTrack', 'setTrackPan']],
+        ])('keeps a control appended after the bare state-verb owner in "%s"', (prompt, actionTypes) => {
+            expect(readExplicitProtections(prompt, context)).toEqual({
+                ...NOTHING,
+                protectedControls: [{ trackId: keys.id, actionTypes }],
+            });
+        });
+
+        it('keeps an appended control after a bare selected state-verb owner', () => {
+            expect(readExplicitProtections("don't mute it, pan", keysSelected)).toEqual({
+                ...NOTHING,
+                protectedControls: [{ trackId: keys.id, actionTypes: ['muteTrack', 'setTrackPan'] }],
+            });
+        });
+
         // A state verb ends the prohibition only once it has bound an owner and only after a comma or `and`; before
         // its owner, or after `or`/`nor`, the negation carries on, and a member stating its own verb keeps only that.
         it.each([

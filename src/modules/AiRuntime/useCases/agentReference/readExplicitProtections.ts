@@ -319,7 +319,7 @@ function applySlotMember(
             anaphoric: member.pronoun && member.phrase.toLocaleLowerCase().startsWith('its') && state.namedBefore,
         };
         state.reading.selection.push(selection);
-        state.lastOwner = adoptControls(selection, takePendingControls(state));
+        state.lastOwner = stateProtectionReading.adoptControls(selection, takePendingControls(state), slot.stateVerb);
     } else {
         const vcaTracks = stateProtectionReading.readVcaMemberTracks({
             slot,
@@ -366,7 +366,7 @@ function applyOwnerMember(
     } else if (member.kind === 'family') {
         const family = { trackIds: member.trackIds, controls: [...member.controls], byName: false };
         state.reading.bound.push(family);
-        state.lastOwner = adoptControls(family, pending);
+        state.lastOwner = stateProtectionReading.adoptControls(family, pending, vcaTracks.stateVerb);
     } else {
         const owner = readBound(member);
         state.reading.complete &&= owner !== null && owner.complete;
@@ -375,7 +375,7 @@ function applyOwnerMember(
         if (owner !== null) {
             state.reading.uniqueTrackOwners &&= owner.uniqueOwner;
             state.reading.bound.push(owner.member);
-            state.lastOwner = adoptControls(owner.member, pending);
+            state.lastOwner = stateProtectionReading.adoptControls(owner.member, pending, vcaTracks.stateVerb);
             stateProtectionReading.bindVcaMemberToOwner(vcaMember, owner.member);
         }
         state.lastOwner ??= stateProtectionReading.vcaMemberOwner(vcaMember);
@@ -504,15 +504,6 @@ function readSlotMembers(input: {
     reading.controls.push(...unclaimed);
     stateProtectionReading.keepOnlyStateVerb(reading, slot.stateVerb);
     return reading;
-}
-
-/** Gives an owner naming a control the controls listed before it, and returns it when later controls may join it. */
-function adoptControls<Owner extends { controls: string[] }>(owner: Owner, pending: readonly string[]): Owner | null {
-    if (owner.controls.length === 0) {
-        return null;
-    }
-    owner.controls.unshift(...pending);
-    return owner;
 }
 
 function hasSelectedClip(context: ProjectContext): boolean {
