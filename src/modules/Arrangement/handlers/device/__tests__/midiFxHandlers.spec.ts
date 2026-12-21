@@ -683,6 +683,77 @@ describe('midiFxHandlers', () => {
         ).toBe(false);
     });
 
+    it('accepts describe-shaped updateMidiFxParam entries for existing, new, and absent parameter states', () => {
+        const existingAction = {
+            type: 'updateMidiFxParam' as const,
+            payload: { trackId: 'track-1', fxId: 'fx1', paramId: 'rate', value: 0.5 },
+        };
+        const existingDesc = handleUpdateMidiFxParam.describe(existingAction);
+        expect(
+            handleUpdateMidiFxParam.validateSessionEntry?.({
+                action: existingAction,
+                inverseAction: existingDesc.inverseAction ?? null,
+                redoAction: existingDesc.redoAction,
+            })
+        ).toBe(true);
+
+        const newAction = {
+            type: 'updateMidiFxParam' as const,
+            payload: { trackId: 'track-1', fxId: 'fx1', paramId: 'depth', value: 0.5 },
+        };
+        const newDesc = handleUpdateMidiFxParam.describe(newAction);
+        expect(newDesc.inverseAction).toMatchObject({ payload: { deleteParameter: true } });
+        expect(newDesc.redoAction).toMatchObject({ payload: { expectedValuePresent: false } });
+        expect(
+            handleUpdateMidiFxParam.validateSessionEntry?.({
+                action: newAction,
+                inverseAction: newDesc.inverseAction ?? null,
+                redoAction: newDesc.redoAction,
+            })
+        ).toBe(true);
+
+        const deleteAction = {
+            type: 'updateMidiFxParam' as const,
+            payload: { trackId: 'track-1', fxId: 'fx1', paramId: 'rate', value: 0.25, deleteParameter: true },
+        };
+        const deleteDesc = handleUpdateMidiFxParam.describe(deleteAction);
+        expect(deleteDesc.inverseAction).toEqual({
+            type: 'updateMidiFxParam',
+            payload: {
+                trackId: 'track-1',
+                fxId: 'fx1',
+                paramId: 'rate',
+                value: 0.25,
+                expectedValuePresent: false,
+            },
+        });
+        expect(deleteDesc.redoAction).toEqual({
+            type: 'updateMidiFxParam',
+            payload: {
+                trackId: 'track-1',
+                fxId: 'fx1',
+                paramId: 'rate',
+                value: 0.25,
+                deleteParameter: true,
+                expectedValue: 0.25,
+                expectedValuePresent: true,
+            },
+        });
+        expect(
+            handleUpdateMidiFxParam.validateSessionEntry?.({
+                action: deleteAction,
+                inverseAction: deleteDesc.inverseAction ?? null,
+                redoAction: deleteDesc.redoAction,
+            })
+        ).toBe(false);
+
+        const absentDeleteAction = {
+            type: 'updateMidiFxParam' as const,
+            payload: { trackId: 'track-1', fxId: 'fx1', paramId: 'absent', value: 0.5, deleteParameter: true },
+        };
+        expect(handleUpdateMidiFxParam.describe(absentDeleteAction).inverseAction).toBeNull();
+    });
+
     it('observes expectedValuePresent as the sole mismatching guard in validate, isNoop, execute, and canReapplyAfterDivergence', () => {
         const presentWhenExpectedAbsent = {
             type: 'updateMidiFxParam' as const,
@@ -1410,39 +1481,52 @@ describe('midiFxHandlers', () => {
             payload: { trackId: 'track-1', fxType: 'velocity', name: 'Velocity', fxId: 'fx2' },
         };
 
-        // validateSessionEntry optional expectedFx, optional expectedMidiFxIds, optional redoAction, and invalid redoAction
+        // validateSessionEntry requires complete inverse guards and a redo list consistent with them
+        const fullyGuardedInverse = {
+            type: 'removeMidiFx' as const,
+            payload: {
+                trackId: 'track-1',
+                fxId: 'fx2',
+                expectedMidiFxIds: ['fx1', 'fx2'],
+                expectedFx: {
+                    id: 'fx2',
+                    name: 'Velocity',
+                    type: 'velocity' as const,
+                    bypassed: false,
+                    parameterValues: {},
+                },
+            },
+        };
+        const fullyGuardedRedo = {
+            type: 'addMidiFx' as const,
+            payload: { ...addAction.payload, expectedMidiFxIds: ['fx1'] },
+        };
         expect(
             handleAddMidiFx.validateSessionEntry?.({
                 action: addAction,
-                inverseAction: { type: 'removeMidiFx', payload: { trackId: 'track-1', fxId: 'fx2' } },
+                inverseAction: fullyGuardedInverse,
                 redoAction: undefined,
             })
         ).toBe(true);
         expect(
             handleAddMidiFx.validateSessionEntry?.({
                 action: addAction,
+                inverseAction: fullyGuardedInverse,
+                redoAction: fullyGuardedRedo,
+            })
+        ).toBe(true);
+        expect(
+            handleAddMidiFx.validateSessionEntry?.({
+                action: addAction,
                 inverseAction: { type: 'removeMidiFx', payload: { trackId: 'track-1', fxId: 'fx2' } },
-                redoAction: { ...addAction, payload: { ...addAction.payload, expectedMidiFxIds: ['fx1'] } },
+                redoAction: undefined,
             })
-        ).toBe(true);
+        ).toBe(false);
         expect(
             handleAddMidiFx.validateSessionEntry?.({
                 action: addAction,
-                inverseAction: {
-                    type: 'removeMidiFx',
-                    payload: { trackId: 'track-1', fxId: 'fx2', expectedMidiFxIds: ['fx1', 'fx2'] },
-                },
-                redoAction: addAction,
-            })
-        ).toBe(true);
-        expect(
-            handleAddMidiFx.validateSessionEntry?.({
-                action: addAction,
-                inverseAction: {
-                    type: 'removeMidiFx',
-                    payload: { trackId: 'track-1', fxId: 'fx2', expectedMidiFxIds: ['fx1', 'fx2'] },
-                },
-                redoAction: { type: 'removeMidiFx', payload: { trackId: 'track-1', fxId: 'fx2' } },
+                inverseAction: { type: 'removeMidiFx', payload: { trackId: 'track-1', fxId: 'fx2' } },
+                redoAction: fullyGuardedRedo,
             })
         ).toBe(false);
         expect(
@@ -1452,6 +1536,42 @@ describe('midiFxHandlers', () => {
                     type: 'removeMidiFx',
                     payload: { trackId: 'track-1', fxId: 'fx2', expectedMidiFxIds: ['fx1', 'fx2'] },
                 },
+                redoAction: fullyGuardedRedo,
+            })
+        ).toBe(false);
+        expect(
+            handleAddMidiFx.validateSessionEntry?.({
+                action: addAction,
+                inverseAction: fullyGuardedInverse,
+                redoAction: addAction,
+            })
+        ).toBe(false);
+        expect(
+            handleAddMidiFx.validateSessionEntry?.({
+                action: addAction,
+                inverseAction: {
+                    type: 'removeMidiFx',
+                    payload: {
+                        trackId: 'track-1',
+                        fxId: 'fx2',
+                        expectedMidiFxIds: ['fx1', 'fx2'],
+                        expectedFx: { ...fullyGuardedInverse.payload.expectedFx, name: 'Other' },
+                    },
+                },
+                redoAction: fullyGuardedRedo,
+            })
+        ).toBe(false);
+        expect(
+            handleAddMidiFx.validateSessionEntry?.({
+                action: addAction,
+                inverseAction: fullyGuardedInverse,
+                redoAction: { type: 'removeMidiFx', payload: { trackId: 'track-1', fxId: 'fx2' } },
+            })
+        ).toBe(false);
+        expect(
+            handleAddMidiFx.validateSessionEntry?.({
+                action: addAction,
+                inverseAction: fullyGuardedInverse,
                 redoAction: {
                     type: 'addMidiFx',
                     payload: {

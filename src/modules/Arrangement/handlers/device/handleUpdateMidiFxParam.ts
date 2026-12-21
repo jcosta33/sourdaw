@@ -36,15 +36,22 @@ function paramGuardsMatch(action: UpdateMidiFxParamAction, context?: HandlerVali
     return true;
 }
 
-function hasValidParamGuards(payload: {
-    expectedValue?: unknown;
-    expectedValuePresent?: unknown;
-    expectedMidiFxIds?: unknown;
-}): boolean {
-    if (payload.expectedValue !== undefined && !Number.isFinite(payload.expectedValue)) {
+function hasValidParamGuards(
+    payload: {
+        expectedValue?: unknown;
+        expectedValuePresent?: unknown;
+        expectedMidiFxIds?: unknown;
+    },
+    expectedHeldValue: number
+): boolean {
+    if (typeof payload.expectedValuePresent !== 'boolean') {
         return false;
     }
-    if (payload.expectedValuePresent !== undefined && typeof payload.expectedValuePresent !== 'boolean') {
+    if (payload.expectedValuePresent) {
+        if (!Number.isFinite(payload.expectedValue) || !Object.is(payload.expectedValue, expectedHeldValue)) {
+            return false;
+        }
+    } else if (payload.expectedValue !== undefined) {
         return false;
     }
     return payload.expectedMidiFxIds === undefined || isStringArray(payload.expectedMidiFxIds);
@@ -68,14 +75,19 @@ function validateParamInverse(action: UpdateMidiFxParamAction, inverseAction: Ap
     } else if (Object.is(inverseAction.payload.value, action.payload.value)) {
         return false;
     }
-    return hasValidParamGuards(inverseAction.payload);
+    return hasValidParamGuards(inverseAction.payload, action.payload.value);
 }
 
-function validateParamRedo(action: UpdateMidiFxParamAction, redoAction: AppAction | undefined): boolean {
+function validateParamRedo(
+    action: UpdateMidiFxParamAction,
+    redoAction: AppAction | undefined,
+    inverseAction: AppAction | null
+): boolean {
     if (redoAction === undefined) {
         return true;
     }
     if (
+        inverseAction?.type !== 'updateMidiFxParam' ||
         redoAction.type !== 'updateMidiFxParam' ||
         redoAction.payload.trackId !== action.payload.trackId ||
         redoAction.payload.fxId !== action.payload.fxId ||
@@ -85,7 +97,7 @@ function validateParamRedo(action: UpdateMidiFxParamAction, redoAction: AppActio
     ) {
         return false;
     }
-    return hasValidParamGuards(redoAction.payload);
+    return hasValidParamGuards(redoAction.payload, inverseAction.payload.value);
 }
 
 function describeDeleteParameter(
@@ -230,7 +242,7 @@ export const handleUpdateMidiFxParam = createHandler<'updateMidiFxParam'>({
         if (!validateParamInverse(action, inverseAction)) {
             return false;
         }
-        return validateParamRedo(action, redoAction);
+        return validateParamRedo(action, redoAction, inverseAction);
     },
     isNoop: (action) => {
         if (hasParamGuards(action) && !paramGuardsMatch(action)) {

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { getInternalUndoSessionReplayContracts } from '../getInternalUndoSessionReplayContracts';
@@ -329,6 +330,352 @@ describe('MIDI FX session replay contracts', () => {
                     type: 'updateMidiFxParam',
                     payload: { trackId: 't1', fxId: '', paramId: 'rate', value: 0.25 },
                 },
+            })
+        ).toBe(false);
+    });
+
+    it('rejects bypassMidiFx entries whose inverse or redo bypass guard is omitted or wrong', () => {
+        const contract = getContract('bypassMidiFx');
+        const action = {
+            type: 'bypassMidiFx' as const,
+            payload: { trackId: 't1', fxId: 'fx1', bypassed: true },
+        };
+        const inverse = {
+            type: 'bypassMidiFx' as const,
+            payload: { trackId: 't1', fxId: 'fx1', bypassed: false, expectedBypassed: true },
+        };
+        const redo = {
+            type: 'bypassMidiFx' as const,
+            payload: { trackId: 't1', fxId: 'fx1', bypassed: true, expectedBypassed: false },
+        };
+        const validate = (inverseAction: AppAction | null, redoAction?: AppAction): boolean =>
+            contract.validateEntry?.({ action, inverseAction, redoAction }) === true;
+
+        expect(validate(inverse, redo)).toBe(true);
+        expect(validate(inverse, undefined)).toBe(true);
+        expect(validate({ ...inverse, payload: { ...inverse.payload, expectedBypassed: undefined } }, redo)).toBe(
+            false
+        );
+        expect(validate(inverse, { ...redo, payload: { ...redo.payload, expectedBypassed: undefined } })).toBe(false);
+        expect(validate({ ...inverse, payload: { ...inverse.payload, expectedBypassed: false } }, redo)).toBe(false);
+        expect(validate(inverse, { ...redo, payload: { ...redo.payload, expectedBypassed: true } })).toBe(false);
+        expect(
+            validate(inverse, {
+                ...redo,
+                payload: { ...redo.payload, expectedBypassed: 'false' as unknown as boolean },
+            })
+        ).toBe(false);
+        expect(
+            validate(
+                { ...inverse, payload: { ...inverse.payload, expectedMidiFxIds: [123] as unknown as string[] } },
+                redo
+            )
+        ).toBe(false);
+    });
+
+    it('rejects updateMidiFxParam entries whose expected-value guards are omitted or inconsistent', () => {
+        const contract = getContract('updateMidiFxParam');
+        const action = {
+            type: 'updateMidiFxParam' as const,
+            payload: { trackId: 't1', fxId: 'fx1', paramId: 'rate', value: 0.5 },
+        };
+        const inverse = {
+            type: 'updateMidiFxParam' as const,
+            payload: {
+                trackId: 't1',
+                fxId: 'fx1',
+                paramId: 'rate',
+                value: 0.25,
+                expectedValue: 0.5,
+                expectedValuePresent: true,
+            },
+        };
+        const redo = {
+            type: 'updateMidiFxParam' as const,
+            payload: {
+                trackId: 't1',
+                fxId: 'fx1',
+                paramId: 'rate',
+                value: 0.5,
+                expectedValue: 0.25,
+                expectedValuePresent: true,
+            },
+        };
+        const validate = (inverseAction: AppAction | null, redoAction?: AppAction): boolean =>
+            contract.validateEntry?.({ action, inverseAction, redoAction }) === true;
+
+        expect(validate(inverse, redo)).toBe(true);
+        expect(validate(inverse, undefined)).toBe(true);
+        expect(
+            validate(
+                {
+                    type: 'updateMidiFxParam',
+                    payload: {
+                        trackId: 't1',
+                        fxId: 'fx1',
+                        paramId: 'rate',
+                        value: 0.25,
+                        expectedValue: 0.5,
+                    },
+                },
+                redo
+            )
+        ).toBe(false);
+        expect(
+            validate(inverse, {
+                type: 'updateMidiFxParam',
+                payload: {
+                    trackId: 't1',
+                    fxId: 'fx1',
+                    paramId: 'rate',
+                    value: 0.5,
+                    expectedValue: 0.25,
+                },
+            })
+        ).toBe(false);
+        expect(validate({ ...inverse, payload: { ...inverse.payload, expectedValue: undefined } }, redo)).toBe(false);
+        expect(validate({ ...inverse, payload: { ...inverse.payload, expectedValue: 0.4 } }, redo)).toBe(false);
+        expect(validate({ ...inverse, payload: { ...inverse.payload, expectedValue: Number.NaN } }, redo)).toBe(false);
+        expect(validate({ ...inverse, payload: { ...inverse.payload, expectedValuePresent: false } }, redo)).toBe(
+            false
+        );
+        expect(
+            validate(
+                { ...inverse, payload: { ...inverse.payload, expectedValuePresent: 'yes' as unknown as boolean } },
+                redo
+            )
+        ).toBe(false);
+        expect(validate(inverse, { ...redo, payload: { ...redo.payload, expectedValue: undefined } })).toBe(false);
+        expect(validate(inverse, { ...redo, payload: { ...redo.payload, expectedValue: 0.5 } })).toBe(false);
+        expect(validate(inverse, { ...redo, payload: { ...redo.payload, expectedValue: Number.NaN } })).toBe(false);
+        expect(validate(inverse, { ...redo, payload: { ...redo.payload, expectedValuePresent: false } })).toBe(false);
+        expect(
+            validate(inverse, {
+                ...redo,
+                payload: { ...redo.payload, expectedValuePresent: 'yes' as unknown as boolean },
+            })
+        ).toBe(false);
+    });
+
+    it('rejects addMidiFx entries whose inverse snapshot or redo list guards are omitted or wrong', () => {
+        const contract = getContract('addMidiFx');
+        const action = {
+            type: 'addMidiFx' as const,
+            payload: { trackId: 't1', fxType: 'arp' as const, name: 'Arpeggiator', fxId: 'fx1' },
+        };
+        const expectedFx = {
+            id: 'fx1',
+            name: 'Arpeggiator',
+            type: 'arp' as const,
+            bypassed: false,
+            parameterValues: {},
+        };
+        const inverse = {
+            type: 'removeMidiFx' as const,
+            payload: { trackId: 't1', fxId: 'fx1', expectedMidiFxIds: ['fx0', 'fx1'], expectedFx },
+        };
+        const redo = {
+            type: 'addMidiFx' as const,
+            payload: {
+                trackId: 't1',
+                fxType: 'arp' as const,
+                name: 'Arpeggiator',
+                fxId: 'fx1',
+                expectedMidiFxIds: ['fx0'],
+            },
+        };
+        const validate = (inverseAction: AppAction | null, redoAction?: AppAction): boolean =>
+            contract.validateEntry?.({ action, inverseAction, redoAction }) === true;
+
+        expect(validate(inverse, redo)).toBe(true);
+        expect(validate(inverse, undefined)).toBe(true);
+        expect(
+            validate(
+                { type: 'removeMidiFx', payload: { trackId: 't1', fxId: 'fx1', expectedMidiFxIds: ['fx0', 'fx1'] } },
+                redo
+            )
+        ).toBe(false);
+        expect(validate({ type: 'removeMidiFx', payload: { trackId: 't1', fxId: 'fx1', expectedFx } }, redo)).toBe(
+            false
+        );
+        expect(
+            validate(
+                {
+                    type: 'removeMidiFx',
+                    payload: { trackId: 't1', fxId: 'fx1', expectedMidiFxIds: ['fx1', 'fx0'], expectedFx },
+                },
+                redo
+            )
+        ).toBe(false);
+        expect(
+            validate(
+                { type: 'removeMidiFx', payload: { trackId: 't1', fxId: 'fx1', expectedMidiFxIds: [], expectedFx } },
+                redo
+            )
+        ).toBe(false);
+        expect(
+            validate(
+                {
+                    type: 'removeMidiFx',
+                    payload: {
+                        trackId: 't1',
+                        fxId: 'fx1',
+                        expectedMidiFxIds: ['fx0', 123] as unknown as string[],
+                        expectedFx,
+                    },
+                },
+                redo
+            )
+        ).toBe(false);
+        expect(
+            validate(
+                { ...inverse, payload: { ...inverse.payload, expectedFx: { ...expectedFx, name: 'Other' } } },
+                redo
+            )
+        ).toBe(false);
+        expect(
+            validate(
+                { ...inverse, payload: { ...inverse.payload, expectedFx: { ...expectedFx, bypassed: true } } },
+                redo
+            )
+        ).toBe(false);
+        expect(
+            validate(
+                {
+                    ...inverse,
+                    payload: { ...inverse.payload, expectedFx: { ...expectedFx, parameterValues: { rate: 0.5 } } },
+                },
+                redo
+            )
+        ).toBe(false);
+        expect(
+            validate(
+                {
+                    ...inverse,
+                    payload: {
+                        ...inverse.payload,
+                        expectedFx: { ...expectedFx, parameterValues: null as unknown as Record<string, number> },
+                    },
+                },
+                redo
+            )
+        ).toBe(false);
+        expect(validate(inverse, action)).toBe(false);
+        expect(validate(inverse, { ...redo, payload: { ...redo.payload, expectedMidiFxIds: ['fx0', 'fx1'] } })).toBe(
+            false
+        );
+        expect(validate(inverse, { ...redo, payload: { ...redo.payload, expectedMidiFxIds: ['wrong'] } })).toBe(false);
+        expect(
+            validate(inverse, {
+                ...redo,
+                payload: { ...redo.payload, expectedMidiFxIds: [123] as unknown as string[] },
+            })
+        ).toBe(false);
+
+        const unnamedAction = {
+            type: 'addMidiFx' as const,
+            payload: { trackId: 't1', fxType: 'arp' as const, fxId: 'fx1' },
+        };
+        const unnamedRedo = {
+            type: 'addMidiFx' as const,
+            payload: { trackId: 't1', fxType: 'arp' as const, fxId: 'fx1', expectedMidiFxIds: ['fx0'] },
+        };
+        expect(
+            contract.validateEntry?.({
+                action: unnamedAction,
+                inverseAction: {
+                    type: 'removeMidiFx',
+                    payload: {
+                        trackId: 't1',
+                        fxId: 'fx1',
+                        expectedMidiFxIds: ['fx0', 'fx1'],
+                        expectedFx: { ...expectedFx, name: 'ARP' },
+                    },
+                },
+                redoAction: unnamedRedo,
+            })
+        ).toBe(true);
+    });
+
+    it('rejects removeMidiFx entries whose inverse expected list or redo guards are omitted or inconsistent', () => {
+        const contract = getContract('removeMidiFx');
+        const fx = {
+            id: 'fx1',
+            name: 'Arpeggiator',
+            type: 'arp' as const,
+            bypassed: false,
+            parameterValues: { rate: 0.25 },
+        };
+        const action = { type: 'removeMidiFx' as const, payload: { trackId: 't1', fxId: 'fx1' } };
+        const inverse = {
+            type: 'addMidiFx' as const,
+            payload: {
+                trackId: 't1',
+                fxType: 'arp' as const,
+                name: 'Arpeggiator',
+                fxId: 'fx1',
+                expectedMidiFxIds: ['fx0'],
+                restore: { fx, atIndex: 1 },
+            },
+        };
+        const redo = {
+            type: 'removeMidiFx' as const,
+            payload: { trackId: 't1', fxId: 'fx1', expectedMidiFxIds: ['fx0', 'fx1'], expectedFx: fx },
+        };
+        const validate = (inverseAction: AppAction | null, redoAction?: AppAction): boolean =>
+            contract.validateEntry?.({ action, inverseAction, redoAction }) === true;
+
+        expect(validate(inverse, redo)).toBe(true);
+        expect(validate(inverse, undefined)).toBe(true);
+        expect(validate({ ...inverse, payload: { ...inverse.payload, expectedMidiFxIds: undefined } }, redo)).toBe(
+            false
+        );
+        expect(
+            validate(
+                { ...inverse, payload: { ...inverse.payload, expectedMidiFxIds: [123] as unknown as string[] } },
+                redo
+            )
+        ).toBe(false);
+        expect(validate({ ...inverse, payload: { ...inverse.payload, restore: { fx, atIndex: 2 } } }, redo)).toBe(
+            false
+        );
+        expect(validate({ ...inverse, payload: { ...inverse.payload, restore: { fx, atIndex: -1 } } }, redo)).toBe(
+            false
+        );
+        expect(validate({ ...inverse, payload: { ...inverse.payload, restore: { fx, atIndex: 0 } } }, redo)).toBe(
+            false
+        );
+        expect(validate(inverse, { ...redo, payload: { ...redo.payload, expectedFx: undefined } })).toBe(false);
+        expect(validate(inverse, { ...redo, payload: { ...redo.payload, expectedMidiFxIds: undefined } })).toBe(false);
+        expect(validate(inverse, { ...redo, payload: { ...redo.payload, expectedFx: { ...fx, name: 'Other' } } })).toBe(
+            false
+        );
+        expect(
+            validate(inverse, { ...redo, payload: { ...redo.payload, expectedFx: { ...fx, bypassed: true } } })
+        ).toBe(false);
+        expect(
+            validate(inverse, {
+                ...redo,
+                payload: { ...redo.payload, expectedFx: { ...fx, parameterValues: { rate: 0.5 } } },
+            })
+        ).toBe(false);
+        expect(
+            validate(inverse, {
+                ...redo,
+                payload: {
+                    ...redo.payload,
+                    expectedFx: { ...fx, parameterValues: null as unknown as Record<string, number> },
+                },
+            })
+        ).toBe(false);
+        expect(validate(inverse, { ...redo, payload: { ...redo.payload, expectedMidiFxIds: ['fx1', 'fx0'] } })).toBe(
+            false
+        );
+        expect(validate(inverse, { ...redo, payload: { ...redo.payload, expectedMidiFxIds: ['fx0'] } })).toBe(false);
+        expect(
+            validate(inverse, {
+                ...redo,
+                payload: { ...redo.payload, expectedMidiFxIds: [123] as unknown as string[] },
             })
         ).toBe(false);
     });

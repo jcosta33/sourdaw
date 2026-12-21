@@ -24,7 +24,7 @@ function bypassGuardsMatch(action: BypassMidiFxAction, context?: HandlerValidati
 }
 
 function validateBypassGuards(expectedBypassed: unknown, expectedMidiFxIds: unknown, expectedValue: boolean): boolean {
-    if (expectedBypassed !== undefined && expectedBypassed !== expectedValue) {
+    if (expectedBypassed !== expectedValue) {
         return false;
     }
     return expectedMidiFxIds === undefined || isStringArray(expectedMidiFxIds);

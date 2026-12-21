@@ -34,7 +34,8 @@ function removeGuardsMatch(action: RemoveMidiFxAction, context?: HandlerValidati
 
 function isValidRemoveInverseRestore(
     action: RemoveMidiFxAction,
-    inverseAction: Extract<AppAction, { type: 'addMidiFx' }>
+    inverseAction: Extract<AppAction, { type: 'addMidiFx' }>,
+    expectedMidiFxIds: readonly string[]
 ): boolean {
     const { restore } = inverseAction.payload;
     if (restore === undefined) {
@@ -45,7 +46,8 @@ function isValidRemoveInverseRestore(
         restore.fx.id === action.payload.fxId &&
         inverseAction.payload.fxType === restore.fx.type &&
         Number.isSafeInteger(restore.atIndex) &&
-        restore.atIndex >= 0
+        restore.atIndex >= 0 &&
+        restore.atIndex <= expectedMidiFxIds.length
     );
 }
 
@@ -58,18 +60,19 @@ function validateRemoveInverse(action: RemoveMidiFxAction, inverseAction: AppAct
     ) {
         return false;
     }
-    if (!isValidRemoveInverseRestore(action, inverseAction)) {
+    const expectedMidiFxIds = inverseAction.payload.expectedMidiFxIds;
+    if (!isStringArray(expectedMidiFxIds)) {
         return false;
     }
-    return (
-        inverseAction.payload.expectedMidiFxIds === undefined || isStringArray(inverseAction.payload.expectedMidiFxIds)
-    );
+    return isValidRemoveInverseRestore(action, inverseAction, expectedMidiFxIds);
 }
 
 function validateRemoveRedo(
     action: RemoveMidiFxAction,
     redoAction: AppAction | undefined,
-    restoredFx: MidiFxSnapshot
+    restoredFx: MidiFxSnapshot,
+    afterIds: readonly string[],
+    atIndex: number
 ): boolean {
     if (redoAction === undefined) {
         return true;
@@ -81,11 +84,18 @@ function validateRemoveRedo(
     ) {
         return false;
     }
-    if (redoAction.payload.expectedMidiFxIds !== undefined && !isStringArray(redoAction.payload.expectedMidiFxIds)) {
+    const expectedFx = redoAction.payload.expectedFx;
+    if (!isValidMidiFxSnapshot(expectedFx) || !isSameMidiFxSnapshot(expectedFx, restoredFx)) {
         return false;
     }
+    const expectedMidiFxIds = redoAction.payload.expectedMidiFxIds;
+    if (!isStringArray(expectedMidiFxIds)) {
+        return false;
+    }
+    const restoredIds = [...afterIds.slice(0, atIndex), action.payload.fxId, ...afterIds.slice(atIndex)];
     return (
-        redoAction.payload.expectedFx === undefined || isSameMidiFxSnapshot(redoAction.payload.expectedFx, restoredFx)
+        expectedMidiFxIds.length === restoredIds.length &&
+        expectedMidiFxIds.every((id, index) => id === restoredIds[index])
     );
 }
 
@@ -117,7 +127,17 @@ export const handleRemoveMidiFx = createHandler<'removeMidiFx'>({
         if (inverseAction?.type !== 'addMidiFx' || inverseAction.payload.restore === undefined) {
             return false;
         }
-        return validateRemoveRedo(action, redoAction, inverseAction.payload.restore.fx);
+        const afterIds = inverseAction.payload.expectedMidiFxIds;
+        if (!isStringArray(afterIds)) {
+            return false;
+        }
+        return validateRemoveRedo(
+            action,
+            redoAction,
+            inverseAction.payload.restore.fx,
+            afterIds,
+            inverseAction.payload.restore.atIndex
+        );
     },
     isNoop: (action) => {
         if (hasRemoveGuards(action) && !removeGuardsMatch(action)) {

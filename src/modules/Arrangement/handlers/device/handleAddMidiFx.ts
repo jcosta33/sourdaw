@@ -10,6 +10,7 @@ import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import {
     hasMidiFxIdCollision,
+    isSameMidiFxSnapshot,
     isStringArray,
     isValidMidiFxSnapshot,
     matchesExpectedMidiFxIds,
@@ -59,35 +60,28 @@ function isValidRestoreForTrack(action: AddMidiFxAction, track: Track): boolean 
     );
 }
 
-function isValidAddInverseExpectedFx(action: AddMidiFxAction, expectedFx: unknown): boolean {
-    if (expectedFx === undefined) {
-        return true;
+function isValidAddInverseExpectedFx(action: AddMidiFxAction, fxId: string, expectedFx: unknown): boolean {
+    if (!isValidMidiFxSnapshot(expectedFx)) {
+        return false;
     }
-    return (
-        isValidMidiFxSnapshot(expectedFx) &&
-        expectedFx.id === action.payload.fxId &&
-        expectedFx.type === action.payload.fxType
-    );
+    return isSameMidiFxSnapshot(expectedFx, buildCreatedFxSnapshot(action, fxId));
 }
 
-function validateAddInverse(action: AddMidiFxAction, inverseAction: AppAction | null): boolean {
+function validateAddInverse(action: AddMidiFxAction, fxId: string, inverseAction: AppAction | null): boolean {
     if (
         !inverseAction ||
         inverseAction.type !== 'removeMidiFx' ||
         inverseAction.payload.trackId !== action.payload.trackId ||
-        inverseAction.payload.fxId !== action.payload.fxId
+        inverseAction.payload.fxId !== fxId
     ) {
         return false;
     }
-    if (!isValidAddInverseExpectedFx(action, inverseAction.payload.expectedFx)) {
+    if (!isValidAddInverseExpectedFx(action, fxId, inverseAction.payload.expectedFx)) {
         return false;
-    }
-    if (inverseAction.payload.expectedMidiFxIds === undefined) {
-        return true;
     }
     return (
         isStringArray(inverseAction.payload.expectedMidiFxIds) &&
-        inverseAction.payload.expectedMidiFxIds.at(-1) === action.payload.fxId
+        inverseAction.payload.expectedMidiFxIds.at(-1) === fxId
     );
 }
 
@@ -105,7 +99,7 @@ function matchesAddRedoPayload(action: AddMidiFxAction, redoAction: AppAction): 
 function validateAddRedo(
     action: AddMidiFxAction,
     redoAction: AppAction | undefined,
-    expectedAfter: readonly string[] | undefined
+    expectedAfter: readonly string[]
 ): boolean {
     if (redoAction === undefined) {
         return true;
@@ -114,14 +108,8 @@ function validateAddRedo(
         return false;
     }
     const expectedBefore = redoAction.payload.expectedMidiFxIds;
-    if (expectedBefore === undefined) {
-        return true;
-    }
     if (!isStringArray(expectedBefore)) {
         return false;
-    }
-    if (expectedAfter === undefined) {
-        return true;
     }
     return (
         expectedBefore.length + 1 === expectedAfter.length &&
@@ -188,11 +176,15 @@ export const handleAddMidiFx = createHandler<'addMidiFx'>({
         ) {
             return false;
         }
-        if (!validateAddInverse(action, inverseAction)) {
+        const fxId = action.payload.fxId;
+        if (!validateAddInverse(action, fxId, inverseAction)) {
             return false;
         }
         const expectedAfter =
             inverseAction?.type === 'removeMidiFx' ? inverseAction.payload.expectedMidiFxIds : undefined;
+        if (!isStringArray(expectedAfter)) {
+            return false;
+        }
         return validateAddRedo(action, redoAction, expectedAfter);
     },
     describe: (action, context) => {
