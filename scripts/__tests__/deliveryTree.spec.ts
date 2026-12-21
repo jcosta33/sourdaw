@@ -1,10 +1,13 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+    closeSync,
     cpSync,
+    createReadStream,
     existsSync,
     mkdtempSync,
     mkdirSync,
+    openSync,
     readFileSync,
     readdirSync,
     realpathSync,
@@ -13,6 +16,7 @@ import {
     symlinkSync,
     utimesSync,
     writeFileSync,
+    writeSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -20,6 +24,9 @@ import { basename, dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { pathWithinWorktree, storeOnRepositoryVolume } from '../deliveryTree.ts';
+import { githubAuthorizationGitEnv } from '../githubAppIdentity.ts';
+import { shellPort } from '../prepareReview.ts';
+import { reviewDiffGitArgs } from '../reviewGitDiff.ts';
 
 const root = process.cwd();
 const temp = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-tree-'));
@@ -74,6 +81,112 @@ function cli(
             env === undefined ? undefined : { ...process.env, ...env }
         )
     );
+}
+function bundleDiff(repository: string, baseSha: string, headSha: string): Buffer {
+    const diff = shellPort(
+        {
+            configDir: join(temp, 'bundle-diff-gh'),
+            env: githubAuthorizationGitEnv(process.env),
+            dispose: () => undefined,
+        },
+        repository
+    ).diff(baseSha, headSha);
+    return Buffer.isBuffer(diff) ? diff : Buffer.from(diff);
+}
+function cliToFile(
+    role: string,
+    action: string,
+    actor: string,
+    input: object,
+    target: string,
+    output: string,
+    cwd: string
+): void {
+    const fd = openSync(output, 'w');
+    try {
+        const result = spawnSync(
+            'pnpm',
+            [
+                '--silent',
+                `delivery:${role}`,
+                action,
+                '--store',
+                target,
+                '--actor',
+                actor,
+                '--input',
+                JSON.stringify(input),
+            ],
+            { cwd, stdio: ['ignore', fd, 'pipe'], maxBuffer: 16 * 1024 * 1024 }
+        );
+        if (result.error !== undefined) {
+            throw result.error;
+        }
+        if (result.status !== 0) {
+            throw new Error(result.stderr.toString() || `delivery ${action} exited ${String(result.status)}`);
+        }
+    } finally {
+        closeSync(fd);
+    }
+}
+async function scanLargeReviewDiff(path: string): Promise<{
+    baseSha: string;
+    headSha: string;
+    digest: string;
+    hasBegin: boolean;
+    hasEnd: boolean;
+    hasBase64: boolean;
+}> {
+    const stream = createReadStream(path, { highWaterMark: 1024 * 1024 });
+    const header = /^\{"baseSha":"([0-9a-f]{40})","headSha":"([0-9a-f]{40})","digest":"([0-9a-f]{64})"/u;
+    let tail = '';
+    let baseSha = '';
+    let headSha = '';
+    let digest = '';
+    let hasBegin = false;
+    let hasEnd = false;
+    let hasBase64 = false;
+    for await (const chunk of stream) {
+        const text = tail + chunk.toString('latin1');
+        if (baseSha === '') {
+            const match = header.exec(text);
+            if (match) {
+                baseSha = match[1] ?? '';
+                headSha = match[2] ?? '';
+                digest = match[3] ?? '';
+            }
+        }
+        if (text.includes('LARGE_DIFF_BEGIN')) {
+            hasBegin = true;
+        }
+        if (text.includes('LARGE_DIFF_END')) {
+            hasEnd = true;
+        }
+        if (text.includes('"patchBase64":"')) {
+            hasBase64 = true;
+        }
+        tail = text.slice(-256);
+    }
+    return { baseSha, headSha, digest, hasBegin, hasEnd, hasBase64 };
+}
+function streamedDiffDigest(cwd: string, args: string[]): Promise<string> {
+    return new Promise((resolve, reject) => {
+        const child = spawn('git', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+        const hash = createHash('sha256');
+        let stderr = '';
+        child.stdout.on('data', (chunk: Buffer) => hash.update(chunk));
+        child.stderr.on('data', (chunk: Buffer) => {
+            stderr += chunk.toString();
+        });
+        child.on('error', reject);
+        child.on('close', (code) => {
+            if (code === 0) {
+                resolve(hash.digest('hex'));
+                return;
+            }
+            reject(new Error(`git diff failed: ${stderr}`));
+        });
+    });
 }
 function writeBundle(
     directory: string,
@@ -2767,6 +2880,375 @@ describe('delivery entry points', () => {
         expect(existsSync(externalMarker)).toBe(false);
         expect(call('worker', 'resume', 'worker', {}).slices[0].signoff.digest).toBe(baseline.digest);
     }, 60000);
+    it('retains same-range blind tickets and retires them on a base-only range change', () => {
+        const fixture = createFixtureRepository('retirement-predicate');
+        const repository = fixture.repository;
+        const lanePath = fixture.worktree;
+        const retirementStore = join(temp, 'retirement-predicate-store');
+        const call = (role: string, action: string, actor: string, input: object): any =>
+            cli(role, action, actor, input, retirementStore, undefined, repository);
+        const sliceId = 'retirement-primary';
+        call('manager', 'init', 'manager', { projectId: 'retirement-predicate-project' });
+        call('manager', 'register', 'manager', {
+            sliceId,
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: lanePath,
+            branch: 'feat/retirement-predicate',
+            priority: 'high',
+            budget: 'small',
+        });
+        call('manager', 'register', 'manager', {
+            sliceId: 'retirement-other',
+            worker: 'other-worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: lanePath,
+            branch: 'feat/retirement-predicate',
+            priority: 'high',
+            budget: 'small',
+        });
+        writeFileSync(join(lanePath, 'example'), 'first range change\n');
+        git(lanePath, 'add', 'example');
+        git(lanePath, 'commit', '-m', 'first range change');
+        const intermediateHead = git(lanePath, 'rev-parse', 'HEAD');
+        writeFileSync(join(lanePath, 'example'), 'second range change\n');
+        git(lanePath, 'add', 'example');
+        git(lanePath, 'commit', '-m', 'second range change');
+        const range = call('worker', 'review-diff', 'worker', { sliceId });
+        const rangePatch = expectRawDiff(lanePath, range);
+        expect(range.headSha).toBe(git(lanePath, 'rev-parse', 'HEAD'));
+        expect(range.baseSha).not.toBe(intermediateHead);
+        call('worker', 'signoff', 'worker', {
+            sliceId,
+            baseSha: range.baseSha,
+            headSha: range.headSha,
+            digest: range.digest,
+            reviewedFullDiff: true,
+            evidence: 'read full diff',
+        });
+        const pr = 707;
+        const canonical = join(repository, '.agents', 'review-bundles', `${pr}-${String(range.headSha)}`);
+        writeBundle(canonical, pr, range, rangePatch);
+        call('manager', 'attach-pr', 'manager', { sliceId, pr });
+        const blind = call('worker', 'blind', 'worker', {
+            sliceId,
+            headSha: range.headSha,
+            stance: 'correctness',
+            bundle: canonical,
+        }).ticket;
+        call('worker', 'handoff', 'worker', {
+            sliceId,
+            id: 'retirement-brief',
+            to: 'coder',
+            request: 'Implement the slice',
+            decisions: 'Use the local pattern',
+            evidence: 'Read the repository',
+            risks: 'Check edge cases',
+            files: 'example',
+            symbols: 'example',
+            patterns: 'replace line',
+            invariants: 'preserve data',
+            validation: 'run test',
+        });
+        const reserve = call('worker', 'reserve', 'worker', {
+            sliceId,
+            handoffId: 'retirement-brief',
+        }).ticket;
+        call('worker', 'signoff', 'other-worker', {
+            sliceId: 'retirement-other',
+            baseSha: range.baseSha,
+            headSha: range.headSha,
+            digest: range.digest,
+            reviewedFullDiff: true,
+            evidence: 'read full diff',
+        });
+        const otherBlind = call('worker', 'blind', 'other-worker', {
+            sliceId: 'retirement-other',
+            headSha: range.headSha,
+            stance: 'security',
+            bundle: temp,
+        }).ticket;
+        call('worker', 'signoff', 'worker', {
+            sliceId,
+            baseSha: range.baseSha,
+            headSha: range.headSha,
+            digest: range.digest,
+            reviewedFullDiff: true,
+            evidence: 're-read the identical full diff',
+        });
+        let state = readLatestStore(retirementStore);
+        expect(state.dispatches[blind.id].retired).toBeUndefined();
+        expect(state.dispatches[reserve.id].retired).toBeUndefined();
+        expect(state.dispatches[otherBlind.id].retired).toBeUndefined();
+        expect(call('worker', 'resume', 'worker', {}).dispatches.map((dispatch: any) => dispatch.id)).toEqual(
+            expect.arrayContaining([blind.id, reserve.id])
+        );
+        expect(call('worker', 'resume', 'other-worker', {}).dispatches.map((dispatch: any) => dispatch.id)).toContain(
+            otherBlind.id
+        );
+        call('worker', 'record-dispatch', 'worker', {
+            sliceId,
+            id: blind.id,
+            outcome: 'session',
+            sessionId: 'retained-same-range-session',
+            model: 'fixture-model',
+        });
+        expect(readLatestStore(retirementStore).dispatches[blind.id]).toMatchObject({
+            status: 'session',
+            session: { id: 'retained-same-range-session', headSha: range.headSha },
+        });
+        const pending = call('worker', 'blind', 'worker', {
+            sliceId,
+            headSha: range.headSha,
+            stance: 'security',
+            bundle: canonical,
+        }).ticket;
+        expect(pending.status).toBe('pending');
+        git(repository, 'update-ref', 'refs/remotes/origin/main', intermediateHead);
+        const baseOnly = call('worker', 'review-diff', 'worker', { sliceId });
+        expect(baseOnly.baseSha).toBe(intermediateHead);
+        expect(baseOnly.headSha).toBe(range.headSha);
+        expect(baseOnly.baseSha).not.toBe(range.baseSha);
+        expect(baseOnly.digest).not.toBe(range.digest);
+        call('worker', 'signoff', 'worker', {
+            sliceId,
+            baseSha: baseOnly.baseSha,
+            headSha: baseOnly.headSha,
+            digest: baseOnly.digest,
+            reviewedFullDiff: true,
+            evidence: 'read the base-only range change',
+        });
+        state = readLatestStore(retirementStore);
+        expect(state.dispatches[pending.id]).toMatchObject({ retired: true, status: 'pending' });
+        expect(state.dispatches[blind.id].retired).toBe(true);
+        expect(state.dispatches[reserve.id].retired).toBeUndefined();
+        expect(state.dispatches[otherBlind.id].retired).toBeUndefined();
+        expect(call('worker', 'resume', 'worker', {}).dispatches.map((dispatch: any) => dispatch.id)).not.toContain(
+            pending.id
+        );
+        expect(call('worker', 'resume', 'other-worker', {}).dispatches.map((dispatch: any) => dispatch.id)).toContain(
+            otherBlind.id
+        );
+        const before = readLatestStore(retirementStore).revision;
+        expect(() =>
+            call('worker', 'record-dispatch', 'worker', {
+                sliceId,
+                id: pending.id,
+                outcome: 'session',
+                sessionId: 'retired-base-change-session',
+                model: 'fixture-model',
+            })
+        ).toThrow('ticket not pending for owner');
+        expect(readLatestStore(retirementStore).revision).toBe(before);
+    }, 60000);
+    it('aligns the signed diff to the primary attributes used by the review bundle', () => {
+        const fixture = createFixtureRepository('aligned-attributes');
+        const repository = fixture.repository;
+        const lanePath = fixture.worktree;
+        const alignedStore = join(temp, 'aligned-attributes-store');
+        const call = (role: string, action: string, actor: string, input: object): any =>
+            cli(role, action, actor, input, alignedStore, undefined, repository);
+        const sliceId = 'aligned-slice';
+        call('manager', 'init', 'manager', { projectId: 'aligned-attributes-project' });
+        call('manager', 'register', 'manager', {
+            sliceId,
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: lanePath,
+            branch: 'feat/aligned-attributes',
+            priority: 'high',
+            budget: 'small',
+        });
+        const baseLines = ['MARKER header', ...Array.from({ length: 19 }, (_, index) => `line ${String(index + 1)}`)];
+        writeFileSync(join(repository, 'example'), `${baseLines.join('\n')}\n`);
+        git(repository, 'add', 'example');
+        git(repository, 'commit', '-m', 'main multiline example');
+        git(repository, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+        git(lanePath, 'merge', '--ff-only', 'refs/remotes/origin/main');
+        writeFileSync(
+            join(lanePath, 'example'),
+            `${baseLines.map((line) => (line === 'line 15' ? 'line fifteen' : line)).join('\n')}\n`
+        );
+        writeFileSync(join(lanePath, '.gitattributes'), 'example diff=alignedtext\n');
+        git(lanePath, 'add', 'example', '.gitattributes');
+        git(lanePath, 'commit', '-m', 'lane attributes select a diff driver');
+        git(lanePath, 'config', 'diff.alignedtext.xfuncname', '^MARKER.*$');
+        const range = call('worker', 'review-diff', 'worker', { sliceId });
+        const bundle = bundleDiff(repository, range.baseSha, range.headSha);
+        expect(Buffer.from(range.patch, 'utf8').equals(bundle)).toBe(true);
+        expect(Buffer.from(range.patchBase64, 'base64').equals(bundle)).toBe(true);
+        expect(createHash('sha256').update(bundle).digest('hex')).toBe(range.digest);
+        const hunkHeaders = range.patch.split('\n').filter((line: string) => line.startsWith('@@'));
+        expect(hunkHeaders.some((line: string) => line.includes('line 11'))).toBe(true);
+        expect(hunkHeaders.some((line: string) => line.includes('MARKER header'))).toBe(false);
+        expect(range.patch).toContain('+line fifteen');
+    }, 60000);
+    it('keeps payload and gitlink bytes in both diffs under shared redaction attributes', () => {
+        const fixture = createFixtureRepository('shared-attributes');
+        const repository = fixture.repository;
+        const lanePath = fixture.worktree;
+        const sharedStore = join(temp, 'shared-attributes-store');
+        const call = (role: string, action: string, actor: string, input: object): any =>
+            cli(role, action, actor, input, sharedStore, undefined, repository);
+        const sliceId = 'shared-slice';
+        call('manager', 'init', 'manager', { projectId: 'shared-attributes-project' });
+        call('manager', 'register', 'manager', {
+            sliceId,
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: lanePath,
+            branch: 'feat/shared-attributes',
+            priority: 'high',
+            budget: 'small',
+        });
+        const sub = join(lanePath, 'sub');
+        mkdirSync(sub);
+        git(sub, 'init', '-b', 'main');
+        git(sub, 'config', 'user.name', 'Fixture');
+        git(sub, 'config', 'user.email', 'fixture@example.invalid');
+        writeFileSync(join(sub, 'file.txt'), 'old submodule\n');
+        git(sub, 'add', 'file.txt');
+        git(sub, 'commit', '-m', 'old submodule');
+        git(lanePath, 'add', 'sub');
+        git(lanePath, 'commit', '-m', 'add gitlink');
+        writeFileSync(join(sub, 'file.txt'), 'new submodule\n');
+        git(sub, 'add', 'file.txt');
+        git(sub, 'commit', '-m', 'new submodule');
+        const newSubHead = git(sub, 'rev-parse', 'HEAD');
+        git(lanePath, 'add', 'sub');
+        git(lanePath, 'commit', '-m', 'advance gitlink');
+        writeFileSync(join(lanePath, 'example'), 'HIDDEN_ATTRIBUTE_PAYLOAD\n');
+        git(lanePath, 'add', 'example');
+        git(lanePath, 'commit', '-m', 'hidden payload');
+        writeFileSync(join(repository, '.git', 'info', 'attributes'), '* -diff\nexample diff=redactedbinary\n');
+        git(repository, 'config', 'diff.redactedbinary.binary', 'true');
+        git(repository, 'config', 'diff.ignoreSubmodules', 'all');
+        const range = call('worker', 'review-diff', 'worker', { sliceId });
+        const bundle = bundleDiff(repository, range.baseSha, range.headSha);
+        const bundleText = bundle.toString('utf8');
+        expect(range.patch).toContain('+HIDDEN_ATTRIBUTE_PAYLOAD');
+        expect(bundleText).toContain('+HIDDEN_ATTRIBUTE_PAYLOAD');
+        expect(range.patch).toContain(`Subproject commit ${newSubHead}`);
+        expect(bundleText).toContain(`Subproject commit ${newSubHead}`);
+        expect(Buffer.from(range.patch, 'utf8').equals(bundle)).toBe(true);
+        expect(createHash('sha256').update(bundle).digest('hex')).toBe(range.digest);
+    }, 60000);
+    it('ignores a lane-writable graft file in both signed and bundle review diffs', () => {
+        const fixture = createFixtureRepository('grafted-range');
+        const repository = fixture.repository;
+        const lanePath = fixture.worktree;
+        const graftStore = join(temp, 'grafted-range-store');
+        const call = (role: string, action: string, actor: string, input: object): any =>
+            cli(role, action, actor, input, graftStore, undefined, repository);
+        const sliceId = 'grafted-slice';
+        call('manager', 'init', 'manager', { projectId: 'grafted-range-project' });
+        call('manager', 'register', 'manager', {
+            sliceId,
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: lanePath,
+            branch: 'feat/grafted-range',
+            priority: 'high',
+            budget: 'small',
+        });
+        writeFileSync(join(lanePath, 'example'), 'real grafted change\n');
+        git(lanePath, 'add', 'example');
+        git(lanePath, 'commit', '-m', 'real grafted change');
+        const baseSha = git(lanePath, 'rev-parse', 'refs/remotes/origin/main');
+        const headSha = git(lanePath, 'rev-parse', 'HEAD');
+        writeFileSync(join(repository, '.git', 'info', 'grafts'), `${baseSha} ${headSha}\n`);
+        const range = call('worker', 'review-diff', 'worker', { sliceId });
+        expect(range.baseSha).toBe(baseSha);
+        expect(range.headSha).toBe(headSha);
+        expect(range.patch).toContain('+real grafted change');
+        expect(range.digest).not.toBe(createHash('sha256').update('').digest('hex'));
+        const session = {
+            configDir: join(temp, 'grafted-range-gh'),
+            env: githubAuthorizationGitEnv(process.env),
+            dispose: () => undefined,
+        };
+        expect(shellPort(session, repository).mergeBase(baseSha, headSha)).toBe(baseSha);
+        const bundle = bundleDiff(repository, range.baseSha, range.headSha);
+        expect(Buffer.from(range.patch, 'utf8').equals(bundle)).toBe(true);
+        expect(Buffer.from(range.patchBase64, 'base64').equals(bundle)).toBe(true);
+        expect(createHash('sha256').update(bundle).digest('hex')).toBe(range.digest);
+        call('worker', 'signoff', 'worker', {
+            sliceId,
+            baseSha: range.baseSha,
+            headSha: range.headSha,
+            digest: range.digest,
+            reviewedFullDiff: true,
+            evidence: 'read the real full diff',
+        });
+        expect(call('worker', 'resume', 'worker', {}).slices[0].signoff.digest).toBe(range.digest);
+    }, 60000);
+    it('signs a review diff larger than 128 MiB within the bundle capture bound', async () => {
+        const fixture = createFixtureRepository('large-review-diff');
+        const repository = fixture.repository;
+        const lanePath = fixture.worktree;
+        const largeStore = join(temp, 'large-review-diff-store');
+        const output = join(temp, 'large-review-diff.json');
+        const call = (role: string, action: string, actor: string, input: object): any =>
+            cli(role, action, actor, input, largeStore, undefined, repository);
+        try {
+            const sliceId = 'large-slice';
+            call('manager', 'init', 'manager', { projectId: 'large-review-diff-project' });
+            call('manager', 'register', 'manager', {
+                sliceId,
+                worker: 'worker',
+                lead: 'lead',
+                coder: 'coder',
+                lane: lanePath,
+                branch: 'feat/large-review-diff',
+                priority: 'high',
+                budget: 'small',
+            });
+            const largeFile = join(lanePath, 'large.txt');
+            const fd = openSync(largeFile, 'w');
+            try {
+                const chunk = Buffer.alloc(1024 * 1024, 'x');
+                writeSync(fd, 'LARGE_DIFF_BEGIN\n');
+                for (let index = 0; index < 129; index += 1) {
+                    writeSync(fd, chunk);
+                }
+                writeSync(fd, '\nLARGE_DIFF_END\n');
+            } finally {
+                closeSync(fd);
+            }
+            git(lanePath, 'add', 'large.txt');
+            git(lanePath, 'commit', '-m', 'add a large text file');
+            const baseSha = git(lanePath, 'rev-parse', 'refs/remotes/origin/main');
+            const headSha = git(lanePath, 'rev-parse', 'HEAD');
+            cliToFile('worker', 'review-diff', 'worker', { sliceId }, largeStore, output, repository);
+            expect(statSync(output).size).toBeGreaterThan(128 * 1024 * 1024);
+            const summary = await scanLargeReviewDiff(output);
+            expect(summary.baseSha).toBe(baseSha);
+            expect(summary.headSha).toBe(headSha);
+            expect(summary.hasBegin).toBe(true);
+            expect(summary.hasEnd).toBe(true);
+            expect(summary.hasBase64).toBe(true);
+            expect(summary.digest).toBe(await streamedDiffDigest(repository, reviewDiffGitArgs(baseSha, headSha)));
+            call('worker', 'signoff', 'worker', {
+                sliceId,
+                baseSha,
+                headSha,
+                digest: summary.digest,
+                reviewedFullDiff: true,
+                evidence: 'read the large full diff',
+            });
+            expect(call('worker', 'resume', 'worker', {}).slices[0].signoff.digest).toBe(summary.digest);
+        } finally {
+            rmSync(output, { force: true });
+            rmSync(lanePath, { recursive: true, force: true });
+            rmSync(repository, { recursive: true, force: true });
+            rmSync(largeStore, { recursive: true, force: true });
+        }
+    }, 180000);
     it('rejects a lane registered from another primary', () => {
         const first = createFixtureRepository('cross-primary-first');
         const second = createFixtureRepository('cross-primary-second');

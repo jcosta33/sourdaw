@@ -196,11 +196,15 @@ describe('review prepare', () => {
             };
             const port = shellPort(session, root);
             expect(port.diff('base', 'head')).toBe(diff);
-            expect(captureBytes).toHaveBeenLastCalledWith('git', ['diff', 'base...head'], {
-                cwd: root,
-                env: session.env,
-                maxBufferBytes: 512 * 1024 * 1024,
-            });
+            expect(captureBytes).toHaveBeenLastCalledWith(
+                'git',
+                ['diff', '--no-ext-diff', '--no-textconv', '--text', '--ignore-submodules=none', 'base...head'],
+                {
+                    cwd: root,
+                    env: session.env,
+                    maxBufferBytes: 512 * 1024 * 1024,
+                }
+            );
             expect(port.numstat('base', 'head')).toEqual(Buffer.from(numstat));
             port.mergeBase('base', 'head');
             port.showFile('head', 'file');
@@ -341,6 +345,7 @@ describe('review prepare', () => {
             'scripts/reviewDossierChain.ts',
             'scripts/reviewDossierReassessed.ts',
             'scripts/reviewDossierViews.ts',
+            'scripts/reviewGitDiff.ts',
             'scripts/reviewRepair.ts',
             'scripts/reviewRiskPolicy.ts',
             'scripts/reviewRoundEscalation.ts',

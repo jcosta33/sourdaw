@@ -491,6 +491,7 @@ describe('installation mint', () => {
             PATH: '/usr/bin',
             GIT_CONFIG_GLOBAL: '/dev/null',
             GIT_CONFIG_SYSTEM: '/dev/null',
+            GIT_GRAFT_FILE: '/dev/null',
             GIT_TERMINAL_PROMPT: '0',
             GIT_SSH_COMMAND: '/usr/bin/false',
             GIT_SSH: '/usr/bin/false',
@@ -1699,6 +1700,7 @@ describe('sterile Git child environments', () => {
             }
             expect(env).toMatchObject({
                 GIT_NO_REPLACE_OBJECTS: '1',
+                GIT_GRAFT_FILE: '/dev/null',
                 GIT_CONFIG_COUNT: '12',
                 GIT_CONFIG_KEY_0: 'core.hooksPath',
                 GIT_CONFIG_VALUE_0: '/dev/null',

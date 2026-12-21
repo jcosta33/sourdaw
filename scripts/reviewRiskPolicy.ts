@@ -208,6 +208,7 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/reviewDossierPublication.ts',
     'scripts/reviewDossierReassessed.ts',
     'scripts/reviewDossierViews.ts',
+    'scripts/reviewGitDiff.ts',
     'scripts/reviewPublicationBinding.ts',
     'scripts/reviewPublicationLegacyIncidents.ts',
     'scripts/reviewPublicationReceiptAdoption.ts',

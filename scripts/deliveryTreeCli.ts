@@ -24,6 +24,7 @@ import {
 import { canonicalBundlePath, verifyBundle } from './deliveryTreeBundle.ts';
 import { canonical, identity, statOf } from './deliveryTreePaths.ts';
 import { AUTHOR_LOCK_REASON, githubAuthorizationGitEnv } from './githubAppIdentity.ts';
+import { captureReviewDiff, writeReviewDiffJson } from './reviewGitDiff.ts';
 
 const [role, action, ...args] = process.argv.slice(2);
 const gitEnvironment = githubAuthorizationGitEnv();
@@ -41,7 +42,7 @@ function git(path: string, ...args: string[]): string {
 function fail(message: string): never {
     throw new Error(message);
 }
-function current(slice: Slice): ExactRange & { patch: string; patchBase64: string } {
+function current(slice: Slice): ExactRange & { patch: Buffer } {
     const path = realpathSync(slice.lane);
     const common = realpathSync(resolve(process.cwd(), git(process.cwd(), 'rev-parse', '--git-common-dir')));
     if (realpathSync(resolve(path, git(path, 'rev-parse', '--git-common-dir'))) !== common) {
@@ -64,20 +65,12 @@ function current(slice: Slice): ExactRange & { patch: string; patchBase64: strin
     }
     const headSha = git(path, 'rev-parse', 'HEAD');
     const baseSha = git(path, 'merge-base', 'refs/remotes/origin/main', headSha);
-    const patch = execFileSync(
-        'git',
-        ['-C', path, 'diff', '--no-ext-diff', '--no-textconv', `${baseSha}...${headSha}`],
-        {
-            maxBuffer: 128 * 1024 * 1024,
-            env: gitEnvironment,
-        }
-    );
+    const patch = captureReviewDiff(primary, baseSha, headSha, gitEnvironment);
     return {
         baseSha,
         headSha,
         digest: createHash('sha256').update(patch).digest('hex'),
-        patch: patch.toString('utf8'),
-        patchBase64: patch.toString('base64'),
+        patch,
     };
 }
 function id(value: unknown): string {
@@ -242,7 +235,7 @@ try {
         if (role !== 'worker' || slice.worker !== actor) {
             fail('only assigned worker can review');
         }
-        process.stdout.write(`${JSON.stringify(current(slice))}\n`);
+        await writeReviewDiffJson(current(slice));
     } else {
         function initialize(tree: Tree | undefined): {
             tree: Tree;
