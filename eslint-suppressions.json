@@ -628,11 +628,6 @@
       "count": 1
     }
   },
-  "src/modules/TimelineEditor/presentations/views/ClipView/KneadEditor.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 1
-    }
-  },
   "src/modules/TimelineEditor/presentations/views/ClipView/WaveformEditor.tsx": {
     "no-void": {
       "count": 2

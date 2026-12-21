@@ -455,7 +455,6 @@
     "src/modules/TimelineEditor/presentations/views/AutomationLane/PitchBendLane.tsx": 600,
     "src/modules/TimelineEditor/presentations/views/ClipView.tsx": 600,
     "src/modules/TimelineEditor/presentations/views/ClipView/AutomationLane.tsx": 600,
-    "src/modules/TimelineEditor/presentations/views/ClipView/KneadEditor.tsx": 920,
     "src/modules/TimelineEditor/presentations/views/ClipView/PianoRollToolbar.tsx": 600,
     "src/modules/TimelineEditor/presentations/views/ClipView/WaveformEditor.tsx": 683,
     "src/modules/TimelineEditor/presentations/views/Inspector/ClipAudioAiSection.tsx": 600,

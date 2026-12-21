@@ -765,7 +765,6 @@
                 "src/modules/TimelineEditor/presentations/views/AutomationLane/PitchBendLane.tsx",
                 "src/modules/TimelineEditor/presentations/views/ClipView.tsx",
                 "src/modules/TimelineEditor/presentations/views/ClipView/AutomationLane.tsx",
-                "src/modules/TimelineEditor/presentations/views/ClipView/KneadEditor.tsx",
                 "src/modules/TimelineEditor/presentations/views/ClipView/PianoRollToolbar.tsx",
                 "src/modules/TimelineEditor/presentations/views/ClipView/WaveformEditor.tsx",
                 "src/modules/TimelineEditor/presentations/views/Inspector/ClipAudioAiSection.tsx",
