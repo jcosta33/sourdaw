@@ -529,6 +529,21 @@ describe('loop and soloSafe undo entries in session reload', () => {
                 level: 'warning',
             },
         ]);
+
+        // Put soloSafe back to the state the retained head expects and retry.
+        const tracksAfter = trackStore.value?.tracks ?? [];
+        trackStore.set({
+            tracks: tracksAfter.map((t) => (t.id === TRACK_ID ? { ...t, soloSafe: true } : t)),
+            selectedTrackId: null,
+        });
+        flushAutomergeStorageWrites();
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(getSoloSafe()).toBe(false);
+        expect(vocalColor()).toBe(originalColor);
+        expect(pastTypes()).toEqual([]);
+        expect(futureTypes()).toEqual(['setSoloSafe', 'setTrackColor']);
+        await notifications.waitForIdle();
+        expect(warnings).toHaveLength(2);
     });
 
     it('keeps a peer-reverted loop-region conflict head retryable on undo and steps over to undo the older track-color edit', async () => {
@@ -571,5 +586,16 @@ describe('loop and soloSafe undo entries in session reload', () => {
                 level: 'warning',
             },
         ]);
+
+        // Put the transport back to the state the retained head expects and retry.
+        patchTransportState({ loopStart: 4, loopEnd: 12, isLooping: false });
+        flushAutomergeStorageWrites();
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(transportStore.value).toMatchObject({ loopStart: 0, loopEnd: 0, isLooping: false });
+        expect(vocalColor()).toBe(originalColor);
+        expect(pastTypes()).toEqual([]);
+        expect(futureTypes()).toEqual(['setLoopRegion', 'setTrackColor']);
+        await notifications.waitForIdle();
+        expect(warnings).toHaveLength(2);
     });
 });

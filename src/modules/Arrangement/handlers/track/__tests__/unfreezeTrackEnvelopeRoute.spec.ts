@@ -1,3 +1,4 @@
+import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 await vi.hoisted(async () => {
@@ -18,7 +19,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     compileVersionedCommandBatchEnvelope,
@@ -33,9 +34,11 @@ import {
 import {
     captureProjectRevision,
     createCrdtDoc,
+    getCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
+    settlePendingProjectWritesAndCaptureRevision,
 } from '#/modules/CrdtDocument/useCases';
 import { configureAudioDeviceRuntimeSink, initEngineDeviceCollaborators } from '#/modules/AudioEngine/useCases';
 
@@ -62,6 +65,21 @@ const frozenDevice = {
     bypassed: false,
     parameterValues: {},
 };
+
+type ProjectRoot = { tracks: NonNullable<typeof trackStore.value> };
+
+function rawTrack(trackId: string) {
+    settlePendingProjectWritesAndCaptureRevision();
+    const document = getCrdtDoc<ProjectRoot>('root');
+    if (!document) {
+        throw new Error('Expected the project document');
+    }
+    const track = Automerge.toJS(document).tracks.tracks.find((candidate) => candidate.id === trackId);
+    if (!track) {
+        throw new Error(`Expected the raw document track ${trackId}`);
+    }
+    return track;
+}
 
 /** The action batch route runs the handler's own validation before anything is written. */
 function runUnfreezeThroughBatch(trackIds: readonly string[]) {
@@ -201,9 +219,39 @@ describe('unfreezeTrack through the action batch route', () => {
 
         expect(result).toMatchObject({ status: 'committed' });
         expect(readTrack('frozen-track')).toMatchObject({ frozen: false, devices: [] });
+        expect(rawTrack('frozen-track')).toMatchObject({ frozen: false, devices: [] });
+        expect(
+            undoHistoryStore.value?.past.map((entry) => (entry.kind === 'action' ? entry.action.type : entry.kind))
+        ).toEqual(['removeDevice', 'unfreezeTrack']);
+        expect(
+            undoHistoryStore.value?.past.map((entry) => (entry.kind === 'action' ? entry.inverseAction : null))
+        ).toMatchObject([
+            {
+                type: 'restoreDevice',
+                payload: { trackId: 'frozen-track', expectedFrozen: true },
+            },
+            {
+                type: 'restoreFreezeState',
+                payload: {
+                    trackId: 'frozen-track',
+                    expected: { frozen: false, freezeState: { status: 'unfrozen' } },
+                    replacement: {
+                        frozen: true,
+                        frozenBufferId: 'freeze-1',
+                        freezeState: { status: 'frozen', freezeId: 'freeze-1', frozenBufferId: 'freeze-1' },
+                    },
+                },
+            },
+        ]);
 
         await expect(undo()).resolves.toEqual({ headConsumed: true });
         expect(readTrack('frozen-track')).toMatchObject({
+            frozen: true,
+            frozenBufferId: 'freeze-1',
+            freezeState: { status: 'frozen', freezeId: 'freeze-1', frozenBufferId: 'freeze-1' },
+            devices: [frozenDevice],
+        });
+        expect(rawTrack('frozen-track')).toMatchObject({
             frozen: true,
             frozenBufferId: 'freeze-1',
             freezeState: { status: 'frozen', freezeId: 'freeze-1', frozenBufferId: 'freeze-1' },
@@ -226,6 +274,25 @@ describe('unfreezeTrack through the action batch route', () => {
             throw new Error('Expected the added device');
         }
         expect(readTrack('frozen-track')).toMatchObject({ frozen: false, devices: [frozenDevice, added] });
+        expect(rawTrack('frozen-track')).toMatchObject({ frozen: false, devices: [frozenDevice, added] });
+        expect(
+            undoHistoryStore.value?.past.map((entry) => (entry.kind === 'action' ? entry.action.type : entry.kind))
+        ).toEqual(['unfreezeTrack', 'addDevice']);
+        expect(
+            undoHistoryStore.value?.past.map((entry) => (entry.kind === 'action' ? entry.inverseAction : null))
+        ).toMatchObject([
+            {
+                type: 'restoreFreezeState',
+                payload: {
+                    trackId: 'frozen-track',
+                    replacement: { frozen: true, frozenBufferId: 'freeze-1' },
+                },
+            },
+            {
+                type: 'removeDevice',
+                payload: { deviceId: added.id, expectedFrozen: false },
+            },
+        ]);
 
         await expect(undo()).resolves.toEqual({ headConsumed: true });
         expect(readTrack('frozen-track')).toMatchObject({
@@ -234,9 +301,20 @@ describe('unfreezeTrack through the action batch route', () => {
             freezeState: { status: 'frozen', freezeId: 'freeze-1', frozenBufferId: 'freeze-1' },
             devices: [frozenDevice],
         });
+        expect(rawTrack('frozen-track')).toMatchObject({
+            frozen: true,
+            frozenBufferId: 'freeze-1',
+            freezeState: { status: 'frozen', freezeId: 'freeze-1', frozenBufferId: 'freeze-1' },
+            devices: [frozenDevice],
+        });
 
         await redo();
         expect(readTrack('frozen-track')).toMatchObject({
+            frozen: false,
+            freezeState: { status: 'unfrozen' },
+            devices: [frozenDevice, added],
+        });
+        expect(rawTrack('frozen-track')).toMatchObject({
             frozen: false,
             freezeState: { status: 'unfrozen' },
             devices: [frozenDevice, added],

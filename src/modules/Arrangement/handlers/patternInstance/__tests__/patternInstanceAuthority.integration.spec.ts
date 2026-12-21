@@ -390,7 +390,8 @@ describe('pattern instance project and replay authority', () => {
     }
 
     it('retains the conflicted pattern-instance head on FIRST Undo and steps over to undo the older track-color edit, preserving the peer note', async () => {
-        const originalColor = material().tracks.tracks.find((track) => track.id === 'destination-track')?.color;
+        const before = material();
+        const originalColor = before.tracks.tracks.find((track) => track.id === 'destination-track')?.color;
         if (originalColor === undefined) {
             throw new Error('Expected destination-track color');
         }
@@ -453,6 +454,27 @@ describe('pattern instance project and replay authority', () => {
                 level: 'warning',
             },
         ]);
+
+        // Remove the collaborator note that caused the conflict, restoring the
+        // state the retained head was described against, and retry the undo.
+        mergePeer((draft) => {
+            const notes = draft.midi.notesByClipId[instance.id]!;
+            const peerNoteIndex = notes.findIndex((note) => note.id === 'first-undo-peer-note');
+            if (peerNoteIndex === -1) {
+                throw new Error('Expected the peer note to remove');
+            }
+            notes.splice(peerNoteIndex, 1);
+        });
+        expect(replayHistory().past.map((entry) => entry.action.type)).toEqual(['createPatternInstance']);
+        await expect(command.undo()).resolves.toEqual({ headConsumed: true });
+        expect(material()).toEqual(before);
+        expect(replayHistory().past).toEqual([]);
+        expect(replayHistory().future.map((entry) => entry.action.type)).toEqual([
+            'createPatternInstance',
+            'setTrackColor',
+        ]);
+        await notifications.waitForIdle();
+        expect(warnings).toHaveLength(2);
     });
 
     it('reuses the canonical versioned identity through repeated real replay and refuses to discard peer notes after Redo', async () => {
