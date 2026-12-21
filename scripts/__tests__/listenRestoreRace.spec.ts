@@ -80,8 +80,14 @@ describe('pnpm listen:restore never switches the output while a live run holds t
             }
         );
         const lines: string[] = [];
+        const recoveries: string[] = [];
 
         const code = runListenRestore({
+            // A double, so a command that recovered on the refused path would not reach the real record.
+            recover: () => {
+                recoveries.push('recover');
+                return null;
+            },
             acquire: () => {
                 throw new HarnessError('Another live capture holds lock: pid 1');
             },
@@ -100,6 +106,7 @@ describe('pnpm listen:restore never switches the output while a live run holds t
         });
 
         expect(code).toBe(2);
+        expect(recoveries).toEqual([]);
         expect(setDefaultOutput).not.toHaveBeenCalled();
         expect(host.output).toBe('Built-in Speakers');
         expect(host.switches.filter((entry) => !entry.startsWith('live run:'))).toEqual([]);

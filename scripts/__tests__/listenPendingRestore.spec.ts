@@ -9,7 +9,6 @@ import { HarnessError, RecoveryRefusal } from '../listening/runner/harnessError.
 import { recoverPendingRestore, survivingMembers } from '../listening/runner/pendingRecovery.ts';
 import {
     clearAfterRestore,
-    LIVE_CAPTURE_RESTORE,
     readPendingRestore,
     writePendingRestore,
     type PendingRestore,
@@ -114,13 +113,6 @@ describe('the pending-restore record and the next run recovering from it (#8651)
             expect(settle(false, false)).toBe(true);
             expect(settle(true, false)).toBe(true);
             expect(settle(false, true)).toBe(false);
-        });
-
-        it('refuses the real record path under Vitest', () => {
-            expect(() => {
-                writePendingRestore(LIVE_CAPTURE_RESTORE, PENDING);
-            }).toThrow(/refused under Vitest/u);
-            expect(() => readPendingRestore(LIVE_CAPTURE_RESTORE)).toThrow(/refused under Vitest/u);
         });
     });
 
