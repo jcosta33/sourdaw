@@ -5140,4 +5140,110 @@ describe('createAutomergeStorage', () => {
         expect(storage.get()).toEqual({ a: 1, b: 9 });
         expect(countPendingAutomergeStorageWrites()).toBe(0);
     });
+
+    it('present-slot hydrate releases a superseded unscoped pending after a deferred baseline so a follow-up write preserves peer edits', () => {
+        const { doc, port } = createTestPort({
+            initialDoc: { state: { a: 1, b: 1 } },
+        });
+        configureAutomergeStoragePort(port);
+        const storage = createAutomergeStorage<{ a: number; b: number }>('root', 'state');
+
+        expect(storage.hydrate?.()).toBe(true);
+
+        const commitTransaction = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 2, b: 2 });
+        });
+        const otherTransaction = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 3, b: 3 });
+        });
+        storage.set({ a: 4, b: 4 });
+        commitTransaction.scope(() => storage.set({ a: 5, b: 5 }));
+        configureAutomergeStoragePort(null);
+        commitTransaction.commit();
+        configureAutomergeStoragePort(port);
+
+        doc.state = { a: 1, b: 9 };
+        expect(storage.hydrate?.()).toBe(true);
+        expect(storage.get()).toEqual({ a: 1, b: 9 });
+
+        storage.set({ ...storage.get()!, a: 5 });
+        doc.state = { a: 1, b: 777 };
+        expect(storage.hydrate?.()).toBe(true);
+        flushAutomergeStorageWrites();
+
+        expect(doc.state).toEqual({ a: 5, b: 777 });
+        expect(storage.get()).toEqual({ a: 5, b: 777 });
+        otherTransaction.abort();
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+    });
+
+    it('settleStaleCommittedWrite releases a superseded unscoped pending after a deferred baseline and reentrant conflict so a follow-up write preserves peer edits', () => {
+        type State = { a: number; b: number };
+        const doc: TestDoc = { state: { a: 1, b: 1 } };
+        let conflictNext = false;
+        let armedGetDocTrigger = false;
+        let conflictCaught = false;
+        let conflictingTransaction!: ReturnType<typeof runWithAutomergeStorageTransaction>;
+        let storage!: ReturnType<typeof createAutomergeStorage<State>>;
+        const port: TestPort = {
+            getDoc: (docId) => {
+                if (docId === 'root' && armedGetDocTrigger) {
+                    armedGetDocTrigger = false;
+                    conflictNext = true;
+                    try {
+                        conflictingTransaction.commit();
+                    } catch (error) {
+                        conflictCaught = error instanceof AutomergeStorageWriteConflictError;
+                    } finally {
+                        conflictNext = false;
+                    }
+                }
+                return doc;
+            },
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ docId, changeFn }) => {
+                if (docId === 'root' && conflictNext) {
+                    doc.state = { a: 1, b: 9 };
+                    throw new AutomergeStorageWriteConflictError('conflict');
+                }
+                changeFn(doc);
+            },
+        };
+        configureAutomergeStoragePort(port);
+        storage = createAutomergeStorage<State>('root', 'state');
+
+        expect(storage.hydrate?.()).toBe(true);
+
+        const committingTransaction = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 2, b: 2 });
+        });
+        conflictingTransaction = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 3, b: 3 });
+        });
+        const deferredTransaction = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ a: 4, b: 4 });
+        });
+        storage.set({ a: 5, b: 5 });
+        deferredTransaction.scope(() => storage.set({ a: 6, b: 6 }));
+        configureAutomergeStoragePort(null);
+        deferredTransaction.commit();
+        configureAutomergeStoragePort(port);
+        committingTransaction.scope(() => storage.set({ a: 7, b: 7 }));
+
+        armedGetDocTrigger = true;
+        committingTransaction.commit();
+        expect(conflictCaught).toBe(true);
+        expect(storage.get()).toEqual({ a: 1, b: 9 });
+        conflictingTransaction.abort();
+
+        storage.set({ ...storage.get()!, a: 5 });
+        doc.state = { a: 1, b: 777 };
+        expect(storage.hydrate?.()).toBe(true);
+        flushAutomergeStorageWrites();
+
+        expect(doc.state).toEqual({ a: 5, b: 777 });
+        expect(storage.get()).toEqual({ a: 5, b: 777 });
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+    });
 });
