@@ -5273,7 +5273,7 @@ describe('reading a clause that states one unmeasured move and nothing else', ()
         readsAs(prompt, [], []);
     });
 
-    it('records a kept clause that prevents a named quality', () => {
+    it('records a keep that prevents a quality the recipe catalog lists', () => {
         const prompt = 'keep the drums from getting punchier';
         readsAs(prompt, [], [unread(prompt, unmeasured('punchier'))]);
     });
