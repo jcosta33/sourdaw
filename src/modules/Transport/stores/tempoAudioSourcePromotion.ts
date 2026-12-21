@@ -4,6 +4,13 @@ import { type TempoSourceClock } from '#/utils/tempoSourceClock';
 
 import { type TempoAudioSourcePromotionSnapshot } from '../events/tempoAudioSourceSnapshots';
 
+import {
+    createTempoSourceOwnerContext,
+    type SourceOwnerValue,
+    type RawSources,
+    type TempoSourceOwner,
+} from './tempoSourceOwnerContext';
+
 export type { TempoSourceClock } from '#/utils/tempoSourceClock';
 
 export type TempoScalarTransition = {
@@ -19,33 +26,6 @@ export type TempoSourceClockPath = {
 
 type RawClock = { readonly transport?: unknown; readonly tempoMap?: unknown };
 
-export type TempoSourceOwner =
-    | {
-          readonly kind: 'clip';
-          readonly trackId: string;
-          readonly collection: 'active' | 'alternative';
-          readonly alternativeId: string;
-          readonly clipId: string;
-      }
-    | { readonly kind: 'take'; readonly trackId: string; readonly laneId: string; readonly takeId: string }
-    | {
-          readonly kind: 'region';
-          readonly trackId: string;
-          readonly laneId: string;
-          readonly takeId: string;
-          readonly startBeat: number;
-          readonly endBeat: number;
-      }
-    | {
-          readonly kind: 'gap';
-          readonly trackId: string;
-          readonly laneId: string;
-          readonly clipId: string;
-          readonly startBeat: number;
-          readonly endBeat: number;
-      };
-type SourceOwnerValue =
-    { readonly present: false } | { readonly present: true; readonly value: Readonly<Record<string, unknown>> };
 export type TempoSourceOwnerWitness = {
     readonly rows: readonly {
         readonly owner: TempoSourceOwner;
@@ -55,93 +35,15 @@ export type TempoSourceOwnerWitness = {
         readonly after: SourceOwnerValue;
     }[];
 };
-type RawSources = { readonly tracks?: unknown; readonly takeLanes?: unknown };
 
-type TempoSourceLaneOwner = Exclude<TempoSourceOwner, { readonly kind: 'clip' }>;
-
-function sourceLaneField(owner: TempoSourceLaneOwner): 'takes' | 'activeCompRegions' | 'baseGapAudioSources' {
-    if (owner.kind === 'take') {
-        return 'takes';
-    }
-    if (owner.kind === 'region') {
-        return 'activeCompRegions';
-    }
-    return 'baseGapAudioSources';
-}
-
-function readAlternativeClips(alternative: unknown): readonly unknown[] | null {
-    if (isRecord(alternative) && Array.isArray(alternative.clips)) {
-        const clips: unknown[] = alternative.clips;
-        return clips;
-    }
-    return null;
-}
-
-function sourceRows(context: RawSources, owner: TempoSourceOwner): readonly unknown[] | null {
-    if (owner.kind === 'clip') {
-        if (!isRecord(context.tracks) || !Array.isArray(context.tracks.tracks)) {
-            return null;
-        }
-        const tracks = context.tracks.tracks.filter((row) => isRecord(row) && row.id === owner.trackId);
-        const track: unknown = tracks.length === 1 ? tracks[0] : null;
-        if (!isRecord(track)) {
-            return null;
-        }
-        if (owner.collection === 'active') {
-            return track.activeAlternativeId === owner.alternativeId && Array.isArray(track.clips) ? track.clips : null;
-        }
-        if (track.activeAlternativeId === owner.alternativeId || !Array.isArray(track.alternatives)) {
-            return null;
-        }
-        const alternatives = track.alternatives.filter((row) => isRecord(row) && row.id === owner.alternativeId);
-        const alternative: unknown = alternatives.length === 1 ? alternatives[0] : null;
-        return readAlternativeClips(alternative);
-    }
-    if (!isRecord(context.takeLanes) || !Array.isArray(context.takeLanes.lanes)) {
-        return null;
-    }
-    const lanes = context.takeLanes.lanes.filter(
-        (row) => isRecord(row) && row.id === owner.laneId && row.trackId === owner.trackId
-    );
-    const lane: unknown = lanes.length === 1 ? lanes[0] : null;
-    if (!isRecord(lane)) {
-        return null;
-    }
-    const field = sourceLaneField(owner);
-    if (owner.kind === 'gap' && !Object.hasOwn(lane, field)) {
-        return [];
-    }
-    return Array.isArray(lane[field]) ? lane[field] : null;
-}
-
-function isSourceOwnerRow(row: unknown, owner: TempoSourceOwner): boolean {
-    if (!isRecord(row)) {
-        return false;
-    }
-    if (owner.kind === 'clip') {
-        return row.id === owner.clipId;
-    }
-    if (owner.kind === 'take') {
-        return row.id === owner.takeId;
-    }
-    const member = owner.kind === 'region' ? row.takeId === owner.takeId : row.clipId === owner.clipId;
-    return member && row.startBeat === owner.startBeat && row.endBeat === owner.endBeat;
-}
+type OwnerRequest = { readonly owner: TempoSourceOwner; readonly fields: readonly string[] };
 
 /** Undefined is invalid location/ambiguity; null is an authenticated absent row. */
 export function readTempoSourceOwner(
     context: RawSources,
     owner: TempoSourceOwner
 ): Readonly<Record<string, unknown>> | null | undefined {
-    const rows = sourceRows(context, owner);
-    if (!rows) {
-        return undefined;
-    }
-    const matches = rows.filter((row) => isSourceOwnerRow(row, owner));
-    if (matches.length === 0) {
-        return null;
-    }
-    return matches.length === 1 && isRecord(matches[0]) ? matches[0] : undefined;
+    return createTempoSourceOwnerContext(context).read(owner);
 }
 
 const SOURCE_OWNER_STRING_FIELDS = new Set([
@@ -224,12 +126,10 @@ function projectSourceOwnerFields(
     return selected;
 }
 
-export function captureTempoSourceOwnerValue(
-    context: RawSources,
-    owner: TempoSourceOwner,
+function captureOwnerRow(
+    row: Readonly<Record<string, unknown>> | null | undefined,
     fields: readonly string[]
 ): SourceOwnerValue | null {
-    const row = readTempoSourceOwner(context, owner);
     if (row === undefined) {
         return null;
     }
@@ -240,107 +140,29 @@ export function captureTempoSourceOwnerValue(
     return value ? { present: true, value } : null;
 }
 
+export function captureTempoSourceOwnerValue(
+    context: RawSources,
+    owner: TempoSourceOwner,
+    fields: readonly string[]
+): SourceOwnerValue | null {
+    return captureOwnerRow(readTempoSourceOwner(context, owner), fields);
+}
+
+export function captureTempoSourceOwnerValues(
+    context: RawSources,
+    requests: readonly OwnerRequest[]
+): readonly (SourceOwnerValue | null)[] {
+    const reader = createTempoSourceOwnerContext(context);
+    return requests.map(({ owner, fields }) => captureOwnerRow(reader.read(owner), fields));
+}
+
 export function tempoSourceOwnerWitnessMatches(
     context: RawSources,
     witness: TempoSourceOwnerWitness,
     side: 'before' | 'read' | 'after'
 ): boolean {
-    return witness.rows.every((row) =>
-        valuesEqual(captureTempoSourceOwnerValue(context, row.owner, row.fields), row[side])
-    );
-}
-
-function replaceSourceOwner<Context extends RawSources>(
-    context: Context,
-    owner: TempoSourceOwner,
-    fields: readonly string[],
-    target: SourceOwnerValue
-): Context | null {
-    const rows = sourceRows(context, owner);
-    if (!rows) {
-        return null;
-    }
-    const old = readTempoSourceOwner(context, owner);
-    if (old === undefined) {
-        return null;
-    }
-    const replacement: Record<string, unknown> = {};
-    for (const [field, value] of Object.entries(old ?? {})) {
-        if (!fields.includes(field)) {
-            replacement[field] = value;
-        }
-    }
-    if (target.present) {
-        Object.assign(replacement, target.value);
-    }
-    const existingIndex = rows.findIndex((row) => isSourceOwnerRow(row, owner));
-    const nextRows = [...rows];
-    if (existingIndex >= 0) {
-        if (target.present) {
-            nextRows.splice(existingIndex, 1, replacement);
-        } else {
-            nextRows.splice(existingIndex, 1);
-        }
-    } else if (target.present) {
-        // A re-key may remove this owner before another slot reads its old
-        // programme. Reinsert only that captured interval in the same ordered
-        // law the region/tile writers use; never reorder unrelated raw rows.
-        let insertionIndex = -1;
-        if (owner.kind === 'region' || owner.kind === 'gap') {
-            insertionIndex = nextRows.findIndex(
-                (row) =>
-                    isRecord(row) &&
-                    (owner.kind === 'region' || row.clipId === owner.clipId) &&
-                    typeof row.startBeat === 'number' &&
-                    row.startBeat > owner.startBeat
-            );
-        }
-        nextRows.splice(insertionIndex < 0 ? nextRows.length : insertionIndex, 0, replacement);
-    }
-    if (owner.kind === 'clip') {
-        const slot = context.tracks;
-        if (!isRecord(slot) || !Array.isArray(slot.tracks)) {
-            return null;
-        }
-        const tracks = slot.tracks.map((track: unknown) => {
-            if (!isRecord(track) || track.id !== owner.trackId) {
-                return track;
-            }
-            if (owner.collection === 'active') {
-                return { ...track, clips: nextRows };
-            }
-            if (!Array.isArray(track.alternatives)) {
-                return track;
-            }
-            return {
-                ...track,
-                alternatives: track.alternatives.map((alternative: unknown) => {
-                    if (isRecord(alternative) && alternative.id === owner.alternativeId) {
-                        return { ...alternative, clips: nextRows };
-                    }
-                    return alternative;
-                }),
-            };
-        });
-        return { ...context, tracks: { ...slot, tracks } };
-    }
-    const slot = context.takeLanes;
-    if (!isRecord(slot) || !Array.isArray(slot.lanes)) {
-        return null;
-    }
-    const field = sourceLaneField(owner);
-    return {
-        ...context,
-        takeLanes: {
-            ...slot,
-            lanes: slot.lanes.map((lane: unknown) => {
-                if (isRecord(lane) && lane.id === owner.laneId && lane.trackId === owner.trackId) {
-                    return { ...lane, [field]: nextRows };
-                }
-                return lane;
-            }),
-        },
-    };
+    const values = captureTempoSourceOwnerValues(context, witness.rows);
+    return witness.rows.every((row, index) => valuesEqual(values[index], row[side]));
 }
 
 /** Value-only source-input projection. Raw FROM is checked separately before
@@ -349,22 +171,21 @@ export function normalizeTempoSourceOwnerContext<Context extends RawSources>(
     context: Context,
     witness?: TempoSourceOwnerWitness
 ): Context | null {
-    if (!witness) {
+    if (!witness || witness.rows.length === 0) {
         return context;
     }
-    let result = context;
+    const original = createTempoSourceOwnerContext(context);
+    const projected = createTempoSourceOwnerContext(context);
     for (const row of witness.rows) {
-        const actual = captureTempoSourceOwnerValue(context, row.owner, row.fields);
+        const actual = captureOwnerRow(original.read(row.owner), row.fields);
         if (![row.before, row.read, row.after].some((value) => valuesEqual(actual, value))) {
             return null;
         }
-        const next = replaceSourceOwner(result, row.owner, row.fields, row.read);
-        if (!next) {
+        if (!projected.replace(row.owner, row.fields, row.read)) {
             return null;
         }
-        result = next;
     }
-    return result;
+    return projected.finish();
 }
 
 export function readTempoSourceClockValue(context: RawClock, tempoChangeId: string | null): number | null {

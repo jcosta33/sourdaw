@@ -1,6 +1,7 @@
 import { getHeads } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { Container } from '#/infra/di/Container';
@@ -126,6 +127,7 @@ describe('replay generated MIDI refuses sparse note arrays before mutating (#487
 
     beforeEach(() => {
         Container.clear();
+        fillAudioEngineToken();
         const notificationEventBus = createEventBus<NotificationEvents>();
         notifications = [];
         unsubscribeFromNotifications = notificationEventBus.on('ui.notify', (notification) => {

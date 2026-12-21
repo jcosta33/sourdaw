@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { takeLaneStore, type Clip, type Device, type Track } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
 import { midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
@@ -33,6 +34,7 @@ import { type NativeGraphWireCommand } from '../../../repositories/nativeGraph/s
 import { offlineDeviceParameterLawState } from '../../../repositories/offlineScheduler/offlineDeviceParameterLawState';
 import { offlineMidiEventProjectorState } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { getCompensationDelay } from '../../latencyCompensation/compensation/getCompensationDelay';
 import { captureOfflineRenderInput } from '../captureOfflineRenderInput';
 import { type NativeOfflineHostedRuntime } from '../nativeOfflineHostedDevice';
@@ -129,6 +131,10 @@ function capturingTransport(frames: number): {
     };
     return { transport: withNativeTimelineMaterialTransport(transport), commands };
 }
+
+beforeEach(() => {
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+});
 
 describe('renderOfflineWithNativeEngine — routing', () => {
     beforeEach(() => {
@@ -240,6 +246,76 @@ describe('renderOfflineWithNativeEngine — routing', () => {
 
         expect(busStrip?.state.soloGated).toBe(true);
         expect(sourceStrip?.state.soloGated).toBe(false);
+    });
+
+    it('creates a silent sink strip for a disabled bus target instead of falling back to master', async () => {
+        const frames = 8;
+        const { transport, commands } = capturingTransport(frames);
+        const feeder = createTrack({
+            id: 'feeder',
+            outputId: 'disabled-bus',
+            sends: [
+                { busId: 'disabled-bus', level: 0.6, preFader: true },
+                { busId: 'enabled-bus', level: 0.4, preFader: false },
+            ] as Track['sends'],
+        });
+        const enabledBus = createTrack({ id: 'enabled-bus', kind: 'bus', outputId: 'hw_out' });
+        const disabledBus = createTrack({
+            id: 'disabled-bus',
+            name: 'Disabled Bus',
+            kind: 'bus',
+            disabled: true,
+            gain: 0.9,
+            sends: [{ busId: 'enabled-bus', level: 0.5, preFader: true }] as Track['sends'],
+        });
+
+        const result = await renderOfflineWithNativeEngine({
+            transport,
+            sampleRate: 48_000,
+            frameCount: frames,
+            durationSeconds: frames / 48_000,
+            masterGainValue: 1,
+            defaultTempo: 120,
+            changes: [],
+            projectPpqEndpoints: ({ startPpq, endPpq, sampleRate }) => {
+                const startSeconds = startPpq * 0.5;
+                const endSeconds = endPpq * 0.5;
+                return {
+                    startSamples: startSeconds * sampleRate,
+                    endSamples: endSeconds * sampleRate,
+                    durationSamples: (endSeconds - startSeconds) * sampleRate,
+                    startSeconds,
+                    endSeconds,
+                    durationSeconds: endSeconds - startSeconds,
+                };
+            },
+            resolveTempoAtBeat: ({ defaultTempo }) => defaultTempo,
+            renderableTracks: [feeder, enabledBus],
+            projectTracks: [feeder, enabledBus, disabledBus],
+            scheduledTracks: [feeder],
+            contributingTrackIds: new Set(['feeder']),
+            soloGatedByTrackId: new Map(),
+            vcaMultiplierByTrackId: new Map(),
+        });
+
+        expect(result.outcome).toBe('rendered');
+        expect(commands).toContainEqual({
+            kind: 'create-bus-strip',
+            busId: 'disabled-bus',
+            name: 'Disabled Bus',
+            devices: [],
+            state: { gain: 0, pan: 0, muted: true, soloGated: true, vcaMultiplier: 1 },
+            honorMuted: true,
+            contributesAudio: false,
+        });
+        expect(commands.filter((command) => command.kind === 'set-track-output')).toEqual([
+            { kind: 'set-track-output', trackId: 'feeder', target: { kind: 'bus', busId: 'disabled-bus' } },
+            { kind: 'set-track-output', trackId: 'enabled-bus', target: { kind: 'master' } },
+            { kind: 'set-track-output', trackId: 'disabled-bus', target: { kind: 'master' } },
+        ]);
+        expect(commands.filter((command) => command.kind === 'add-send')).toEqual([
+            { kind: 'add-send', trackId: 'feeder', busId: 'enabled-bus', tap: 'post-fader', level: 0.4 },
+        ]);
     });
 });
 

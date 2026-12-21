@@ -28,7 +28,6 @@ export function loadCrdtProject({ shouldCommit }: LoadCrdtProjectInput = {}): Pr
             return { loaded: false, snapshot: null };
         }
 
-        resetActionReplayAuthority();
         const snapshot = await loadPersistenceSnapshotFromIdb();
         if (!canCommit()) {
             return { loaded: false, snapshot: null };
@@ -70,6 +69,7 @@ export function loadCrdtProject({ shouldCommit }: LoadCrdtProjectInput = {}): Pr
             shouldCommit: canCommit,
             onInstalled: (headsByDoc) => {
                 installed.headsByDoc = headsByDoc;
+                resetActionReplayAuthority();
             },
         });
         if (!committed || !canCommit()) {

@@ -1,8 +1,8 @@
 import { inject } from '#/infra/di/inject';
 
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { AudioEngineToken } from '../engineAccess/audioEngineToken';
 
-export const setTrackMute = inject({ audioEngine })(
+export const setTrackMute = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function setTrackMute(trackId: string, muted: boolean): void {
             audioEngine.setTrackMute(trackId, muted);

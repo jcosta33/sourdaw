@@ -206,10 +206,9 @@ ceilings use stock native implementations in `.oxlint-plugins.json`. That pass h
 full previous ESLint scopes, including tooling and debt excluded from `.oxlintrc.json`.
 The core IDs remain valid in inline directives. TypeScript-only ceilings, test and E2E
 exemptions, and every size warning path retain their original ordering and severity.
-The literal native warning paths mirror `eslint.size-baseline.mjs`; the integration
-spec asserts exact equality, so editing the canonical burn-down list requires updating
-the native config in the same change. Warning overrides repeat the complete option tuples:
-Oxlint resets severity-only overrides to rule defaults. Preserve the 600/100/4/20 ceilings,
+The native warning paths are the authoritative size list. The integration spec checks
+the complete warning tuples and the growth check compares membership with the merge base.
+Keep every option in the warning override: Oxlint resets severity-only overrides to rule defaults. Preserve the 600/100/4/20 ceilings,
 blank-line and comment skipping, and IIFE checks alongside warning severity. Warnings
 continue to report instead of being disabled.
 
@@ -258,3 +257,7 @@ processes exit. The config and warning specs keep read-only metadata checks and 
 original parser's in-memory compatibility cases.
 Typed fixture probes reset the public TypeScript parser caches after creating a new
 file, so CI's single-run program snapshot includes that file without widening its project.
+
+Native file-wide rule exemptions in `.oxlintrc.json` only shrink against the Git merge base.
+The size-baseline check also preserves their enforcement and rejects new rule/path associations.
+Remove an override when its final path is fixed.

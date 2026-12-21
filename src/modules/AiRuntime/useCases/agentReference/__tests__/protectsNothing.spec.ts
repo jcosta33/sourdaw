@@ -20,9 +20,11 @@ function slot(overrides: Partial<Slot> = {}): Slot {
         memberSeparators: [],
         strict: false,
         closer: null,
+        closerRange: null,
         exempts: false,
         otherwise: false,
         stateVerb: null,
+        skipped: null,
         ...overrides,
     };
 }

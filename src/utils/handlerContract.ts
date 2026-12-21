@@ -97,8 +97,8 @@ export type HandlerValidationContext = {
     /** Command grants this to live executions that can report a re-created device from their owned publication. */
     readonly rebindDeviceHistory?: (owner: HandlerDeviceOwnerChange) => void;
     /**
-     * The batch replays recorded undo or redo steps rather than a fresh request. Only the history replay
-     * executors set it, never a command payload, so a fresh batch is always validated as one.
+     * The command replays recorded history rather than a fresh request. Derived from the replay executor's
+     * entry identity, never from an action payload.
      */
     readonly replaysRecordedHistory?: boolean;
     /** Command-owned pending history identity, never an action argument or persisted capability. */
@@ -123,6 +123,13 @@ export type HandlerValidationContext = {
         readonly isCurrent: () => boolean;
     };
 };
+
+/**
+ * What `isNoop` may read about its dispatch: whether it replays recorded history. A handler whose
+ * no-op answer depends on the rule that resolves its target (fresh request or replay) reads it here;
+ * a missing context means the stricter replay reading.
+ */
+export type HandlerNoopContext = Pick<HandlerValidationContext, 'replaysRecordedHistory'>;
 
 export type HandlerMaterializationContext = Pick<
     HandlerValidationContext,
@@ -174,6 +181,19 @@ type ActionHandlerCommon<Action extends AppAction> = {
     validate?: (action: Action, context: HandlerValidationContext) => boolean;
     /** Why `validate` refused, read only after it has, so the batch conflict names the owner's reason rather than the bare operation. */
     validationRefusalReason?: (action: Action, context: HandlerValidationContext) => string | null;
+    /**
+     * Side-effect free, and read in the atomic preflight only when the action has no inverse. It names why the
+     * action is refused there, so the batch reports that reason instead of the compensation gap. It returns
+     * non-null only when `validate` would refuse the same action in the same context.
+     */
+    compensationRefusalReason?: (action: Action, context: HandlerValidationContext) => string | null;
+    /**
+     * Why a new forward dispatch of this action must not write the clips and tracks it targets (a locked clip,
+     * a frozen track), or null when it may. `executeAppAction` asks it once, after admission and before
+     * `describe`; undo, redo, revert and macro replay skip it. It is a protection check only: `validate`
+     * is still never consulted on a lone dispatch.
+     */
+    admitForwardDispatch?: (action: Action) => string | null;
     /** Explicit action-specific proof that authoritative validation can safely reapply this action after target divergence. */
     canReapplyAfterDivergence?: (action: Action, context?: HandlerValidationContext) => boolean;
     /**
@@ -220,7 +240,7 @@ type ActionHandlerCommon<Action extends AppAction> = {
      */
     afterRedoReplay?: (action: Action) => void;
     /** True when the canonical action is already reflected in project truth. */
-    isNoop?: (action: Action) => boolean;
+    isNoop?: (action: Action, context?: HandlerNoopContext) => boolean;
     /** Owner-provided relationship validation for a persisted forward/inverse/redo entry. */
     validateSessionEntry?: (entry: HandlerSessionActionEntry) => boolean;
     /**

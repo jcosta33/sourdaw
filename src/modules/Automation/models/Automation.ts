@@ -74,10 +74,37 @@ export function createAutomationLane(
     maxValue = 1,
     clipId?: string
 ): AutomationLane {
-    return {
-        // Full UUID (not a 32-bit truncation) so lane ids stay unique across a
-        // persisted/merged project regardless of how many lanes it accumulates.
+    // Keep the full UUID so persisted and merged lanes stay unique.
+    return createAutomationLaneWithId({
         id: `auto-${crypto.randomUUID()}`,
+        trackId,
+        parameterId,
+        parameterName,
+        minValue,
+        maxValue,
+        clipId,
+    });
+}
+
+export function createAutomationLaneWithId({
+    id,
+    trackId,
+    parameterId,
+    parameterName,
+    minValue = 0,
+    maxValue = 1,
+    clipId,
+}: {
+    id: string;
+    trackId: string;
+    parameterId: string;
+    parameterName: string;
+    minValue?: number;
+    maxValue?: number;
+    clipId?: string;
+}): AutomationLane {
+    return {
+        id,
         trackId,
         clipId,
         parameterId,

@@ -1,5 +1,5 @@
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
 import { pendingProjectReplacements } from '../../pendingProjectReplacements';
@@ -814,8 +814,4 @@ describe('pickAndImportProjectFile', () => {
             expect(mocks.notifyUser).not.toHaveBeenCalled();
         });
     });
-});
-
-afterEach(() => {
-    projectOriginalMediaPort.configure(null);
 });

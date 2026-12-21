@@ -72,6 +72,7 @@ const midiReplayProducerByActionType: {
     setLoopEnabled: producesNothing,
     setMetronomeEnabled: producesNothing,
     restoreLoopRegion: producesNothing,
+    restoreTimeSignatureChanges: producesNothing,
     addClip: producesClip,
     moveClip: producesNothing,
     restoreClipPlacement: producesNothing,

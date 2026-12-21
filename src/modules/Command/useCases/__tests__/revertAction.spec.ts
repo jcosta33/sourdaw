@@ -134,6 +134,7 @@ describe('revertAction', () => {
         expect(order).toEqual(['execute', 'mark']);
         expect(mocks.execute_app_action).toHaveBeenCalledWith(inverse_action, {
             undoEntryId: entry.id,
+            replaysRecordedAction: true,
             source: entry.source,
             groupLabel: `Reverted: ${entry.label}`,
             onCommitted: expect.any(Function),

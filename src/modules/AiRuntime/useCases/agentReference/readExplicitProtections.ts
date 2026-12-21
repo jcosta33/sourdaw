@@ -1,7 +1,7 @@
 import { type ProjectContext } from '../../models/ProjectContext';
 
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
-import { protectionAccumulator, type ProtectionAccumulator } from './protectionAccumulator';
+import { protectionAccumulator, type Accumulator } from './protectionAccumulator';
 import { protectionCandidates } from './protectionCandidates';
 import {
     CONNECTIVE_WORDS,
@@ -16,11 +16,15 @@ import {
 } from './protectionObjectForms';
 import { RESERVED_SELECTION, SELECTION_PHRASES } from './protectionSelectionPhrases';
 import { protectsNothing } from './protectsNothing';
+import { heldCloserConsumption } from './readHeldCloserConsumption';
+import { protectionMemberRanges, type MemberRange } from './readProtectionMemberEnd';
 import { readProtectionPromptMasks } from './readProtectionPromptMasks';
 import { PROTECTION_VERB, protectionSlots, type Range, type Slot } from './readProtectionSlots';
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
 import { readRoleFamilyProtection, type RoleTrackIds } from './readRoleFamilyProtection';
+import { slotReferences, type NamedRange } from './readSlotReferences';
 import { blankTrackPositions, readTrackPosition, statesTrackPosition } from './readTrackPosition';
+import { unreadHeldClauses } from './readUnreadHeldClauses';
 import { resolveWorkflowTrackIds } from './resolveWorkflowTrackIds';
 import { type BoundMember, type SelectionMember, type SlotReading } from './SlotReading';
 
@@ -51,6 +55,12 @@ export type ProtectionReading = {
     resolvedTrackClauses: Range[];
     /** Every reference of a protection that names a project object by one of the object forms and binds to none. */
     unresolved: string[];
+    /**
+     * Each held-state word (`locked`, `frozen`, `fixed`, `safe`, `as it was`, `as they were`) after a protection or
+     * stay verb that this reader did not read as a closer, as the original request's text from the verb through the
+     * word. A protection phrased in a way the reader does not understand, which a caller refuses rather than drops.
+     */
+    unreadHeldClauses: string[];
     /** Tracks a protection leaves wholly alone: bound by name, through the selection, or as a VCA group's members. */
     protectedTrackIds: string[];
     /** The part of `protectedTrackIds` a protection names by track name alone. */
@@ -65,8 +75,9 @@ export type ProtectionReading = {
 };
 
 const { isControl, readObjectForm, readTokens } = protectionObjectForms;
+const { createAccumulator, exemptControls, protectBoundMembers, protectControls, readControlActions } =
+    protectionAccumulator;
 
-const MEMBER_SEPARATOR = /\s*,\s*|\s+(?:and|or|as\s+well\s+as|along\s+with|together\s+with|plus)\s+|\s*&\s*/giu;
 const PROTECTION_VERB_WORD = new RegExp(String.raw`^${PROTECTION_VERB}$`, 'u');
 
 type MemberReading =
@@ -169,7 +180,6 @@ function readMember(input: MemberInput): MemberReading {
     return { kind: 'ignore' };
 }
 
-type MemberRange = Range & { afterThen: boolean; resetsOwner: boolean };
 type SlotMemberState = {
     reading: SlotReading;
     namedBefore: boolean;
@@ -178,7 +188,6 @@ type SlotMemberState = {
     stateVerbWaits: boolean;
     lastOwner: { controls: string[] } | null;
 };
-type NamedRange = Range & { denotes: ReadonlySet<string> };
 
 /** Whether every token belongs to one track owner and its controls, or to a control waiting for its owner. */
 function fullyStatesTrackMember(tokens: readonly Token[]): boolean {
@@ -230,32 +239,6 @@ function readBoundTrackMember(
         complete: owners.length === only.denotes.size,
         uniqueOwner: only.denotes.size === 1,
     };
-}
-
-/** Split the original UTF16 slot at list members, retaining then boundaries that reset control ownership. */
-function readMemberRanges(masked: string, slot: Slot): MemberRange[] {
-    const separators = [
-        ...Array.from(masked.slice(slot.start, slot.end).matchAll(MEMBER_SEPARATOR), (separator) => ({
-            start: slot.start + separator.index,
-            end: slot.start + separator.index + separator[0].length,
-            continues: false,
-        })),
-        ...slot.memberSeparators
-            .filter((separator) => separator.start >= slot.start && separator.end <= slot.end)
-            .map((separator) => ({ ...separator, continues: true })),
-    ].toSorted((left, right) => left.start - right.start);
-    const bounds: MemberRange[] = [];
-    let start = slot.start;
-    let afterThen = false;
-    let resetsOwner = false;
-    for (const separator of separators) {
-        bounds.push({ start, end: separator.start, afterThen, resetsOwner });
-        start = separator.end;
-        afterThen ||= separator.continues;
-        resetsOwner = separator.continues;
-    }
-    bounds.push({ start, end: slot.end, afterThen, resetsOwner });
-    return bounds;
 }
 
 function parseSlotMember(input: {
@@ -381,6 +364,53 @@ function applyOwnerMember(
     }
 }
 
+/** What a member can change in a slot's reading, as one comparable text: any difference means it read something. */
+function readingSignature(state: SlotMemberState): string {
+    const { bound, selection, controls, unresolved, unreadContinuations } = state.reading;
+    const ownedControls = [...bound, ...selection].map((member) => member.controls.length);
+    return [
+        bound.length,
+        selection.length,
+        controls.length,
+        unresolved.length,
+        unreadContinuations.length,
+        state.pendingControls.length,
+        ...ownedControls,
+    ].join(',');
+}
+
+/** What one member leaves for the held closers: the closer it shed, and whether its list leaves a named member unread. */
+function recordMemberClosers(input: {
+    state: SlotMemberState;
+    masked: string;
+    range: MemberRange;
+    references: readonly NamedRange[];
+    namesBoundToken: boolean;
+    readSomething: boolean;
+    parked: boolean;
+}): void {
+    const { state, masked, range, readSomething, parked } = input;
+    const { reading } = state;
+    // A closer a member shed counts as read only when that member read something. The guard below is a backstop
+    // behind `namedMemberUnread`, which already withholds held closers for every member that reads nothing, so no
+    // prompt reaches it alone.
+    reading.lastMemberRead = readSomething;
+    if (reading.lastMemberRead) {
+        reading.strippedClosers.push(range.stripped);
+    }
+    reading.namedMemberUnread ||= heldCloserConsumption.leavesHeldCloserUnread({
+        masked,
+        range,
+        namesBoundToken: input.namesBoundToken,
+        references: input.references,
+        readNothing: !readSomething || parked,
+    });
+    // A member parked after `then` changes the signature but protects nothing.
+    if (readSomething && !parked) {
+        reading.readRanges.push({ start: range.start, end: range.end });
+    }
+}
+
 function readSlotMembers(input: {
     prompt: string;
     blanked: string;
@@ -397,14 +427,18 @@ function readSlotMembers(input: {
         complete: true,
         everyOwnerBinds: true,
         uniqueTrackOwners: true,
-        nonTrackReferences: readNonTrackReferences(slot, references, trackIds, context),
+        nonTrackReferences: slotReferences.readNonTrackReferences(slot, references, trackIds, context),
         unreadContinuations: [],
+        strippedClosers: [],
+        lastMemberRead: true,
+        namedMemberUnread: false,
+        readRanges: [],
         unresolved: [],
         selection: [],
         bound: [],
         controls: [],
     };
-    const bounds = readMemberRanges(masked, slot);
+    const bounds = protectionMemberRanges.read(masked, slot);
     // Controls listed before their owner ("the fader and pan of Vocals") wait for it; ones after an owner that
     // names a control ("the Vocals pan and fader") join it. An owner protected whole never narrows to them. A
     // negated state verb waits first, as a control listed before the first owner ("don't mute and solo Keys").
@@ -423,7 +457,25 @@ function readSlotMembers(input: {
             state.lastOwner = null;
         }
         const parsed = parseSlotMember({ prompt, blanked, masked, slot, range, objects, familyTrackIds });
+        const before = readingSignature(state);
+        const parkedBefore = reading.unreadContinuations.length;
         applySlotMember(state, range, parsed, references, trackIds);
+        // A member parked as an unread continuation after `then` changes the signature but protects nothing.
+        const parked = reading.unreadContinuations.length > parkedBefore;
+        recordMemberClosers({
+            state,
+            masked,
+            range,
+            references,
+            namesBoundToken: parsed.tokens.some(isBoundToken),
+            readSomething: readingSignature(state) !== before,
+            parked,
+        });
+        reading.namedMemberUnread ||= heldCloserConsumption.leavesHeldCloserUnreadForLeadingControl(masked, range, {
+            kind: parsed.member.kind,
+            controls: parsed.member.kind === 'bound' ? parsed.member.controls : [],
+            complete: parsed.complete,
+        });
     }
     const unclaimed = readUnclaimedControls(state);
     if (slot.memberSeparators.length > 0 && unclaimed.length > 0) {
@@ -454,23 +506,6 @@ function readStateControls(slot: Slot): string[] {
     return slot.stateVerb === null ? [] : [slot.stateVerb];
 }
 
-/** The project references a slot states that name something other than tracks and VCA groups with members. */
-function readNonTrackReferences(
-    slot: Slot,
-    references: readonly NamedRange[],
-    trackIds: ReadonlySet<string>,
-    context: ProjectContext
-): Range[] {
-    const groupIds = new Set(
-        (context.vcaGroups ?? []).filter((group) => group.trackIds.length > 0).map(({ id }) => id)
-    );
-    const namesTracks = (id: string) => trackIds.has(id) || groupIds.has(id);
-    const stated = references.filter((reference) => reference.start >= slot.start && reference.end <= slot.end);
-    return stated
-        .filter((reference) => !Array.from(reference.denotes).every(namesTracks))
-        .map(({ start, end }) => ({ start, end }));
-}
-
 /** Gives an owner naming a control the controls listed before it, and returns it when later controls may join it. */
 function adoptControls<Owner extends { controls: string[] }>(owner: Owner, pending: readonly string[]): Owner | null {
     if (owner.controls.length === 0) {
@@ -498,7 +533,7 @@ type SelectionContext = { context: ProjectContext; targetTrackIds: ReadonlySet<s
 function readSelectionMembers(
     selection: readonly SelectionMember[],
     where: SelectionContext,
-    found: ProtectionAccumulator
+    found: Accumulator
 ): void {
     const { context, targetTrackIds, protects } = where;
     const selectedTrack = context.tracks.find((track) => track.id === context.selectedTrackId);
@@ -515,35 +550,18 @@ function readSelectionMembers(
             // "it" and "its" point at the request's one named target, whose own change a bare protection of it cannot forbid.
             const namesOperations =
                 member.controls.length > 0 &&
-                member.controls.every((control) => protectionAccumulator.readControlActions(control) !== undefined);
+                member.controls.every((control) => readControlActions(control) !== undefined);
             if (protects && namesOperations) {
-                protectionAccumulator.protectControls(found, ownTarget, member.controls);
+                protectControls(found, ownTarget, member.controls);
             }
             continue;
         }
         if (!bindsToSelection(member.scope, selectedTrack !== undefined, context)) {
             found.unresolved.add(member.phrase);
         } else if (protects && selectedTrack !== undefined) {
-            protectionAccumulator.protectControls(found, selectedTrack.id, member.controls);
+            protectControls(found, selectedTrack.id, member.controls);
         }
     }
-}
-
-/** The member tracks of every VCA group the slot names. */
-function readVcaMemberTracks(
-    references: readonly NamedRange[],
-    slot: Range,
-    vcaGroups: ReadonlyMap<string, readonly string[]>,
-    unreadContinuations: readonly Range[]
-): string[] {
-    return references
-        .filter(
-            (reference) =>
-                reference.start >= slot.start &&
-                reference.end <= slot.end &&
-                !unreadContinuations.some((range) => reference.start < range.end && reference.end > range.start)
-        )
-        .flatMap((reference) => Array.from(reference.denotes).flatMap((id) => vcaGroups.get(id) ?? []));
 }
 
 function hasResolvedTrackOwners(reading: SlotReading, requireUniqueTrackOwners: boolean | undefined): boolean {
@@ -593,20 +611,22 @@ function readProtectionClauses(
     const { blanked, masked, references, scanned } = readProtectionPromptMasks(prompt, context, RESERVED_SELECTION);
     const vcaGroups = new Map((context.vcaGroups ?? []).map((group) => [group.id, group.trackIds]));
     // Keep each protection separate until its own carve-out is read, so it cannot relax an earlier clause.
-    const readings: ProtectionAccumulator[] = [];
+    const readings: Accumulator[] = [];
     const resolvedTrackClauses: Range[] = [];
     const inertClauses: Range[] = [];
     const resolvedStateClauses: Range[] = [];
-    let found = protectionAccumulator.create();
+    let found = createAccumulator();
     const slots = protectionSlots.read(masked);
     const objects = protectionCandidates.protectableObjects(context);
     const familyTrackIds: RoleTrackIds = (predicate) =>
         resolveWorkflowTrackIds(context, 'protection-role', { all: [predicate] });
     const targetTrackIds = readRequestTargetTrackIds(references, slots, context, scanned);
     let wholeBeforeCarveOut: string[] = [];
+    const closerReads: { consumed: Range[]; withheld: Range[] }[] = [];
+    const skippedStretches = heldCloserConsumption.skippedStretches(prompt, scanned, masked);
     for (const slot of slots) {
         if (!slot.exempts) {
-            found = protectionAccumulator.create();
+            found = createAccumulator();
             readings.push(found);
         }
         const reading = readSlotMembers({
@@ -619,21 +639,30 @@ function readProtectionClauses(
             objects,
             familyTrackIds,
         });
+        skippedStretches.record(slot, reading);
         for (const reference of reading.unresolved) {
             found.unresolved.add(reference);
         }
+        // A slot that states members but binds no object ("keep the Overall Level locked") consumes no closers.
+        const slotProtectsNothing = protectsNothing(slot, masked, reading);
+        closerReads.push(heldCloserConsumption.consume(slot, reading, slotProtectsNothing, masked));
         readSelectionMembers(reading.selection, { context, targetTrackIds, protects: !slot.exempts }, found);
         const carvesOutTrack = slot.exempts && wholeBeforeCarveOut.length > 0 && reading.controls.length > 0;
         if (slot.exempts) {
-            protectionAccumulator.exemptControls(found, wholeBeforeCarveOut, reading.controls);
+            exemptControls(found, wholeBeforeCarveOut, reading.controls);
         }
         wholeBeforeCarveOut = [];
         if (!slot.exempts && slot.strict) {
             // "Leave the Drums alone otherwise" keeps everything but the request's own targets.
-            protectionAccumulator.protectBoundMembers(reading.bound, found, targetTrackIds, slot.otherwise);
+            protectBoundMembers(reading.bound, found, targetTrackIds, slot.otherwise);
             const stateControls = readStateControls(slot);
-            for (const trackId of readVcaMemberTracks(references, slot, vcaGroups, reading.unreadContinuations)) {
-                protectionAccumulator.protectControls(found, trackId, stateControls);
+            for (const trackId of slotReferences.readVcaMemberTracks(
+                references,
+                slot,
+                vcaGroups,
+                reading.unreadContinuations
+            )) {
+                protectControls(found, trackId, stateControls);
             }
             wholeBeforeCarveOut = [...found.wholeTrackIds];
         }
@@ -647,13 +676,42 @@ function readProtectionClauses(
             resolvedTrackClauses.push(slot.completeRange);
         }
         resolvedStateClauses.push(...readResolvedStateClause(slot, reading));
-        if (protectsNothing(slot, masked, reading)) {
+        if (slotProtectsNothing) {
             inertClauses.push(slot.clause);
         }
     }
-    const protections: ProtectionReading = {
+    const heldClauses = unreadHeldClauses.read(
+        prompt,
+        masked,
+        closerReads.flatMap((read) => read.consumed),
+        closerReads.flatMap((read) => read.withheld)
+    );
+    const stateClauses = slots.filter((slot) => slot.stateVerb !== null).map((slot) => slot.clause);
+    return {
+        reading: composeProtectionReading(readings, resolvedTrackClauses, heldClauses),
+        inertClauses,
+        stateClauses,
+        resolvedStateClauses,
+    };
+}
+
+/** The clause of a negated state verb whose every member binds an owner, leaving none unread or handed off. */
+function readResolvedStateClause(slot: Slot, reading: SlotReading): Range[] {
+    const owners = reading.bound.length + reading.selection.length;
+    const resolves = reading.everyOwnerBinds && reading.unreadContinuations.length === 0 && owners > 0;
+    return slot.stateVerb !== null && resolves ? [slot.clause] : [];
+}
+
+/** The protection reading every clause's accumulated protections add up to. */
+function composeProtectionReading(
+    readings: readonly Accumulator[],
+    resolvedTrackClauses: Range[],
+    heldClauses: string[]
+): ProtectionReading {
+    return {
         resolvedTrackClauses,
         unresolved: [...new Set(readings.flatMap((reading) => [...reading.unresolved]))],
+        unreadHeldClauses: heldClauses,
         protectedTrackIds: [
             ...new Set(readings.flatMap((reading) => [...reading.wholeTrackIds, ...reading.namedTrackIds])),
         ],
@@ -663,13 +721,4 @@ function readProtectionClauses(
             ...reading.complements,
         ]),
     };
-    const stateClauses = slots.filter((slot) => slot.stateVerb !== null).map((slot) => slot.clause);
-    return { reading: protections, inertClauses, stateClauses, resolvedStateClauses };
-}
-
-/** The clause of a negated state verb whose every member binds an owner, leaving none unread or handed off. */
-function readResolvedStateClause(slot: Slot, reading: SlotReading): Range[] {
-    const owners = reading.bound.length + reading.selection.length;
-    const resolves = reading.everyOwnerBinds && reading.unreadContinuations.length === 0 && owners > 0;
-    return slot.stateVerb !== null && resolves ? [slot.clause] : [];
 }

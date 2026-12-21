@@ -3,6 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
+import { createStore } from '#/infra/store/createStore';
+import {
+    configureAutomergeStoragePort,
+    countPendingAutomergeStorageWrites,
+    createAutomergeStorage,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import {
     type ConfirmPayload,
     type NotifyPayload,
@@ -133,6 +140,8 @@ describe('redo', () => {
     });
 
     afterEach(() => {
+        flushAutomergeStorageWrites();
+        configureAutomergeStoragePort(null);
         unsubscribeFromNotifications();
         Container.clear();
     });
@@ -145,7 +154,12 @@ describe('redo', () => {
 
         const [executedAction, options] = mocks.executeAppAction.mock.calls[0]!;
         expect(executedAction).toEqual({ type: 'togglePlayback' });
-        expect(options).toMatchObject({ skipUndo: true, skipMacroRecording: true, source: 'manual' });
+        expect(options).toMatchObject({
+            skipUndo: true,
+            skipMacroRecording: true,
+            replaysRecordedAction: true,
+            source: 'manual',
+        });
         expect(typeof options?.onCommitted).toBe('function');
         expect(mocks.recordAction).toHaveBeenCalledOnce();
         expect(mocks.recordAction).toHaveBeenCalledWith(entry.action);
@@ -207,6 +221,7 @@ describe('redo', () => {
             undoEntryId: entry.id,
             skipUndo: true,
             skipMacroRecording: true,
+            replaysRecordedAction: true,
             source: 'ai',
             onCommitted: expect.any(Function),
         });
@@ -249,6 +264,7 @@ describe('redo', () => {
             undoEntryId: entry.id,
             skipUndo: true,
             skipMacroRecording: true,
+            replaysRecordedAction: true,
             source: 'ai',
             onCommitted: expect.any(Function),
         });
@@ -511,5 +527,79 @@ describe('redo', () => {
         };
         await redo({ onCommitted });
         expect(onCommitted).toHaveBeenCalledOnce();
+    });
+
+    it('keeps callback CRDT writes deferred when no sibling entry carries prepareSiblingReplay', async () => {
+        const doc: Record<string, unknown> = { editingTool: { tool: 'select' } };
+        configureAutomergeStoragePort({
+            getDoc: () => doc,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => {
+                changeFn(doc);
+            },
+        });
+        const storage = createAutomergeStorage<{ tool: string }>('root', 'editingTool');
+        storage.hydrate?.();
+        const store = createStore<{ tool: string }>({
+            storage,
+            initialData: { tool: 'select' },
+        });
+
+        const entry = callbackEntry({
+            id: 'cb-redo-deferred',
+            redo: () => {
+                store.set({ tool: 'marquee' });
+            },
+        });
+        mocks.undoStoreValue.value = { past: [], future: [entry] };
+
+        await redo();
+
+        expect(doc.editingTool).toEqual({ tool: 'select' });
+        expect(countPendingAutomergeStorageWrites()).toBe(1);
+
+        flushAutomergeStorageWrites();
+        expect(doc.editingTool).toEqual({ tool: 'marquee' });
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+    });
+
+    it('commits callback CRDT writes synchronously before afterReplay when a sibling carries prepareSiblingReplay', async () => {
+        const doc: Record<string, unknown> = { editingTool: { tool: 'select' } };
+        configureAutomergeStoragePort({
+            getDoc: () => doc,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => {
+                changeFn(doc);
+            },
+        });
+        const storage = createAutomergeStorage<{ tool: string }>('root', 'editingTool');
+        storage.hydrate?.();
+        const store = createStore<{ tool: string }>({
+            storage,
+            initialData: { tool: 'select' },
+        });
+
+        let observedInAfterReplay: unknown;
+        const sibling = callbackEntry({
+            id: 'sibling-observer',
+            prepareSiblingReplay: () => () => {
+                observedInAfterReplay = structuredClone(doc.editingTool);
+            },
+        });
+        const entry = callbackEntry({
+            id: 'cb-redo-sync',
+            redo: () => {
+                store.set({ tool: 'marquee' });
+            },
+        });
+        mocks.undoStoreValue.value = { past: [sibling], future: [entry] };
+
+        await redo();
+
+        expect(doc.editingTool).toEqual({ tool: 'marquee' });
+        expect(observedInAfterReplay).toEqual({ tool: 'marquee' });
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
     });
 });

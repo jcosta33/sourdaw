@@ -1,5 +1,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { createAppError } from '#/infra/errors/createAppError';
 import { trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
@@ -9,6 +11,7 @@ import {
     restoreTransportSnapshot,
 } from '#/modules/Transport/useCases';
 
+import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
 import { configureOfflineMidiEventProjection } from '../configureOfflineMidiEventProjection';
 import { configureOfflinePpqEndpointProjection } from '../configureOfflinePpqEndpointProjection';
 import { exportStems } from '../exportStems';
@@ -149,9 +152,18 @@ vi.mock('../offlineRender/resolveRenderContext', () => ({
 }));
 
 vi.mock('#/modules/Routing/stores', () => ({
+    clapAuxReturnKey: () => 'null',
+    readClapAuxReturn: (busId: string) => {
+        const route = offlineRenderMocks.clapAuxReturnStore.value.route;
+        return route?.busId === busId ? route : null;
+    },
     readClapAuxReturnWitness: vi.fn(() => undefined),
     sidechainStore: offlineRenderMocks.sidechainStore,
-    clapAuxReturnStore: offlineRenderMocks.clapAuxReturnStore,
+    getClapAuxReturns: () => {
+        const route = offlineRenderMocks.clapAuxReturnStore.value.route;
+        return route ? [route] : [];
+    },
+    readPersistedClapAuxReturn: () => offlineRenderMocks.clapAuxReturnStore.value.route ?? undefined,
 }));
 
 vi.mock('../../repositories/offlineRouting/connectOfflineSidechainRoutes', () => ({
@@ -215,6 +227,7 @@ function createRenderContext(tracks: unknown[] | null) {
 type FakeStemContext = {
     sampleRate: number;
     destination: object;
+    createGain: () => object;
     suspend: ReturnType<typeof vi.fn<(time: number) => Promise<void>>>;
     resume: ReturnType<typeof vi.fn<() => Promise<void>>>;
     close: ReturnType<typeof vi.fn<() => Promise<void>>>;
@@ -240,6 +253,7 @@ function createFakeStemContext(finishOnResume = true): FakeStemContext {
     return {
         sampleRate: 44_100,
         destination: {},
+        createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
         suspend: vi.fn(() => checkpointReached),
         resume: vi.fn(() => {
             if (finishOnResume) {
@@ -309,6 +323,8 @@ function capturedClapAuxProject(tracks: Track[]): OfflineRenderProjectSource {
 describe('exportStems', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext(null));
         offlineRenderMocks.sidechainStore.value = { routes: [] };
         configureOfflineMidiEventProjection({
@@ -334,6 +350,24 @@ describe('exportStems', () => {
                 durationSeconds: endPpq - startPpq,
             }),
         });
+    });
+
+    it('refuses a paired capture when the first return is dormant and the second Bus is active', async () => {
+        const { source, ordinary } = clapAuxExportTracks();
+        const second = { ...clapAuxReturn, busId: 'return-b', portId: 81 };
+        const bus = createTrack({ id: second.busId, name: 'Return B', kind: 'bus' });
+        const project = {
+            ...capturedClapAuxProject([source, bus, ordinary]),
+            clapAuxReturn: [clapAuxReturn, second] as const,
+        };
+
+        const { resolveRenderContext } = await vi.importActual<typeof import('../offlineRender/resolveRenderContext')>(
+            '../offlineRender/resolveRenderContext'
+        );
+        offlineRenderMocks.resolveRenderContext.mockImplementationOnce(resolveRenderContext);
+        expect(() => captureOfflineRenderInput({ durationBeats: 4 }, { project })).toThrow(
+            'Audio export cannot include the CLAP auxiliary return on Return B.'
+        );
     });
 
     it('refuses stems with both live auxiliary return endpoints', async () => {
@@ -403,7 +437,10 @@ describe('exportStems', () => {
         vi.stubGlobal(
             'OfflineAudioContext',
             vi.fn(function OfflineContext() {
-                return { destination: {} };
+                return {
+                    destination: {},
+                    createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                };
             })
         );
         offlineRenderMocks.clapAuxReturnStore.value.route = clapAuxReturn;
@@ -467,7 +504,7 @@ describe('exportStems', () => {
             readonly destination = {};
             readonly sampleRate = 44_100;
             createGain() {
-                return { gain: { value: 1 }, connect: vi.fn() };
+                return { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() };
             }
             createStereoPanner() {
                 return { pan: { value: 0 }, connect: vi.fn() };
@@ -551,7 +588,10 @@ describe('exportStems', () => {
         });
         offlineRenderMocks.renderWithTimeout.mockResolvedValue(renderedBuffer);
         const OfflineContext = vi.fn(function OfflineContext() {
-            return { destination: {} };
+            return {
+                destination: {},
+                createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+            };
         });
         vi.stubGlobal('OfflineAudioContext', OfflineContext);
 
@@ -578,7 +618,12 @@ describe('exportStems', () => {
         expect(offlineRenderMocks.connectOfflineToasterPadRoutes).toHaveBeenCalledWith(
             expect.objectContaining({ tracks: groupedTracks })
         );
-        expect(childOutput.connect).toHaveBeenCalledWith(parentInput);
+        const padLeaf = childOutput.connect.mock.calls[0]![0] as {
+            gain: { value: number };
+            connect: ReturnType<typeof vi.fn>;
+        };
+        expect(padLeaf.gain.value).toBe(1);
+        expect(padLeaf.connect).toHaveBeenCalledWith(parentInput, 0, 0);
         expect(offlineRenderMocks.scheduleTrackClips).toHaveBeenNthCalledWith(
             1,
             expect.objectContaining({
@@ -616,7 +661,10 @@ describe('exportStems', () => {
         vi.stubGlobal(
             'OfflineAudioContext',
             vi.fn(function OfflineContext() {
-                return { destination: {} };
+                return {
+                    destination: {},
+                    createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                };
             })
         );
 
@@ -668,7 +716,10 @@ describe('exportStems', () => {
         vi.stubGlobal(
             'OfflineAudioContext',
             vi.fn(function OfflineContext() {
-                return { destination: {} };
+                return {
+                    destination: {},
+                    createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                };
             })
         );
 
@@ -719,7 +770,10 @@ describe('exportStems', () => {
         vi.stubGlobal(
             'OfflineAudioContext',
             vi.fn(function OfflineContext() {
-                return { destination: {} };
+                return {
+                    destination: {},
+                    createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                };
             })
         );
 
@@ -762,7 +816,10 @@ describe('exportStems', () => {
         vi.stubGlobal(
             'OfflineAudioContext',
             vi.fn(function OfflineContext() {
-                return { destination: {} };
+                return {
+                    destination: {},
+                    createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                };
             })
         );
 
@@ -819,7 +876,10 @@ describe('exportStems', () => {
         vi.stubGlobal(
             'OfflineAudioContext',
             vi.fn(function OfflineContext() {
-                return { destination: {} };
+                return {
+                    destination: {},
+                    createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                };
             })
         );
 
@@ -880,7 +940,10 @@ describe('exportStems', () => {
             vi.stubGlobal(
                 'OfflineAudioContext',
                 vi.fn(function OfflineContext() {
-                    return { destination: { id: 'destination' } };
+                    return {
+                        destination: { id: 'destination' },
+                        createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                    };
                 })
             );
         }
@@ -944,6 +1007,9 @@ describe('exportStems', () => {
                             modulesByContext.get(this)!.add(url);
                         }),
                     };
+                    createGain() {
+                        return { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() };
+                    }
                     constructor() {
                         modulesByContext.set(this, new Set());
                     }
@@ -1031,7 +1097,7 @@ describe('exportStems', () => {
                 readonly destination = {};
                 readonly sampleRate = 44_100;
                 createGain() {
-                    return { gain: { value: 1 }, connect: vi.fn() };
+                    return { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() };
                 }
                 createStereoPanner() {
                     return { pan: { value: 0 }, connect: vi.fn() };
@@ -1105,7 +1171,12 @@ describe('exportStems', () => {
             const keyStrip = bassStrips?.get('kick') as { outputNode: { connect: ReturnType<typeof vi.fn> } };
             const stemStrip = bassStrips?.get('bass') as { outputNode: { connect: ReturnType<typeof vi.fn> } };
             // The keyed track reaches the destination; its key source never does.
-            expect(stemStrip.outputNode.connect).toHaveBeenCalledWith({ id: 'destination' });
+            const stemLeaf = stemStrip.outputNode.connect.mock.calls[0]![0] as {
+                gain: { value: number };
+                connect: ReturnType<typeof vi.fn>;
+            };
+            expect(stemLeaf.gain.value).toBe(1);
+            expect(stemLeaf.connect).toHaveBeenCalledWith({ id: 'destination' }, 0, 0);
             expect(keyStrip.outputNode.connect).not.toHaveBeenCalled();
         });
 
@@ -1361,6 +1432,7 @@ describe('exportStems', () => {
 describe('exportStems — option parsing, validation & control flow', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillAudioEngineToken();
         // A row that fails while holding the lock must not fail every row after it.
         exportCancellationState.renderLock = null;
         exportCancellationState.queuedMusicianExport = null;
@@ -1480,7 +1552,10 @@ describe('exportStems — option parsing, validation & control flow', () => {
         vi.stubGlobal(
             'OfflineAudioContext',
             vi.fn(function OfflineContext() {
-                return { destination: {} };
+                return {
+                    destination: {},
+                    createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                };
             })
         );
 
@@ -1514,7 +1589,10 @@ describe('exportStems — option parsing, validation & control flow', () => {
         vi.stubGlobal(
             'OfflineAudioContext',
             vi.fn(function OfflineContext() {
-                return { destination: {} };
+                return {
+                    destination: {},
+                    createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                };
             })
         );
 
@@ -1563,7 +1641,10 @@ describe('exportStems — option parsing, validation & control flow', () => {
             vi.stubGlobal(
                 'OfflineAudioContext',
                 vi.fn(function OfflineContext() {
-                    return { destination: {} };
+                    return {
+                        destination: {},
+                        createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                    };
                 })
             );
         }
@@ -1583,39 +1664,41 @@ describe('exportStems — option parsing, validation & control flow', () => {
             vi.unstubAllGlobals();
         });
 
-        it.each(['faust-device', 'offline-grinder-setup'] as const)(
-            'refuses the complete stem set for %s',
-            async (failureKind) => {
-                offlineRenderMocks.resolveRenderContext.mockReturnValue(
-                    createRenderContext([stemTrack('keys'), stemTrack('broken'), stemTrack('bass')])
-                );
-                primeStemPool('broken');
-                const construct = offlineRenderMocks.createOfflineTrackStrip.getMockImplementation()!;
-                const destroy = vi.fn();
-                const failure = createAppError('Export', 'Track "broken" could not render "Tape Delay"', {
-                    failureKind,
-                });
-                offlineRenderMocks.createOfflineTrackStrip.mockImplementation(
-                    async (ctx: unknown, track: { id: string }) => {
-                        if (track.id === 'broken') {
-                            throw failure;
-                        }
-                        const strip = await construct(ctx, track);
-                        return {
-                            ...strip,
-                            deviceEntries: [{ deviceId: track.id, deviceType: 'faust-ok', strategy: { destroy } }],
-                        };
+        it.each([
+            'faust-device',
+            'offline-grinder-setup',
+            'offline-device-latency-mismatch',
+            'offline-compensated-device-dropped',
+        ] as const)('refuses the complete stem set for %s', async (failureKind) => {
+            offlineRenderMocks.resolveRenderContext.mockReturnValue(
+                createRenderContext([stemTrack('keys'), stemTrack('broken'), stemTrack('bass')])
+            );
+            primeStemPool('broken');
+            const construct = offlineRenderMocks.createOfflineTrackStrip.getMockImplementation()!;
+            const destroy = vi.fn();
+            const failure = createAppError('Export', 'Track "broken" could not render "Tape Delay"', {
+                failureKind,
+            });
+            offlineRenderMocks.createOfflineTrackStrip.mockImplementation(
+                async (ctx: unknown, track: { id: string }) => {
+                    if (track.id === 'broken') {
+                        throw failure;
                     }
-                );
-                try {
-                    await expect(exportStems(4)).rejects.toBe(failure);
-                    expect(destroy).toHaveBeenCalledTimes(1);
-                    expect(isExportActive()).toBe(false);
-                } finally {
-                    vi.unstubAllGlobals();
+                    const strip = await construct(ctx, track);
+                    return {
+                        ...strip,
+                        deviceEntries: [{ deviceId: track.id, deviceType: 'faust-ok', strategy: { destroy } }],
+                    };
                 }
+            );
+            try {
+                await expect(exportStems(4)).rejects.toBe(failure);
+                expect(destroy).toHaveBeenCalledTimes(1);
+                expect(isExportActive()).toBe(false);
+            } finally {
+                vi.unstubAllGlobals();
             }
-        );
+        });
 
         // Delivering an empty set silently would repeat the defect this branch
         // exists to stop: a dialog reporting success over a file that contains
@@ -1753,7 +1836,10 @@ describe('exportStems — option parsing, validation & control flow', () => {
         vi.stubGlobal(
             'OfflineAudioContext',
             vi.fn(function OfflineContext() {
-                return { destination: {} };
+                return {
+                    destination: {},
+                    createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                };
             })
         );
 
@@ -1842,7 +1928,10 @@ describe('exportStems — option parsing, validation & control flow', () => {
                 'OfflineAudioContext',
                 vi.fn(function OfflineContext(_channels: number, frameCount: number) {
                     renderedFrameCounts.push(frameCount);
-                    return { destination: {} };
+                    return {
+                        destination: {},
+                        createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                    };
                 })
             );
             vi.stubGlobal('AudioBuffer', FrameIndexBuffer);

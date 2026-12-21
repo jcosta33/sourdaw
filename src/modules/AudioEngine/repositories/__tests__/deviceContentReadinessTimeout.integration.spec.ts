@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createMockAudioContext, type MockAudioContext } from '#/helpers/__tests__/audioContext.mock';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 
 import { setAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
-
 import {
     createAudioEngineTopologyTestHarness as createAudioEngine,
     type AudioEngineTopologyTestHarness,
-} from './createAudioEngineTopologyTestHarness';
+} from '../../useCases/__tests__/createAudioEngineTopologyTestHarness';
 
 import type { CrumbsNodeResult } from '../../engine/CrumbsNode';
 import type { DeviceContentLoadOutcome } from '../../engine/deviceReadinessDiagnostics';
@@ -115,6 +115,7 @@ describe('createWebAudioEngine content-readiness timeout cohort', () => {
         loads = [];
         loadObservers = [Promise.withResolvers<ContentLoad>(), Promise.withResolvers<ContentLoad>()];
         setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
             prepareCrumbsDevice: ({ signal }) => {
                 if (!signal) {
                     throw new Error('Expected TrackNode to own the Crumbs content signal');
@@ -133,7 +134,7 @@ describe('createWebAudioEngine content-readiness timeout cohort', () => {
     });
 
     afterEach(async () => {
-        setAudioDeviceRuntimeSink({});
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         await engine.dispose();
         vi.unstubAllGlobals();
         vi.useRealTimers();

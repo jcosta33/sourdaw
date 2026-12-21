@@ -97,6 +97,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     syncActionReplayMetadata: vi.fn(),
     resetActionReplayAuthority: vi.fn(),
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
     isAppActionCommittedError: vi.fn(() => false),
 }));
 
@@ -321,6 +322,16 @@ describe('TrackDevicesSection', () => {
         }
         fireEvent.click(firstCard);
         expect(mockOnSelectDevice).toHaveBeenCalledWith('device-1');
+    });
+
+    it('opens a custom device editor without pointer metadata for a detail-less activation', () => {
+        mockGetPluginById.mockReturnValue({ hasCustomUI: true });
+        render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
+
+        fireEvent.click(screen.getByText('Compressor'), { detail: 0 });
+
+        expect(mockShowDevicePanelForType).toHaveBeenCalledExactlyOnceWith('builtin-compressor', 'device-1');
+        expect(mockOnSelectDevice).not.toHaveBeenCalled();
     });
 
     it('should render bypass button for each device', () => {

@@ -2,8 +2,7 @@ import { CONTROL_WORDS, SEND_ACTIONS, STATE_TOGGLE_ACTIONS } from './protectionO
 import { refinementRequestReading } from './refinementRequestReading';
 import { type BoundMember } from './SlotReading';
 
-/** What the protections of one clause and its carve-outs keep, read up member by member. */
-export type ProtectionAccumulator = {
+export type Accumulator = {
     unresolved: Set<string>;
     wholeTrackIds: Set<string>;
     namedTrackIds: Set<string>;
@@ -11,7 +10,7 @@ export type ProtectionAccumulator = {
     complements: Array<{ trackId: string; actionTypes: string[]; exceptActionTypes: string[] }>;
 };
 
-function create(): ProtectionAccumulator {
+function createAccumulator(): Accumulator {
     return {
         unresolved: new Set(),
         wholeTrackIds: new Set(),
@@ -36,7 +35,7 @@ function readControlActions(control: string): readonly string[] | undefined {
     return refinementRequestReading.operationActions[singular];
 }
 
-function protectControls(found: ProtectionAccumulator, trackId: string, controls: readonly string[]): void {
+function protectControls(found: Accumulator, trackId: string, controls: readonly string[]): void {
     const actionLists = controls.map(readControlActions);
     if (controls.length === 0 || actionLists.some((actions) => actions === undefined)) {
         found.wholeTrackIds.add(trackId);
@@ -58,7 +57,7 @@ function protectControls(found: ProtectionAccumulator, trackId: string, controls
  */
 function protectBoundMembers(
     bound: readonly BoundMember[],
-    found: ProtectionAccumulator,
+    found: Accumulator,
     targetTrackIds: ReadonlySet<string>,
     otherwise: boolean
 ): void {
@@ -74,7 +73,7 @@ function protectBoundMembers(
 }
 
 /** Keeps the whole object except for the operations a following control carve-out explicitly permits. */
-function exemptControls(found: ProtectionAccumulator, trackIds: readonly string[], carvedOut: readonly string[]): void {
+function exemptControls(found: Accumulator, trackIds: readonly string[], carvedOut: readonly string[]): void {
     const exempted = [...new Set(carvedOut.flatMap((control) => readControlActions(control) ?? []))];
     if (exempted.length === 0) {
         return;
@@ -86,9 +85,8 @@ function exemptControls(found: ProtectionAccumulator, trackIds: readonly string[
     }
 }
 
-/** The protection reader's per-clause accumulator: what each protection keeps, whole or per control. */
 export const protectionAccumulator = {
-    create,
+    createAccumulator,
     readControlActions,
     protectControls,
     protectBoundMembers,

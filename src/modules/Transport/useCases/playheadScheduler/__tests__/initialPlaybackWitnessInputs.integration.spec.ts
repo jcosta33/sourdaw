@@ -37,7 +37,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { defaultMidiStoreState, midiStore, type MidiNote } from '#/modules/MIDI/stores';
+import { defaultMidiStoreState, midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
 import {
     defaultTransportState,
     tempoMapStore,
@@ -55,6 +55,8 @@ import { executePlayheadSeek } from '../../transportControls/executePlayheadSeek
 import { pausePlayback } from '../../transportControls/pausePlayback';
 import { recordingLifecycle } from '../../transportControls/recordingLifecycle';
 import { startPlayback } from '../../transportControls/startPlayback';
+
+type MidiNote = MidiStoreState['notesByClipId'][string][number];
 
 beforeEach(() => {
     fillCrdtDocumentRegisteredPorts();
@@ -159,7 +161,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     startAudioRecording: mocks.startAudioRecording,
     stopAudioRecording: mocks.stopAudioRecording,
     readNativeEnginePlayheadSeconds: () => null,
-    audioEngine: {
+    AudioEngineToken: {
         context: mocks.audioClock,
         beginAudioPreviewIntent: () => ({
             signal: new AbortController().signal,
@@ -199,6 +201,9 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
 }));
 vi.mock('../../evaluateFollowActions', () => ({
     evaluateFollowActions: () => ({ jumpToPosition: null, shouldStop: false }),
+}));
+vi.mock('../../ensureTrackStrips', () => ({
+    ensureTrackStrips: vi.fn(() => ({ status: 'ready', externalPluginActivations: [], hostedEffectActivations: [] })),
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 
@@ -639,6 +644,50 @@ describe('initial playback witness reads only the prepared inputs (#6012)', () =
         await expectRefusalWhenEditedWhileYeastPrepares(() =>
             editTracks((tracks) => tracks.filter((candidate) => candidate.id !== BUS_TRACK_ID))
         );
+    });
+
+    it('still refuses Play when the bus a muted Yeast track’s pre-fader send feeds is disabled while it prepares', async () => {
+        const muteBehindBusSend = (candidate: Track): Track => {
+            if (candidate.id !== YEAST_TRACK_ID) {
+                return candidate;
+            }
+            return { ...candidate, muted: true, sends: [{ busId: BUS_TRACK_ID, level: 1, preFader: true }] };
+        };
+        editTracks((tracks) => [...tracks.map(muteBehindBusSend), track(BUS_TRACK_ID, 'bus', { disabled: false })]);
+        await expectRefusalWhenEditedWhileYeastPrepares(() =>
+            editTracks((tracks) =>
+                tracks.map((candidate) =>
+                    candidate.id === BUS_TRACK_ID ? { ...candidate, disabled: true } : candidate
+                )
+            )
+        );
+        expect(transportStore.value?.isPlaying).toBe(false);
+    });
+
+    it('still refuses Play when a disabled bus targeted by a muted Yeast track’s pre-fader send is enabled while it prepares', async () => {
+        const muteBehindBusSend = (candidate: Track): Track => {
+            if (candidate.id !== YEAST_TRACK_ID) {
+                return candidate;
+            }
+            return { ...candidate, muted: true, sends: [{ busId: BUS_TRACK_ID, level: 1, preFader: true }] };
+        };
+        editTracks((tracks) => [
+            ...tracks.map(muteBehindBusSend),
+            yeastTrack(SECOND_YEAST_TRACK_ID, yeastClip(SECOND_YEAST_CLIP_ID, SECOND_YEAST_TRACK_ID)),
+            track(BUS_TRACK_ID, 'bus', { disabled: true }),
+        ]);
+        editMidi((midi) => ({
+            ...midi,
+            notesByClipId: { ...midi.notesByClipId, [SECOND_YEAST_CLIP_ID]: [yeastNote(67)] },
+        }));
+        await expectRefusalWhenEditedWhileYeastPrepares(() =>
+            editTracks((tracks) =>
+                tracks.map((candidate) =>
+                    candidate.id === BUS_TRACK_ID ? { ...candidate, disabled: false } : candidate
+                )
+            )
+        );
+        expect(transportStore.value?.isPlaying).toBe(false);
     });
 
     it('still refuses Play when only the probability seed changes while Yeast prepares', async () => {

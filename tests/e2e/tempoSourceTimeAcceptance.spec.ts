@@ -2286,14 +2286,27 @@ test('source-render UI Reverse refuses cyclic material and preserves lawful repl
         await admissionKeyboardReplay(page, 'redo', reversed.raw);
     }
     expect(await renderPcmHash(page, sourceId)).toBe(await expectedRenderHash(page, false));
-    // Reverse's internal restore is not currently registered for session replay.
-    // Save/reopen proves durable source/provenance/PCM, not saved Undo (separate follow-up).
     const sessionBeforeSave = (await readSnapshot(page)).mirror;
     expect(reversed.past.at(-1)?.label).toBe('Reverse clip');
-    expect(sessionBeforeSave.past.filter((entry) => entry.action?.type === 'reverseClip')).toHaveLength(0);
+    const reverseEntries = sessionBeforeSave.past.filter((entry) => entry.action?.type === 'reverseClip');
+    expect(reverseEntries).toHaveLength(1);
+    expect(reverseEntries[0]?.inverseAction?.type).toBe('restoreReversedClip');
+    expect(reverseEntries[0]?.redoAction?.type).toBe('restoreReversedClip');
     await saveAndReopen(page, info, await readSnapshot(page));
     expect((await readRenderAdmission(page)).raw).toEqual(reversed.raw);
     expect((await readRenderAdmission(page)).projected).toEqual(reversed.raw);
+    expect(await renderPcmHash(page, reversedId, 4 * SAMPLE_RATE, 4 * SAMPLE_RATE)).toBe(
+        await expectedRenderHash(page, true, 4 * SAMPLE_RATE)
+    );
+    expect(
+        await page.evaluate(async (bufferId) => {
+            const { audioBufferCache } = await import('/src/modules/AudioEngine/stores/audioBufferCache.ts');
+            return audioBufferCache.has(bufferId);
+        }, sourceId)
+    ).toBe(false);
+    await admissionKeyboardReplay(page, 'undo', before.raw);
+    expect(await renderPcmHash(page, sourceId)).toBe(await expectedRenderHash(page, false));
+    await admissionKeyboardReplay(page, 'redo', reversed.raw);
     expect(await renderPcmHash(page, reversedId, 4 * SAMPLE_RATE, 4 * SAMPLE_RATE)).toBe(
         await expectedRenderHash(page, true, 4 * SAMPLE_RATE)
     );

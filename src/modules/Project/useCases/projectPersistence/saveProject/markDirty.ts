@@ -1,4 +1,5 @@
 import { projectStore } from '../../../stores/projectStore';
+import { retainedProjectTransition } from '../helpers/retainedProjectTransition';
 
 export function markDirty(): void {
     const state = projectStore.value;
@@ -12,17 +13,12 @@ export function markDirty(): void {
     // freshly opened project claims unsaved changes (audit M-011). `loading`
     // stays true until the load's notifications have drained.
     //
-    // Provenance / known edge: this makes dirty tracking depend on `loading`
-    // being cleared, so anything that can leave it set disables editing
-    // detection for the rest of the session. The load paths clear it
-    // (`replaceProjectData` via `finishProjectLoading` in a `finally`,
-    // `loadProject` after its batch) and `replaceProjectData`'s eight abort
-    // returns hand the previous session's value back, the way `newProject`'s
-    // `failNewProjectActivation` does. What is still open: both restore the
-    // value captured on *entry*, so a transition that begins while an earlier
-    // load already holds `loading: true` restores `loading: true` on abort.
-    // The fix for that is a better capture, not a weaker guard here.
+    // Overlapping pre-switch transitions share `retainedProjectTransition`,
+    // keeping this `loading` guard intact while recording pre-switch outgoing
+    // edits so an abort can restore both the original ready flags and dirty
+    // state without marking an incoming replacement dirty.
     if (state.loading) {
+        retainedProjectTransition.recordEditWhileLoading();
         return;
     }
     if (!state.dirty) {

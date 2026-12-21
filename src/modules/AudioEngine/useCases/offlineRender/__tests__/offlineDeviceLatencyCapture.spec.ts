@@ -11,10 +11,12 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { type Track } from '#/modules/Arrangement/stores';
 
 import { shippedWasmModule } from '../../../testing/shippedWasmModules';
 import { initSync, GrinderInstance } from '../../../wasm/daw_dsp.js';
+import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { externalLatencyRegistry } from '../../latencyCompensation/compensation/externalLatencyRegistry';
 import { getCompensationDelay } from '../../latencyCompensation/compensation/getCompensationDelay';
 import { type LatencyCompensationInput } from '../../latencyCompensation/compensation/LatencyCompensationInput';
@@ -92,6 +94,7 @@ function captureLatency(tracks: readonly Track[], sampleRate: number): Promise<L
 
 describe('offline capture takes device latency from the captured parameters (#7639)', () => {
     beforeEach(() => {
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         externalLatencyRegistry.clear();
     });
 

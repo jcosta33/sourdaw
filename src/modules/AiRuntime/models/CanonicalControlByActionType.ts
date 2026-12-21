@@ -58,6 +58,7 @@ export const canonicalControlByActionType: { readonly [Type in AppActionType]: C
     setLoopEnabled: ownControl,
     setMetronomeEnabled: ownControl,
     restoreLoopRegion: ownControl,
+    restoreTimeSignatureChanges: ownControl,
     addClip: ownControl,
     moveClip: ownControl,
     restoreClipPlacement: ownControl,

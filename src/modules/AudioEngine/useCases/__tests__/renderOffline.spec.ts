@@ -1,7 +1,9 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { defaultSoloModeState, soloModeStore, type Device } from '#/modules/Arrangement/stores';
 
+import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
 import { renderOffline } from '../renderOffline';
 
 import type { BuildDeviceChainContext, BuildDeviceChainOutput } from '../buildDeviceChain';
@@ -137,6 +139,10 @@ vi.mock('../../repositories/devices/dynamics/prepareOfflineSidechainCompressor',
     prepareOfflineSidechainCompressor: offlineRenderMocks.prepareOfflineSidechainCompressor,
 }));
 
+beforeEach(() => {
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+});
+
 describe('renderOffline', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -181,7 +187,7 @@ describe('renderOffline', () => {
             readonly destination = {};
 
             createGain() {
-                return { gain: { value: 0 }, connect: vi.fn() };
+                return { gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
             }
         }
         vi.stubGlobal('OfflineAudioContext', TestOfflineAudioContext);
@@ -213,7 +219,7 @@ describe('renderOffline', () => {
             readonly destination = {};
 
             createGain() {
-                return { gain: { value: 0 }, connect: vi.fn() };
+                return { gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
             }
         }
         vi.stubGlobal('OfflineAudioContext', TestOfflineAudioContext);
@@ -303,7 +309,7 @@ describe('renderOffline effective audibility (OE-4)', () => {
             readonly destination = {};
 
             createGain() {
-                return { gain: { value: 0 }, connect: vi.fn() };
+                return { gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
             }
         }
         vi.stubGlobal('OfflineAudioContext', TestOfflineAudioContext);
@@ -337,7 +343,7 @@ describe('renderOffline effective audibility (OE-4)', () => {
                 readonly destination = {};
                 readonly sampleRate = 44_100;
                 createGain() {
-                    return { gain: { value: 1 }, connect: vi.fn() };
+                    return { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() };
                 }
                 createStereoPanner() {
                     return { pan: { value: 0 }, connect: vi.fn() };
@@ -905,7 +911,7 @@ describe('renderOffline effective audibility (OE-4)', () => {
                     readonly currentTime = 0;
 
                     createGain() {
-                        return { gain: { value: 0 }, connect: vi.fn() };
+                        return { gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
                     }
                 }
                 vi.stubGlobal('OfflineAudioContext', TestOfflineAudioContext);
@@ -969,7 +975,7 @@ describe('renderOffline residual branches', () => {
         class TestOfflineAudioContext {
             readonly destination = {};
             createGain() {
-                return { gain: { value: 0 }, connect: vi.fn() };
+                return { gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
             }
         }
         vi.stubGlobal('OfflineAudioContext', TestOfflineAudioContext);

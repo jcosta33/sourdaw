@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
@@ -70,7 +71,9 @@ vi.mock('../startPlayback', () => ({
         playheadClockRef.audioTimeSeconds = mocks.audioClock.currentTime;
     },
 }));
-vi.mock('../../ensureTrackStrips', () => ({ ensureTrackStrips: vi.fn() }));
+vi.mock('../../ensureTrackStrips', () => ({
+    ensureTrackStrips: vi.fn(() => ({ status: 'ready', externalPluginActivations: [], hostedEffectActivations: [] })),
+}));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
 const TRACK_ID = 'track-audio';
@@ -202,6 +205,7 @@ async function comp(takeName: string): Promise<void> {
 }
 
 function openRecordingProject(): void {
+    fillAudioEngineToken();
     configureAutomergeStoragePort(null);
     resetCrdtProjectAuthority('pre-roll loop recording integration');
     removeCrdtDoc('root');

@@ -606,7 +606,10 @@ pub(crate) fn read_live_state(
 ) -> Result<Vec<u8>, PluginCommandError> {
     runtime
         .get_state_after_pending_parameters_drain_unless(OFFLINE_CONTROL_TIMEOUT, &|| {
-            render_control.is_cancelled()
+            let cancelled = render_control.is_cancelled();
+            #[cfg(test)]
+            tests::note_gate_wait_cancel_read(cancelled);
+            cancelled
         })
         .map_err(PluginCommandError::StateRead)
 }

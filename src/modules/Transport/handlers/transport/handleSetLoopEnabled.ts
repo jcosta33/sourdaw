@@ -4,6 +4,8 @@ import { resolveLoopEnableRegion } from '../../useCases/transportControls/resolv
 import { setLoopEnabled } from '../../useCases/transportControls/setLoopEnabled';
 import { getTransportState } from '../../useCases/transportQueries/getTransportState';
 
+import { isSetLoopEnabledSessionEntry } from './isLoopRegionSessionEntry';
+
 export const handleSetLoopEnabled = createHandler<'setLoopEnabled'>({
     execute: (action) => {
         const applied = setLoopEnabled(action.payload.enabled);
@@ -35,4 +37,5 @@ export const handleSetLoopEnabled = createHandler<'setLoopEnabled'>({
         };
     },
     undoable: true,
+    validateSessionEntry: isSetLoopEnabledSessionEntry,
 });

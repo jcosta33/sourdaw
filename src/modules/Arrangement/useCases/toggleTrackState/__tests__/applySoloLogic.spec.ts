@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
     setTrackMute: vi.fn(),
     setTrackSoloGate: vi.fn(),
     calculateSoloLogic: vi.fn(),
-    soloModeStore: { value: null as { soloMode: 'sip' | 'afl' | 'pfl' } | null },
+    soloModeStore: { value: null as { soloMode: 'sip' | 'pfl' } | null },
 }));
 
 vi.mock('../../getTrackStoreState', () => ({

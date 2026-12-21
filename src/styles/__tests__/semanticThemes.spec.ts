@@ -37,6 +37,10 @@ const gainSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustGainStrip.tsx'),
     'utf8'
 );
+const limiterModeSource = readFileSync(
+    resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustLimiterModeControls.tsx'),
+    'utf8'
+);
 const controlZoneSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustControlZone.tsx'),
     'utf8'
@@ -206,7 +210,7 @@ const grinderWindowStops = (readColor: ThemeColorReader = readLightColor): MainW
     mainWindowStops('grinder-window', readColor);
 const crustWindowStops = (): MainWindowStops => mainWindowStops('crust-window');
 
-const grinderFaceplateStops = (): Record<string, string> => {
+const grinderFaceplateStops = (readColor: ThemeColorReader = readLightColor): Record<string, string> => {
     const layers = Array.from(
         utilityBlock('grinder-faceplate').matchAll(/rgba\(\s*\d+,\s*\d+,\s*\d+,\s*[\d.]+\)/gu),
         (match) => parseCssColor(match[0])
@@ -215,8 +219,8 @@ const grinderFaceplateStops = (): Record<string, string> => {
     if (topWhite === undefined || bottomWhite === undefined || accent === undefined) {
         throw new Error('Missing Grinder faceplate gradient layers');
     }
-    const raised = readLightColor('--color-bg-panelRaised');
-    const panel = readLightColor('--color-bg-panel');
+    const raised = readColor('--color-bg-panelRaised');
+    const panel = readColor('--color-bg-panel');
     return {
         faceplateTop: composite(topWhite.color, composite(accent.color, raised, accent.alpha), topWhite.alpha),
         faceplateBottom: composite(bottomWhite.color, panel, bottomWhite.alpha),
@@ -579,35 +583,40 @@ describe('semantic light theme', () => {
     it.each([
         { theme: 'Dark', readColor: readDarkColor },
         { theme: 'Light', readColor: readLightColor },
-    ])('keeps the $theme Grinder search placeholder readable and subordinate on every window stop', ({ readColor }) => {
-        const grinderSource = readFileSync(
-            resolve(process.cwd(), 'src/modules/Grinder/presentations/views/GrinderPanel.tsx'),
-            'utf8'
-        );
-        const searchRoute =
-            /<DawSearchInput\b[^>]*placeholder="Search presets"[^>]*\/>/u.exec(grinderSource)?.[0] ?? '';
-        expect(searchRoute).toContain('variant="ghost"');
-        const wellAlphaSource = /bg-black\/(\d+)/u.exec(searchRoute)?.[1];
-        expect(wellAlphaSource).toBeDefined();
+    ])(
+        'keeps the $theme Grinder search placeholder readable and subordinate on every faceplate stop',
+        ({ readColor }) => {
+            const grinderSource = readFileSync(
+                resolve(process.cwd(), 'src/modules/Grinder/presentations/views/GrinderPanel.tsx'),
+                'utf8'
+            );
+            const searchRoute =
+                /<DawSearchInput\b[^>]*placeholder="Search presets"[^>]*\/>/u.exec(grinderSource)?.[0] ?? '';
+            expect(searchRoute).toContain('aria-label="Search Grinder presets"');
+            expect(searchRoute).toContain('variant="ghost"');
+            expect(grinderSource).toMatch(/className="grinder-faceplate[^"]*"\s*>\s*<DawSearchInput/u);
+            const wellAlphaSource = /bg-black\/(\d+)/u.exec(searchRoute)?.[1];
+            expect(wellAlphaSource).toBeDefined();
 
-        const routeInputClass = /\binputClassName="([^"]*)"/u.exec(searchRoute)?.[1];
-        const effectivePlaceholderClass = renderedPlaceholderClass({
-            variant: 'ghost',
-            inputClassName: routeInputClass,
-        });
-        expect(effectivePlaceholderClass).toBe('placeholder:text-text-primary/85');
+            const routeInputClass = /\binputClassName="([^"]*)"/u.exec(searchRoute)?.[1];
+            const effectivePlaceholderClass = renderedPlaceholderClass({
+                variant: 'ghost',
+                inputClassName: routeInputClass,
+            });
+            expect(effectivePlaceholderClass).toBe('placeholder:text-text-primary/85');
 
-        const enteredForeground = readColor('--color-text-primary');
-        for (const [stop, windowBackground] of Object.entries(grinderWindowStops(readColor))) {
-            const background = composite('#000000', windowBackground, Number(wellAlphaSource) / 100);
-            const placeholderForeground = placeholderColor(effectivePlaceholderClass, background, readColor);
-            expect(placeholderForeground).not.toBe(enteredForeground);
-            expect(
-                contrast(placeholderForeground, background),
-                `Search presets on ${stop}: ${placeholderForeground} over ${background}`
-            ).toBeGreaterThanOrEqual(4.5);
+            const enteredForeground = readColor('--color-text-primary');
+            for (const [stop, windowBackground] of Object.entries(grinderFaceplateStops(readColor))) {
+                const background = composite('#000000', windowBackground, Number(wellAlphaSource) / 100);
+                const placeholderForeground = placeholderColor(effectivePlaceholderClass, background, readColor);
+                expect(placeholderForeground).not.toBe(enteredForeground);
+                expect(
+                    contrast(placeholderForeground, background),
+                    `Search presets on ${stop}: ${placeholderForeground} over ${background}`
+                ).toBeGreaterThanOrEqual(4.5);
+            }
         }
-    });
+    );
 
     it('keeps Crust metric rows and captions readable on every real gradient stop', () => {
         const metricWrapper =
@@ -636,17 +645,13 @@ describe('semantic light theme', () => {
             { role: 'Metric detail', className: spans[2]?.getAttribute('class') ?? '' },
         ];
         const captions = Array.from(
-            crustPanelSource.matchAll(/className="([^"]*)">\s*(\{label\}|Ceiling)\s*<\/(?:div|span)>/gu),
+            crustPanelSource.matchAll(/className="([^"]*)">\s*(\{label\}|Ceiling|dBTP)\s*<\/(?:div|span)>/gu),
             (match) => ({
-                role: match[2] === '{label}' ? 'Picker caption' : 'Ceiling caption',
+                role: match[2] === '{label}' ? 'Picker caption' : (match[2] ?? ''),
                 className: match[1] ?? '',
             })
         );
-        expect(captions.map((caption) => caption.role)).toEqual([
-            'Picker caption',
-            'Ceiling caption',
-            'Ceiling caption',
-        ]);
+        expect(captions.map((caption) => caption.role)).toEqual(['Picker caption', 'Ceiling', 'dBTP']);
 
         for (const { role, className } of [...rows, ...captions]) {
             const foregroundClass = className
@@ -993,7 +998,8 @@ describe('semantic light theme', () => {
 
     it('keeps both Crust Style tile text rows readable on their nested black wells', () => {
         const styleTileSource =
-            /const StyleTile =[\s\S]*?\n\);\n\nexport const CrustStyleControls/u.exec(controlZoneSource)?.[0] ?? '';
+            /const StyleTile =[\s\S]*?\n\);\n\nexport const CrustLimiterModeControls/u.exec(limiterModeSource)?.[0] ??
+            '';
         const inactiveClass = /:\s*'([^']*bg-black\/20[^']*)'/u.exec(styleTileSource)?.[1] ?? '';
         const subtitleClass = /<span className="([^"]*text-micro[^"]*)">\{subtitle\}/u.exec(styleTileSource)?.[1] ?? '';
         const wellAlphaSource = /bg-black\/(\d+)/u.exec(inactiveClass)?.[1];

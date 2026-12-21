@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
+import { getAuthoredDefaultPadNames } from '../getAuthoredDefaultPadNames';
 import { getDefaultPadNames } from '../getDefaultPadNames';
 import { getToasterPresetKit } from '../getToasterPresetKit';
 import { getToasterPresetSummaries } from '../getToasterPresetSummaries';
@@ -27,6 +28,30 @@ describe('toasterQueries', () => {
             'Shaker',
             'Perc 1',
             'Perc 2',
+        ]);
+    });
+
+    it('should return the authored default pad names as a defensive snapshot', () => {
+        const padNames = getAuthoredDefaultPadNames();
+        padNames[0] = 'Mutated Kick';
+
+        expect(getAuthoredDefaultPadNames()).toEqual([
+            'Kick',
+            'Snare',
+            'Closed HH',
+            'Open HH',
+            'Clap',
+            'Rim',
+            'Low Tom',
+            'Mid Tom',
+            'Hi Tom',
+            'Crash',
+            'Ride',
+            'Cowbell',
+            'Clave',
+            'Shaker',
+            'FM Block',
+            'FM Bell',
         ]);
     });
 
