@@ -777,6 +777,21 @@ impl StoredPedals {
             || self.live_press_arrives(pedal, channel, sheddable_presses(queue, pedal, channel))
     }
 
+    /// Whether `event` is a pedal lift the player's foot answers at the end of
+    /// `queue`: a chased lift (a stored Reset All Controllers folds to one)
+    /// never lifts a pedal the player holds, as an edge's owed lift does not
+    /// ([`Self::pay_owed`]).
+    pub fn lift_is_under_the_players_foot(
+        &self,
+        event: &MidiNoteEvent,
+        queue: &[MidiNoteEvent],
+    ) -> bool {
+        let Some(reading) = pedal_reading(event) else {
+            return false;
+        };
+        !reading.engaged && self.claims_at(reading.pedal, reading.channel, queue)
+    }
+
     /// Move the pedals the instrument has down through the events it was
     /// handed, in order: a press holds its pedal and a lift or Reset All
     /// Controllers lets it go, whoever sent it — the player, stored playback,

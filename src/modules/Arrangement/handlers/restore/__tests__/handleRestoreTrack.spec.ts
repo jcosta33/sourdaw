@@ -626,6 +626,249 @@ describe('handleRestoreTrack', () => {
         });
     });
 
+    it('validates routingPatches in preflight against a track restored earlier in the batch without batchRestoreTracks', () => {
+        const trackA = dummyTrack({ id: 'track-a', outputId: 'master' });
+        const trackB = dummyTrack({ id: 'track-b', outputId: 'master' });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        const restoreA = createRestoreTrackAction({
+            trackId: trackA.id,
+            trackSnapshot: trackA,
+            trackName: trackA.name,
+            trackIndex: 0,
+        });
+        const restoreB = createRestoreTrackAction({
+            trackId: trackB.id,
+            trackSnapshot: trackB,
+            trackName: trackB.name,
+            trackIndex: 1,
+            routingPatches: [
+                {
+                    trackId: trackA.id,
+                    expected: { outputId: 'master', sends: [] },
+                    replacement: { outputId: trackB.id, sends: [] },
+                },
+            ],
+        });
+
+        expect(handleRestoreTrack.validate?.(restoreB, { actions: [restoreA, restoreB], actionIndex: 1 })).toBe(true);
+        expect(handleRestoreTrack.validate?.(restoreB, { actions: [restoreB], actionIndex: 0 })).toBe(false);
+
+        const mismatchedTrack = { ...trackA, outputId: 'hw_out' };
+        const mismatchedA = createRestoreTrackAction({
+            trackId: trackA.id,
+            trackSnapshot: mismatchedTrack,
+            trackName: trackA.name,
+            trackIndex: 0,
+        });
+        expect(handleRestoreTrack.validate?.(restoreB, { actions: [mismatchedA, restoreB], actionIndex: 1 })).toBe(
+            false
+        );
+    });
+
+    it('matches routingPatches expected sends by busId regardless of send array order and refuses value mismatches', () => {
+        const survivor = dummyTrack({
+            id: 'survivor',
+            outputId: 'hw_out',
+            sends: [
+                { busId: 'bus-2', level: 0.6, preFader: true },
+                { busId: 'bus-1', level: 0.4, preFader: false },
+            ],
+        });
+        const replacementSends = [
+            { busId: 'bus-1', level: 0.4, preFader: false },
+            { busId: 'track-1', level: 0.5, preFader: false },
+            { busId: 'bus-2', level: 0.6, preFader: true },
+        ];
+        const reorderedMatchAction = createRestoreTrackAction({
+            routingPatches: [
+                {
+                    trackId: 'survivor',
+                    expected: {
+                        outputId: 'hw_out',
+                        sends: [
+                            { busId: 'bus-1', level: 0.4, preFader: false },
+                            { busId: 'bus-2', level: 0.6, preFader: true },
+                        ],
+                    },
+                    replacement: { outputId: 'hw_out', sends: replacementSends },
+                },
+            ],
+        });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [survivor],
+            selectedTrackId: survivor.id,
+            ghostClips: [],
+        });
+
+        expect(
+            handleRestoreTrack.validate?.(reorderedMatchAction, {
+                actions: [reorderedMatchAction],
+                actionIndex: 0,
+            })
+        ).toBe(true);
+
+        const wrongLevelAction = createRestoreTrackAction({
+            routingPatches: [
+                {
+                    trackId: 'survivor',
+                    expected: {
+                        outputId: 'hw_out',
+                        sends: [
+                            { busId: 'bus-1', level: 0.9, preFader: false },
+                            { busId: 'bus-2', level: 0.6, preFader: true },
+                        ],
+                    },
+                    replacement: { outputId: 'hw_out', sends: replacementSends },
+                },
+            ],
+        });
+        expect(
+            handleRestoreTrack.validate?.(wrongLevelAction, {
+                actions: [wrongLevelAction],
+                actionIndex: 0,
+            })
+        ).toBe(false);
+
+        const wrongPreFaderAction = createRestoreTrackAction({
+            routingPatches: [
+                {
+                    trackId: 'survivor',
+                    expected: {
+                        outputId: 'hw_out',
+                        sends: [
+                            { busId: 'bus-1', level: 0.4, preFader: true },
+                            { busId: 'bus-2', level: 0.6, preFader: true },
+                        ],
+                    },
+                    replacement: { outputId: 'hw_out', sends: replacementSends },
+                },
+            ],
+        });
+        expect(
+            handleRestoreTrack.validate?.(wrongPreFaderAction, {
+                actions: [wrongPreFaderAction],
+                actionIndex: 0,
+            })
+        ).toBe(false);
+
+        const wrongBusAction = createRestoreTrackAction({
+            routingPatches: [
+                {
+                    trackId: 'survivor',
+                    expected: {
+                        outputId: 'hw_out',
+                        sends: [
+                            { busId: 'bus-3', level: 0.4, preFader: false },
+                            { busId: 'bus-2', level: 0.6, preFader: true },
+                        ],
+                    },
+                    replacement: { outputId: 'hw_out', sends: replacementSends },
+                },
+            ],
+        });
+        expect(
+            handleRestoreTrack.validate?.(wrongBusAction, {
+                actions: [wrongBusAction],
+                actionIndex: 0,
+            })
+        ).toBe(false);
+    });
+
+    it('refuses in preflight when an earlier restoreTrack in the same batch holds a colliding clip id', () => {
+        const trackA = dummyTrack({ id: 'track-a', clips: [clipOf('track-a', 'shared-clip')] });
+        const trackB = dummyTrack({ id: 'track-b', clips: [clipOf('track-b', 'shared-clip')] });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        const restoreA = createRestoreTrackAction({
+            trackId: trackA.id,
+            trackSnapshot: trackA,
+            trackName: trackA.name,
+            trackIndex: 0,
+        });
+        const restoreB = createRestoreTrackAction({
+            trackId: trackB.id,
+            trackSnapshot: trackB,
+            trackName: trackB.name,
+            trackIndex: 1,
+        });
+
+        expect(handleRestoreTrack.validate?.(restoreB, { actions: [restoreA, restoreB], actionIndex: 1 })).toBe(false);
+    });
+
+    it('admits removeTrack then restoreTrack for the same trackId in preflight', () => {
+        const liveTrack = dummyTrack({ id: 'track-1', clips: [clipOf('track-1', 'clip-1')] });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [liveTrack],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        const removeAction = { type: 'removeTrack' as const, payload: { trackId: 'track-1' } };
+        const restoreAction = createRestoreTrackAction({
+            trackId: liveTrack.id,
+            trackSnapshot: liveTrack,
+            trackName: liveTrack.name,
+        });
+
+        expect(
+            handleRestoreTrack.validate?.(restoreAction, {
+                actions: [removeAction, restoreAction],
+                actionIndex: 1,
+            })
+        ).toBe(true);
+    });
+
+    it('admits removeClip then restoreTrack reusing that clipId in preflight', () => {
+        const liveTrack = dummyTrack({ id: 'track-1', clips: [clipOf('track-1', 'clip-1')] });
+        const restoredTrack = dummyTrack({ id: 'track-2', clips: [clipOf('track-2', 'clip-1')] });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [liveTrack],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        const removeClipAction = { type: 'removeClip' as const, payload: { clipId: 'clip-1', ripple: false } };
+        const restoreAction = createRestoreTrackAction({
+            trackId: restoredTrack.id,
+            trackSnapshot: restoredTrack,
+            trackName: restoredTrack.name,
+            trackIndex: 1,
+        });
+
+        expect(
+            handleRestoreTrack.validate?.(restoreAction, {
+                actions: [removeClipAction, restoreAction],
+                actionIndex: 1,
+            })
+        ).toBe(true);
+    });
+
+    it('refuses two restoreTrack actions for the same empty trackId in one batch', () => {
+        const emptyTrack = dummyTrack({ id: 'track-1', clips: [] });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        const restore1 = createRestoreTrackAction({
+            trackId: emptyTrack.id,
+            trackSnapshot: emptyTrack,
+            trackName: emptyTrack.name,
+        });
+        const restore2 = createRestoreTrackAction({
+            trackId: emptyTrack.id,
+            trackSnapshot: emptyTrack,
+            trackName: emptyTrack.name,
+        });
+
+        expect(handleRestoreTrack.validate?.(restore2, { actions: [restore1, restore2], actionIndex: 1 })).toBe(false);
+    });
+
     it('attempts sidechain wiring when live strip projection fails', async () => {
         const failure = new Error('projection failed');
         mocks.getTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null, ghostClips: [] });

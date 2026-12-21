@@ -26,12 +26,25 @@ import type { setModulationDependencies } from '#/modules/Automation/useCases';
 import type { configureDurableAssetCommitProof } from '#/modules/Collaboration/useCases';
 import type { resetActionReplayAuthority, syncActionReplayMetadata } from '#/modules/Command/useCases';
 import type { subscribeToPublishedActionHistory } from '#/modules/CrdtDocument/useCases';
+import type {
+    projectChannelBend,
+    projectChasedRegisteredParameters,
+    projectClipControllerEvents,
+} from '#/modules/MIDI/useCases';
 import type { getSettledProjectId } from '#/modules/Project/stores';
 import type { setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import type { NotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
 const elasticRootMocks = vi.hoisted(() => ({
     install: vi.fn<typeof import('#/modules/ElasticAudio/useCases').setElasticRootIdentityProvider>(),
+}));
+
+// One distinct double per MIDI projection the offline render is handed, so a
+// projection wired into another's slot is told apart.
+const offlineMidiProjections = vi.hoisted(() => ({
+    projectClipControllerEvents: vi.fn<typeof projectClipControllerEvents>(),
+    projectChannelBend: vi.fn<typeof projectChannelBend>(),
+    projectChasedRegisteredParameters: vi.fn<typeof projectChasedRegisteredParameters>(),
 }));
 
 // Members whose callbacks the composition root builds itself. Each is a distinct
@@ -607,13 +620,16 @@ vi.mock('#/modules/Collaboration/useCases', () => ({
     activateProjectOriginalMedia: originalMediaMocks.activate,
     canExecuteCommandBatch: canExecuteCommandBatchMock,
     canMutateBranchMetadata: () => true,
-    configureCollaborationAssetOwner: configureCollaborationAssetOwnerMock,
     captureProjectOriginalMedia: originalMediaMocks.capture,
     configureDurableAssetCommitProof: configureDurableAssetCommitProofMock,
     getCollaborationHandlers: sentinelHandlers('Collaboration'),
     getAssetTransfer: getAssetTransferMock,
     leaveSession: noop,
     restoreProjectOriginalMedia: originalMediaMocks.restore,
+}));
+
+vi.mock('#/modules/Collaboration/ports', () => ({
+    configureCollaborationAssetOwner: configureCollaborationAssetOwnerMock,
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
@@ -777,8 +793,11 @@ vi.mock('#/modules/Knead/useCases', () => ({
 
 vi.mock('#/modules/Levain/stores', () => ({ setEngineReady: callbackWiring.setEngineReady }));
 
-vi.mock('#/modules/Levain/useCases', () => ({
+vi.mock('#/modules/Levain/ports', () => ({
     configureLevainZoneTableBuilder: configureLevainZoneTableBuilderMock,
+}));
+
+vi.mock('#/modules/Levain/useCases', () => ({
     getLevainHandlers: sentinelHandlers('Levain'),
     reconcileLevainDeviceStatesFromProject: noop,
     registerLevainDevice: callbackWiring.registerLevainDevice,
@@ -803,8 +822,9 @@ vi.mock('#/modules/MIDI/useCases', () => ({
     isValidMidiTimeStateRestorePlan: isValidMidiTimeStateRestorePlanMock,
     createChordPitchProjector: noop,
     createGrooveMidiEventProjector: noop,
-    projectClipControllerEvents: noop,
-    projectChannelBend: noop,
+    projectClipControllerEvents: offlineMidiProjections.projectClipControllerEvents,
+    projectChannelBend: offlineMidiProjections.projectChannelBend,
+    projectChasedRegisteredParameters: offlineMidiProjections.projectChasedRegisteredParameters,
     resolveMidiNoteArticulationId: () => null,
     shouldPlayMidiEvent: () => true,
     setWebMidiRealtimeProcessor: callbackWiring.setWebMidiRealtimeProcessor,
@@ -819,6 +839,10 @@ vi.mock('#/modules/PluginHost/useCases', () => ({
     registerReleasedStripReportSink: registerReleasedStripReportSinkMock,
 }));
 
+vi.mock('#/modules/Project/ports', () => ({
+    projectOriginalMediaPort: { configure: configureProjectOriginalMediaMock },
+}));
+
 vi.mock('#/modules/Project/useCases', () => ({
     agentCapabilityDiscoveryPort: { setProvider: noop },
     captureProjectTransitionAuthority: vi.fn(() => {
@@ -829,7 +853,6 @@ vi.mock('#/modules/Project/useCases', () => ({
     subscribeToProductionBriefChanges: briefAdmissionWiring.subscribeToProductionBriefChanges,
     getProjectHandlers: sentinelHandlers('Project'),
     initGrooveTemplateDirtyTracking: noop,
-    projectOriginalMediaPort: { configure: configureProjectOriginalMediaMock },
     initPluginStateDirtyTracking: noop,
     initProjectDirtyTracking: noop,
     getDurableProjectOwnerId: getDurableProjectOwnerIdMock,
@@ -1229,7 +1252,13 @@ describe('bootstrap', () => {
 
     it('hands the offline render the MIDI module’s own stored-controller and channel-bend projections', () => {
         expect(configureOfflineMidiProjectionMock).toHaveBeenCalledExactlyOnceWith(
-            expect.objectContaining({ projectClipControllers: noop, projectChannelBend: noop })
+            expect.objectContaining({
+                projectClipControllers: offlineMidiProjections.projectClipControllerEvents,
+                projectChannelBend: offlineMidiProjections.projectChannelBend,
+            })
+        );
+        expect(configureOfflineMidiProjectionMock.mock.invocationCallOrder[0] ?? Infinity).toBeLessThan(
+            registerProductionCommandHandlersMock.mock.invocationCallOrder[0] ?? Infinity
         );
     });
 
