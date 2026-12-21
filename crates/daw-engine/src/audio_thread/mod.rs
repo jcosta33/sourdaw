@@ -207,7 +207,7 @@ mod audio_deadline;
 #[path = "tests/capture_render_tests.rs"]
 mod capture_render_tests;
 #[cfg(test)]
-#[path = "tests/capture_seam_tests.rs"]
+#[path = "tests/capture_seam_tests/mod.rs"]
 mod capture_seam_tests;
 /// Compensation's real-time contract, driven through the production render
 /// callback.
@@ -236,5 +236,5 @@ mod compensation_render_alloc_guards;
 #[path = "tests/device_output_tests.rs"]
 mod device_output_tests;
 #[cfg(test)]
-#[path = "tests/tests.rs"]
+#[path = "tests/tests/mod.rs"]
 mod tests;
