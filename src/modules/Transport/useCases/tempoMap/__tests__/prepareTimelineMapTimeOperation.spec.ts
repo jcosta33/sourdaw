@@ -1725,6 +1725,34 @@ describe('prepareTimelineMapTimeOperation', () => {
             expect(getTempoAtBeat(after, 20, 120)).toBe(220);
         });
 
+        it('resets the copied tempo to a linear ramp value at endBeat', () => {
+            setStoreStates(
+                tempoState([
+                    tempoChange('t-0', 0, 120),
+                    { id: 't-2', beat: 2, tempo: 100, curve: 'linear' },
+                    tempoChange('t-8', 8, 160),
+                    tempoChange('t-10', 10, 120),
+                    tempoChange('t-20', 20, 200),
+                ]),
+                timeSignatureState([])
+            );
+
+            duplicateTime(4, 12);
+
+            expect(tempoCurveEvents()).toEqual([
+                [0, 120, 'instant'],
+                [2, 100, 'linear'],
+                [8, 160, 'instant'],
+                [10, 120, 'instant'],
+                [12, 120, 'linear'],
+                [16, 160, 'instant'],
+                [18, 120, 'instant'],
+                [28, 200, 'instant'],
+            ]);
+            const after = tempoMapStore.value?.changes ?? [];
+            expect(getTempoAtBeat(after, 14, 120)).toBe(140);
+        });
+
         it('duplicates a linear tempo ramp starting inside [S, E) and crossing endBeat', () => {
             setStoreStates(
                 tempoState([
@@ -1870,6 +1898,31 @@ describe('prepareTimelineMapTimeOperation', () => {
             const after = tempoMapStore.value?.changes ?? [];
             expect(getTempoAtBeat(after, 13, 120)).toBe(100);
             expect(getTempoAtBeat(after, 22, 120)).toBe(100);
+        });
+
+        it('caps a kept trailing linear tempo at endBeat before a copied interior change', () => {
+            setStoreStates(
+                tempoState([
+                    tempoChange('t-0', 0, 90),
+                    { id: 't-4', beat: 4, tempo: 120, curve: 'linear' },
+                    { id: 't-16', beat: 16, tempo: 90, curve: 'linear' },
+                ]),
+                timeSignatureState([])
+            );
+
+            duplicateTime(3, 17);
+
+            expect(tempoCurveEvents()).toEqual([
+                [0, 90, 'instant'],
+                [4, 120, 'linear'],
+                [16, 90, 'linear'],
+                [17, 90, 'instant'],
+                [18, 120, 'linear'],
+                [30, 90, 'linear'],
+            ]);
+            const after = tempoMapStore.value?.changes ?? [];
+            expect(getTempoAtBeat(after, 16.5, 90)).toBe(90);
+            expect(getTempoAtBeat(after, 17.5, 90)).toBe(90);
         });
 
         it('reverts and restores exact state identities through undo and redo', () => {

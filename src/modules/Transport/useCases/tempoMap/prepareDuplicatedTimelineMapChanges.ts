@@ -141,7 +141,7 @@ function buildDuplicateTempoBoundaryChanges(input: {
             atEnd.push(createTempoChange(endBeat, arrivingAtEnd, 'instant'));
         }
         atEnd.push(createTempoChange(endBeat, startTempo, startCurve));
-    } else if (startTempo !== arrivingAtEnd || startCurve === 'linear') {
+    } else if (startTempo !== arrivingAtEnd || startCurve === 'linear' || lastKeptIsLinear) {
         if (lastKeptIsLinear && startTempo !== arrivingAtEnd) {
             atEnd.push(createTempoChange(endBeat, arrivingAtEnd, 'instant'));
         }
