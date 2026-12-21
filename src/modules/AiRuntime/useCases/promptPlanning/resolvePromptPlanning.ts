@@ -7,7 +7,7 @@ import { CREATIVE_INTERPRETATION_TOOL_NAME, type CreativeRequestAuthority } from
 import { type IntentResult } from '../../models/IntentResult';
 import { type MeasuredPreview } from '../../models/MeasuredPreview';
 import { type MetricNativeLiteralUse } from '../../models/MetricGoalAdmission';
-import { type ChatHandOffReason, type PlanningOutcome } from '../../models/PlanningOutcome';
+import { type PlanningOutcome } from '../../models/PlanningOutcome';
 import { type RetainedCompilation } from '../../models/RetainedCompilation';
 import { WORKFLOW_CAPABILITY_TOOL_NAME } from '../../models/WorkflowCapability';
 import { getPendingActionConfirmation } from '../../stores/pendingActionConfirmationStore';
@@ -23,48 +23,17 @@ import { buildBriefReadings } from '../vibeRun/buildBriefReadings';
 import { describeBriefReadings } from '../vibeRun/describeBriefReadings';
 import { planBriefVibeRun } from '../vibeRun/planBriefVibeRun';
 
-import { createResolutionRejection } from './promptPlanningRejection';
+import { promptPlanningResults } from './promptPlanningResults';
 
 import type { ApplicationOwnedToolLoopOutcome } from '../applicationOwnedToolLoop';
 import type { PromptPlanningProposal, PromptPlanningRun } from './promptPlanningTypes';
 
-function createChatHandOffResult(prompt: string, reason: ChatHandOffReason): IntentResult {
-    return {
-        actions: [],
-        rawText: prompt,
-        requiresConfirmation: false,
-        planningOutcome: { kind: 'chat-hand-off', reason },
-    };
-}
+const { boundedProviderFragment, UNREADABLE_VERIFICATION_RECORD, createChatHandOffResult, createResolutionRejection } =
+    promptPlanningResults;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
-
-/**
- * The rejected fragment a correction attempt gets to see. Provider-authored
- * content stays bounded here; the context labels it untrusted where it is
- * serialized.
- */
-const MAX_REJECTED_FRAGMENT_LENGTH = 512;
-
-const UNREADABLE_VERIFICATION_RECORD =
-    "This proposal's verification record can no longer be read; start a fresh request.";
-
-function stringifyUnknownValue(value: unknown): string | undefined {
-    return JSON.stringify(value);
-}
-
-/* oxlint-disable sourdaw-craft/no-silent-catch -- A provider-authored rejection fragment is optional; if serialization fails, the refusal proceeds without that optional quote. */
-function boundedProviderFragment(value: unknown): string | undefined {
-    try {
-        const serialized = stringifyUnknownValue(value);
-        return serialized === undefined ? undefined : serialized.slice(0, MAX_REJECTED_FRAGMENT_LENGTH);
-    } catch {
-        return undefined;
-    }
-}
-/* oxlint-enable sourdaw-craft/no-silent-catch */
 
 /**
  * The measured preview a proposal adopted. Whether its figures describe the batch that runs is

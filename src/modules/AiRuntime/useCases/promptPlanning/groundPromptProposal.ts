@@ -13,10 +13,11 @@ import { groundCompiledCommandBatch } from '../groundCompiledCommandBatch';
 import { type MetricGoalState } from '../metricGoalContractTypes';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 
+import { promptPlanningResults } from './promptPlanningResults';
+
 import type { PromptPlanningCompilation, PromptPlanningProposal, PromptPlanningRun } from './promptPlanningTypes';
 
-const UNREADABLE_VERIFICATION_RECORD =
-    "This proposal's verification record can no longer be read; start a fresh request.";
+const { UNREADABLE_VERIFICATION_RECORD } = promptPlanningResults;
 
 type GroundedProposal = Extract<ReturnType<typeof groundCompiledCommandBatch>, { status: 'grounded' }>;
 type ClarifiedProposal = Extract<ReturnType<typeof groundCompiledCommandBatch>, { status: 'clarify' }>;

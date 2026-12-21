@@ -1,4 +1,4 @@
-import { AGENT_DATA_CATEGORIES, classifyAgentDataPolicy, type AgentDataCategory } from '../../models/AgentDataPolicy';
+import { classifyAgentDataPolicy } from '../../models/AgentDataPolicy';
 import {
     MODEL_PROVIDER_PROTOCOL_SCHEMA_VERSION,
     type AdmittedModelProviderToolCall,
@@ -25,13 +25,15 @@ import {
 } from '../../validators/matchesJsonSchema';
 import { remoteTransmissionDisclosure } from '../discloseRemoteTransmission';
 
+import { providerProtocolRules } from './providerProtocolRules';
 import { assertProviderStreamShape } from './validateProviderStream';
+
+const { encodedJsonBytes, hasAdmissibleRemoteDataCategories, isValidIdentityPart } = providerProtocolRules;
 
 const MAX_MODEL_PROVIDER_EVENT_BYTES = 64 * 1_024;
 const MAX_MODEL_PROVIDER_STREAM_BYTES = 1_024 * 1_024;
 const MAX_MODEL_PROVIDER_EVENTS = 4_096;
 const MAX_IGNORED_PROVIDER_EVENTS = 64;
-const MAX_PROVIDER_ID_LENGTH = 256;
 const MAX_VIOLATION_PATH_SEGMENTS = 10;
 const VIOLATION_PATH_SEGMENT_PATTERN = /^[A-Za-z0-9_$.-]{1,48}$/u;
 
@@ -56,36 +58,6 @@ type ProviderSessionState = {
     usage: ModelProviderUsage;
     unavailableUsageCounters: Set<ModelProviderUsageCounterName>;
 };
-
-function hasAdmissibleRemoteDataCategories(categories: unknown): categories is AgentDataCategory[] {
-    return (
-        Array.isArray(categories) &&
-        categories.length > 0 &&
-        categories.every((category) => AGENT_DATA_CATEGORIES.some((known) => known === category)) &&
-        new Set(categories).size === categories.length
-    );
-}
-
-function isValidIdentityPart(value: string): boolean {
-    return value.trim().length > 0 && value.length <= MAX_PROVIDER_ID_LENGTH;
-}
-
-function stringifyProviderPayload(value: unknown): string | undefined {
-    return JSON.stringify(value);
-}
-
-function encodedJsonBytes(value: unknown): number {
-    let serialized: string | undefined;
-    try {
-        serialized = stringifyProviderPayload(value);
-    } catch {
-        throw new TypeError('Provider stream payload is not valid bounded JSON.');
-    }
-    if (serialized === undefined) {
-        throw new TypeError('Provider stream payload is not valid bounded JSON.');
-    }
-    return new TextEncoder().encode(serialized).byteLength;
-}
 
 function hasOutput(result: Pick<ModelProviderResult, 'output'>): boolean {
     return (

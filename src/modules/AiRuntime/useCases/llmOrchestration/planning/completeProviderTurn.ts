@@ -1,5 +1,4 @@
 import { createAiRuntimeError } from '../../../errors/AiRuntimeError';
-import { type HostedToolPlanUsage } from '../../../models/HostedToolPlanUsage';
 import { type AiBackend, type RunnableAiBackend } from '../../../models/LlmOrchestrationTypes';
 import {
     type ModelProviderResult,
@@ -15,6 +14,7 @@ import { ANALYSIS_MEASURE_TOOL_NAME, COMMAND_BATCH_PROPOSAL_TOOL_NAME } from '..
 import { decodeHostedProposalWireCall } from '../decodeHostedProposalWireCall';
 
 import { generateLocalToolPlanningOutcome } from './localToolPlanningAttempt';
+import { providerReportedUsage } from './providerReportedUsage';
 import {
     type GeneratedProviderTurnOutcome,
     type HostedTurnRequest,
@@ -177,21 +177,6 @@ function admissibleToolCall(input: {
     };
 }
 
-function recordProviderReportedUsage(providerSource: ProviderStreamWriter, usage: HostedToolPlanUsage): void {
-    providerSource.push({
-        type: 'usage',
-        mode: 'final',
-        usage: {
-            inputTokens: usage.inputTokens,
-            outputTokens: usage.outputTokens,
-            cachedInputTokens: usage.cacheReadInputTokens,
-            cacheWriteInputTokens: usage.cacheWriteInputTokens,
-            reasoningTokens: usage.reasoningTokens,
-        },
-        provenance: 'provider-reported',
-    });
-}
-
 async function generateBackendTurnOutcome(input: {
     turn: ToolPlanningTurn;
     backend: AiBackend;
@@ -336,7 +321,7 @@ function buildCompletedToolPlanningOutcome(input: {
     const { turn, backend, state, prepared } = input;
     const cloudToolPlan = state.cloudToolPlan;
     if (cloudToolPlan?.usage) {
-        recordProviderReportedUsage(prepared.providerSource, cloudToolPlan.usage);
+        providerReportedUsage.record(prepared.providerSource, cloudToolPlan.usage);
     }
     recordProviderToolCalls({
         providerSource: prepared.providerSource,

@@ -5,6 +5,7 @@ import { type ProjectContext } from '../../models/ProjectContext';
 import { type ToolCallResult } from '../../transformers/toolCallParser';
 import { findTargetOwnerTrackIds } from '../agentReference/findTargetOwnerTrackIds';
 
+import { arbitraryCommandListRules } from './arbitraryCommandListRules';
 import {
     type AppDerivedMutationIdentityArgument,
     type AppDerivedMutationIdentityArgumentName,
@@ -16,9 +17,7 @@ import {
     type RejectedCompilation,
 } from './arbitraryCommandListTypes';
 
-function isSafeId(value: unknown): value is string {
-    return typeof value === 'string' && value.length > 0 && value.length <= 256;
-}
+const { isSafeId, getCanonicalCommandIdentity } = arbitraryCommandListRules;
 
 function expandMutationIdentityValues(
     argumentRules: MutationIdentityRule['arguments'],
@@ -408,8 +407,4 @@ export function checkCommandWriteConflict(input: {
         input.mutationResourceWrites.set(write.identity, { destructive: write.destructive ?? destructive });
     }
     return { status: 'accepted', commandKey };
-}
-
-function getCanonicalCommandIdentity(command: ToolCallResult): string {
-    return canonicalJson(command);
 }

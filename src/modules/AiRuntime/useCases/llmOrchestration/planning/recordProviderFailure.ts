@@ -18,27 +18,13 @@ import { answeringStatus } from '../../../stores/answeringStatus';
 import { hostedAiHttpFailure } from '../hostedAiHttpFailure';
 import { preSessionProviderResult } from '../preSessionProviderResult';
 
+import { providerReportedUsage } from './providerReportedUsage';
 import {
     type BackendAttemptResult,
     type ProviderAttemptState,
     type ProviderStreamWriter,
     type ToolPlanningTurn,
 } from './toolPlanningTypes';
-
-function recordProviderReportedUsage(providerSource: ProviderStreamWriter, usage: HostedToolPlanUsage): void {
-    providerSource.push({
-        type: 'usage',
-        mode: 'final',
-        usage: {
-            inputTokens: usage.inputTokens,
-            outputTokens: usage.outputTokens,
-            cachedInputTokens: usage.cacheReadInputTokens,
-            cacheWriteInputTokens: usage.cacheWriteInputTokens,
-            reasoningTokens: usage.reasoningTokens,
-        },
-        provenance: 'provider-reported',
-    });
-}
 
 /** The download-required error escapes the chain as itself, so the planner can name its remedy. */
 function readChainAttemptFailure(error: unknown, normalizedAttemptError: Error | null): Error {
@@ -59,7 +45,7 @@ function finishTerminalRejectedProviderTurn(
     // (a refusal, prose with no tool call); attribute that usage the same way
     // a completed turn does, before the terminal `finish` closes the stream.
     if (rejectionUsage) {
-        recordProviderReportedUsage(providerSource, rejectionUsage);
+        providerReportedUsage.record(providerSource, rejectionUsage);
     }
     return providerSource.finish({
         reason: 'error',
@@ -78,7 +64,7 @@ function finishProtocolOrProviderFailure(input: {
     normalizedProviderFailure: ModelProviderFailureError | null;
 }): ModelProviderResult {
     if (input.protocolUsage !== null) {
-        recordProviderReportedUsage(input.providerSource, input.protocolUsage);
+        providerReportedUsage.record(input.providerSource, input.protocolUsage);
     }
     if (input.normalizedProviderFailure !== null) {
         return input.providerSource.finish({

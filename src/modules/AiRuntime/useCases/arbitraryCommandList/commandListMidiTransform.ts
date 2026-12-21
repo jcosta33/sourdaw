@@ -3,7 +3,6 @@ import {
     getExecutableAppActionGroundingRules,
     getMidiTransformContract,
 } from '#/modules/Command/useCases';
-import { canonicalJson } from '#/utils/canonicalDigest';
 
 import { type ProjectContext } from '../../models/ProjectContext';
 import { type SemanticCommandListItem } from '../../models/SemanticCommandList';
@@ -11,6 +10,7 @@ import { type ToolCallResult } from '../../transformers/toolCallParser';
 import { BATCH_LOCAL_BINDING_PATTERN } from '../agentReference/batchLocalBindingProducers';
 import { isAgentReferenceCapabilityCandidate } from '../agentReference/isAgentReferenceCapabilityCandidate';
 
+import { arbitraryCommandListRules } from './arbitraryCommandListRules';
 import {
     type CompiledItemEvidence,
     type DeclaredBatchLocalProducer,
@@ -18,38 +18,8 @@ import {
 } from './arbitraryCommandListTypes';
 import { checkCommandWriteConflict } from './commandListWriteConflict';
 
-const MAX_QUOTED_REFERENCE_LENGTH = 64;
-
-function isSafeId(value: unknown): value is string {
-    return typeof value === 'string' && value.length > 0 && value.length <= 256;
-}
-
-function dependsTransitivelyOn(
-    item: SemanticCommandListItem,
-    dependencyId: string,
-    itemsById: ReadonlyMap<string, SemanticCommandListItem>
-): boolean {
-    const visited = new Set<string>();
-    const pending: string[] = [];
-    if (item.dependsOn !== undefined) {
-        pending.push(...item.dependsOn);
-    }
-    while (pending.length > 0) {
-        const candidateId = pending.pop();
-        if (candidateId === undefined || visited.has(candidateId)) {
-            continue;
-        }
-        if (candidateId === dependencyId) {
-            return true;
-        }
-        visited.add(candidateId);
-        const dependencyIds = itemsById.get(candidateId)?.dependsOn;
-        if (dependencyIds !== undefined) {
-            pending.push(...dependencyIds);
-        }
-    }
-    return false;
-}
+const { MAX_QUOTED_REFERENCE_LENGTH, isSafeId, dependsTransitivelyOn, getCanonicalCommandIdentity } =
+    arbitraryCommandListRules;
 
 /** The only command a transform ever compiles to. Nothing new executes because of a transform. */
 const EXPANDED_TRANSFORM_COMMAND_NAME = 'addNotes';
@@ -227,8 +197,4 @@ export function compileMidiTransformItem(input: CompileMidiTransformItemInput): 
             commandCount: commands.length,
         },
     };
-}
-
-function getCanonicalCommandIdentity(command: ToolCallResult): string {
-    return canonicalJson(command);
 }

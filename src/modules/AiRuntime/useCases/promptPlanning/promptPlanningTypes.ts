@@ -19,12 +19,15 @@ import type { getPendingActionConfirmation } from '../../stores/pendingActionCon
 import type { ToolCallResult } from '../../transformers/toolCallParser';
 import type { admitProposalRefinement } from '../../validators/admitProposalRefinement';
 import type { ApplicationOwnedToolLoopOutcome, runApplicationOwnedToolLoop } from '../applicationOwnedToolLoop';
+import type { ArbitraryCommandListCompilation } from '../arbitraryCommandList/arbitraryCommandListTypes';
 import type { buildAgentContext } from '../buildAgentContext';
-import type { ArbitraryCommandListCompilation } from '../compileArbitraryCommandList';
 import type { executeTransientOnsetRead } from '../executeTransientOnsetRead';
 import type { getCompiledTransformTargetIds } from '../getCompiledTransformTargetIds';
 import type { getProjectContext } from '../getProjectContext';
-import type { ProviderAttemptAdmission, ProviderAttemptAdmissionResult } from '../llmOrchestration/inference';
+import type {
+    ProviderAttemptAdmission,
+    ProviderAttemptAdmissionResult,
+} from '../llmOrchestration/planning/toolPlanningTypes';
 import type { materializeTransformToolCalls } from '../materializeTransformToolCalls';
 import type { MeasurementUnitProgress } from '../measureProjectUnit';
 import type { MetricGoalState, MetricRequestAuthority } from '../metricGoalContractTypes';

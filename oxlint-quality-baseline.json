@@ -4461,9 +4461,6 @@
         }
     },
     "src/modules/AiRuntime/useCases/groundCompiledCommandBatch.ts": {
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
             "count": 1
         }

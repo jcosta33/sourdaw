@@ -18,12 +18,14 @@ import { createPlanningInterpretationToolSchema } from '../createPlanningInterpr
 import { executeBriefCompile } from '../executeBriefCompile';
 import { executeRecipeExpansion } from '../executeRecipeExpansion';
 import { executeTransformCompile } from '../executeTransformCompile';
-import { generateToolPlanningOutcome, type HostedTurnRequest } from '../llmOrchestration/inference';
+import { generateToolPlanningOutcome } from '../llmOrchestration/inference';
 import { projectPlanningProviderToolSchemas, type PlanningAnswerPhase } from '../projectPlanningProviderToolSchemas';
 import { projectWorkflowMetricToolSchemas } from '../projectWorkflowMetricToolSchemas';
 import { settledProjectContentMatches } from '../settledProjectContentMatches';
 
 import { type PromptPlanningRun } from './promptPlanningTypes';
+
+import type { HostedTurnRequest } from '../llmOrchestration/planning/toolPlanningTypes';
 
 type ToolLoopInput = Parameters<typeof runApplicationOwnedToolLoop>[0];
 type InterpretationAdmission = ReturnType<NonNullable<ToolLoopInput['interpretation']>['admit']>;

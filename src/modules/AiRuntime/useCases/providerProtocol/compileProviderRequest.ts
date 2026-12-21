@@ -1,4 +1,4 @@
-import { AGENT_DATA_CATEGORIES, classifyAgentDataPolicy, type AgentDataCategory } from '../../models/AgentDataPolicy';
+import { classifyAgentDataPolicy } from '../../models/AgentDataPolicy';
 import {
     MODEL_PROVIDER_PROTOCOL_SCHEMA_VERSION,
     type CompiledModelProviderRequest,
@@ -10,19 +10,12 @@ import {
 } from '../../models/ModelProviderProtocol';
 import { remoteTransmissionDisclosure } from '../discloseRemoteTransmission';
 
+import { providerProtocolRules } from './providerProtocolRules';
+
+const { encodedJsonBytes, hasAdmissibleRemoteDataCategories, isValidIdentityPart } = providerProtocolRules;
+
 const MAX_MODEL_PROVIDER_REQUEST_BYTES = 1_024 * 1_024;
-const MAX_PROVIDER_ID_LENGTH = 256;
-
 type RequestFailure = Pick<ModelProviderFailure, 'code' | 'safeMessage'>;
-
-function hasAdmissibleRemoteDataCategories(categories: unknown): categories is AgentDataCategory[] {
-    return (
-        Array.isArray(categories) &&
-        categories.length > 0 &&
-        categories.every((category) => AGENT_DATA_CATEGORIES.some((known) => known === category)) &&
-        new Set(categories).size === categories.length
-    );
-}
 
 function unavailableFailure(input: { code: string; correlationId: string; safeMessage: string }): ModelProviderFailure {
     return {
@@ -30,27 +23,6 @@ function unavailableFailure(input: { code: string; correlationId: string; safeMe
         retryable: false,
         partialOutputDisposition: 'none',
     };
-}
-
-function stringifyProviderPayload(value: unknown): string | undefined {
-    return JSON.stringify(value);
-}
-
-function encodedJsonBytes(value: unknown): number {
-    let serialized: string | undefined;
-    try {
-        serialized = stringifyProviderPayload(value);
-    } catch {
-        throw new TypeError('Provider stream payload is not valid bounded JSON.');
-    }
-    if (serialized === undefined) {
-        throw new TypeError('Provider stream payload is not valid bounded JSON.');
-    }
-    return new TextEncoder().encode(serialized).byteLength;
-}
-
-function isValidIdentityPart(value: string): boolean {
-    return value.trim().length > 0 && value.length <= MAX_PROVIDER_ID_LENGTH;
 }
 
 function unavailableRequest(

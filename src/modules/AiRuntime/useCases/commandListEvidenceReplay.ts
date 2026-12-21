@@ -7,10 +7,11 @@ import {
 } from '../services/semanticCommandListCandidates';
 
 import { CANONICAL_ROLE_TO_RECIPE_ROLE } from './canonicalRoleFamilies';
-import {
-    type ArbitraryCommandListEvidence,
-    type ArbitraryCommandListSelectorEvidence,
-} from './compileArbitraryCommandList';
+
+import type {
+    ArbitraryCommandListEvidence,
+    ArbitraryCommandListSelectorEvidence,
+} from './arbitraryCommandList/arbitraryCommandListTypes';
 
 const PRECONDITIONS_REJECTION_REASON = 'Structured command compiler evidence preconditions no longer hold.';
 

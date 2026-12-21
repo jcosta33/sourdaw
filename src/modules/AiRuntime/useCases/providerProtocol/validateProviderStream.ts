@@ -6,14 +6,12 @@ import {
 } from '../../models/ModelProviderProtocol';
 import { isJsonValue } from '../../validators/matchesJsonSchema';
 
-const MAX_PROVIDER_ID_LENGTH = 256;
+import { providerProtocolRules } from './providerProtocolRules';
+
+const { isValidIdentityPart } = providerProtocolRules;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isValidIdentityPart(value: string): boolean {
-    return value.trim().length > 0 && value.length <= MAX_PROVIDER_ID_LENGTH;
 }
 
 function isUsageCounter(value: unknown): value is number | null {

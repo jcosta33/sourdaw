@@ -2,7 +2,6 @@ import { doesProductionBriefAllowActionBatch } from '#/modules/Project/useCases'
 
 import { type IntentResult } from '../../models/IntentResult';
 import { MAX_LLM_ACTIONS_PER_BATCH } from '../../models/LlmActionLimits';
-import { type ChatHandOffReason } from '../../models/PlanningOutcome';
 import { type RetainedCompilation } from '../../models/RetainedCompilation';
 import {
     isWorkflowCapabilityId,
@@ -25,37 +24,15 @@ import { splitCompiledCommandList } from '../splitCompiledCommandList';
 import { validateActions } from '../validateActions';
 
 import { expandCatalogProposals } from './expandPromptCatalogProposals';
+import { promptPlanningResults } from './promptPlanningResults';
 
 import type { PromptPlanningCompilation, PromptPlanningProposal, PromptPlanningRun } from './promptPlanningTypes';
+
+const { boundedProviderFragment, UNREADABLE_VERIFICATION_RECORD, createChatHandOffResult } = promptPlanningResults;
 
 function isUnknownArray(value: unknown): value is unknown[] {
     return Array.isArray(value);
 }
-
-/**
- * The rejected fragment a correction attempt gets to see. Provider-authored
- * content stays bounded here; the context labels it untrusted where it is
- * serialized.
- */
-const MAX_REJECTED_FRAGMENT_LENGTH = 512;
-
-const UNREADABLE_VERIFICATION_RECORD =
-    "This proposal's verification record can no longer be read; start a fresh request.";
-
-function stringifyUnknownValue(value: unknown): string | undefined {
-    return JSON.stringify(value);
-}
-
-/* oxlint-disable sourdaw-craft/no-silent-catch -- A provider-authored rejection fragment is optional; if serialization fails, the refusal proceeds without that optional quote. */
-function boundedProviderFragment(value: unknown): string | undefined {
-    try {
-        const serialized = stringifyUnknownValue(value);
-        return serialized === undefined ? undefined : serialized.slice(0, MAX_REJECTED_FRAGMENT_LENGTH);
-    } catch {
-        return undefined;
-    }
-}
-/* oxlint-enable sourdaw-craft/no-silent-catch */
 
 type AcceptedCompiledList = Extract<ArbitraryCommandListCompilation, { status: 'accepted' }>;
 
@@ -132,15 +109,6 @@ function scheduleCompiledBatches(input: {
                 serializedSlice: JSON.stringify(slice),
             })),
         },
-    };
-}
-
-function createChatHandOffResult(prompt: string, reason: ChatHandOffReason): IntentResult {
-    return {
-        actions: [],
-        rawText: prompt,
-        requiresConfirmation: false,
-        planningOutcome: { kind: 'chat-hand-off', reason },
     };
 }
 

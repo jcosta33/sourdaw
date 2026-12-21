@@ -23,6 +23,7 @@ import {
     PROJECT_OBJECT_CREATING_COMMANDS,
     resolveBatchLocalBindingProducer,
 } from './agentReference/batchLocalBindingProducers';
+import { arbitraryCommandListRules } from './arbitraryCommandList/arbitraryCommandListRules';
 import {
     type ArbitraryCommandListCompilation,
     type ArbitraryCommandListSelectorEvidence,
@@ -37,6 +38,8 @@ import { compileSelectedCommandListItem } from './arbitraryCommandList/commandLi
 import { admitCommandListTargets } from './arbitraryCommandList/commandListTargetAdmission';
 import { checkCommandWriteConflict } from './arbitraryCommandList/commandListWriteConflict';
 import { CANONICAL_ROLE_TO_RECIPE_ROLE } from './canonicalRoleFamilies';
+
+const { isSafeId, parseIdList } = arbitraryCommandListRules;
 
 export type {
     ArbitraryCommandListCompilation,
@@ -54,10 +57,6 @@ function hasOnlyKeys(value: Record<string, unknown>, keys: readonly string[]): b
     return Object.keys(value).every((key) => keys.includes(key));
 }
 
-function isSafeId(value: unknown): value is string {
-    return typeof value === 'string' && value.length > 0 && value.length <= 256;
-}
-
 function containsForbiddenProviderAuthority(value: unknown): boolean {
     if (!isRecord(value)) {
         return Array.isArray(value) && value.some(containsForbiddenProviderAuthority);
@@ -66,23 +65,6 @@ function containsForbiddenProviderAuthority(value: unknown): boolean {
         ([key, nested]) =>
             /approval|token|expected(?:state)?|revision/iu.test(key) || containsForbiddenProviderAuthority(nested)
     );
-}
-
-function parseIdList(value: unknown, label: string): string[] | RejectedCompilation {
-    if (!Array.isArray(value) || value.length > SEMANTIC_COMMAND_LIST_MAX_COMMANDS) {
-        return { status: 'rejected', reason: `${label} must contain bounded stable IDs.` };
-    }
-    const ids: string[] = [];
-    for (const entry of value) {
-        if (!isSafeId(entry)) {
-            return { status: 'rejected', reason: `${label} must contain bounded stable IDs.` };
-        }
-        if (ids.includes(entry)) {
-            return { status: 'rejected', reason: `${label} contains duplicate stable IDs.` };
-        }
-        ids.push(entry);
-    }
-    return ids;
 }
 
 /** Admits a provider-named command only when the catalog executes it and it is not withheld from provider-authored lists. */
