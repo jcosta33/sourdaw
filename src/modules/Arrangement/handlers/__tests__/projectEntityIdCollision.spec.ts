@@ -8,7 +8,7 @@ import { TrackDummy } from '../../__tests__/TrackDummy';
 import { type ClipGlueActionSnapshot } from '../../events/arrangementClipAppActions';
 import { type ClipSplitActionSnapshot } from '../../events/arrangementClipStateSnapshots';
 import { type TrackClipStateSnapshot } from '../../events/arrangementTrackSnapshots';
-import { defaultTrackState, type Track } from '../../stores/trackStore';
+import { defaultTrackState, trackStore, type Track } from '../../stores/trackStore';
 import { setTrackStoreState } from '../../useCases/setTrackStoreState';
 import { handleAddClip } from '../clip/handleAddClip';
 import { hasAnyProjectEntityIdCollision, hasProjectEntityIdCollision } from '../projectEntityIdCollision';
@@ -450,6 +450,58 @@ describe('hasProjectEntityIdCollision', () => {
 
         expect(hasProjectEntityIdCollision('clip-reheld', context)).toBe(false);
         expect(handleAddClip.validate?.(current, context)).toBe(true);
+    });
+
+    it('keeps a restored replacement clip held when a later deleteTrackAlternative removes a live alternative', () => {
+        const oldActiveClip = ClipDummy.create({ id: 'clip-a1', trackId: 'track-live' });
+        const restoredActiveClip = ClipDummy.create({ id: 'clip-c1', trackId: 'track-live' });
+        const replacementTargetClip = ClipDummy.create({ id: 'clip-c2', trackId: 'track-live' });
+        const live = TrackDummy.create({
+            id: 'track-live',
+            kind: 'audio',
+            clips: [oldActiveClip],
+            activeAlternativeId: 'alt-a',
+            alternatives: [
+                { id: 'alt-a', name: 'Active A', clips: [oldActiveClip] },
+                { id: 'alt-c', name: 'Alt C', clips: [restoredActiveClip] },
+            ],
+        });
+        const replacement = TrackDummy.create({
+            id: 'track-live',
+            kind: 'audio',
+            clips: [restoredActiveClip],
+            activeAlternativeId: 'alt-x',
+            alternatives: [
+                { id: 'alt-x', name: 'Active X', clips: [restoredActiveClip] },
+                { id: 'alt-c', name: 'Alt C', clips: [replacementTargetClip] },
+            ],
+        });
+        seed([live]);
+        const restore: Extract<AppAction, { type: 'restoreTrackClipStates' }> = {
+            type: 'restoreTrackClipStates',
+            payload: {
+                expected: [trackClipStateSnapshot(live)],
+                replacement: [trackClipStateSnapshot(replacement)],
+            },
+        };
+        const removed: Extract<AppAction, { type: 'deleteTrackAlternative' }> = {
+            type: 'deleteTrackAlternative',
+            payload: { trackId: 'track-live', alternativeId: 'alt-c' },
+        };
+        const current = clipAction('clip-c1');
+        const context = contextFor(current, [restore, removed]);
+
+        expect(hasProjectEntityIdCollision('clip-c1', context)).toBe(true);
+        expect(hasProjectEntityIdCollision('clip-c2', context)).toBe(false);
+        expect(hasProjectEntityIdCollision('alt-c', context)).toBe(false);
+        expect(handleAddClip.validate?.(current, context)).toBe(false);
+        expect(handleAddClip.execute(current)).toEqual({ status: 'no-write' });
+        expect(trackStore.value?.tracks[0]?.clips.map((clip) => clip.id)).toEqual(['clip-a1']);
+        expect(
+            trackStore.value?.tracks[0]?.alternatives
+                .find((alternative) => alternative.id === 'alt-c')
+                ?.clips.map((clip) => clip.id)
+        ).toEqual(['clip-c1']);
     });
 
     it('frees the deleted live active alternative and its clips while keeping its named fallback', () => {

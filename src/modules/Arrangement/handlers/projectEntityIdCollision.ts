@@ -7,6 +7,17 @@ import { decodeTrackSnapshot } from '../stores/trackStore';
 import { getTrackStoreState } from '../useCases/getTrackStoreState';
 
 import { getPlannedTrackState } from './getPlannedTrackState';
+import {
+    addShadowClip,
+    hasAlternativeSnapshotClips,
+    replaceShadowClips,
+    setShadowTrackFromSnapshot,
+    shadowTrackContainingClip,
+    shadowTrackFor,
+    shadowTrackFromTrack,
+    type AlternativeStateSnapshot,
+    type ShadowTrack,
+} from './projectEntityIdCollisionShadowTracks';
 
 type IntroducedIdOwnership = Map<string, string | null>;
 
@@ -15,6 +26,7 @@ type BatchEntityIdState = {
     readonly candidateTrackIds: Set<string>;
     readonly alternativeClips: Map<string, Set<string>>;
     readonly freedIdsByTrack: Map<string, Set<string>>;
+    readonly shadowTracks: Map<string, ShadowTrack>;
 };
 
 function createBatchEntityIdState(): BatchEntityIdState {
@@ -23,6 +35,7 @@ function createBatchEntityIdState(): BatchEntityIdState {
         candidateTrackIds: new Set(),
         alternativeClips: new Map(),
         freedIdsByTrack: new Map(),
+        shadowTracks: new Map(),
     };
 }
 
@@ -87,6 +100,7 @@ function removeOwnedTrackIds(state: BatchEntityIdState, trackId: string): void {
             state.alternativeClips.delete(id);
         }
     }
+    state.shadowTracks.delete(trackId);
 }
 
 function addCreatedTrack(
@@ -110,6 +124,7 @@ function addRestoredTrack(state: BatchEntityIdState, trackId: string, trackSnaps
         return;
     }
     addOwnedIds(state, trackId, trackEntityIds(decoded));
+    state.shadowTracks.set(trackId, shadowTrackFromTrack(decoded));
     for (const alternative of decoded.alternatives) {
         rememberAlternativeClips(
             state,
@@ -122,6 +137,7 @@ function addRestoredTrack(state: BatchEntityIdState, trackId: string, trackSnaps
 function collectClipCreateIntroductions(action: AppAction, state: BatchEntityIdState): boolean {
     if (action.type === 'addClip' || action.type === 'drawClip') {
         addIntroducedId(state, action.payload.id, action.payload.trackId);
+        addShadowClip(state.shadowTracks, action.payload.trackId, action.payload.id);
         return true;
     }
     if (action.type === 'duplicateClip' || action.type === 'duplicateClipToNextBar') {
@@ -141,10 +157,9 @@ function collectClipCreateIntroductions(action: AppAction, state: BatchEntityIdS
         const { expected, replacement } = action.payload;
         if (expected !== undefined && replacement !== undefined) {
             addFreedClipIds(state, expected.trackId, expected.clips, replacement.clips);
+            replaceShadowClips(state.shadowTracks, expected.trackId, expected.clips, replacement.clips);
         } else {
-            const track = getTrackStoreState()?.tracks.find((candidate) =>
-                candidate.clips.some((clip) => action.payload.clipIds.includes(clip.id))
-            );
+            const track = shadowTrackContainingClip(state.shadowTracks, action.payload.clipIds);
             if (track !== undefined) {
                 addFreedIds(state, track.id, action.payload.clipIds);
             }
@@ -157,6 +172,7 @@ function collectClipCreateIntroductions(action: AppAction, state: BatchEntityIdS
 function collectClipRestoreIntroductions(action: AppAction, state: BatchEntityIdState): boolean {
     if (action.type === 'restoreClip' || action.type === 'restoreDrawnClip') {
         addIntroducedId(state, action.payload.clipId, action.payload.trackId);
+        addShadowClip(state.shadowTracks, action.payload.trackId, action.payload.clipId);
         return true;
     }
     if (action.type === 'restoreClipSplitState') {
@@ -175,6 +191,7 @@ function collectClipRestoreIntroductions(action: AppAction, state: BatchEntityId
             replacementClips.map((clip) => clip.id)
         );
         addFreedClipIds(state, replacement.trackId, expectedClips, replacementClips);
+        replaceShadowClips(state.shadowTracks, replacement.trackId, expectedClips, replacementClips);
         return true;
     }
     if (action.type === 'restoreClipGlueState') {
@@ -185,27 +202,11 @@ function collectClipRestoreIntroductions(action: AppAction, state: BatchEntityId
             replacement.clips.map((clip) => clip.id)
         );
         addFreedClipIds(state, replacement.trackId, expected.clips, replacement.clips);
+        replaceShadowClips(state.shadowTracks, replacement.trackId, expected.clips, replacement.clips);
         return true;
     }
     return false;
 }
-
-type AlternativeSnapshotWithClips = {
-    readonly id: string;
-    readonly clips: readonly { readonly id: string }[];
-};
-
-function hasAlternativeSnapshotClips(alternative: {
-    readonly id: string;
-}): alternative is AlternativeSnapshotWithClips {
-    return 'clips' in alternative && Array.isArray(alternative.clips);
-}
-
-type AlternativeStateSnapshot = {
-    readonly alternatives: readonly { readonly id: string }[];
-    readonly activeAlternativeId: string | null;
-    readonly clips: readonly { readonly id: string }[];
-};
 
 function alternativeSnapshotEntityIds(snapshot: AlternativeStateSnapshot): string[] {
     const ids = snapshot.clips.map((clip) => clip.id);
@@ -240,6 +241,11 @@ function addTrackClipStateReplacement(
     for (const entry of action.payload.replacement) {
         const replacementIds = trackClipStateEntityIds(entry);
         addOwnedIds(state, entry.trackId, replacementIds);
+        setShadowTrackFromSnapshot(state.shadowTracks, entry.trackId, {
+            alternatives: entry.trackFields.alternatives,
+            activeAlternativeId: entry.trackFields.activeAlternativeId,
+            clips: entry.clips,
+        });
         for (const alternative of entry.trackFields.alternatives) {
             if (alternative.id === entry.trackFields.activeAlternativeId) {
                 continue;
@@ -283,6 +289,7 @@ function collectAlternativeIntroductions(action: AppAction, state: BatchEntityId
         const replacementIdSet = new Set(replacementIds);
         const freedIds = alternativeSnapshotEntityIds(expected).filter((id) => !replacementIdSet.has(id));
         addFreedIds(state, trackId, freedIds);
+        setShadowTrackFromSnapshot(state.shadowTracks, trackId, replacement);
         return true;
     }
     if (action.type === 'createTrackAlternative') {
@@ -368,6 +375,7 @@ function collectTrackRemovalIntroductions(action: AppAction, state: BatchEntityI
     if (action.type === 'removeAllTracks') {
         state.introducedIds.clear();
         state.alternativeClips.clear();
+        state.shadowTracks.clear();
         return true;
     }
     return false;
@@ -386,7 +394,7 @@ function addDeletedAlternativeFreedIds(
     action: Extract<AppAction, { type: 'deleteTrackAlternative' }>
 ): void {
     const { trackId, alternativeId, fallbackAlternativeId } = action.payload;
-    const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === trackId);
+    const track = shadowTrackFor(state.shadowTracks, trackId);
     if (track === undefined) {
         return;
     }
@@ -407,6 +415,7 @@ function addDeletedAlternativeFreedIds(
         .filter((clip) => !heldAfter.has(clip.id))
         .map((clip) => clip.id);
     addFreedIds(state, trackId, [alternativeId, ...freedClipIds]);
+    state.shadowTracks.set(trackId, afterTrack);
 }
 
 function collectEntityRemovalIntroductions(action: AppAction, state: BatchEntityIdState): boolean {

@@ -5638,11 +5638,6 @@
             "count": 5
         }
     },
-    "src/modules/Arrangement/handlers/trackAlternative/handleCreateTrackAlternative.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/handlers/trackAlternative/handleDeleteTrackAlternative.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 1

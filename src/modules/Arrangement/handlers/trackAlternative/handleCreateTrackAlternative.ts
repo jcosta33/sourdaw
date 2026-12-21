@@ -53,6 +53,40 @@ function isValidAlternativeCollection(value: unknown): value is TrackAlternative
     return true;
 }
 
+function alternativeCreationIdsCollide(newAltId: string, newClips: readonly Clip[]): boolean {
+    return hasAnyProjectEntityIdCollision([newAltId, ...newClips.map((clip) => clip.id)]);
+}
+
+function resolveCreateAlternativeTarget(
+    trackId: string
+): { readonly state: TrackState; readonly targetTrack: Track } | null {
+    const resolution = resolveEligibleClipWriteTarget({ trackId });
+    if (resolution.status !== 'eligible') {
+        return null;
+    }
+    const state = getTrackStoreState();
+    if (!state) {
+        return null;
+    }
+    const targetTrack = state.tracks.find((track) => track.id === resolution.trackId);
+    if (
+        !targetTrack ||
+        !Array.isArray(targetTrack.clips) ||
+        !isValidAlternativeCollection(targetTrack.alternatives) ||
+        typeof targetTrack.activeAlternativeId !== 'string' ||
+        targetTrack.activeAlternativeId.length === 0
+    ) {
+        return null;
+    }
+    const activeAlternatives = targetTrack.alternatives.filter(
+        (alternative) => alternative.id === targetTrack.activeAlternativeId
+    );
+    if (activeAlternatives.length !== 1) {
+        return null;
+    }
+    return { state, targetTrack };
+}
+
 export const handleCreateTrackAlternative = createHandler<'createTrackAlternative'>({
     validate: (action, context) => {
         if (getTrackStoreState() === null) {
@@ -66,47 +100,22 @@ export const handleCreateTrackAlternative = createHandler<'createTrackAlternativ
             return toHandlerExecutionResult(false);
         }
 
-        const resolution = resolveEligibleClipWriteTarget({ trackId });
-        if (resolution.status !== 'eligible') {
+        const resolved = resolveCreateAlternativeTarget(trackId);
+        if (resolved === null) {
             return toHandlerExecutionResult(false);
         }
-
-        const state = getTrackStoreState();
-        if (!state) {
-            return toHandlerExecutionResult(false);
-        }
-
-        const targetTrack = state.tracks.find((track) => track.id === resolution.trackId);
-        if (
-            !targetTrack ||
-            !Array.isArray(targetTrack.clips) ||
-            !isValidAlternativeCollection(targetTrack.alternatives) ||
-            typeof targetTrack.activeAlternativeId !== 'string' ||
-            targetTrack.activeAlternativeId.length === 0
-        ) {
-            return toHandlerExecutionResult(false);
-        }
-
-        const activeAlternatives = targetTrack.alternatives.filter(
-            (alternative) => alternative.id === targetTrack.activeAlternativeId
-        );
-        if (activeAlternatives.length !== 1) {
-            return toHandlerExecutionResult(false);
-        }
+        const { state, targetTrack } = resolved;
 
         const newAltId = ensureAlternativeId(action);
         if (targetTrack.alternatives.some((alternative) => alternative.id === newAltId)) {
             return toHandlerExecutionResult(false);
-        }
-        if (hasProjectEntityIdCollision(newAltId)) {
-            return { status: 'conflict' };
         }
 
         let newClips: Clip[] = [];
         if (duplicateActive) {
             newClips = targetTrack.clips.map((context) => ({ ...context, id: `clip-${crypto.randomUUID()}` }));
         }
-        if (hasAnyProjectEntityIdCollision([newAltId, ...newClips.map((clip) => clip.id)])) {
+        if (alternativeCreationIdsCollide(newAltId, newClips)) {
             return { status: 'conflict' };
         }
 
