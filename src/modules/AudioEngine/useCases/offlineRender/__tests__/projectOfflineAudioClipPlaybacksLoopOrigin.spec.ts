@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import { projectPpqEndpoints } from '#/modules/Transport/useCases';
+import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
+
 import { projectNativeClipFade } from '../projectNativeClipFade';
 import { projectOfflineAudioClipPlaybacks } from '../projectOfflineAudioClipPlaybacks';
 
@@ -309,6 +312,40 @@ describe('projectOfflineAudioClipPlaybacks cut by the region end', () => {
         expect(cut.startSec + cut.playDuration).toBe(7);
         expect(cut.fadeOut).toEqual({ userStartSec: 6 });
     });
+
+    // The production projector rounds every beat to a whole sample frame, so a pass end and a region end
+    // that name the same beat can land one frame apart.
+    it.each([
+        { tempo: 128, startBeat: 0, endBeat: 8, loopLength: 2 / 3, regionEndBeat: 4 },
+        { tempo: 96, startBeat: 1 / 3, endBeat: 1 / 3 + 16, loopLength: 4 / 3, regionEndBeat: 7 },
+    ])(
+        'micro-fades the pass that frame rounding leaves one sample off the region end at $tempo BPM',
+        ({ tempo, startBeat, endBeat, loopLength, regionEndBeat }) => {
+            const sampleRate = 44_100;
+            const projectBeats = (startPpq: number, endPpq: number) =>
+                projectPpqEndpoints({ startPpq, endPpq, defaultTempo: tempo, sampleRate, changes: [] });
+            const regionEndSeconds = projectBeats(0, regionEndBeat).durationSeconds;
+
+            const playbacks = projectOfflineAudioClipPlaybacks({
+                clip: { ...LONG_CLIP, startBeat, endBeat, loopLength },
+                bufferDurationSeconds: 4,
+                regionStartBeat: 0,
+                regionStartSec: 0,
+                durationSeconds: 40,
+                regionEndSeconds,
+                compensationDelay: 0,
+                projectBeatToSeconds: (beat) => projectBeats(beat, beat).startSeconds,
+                resolveTempoAtBeat: () => tempo,
+            });
+
+            const last = playbacks[playbacks.length - 1]!;
+            const lastEndFrame = Math.round((last.startSec + last.playDuration) * sampleRate);
+            expect(Math.abs(lastEndFrame - Math.round(regionEndSeconds * sampleRate))).toBeLessThanOrEqual(1);
+            expect(last.fadeOut).toEqual({});
+            expect(playbacks.filter((playback) => playback.playDuration < MICRO_FADE_SECONDS)).toEqual([]);
+            expect(playbacks.slice(0, -1).filter((playback) => playback.fadeOut !== undefined)).toEqual([]);
+        }
+    );
 
     it('leaves a playback whole when no region end cuts it', () => {
         const playbacks = projectOfflineAudioClipPlaybacks({

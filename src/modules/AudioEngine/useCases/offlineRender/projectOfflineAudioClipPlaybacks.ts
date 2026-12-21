@@ -122,8 +122,11 @@ function delayRegionEnd(regionEndSeconds: number | undefined, compensationDelay:
     return regionEndSeconds + compensationDelay;
 }
 
-/** Far under one sample frame: absorbs the rounding of the float sums behind a playback's end. */
-const REGION_END_TOLERANCE_SECONDS = 1e-6;
+/**
+ * Just over one frame at 22.05 kHz and far under the micro-fade: absorbs whole-frame rounding, which can place a pass
+ * end and a region end that name the same beat one frame apart.
+ */
+const REGION_END_TOLERANCE_SECONDS = 5e-5;
 
 /**
  * A fade-out with no drawn start is the anti-click micro-fade in both engines.
@@ -174,8 +177,8 @@ export function projectOfflineAudioClipPlaybacks(
         readGainEnvelopeSeries,
     } = input;
     const delayedRegionEndSeconds = delayRegionEnd(regionEndSeconds, compensationDelay);
-    // Segments start inside the render and, when a region bounds it, inside the region.
-    const startBoundSeconds = Math.min(durationSeconds, delayedRegionEndSeconds);
+    // Segments start inside the render and, when a region bounds it, inside the region by more than frame rounding.
+    const startBoundSeconds = Math.min(durationSeconds, delayedRegionEndSeconds - REGION_END_TOLERANCE_SECONDS);
 
     const clipVisualLength = clip.endBeat - clip.startBeat;
     if (clipVisualLength <= 0) {

@@ -258,6 +258,7 @@ describe('projectNativeOfflineMidiCommands — the region end', () => {
             pitchBendByClipId: {},
             projectClipControllers: projectClipControllerEvents,
             projectChannelBend,
+            registeredParameterChase: 'none',
         },
     };
 
