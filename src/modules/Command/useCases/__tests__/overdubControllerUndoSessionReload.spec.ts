@@ -40,8 +40,8 @@ import { internalReplayOwnerValidationByActionType } from '../../models/Internal
 import { clearHandlerRegistry } from '../../stores/handlerRegistry';
 import { undoStore } from '../../stores/undoStore';
 import { clearUndoHistory } from '../clearUndoHistory';
-import { executeAppAction } from '../executeAppAction';
 import { executableAppActionDescriptors } from '../executableAppActionRegistry';
+import { executeAppAction } from '../executeAppAction';
 import { getInternalUndoSessionReplayContracts } from '../getInternalUndoSessionReplayContracts';
 import { reconcileSessionUndoForProject } from '../reconcileSessionUndoForProject';
 import { redo } from '../redo';
