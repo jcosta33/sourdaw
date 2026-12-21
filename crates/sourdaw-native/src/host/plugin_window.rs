@@ -194,23 +194,34 @@ pub fn native_editor_handle_ptr(handle: RawWindowHandle) -> Result<*mut c_void, 
     }
 }
 
-/// The native pointer a shell delivered as raw bytes.
+/// What Electron's `getNativeWindowHandle()` puts in its buffer: Chromium's
+/// `AcceleratedWidget`. On Linux that is a 32-bit id on every architecture.
+#[cfg(target_os = "linux")]
+type NativeHandleWord = u32;
+/// What Electron's `getNativeWindowHandle()` puts in its buffer: a pointer,
+/// NSView* on macOS and HWND on Windows.
+#[cfg(not(target_os = "linux"))]
+type NativeHandleWord = usize;
+
+const NATIVE_HANDLE_BYTES: usize = size_of::<NativeHandleWord>();
+
+/// The native handle a shell delivered as raw bytes, widened to pointer size.
 ///
-/// Electron's `getNativeWindowHandle()` hands the platform handle as a byte
-/// buffer holding the pointer's memory representation — NSView* on macOS, HWND
-/// on Windows, an X11 window id on Linux — so the cast back is a native-endian
-/// read of exactly one pointer. Any other length is a corrupt handle and is
-/// refused: handing the CLAP GUI extension a truncated pointer is a crash
-/// inside the plugin, not an error here.
+/// The buffer is the memory representation of one [`NativeHandleWord`], so the
+/// read is native-endian and exactly `NATIVE_HANDLE_BYTES` long. Any other
+/// length is a corrupt handle and is refused: handing the CLAP GUI extension a
+/// truncated handle is a crash inside the plugin, not an error here. A Linux
+/// handle is an X11 window id only while the shell runs on X11, which the
+/// shell has to establish before it sends one.
 pub fn native_handle_from_bytes(bytes: &[u8]) -> Result<usize, PluginWindowError> {
-    let array: [u8; size_of::<usize>()] =
+    let array: [u8; NATIVE_HANDLE_BYTES] =
         bytes
             .try_into()
             .map_err(|_| PluginWindowError::HandleLength {
-                expected: size_of::<usize>(),
+                expected: NATIVE_HANDLE_BYTES,
                 actual: bytes.len(),
             })?;
-    Ok(usize::from_ne_bytes(array))
+    Ok(NativeHandleWord::from_ne_bytes(array) as usize)
 }
 
 /// One live editor window.
@@ -842,36 +853,67 @@ mod tests {
         assert!(plugin_editor_needs_always_on_top(false));
     }
 
-    /// The byte buffer is the pointer's memory representation, so the read
-    /// must be native-endian and exactly pointer-sized.
+    /// The byte buffer is the handle's memory representation, so the read
+    /// must be native-endian and exactly the platform's width.
     #[test]
     fn a_native_handle_round_trips_through_its_byte_representation() {
-        let pointer: usize = 0x7ffe_e1b2_c3d4;
-        let bytes = pointer.to_ne_bytes();
+        #[cfg(target_os = "linux")]
+        let (bytes, handle) = (0xe1b2_c3d4_u32.to_ne_bytes(), 0xe1b2_c3d4_usize);
+        #[cfg(not(target_os = "linux"))]
+        let (bytes, handle) = (0x7ffe_e1b2_c3d4_usize.to_ne_bytes(), 0x7ffe_e1b2_c3d4_usize);
 
-        assert_eq!(native_handle_from_bytes(&bytes), Ok(pointer));
+        assert_eq!(native_handle_from_bytes(&bytes), Ok(handle));
+    }
+
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+    #[test]
+    fn a_pointer_sized_buffer_is_refused_on_linux() {
+        let refusal = native_handle_from_bytes(&[1; 8]);
+
+        assert_eq!(
+            refusal,
+            Err(PluginWindowError::HandleLength {
+                expected: 4,
+                actual: 8
+            })
+        );
+        assert_eq!(
+            refusal.unwrap_err().to_string(),
+            "Native window handle must be 4 bytes, got 8"
+        );
+    }
+
+    #[cfg(all(
+        any(target_os = "macos", target_os = "windows"),
+        target_pointer_width = "64"
+    ))]
+    #[test]
+    fn four_bytes_are_refused_where_the_handle_is_a_pointer() {
+        let refusal = native_handle_from_bytes(&[1, 2, 3, 4]);
+
+        assert_eq!(
+            refusal,
+            Err(PluginWindowError::HandleLength {
+                expected: 8,
+                actual: 4
+            })
+        );
+        assert_eq!(
+            refusal.unwrap_err().to_string(),
+            "Native window handle must be 8 bytes, got 4"
+        );
     }
 
     /// A truncated or padded buffer is a corrupt handle, and handing it to a
     /// plugin is a crash in the plugin — refusal is the only safe answer.
     #[test]
-    fn a_wrong_sized_handle_buffer_is_refused() {
-        assert_eq!(
-            native_handle_from_bytes(&[1, 2, 3, 4]),
-            Err(PluginWindowError::HandleLength {
-                expected: size_of::<usize>(),
-                actual: 4
-            })
-        );
-        assert_eq!(
-            native_handle_from_bytes(&[1, 2, 3, 4])
-                .unwrap_err()
-                .to_string(),
-            format!(
-                "Native window handle must be {} bytes, got 4",
-                size_of::<usize>()
-            )
-        );
+    fn an_empty_or_oversized_buffer_is_refused() {
+        assert!(native_handle_from_bytes(&[0; 16]).is_err());
+        assert!(native_handle_from_bytes(&[]).is_err());
+    }
+
+    #[test]
+    fn a_platform_refusal_reads_as_what_the_host_cannot_do() {
         assert_eq!(
             PluginWindowError::UnsupportedPlatform.to_string(),
             "Unsupported platform for plugin GUI"
@@ -880,7 +922,5 @@ mod tests {
             PluginWindowError::NoWindowServer.to_string(),
             "This host cannot create plugin editor windows"
         );
-        assert!(native_handle_from_bytes(&[0; 16]).is_err());
-        assert!(native_handle_from_bytes(&[]).is_err());
     }
 }

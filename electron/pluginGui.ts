@@ -176,6 +176,8 @@ export type EditorRunLoopPump = {
 
 export type PluginWindowHostDeps = {
     readonly createWindow: (options: EditorWindowOptions) => EditorWindow;
+    /** Why editors cannot embed on this desktop, or undefined when they can. */
+    readonly editorEmbeddingRefusal: () => string | undefined;
     /** The live DAW window, re-read per create because it is replaced on a renderer crash. */
     readonly getParentWindow: () => BaseWindow | undefined;
     /**
@@ -624,6 +626,11 @@ export const createPluginWindowHost = (deps: PluginWindowHostDeps): PluginWindow
     };
 
     const create = (request: CreateEditorWindowRequest): CreateEditorWindowResponse => {
+        const refusal = deps.editorEmbeddingRefusal();
+        if (refusal !== undefined) {
+            return failure(refusal);
+        }
+
         if (editors.has(request.label)) {
             return failure(`A window labelled ${request.label} already exists`);
         }
