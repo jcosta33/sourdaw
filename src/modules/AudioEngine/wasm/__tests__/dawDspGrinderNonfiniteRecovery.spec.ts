@@ -109,15 +109,15 @@ function expectMetersFinite(instance: GrinderInstance): void {
 
 type PoisonedChannels = 'both' | 'left' | 'right';
 
-interface RecoveryCase {
+type RecoveryCase = {
     label: string;
     invalid: number;
     automated: boolean;
     inputMode: number;
     poisonedChannels: PoisonedChannels;
-}
+};
 
-function runNonfiniteRecoveryCase({ invalid, automated, inputMode, poisonedChannels }: RecoveryCase): void {
+function runNonfiniteRecoveryCase({ invalid, automated, inputMode, poisonedChannels }: RecoveryCase): number {
     const instance = configureInstance(inputMode);
     const reference = configureInstance(inputMode);
 
@@ -202,7 +202,7 @@ function runNonfiniteRecoveryCase({ invalid, automated, inputMode, poisonedChann
             expect(actual.left).toEqual(expected.left);
             expect(actual.right).toEqual(expected.right);
         }
-        expect(instance.get_gate_open()).toBeGreaterThan(0.99);
+        return instance.get_gate_open();
     } finally {
         instance.free();
         reference.free();
@@ -269,12 +269,16 @@ describe('compiled Grinder WASM non-finite recovery', () => {
 
     it.each(bothChannelCases)(
         'recovers cleanly to healthy reference and closes and reopens the gate after $label',
-        (testCase) => runNonfiniteRecoveryCase(testCase)
+        (testCase) => {
+            expect(runNonfiniteRecoveryCase(testCase)).toBeGreaterThan(0.99);
+        }
     );
 
     it.each(oneSidedCases)(
         'recovers cleanly to healthy reference and closes and reopens the gate after $label',
-        (testCase) => runNonfiniteRecoveryCase(testCase)
+        (testCase) => {
+            expect(runNonfiniteRecoveryCase(testCase)).toBeGreaterThan(0.99);
+        }
     );
 
     it('ignores non-finite parameter writes through the public GrinderInstance set_param path', () => {
