@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { type ProjectContext, type ProjectContextTrack } from '../../../models/ProjectContext';
-import { inertProtectionClauses, readExplicitProtections } from '../readExplicitProtections';
+import { inertProtectionClauses, readExplicitProtections, stateProtectionClauses } from '../readExplicitProtections';
 
 function createTrack(id: string, name: string, overrides: Partial<ProjectContextTrack> = {}): ProjectContextTrack {
     return {
@@ -1152,6 +1152,75 @@ describe('readExplicitProtections', () => {
                 namedTrackIds: [keys.id],
             });
         });
+    });
+
+    describe('a control list before a state instruction stays in an ordinary prohibition', () => {
+        it.each([
+            [
+                "don't change Keys, pan and solo Drums.",
+                {
+                    protectedTrackIds: [keys.id],
+                    namedTrackIds: [keys.id],
+                    protectedControls: [{ trackId: drums.id, actionTypes: ['setTrackPan', 'soloTrack'] }],
+                },
+            ],
+            [
+                "don't change Keys, pan and mute Drums.",
+                {
+                    protectedTrackIds: [keys.id],
+                    namedTrackIds: [keys.id],
+                    protectedControls: [{ trackId: drums.id, actionTypes: ['setTrackPan', 'muteTrack'] }],
+                },
+            ],
+            [
+                "don't change Keys, pan and arm Drums.",
+                {
+                    protectedTrackIds: [keys.id],
+                    namedTrackIds: [keys.id],
+                    protectedControls: [{ trackId: drums.id, actionTypes: ['setTrackPan', 'armTrack'] }],
+                },
+            ],
+            [
+                "don't touch Keys, pan and solo Drums.",
+                {
+                    protectedTrackIds: [keys.id],
+                    namedTrackIds: [keys.id],
+                    protectedControls: [{ trackId: drums.id, actionTypes: ['setTrackPan', 'soloTrack'] }],
+                },
+            ],
+            [
+                'without changing Keys, pan and solo Drums.',
+                {
+                    protectedTrackIds: [keys.id],
+                    namedTrackIds: [keys.id],
+                    protectedControls: [{ trackId: drums.id, actionTypes: ['setTrackPan', 'soloTrack'] }],
+                },
+            ],
+            [
+                "Don't change all tracks, pan and solo Drums.",
+                { protectedControls: [{ trackId: drums.id, actionTypes: ['setTrackPan', 'soloTrack'] }] },
+            ],
+            [
+                "don't change Keys, pan and solo Bass.",
+                {
+                    protectedTrackIds: [keys.id],
+                    namedTrackIds: [keys.id],
+                    protectedControls: [{ trackId: bass.id, actionTypes: ['setTrackPan', 'soloTrack'] }],
+                },
+            ],
+            [
+                "Don't change pan and solo Drums.",
+                { protectedControls: [{ trackId: drums.id, actionTypes: ['setTrackPan', 'soloTrack'] }] },
+            ],
+        ])('keeps the whole control list inside the prohibition in "%s"', (prompt, expected) => {
+            expect(readExplicitProtections(prompt, context)).toEqual({ ...NOTHING, ...expected });
+        });
+    });
+
+    it('pins the resolved state clause to the first instruction start', () => {
+        const prompt = "Don't mute Keys, pan and solo Drums.";
+        expect(stateProtectionClauses.readResolved(prompt, context)).toEqual([{ start: 0, end: 17 }]);
+        expect(prompt.slice(0, 17)).toBe("Don't mute Keys, ");
     });
 
     describe('every control a protection lists binds its owner', () => {

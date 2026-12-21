@@ -424,10 +424,24 @@ function continuesStateProhibition(
     }
     const word = masked.slice(event.index, event.end).toLowerCase();
     const stateToggle = STATE_TOGGLE_VERBS.some((verb) => word === verb || word === `${verb}s`);
-    if (!stateToggle && readStateVerb(lead.text) === null) {
+    const stateVerb = readStateVerb(lead.text);
+    if (stateVerb === null && (!stateToggle || hasOwnerlessControlMember(masked, lead.end, event.index))) {
         return true;
     }
     return continuesProtectionOwner(masked, event, lead);
+}
+
+/** Whether the text before an instruction ends on a member listing only controls, still waiting for its owner. */
+function hasOwnerlessControlMember(masked: string, start: number, end: number): boolean {
+    const last = masked
+        .slice(start, end)
+        .split(MEMBER_SEPARATOR)
+        .findLast((member) => member.trim() !== '');
+    if (last === undefined) {
+        return false;
+    }
+    const words = last.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+    return words.length > 0 && words.every((word) => protectionObjectForms.isControl(word));
 }
 
 /** Whether an instruction verb or a coordinated "not" belongs to the protection still open before it. */
@@ -543,7 +557,7 @@ function findCloser(masked: string, from: number, end: number, pattern: RegExp, 
 }
 
 /** The joiners and filler a member may open with after a comma ("..., and then please mute Keys"). */
-const LEADING_CONNECTIVE = new RegExp(String.raw`^(?:(?:and|or|nor|then|${FILLER_WORDS})\b[\s,]*)+`, 'iu');
+const LEADING_CONNECTIVE = new RegExp(String.raw`^(?:(?:and|or|then|${FILLER_WORDS})\b[\s,]*)+`, 'iu');
 
 /**
  * A member that opens with an instruction verb or a control word used as a verb states a change, not a protection,

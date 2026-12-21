@@ -427,12 +427,7 @@ function getRequestText(params: {
 }): string {
     const { input, request, restrictionRanges, negatedActionRanges, negatedStarts } = params;
     const stateClauses = getStateProhibitionRanges(input, request, negatedStarts);
-    const stateEnds = new Map(stateClauses.map((clause) => [clause.start, clause.end]));
-    const clippedNegatedActionRanges = negatedActionRanges.map((range) => {
-        const stateEnd = stateEnds.get(range.start);
-        return stateEnd !== undefined && range.end > stateEnd ? { ...range, end: stateEnd } : range;
-    });
-    const excludedRanges = [...restrictionRanges, ...clippedNegatedActionRanges, ...stateClauses];
+    const excludedRanges = [...restrictionRanges, ...negatedActionRanges, ...stateClauses];
     return maskScopedWrittenValues({
         context: input.context,
         extendRange: (range) => extendInstruction(request, range, input.catalog, negatedStarts),

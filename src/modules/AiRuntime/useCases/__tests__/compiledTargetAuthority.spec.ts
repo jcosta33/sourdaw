@@ -5232,6 +5232,20 @@ describe('a non-state control word inside an ordinary prohibition', () => {
     });
 });
 
+describe('a control list before a state instruction stays protected inside an ordinary prohibition', () => {
+    it.each([
+        ["don't change Keys, pan and solo Drums.", trackItem('setTrackPan', mixDrums, { pan: -20 })],
+        ["don't change Keys, pan and solo Drums.", trackItem('soloTrack', mixDrums, { soloed: true })],
+        ["don't change Keys, pan and mute Drums.", trackItem('muteTrack', mixDrums, { muted: true })],
+        ["don't change Keys, pan and arm Drums.", trackItem('armTrack', mixDrums, { armed: true })],
+    ])('refuses the protected Drums change in "%s"', (prompt, item) => {
+        const result = compileMix(prompt, [item]);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).not.toEqual([]);
+    });
+});
+
 describe('a whole name is stated only where the request writes it whole (#5351)', () => {
     it('grounds only Bass DI for "set Bass DI volume to 50%" beside Bass', () => {
         const { context, track } = namedTracksContext(['Bass', 'Bass DI']);
