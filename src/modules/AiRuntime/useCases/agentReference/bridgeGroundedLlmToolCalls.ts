@@ -2333,27 +2333,48 @@ function stripTrackControlProtectionSpans(text: string, tracks: readonly { id: s
     );
 }
 
+type TrackControlActionScope = ActionPromptScope & Partial<Pick<PromptClauseScope, 'start'>>;
+
+function findTrackControlPromptStart(
+    clauses: readonly PromptClauseSpan[],
+    actionScope: TrackControlActionScope
+): number {
+    if (actionScope.start !== undefined) {
+        const byStart = clauses.findIndex((clause) => clause.start === actionScope.start);
+        if (byStart >= 0) {
+            return byStart;
+        }
+    }
+    return clauses.findIndex((clause) => clause.text === actionScope.text);
+}
+
+function getTrackControlPromptEndIndex(
+    clauses: readonly PromptClauseSpan[],
+    startIndex: number,
+    actionScope: TrackControlActionScope
+): number {
+    if (actionScope.start === undefined) {
+        return startIndex;
+    }
+    const scopeEnd = actionScope.start + actionScope.text.length;
+    return Math.max(
+        startIndex,
+        clauses.findLastIndex((clause) => clause.end <= scopeEnd)
+    );
+}
+
 function getTrackControlTargetPrompt(
     prompt: string,
-    actionScope: ActionPromptScope & Partial<Pick<PromptClauseScope, 'start'>>,
+    actionScope: TrackControlActionScope,
     catalog: GroundingCatalog,
     tracks: readonly { id: string; name: string }[]
 ): string {
     const clauses = getPromptClauses(prompt, prompt);
-    const startIndex = clauses.findIndex(
-        (clause) => clause.text === actionScope.text || clause.start === actionScope.start
-    );
+    const startIndex = findTrackControlPromptStart(clauses, actionScope);
     if (startIndex < 0) {
         return stripTrackControlProtectionSpans(prompt, tracks);
     }
-    const scopeEnd = actionScope.start === undefined ? undefined : actionScope.start + actionScope.text.length;
-    let endIndex = startIndex;
-    if (scopeEnd !== undefined) {
-        endIndex = Math.max(
-            endIndex,
-            clauses.findLastIndex((clause) => clause.end <= scopeEnd)
-        );
-    }
+    let endIndex = getTrackControlPromptEndIndex(clauses, startIndex, actionScope);
     for (let index = endIndex + 1; index < clauses.length; index += 1) {
         const clause = clauses[index];
         if (
