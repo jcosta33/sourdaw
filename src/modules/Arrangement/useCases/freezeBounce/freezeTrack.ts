@@ -180,6 +180,20 @@ function captureLiveFreezeState(trackId: string): ReturnType<typeof captureFreez
     return liveTrack ? captureFreezeStateSnapshot(liveTrack) : null;
 }
 
+function findFreezableTrack(trackId: string, state: NonNullable<typeof trackStore.value>): Track | undefined {
+    const track = state.tracks.find((time) => time.id === trackId);
+    if (!track || track.freezeState.status === 'frozen') {
+        return undefined;
+    }
+    if (!getTrackEligibility(track.kind).acceptsFreeze) {
+        return undefined;
+    }
+    if (refuseRoutedMidiSourceBake(track)) {
+        return undefined;
+    }
+    return track;
+}
+
 export async function freezeTrack(trackId: string, freezeIdOverride?: string): Promise<boolean> {
     const state = trackStore.value;
     const project = projectStore.value;
@@ -194,14 +208,8 @@ export async function freezeTrack(trackId: string, freezeIdOverride?: string): P
     // here, while the transaction is still ambient; `await` outside, write inside.
     const scope = captureAutomergeStorageTransactionScope();
 
-    const track = state.tracks.find((time) => time.id === trackId);
-    if (!track || track.freezeState.status === 'frozen') {
-        return false;
-    }
-    if (!getTrackEligibility(track.kind).acceptsFreeze) {
-        return false;
-    }
-    if (refuseRoutedMidiSourceBake(track)) {
+    const track = findFreezableTrack(trackId, state);
+    if (!track) {
         return false;
     }
     const previousFreeze = rememberSettledFreezeState(track);
