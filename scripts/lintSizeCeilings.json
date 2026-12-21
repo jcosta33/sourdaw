@@ -216,7 +216,7 @@
     "src/modules/AudioEngine/useCases/adjustmentLayer/adjustmentLayerApplier.ts": 600,
     "src/modules/AudioEngine/useCases/adjustmentLayer/sharedAdjustmentLayerApplier.ts": 600,
     "src/modules/AudioEngine/useCases/audition.ts": 600,
-    "src/modules/AudioEngine/useCases/buildDeviceChain.ts": 701,
+    "src/modules/AudioEngine/useCases/buildDeviceChain.ts": 600,
     "src/modules/AudioEngine/useCases/exportStems.ts": 600,
     "src/modules/AudioEngine/useCases/livePlayback/projectLiveGraphProgramme.ts": 600,
     "src/modules/AudioEngine/useCases/offlineRender/createWebAudioOfflineBackend.ts": 600,
