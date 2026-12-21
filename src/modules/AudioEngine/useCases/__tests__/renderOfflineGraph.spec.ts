@@ -28,6 +28,7 @@ import {
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { setAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
+import { registeredParameterChase } from '../../ports/registeredParameterChase';
 import { MAX_OFFLINE_FRAMES } from '../../repositories/clampRenderFrameCount';
 import { withNativeTimelineMaterialTransport } from '../../repositories/nativeGraph/__tests__/withNativeTimelineMaterialTransport';
 import { type NativeGraphTransport } from '../../repositories/nativeGraph/nativeGraphTransport';
@@ -901,6 +902,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
     it('constructs an alternate document with its own tempo and automation without borrowing live project state', async () => {
         mocks.realContext = true;
         configureOfflinePpqEndpointProjection({ project: projectPpqEndpoints, resolveTempoAtBeat });
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector: createGrooveMidiEventProjector,
             createChordPitchProjector,
@@ -1010,6 +1012,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
         async ({ changes, secondsAtBeatSix }) => {
             mocks.realContext = true;
             configureOfflinePpqEndpointProjection({ project: projectPpqEndpoints, resolveTempoAtBeat });
+            registeredParameterChase.fill(() => []);
             configureOfflineMidiEventProjection({
                 createProjector: createGrooveMidiEventProjector,
                 createChordPitchProjector,

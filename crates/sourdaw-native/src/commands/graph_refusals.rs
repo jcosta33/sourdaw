@@ -377,6 +377,13 @@ pub(crate) enum GraphRefusal {
         value: u16,
         max: u16,
     },
+    /// A chase carrying controller 120 through 127: a channel mode message
+    /// acts on the instrument rather than describing stored state, so a
+    /// chase never carries one.
+    ChasedChannelMode {
+        command: &'static str,
+        controller: u16,
+    },
     /// A release of live holds that names no hold: an empty list releases
     /// nothing, and an absent one means every hold, so the empty list is a
     /// producer's mistake rather than a request.
@@ -878,6 +885,13 @@ impl fmt::Display for GraphRefusal {
             } => {
                 write!(f, "{command}: {what} {value} is outside 0..={max}")
             }
+            Self::ChasedChannelMode {
+                command,
+                controller,
+            } => write!(
+                f,
+                "{command}: controller {controller} is a channel mode message, which is never chased"
+            ),
             Self::NotHostedDevice { command, device_id } => write!(
                 f,
                 "{command}: device '{device_id}' is not a hosted plugin; a built-in body takes no channel messages"
