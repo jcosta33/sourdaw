@@ -544,8 +544,8 @@ describe('handleRestoreTrack', () => {
             routingPatches: [
                 {
                     trackId: 'survivor',
-                    expected: { outputId: 'hw_out', sends: [] },
-                    replacement: { outputId: 'track-1', sends: reconciled.sends },
+                    expected: { outputId: 'hw_out', sends: [], midiOutputTrackId: null },
+                    replacement: { outputId: 'track-1', sends: reconciled.sends, midiOutputTrackId: null },
                 },
             ],
         });
@@ -602,8 +602,8 @@ describe('handleRestoreTrack', () => {
             routingPatches: [
                 {
                     trackId: 'track-a',
-                    expected: { outputId: 'master', sends: [] },
-                    replacement: { outputId: restored.id, sends: [] },
+                    expected: { outputId: 'master', sends: [], midiOutputTrackId: null },
+                    replacement: { outputId: restored.id, sends: [], midiOutputTrackId: null },
                 },
             ],
         });
@@ -670,8 +670,29 @@ describe('handleRestoreTrack', () => {
             routingPatches: [
                 {
                     trackId: survivor.id,
-                    expected: { outputId: 'master', sends: [] },
-                    replacement: { outputId: 'track-1', sends: [] },
+                    expected: { outputId: 'master', sends: [], midiOutputTrackId: null },
+                    replacement: { outputId: 'track-1', sends: [], midiOutputTrackId: null },
+                },
+            ],
+        });
+
+        expect(handleRestoreTrack.execute(action)).toEqual({ status: 'conflict' });
+        expect(mocks.setTrackState).not.toHaveBeenCalled();
+    });
+
+    it('conflicts instead of overwriting a concurrent survivor MIDI output route edit', () => {
+        const survivor = TrackDummy.create({ id: 'survivor', midiOutputTrackId: 'new-destination' });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [survivor],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        const action = createRestoreTrackAction({
+            routingPatches: [
+                {
+                    trackId: survivor.id,
+                    expected: { outputId: 'master', sends: [], midiOutputTrackId: null },
+                    replacement: { outputId: 'master', sends: [], midiOutputTrackId: 'track-1' },
                 },
             ],
         });

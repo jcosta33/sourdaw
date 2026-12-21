@@ -33,6 +33,7 @@ export type TrackSendSnapshot = {
 export type TrackRoutingStateSnapshot = {
     readonly outputId: string;
     readonly sends: readonly TrackSendSnapshot[];
+    readonly midiOutputTrackId: string | null;
 };
 export type TrackRoutingPatchSnapshot = {
     readonly trackId: string;

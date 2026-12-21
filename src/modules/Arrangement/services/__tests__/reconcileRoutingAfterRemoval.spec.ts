@@ -203,3 +203,33 @@ describe('reconcileRoutingAfterRemoval — repointedOutputs', () => {
         expect(result.repointedOutputs).toEqual([]);
     });
 });
+
+describe('reconcileRoutingAfterRemoval — MIDI output routing', () => {
+    it('clears a surviving source MIDI route to the removed destination', () => {
+        const source: Track = {
+            ...makeTrack('source', 'master'),
+            kind: 'midi',
+            midiOutputTrackId: 'destination',
+        };
+        const result = reconcileRoutingAfterRemoval({
+            removedTrackId: 'destination',
+            removedOutputId: 'master',
+            remainingTracks: [source],
+        });
+        expect(result.tracks.find((track) => track.id === 'source')?.midiOutputTrackId).toBeNull();
+    });
+
+    it('leaves a MIDI route to a surviving destination alone', () => {
+        const source: Track = {
+            ...makeTrack('source', 'master'),
+            kind: 'midi',
+            midiOutputTrackId: 'other-destination',
+        };
+        const result = reconcileRoutingAfterRemoval({
+            removedTrackId: 'destination',
+            removedOutputId: 'master',
+            remainingTracks: [source],
+        });
+        expect(result.tracks.find((track) => track.id === 'source')?.midiOutputTrackId).toBe('other-destination');
+    });
+});

@@ -676,8 +676,12 @@ describe('handleRemoveTrack', () => {
             expect(payload.routingPatches).toEqual([
                 {
                     trackId: routedSurvivor.id,
-                    expected: { outputId: track.outputId, sends: [] },
-                    replacement: { outputId: routedSurvivor.outputId, sends: routedSurvivor.sends },
+                    expected: { outputId: track.outputId, sends: [], midiOutputTrackId: null },
+                    replacement: {
+                        outputId: routedSurvivor.outputId,
+                        sends: routedSurvivor.sends,
+                        midiOutputTrackId: routedSurvivor.midiOutputTrackId,
+                    },
                 },
             ]);
             expect(payload.automationLaneSnapshots).toEqual([removedAutomationLane]);

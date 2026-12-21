@@ -301,8 +301,12 @@ describe('captureTrackRemovalSnapshot', () => {
         expect(snapshot.routingPatches).toEqual([
             {
                 trackId: routedSurvivor.id,
-                expected: { outputId: track.outputId, sends: [] },
-                replacement: { outputId: routedSurvivor.outputId, sends: routedSurvivor.sends },
+                expected: { outputId: track.outputId, sends: [], midiOutputTrackId: null },
+                replacement: {
+                    outputId: routedSurvivor.outputId,
+                    sends: routedSurvivor.sends,
+                    midiOutputTrackId: routedSurvivor.midiOutputTrackId,
+                },
             },
         ]);
         expect(snapshot.automationLaneSnapshots).toEqual([removedAutomationLane]);

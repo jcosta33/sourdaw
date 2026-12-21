@@ -6518,9 +6518,6 @@
     "src/modules/Arrangement/useCases/captureTrackRemovalSnapshot.ts": {
         "eslint/complexity": {
             "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/useCases/clip/__tests__/serializeClipScopedAutomationLanes.spec.ts": {

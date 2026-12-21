@@ -72,6 +72,7 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                 ...track,
                 outputId: patch.replacement.outputId,
                 sends: patch.replacement.sends.map((send) => ({ ...send })),
+                midiOutputTrackId: patch.replacement.midiOutputTrackId,
             };
         });
         const missingEarlierSiblingCount = batchRestoreTracks.filter(
@@ -335,10 +336,15 @@ function liveRoutingMatches(
 type RoutingState = {
     readonly outputId: string;
     readonly sends: readonly { readonly busId: string; readonly level: number; readonly preFader: boolean }[];
+    readonly midiOutputTrackId: string | null;
 };
 
 function hasExpectedRoutingState(current: RoutingState, expected: RoutingState): boolean {
-    if (current.outputId !== expected.outputId || current.sends.length !== expected.sends.length) {
+    if (
+        current.outputId !== expected.outputId ||
+        current.midiOutputTrackId !== expected.midiOutputTrackId ||
+        current.sends.length !== expected.sends.length
+    ) {
         return false;
     }
     return current.sends.every((send, index) => {
