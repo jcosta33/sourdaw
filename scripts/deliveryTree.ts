@@ -181,7 +181,9 @@ export function pathWithinWorktree(
 ): boolean {
     const root = identityOf(worktree);
     if (root === undefined) {
-        const offset = relative(resolve(worktree), resolve(store));
+        // The deleted worktree has no identity to compare. Fold both paths so a
+        // case-variant spelling cannot escape containment on a case-insensitive volume.
+        const offset = relative(resolve(worktree).toLowerCase(), resolve(store).toLowerCase());
         return offset === '' || (offset !== '..' && !offset.startsWith(`..${sep}`) && !isAbsolute(offset));
     }
     let current = store;

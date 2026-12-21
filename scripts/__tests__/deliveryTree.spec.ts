@@ -231,6 +231,12 @@ describe('store location predicates', () => {
         expect(pathWithinWorktree('/base/lane-other/store', '/base/lane', identityOf)).toBe(false);
         expect(pathWithinWorktree('/base/other/store', '/base/lane', identityOf)).toBe(false);
     });
+    it('treats differently-cased paths as the registered worktree when its identity is unavailable', () => {
+        const identityOf = () => undefined;
+        expect(pathWithinWorktree('/base/LANE/store', '/base/lane', identityOf)).toBe(true);
+        expect(pathWithinWorktree('/base/lane/store', '/base/LANE', identityOf)).toBe(true);
+        expect(pathWithinWorktree('/base/LANE-other/store', '/base/lane', identityOf)).toBe(false);
+    });
     it('requires the nearest existing ancestor to share the repository device', () => {
         const devices = new Map<string, number>([
             ['/repo', 1],
@@ -1057,6 +1063,33 @@ describe('delivery entry points', () => {
         ).toThrow('store must be outside all registered worktrees');
         expect(existsSync(join(registeredDeleted, 'store'))).toBe(false);
         expect(existsSync(deletedStore)).toBe(false);
+    });
+    it.skipIf(!caseInsensitive)('refuses a differently-cased store spelling in a deleted registered worktree', () => {
+        const fixture = createFixtureRepository('deleted-case-lane');
+        const deletedWorktree = join(temp, 'deleted-case-target');
+        git(fixture.repository, 'worktree', 'add', '-b', 'feat/deleted-case', deletedWorktree);
+        git(fixture.repository, 'worktree', 'lock', '--reason', 'active:sourdaw-author', deletedWorktree);
+        rmSync(deletedWorktree, { recursive: true, force: true });
+        const registeredDeleted = join(realpathSync(temp), 'deleted-case-target');
+        expect(git(fixture.repository, 'worktree', 'list', '--porcelain')).toContain(`worktree ${registeredDeleted}`);
+        const variantDeleted = join(temp, 'DELETED-CASE-TARGET');
+        expect(variantDeleted).not.toBe(deletedWorktree);
+        expect(existsSync(variantDeleted)).toBe(false);
+        const variantStore = join(variantDeleted, 'store');
+        expect(() =>
+            cli(
+                'manager',
+                'init',
+                'manager',
+                { projectId: 'deleted-case-project' },
+                variantStore,
+                undefined,
+                fixture.repository
+            )
+        ).toThrow('store must be outside all registered worktrees');
+        expect(existsSync(variantStore)).toBe(false);
+        expect(existsSync(join(deletedWorktree, 'store'))).toBe(false);
+        expect(existsSync(join(registeredDeleted, 'store'))).toBe(false);
     });
     it.skipIf(!caseInsensitive)('refuses a case-variant spelling of a registered worktree through the CLI', () => {
         const fixture = createFixtureRepository('case-lane');
