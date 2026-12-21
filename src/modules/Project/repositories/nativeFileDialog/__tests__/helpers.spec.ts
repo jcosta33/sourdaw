@@ -7,6 +7,15 @@ function dispatchFileSelection(input: HTMLInputElement, files: File[]): void {
     input.dispatchEvent(new Event('change'));
 }
 
+function captureClickedInput(onClick?: (input: HTMLInputElement) => void): HTMLInputElement[] {
+    const clicked: HTMLInputElement[] = [];
+    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+        clicked.push(this);
+        onClick?.(this);
+    });
+    return clicked;
+}
+
 describe('openViaBrowser', () => {
     afterEach(() => {
         vi.restoreAllMocks();
@@ -33,13 +42,11 @@ describe('openViaBrowser', () => {
     });
 
     it('resolves null when a dialog that took the window focus is cancelled', async () => {
-        let input: HTMLInputElement | undefined;
-        vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
-            input = this;
-        });
+        const clicked = captureClickedInput();
 
         const pending = openViaBrowser({});
         window.dispatchEvent(new Event('blur'));
+        const input = clicked[0];
         if (input === undefined) {
             throw new Error('openViaBrowser did not create its file input');
         }
@@ -50,14 +57,11 @@ describe('openViaBrowser', () => {
 
     it('ignores a cancel that arrives before the dialog took focus, even after a user interaction', async () => {
         const file = new File(['content'], 'song.sourdaw');
-        let input: HTMLInputElement | undefined;
-        vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
-            input = this;
-            this.dispatchEvent(new Event('cancel'));
-        });
+        const clicked = captureClickedInput((input) => input.dispatchEvent(new Event('cancel')));
 
         const pending = openViaBrowser({});
         window.dispatchEvent(new Event('pointerdown'));
+        const input = clicked[0];
         if (input === undefined) {
             throw new Error('openViaBrowser did not create its file input');
         }
@@ -94,13 +98,11 @@ describe('openViaBrowser', () => {
 
     it('takes the selected files on the next interaction when no change event arrived', async () => {
         const file = new File(['content'], 'song.sourdaw');
-        let input: HTMLInputElement | undefined;
-        vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
-            input = this;
-        });
+        const clicked = captureClickedInput();
 
         const pending = openViaBrowser({});
         window.dispatchEvent(new Event('focus'));
+        const input = clicked[0];
         if (input === undefined) {
             throw new Error('openViaBrowser did not create its file input');
         }
@@ -111,14 +113,12 @@ describe('openViaBrowser', () => {
     });
 
     it('keeps a selection whose change event lands after the window focus returns', async () => {
-        let input: HTMLInputElement | undefined;
+        const clicked = captureClickedInput();
         const file = new File(['content'], 'song.sourdaw');
-        vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
-            input = this;
-        });
 
         const pending = openViaBrowser({});
         window.dispatchEvent(new Event('focus'));
+        const input = clicked[0];
         if (input === undefined) {
             throw new Error('openViaBrowser did not create its file input');
         }
@@ -128,14 +128,12 @@ describe('openViaBrowser', () => {
     });
 
     it('keeps a selection whose dialog took focus before its change event lands', async () => {
-        let input: HTMLInputElement | undefined;
+        const clicked = captureClickedInput();
         const file = new File(['content'], 'song.sourdaw');
-        vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
-            input = this;
-        });
 
         const pending = openViaBrowser({});
         window.dispatchEvent(new Event('blur'));
+        const input = clicked[0];
         if (input === undefined) {
             throw new Error('openViaBrowser did not create its file input');
         }
@@ -174,25 +172,24 @@ describe('openViaBrowser', () => {
 
     it('keeps waiting for a late change instead of settling on a focus timer', async () => {
         vi.useFakeTimers();
-        let input: HTMLInputElement | undefined;
+        const clicked = captureClickedInput();
         const file = new File(['content'], 'song.sourdaw');
-        vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
-            input = this;
-        });
 
         const pending = openViaBrowser({});
         let settled = false;
-        void pending.then(() => {
+        const observed = pending.then((value) => {
             settled = true;
+            return value;
         });
         window.dispatchEvent(new Event('focus'));
         await vi.advanceTimersByTimeAsync(1000);
+        const input = clicked[0];
         if (input === undefined) {
             throw new Error('openViaBrowser did not create its file input');
         }
         expect(settled).toBe(false);
         dispatchFileSelection(input, [file]);
 
-        await expect(pending).resolves.toEqual([file]);
+        await expect(observed).resolves.toEqual([file]);
     });
 });
