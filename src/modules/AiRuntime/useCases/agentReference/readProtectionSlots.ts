@@ -1,5 +1,8 @@
+import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
+
+import { isExplicitCommandClause } from './groundingStrategies/isExplicitCommandClause';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
-import { protectionObjectForms, SKIP_VERBS } from './protectionObjectForms';
+import { KIND_NOUNS, OWNER_PREPOSITIONS, protectionObjectForms, SKIP_VERBS } from './protectionObjectForms';
 import { protectionSlotContext } from './readProtectionSlotContext';
 import { selfClosingProtection } from './readSelfClosingProtection';
 import { refinementProtectionForms } from './refinementProtectionForms';
@@ -443,11 +446,61 @@ function statesAction(member: string): boolean {
         return true;
     }
     const [first = '', next = ''] = text.toLowerCase().split(/\s+/u);
-    return protectionObjectForms.isControl(first) && next !== '' && next !== 'of' && next !== 'on';
+    return protectionObjectForms.isControl(first) && next !== '' && !OWNER_PREPOSITIONS.has(next);
 }
 
+/** The spoken asides and filler words, which name nothing. */
+const ASIDE_WORDS = String.raw`ok|okay|actually|also|just|${FILLER_WORDS}`;
+
 /** A member that is only filler or a spoken aside ("please", "ok") names nothing, so it is read past. */
-const ASIDE_ONLY = new RegExp(String.raw`^[\s,]*(?:(?:ok|okay|actually|also|just|${FILLER_WORDS})[\s,]*)*$`, 'iu');
+const ASIDE_ONLY = new RegExp(String.raw`^[\s,]*(?:(?:${ASIDE_WORDS})[\s,]*)*$`, 'iu');
+
+/** Where the object of a self-closing protection may give way to the next instruction. */
+const OBJECT_SEPARATOR = new RegExp(String.raw`${MEMBER_SEPARATOR.source}|\bthen\b`, 'giu');
+/** The joiners, asides and filler a new instruction may open with after a separator ("and then please ..."). */
+const INSTRUCTION_LEAD_IN = new RegExp(String.raw`^(?:[\s,]*\b(?:and|or|then|${ASIDE_WORDS})\b)*[\s,]*`, 'iu');
+const WORD_OR_MARK = new RegExp(String.raw`[\p{L}\p{N}${PROJECT_REFERENCE_MASK_GLYPH}]+|\S`, 'gu');
+const LEADING_WORD = new RegExp(String.raw`^[\p{L}\p{N}${PROJECT_REFERENCE_MASK_GLYPH}]+`, 'u');
+/** Words after a verb that continue a list or a protection rather than name what the verb acts on. */
+const NO_OBJECT_AT_START = new RegExp(
+    String.raw`^(?:${FILLER_WORDS}|as\s+well\s+as|along\s+with|together\s+with)\b`,
+    'iu'
+);
+
+/**
+ * Whether an object follows a verb. A kind noun that ends the member ("melody track") is part of a name, while one
+ * that something follows ("mute track 2") opens the object.
+ */
+function namesObject(rest: string): boolean {
+    const text = rest.trimStart();
+    const [word = ''] = LEADING_WORD.exec(text) ?? [];
+    const lower = word.toLowerCase();
+    if (!takesObject(text, 0) || NO_OBJECT_AT_START.test(text) || OWNER_PREPOSITIONS.has(lower)) {
+        return false;
+    }
+    return !KIND_NOUNS.has(lower) || namesObject(text.slice(word.length));
+}
+
+/**
+ * Whether the text after a separator opens an instruction of its own: a control word used as a verb, or a command the
+ * action catalog knows, with an object after it. A masked project name is a member, whatever its words.
+ */
+function opensOwnInstruction(textAfterSeparator: string): boolean {
+    const text = textAfterSeparator.replace(INSTRUCTION_LEAD_IN, '');
+    if (text.startsWith(PROJECT_REFERENCE_MASK_GLYPH)) {
+        return false;
+    }
+    const words = Array.from(text.matchAll(WORD_OR_MARK));
+    const run = protectionObjectForms.readControlRun(words.map((word) => word[0].toLowerCase()));
+    if (run.namesOwner) {
+        return false;
+    }
+    if (run.length === 0 && !isExplicitCommandClause(text, getExecutableAppActionGroundingCatalog())) {
+        return false;
+    }
+    const verbEnd = words[Math.max(run.length, 1) - 1];
+    return verbEnd !== undefined && namesObject(text.slice(verbEnd.index + verbEnd[0].length));
+}
 
 /**
  * Whether the first member after a held state, past filler and a member separator, states an action. A plain name
@@ -500,7 +553,10 @@ type SlotReading = Omit<Slot, 'lead' | 'clause' | 'skipped'> & { skipped?: Range
 function readVerbSlot(masked: string, piece: Piece, lead: NonNullable<Piece['lead']>): SlotReading {
     const closer = findLastListCloser(masked, lead.end, piece.end, lead.text);
     if (closer === null && selfClosingProtection.isVerb(lead.text)) {
-        const end = selfClosingProtection.findObjectEnd(masked, lead.end, piece.end, opensInstructionWithObject);
+        const end = selfClosingProtection.findObjectEnd(masked, lead.end, piece.end, {
+            separators: OBJECT_SEPARATOR,
+            opensInstruction: opensOwnInstruction,
+        });
         return {
             start: lead.end,
             end,

@@ -5376,6 +5376,33 @@ describe('bridgeGroundedLlmToolCalls', () => {
         }
     );
 
+    it('admits the instruction that follows a self-closing protection and refuses the protected track', () => {
+        const drums = createTrack({ id: 'track-drums', name: 'Drums' });
+        const keys = createTrack({ id: 'track-keys', name: 'Keys' });
+        const context = { ...projectContext, tracks: [...projectContext.tracks, drums, keys] };
+
+        const muteOther = bridge(
+            [{ name: 'muteTrack', arguments: { trackId: guitar.id, muted: true } }],
+            'preserve the Keys and mute Guitar',
+            context
+        );
+        const soloOther = bridge(
+            [{ name: 'soloTrack', arguments: { trackId: drums.id, soloed: true } }],
+            'protect Vocals and solo Drums',
+            context
+        );
+        const muteProtected = bridge(
+            [{ name: 'muteTrack', arguments: { trackId: keys.id, muted: true } }],
+            'preserve the Keys and mute Keys',
+            context
+        );
+
+        expect(muteOther.actions).toEqual([{ type: 'muteTrack', payload: { trackId: guitar.id, muted: true } }]);
+        expect(soloOther.actions).toEqual([{ type: 'soloTrack', payload: { trackId: drums.id, soloed: true } }]);
+        expect(muteProtected.actions).toEqual([]);
+        expect(muteProtected.rejections).toHaveLength(1);
+    });
+
     it('grounds explicit solo-safe polarity and targetless clear-all intent', () => {
         const unnamed = createTrack({ id: 'track-unnamed', name: 'Unnamed' });
         const soloedContext = {

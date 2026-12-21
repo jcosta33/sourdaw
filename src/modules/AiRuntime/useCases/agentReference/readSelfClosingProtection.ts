@@ -1,3 +1,5 @@
+import { CONNECTIVE_WORDS } from './protectionObjectForms';
+
 /**
  * The protection verbs that protect their object without a closing word ("protect the Vocals", "preserve the Keys and
  * lower Guitar"). The other protection verbs name an object that may be a plain noun ("hold the note", "maintain the
@@ -18,43 +20,46 @@ function isSelfClosingVerb(verb: string): boolean {
     return selfClosingVerbPattern.test(verb);
 }
 
-/** The track-state verbs that open an instruction of their own after the object of a self-closing protection. */
-const TRACK_STATE_VERB = /\b(?:mute|unmute|solo|unsolo|arm|disarm|pan)\b/giu;
+/** A mark that sets what follows apart from the object: a spaced hyphen or en dash, an em dash, an opening bracket. */
+const ASIDE_MARK = /\s[-–](?=\s)|—|[([{]/gu;
 
-/** The joiner words and punctuation that lead from the object to a track-state verb and belong to neither. */
-const TRAILING_JOINER = /(?:[\s,]+(?:and|then))*[\s,]*$/iu;
+/** A word, a masked project name, or the mark a quotation opens with (its content is masked to spaces). */
+const MEMBER_EVIDENCE = /[\p{L}\p{N}□]+|["'“‘]/gu;
 
-/** Whether a verb at `start`..`end` of the masked text opens an instruction that takes an object. */
-type OpensInstruction = (masked: string, start: number, end: number) => boolean;
+/** Where the slot reader says the object of a self-closing protection may give way to the next instruction. */
+type InstructionBoundary = {
+    separators: RegExp;
+    opensInstruction: (textAfterSeparator: string) => boolean;
+};
 
-/** The start of the first track-state verb after `verbEnd` that opens an instruction with an object, else `pieceEnd`. */
-function findTrackStateCut(masked: string, verbEnd: number, pieceEnd: number, opens: OpensInstruction): number {
-    const text = masked.slice(0, pieceEnd);
-    for (const match of text.slice(verbEnd).matchAll(TRACK_STATE_VERB)) {
-        const start = verbEnd + match.index;
-        if (opens(masked, start, start + match[0].length)) {
-            return start;
-        }
-    }
-    return pieceEnd;
+/** Whether the text holds a member: more than connective words, so a mark right after the verb ends nothing. */
+function holdsMember(text: string): boolean {
+    const evidence = text.match(MEMBER_EVIDENCE) ?? [];
+    return evidence.some((word) => !CONNECTIVE_WORDS.has(word.toLowerCase()));
 }
 
 /**
  * Where the object of a self-closing protection ends, from the end of its verb: at the end of its piece, at the first
- * subordinate word above after the verb, which opens a clause the other readers read, or before a track-state verb
- * that opens an instruction with an object (`opens`, the slot reader's own reading), together with the joiner leading
- * to it. The earliest cut wins. The cut is this slot's alone, never a general clause boundary, since a closed
- * protection reads on through such a word.
+ * subordinate word above, which opens a clause the other readers read, or, once a member stands before it, at an
+ * aside mark or at a separator whose following text opens an instruction. The earliest cut wins and the separator is
+ * left out. The cut is this slot's alone, never a general clause boundary, since a closed protection reads on through
+ * such a word.
  */
-function findSelfClosingObjectEnd(masked: string, verbEnd: number, pieceEnd: number, opens: OpensInstruction): number {
+function findSelfClosingObjectEnd(
+    masked: string,
+    verbEnd: number,
+    pieceEnd: number,
+    boundary: InstructionBoundary
+): number {
     const subordinate = SUBORDINATE_WORD.exec(masked.slice(verbEnd, pieceEnd));
     const subordinateEnd = subordinate === null ? pieceEnd : verbEnd + subordinate.index;
-    const verbStart = findTrackStateCut(masked, verbEnd, subordinateEnd, opens);
-    if (verbStart === subordinateEnd) {
-        return subordinateEnd;
-    }
-    const joiner = TRAILING_JOINER.exec(masked.slice(verbEnd, verbStart));
-    return Math.max(verbEnd, verbStart - (joiner?.[0].length ?? 0));
+    const object = masked.slice(verbEnd, subordinateEnd);
+    const asides = Array.from(object.matchAll(ASIDE_MARK), (match) => match.index);
+    const instructions = Array.from(object.matchAll(boundary.separators))
+        .filter((match) => boundary.opensInstruction(masked.slice(verbEnd + match.index + match[0].length, pieceEnd)))
+        .map((match) => match.index);
+    const cuts = [...asides, ...instructions].filter((index) => holdsMember(object.slice(0, index)));
+    return verbEnd + Math.min(object.length, ...cuts);
 }
 
 export const selfClosingProtection = {

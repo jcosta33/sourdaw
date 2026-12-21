@@ -140,6 +140,71 @@ describe('readExplicitProtections over protect, maintain, hold and preserve', ()
         expect(reading.unreadHeldClauses).toEqual([]);
     });
 
+    it.each([
+        ['preserve the level and pan of the Vocals', vocals.id, ['setTrackGain', 'setTrackPan']],
+        ['preserve the mute and solo of the Vocals', vocals.id, ['muteTrack', 'soloTrack']],
+        ['protect the fader and mute on Drums', drums.id, ['setTrackGain', 'muteTrack']],
+        ['preserve the pan of Vocals and mute Guitar', vocals.id, ['setTrackPan']],
+    ])('"%s" protects exactly those controls', (prompt, trackId, actionTypes) => {
+        const reading = readExplicitProtections(prompt, context);
+
+        expect(reading.protectedTrackIds).toEqual([]);
+        expect(reading.protectedControls).toEqual([{ trackId, actionTypes: expect.arrayContaining(actionTypes) }]);
+        expect(reading.protectedControls[0]?.actionTypes).toHaveLength(actionTypes.length);
+        expect(reading.unresolved).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+    });
+
+    it.each([
+        'protect the Vocals & mute Guitar',
+        'protect the Vocals plus mute Guitar',
+        'protect the Vocals and output Guitar',
+        'protect the Vocals - mute Guitar',
+        'protect the Vocals – mute Guitar',
+        'protect the Vocals — mute Guitar',
+        'protect the Vocals—mute Guitar',
+        'protect the Vocals (mute Guitar)',
+        'protect the Vocals and mute Guitar and Bass',
+        'protect the Vocals and route the Guitar to the Bass',
+        'protect the Vocals and also mute Guitar and Bass',
+        'protect the Vocals and then solo Drums and Bass',
+        'protect the Vocals and mute track 2',
+        'protect (the Vocals)',
+        'preserve the Vocals (and mute Guitar)',
+        'protect the Vocals, please mute Guitar and Bass',
+    ])('"%s" ends the object where the next instruction opens', (prompt) => {
+        const reading = readExplicitProtections(prompt, context);
+
+        expect(reading.protectedTrackIds).toEqual([vocals.id]);
+        expect(reading.protectedControls).toEqual([]);
+        expect(reading.unresolved).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+    });
+
+    it.each([
+        ['protect the drums, bass and keys', [drums.id, bass.id, keys.id]],
+        ['preserve Keys as well as Bass', [keys.id, bass.id]],
+    ])('"%s" keeps every member of the object', (prompt, protectedTrackIds) => {
+        const reading = readExplicitProtections(prompt, context);
+
+        expect(reading.protectedTrackIds).toEqual(protectedTrackIds);
+        expect(reading.protectedControls).toEqual([]);
+        expect(reading.unresolved).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+    });
+
+    it.each(['preserve the Vocals volume and pan settings', 'keep the Vocals volume and pan settings unchanged'])(
+        '"%s" protects the whole track, as settings names every operation',
+        (prompt) => {
+            const reading = readExplicitProtections(prompt, context);
+
+            expect(reading.protectedTrackIds).toEqual([vocals.id]);
+            expect(reading.protectedControls).toEqual([]);
+            expect(reading.unresolved).toEqual([]);
+            expect(reading.unreadHeldClauses).toEqual([]);
+        }
+    );
+
     it('keeps a listed word with no object after it as a member of a self-closing object', () => {
         const reading = readExplicitProtections('preserve the Vocals mute and solo', context);
 

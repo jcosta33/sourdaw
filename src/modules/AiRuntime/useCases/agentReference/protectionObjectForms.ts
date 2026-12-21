@@ -100,6 +100,17 @@ function isControl(lower: string): boolean {
     return CONTROL_WORDS.has(lower) || CONTROL_WORDS.has(lower.replace(/s$/u, ''));
 }
 
+/** The prepositions a control run names its owner by ("the pan on Kick", "the fader of Ghost"). */
+export const OWNER_PREPOSITIONS: ReadonlySet<string> = new Set(['of', 'on']);
+
+/** How many of the lowercase words open the text as controls, and whether an owner preposition follows them. */
+function readControlRun(words: readonly string[]): { length: number; namesOwner: boolean } {
+    const firstOther = words.findIndex((word) => !isControl(word));
+    const length = firstOther === -1 ? words.length : firstOther;
+    const next = words[length];
+    return { length, namesOwner: next !== undefined && OWNER_PREPOSITIONS.has(next) };
+}
+
 export type Token = { text: string; lower: string; quoted: boolean; capitalized: boolean };
 
 function readTokens(blanked: string, masked: string, range: { start: number; end: number }): Token[] {
@@ -177,7 +188,7 @@ function readObjectForm(
 ): ObjectForm {
     const unbound = (named: readonly Token[]): ObjectForm =>
         writesUnboundName(named) ? { kind: 'unbound', text: named.map((t) => t.text).join(' ') } : null;
-    const ofIndex = tokens.findIndex((token) => token.lower === 'of' || token.lower === 'on');
+    const ofIndex = tokens.findIndex((token) => OWNER_PREPOSITIONS.has(token.lower));
     if (ofIndex > 0) {
         const before = tokens.slice(0, ofIndex).filter((token) => !CONNECTIVE_WORDS.has(token.lower));
         const after = tokens.slice(ofIndex + 1).filter((token) => !CONNECTIVE_WORDS.has(token.lower));
@@ -211,4 +222,10 @@ function readObjectForm(
     return unbound(subject);
 }
 
-export const protectionObjectForms = { isControl, readTokens, readObjectForm, writesUnboundName } as const;
+export const protectionObjectForms = {
+    isControl,
+    readControlRun,
+    readTokens,
+    readObjectForm,
+    writesUnboundName,
+} as const;
