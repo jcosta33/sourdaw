@@ -120,8 +120,8 @@ async function renderBank(
     )
 ) {
     vi.resetModules();
-    const { captureOfflineLevain, configureLevainZoneTableBuilder, prepareOfflineLevain } =
-        await import('#/modules/Levain/useCases');
+    const { captureOfflineLevain, prepareOfflineLevain } = await import('#/modules/Levain/useCases');
+    const { configureLevainZoneTableBuilder } = await import('#/modules/Levain/ports');
     const pizz = manifest.articulations.find((art) => art.type === 'pizzicato')!;
     const selected = pizz.zones.filter((zone) => [93, 96].some((note) => note >= zone.loKey && note <= zone.hiKey));
     const trimmed = { ...manifest, articulations: [{ ...pizz, zones: selected }] };

@@ -60,10 +60,10 @@ import {
 } from '#/modules/Automation/useCases';
 import { initBacteriaModAssignmentsPersistence, initBacteriaSubscribers } from '#/modules/Bacteria/useCases';
 import { initBrowserAi, initRaveModels } from '#/modules/BrowserAi/useCases';
+import { configureCollaborationAssetOwner } from '#/modules/Collaboration/ports';
 import {
     canExecuteCommandBatch,
     canMutateBranchMetadata,
-    configureCollaborationAssetOwner,
     configureDurableAssetCommitProof,
     getAssetTransfer,
     leaveSession,
@@ -99,7 +99,7 @@ import { initCrumbsDeviceStatePersistence, syncCrumbsNativeInstances } from '#/m
 import { findFermenterDevice, setFermenterMappedParam, setFermenterDependencies } from '#/modules/Fermenter/useCases';
 import { initGrandBouleDocumentReconciliation } from '#/modules/GrandBoule/useCases';
 import { initGrinderSubscribers } from '#/modules/Grinder/useCases';
-import { configureLevainZoneTableBuilder } from '#/modules/Levain/useCases';
+import { configureLevainZoneTableBuilder } from '#/modules/Levain/ports';
 import {
     prepareMidiGlobalTimeTransaction,
     prepareMidiTimeStateRestore,

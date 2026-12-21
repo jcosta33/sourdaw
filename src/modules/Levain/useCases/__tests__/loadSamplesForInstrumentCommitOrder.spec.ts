@@ -19,10 +19,10 @@ vi.mock('../../repositories/sampleLoader/fetchAndDecode', () => {
 });
 
 import { createDefaultPatch, type MicPositionType } from '../../models/LevainPatch';
+import { configureLevainZoneTableBuilder } from '../../ports/configureLevainZoneTableBuilder';
 import { decodedBankResource } from '../../repositories/sampleLoader/decodedBankResource';
 import { defaultLevainState, levainStore } from '../../stores/levainStore';
 import { autoLoadLevainSamples } from '../autoLoadSamples';
-import { configureLevainZoneTableBuilder } from '../configureLevainZoneTableBuilder';
 import { createLevainBridge } from '../levainParamBridge/helpers';
 
 // ---------------------------------------------------------------------------

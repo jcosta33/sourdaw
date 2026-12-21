@@ -167,12 +167,23 @@ type ProcessTreeSample = {
     censusAvailable: boolean;
 };
 
+function snapshotStartsByPid(rows: ProcessRow[]): Map<number, string> {
+    const starts = new Map<number, string>();
+    for (const row of rows) {
+        if (row.startedAt !== undefined) {
+            starts.set(row.pid, row.startedAt);
+        }
+    }
+    return starts;
+}
+
 function observeProcessReplacements(tree: ProcessTreeState, rows: ProcessRow[], host: ProcessTreeHost) {
     const tracked = tree.identities;
+    const snapshotStarts = snapshotStartsByPid(rows);
     const replacements = changedTrackedStarts(tracked, readTrackedStarts(tracked, rows, host));
     for (const [pid, pending] of tree.pending) {
         if (tracked.get(pid) === pending.startedAt) {
-            const currentStart = host.processStartedAt(pid);
+            const currentStart = snapshotStarts.get(pid) ?? host.processStartedAt(pid);
             const comparison = compareStoredStart(host, pid, pending.startedAt, currentStart);
             if (comparison === 'mismatch' && currentStart !== undefined) {
                 replacements.set(pid, currentStart);
@@ -195,6 +206,7 @@ function observeProcessReplacements(tree: ProcessTreeState, rows: ProcessRow[], 
 function recheckOwnershipAnchors(
     tree: ProcessTreeState,
     freshStarts: Map<number, string | undefined>,
+    snapshotStarts: Map<number, string>,
     replaced: Set<number>,
     verified: Map<number, string>,
     uncertain: Set<number>,
@@ -210,7 +222,7 @@ function recheckOwnershipAnchors(
         if (startedAt !== undefined && startedAt === tracked.get(pid)) {
             // Check the parent anchors after candidate checks, which may themselves
             // observe a parent replacement. Unknown anchors cannot grant readmission.
-            const currentStart = host.processStartedAt(pid);
+            const currentStart = snapshotStarts.get(pid) ?? host.processStartedAt(pid);
             const comparison = compareStoredStart(host, pid, startedAt, currentStart);
             if (comparison === 'match') {
                 anchors.add(pid);
@@ -239,6 +251,7 @@ function readmitFreshReplacements(
 ): void {
     const tracked = tree.identities;
     const freshStarts = readTrackedStarts(tracked, freshRows, host);
+    const snapshotStarts = snapshotStartsByPid(freshRows);
     for (const pid of replacements.keys()) {
         if (!freshStarts.has(pid)) {
             freshStarts.set(pid, host.processStartedAt(pid));
@@ -257,7 +270,10 @@ function readmitFreshReplacements(
     }
     const verified = new Map<number, string>();
     for (const [pid, startedAt] of replacements) {
-        const currentStart = host.processStartedAt(pid);
+        // A replaced root still needs independent per-PID evidence after the
+        // fresh census before its group authority is resolved.
+        const snapshotStart = pid === rootPid ? undefined : snapshotStarts.get(pid);
+        const currentStart = snapshotStart ?? host.processStartedAt(pid);
         if (freshStarts.get(pid) === startedAt && compareStoredStart(host, pid, startedAt, currentStart) === 'match') {
             verified.set(pid, startedAt);
         } else {
@@ -267,6 +283,7 @@ function readmitFreshReplacements(
     const { anchors, authorityBlocked } = recheckOwnershipAnchors(
         tree,
         freshStarts,
+        snapshotStarts,
         replaced,
         verified,
         uncertain,
@@ -287,6 +304,31 @@ function readmitFreshReplacements(
     }
 }
 
+function retireAbsentTrackedProcesses(
+    rootPid: number,
+    tree: ProcessTreeState,
+    rows: ProcessRow[],
+    host: ProcessTreeHost
+): void {
+    // Retirement relies on snapshot-bound identities; without them, keep the
+    // base identity state so the legacy per-PID fallback is not widened.
+    if (rows.length === 0 || rows.some((row) => row.startedAt === undefined)) {
+        return;
+    }
+    const referencedPids = new Set(rows.flatMap((row) => [row.pid, row.parentPid]));
+    for (const pid of tree.identities.keys()) {
+        if (pid === rootPid || referencedPids.has(pid)) {
+            continue;
+        }
+        if (probeProcess(pid, host).state !== 'absent') {
+            continue;
+        }
+        tree.identities.delete(pid);
+        tree.invalidated.delete(pid);
+        tree.pending.delete(pid);
+    }
+}
+
 function sampleProcessRows(
     rootPid: number,
     tree: ProcessTreeState,
@@ -295,6 +337,10 @@ function sampleProcessRows(
     host: ProcessTreeHost
 ): ProcessTreeSample {
     const tracked = tree.identities;
+    // Exited descendants otherwise remain tracked forever, so every reuse of
+    // their PIDs looks like a fresh replacement. Snapshot starts make a later
+    // row a coherent new identity; retirement requires such a census.
+    retireAbsentTrackedProcesses(rootPid, tree, rows, host);
     const replacements = observeProcessReplacements(tree, rows, host);
     const replaced = new Set(Array.from(tracked.keys()).filter((pid) => processIdentityInvalidated(tree, pid)));
     const possible = selectProcessRows(
