@@ -3048,8 +3048,18 @@ mod tests {
         }
 
         fn add_layer_zones(engine: &mut LevainEngine, primary_sample: u32, layer_sample: u32) {
-            engine.add_zone(wide_zone(0, primary_sample, VelRange { lo: 0, hi: 63 }, false));
-            engine.add_zone(wide_zone(1, layer_sample, VelRange { lo: 64, hi: 127 }, false));
+            engine.add_zone(wide_zone(
+                0,
+                primary_sample,
+                VelRange { lo: 0, hi: 63 },
+                false,
+            ));
+            engine.add_zone(wide_zone(
+                1,
+                layer_sample,
+                VelRange { lo: 64, hi: 127 },
+                false,
+            ));
             engine.build_zone_map(1, 1).expect("zone map should build");
         }
 
@@ -3197,7 +3207,10 @@ mod tests {
             .iter()
             .find(|voice| voice.active && voice.held)
             .expect("the humanized note triggers a voice");
-        assert!(voice.layer_active, "the decoded-rate layer must be attached");
+        assert!(
+            voice.layer_active,
+            "the decoded-rate layer must be attached"
+        );
         assert!(
             voice.layer_secondary[0].active,
             "the decoded-rate layer stream must be active"
