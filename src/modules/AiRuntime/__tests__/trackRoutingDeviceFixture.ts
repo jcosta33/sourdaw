@@ -1,9 +1,9 @@
 import { acceptsSidechainInput } from '#/modules/AudioEngine/useCases';
 
-import { type ProjectContext } from '../../../models/ProjectContext';
-import { bridgeDeviceToolCall } from '../deviceStrategy';
-import { bridgeRoutingToolCall } from '../routingStrategy';
-import { bridgeTrackToolCall } from '../trackStrategy';
+import { type ProjectContext } from '../models/ProjectContext';
+import { bridgeDeviceToolCall } from '../transformers/llmActionStrategies/deviceStrategy';
+import { bridgeRoutingToolCall } from '../transformers/llmActionStrategies/routingStrategy';
+import { bridgeTrackToolCall } from '../transformers/llmActionStrategies/trackStrategy';
 
 export const projectContext: ProjectContext = {
     tempo: 120,

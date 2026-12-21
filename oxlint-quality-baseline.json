@@ -2578,14 +2578,6 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/useCases/__tests__/comparativeRequests.spec.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 1
-        },
-        "vitest/no-conditional-expect": {
-            "count": 74
-        }
-    },
     "src/modules/AiRuntime/useCases/__tests__/compileArbitraryCommandList.spec.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 18

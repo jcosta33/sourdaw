@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import { folderContext, foreignCall, projectContext } from '../../../__tests__/trackRoutingDeviceFixture';
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { bridgeTrackToolCall, trackActionNames, trackStrategyRegistry } from '../trackStrategy';
-
-import { folderContext, foreignCall, projectContext } from './trackRoutingDeviceFixture';
 
 describe('trackStrategy', () => {
     it('registers exactly the exported track action names', () => {

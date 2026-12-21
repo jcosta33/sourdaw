@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { foreignCall, projectContext } from '../../../__tests__/trackRoutingDeviceFixture';
 import { bridgeDeviceToolCall, deviceActionNames, deviceStrategyRegistry } from '../deviceStrategy';
-
-import { foreignCall, projectContext } from './trackRoutingDeviceFixture';
 
 describe('deviceStrategy', () => {
     it('registers exactly the exported device action names', () => {

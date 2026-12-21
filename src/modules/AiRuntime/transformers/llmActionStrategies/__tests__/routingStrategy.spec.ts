@@ -2,9 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { acceptsSidechainInput } from '#/modules/AudioEngine/useCases';
 
+import { foreignCall, projectContext } from '../../../__tests__/trackRoutingDeviceFixture';
 import { bridgeRoutingToolCall, routingActionNames, routingStrategyRegistry } from '../routingStrategy';
-
-import { foreignCall, projectContext } from './trackRoutingDeviceFixture';
 
 describe('routingStrategy', () => {
     it('registers exactly the exported routing action names', () => {

@@ -26,12 +26,12 @@ export function assertLessThanOrEqualValue(actual: unknown, expected: number): v
     expect(actual).toBeLessThanOrEqual(expected);
 }
 
-export function assertNullValue(actual: unknown): void {
-    expect(actual).toBeNull();
+export function assertNullValue(actual: unknown, message?: string): void {
+    expect(actual, message).toBeNull();
 }
 
-export function assertUndefinedValue(actual: unknown): void {
-    expect(actual).toBeUndefined();
+export function assertUndefinedValue(actual: unknown, message?: string): void {
+    expect(actual, message).toBeUndefined();
 }
 
 export function assertNotSameValue(actual: unknown, expected: unknown, message?: string): void {
@@ -56,4 +56,16 @@ export function objectContainingValue(value: object) {
 
 export function stringMatchingValue(pattern: string | RegExp) {
     return expect.stringMatching(pattern);
+}
+
+export function assertContains(actual: unknown, expected: unknown, message?: string): void {
+    expect(actual, message).toContain(expected);
+}
+
+export function assertContainsEqual(actual: unknown, expected: unknown, message?: string): void {
+    expect(actual, message).toContainEqual(expected);
+}
+
+export function stringContainingValue(fragment: string) {
+    return expect.stringContaining(fragment);
 }

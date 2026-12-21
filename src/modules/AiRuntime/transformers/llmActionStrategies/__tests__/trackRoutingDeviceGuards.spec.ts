@@ -4,10 +4,9 @@ import { nextUp } from '#/helpers/__tests__/floatSteps';
 import { getBuiltinPlugins } from '#/modules/Arrangement/useCases';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
+import { bridgeCall, projectContext } from '../../../__tests__/trackRoutingDeviceFixture';
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { bridgeDeviceToolCall } from '../deviceStrategy';
-
-import { bridgeCall, projectContext } from './trackRoutingDeviceFixture';
 
 describe('track, routing, and device strategy guards (issue #4110)', () => {
     it('setTrackGain rejects a negative gain while accepting the zero lower bound', () => {
