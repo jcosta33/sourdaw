@@ -26,9 +26,15 @@ vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
 // The runtime port is the one seam mocked: `applyYeastControlProjection` awaits it, so a gate the
 // test holds keeps the edit's storage transaction open while the selection moves.
-const runtimeGate: { hold: boolean; release: (() => void) | null; status: 'ready' | 'unavailable' } = {
+const runtimeGate: {
+    hold: boolean;
+    release: (() => void) | null;
+    reject: ((error: Error) => void) | null;
+    status: 'ready' | 'unavailable';
+} = {
     hold: false,
     release: null,
+    reject: null,
     status: 'ready',
 };
 const enteredResolvers: { resolve: (() => void) | null } = { resolve: null };
@@ -41,8 +47,9 @@ vi.mock('../../engine/yeastRuntime', async (importOriginal) => ({
             return;
         }
         enteredResolvers.resolve?.();
-        await new Promise<void>((resolve) => {
+        await new Promise<void>((resolve, reject) => {
             runtimeGate.release = resolve;
+            runtimeGate.reject = reject;
         });
     }),
     getYeastRuntimeStatus: () => runtimeGate.status,
@@ -105,6 +112,7 @@ describe('a Yeast parameter edit committed while the selection moves to another 
         setArrangementEventBus({ emit: async () => {} });
         runtimeGate.hold = false;
         runtimeGate.release = null;
+        runtimeGate.reject = null;
         runtimeGate.status = 'ready';
         trackStore.set({
             tracks: [midiTrack(TRACK_A, DEVICE_A), midiTrack(TRACK_B, DEVICE_B)],
@@ -134,6 +142,7 @@ describe('a Yeast parameter edit committed while the selection moves to another 
 
     afterEach(() => {
         runtimeGate.release?.();
+        runtimeGate.reject = null;
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
         setActiveYeastDevice(null);
@@ -326,5 +335,44 @@ describe('a Yeast parameter edit committed while the selection moves to another 
         expect(yeastStore.value?.processors.map((processor) => processor.id)).toEqual([ARP_B]);
         expect(yeastStore.value?.processors[0]?.params?.rate_denom).toBe(EDITED_RATE);
         expect(readYeastRack(DEVICE_B).processors[0]?.params?.rate_denom).toBe(EDITED_RATE);
+    });
+
+    it('re-projects the selected device rack after a rolled-back edit and refuses a stale-device edit', async () => {
+        runtimeGate.hold = true;
+        const entered = new Promise<void>((resolve) => {
+            enteredResolvers.resolve = resolve;
+        });
+        const edit = executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { processorId: ARP_B, paramId: 'rate_denom', value: EDITED_RATE, deviceId: DEVICE_B },
+        });
+        await entered;
+
+        selectTrack(TRACK_A);
+
+        const runtimeError = new Error('runtime projection failed');
+        runtimeGate.reject?.(runtimeError);
+        await expect(edit).rejects.toBe(runtimeError);
+        flushAutomergeStorageWrites();
+
+        expect(yeastStore.value?.processors.map((processor) => processor.id)).toEqual([CHORD_A]);
+        expect(readYeastRack(DEVICE_A).processors.map((processor) => processor.id)).toEqual([CHORD_A]);
+        expect(readYeastRack(DEVICE_B).processors.map((processor) => processor.id)).toEqual([ARP_B]);
+        expect(persistedRack(document, DEVICE_A)).toEqual(rackABefore);
+        expect(persistedRack(document, DEVICE_B)).toEqual(rackBBefore);
+        expect(persistedRate(document, DEVICE_B, ARP_B)).toBe(ORIGINAL_RATE);
+
+        runtimeGate.hold = false;
+        await expect(
+            executeAppAction({
+                type: 'setYeastProcessorParam',
+                payload: { processorId: ARP_B, paramId: 'rate_denom', value: EDITED_RATE, deviceId: DEVICE_A },
+            })
+        ).rejects.toSatisfy(isAppActionConflictError);
+        flushAutomergeStorageWrites();
+
+        expect(persistedRack(document, DEVICE_A)).toEqual(rackABefore);
+        expect(persistedRack(document, DEVICE_B)).toEqual(rackBBefore);
+        expect(persistedRate(document, DEVICE_B, ARP_B)).toBe(ORIGINAL_RATE);
     });
 });

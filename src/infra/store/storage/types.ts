@@ -62,8 +62,14 @@ export type StorageAdapter<TData> = {
      *  Local-only adapters normally omit this because repair is the point.
      *  A versioned local store may opt in when an unrecognized future schema
      *  must remain byte-for-byte available to the newer build that authored
-     *  it, while this build exposes only a safe empty projection. */
-    setProjected?(value: TData | null): void;
+     *  it, while this build exposes only a safe empty projection.
+     *
+     *  `options.retireDeferredBaseline` is set when `value` is a
+     *  document-decoded projection for a new view (a device switch), so a
+     *  retained deferred baseline is retired. Omit it for a sanitizer
+     *  projection derived from the stored value, which must not make a
+     *  never-documented baseline trusted (#5268). */
+    setProjected?(value: TData | null, options?: { readonly retireDeferredBaseline?: boolean }): void;
     /** Decide whether one sanitizer input must be projected rather than
      *  repaired. Shared adapters omit this and always project; versioned local
      *  adapters use it to quarantine only explicit unsupported schemas. */

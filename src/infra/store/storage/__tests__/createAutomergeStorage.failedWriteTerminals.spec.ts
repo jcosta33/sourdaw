@@ -275,4 +275,197 @@ describe('createAutomergeStorage — non-committing write terminals', () => {
             expect(storage.get()).toBeNull();
         });
     });
+
+    describe('abort re-projection for an external view', () => {
+        it('re-projects the committed baseline for the current view when a pending write aborts', () => {
+            type View = 'A' | 'B';
+            type ViewState = { view: View; processors: string[] };
+            const { doc, port } = createTestPort();
+            const documentSlot: { racks: Record<View, string[]> } = {
+                racks: { A: ['chord-a'], B: ['arp-b'] },
+            };
+            doc.state = documentSlot;
+            configureAutomergeStoragePort(port);
+
+            let view: View = 'B';
+            let decodedRacks: Record<View, string[]> = { A: [], B: [] };
+            const storage = createAutomergeStorage<ViewState>('root', 'state', {
+                fromCrdt: (value) => {
+                    decodedRacks = (value as unknown as typeof documentSlot).racks;
+                    return { view, processors: decodedRacks[view] };
+                },
+                reprojectCommittedOnAbort: true,
+            });
+
+            expect(storage.hydrate?.()).toBe(true);
+            expect(storage.get()).toEqual({ view: 'B', processors: ['arp-b'] });
+
+            const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+                storage.set({ view: 'B', processors: ['arp-b', 'edited-b'] });
+            });
+            expect(doc.state).toEqual(documentSlot);
+
+            view = 'A';
+            storage.setProjected?.({ view: 'A', processors: ['chord-a'] });
+            expect(storage.get()).toEqual({ view: 'A', processors: ['chord-a'] });
+
+            transaction.abort();
+
+            expect(storage.get()).toEqual({ view: 'A', processors: ['chord-a'] });
+            expect(doc.state).toEqual(documentSlot);
+        });
+
+        it('does not re-project a retained deferred baseline when a pending write aborts', () => {
+            const storage = createAutomergeStorage<{ count: number }>('root', 'state', {
+                reprojectCommittedOnAbort: true,
+            });
+
+            storage.set({ count: 7 });
+            runArmedFrames();
+
+            const { doc, port } = createTestPort();
+            doc.state = { count: 1 };
+            configureAutomergeStoragePort(port);
+
+            const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+                storage.set({ count: 9 });
+            });
+            transaction.abort();
+
+            expect(storage.get()).toEqual({ count: 7 });
+        });
+    });
+
+    describe('abort re-projection under changed document authority', () => {
+        type Transport = { tempo: number; playing: boolean };
+        const DEFAULT_TRANSPORT: Transport = { tempo: 120, playing: false };
+
+        it('keeps the prior committed baseline and still recomputes when abort re-decoding throws', () => {
+            const { doc, port } = createTestPort();
+            doc.state = { value: 1 };
+            configureAutomergeStoragePort(port);
+            let explode = false;
+            const storage = createAutomergeStorage<{ value: number }>('root', 'state', {
+                fromCrdt: (raw) => {
+                    if (explode) {
+                        throw new Error('unsupported schema');
+                    }
+                    return { value: raw.value };
+                },
+                reprojectCommittedOnAbort: true,
+            });
+            expect(storage.hydrate?.()).toBe(true);
+            const notified: Array<{ value: number } | null> = [];
+            storage.subscribe?.(() => notified.push(storage.get()));
+            const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+                storage.set({ value: 2 });
+            });
+            explode = true;
+
+            expect(() => transaction.abort()).not.toThrow();
+
+            expect(storage.get()).toEqual({ value: 1 });
+            expect(notified.at(-1)).toEqual({ value: 1 });
+        });
+
+        it('forgets the hydrated document when abort re-decoding adopts a peer-moved document', () => {
+            const { doc, port } = createTestPort();
+            doc.state = { value: 1 };
+            configureAutomergeStoragePort(port);
+            const storage = createAutomergeStorage<{ value: number }>('root', 'state', {
+                reprojectCommittedOnAbort: true,
+            });
+            expect(storage.hydrate?.()).toBe(true);
+            const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+                storage.set({ value: 9 });
+            });
+            doc.state = { value: 2 };
+
+            transaction.abort();
+            expect(storage.get()).toEqual({ value: 2 });
+
+            doc.state = { value: 1 };
+            expect(storage.hydrate?.()).toBe(true);
+            expect(storage.get()).toEqual({ value: 1 });
+        });
+
+        it('keeps an opted-in local runtime field when a pending write aborts', () => {
+            const { doc, port } = createTestPort();
+            doc.state = { tempo: 90 };
+            configureAutomergeStoragePort(port);
+            const storage = createAutomergeStorage<Transport>('root', 'state', {
+                toCrdt: ({ tempo }) => ({ tempo, playing: false }),
+                fromCrdt: (raw) => ({ ...DEFAULT_TRANSPORT, tempo: raw.tempo }),
+                hydrateMissing: () => DEFAULT_TRANSPORT,
+                isLocalRuntimeStateUpdate: ({ currentValue, nextValue }) => currentValue.tempo === nextValue.tempo,
+                preserveLocalRuntimeStateOnRecompute: true,
+                projectCommittedLocalState: ({ authorityValue, localValue }) => ({
+                    ...authorityValue,
+                    playing: localValue.playing,
+                }),
+                reprojectCommittedOnAbort: true,
+            });
+            expect(storage.hydrate?.()).toBe(true);
+            storage.set({ tempo: 90, playing: true });
+            expect(storage.get()).toEqual({ tempo: 90, playing: true });
+
+            const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+                storage.set({ tempo: 120, playing: false });
+            });
+            storage.set({ tempo: 120, playing: true });
+            expect(storage.get()).toEqual({ tempo: 120, playing: true });
+
+            transaction.abort();
+
+            expect(storage.get()).toEqual({ tempo: 90, playing: true });
+        });
+
+        it('keeps a hydrate-kept local runtime field when a pending write aborts', () => {
+            const { doc, port } = createTestPort();
+            doc.state = { tempo: 90 };
+            configureAutomergeStoragePort(port);
+            const storage = createAutomergeStorage<Transport>('root', 'state', {
+                toCrdt: ({ tempo }) => ({ tempo, playing: false }),
+                fromCrdt: (raw) => ({ ...DEFAULT_TRANSPORT, tempo: raw.tempo }),
+                hydrateMissing: () => DEFAULT_TRANSPORT,
+                projectCommittedLocalState: ({ authorityValue, localValue }) => ({
+                    ...authorityValue,
+                    playing: localValue.playing,
+                }),
+                reprojectCommittedOnAbort: true,
+            });
+            expect(storage.hydrate?.()).toBe(true);
+            const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+                storage.set({ tempo: 90, playing: true });
+            });
+            doc.state = { tempo: 150 };
+            expect(storage.hydrate?.({ keepLocalRuntimeState: true })).toBe(true);
+            expect(storage.get()).toEqual({ tempo: 150, playing: true });
+
+            transaction.abort();
+
+            expect(storage.get()).toEqual({ tempo: 150, playing: true });
+        });
+
+        it('stays silent when abort re-projection restores a structurally equal committed baseline', () => {
+            const { doc, port } = createTestPort();
+            doc.state = { count: 0 };
+            configureAutomergeStoragePort(port);
+            const storage = createAutomergeStorage<{ count: number }>('root', 'state', {
+                reprojectCommittedOnAbort: true,
+            });
+            expect(storage.hydrate?.()).toBe(true);
+
+            const first = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 1 }));
+            const second = runWithAutomergeStorageTransaction(undefined, () => storage.set({ count: 2 }));
+            second.commit();
+
+            const notified: Array<{ count: number } | null> = [];
+            storage.subscribe?.(() => notified.push(storage.get()));
+            first.abort();
+
+            expect(storage.get()).toEqual({ count: 2 });
+            expect(notified).toEqual([]);
+        });
+    });
 });
