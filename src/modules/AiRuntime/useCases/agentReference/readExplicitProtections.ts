@@ -20,7 +20,7 @@ import { protectsNothing } from './protectsNothing';
 import { readCollectiveProtectionMember } from './readCollectiveProtectionMember';
 import { heldCloserConsumption } from './readHeldCloserConsumption';
 import { protectionMemberRanges, type MemberRange } from './readProtectionMemberEnd';
-import { protectionSlots, type Range, type Slot } from './readProtectionSlots';
+import { countLeadingVerbs, protectionSlots, type Range, type Slot } from './readProtectionSlots';
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
 import { readRoleFamilyProtection, type RoleTrackIds } from './readRoleFamilyProtection';
 import { RESERVED_SELECTION, SELECTION_PHRASES, fullyStatesTrackMember } from './readSelectionPhrases';
@@ -97,8 +97,6 @@ export type ProtectionReadOptions = {
 const { isControl, readObjectForm, readTokens } = protectionObjectForms;
 const { createAccumulator, exemptControls, protectControls, readControlActions } = protectionAccumulator;
 
-const PROTECTION_VERB_WORD = /^(?:leave|leaving|keep|keeping|preserve|preserving|retain|retaining)$/u;
-
 type MemberReading =
     | { kind: 'ignore' }
     | { kind: 'unbound'; text: string }
@@ -108,11 +106,6 @@ type MemberReading =
     | { kind: 'variant'; trackIds: string[] }
     | { kind: 'family'; trackIds: string[]; controls: string[]; restPhrase?: string }
     | { kind: 'selection'; phrase: string; scope: 'any' | 'track'; controls: string[]; pronoun: boolean };
-
-function countLeadingVerbs(tokens: readonly Token[]): number {
-    const firstOther = tokens.findIndex((token) => !PROTECTION_VERB_WORD.test(token.lower));
-    return firstOther === -1 ? tokens.length : firstOther;
-}
 
 const isBoundToken = (token: Token) => token.text.includes(PROJECT_REFERENCE_MASK_GLYPH);
 
@@ -252,13 +245,8 @@ function parseSlotMember(input: {
         }
     }
     const member = unboundOwner ?? readMember({ tokens, phrase, slot, possessive: raw.some(isPossessiveS), objects });
-    const refused = refuseUnreadCollectiveMember(
-        member,
-        slot,
-        raw.slice(countLeadingVerbs(raw)),
-        original.slice(countLeadingVerbs(original)),
-        restTrackIds
-    );
+    const words = { tokens: raw.slice(countLeadingVerbs(raw)), original: original.slice(countLeadingVerbs(original)) };
+    const refused = refuseUnreadCollectiveMember(member, slot, words, restTrackIds);
     return { member: refused, tokens, complete: fullyStatesTrackMember(tokens) };
 }
 
