@@ -1,0 +1,230 @@
+import { cleanup, render, renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { useDockPressOrigin } from '../useDockPressOrigin';
+
+import { deliverToCaptureListeners } from './helpers/trustedPointerDelivery';
+
+// The dock covers y 500..700, and every press lands in that band unless a case says otherwise.
+const point = { clientX: 100, clientY: 600 };
+
+type Press = {
+    at: number;
+    clientX?: number;
+    clientY?: number;
+    pointerType?: string;
+    pointerId?: number;
+    button?: number;
+    isPrimary?: boolean;
+    isTrusted?: boolean;
+    detail?: number;
+};
+
+function rect(top: number): DOMRect {
+    return { x: 0, y: top, top, left: 0, width: 800, height: 200, right: 800, bottom: top + 200, toJSON: () => ({}) };
+}
+
+function inputEvent(type: string, init: PointerEventInit): MouseEvent {
+    if (type.startsWith('pointer')) {
+        return new PointerEvent(type, { pointerType: 'mouse', pointerId: 1, isPrimary: true, ...init });
+    }
+    if (type === 'click') {
+        return new PointerEvent(type, { pointerType: 'mouse', pointerId: 1, ...init });
+    }
+    return new MouseEvent(type, init);
+}
+
+function setup() {
+    const { container } = render(null);
+    const outside = document.createElement('button');
+    const portalled = document.createElement('button');
+    const surface = document.createElement('div');
+    const control = document.createElement('button');
+    surface.append(control);
+    container.append(outside, portalled);
+
+    const addListener = vi.spyOn(window, 'addEventListener');
+    const surfaceRef: { current: HTMLDivElement | null } = { current: null };
+    const hook = renderHook(() => useDockPressOrigin(surfaceRef));
+    const bounds = vi.spyOn(surface, 'getBoundingClientRect');
+
+    function mountDock(top = 500): void {
+        bounds.mockReturnValue(rect(top));
+        container.append(surface);
+        surfaceRef.current = surface;
+    }
+
+    function deliver(type: string, target: Node, press: Press): Event {
+        const { at, isTrusted, detail = 1, ...overrides } = press;
+        const init = { cancelable: true, detail, ...point, ...overrides };
+        return deliverToCaptureListeners(addListener, inputEvent(type, init), target, { isTrusted, timeStamp: at });
+    }
+
+    // One whole press and release, returning the events a dock handler would act on.
+    function tap(target: Node, press: Press) {
+        const pointerdown = deliver('pointerdown', target, { ...press, detail: 0 });
+        const mousedown = deliver('mousedown', target, press);
+        deliver('pointerup', target, { ...press, detail: 0 });
+        const click = deliver('click', target, press);
+        return { pointerdown, mousedown, click };
+    }
+
+    return { ...hook, addListener, outside, portalled, control, mountDock, deliver, tap };
+}
+
+function expectSuppressed(...events: Event[]): void {
+    for (const event of events) {
+        expect([event.type, event.defaultPrevented, event.cancelBubble]).toEqual([event.type, true, true]);
+    }
+}
+
+function expectAdmitted(...events: Event[]): void {
+    for (const event of events) {
+        expect([event.type, event.defaultPrevented, event.cancelBubble]).toEqual([event.type, false, false]);
+    }
+}
+
+afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+});
+
+describe('a second press on a dock that the first press was not over', () => {
+    it.each([
+        ['mouse at the same point', 'mouse', 0],
+        ['mouse 3 px away', 'mouse', 3],
+        ['mouse 5 px away', 'mouse', 5],
+        ['pen 5 px away', 'pen', 5],
+        ['touch 15 px away', 'touch', 15],
+        ['touch 20 px away', 'touch', 20],
+    ])('suppresses its pointerdown, click and dblclick when the dock mounts in between: %s', (_case, type, drift) => {
+        const { tap, deliver, outside, control, mountDock } = setup();
+        tap(outside, { at: 1000, pointerType: type });
+        mountDock();
+
+        const second = { at: 1200, pointerType: type, pointerId: 2, clientX: point.clientX + drift, detail: 2 };
+        const pointerdown = deliver('pointerdown', control, { ...second, detail: 0 });
+        const pointerup = deliver('pointerup', control, { ...second, detail: 0 });
+        const click = deliver('click', control, second);
+        const doubleClick = deliver('dblclick', control, second);
+
+        expectSuppressed(pointerdown, pointerup, click, doubleClick);
+    });
+
+    it('suppresses it when the dock was mounted elsewhere and grows under the pointer', () => {
+        const { tap, outside, control, mountDock } = setup();
+        mountDock(650);
+        tap(outside, { at: 1000 });
+        mountDock(500);
+
+        const { pointerdown, click } = tap(control, { at: 1200, detail: 2 });
+
+        expectSuppressed(pointerdown, click);
+    });
+
+    it('blocks further fast presses and admits one after a pause', () => {
+        const { tap, outside, control, mountDock } = setup();
+        tap(outside, { at: 1000 });
+        mountDock();
+        tap(control, { at: 1200, detail: 2 });
+
+        expectSuppressed(tap(control, { at: 1400, detail: 3 }).pointerdown);
+        expectSuppressed(tap(control, { at: 1900, detail: 4 }).pointerdown);
+        const after = tap(control, { at: 2401 });
+        expectAdmitted(after.pointerdown, after.mousedown, after.click);
+    });
+
+    it('suppresses the counted mouse events of a slow double-click but not its pointerdown', () => {
+        const { tap, deliver, outside, control, mountDock } = setup();
+        tap(outside, { at: 1000 });
+        mountDock();
+
+        const slow = tap(control, { at: 1800, detail: 2 });
+        expectAdmitted(slow.pointerdown);
+        expectSuppressed(slow.mousedown, slow.click, deliver('dblclick', control, { at: 1800, detail: 2 }));
+
+        const next = tap(control, { at: 3000 });
+        expectAdmitted(next.pointerdown, next.mousedown, next.click);
+        const repeat = tap(control, { at: 3100, detail: 2 });
+        expectAdmitted(repeat.pointerdown, repeat.mousedown, repeat.click);
+        expectAdmitted(deliver('dblclick', control, { at: 3100, detail: 2 }));
+    });
+});
+
+describe('admitted input', () => {
+    it.each(['mouse', 'touch'])('admits a %s double-click wholly inside the dock', (pointerType) => {
+        const { tap, deliver, control, mountDock } = setup();
+        mountDock();
+
+        const first = tap(control, { at: 1000, pointerType });
+        const second = tap(control, { at: 1200, pointerType, pointerId: 2, detail: 2 });
+        const doubleClick = deliver('dblclick', control, { at: 1200, detail: 2 });
+
+        expectAdmitted(first.pointerdown, first.mousedown, first.click);
+        expectAdmitted(second.pointerdown, second.mousedown, second.click, doubleClick);
+    });
+
+    it.each([
+        ['more than 500 ms later at the same point', { at: 1501 }],
+        ['6 px to the side with a mouse', { at: 1200, clientX: point.clientX + 6 }],
+        ['6 px lower with a mouse', { at: 1200, clientY: point.clientY + 6 }],
+        ['15 px away with a mouse', { at: 1200, clientX: point.clientX + 15 }],
+        ['21 px away by touch', { at: 1200, clientX: point.clientX + 21, pointerType: 'touch' }],
+        ['with another pointer type', { at: 1200, pointerType: 'pen' }],
+    ])('admits a single press %s', (_case, press: Press) => {
+        const { tap, outside, control, mountDock } = setup();
+        tap(outside, { at: 1000, pointerType: press.pointerType === 'touch' ? 'touch' : 'mouse' });
+        mountDock();
+
+        const { pointerdown, mousedown, click } = tap(control, press);
+
+        expectAdmitted(pointerdown, mousedown, click);
+    });
+
+    it('admits a prompt press after a press on a portalled element drawn over the dock', () => {
+        const { tap, portalled, control, mountDock } = setup();
+        mountDock();
+        tap(portalled, { at: 1000 });
+
+        const { pointerdown, mousedown, click } = tap(control, { at: 1200, detail: 2 });
+
+        expectAdmitted(pointerdown, mousedown, click);
+    });
+
+    it.each([
+        ['a secondary button press', { button: 2 }, 'control'],
+        ['an untrusted press', { isTrusted: false }, 'control'],
+        ['a second finger', { isPrimary: false }, 'control'],
+        ['a press outside the dock', {}, 'outside'],
+    ] satisfies [string, Partial<Press>, string][])('admits %s', (_case, overrides, where) => {
+        const { deliver, outside, control, mountDock, tap } = setup();
+        tap(outside, { at: 1000 });
+        mountDock();
+        const target = where === 'control' ? control : outside;
+
+        expectAdmitted(deliver('pointerdown', target, { at: 1200, ...overrides }));
+    });
+
+    it('admits a keyboard click on a dock control right after an outside press', () => {
+        const { tap, deliver, outside, control, mountDock } = setup();
+        tap(outside, { at: 1000 });
+        mountDock();
+
+        expectAdmitted(deliver('click', control, { at: 1100, detail: 0 }));
+    });
+});
+
+it('removes its listeners on unmount', () => {
+    const { tap, outside, control, mountDock, addListener, unmount } = setup();
+    tap(outside, { at: 1000 });
+    mountDock();
+
+    unmount();
+
+    const signals = addListener.mock.calls.flatMap(([, , options]) =>
+        typeof options === 'object' && options.signal ? [options.signal] : []
+    );
+    expect(signals.length).toBeGreaterThan(0);
+    expect(signals.every((signal) => signal.aborted)).toBe(true);
+    expectAdmitted(tap(control, { at: 1200 }).pointerdown);
+});
