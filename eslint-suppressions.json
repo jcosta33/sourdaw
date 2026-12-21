@@ -634,11 +634,6 @@
       "count": 3
     }
   },
-  "src/modules/TimelineEditor/presentations/views/AutomationView/AutomationLaneRow.tsx": {
-    "@eslint-react/no-array-index-key": {
-      "count": 4
-    }
-  },
   "src/modules/TimelineEditor/presentations/views/ClipView.tsx": {
     "@eslint-react/use-state": {
       "count": 1

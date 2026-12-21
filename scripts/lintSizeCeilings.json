@@ -454,7 +454,6 @@
     "src/modules/TimelineEditor/presentations/views/AutomationLane/CCLane.tsx": 600,
     "src/modules/TimelineEditor/presentations/views/AutomationLane/NotePropertyLane.tsx": 861,
     "src/modules/TimelineEditor/presentations/views/AutomationLane/PitchBendLane.tsx": 600,
-    "src/modules/TimelineEditor/presentations/views/AutomationView/AutomationLaneRow.tsx": 811,
     "src/modules/TimelineEditor/presentations/views/ClipView.tsx": 600,
     "src/modules/TimelineEditor/presentations/views/ClipView/AutomationLane.tsx": 600,
     "src/modules/TimelineEditor/presentations/views/ClipView/KneadEditor.tsx": 920,

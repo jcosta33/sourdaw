@@ -764,7 +764,6 @@
                 "src/modules/TimelineEditor/presentations/views/AutomationLane/CCLane.tsx",
                 "src/modules/TimelineEditor/presentations/views/AutomationLane/NotePropertyLane.tsx",
                 "src/modules/TimelineEditor/presentations/views/AutomationLane/PitchBendLane.tsx",
-                "src/modules/TimelineEditor/presentations/views/AutomationView/AutomationLaneRow.tsx",
                 "src/modules/TimelineEditor/presentations/views/ClipView.tsx",
                 "src/modules/TimelineEditor/presentations/views/ClipView/AutomationLane.tsx",
                 "src/modules/TimelineEditor/presentations/views/ClipView/KneadEditor.tsx",
