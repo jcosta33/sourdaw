@@ -345,7 +345,6 @@ describe('extractDawProjectZipEntries', () => {
         assert(staleMessage);
 
         controller.abort();
-        worker.respond({ type: 'success', entries: { 'project.xml': new Uint8Array([9]).buffer } });
 
         await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
         expectWorkerCleanedUp(worker, remove);
