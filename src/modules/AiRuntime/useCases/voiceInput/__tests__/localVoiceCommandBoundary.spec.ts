@@ -11,10 +11,10 @@ import { voiceCommandGesture } from '../voiceCommandGesture';
 function readSpeechModuleFamily(): string {
     const commands = resolve(process.cwd(), 'crates/sourdaw-native/src/commands');
     const speechDirectory = resolve(commands, 'speech');
-    const modules = readdirSync(speechDirectory)
-        .filter((name) => name.endsWith('.rs') && name !== 'tests.rs')
-        .sort()
-        .map((name) => readFileSync(resolve(speechDirectory, name), 'utf8'));
+    const entries = readdirSync(speechDirectory);
+    const sourceNames = entries.filter((name) => name.endsWith('.rs') && name !== 'tests.rs');
+    const sortedNames = sourceNames.sort();
+    const modules = sortedNames.map((name) => readFileSync(resolve(speechDirectory, name), 'utf8'));
     return [readFileSync(resolve(commands, 'speech.rs'), 'utf8'), ...modules].join('\n');
 }
 
