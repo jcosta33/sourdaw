@@ -211,9 +211,6 @@ describe('file selection provenance', () => {
         'settles rejected-opening fallback cancellation through %s',
         async (event) => {
             const opened = deferred<HTMLInputElement>();
-            if (event === 'focus') {
-                vi.useFakeTimers();
-            }
             vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
                 inputs.push(this);
                 opened.resolve(this);
@@ -224,10 +221,11 @@ describe('file selection provenance', () => {
             if (event === 'empty') {
                 selectFiles(input, []);
             } else if (event === 'cancel') {
+                window.dispatchEvent(new Event('blur'));
                 input.dispatchEvent(new Event('cancel'));
             } else {
                 window.dispatchEvent(new Event('focus'));
-                await vi.advanceTimersByTimeAsync(300);
+                window.dispatchEvent(new Event('pointerdown'));
             }
 
             await expect(pending).resolves.toBeNull();

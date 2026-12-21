@@ -22,13 +22,14 @@ export function openViaBrowser(options: OpenFileOptions): Promise<File[] | null>
         }
 
         let settled = false;
-        // `cancel`, and the window focus that follows a closed dialog, do not
-        // prove the pick failed: a browser can emit `cancel` before the `change`
-        // of an accepted selection (observed in headless Firefox), and `change`
-        // can also land after focus returns. Settle the pick as dismissed only
-        // when the user next acts on the page without a change having selected
-        // files. `cancel` is not emitted by every environment (older Electron /
-        // Chromium builds never emit it), so focus remains a dismissal signal.
+        // A `cancel` only means the dialog was dismissed once that dialog has
+        // actually taken the window's focus: Playwright's Firefox driver emits
+        // `cancel` when it opens the chooser, before the selected files arrive
+        // as `change`, and settling on that dropped the selection (#8512).
+        // The window focus that follows a closed dialog, and the next user
+        // action, are the fallback for environments that never emit `cancel`
+        // (older Electron / Chromium builds).
+        let windowLostFocus = false;
         let dismissalSignalled = false;
 
         function readInputFiles(): File[] {
@@ -42,9 +43,10 @@ export function openViaBrowser(options: OpenFileOptions): Promise<File[] | null>
         }
 
         function disposeListeners(): void {
-            window.removeEventListener('focus', onDismissalSignal);
-            window.removeEventListener('pointerdown', onInteraction);
-            window.removeEventListener('keydown', onInteraction);
+            window.removeEventListener('blur', onBlur);
+            window.removeEventListener('focus', onFocus);
+            window.removeEventListener('pointerdown', onInteraction, true);
+            window.removeEventListener('keydown', onInteraction, true);
         }
 
         function settle(value: File[] | null): void {
@@ -56,7 +58,11 @@ export function openViaBrowser(options: OpenFileOptions): Promise<File[] | null>
             resolve(value);
         }
 
-        function onDismissalSignal(): void {
+        function onBlur(): void {
+            windowLostFocus = true;
+        }
+
+        function onFocus(): void {
             dismissalSignalled = true;
         }
 
@@ -73,10 +79,15 @@ export function openViaBrowser(options: OpenFileOptions): Promise<File[] | null>
             settle(files.length > 0 ? files : null);
         });
 
-        input.addEventListener('cancel', onDismissalSignal);
-        window.addEventListener('focus', onDismissalSignal);
-        window.addEventListener('pointerdown', onInteraction);
-        window.addEventListener('keydown', onInteraction);
+        input.addEventListener('cancel', () => {
+            if (windowLostFocus) {
+                settle(null);
+            }
+        });
+        window.addEventListener('blur', onBlur);
+        window.addEventListener('focus', onFocus);
+        window.addEventListener('pointerdown', onInteraction, true);
+        window.addEventListener('keydown', onInteraction, true);
 
         try {
             input.click();
