@@ -245,3 +245,95 @@ describe('a protection of the selected tracks', () => {
         expect(plural.unresolved[0]).toContain('selected tracks');
     });
 });
+
+// A protection naming its objects collectively is never dropped: it protects what the closed lists read,
+// or it refuses (#8573). Intensifiers and tails such as "exactly" and "in the mix" are #8574's, so they refuse.
+describe('a collective protection the closed forms do not read', () => {
+    it.each([
+        ['keep everything else in the mix unchanged', 'everything else in the mix'],
+        ['keep everything else exactly as it is', 'everything else exactly'],
+        ['keep the rest as-is', 'keep the rest as-is'],
+        ['leave it all else alone', 'it all else'],
+        ['keep them both unchanged', 'them both'],
+        ["keep the others' faders unchanged", 'the others faders'],
+        ["keep everyone else's levels as they are", 'everyone else levels'],
+        ['keep all of the others unchanged', 'all of the others'],
+        ['keep the rest of them unchanged', 'the rest of them'],
+        ['keep any others unchanged', 'any others'],
+        ['keep all others unchanged', 'all others'],
+        ['keep the remaining unchanged', 'the remaining'],
+        ['keep the remainder unchanged', 'the remainder'],
+        ['keep the remaining channels unchanged', 'the remaining channels'],
+        ['keep the other buses unchanged', 'the other buses'],
+        ['keep the other stuff unchanged', 'the other stuff'],
+        ['keep the other faders unchanged', 'the other faders'],
+    ])('reports "%s" unresolved', (protection, phrase) => {
+        expect(readCore(`${CUT}${protection}`)).toEqual({ ...NOTHING, unresolved: [phrase] });
+    });
+
+    it.each([
+        'leave everything but Vocals alone',
+        'leave everything else but Vocals alone',
+        'keep all but Vocals alone',
+        'leave everything but "Vocals" alone',
+        'leave everything except for the drum tracks, Bass and Vocals alone',
+        'everything besides Vocals stays unchanged',
+    ])('reports the excepted clause "%s" unresolved', (protection) => {
+        expect(readCore(`${CUT}${protection}`)).toEqual({ ...NOTHING, unresolved: [protection] });
+    });
+
+    it('protects the rest in "and the other tracks stay as they are"', () => {
+        expect(readCore(`${CUT}and the other tracks stay as they are`)).toEqual({
+            ...NOTHING,
+            protectedTrackIds: REST_IDS,
+        });
+    });
+
+    it('keeps the Bass protected and reports the excepted clause beside it unresolved', () => {
+        expect(readCore('keep the Bass unchanged and leave everything but Vocals alone')).toEqual({
+            ...NOTHING,
+            protectedTrackIds: [bass.id],
+            unresolved: ['leave everything but Vocals alone'],
+        });
+    });
+
+    // Ordinary requests with a collective word and no closed protection read exactly as they do on main (#8573).
+    it.each([
+        'make sure nothing clips',
+        'lower both guitars 2 dB',
+        'pan them left',
+        'boost the rest of the chorus',
+        'turn everything up 1 dB',
+        'mute the other guitar',
+        "don't touch anything on Drums",
+        'turn the rest down 2 dB',
+        'leave nothing out',
+        'keep both takes',
+        'keep them coming',
+        'keep everything moving',
+        'make the others quieter',
+        'keep the vocals up front and lower everything else 2 dB',
+    ])('reads nothing from the instruction "%s", as before', (prompt) => {
+        expect(readCore(prompt)).toEqual(NOTHING);
+        expect(readCore(prompt, bassSelected)).toEqual(NOTHING);
+    });
+
+    it.each([
+        'keep them punchy',
+        'keep everything balanced',
+        'keep any reverb unchanged',
+        'keep all the drums unchanged',
+        'leave everything but make the vocals the same',
+    ])('reads nothing from "%s"', (protection) => {
+        expect(readCore(`${CUT}${protection}`)).toEqual(NOTHING);
+    });
+
+    it('keeps a refinement reading of the rest of the mix inert', () => {
+        const read = readExplicitProtections(`${CUT}keep everything else exactly as it is`, context, {
+            readsRestOfMix: false,
+        });
+
+        expect(read.unresolved).toEqual([]);
+        expect(read.protectedTrackIds).toEqual([]);
+    });
+});

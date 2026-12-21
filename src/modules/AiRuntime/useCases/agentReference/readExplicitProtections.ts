@@ -1,6 +1,7 @@
 import { type ProjectContext } from '../../models/ProjectContext';
 import { scanPromptQuotedText } from '../../transformers/promptParser/promptQuotedText';
 
+import { addExceptedRestProtection } from './addExceptedRestProtection';
 import { blankRanges } from './blankRanges';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { protectionAccumulator, type Accumulator } from './protectionAccumulator';
@@ -27,6 +28,7 @@ import { slotReferences, type NamedRange } from './readSlotReferences';
 import { readTrackPosition } from './readTrackPosition';
 import { unreadHeldClauses } from './readUnreadHeldClauses';
 import { refinementRequestReading } from './refinementRequestReading';
+import { refuseUnreadCollectiveMember } from './refuseUnreadCollectiveMember';
 import { resolveWorkflowTrackIds } from './resolveWorkflowTrackIds';
 import { type BoundMember, type SelectionMember, type SlotReading } from './SlotReading';
 
@@ -250,7 +252,8 @@ function parseSlotMember(input: {
         }
     }
     const member = unboundOwner ?? readMember({ tokens, phrase, slot, possessive: raw.some(isPossessiveS), objects });
-    return { member, tokens, complete: fullyStatesTrackMember(tokens) };
+    const refused = refuseUnreadCollectiveMember(member, slot, raw.slice(countLeadingVerbs(raw)), restTrackIds);
+    return { member: refused, tokens, complete: fullyStatesTrackMember(tokens) };
 }
 
 /** A member naming a role family, read after its protection verbs. */
@@ -684,7 +687,11 @@ function readProtectionClauses(
         closerReads.flatMap((read) => read.consumed),
         closerReads.flatMap((read) => read.withheld)
     );
-    return { reading: composeProtectionReading(readings, resolvedTrackClauses, heldClauses), inertClauses };
+    const reading = composeProtectionReading(readings, resolvedTrackClauses, heldClauses);
+    return {
+        reading: addExceptedRestProtection(reading, prompt, masked, options.readsRestOfMix !== false),
+        inertClauses,
+    };
 }
 
 /** The protection reading every clause's accumulated protections add up to. */
