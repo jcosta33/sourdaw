@@ -187,6 +187,14 @@ function beginIndexRefresh(path: string, year: number): void {
 afterAll(() => rmSync(temp, { recursive: true, force: true }));
 writeFileSync(join(temp, 'case-probe'), '');
 const caseInsensitive = existsSync(join(temp, 'CASE-PROBE'));
+function filesystemIdentity(path: string): string | undefined {
+    try {
+        const info = statSync(path);
+        return `${String(info.dev)}:${String(info.ino)}`;
+    } catch {
+        return undefined;
+    }
+}
 function findOffDeviceMount(): string | undefined {
     let listing: string;
     try {
@@ -224,18 +232,93 @@ describe('store location predicates', () => {
         expect(pathWithinWorktree('/base/LANE/store', '/base/lane', identityOf)).toBe(true);
         expect(pathWithinWorktree('/base/other/store', '/base/lane', identityOf)).toBe(false);
     });
-    it('falls back to lexical containment when the registered worktree identity is unavailable', () => {
-        const identityOf = () => undefined;
-        expect(pathWithinWorktree('/base/lane', '/base/lane', identityOf)).toBe(true);
-        expect(pathWithinWorktree('/base/lane/store', '/base/lane', identityOf)).toBe(true);
-        expect(pathWithinWorktree('/base/lane-other/store', '/base/lane', identityOf)).toBe(false);
-        expect(pathWithinWorktree('/base/other/store', '/base/lane', identityOf)).toBe(false);
+    it('probes filesystem aliases when the registered worktree identity is unavailable', () => {
+        const base = join(temp, 'predicate-missing-identity');
+        mkdirSync(base);
+        const worktree = join(base, 'lane');
+        expect(pathWithinWorktree(worktree, worktree, filesystemIdentity)).toBe(true);
+        expect(pathWithinWorktree(join(worktree, 'store'), worktree, filesystemIdentity)).toBe(true);
+        expect(pathWithinWorktree(join(base, 'lane-other', 'store'), worktree, filesystemIdentity)).toBe(false);
+        expect(pathWithinWorktree(join(base, 'other', 'store'), worktree, filesystemIdentity)).toBe(false);
+        expect(readdirSync(base)).toEqual([]);
     });
-    it('treats differently-cased paths as the registered worktree when its identity is unavailable', () => {
-        const identityOf = () => undefined;
-        expect(pathWithinWorktree('/base/LANE/store', '/base/lane', identityOf)).toBe(true);
-        expect(pathWithinWorktree('/base/lane/store', '/base/LANE', identityOf)).toBe(true);
-        expect(pathWithinWorktree('/base/LANE-other/store', '/base/lane', identityOf)).toBe(false);
+    it.skipIf(!caseInsensitive)('detects sharp-s alias spellings of a missing registered worktree', () => {
+        const base = join(temp, 'predicate-sharp-s');
+        mkdirSync(base);
+        expect(pathWithinWorktree(join(base, 'STRASSE', 'store'), join(base, 'straße'), filesystemIdentity)).toBe(true);
+        expect(readdirSync(base)).toEqual([]);
+    });
+    it.skipIf(!caseInsensitive)('detects Unicode-normalized alias spellings of a missing registered worktree', () => {
+        const base = join(temp, 'predicate-unicode');
+        mkdirSync(base);
+        expect(pathWithinWorktree(join(base, 'Cafe\u0301', 'store'), join(base, 'Caf\u00e9'), filesystemIdentity)).toBe(
+            true
+        );
+        expect(readdirSync(base)).toEqual([]);
+    });
+    it('allows a distinct spelling on case-sensitive alias semantics', () => {
+        const identities = new Map<string, string>([['/base', '1:1']]);
+        const identityOf = (path: string) => identities.get(path);
+        const caseSensitiveProbe = (
+            _anchor: string,
+            worktreeParts: readonly string[],
+            storeParts: readonly string[]
+        ): boolean =>
+            storeParts.length >= worktreeParts.length &&
+            worktreeParts.every((part, index) => part === storeParts[index]);
+        expect(pathWithinWorktree('/base/lane/store', '/base/Lane', identityOf, caseSensitiveProbe)).toBe(false);
+        expect(pathWithinWorktree('/base/Lane/store', '/base/Lane', identityOf, caseSensitiveProbe)).toBe(true);
+        let probeCalled = false;
+        expect(
+            pathWithinWorktree('/other/store', '/base/Lane', identityOf, () => {
+                probeCalled = true;
+                return true;
+            })
+        ).toBe(false);
+        expect(probeCalled).toBe(false);
+    });
+    it('honors alias spellings through the injected probe', () => {
+        const identities = new Map<string, string>([['/base', '1:1']]);
+        const identityOf = (path: string) => identities.get(path);
+        const caseInsensitiveProbe = (
+            _anchor: string,
+            worktreeParts: readonly string[],
+            storeParts: readonly string[]
+        ): boolean =>
+            storeParts.length >= worktreeParts.length &&
+            worktreeParts.every((part, index) => {
+                const storePart = storeParts[index];
+                return (
+                    storePart !== undefined &&
+                    part.normalize('NFC').toUpperCase() === storePart.normalize('NFC').toUpperCase()
+                );
+            });
+        expect(pathWithinWorktree('/base/STRASSE/store', '/base/straße', identityOf, caseInsensitiveProbe)).toBe(true);
+        expect(pathWithinWorktree('/base/Cafe\u0301/store', '/base/Caf\u00e9', identityOf, caseInsensitiveProbe)).toBe(
+            true
+        );
+        expect(pathWithinWorktree('/base/STRASSE-other/store', '/base/straße', identityOf, caseInsensitiveProbe)).toBe(
+            false
+        );
+    });
+    it('refuses and removes the probe directory when probing fails', () => {
+        const base = join(temp, 'predicate-probe-failure');
+        mkdirSync(base);
+        const longComponent = 'x'.repeat(300);
+        expect(
+            pathWithinWorktree(join(base, longComponent, 'store'), join(base, longComponent), filesystemIdentity)
+        ).toBe(true);
+        expect(readdirSync(base)).toEqual([]);
+        expect(
+            pathWithinWorktree(
+                '/base/lane/store',
+                '/base/Lane',
+                (path) => (path === '/base' ? '1:1' : undefined),
+                () => {
+                    throw new Error('probe denied');
+                }
+            )
+        ).toBe(true);
     });
     it('requires the nearest existing ancestor to share the repository device', () => {
         const devices = new Map<string, number>([
@@ -1091,6 +1174,67 @@ describe('delivery entry points', () => {
         expect(existsSync(join(deletedWorktree, 'store'))).toBe(false);
         expect(existsSync(join(registeredDeleted, 'store'))).toBe(false);
     });
+    it.skipIf(!caseInsensitive)('refuses a sharp-s alias spelling in a deleted registered worktree', () => {
+        const fixture = createFixtureRepository('deleted-sharp-s-lane');
+        const deletedWorktree = join(temp, 'straße');
+        git(fixture.repository, 'worktree', 'add', '-b', 'feat/deleted-sharp-s', deletedWorktree);
+        git(fixture.repository, 'worktree', 'lock', '--reason', 'active:sourdaw-author', deletedWorktree);
+        rmSync(deletedWorktree, { recursive: true, force: true });
+        const registeredDeleted = join(realpathSync(temp), 'straße');
+        expect(git(fixture.repository, 'worktree', 'list', '--porcelain')).toContain(`worktree ${registeredDeleted}`);
+        const aliasDeleted = join(temp, 'STRASSE');
+        expect(aliasDeleted).not.toBe(deletedWorktree);
+        expect(existsSync(aliasDeleted)).toBe(false);
+        const aliasStore = join(aliasDeleted, 'store');
+        const before = readdirSync(temp);
+        expect(() =>
+            cli(
+                'manager',
+                'init',
+                'manager',
+                { projectId: 'deleted-sharp-s-project' },
+                aliasStore,
+                undefined,
+                fixture.repository
+            )
+        ).toThrow('store must be outside all registered worktrees');
+        expect(existsSync(aliasStore)).toBe(false);
+        expect(existsSync(join(deletedWorktree, 'store'))).toBe(false);
+        expect(readdirSync(temp)).toEqual(before);
+    });
+    it.skipIf(!caseInsensitive)(
+        'refuses a Unicode-normalization alias spelling in a deleted registered worktree',
+        () => {
+            const fixture = createFixtureRepository('deleted-unicode-lane');
+            const deletedWorktree = join(temp, 'Caf\u00e9');
+            git(fixture.repository, 'worktree', 'add', '-b', 'feat/deleted-unicode', deletedWorktree);
+            git(fixture.repository, 'worktree', 'lock', '--reason', 'active:sourdaw-author', deletedWorktree);
+            rmSync(deletedWorktree, { recursive: true, force: true });
+            const registeredDeleted = join(realpathSync(temp), 'Caf\u00e9');
+            expect(git(fixture.repository, 'worktree', 'list', '--porcelain')).toContain(
+                `worktree ${registeredDeleted}`
+            );
+            const aliasDeleted = join(temp, 'Cafe\u0301');
+            expect(aliasDeleted).not.toBe(deletedWorktree);
+            expect(existsSync(aliasDeleted)).toBe(false);
+            const aliasStore = join(aliasDeleted, 'store');
+            const before = readdirSync(temp);
+            expect(() =>
+                cli(
+                    'manager',
+                    'init',
+                    'manager',
+                    { projectId: 'deleted-unicode-project' },
+                    aliasStore,
+                    undefined,
+                    fixture.repository
+                )
+            ).toThrow('store must be outside all registered worktrees');
+            expect(existsSync(aliasStore)).toBe(false);
+            expect(existsSync(join(deletedWorktree, 'store'))).toBe(false);
+            expect(readdirSync(temp)).toEqual(before);
+        }
+    );
     it.skipIf(!caseInsensitive)('refuses a case-variant spelling of a registered worktree through the CLI', () => {
         const fixture = createFixtureRepository('case-lane');
         const variantLane = join(dirname(fixture.worktree), basename(fixture.worktree).toUpperCase());

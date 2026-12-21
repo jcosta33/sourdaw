@@ -5,13 +5,16 @@ import {
     fsyncSync,
     linkSync,
     mkdirSync,
+    mkdtempSync,
     openSync,
     readFileSync,
     readdirSync,
+    rmSync,
+    statSync,
     unlinkSync,
     writeFileSync,
 } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 import { assertPublicationSafeEvidence } from './evidenceSafety.ts';
 
@@ -174,19 +177,107 @@ function validate(value: unknown): void {
 function file(store: string, revision: number): string {
     return join(store, `${String(revision).padStart(12, '0')}.json`);
 }
+export type AliasProbe = (anchor: string, worktreeParts: readonly string[], storeParts: readonly string[]) => boolean;
+function existingAncestor(
+    path: string,
+    identityOf: (path: string) => string | undefined
+): { path: string; identity: string; parts: string[] } | undefined {
+    let current = path;
+    const parts: string[] = [];
+    for (;;) {
+        const identity = identityOf(current);
+        if (identity !== undefined) {
+            return { path: current, identity, parts };
+        }
+        const parent = dirname(current);
+        if (parent === current) {
+            return undefined;
+        }
+        parts.unshift(basename(current));
+        current = parent;
+    }
+}
+function relativePartsToIdentity(
+    path: string,
+    identity: string,
+    identityOf: (path: string) => string | undefined
+): string[] | undefined {
+    let current = path;
+    const parts: string[] = [];
+    for (;;) {
+        if (identityOf(current) === identity) {
+            return parts;
+        }
+        const parent = dirname(current);
+        if (parent === current) {
+            return undefined;
+        }
+        parts.unshift(basename(current));
+        current = parent;
+    }
+}
+function identityFromStat(path: string): string | undefined {
+    try {
+        const info = statSync(path);
+        return `${String(info.dev)}:${String(info.ino)}`;
+    } catch (error: unknown) {
+        if (error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR')) {
+            return undefined;
+        }
+        throw error;
+    }
+}
+// The volume's alias rules are the oracle: materialize the missing worktree's
+// shape under a random directory at its existing ancestor, then check whether
+// the store's prefix resolves to the same directory.
+function probeFilesystemAlias(
+    anchor: string,
+    worktreeParts: readonly string[],
+    storeParts: readonly string[]
+): boolean {
+    if (storeParts.length < worktreeParts.length) {
+        return false;
+    }
+    const probe = mkdtempSync(join(anchor, '.sourdaw-delivery-alias-'));
+    try {
+        const worktreeProbe = join(probe, ...worktreeParts);
+        mkdirSync(worktreeProbe, { recursive: true, mode: 0o700 });
+        const worktreeIdentity = identityFromStat(worktreeProbe);
+        if (worktreeIdentity === undefined) {
+            return true;
+        }
+        const storeProbe = join(probe, ...storeParts.slice(0, worktreeParts.length));
+        return identityFromStat(storeProbe) === worktreeIdentity;
+    } finally {
+        rmSync(probe, { recursive: true, force: true });
+    }
+}
 export function pathWithinWorktree(
     store: string,
     worktree: string,
-    identityOf: (path: string) => string | undefined
+    identityOf: (path: string) => string | undefined,
+    aliasProbe: AliasProbe = probeFilesystemAlias
 ): boolean {
-    const root = identityOf(worktree);
+    const resolvedStore = resolve(store);
+    const resolvedWorktree = resolve(worktree);
+    const root = identityOf(resolvedWorktree);
     if (root === undefined) {
-        // The deleted worktree has no identity to compare. Fold both paths so a
-        // case-variant spelling cannot escape containment on a case-insensitive volume.
-        const offset = relative(resolve(worktree).toLowerCase(), resolve(store).toLowerCase());
-        return offset === '' || (offset !== '..' && !offset.startsWith(`..${sep}`) && !isAbsolute(offset));
+        try {
+            const anchor = existingAncestor(resolvedWorktree, identityOf);
+            if (anchor === undefined) {
+                return true;
+            }
+            const storeParts = relativePartsToIdentity(resolvedStore, anchor.identity, identityOf);
+            if (storeParts === undefined) {
+                return false;
+            }
+            return aliasProbe(anchor.path, anchor.parts, storeParts);
+        } catch {
+            // A failed alias probe cannot establish that the store is outside the missing worktree.
+            return true;
+        }
     }
-    let current = store;
+    let current = resolvedStore;
     for (;;) {
         if (identityOf(current) === root) {
             return true;
