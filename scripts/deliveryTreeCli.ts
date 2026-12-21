@@ -43,12 +43,12 @@ function fail(message: string): never {
 }
 function current(slice: Slice): ExactRange & { patch: string; patchBase64: string } {
     const path = realpathSync(slice.lane);
-    const common = realpathSync(resolve(path, git(path, 'rev-parse', '--git-common-dir')));
-    const primary = dirname(common);
-    if (common !== realpathSync(resolve(process.cwd(), git(process.cwd(), 'rev-parse', '--git-common-dir')))) {
+    const common = realpathSync(resolve(process.cwd(), git(process.cwd(), 'rev-parse', '--git-common-dir')));
+    if (realpathSync(resolve(path, git(path, 'rev-parse', '--git-common-dir'))) !== common) {
         fail('lane belongs to a different primary');
     }
-    const entries = git(path, 'worktree', 'list', '--porcelain').split('\n\n');
+    const primary = dirname(common);
+    const entries = git(primary, 'worktree', 'list', '--porcelain').split('\n\n');
     const entry = entries.find((e) => e.split('\n')[0] === `worktree ${path}`);
     if (
         !entry?.includes(`\nbranch refs/heads/${slice.branch}\n`) ||
@@ -184,10 +184,9 @@ try {
     const input = parseInput(option('input'));
     // The store must be outside this checkout and on the same volume as the repository.
     const store = canonical(storeOption);
-    const repo = realpathSync(git(process.cwd(), 'rev-parse', '--show-toplevel'));
-    const common = realpathSync(resolve(repo, git(repo, 'rev-parse', '--git-common-dir')));
+    const common = realpathSync(resolve(process.cwd(), git(process.cwd(), 'rev-parse', '--git-common-dir')));
     const primary = dirname(common);
-    const worktrees = git(repo, 'worktree', 'list', '--porcelain', '-z')
+    const worktrees = git(primary, 'worktree', 'list', '--porcelain', '-z')
         .split('\0')
         .filter((entry) => entry.startsWith('worktree '))
         .map((entry) => canonical(entry.slice('worktree '.length)));
@@ -399,6 +398,9 @@ try {
                 const now = current(s);
                 if (!s.signoff || !same(s.signoff, now) || input.headSha !== now.headSha) {
                     fail('fresh exact-head worker signoff required');
+                }
+                if (tree.manager === null) {
+                    fail('blind review requires a managed project');
                 }
                 const bundle = verifyBundle(primary, s.pr, now, now.digest, input.bundle);
                 verifiedBundle = bundle;

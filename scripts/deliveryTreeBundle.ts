@@ -51,11 +51,17 @@ function readableDirectory(input: string): string {
 }
 
 export function canonicalBundlePath(primary: string, pr: number, headSha: string): string {
+    const expected = reviewBundlePath(primary, pr, headSha);
+    let bundle: string | undefined;
     try {
-        return realpathSync(reviewBundlePath(primary, pr, headSha));
+        bundle = realpathSync(expected);
     } catch {
-        return fail('bundle is not the canonical protected review bundle');
+        bundle = undefined;
     }
+    if (bundle === undefined || bundle !== expected || !contains(join(primary, '.agents', 'review-bundles'), bundle)) {
+        fail('bundle is not the canonical protected review bundle');
+    }
+    return bundle;
 }
 
 function readManifest(bundle: string): unknown {

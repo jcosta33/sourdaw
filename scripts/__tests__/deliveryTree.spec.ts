@@ -550,14 +550,13 @@ describe('delivery entry points', () => {
             stance: 'correctness',
             bundle: temp,
         };
-        const standaloneBlind = cli('worker', 'blind', 'worker', originalBlind);
-        expect(standaloneBlind.granted).toBe(true);
-        expect(standaloneBlind.ticket.bundle).toBe(realpathSync(temp));
+        const standaloneRevision = readLatestStore(store).revision;
+        expect(() => cli('worker', 'blind', 'worker', originalBlind)).toThrow(
+            'blind review requires a managed project'
+        );
+        expect(readLatestStore(store).revision).toBe(standaloneRevision);
         const workerDispatches = cli('worker', 'resume', 'worker').dispatches;
-        expect(workerDispatches.map((dispatch: { kind: string }) => dispatch.kind).sort()).toEqual([
-            'blind',
-            'reserve',
-        ]);
+        expect(workerDispatches.map((dispatch: { kind: string }) => dispatch.kind)).toEqual(['reserve']);
         expect(workerDispatches).toContainEqual(
             expect.objectContaining({ id: tickets[0].ticket.id, kind: 'reserve', status: 'pending' })
         );
@@ -750,6 +749,15 @@ describe('delivery entry points', () => {
         expect(
             cli('worker', 'resume', 'fixture-shared', {}, managed).slices.map((slice: { id: string }) => slice.id)
         ).toEqual(['slice-a']);
+        expect(cli('coder', 'resume', 'coder', {}, managed).slices).toEqual([
+            { id: 'managed-slice', lane, branch: 'feat/example' },
+        ]);
+        expect(cli('coder', 'resume', 'coder-a', {}, managed).slices).toEqual([
+            { id: 'slice-a', lane, branch: 'feat/example' },
+        ]);
+        expect(cli('coder', 'resume', 'fixture-shared', {}, managed).slices).toEqual([
+            { id: 'slice-b', lane, branch: 'feat/example' },
+        ]);
 
         expect(() =>
             cli(
@@ -1853,6 +1861,34 @@ describe('delivery entry points', () => {
             evidence: 'reviewed exact bytes',
         });
         expect(call('worker', 'resume', 'worker', {}).slices[0].signoff.digest).toBe(diff.digest);
+        const pr = 505;
+        call('manager', 'attach-pr', 'manager', { sliceId: 'non-utf8-slice', pr });
+        const canonical = join(repository, '.agents', 'review-bundles', `${pr}-${String(diff.headSha)}`);
+        writeBundle(canonical, pr, diff, raw);
+        expect(readFileSync(join(canonical, 'diff.patch')).equals(raw)).toBe(true);
+        expect(
+            call('worker', 'blind', 'worker', {
+                sliceId: 'non-utf8-slice',
+                headSha: diff.headSha,
+                stance: 'correctness',
+                bundle: canonical,
+            }).granted
+        ).toBe(true);
+        const tampered = Buffer.from(raw);
+        const nonUtf8Byte = tampered.indexOf(0xe9);
+        if (nonUtf8Byte < 0) {
+            throw new Error('non-UTF-8 fixture byte missing');
+        }
+        tampered.writeUInt8(0xe8, nonUtf8Byte);
+        writeFileSync(join(canonical, 'diff.patch'), tampered);
+        expect(() =>
+            call('worker', 'blind', 'worker', {
+                sliceId: 'non-utf8-slice',
+                headSha: diff.headSha,
+                stance: 'security',
+                bundle: canonical,
+            })
+        ).toThrow('bundle diff.patch differs from the signed diff');
     }, 60000);
     it('refuses mismatched bundle bindings and escaping generated artifacts', () => {
         const fixture = createFixtureRepository('bundle-validation');
@@ -2426,5 +2462,330 @@ describe('delivery entry points', () => {
         expect(call('worker', 'resume', 'worker', {}).dispatches.map((dispatch: any) => dispatch.id)).toEqual([
             newTicket.id,
         ]);
+    }, 60000);
+    it('refuses blind review for a standalone tree without creating a ticket', () => {
+        const fixture = createFixtureRepository('standalone-blind-refusal');
+        const repository = fixture.repository;
+        const lanePath = fixture.worktree;
+        const standaloneStore = join(temp, 'standalone-blind-refusal-store');
+        const call = (role: string, action: string, actor: string, input: object): any =>
+            cli(role, action, actor, input, standaloneStore, undefined, repository);
+        expect(
+            call('worker', 'standalone', 'worker', {
+                projectId: 'standalone-blind-project',
+                sliceId: 'standalone-slice',
+                lane: lanePath,
+                branch: 'feat/standalone-blind-refusal',
+                coder: 'coder',
+            }).created
+        ).toBe(true);
+        writeFileSync(join(lanePath, 'example'), 'standalone change\n');
+        git(lanePath, 'add', 'example');
+        git(lanePath, 'commit', '-m', 'standalone change');
+        const range = call('worker', 'review-diff', 'worker', { sliceId: 'standalone-slice' });
+        expectRawDiff(lanePath, range);
+        call('worker', 'signoff', 'worker', {
+            sliceId: 'standalone-slice',
+            baseSha: range.baseSha,
+            headSha: range.headSha,
+            digest: range.digest,
+            reviewedFullDiff: true,
+            evidence: 'read full diff',
+        });
+        const before = readLatestStore(standaloneStore).revision;
+        expect(() =>
+            call('worker', 'blind', 'worker', {
+                sliceId: 'standalone-slice',
+                headSha: range.headSha,
+                stance: 'correctness',
+                bundle: temp,
+            })
+        ).toThrow('blind review requires a managed project');
+        expect(readLatestStore(standaloneStore).revision).toBe(before);
+        expect(readLatestStore(standaloneStore).dispatches).toEqual({});
+        expect(call('worker', 'resume', 'worker', {}).dispatches).toEqual([]);
+    }, 60000);
+    it('anchors the canonical bundle to the cwd common dir when a lane sets core.worktree', () => {
+        const fixture = createFixtureRepository('worktree-redirect');
+        const repository = fixture.repository;
+        const lanePath = fixture.worktree;
+        const redirectStore = join(temp, 'worktree-redirect-store');
+        const call = (role: string, action: string, actor: string, input: object): any =>
+            cli(role, action, actor, input, redirectStore, undefined, repository);
+        const sliceId = 'redirect-slice';
+        call('manager', 'init', 'manager', { projectId: 'worktree-redirect-project' });
+        call('manager', 'register', 'manager', {
+            sliceId,
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: lanePath,
+            branch: 'feat/worktree-redirect',
+            priority: 'high',
+            budget: 'small',
+        });
+        writeFileSync(join(lanePath, '.gitignore'), '.agents/\n');
+        writeFileSync(join(lanePath, 'example'), 'redirected lane change\n');
+        git(lanePath, 'add', '.gitignore', 'example');
+        git(lanePath, 'commit', '-m', 'redirected lane change');
+        const range = call('worker', 'review-diff', 'worker', { sliceId });
+        const patch = expectRawDiff(lanePath, range);
+        call('worker', 'signoff', 'worker', {
+            sliceId,
+            baseSha: range.baseSha,
+            headSha: range.headSha,
+            digest: range.digest,
+            reviewedFullDiff: true,
+            evidence: 'read full diff',
+        });
+        const pr = 801;
+        call('manager', 'attach-pr', 'manager', { sliceId, pr });
+        const fakeRepository = join(temp, 'worktree-redirect-fake');
+        mkdirSync(fakeRepository, { recursive: true });
+        cpSync(lanePath, fakeRepository, {
+            recursive: true,
+            filter: (source) => basename(source) !== '.git',
+        });
+        git(fakeRepository, 'init', '-b', 'main');
+        const fakeCanonical = join(fakeRepository, '.agents', 'review-bundles', `${pr}-${String(range.headSha)}`);
+        writeBundle(fakeCanonical, pr, range, patch);
+        git(repository, 'config', 'extensions.worktreeConfig', 'true');
+        git(lanePath, 'config', 'core.worktree', fakeRepository);
+        expect(git(repository, 'rev-parse', '--show-toplevel')).toBe(realpathSync(fakeRepository));
+        const before = readLatestStore(redirectStore).revision;
+        expect(() =>
+            call('worker', 'blind', 'worker', {
+                sliceId,
+                headSha: range.headSha,
+                stance: 'correctness',
+                bundle: fakeCanonical,
+            })
+        ).toThrow('bundle is not the canonical protected review bundle');
+        expect(readLatestStore(redirectStore).revision).toBe(before);
+        const realCanonical = join(repository, '.agents', 'review-bundles', `${pr}-${String(range.headSha)}`);
+        writeBundle(realCanonical, pr, range, patch);
+        expect(
+            call('worker', 'blind', 'worker', {
+                sliceId,
+                headSha: range.headSha,
+                stance: 'correctness',
+                bundle: realCanonical,
+            }).granted
+        ).toBe(true);
+    }, 60000);
+    it('refuses a canonical bundle path symlinked to a bundle outside the primary', () => {
+        const fixture = createFixtureRepository('canonical-symlink');
+        const repository = fixture.repository;
+        const lanePath = fixture.worktree;
+        const symlinkStore = join(temp, 'canonical-symlink-store');
+        const call = (role: string, action: string, actor: string, input: object): any =>
+            cli(role, action, actor, input, symlinkStore, undefined, repository);
+        const sliceId = 'symlink-slice';
+        call('manager', 'init', 'manager', { projectId: 'canonical-symlink-project' });
+        call('manager', 'register', 'manager', {
+            sliceId,
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: lanePath,
+            branch: 'feat/canonical-symlink',
+            priority: 'high',
+            budget: 'small',
+        });
+        writeFileSync(join(lanePath, 'example'), 'symlinked canonical change\n');
+        git(lanePath, 'add', 'example');
+        git(lanePath, 'commit', '-m', 'symlinked canonical change');
+        const range = call('worker', 'review-diff', 'worker', { sliceId });
+        const patch = expectRawDiff(lanePath, range);
+        call('worker', 'signoff', 'worker', {
+            sliceId,
+            baseSha: range.baseSha,
+            headSha: range.headSha,
+            digest: range.digest,
+            reviewedFullDiff: true,
+            evidence: 'read full diff',
+        });
+        expect(
+            call('worker', 'blind', 'worker', {
+                sliceId,
+                headSha: range.headSha,
+                stance: 'correctness',
+                bundle: temp,
+            }).granted
+        ).toBe(true);
+        const pr = 802;
+        const outside = join(temp, 'canonical-symlink-outside');
+        writeBundle(outside, pr, range, patch);
+        const canonical = join(repository, '.agents', 'review-bundles', `${pr}-${String(range.headSha)}`);
+        mkdirSync(dirname(canonical), { recursive: true });
+        symlinkSync(outside, canonical);
+        const before = readLatestStore(symlinkStore).revision;
+        expect(() => call('manager', 'attach-pr', 'manager', { sliceId, pr })).toThrow(
+            'bundle is not the canonical protected review bundle'
+        );
+        expect(readLatestStore(symlinkStore).revision).toBe(before);
+        expect(call('worker', 'resume', 'worker', {}).slices[0].pr).toBeUndefined();
+        rmSync(canonical);
+        writeBundle(canonical, pr, range, patch);
+        call('manager', 'attach-pr', 'manager', { sliceId, pr });
+        expect(call('worker', 'resume', 'worker', {}).slices[0].pr).toBe(pr);
+    }, 60000);
+    it('authors the review range from the merge base after origin/main advances', () => {
+        const fixture = createFixtureRepository('base-range');
+        const repository = fixture.repository;
+        const lanePath = fixture.worktree;
+        const baseRangeStore = join(temp, 'base-range-store');
+        const call = (role: string, action: string, actor: string, input: object): any =>
+            cli(role, action, actor, input, baseRangeStore, undefined, repository);
+        const sliceId = 'base-range-slice';
+        call('manager', 'init', 'manager', { projectId: 'base-range-project' });
+        call('manager', 'register', 'manager', {
+            sliceId,
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: lanePath,
+            branch: 'feat/base-range',
+            priority: 'high',
+            budget: 'small',
+        });
+        const branchBase = git(lanePath, 'rev-parse', 'HEAD');
+        writeFileSync(join(lanePath, 'example'), 'lane-only change\n');
+        git(lanePath, 'add', 'example');
+        git(lanePath, 'commit', '-m', 'lane-only change');
+        const laneHead = git(lanePath, 'rev-parse', 'HEAD');
+        const mergeBase = git(lanePath, 'merge-base', 'refs/remotes/origin/main', laneHead);
+        expect(mergeBase).toBe(branchBase);
+        writeFileSync(join(repository, 'main-only.txt'), 'main-only content\n');
+        git(repository, 'add', 'main-only.txt');
+        git(repository, 'commit', '-m', 'main-only change');
+        const mainHead = git(repository, 'rev-parse', 'HEAD');
+        expect(mainHead).not.toBe(branchBase);
+        git(repository, 'update-ref', 'refs/remotes/origin/main', mainHead);
+        expect(git(lanePath, 'merge-base', 'refs/remotes/origin/main', laneHead)).toBe(mergeBase);
+        const range = call('worker', 'review-diff', 'worker', { sliceId });
+        expect(range.baseSha).toBe(mergeBase);
+        expect(range.headSha).toBe(laneHead);
+        const expected = execFileSync('git', ['-C', lanePath, 'diff', `${mergeBase}...${laneHead}`], {
+            maxBuffer: 128 * 1024 * 1024,
+        });
+        expect(Buffer.from(range.patchBase64, 'base64').equals(expected)).toBe(true);
+        expect(createHash('sha256').update(expected).digest('hex')).toBe(range.digest);
+        expect(range.patch).toContain('lane-only change');
+        expect(range.patch).not.toContain('main-only.txt');
+        expect(range.patch).not.toContain('main-only content');
+    }, 60000);
+    it('refuses wrong-role init and standalone without creating a store revision', () => {
+        const fixture = createFixtureRepository('wrong-role-guard');
+        const repository = fixture.repository;
+        const lanePath = fixture.worktree;
+        const wrongInitStore = join(temp, 'wrong-role-init-store');
+        const wrongStandaloneStore = join(temp, 'wrong-role-standalone-store');
+        mkdirSync(wrongStandaloneStore, { recursive: true });
+        expect(() =>
+            cli(
+                'worker',
+                'init',
+                'worker',
+                { projectId: 'wrong-role-init-project' },
+                wrongInitStore,
+                undefined,
+                repository
+            )
+        ).toThrow('wrong role');
+        expect(existsSync(wrongInitStore)).toBe(false);
+        expect(() =>
+            cli(
+                'manager',
+                'standalone',
+                'manager',
+                {
+                    projectId: 'wrong-role-standalone-project',
+                    sliceId: 'wrong-role-slice',
+                    lane: lanePath,
+                    branch: 'feat/wrong-role-guard',
+                    coder: 'coder',
+                },
+                wrongStandaloneStore,
+                undefined,
+                repository
+            )
+        ).toThrow('wrong role');
+        expect(readdirSync(wrongStandaloneStore)).toEqual([]);
+    }, 60000);
+    it('does not run lane textconv or external diff drivers for review-diff', () => {
+        const fixture = createFixtureRepository('diff-drivers');
+        const repository = fixture.repository;
+        const lanePath = fixture.worktree;
+        const driverStore = join(temp, 'diff-drivers-store');
+        const call = (role: string, action: string, actor: string, input: object): any =>
+            cli(role, action, actor, input, driverStore, undefined, repository);
+        const sliceId = 'driver-slice';
+        call('manager', 'init', 'manager', { projectId: 'diff-drivers-project' });
+        call('manager', 'register', 'manager', {
+            sliceId,
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: lanePath,
+            branch: 'feat/diff-drivers',
+            priority: 'high',
+            budget: 'small',
+        });
+        writeFileSync(join(lanePath, '.gitattributes'), 'example diff=deliverytext\n');
+        writeFileSync(join(lanePath, 'example'), 'driver-safe change\n');
+        git(lanePath, 'add', '.gitattributes', 'example');
+        git(lanePath, 'commit', '-m', 'driver-safe change');
+        const baseline = call('worker', 'review-diff', 'worker', { sliceId });
+        expectRawDiff(lanePath, baseline);
+        const textconvMarker = join(temp, 'diff-textconv-ran');
+        const externalMarker = join(temp, 'diff-external-ran');
+        const textconv = join(temp, 'diff-textconv.sh');
+        const external = join(temp, 'diff-external.sh');
+        writeFileSync(textconv, `#!/bin/sh\nprintf ran > '${textconvMarker}'\nprintf 'converted\\n'\n`, {
+            mode: 0o755,
+        });
+        writeFileSync(external, `#!/bin/sh\nprintf ran > '${externalMarker}'\nexit 0\n`, { mode: 0o755 });
+        git(lanePath, 'config', 'diff.deliverytext.textconv', textconv);
+        git(lanePath, 'config', 'diff.external', external);
+        const range = call('worker', 'review-diff', 'worker', { sliceId });
+        expect(existsSync(textconvMarker)).toBe(false);
+        expect(existsSync(externalMarker)).toBe(false);
+        expect(range.baseSha).toBe(baseline.baseSha);
+        expect(range.headSha).toBe(baseline.headSha);
+        expect(range.digest).toBe(baseline.digest);
+        expect(range.patchBase64).toBe(baseline.patchBase64);
+        call('worker', 'signoff', 'worker', {
+            sliceId,
+            baseSha: range.baseSha,
+            headSha: range.headSha,
+            digest: range.digest,
+            reviewedFullDiff: true,
+            evidence: 'read full diff',
+        });
+        expect(existsSync(textconvMarker)).toBe(false);
+        expect(existsSync(externalMarker)).toBe(false);
+        expect(call('worker', 'resume', 'worker', {}).slices[0].signoff.digest).toBe(baseline.digest);
+    }, 60000);
+    it('rejects a lane registered from another primary', () => {
+        const first = createFixtureRepository('cross-primary-first');
+        const second = createFixtureRepository('cross-primary-second');
+        const crossStore = join(temp, 'cross-primary-store');
+        const call = (role: string, action: string, actor: string, input: object): any =>
+            cli(role, action, actor, input, crossStore, undefined, first.repository);
+        call('manager', 'init', 'manager', { projectId: 'cross-primary-project' });
+        call('manager', 'register', 'manager', {
+            sliceId: 'foreign-slice',
+            worker: 'worker',
+            lead: 'lead',
+            coder: 'coder',
+            lane: second.worktree,
+            branch: 'feat/cross-primary-second',
+            priority: 'high',
+            budget: 'small',
+        });
+        expect(() => call('worker', 'review-diff', 'worker', { sliceId: 'foreign-slice' })).toThrow(
+            'lane belongs to a different primary'
+        );
     }, 60000);
 });
