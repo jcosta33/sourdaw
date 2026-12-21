@@ -134,4 +134,74 @@ describe('device patch publication transition authority', () => {
             ).toBe(true);
         }
     );
+
+    it('keeps a field-scoped deviceState expectation current across sibling metadata changes', () => {
+        const row = { sourceId: 'lfo1', targetParam: 'band0_drive', amount: 0.5, bipolar: true };
+        const owner = createTrack({ id: 'owner', kind: 'midi', name: 'Owner', withoutDefaultDevice: true });
+        trackStore.set({
+            tracks: [
+                {
+                    ...owner,
+                    devices: [
+                        {
+                            id: 'bacteria-1',
+                            name: 'Bacteria',
+                            type: 'bacteria',
+                            bypassed: false,
+                            parameterValues: { mix: 0.5 },
+                            deviceState: {
+                                version: 1,
+                                data: {
+                                    modAssignments: [row],
+                                    snapshots: [{ id: 'A', name: 'A', paramValues: { mix: 0.2 } }],
+                                },
+                            },
+                        },
+                    ],
+                },
+            ],
+            selectedTrackId: 'owner',
+        });
+        flushAutomergeStorageWrites();
+        const proof = captureDevicePatchCommitValidation({
+            trackId: 'owner',
+            deviceId: 'bacteria-1',
+            parameterIds: ['mix'],
+            deviceStateDataKeys: ['modAssignments'],
+        });
+        expect(proof?.isCurrent()).toBe(true);
+
+        type AuthorityRoot = {
+            tracks: {
+                tracks: {
+                    devices?: {
+                        deviceState?: { data?: Record<string, unknown> };
+                    }[];
+                }[];
+            };
+        };
+        const updateDeviceState = (change: (data: Record<string, unknown>) => void): void => {
+            mutateCrdtDoc<AuthorityRoot>({
+                id: 'root',
+                changeFn: (root) => {
+                    const data = root.tracks.tracks[0]?.devices?.[0]?.deviceState?.data;
+                    if (!data) {
+                        throw new Error('Expected the Bacteria deviceState in the document');
+                    }
+                    change(data);
+                },
+            });
+            trackStore.hydrate({ keepLocalRuntimeState: true });
+        };
+
+        updateDeviceState((data) => {
+            data.snapshots = [{ id: 'A', name: 'A', paramValues: { mix: 0.9 } }];
+        });
+        expect(proof?.isCurrent()).toBe(true);
+
+        updateDeviceState((data) => {
+            data.modAssignments = [{ ...row, amount: 0.9 }];
+        });
+        expect(proof?.isCurrent()).toBe(false);
+    });
 });

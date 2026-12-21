@@ -7,6 +7,7 @@ import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type BacteriaFactoryPatchAction, type BacteriaFactoryPatchSnapshot } from '../events/bacteriaAppActions';
 import {
+    BACTERIA_FACTORY_OWNED_DEVICE_STATE_FIELDS,
     bacteriaFactoryModAssignmentsMatch,
     carryBacteriaFactoryModAssignments,
 } from '../models/BacteriaFactoryPatchDeviceState';
@@ -85,6 +86,7 @@ function admit(action: BacteriaFactoryPatchAction, context?: HandlerValidationCo
         deviceId,
         parameterIds: Object.keys(before.parameterValues),
         requireCurrentProjection: true,
+        deviceStateDataKeys: BACTERIA_FACTORY_OWNED_DEVICE_STATE_FIELDS,
     });
     if (!authority) {
         return false;

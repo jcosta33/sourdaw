@@ -331,6 +331,74 @@ describe('createTrackFreezeSourceSignature', () => {
         expect(sigForward).toBe(sigReversed);
     });
 
+    it('signs a Bacteria chunk by its rendered modulation routing and ignores snapshot metadata', () => {
+        const device = { id: 'd1', type: 'bacteria', parameterValues: {}, bypassed: false };
+        const assignment = { sourceId: 'macro1', targetParam: 'band0_gain', amount: 0.4, bipolar: false };
+        const signatureFor = (input: {
+            modAssignments: (typeof assignment)[];
+            snapshots: { id: string; name: string; paramValues: Record<string, number> }[];
+            exportMetadata: { label: string };
+        }) =>
+            createTrackFreezeSourceSignature({
+                clips: [],
+                devices: [
+                    {
+                        ...device,
+                        deviceState: { version: 1, data: { ...input } },
+                    },
+                ],
+            });
+        const original = signatureFor({
+            modAssignments: [assignment],
+            snapshots: [{ id: 'A', name: 'A', paramValues: { mix: 0.2 } }],
+            exportMetadata: { label: 'Guitar' },
+        });
+
+        expect(
+            signatureFor({
+                modAssignments: [assignment],
+                snapshots: [{ id: 'A', name: 'A', paramValues: { mix: 0.9 } }],
+                exportMetadata: { label: 'Bass' },
+            })
+        ).toBe(original);
+        expect(
+            signatureFor({
+                modAssignments: [{ ...assignment, amount: 0.6 }],
+                snapshots: [{ id: 'A', name: 'A', paramValues: { mix: 0.2 } }],
+                exportMetadata: { label: 'Guitar' },
+            })
+        ).not.toBe(original);
+        expect(
+            signatureFor({
+                modAssignments: [{ ...assignment, targetParam: 'mix' }],
+                snapshots: [{ id: 'A', name: 'A', paramValues: { mix: 0.2 } }],
+                exportMetadata: { label: 'Guitar' },
+            })
+        ).not.toBe(original);
+    });
+
+    it('signs a Bacteria chunk with no renderable modulation table like an absent chunk', () => {
+        const device = { id: 'd1', type: 'bacteria', parameterValues: {}, bypassed: false };
+        const absent = createTrackFreezeSourceSignature({ clips: [], devices: [device] });
+        const signatureFor = (deviceState: DeviceStateChunk) =>
+            createTrackFreezeSourceSignature({ clips: [], devices: [{ ...device, deviceState }] });
+
+        expect(signatureFor({ version: 1, data: { snapshots: [{ id: 'A', name: 'A', paramValues: {} }] } })).toBe(
+            absent
+        );
+        expect(signatureFor({ version: 1, data: { modAssignments: [] } })).toBe(absent);
+        expect(
+            signatureFor({
+                version: 1,
+                data: {
+                    modAssignments: [
+                        { sourceId: 'unknown-source', targetParam: 'band0_gain', amount: 0.4, bipolar: false },
+                    ],
+                },
+            })
+        ).toBe(absent);
+    });
+
     // Every render-affecting clip field the freeze render reads must move the
     // signature, or a frozen track keeps replaying its stale buffer after the
     // edit (audit #4591).

@@ -14,6 +14,7 @@ import { isBacteriaModAssignmentsDocumented } from './isBacteriaModAssignmentsDo
 import { isBacteriaSnapshotsDocumented } from './isBacteriaSnapshotsDocumented';
 
 const MAX_CONCURRENT_STATE_RETRIES = 4;
+const CONCURRENT_RETRY_QUIESCENCE_MS = 100;
 
 function isDeviceInProject(deviceId: string): boolean {
     const tracks = trackStore.value?.tracks;
@@ -21,6 +22,14 @@ function isDeviceInProject(deviceId: string): boolean {
         return false;
     }
     return tracks.some((track) => track.devices.some((device) => device.id === deviceId));
+}
+
+function clearTrailingRetryTimer(runtime: PersistenceRuntimeState, deviceId: string): void {
+    const timer = runtime.trailingRetryTimers.get(deviceId);
+    if (timer !== undefined) {
+        clearTimeout(timer);
+        runtime.trailingRetryTimers.delete(deviceId);
+    }
 }
 
 function syncFieldEditState<TValue>(input: {
@@ -60,8 +69,10 @@ type PersistenceRuntimeState = {
     editedSnapshotDevices: Set<string>;
     inFlightDevices: Set<string>;
     pendingCommitDevices: Set<string>;
+    trailingRetryTimers: Map<string, ReturnType<typeof setTimeout>>;
     isDisposed: () => boolean;
     scheduleCommit: (deviceId: string) => void;
+    scheduleTrailingRetry: (deviceId: string) => void;
     episodes: ReturnType<typeof createUserAppActionRefusalEpisodes>;
 };
 
@@ -150,6 +161,9 @@ function resolveSkippedStep(input: {
     const concurrentStateChanged = !valuesEqual(findProjectDeviceState(deviceId), beforeDeviceState);
     if (concurrentStateChanged && isDeviceInProject(deviceId) && concurrentRetries < MAX_CONCURRENT_STATE_RETRIES) {
         return { continueLoop: true, nextConcurrentRetries: concurrentRetries + 1 };
+    }
+    if (concurrentStateChanged && isDeviceInProject(deviceId)) {
+        runtime.scheduleTrailingRetry(deviceId);
     }
     return { continueLoop: false, nextConcurrentRetries: concurrentRetries };
 }
@@ -252,6 +266,9 @@ function handleBacteriaStoreChange(
         runtime.editedModDevices.clear();
         runtime.editedSnapshotDevices.clear();
         runtime.pendingCommitDevices.clear();
+        for (const deviceId of [...runtime.trailingRetryTimers.keys()]) {
+            clearTrailingRetryTimer(runtime, deviceId);
+        }
         runtime.episodes.endAll();
         return;
     }
@@ -289,6 +306,7 @@ function handleBacteriaStoreChange(
             runtime.editedModDevices.delete(deviceId);
             runtime.editedSnapshotDevices.delete(deviceId);
             runtime.pendingCommitDevices.delete(deviceId);
+            clearTrailingRetryTimer(runtime, deviceId);
             runtime.episodes.end(deviceId);
         }
     }
@@ -331,8 +349,10 @@ export function initBacteriaModAssignmentsPersistence(): () => void {
         editedSnapshotDevices: new Set<string>(),
         inFlightDevices: new Set<string>(),
         pendingCommitDevices: new Set<string>(),
+        trailingRetryTimers: new Map<string, ReturnType<typeof setTimeout>>(),
         isDisposed,
         scheduleCommit: (deviceId) => scheduleCommit(deviceId),
+        scheduleTrailingRetry: (deviceId) => scheduleTrailingRetry(deviceId),
         episodes: createUserAppActionRefusalEpisodes({
             onAdmitted: (deviceId) => {
                 if (isDisposed()) {
@@ -350,10 +370,28 @@ export function initBacteriaModAssignmentsPersistence(): () => void {
         }),
     };
 
+    function scheduleTrailingRetry(deviceId: string): void {
+        if (isDisposed() || runtime.trailingRetryTimers.has(deviceId)) {
+            return;
+        }
+        const timer = setTimeout(() => {
+            runtime.trailingRetryTimers.delete(deviceId);
+            if (isDisposed() || !isDeviceInProject(deviceId)) {
+                return;
+            }
+            if (!runtime.editedModDevices.has(deviceId) && !runtime.editedSnapshotDevices.has(deviceId)) {
+                return;
+            }
+            scheduleCommit(deviceId);
+        }, CONCURRENT_RETRY_QUIESCENCE_MS);
+        runtime.trailingRetryTimers.set(deviceId, timer);
+    }
+
     function scheduleCommit(deviceId: string): void {
         if (isDisposed()) {
             return;
         }
+        clearTrailingRetryTimer(runtime, deviceId);
         if (runtime.inFlightDevices.has(deviceId)) {
             runtime.pendingCommitDevices.add(deviceId);
             return;
@@ -368,6 +406,9 @@ export function initBacteriaModAssignmentsPersistence(): () => void {
     return () => {
         disposed = true;
         runtime.pendingCommitDevices.clear();
+        for (const deviceId of [...runtime.trailingRetryTimers.keys()]) {
+            clearTrailingRetryTimer(runtime, deviceId);
+        }
         runtime.episodes.endAll();
         stopStore();
     };

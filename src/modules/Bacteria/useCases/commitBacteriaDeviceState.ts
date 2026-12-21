@@ -5,7 +5,12 @@ import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { BACTERIA_DEVICE_STATE_VERSION, toBacteriaModAssignmentsState } from '../models/BacteriaModAssignmentsState';
 import { toBacteriaSnapshotsState } from '../models/BacteriaSnapshotsState';
-import { type BacteriaState, bacteriaStore } from '../stores/bacteriaStore';
+import {
+    type BacteriaState,
+    bacteriaStore,
+    isBacteriaPatchHydrated,
+    markBacteriaPatchHydrated,
+} from '../stores/bacteriaStore';
 
 import { findProjectDeviceState } from './findProjectDeviceState';
 
@@ -38,7 +43,7 @@ function buildDeviceStateChunk(
  * all sibling keys already stored there (such as `exportMetadata` or the field
  * not written in this call).
  */
-export function commitBacteriaDeviceState(
+export async function commitBacteriaDeviceState(
     deviceId: string,
     episodes: ReturnType<typeof createUserAppActionRefusalEpisodes>,
     options: CommitBacteriaDeviceStateOptions
@@ -72,7 +77,7 @@ export function commitBacteriaDeviceState(
         return (trackStore.value?.tracks ?? []).some((track) => track.devices.some((device) => device.id === deviceId));
     }
 
-    return episodes.execute(
+    const outcome = await episodes.execute(
         deviceId,
         {
             type: 'setDeviceState',
@@ -85,4 +90,8 @@ export function commitBacteriaDeviceState(
             shouldCommit: isLiveStateCurrent,
         }
     );
+    if (outcome === 'committed' && captureProjectRootIdentity() === projectRoot && isBacteriaPatchHydrated(deviceId)) {
+        markBacteriaPatchHydrated(deviceId, chunk);
+    }
+    return outcome;
 }

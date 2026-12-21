@@ -514,29 +514,68 @@ describe('initBacteriaModAssignmentsPersistence', () => {
         // Verify bounded retry budget (1 initial + 4 retries = 5 attempts total).
         vi.clearAllMocks();
         let attempt = 0;
-        mocks.episodeExecute.mockImplementation(async () => {
+        let writerActive = true;
+        const reachedCap = Promise.withResolvers<void>();
+        mocks.episodeExecute.mockImplementation(async (_key, action, options) => {
             attempt += 1;
-            trackStore.set({
-                tracks: [
-                    {
-                        id: 't1',
-                        devices: [
-                            {
-                                id: DEVICE_ID,
-                                type: 'bacteria',
-                                deviceState: { version: 1, data: { exportMetadata: { label: `Pass-${attempt}` } } },
-                            },
-                        ],
-                    },
-                ],
-            } as unknown as typeof trackStore.value);
-            return 'skipped';
+            if (writerActive) {
+                trackStore.set({
+                    tracks: [
+                        {
+                            id: 't1',
+                            devices: [
+                                {
+                                    id: DEVICE_ID,
+                                    type: 'bacteria',
+                                    deviceState: {
+                                        version: 1,
+                                        data: { exportMetadata: { label: `Pass-${attempt}` } },
+                                    },
+                                },
+                            ],
+                        },
+                    ],
+                } as unknown as typeof trackStore.value);
+                if (attempt === 5) {
+                    reachedCap.resolve();
+                }
+                return 'skipped';
+            }
+            await mocks.executeAppAction(action, options);
+            return 'committed';
         });
 
         setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.77 });
-        await vi.waitFor(() => expect(mocks.episodeExecute).toHaveBeenCalledTimes(5));
+        await reachedCap.promise;
         await setImmediate();
-        expect(mocks.episodeExecute).toHaveBeenCalledTimes(5);
+        expect(attempt).toBe(5);
+
+        // The writer has stopped; the retained edit must commit after quiescence.
+        writerActive = false;
+        await vi.waitFor(() => {
+            expect(mocks.executeAppAction).toHaveBeenCalledWith(
+                {
+                    type: 'setDeviceState',
+                    payload: {
+                        deviceId: DEVICE_ID,
+                        state: {
+                            version: 1,
+                            data: {
+                                exportMetadata: { label: 'Pass-5' },
+                                snapshots: DEFAULT_PATCH.snapshots.map((snapshot, index) =>
+                                    index === 0 ? { ...snapshot, paramValues: { mix: 0.77 } } : snapshot
+                                ),
+                            },
+                        },
+                    },
+                },
+                {
+                    skipMacroRecording: true,
+                    shouldExecute: expect.any(Function),
+                    shouldCommit: expect.any(Function),
+                }
+            );
+        });
     });
 
     it('stops immediately without retrying when outcome is refused or the device was removed from trackStore', async () => {

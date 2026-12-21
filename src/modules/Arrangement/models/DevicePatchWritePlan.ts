@@ -1,4 +1,8 @@
-import { projectCapturedDevicePatch, projectCapturedDevicePatchWithMetadata } from './CapturedDevicePatchProjection';
+import {
+    projectCapturedDevicePatch,
+    projectCapturedDevicePatchScoped,
+    projectCapturedDevicePatchWithMetadata,
+} from './CapturedDevicePatchProjection';
 import { type PluginDescriptor } from './DeviceParameterTypes';
 import { type DevicePatchState } from './DevicePatchState';
 import { projectDeviceSnapshots } from './DeviceSnapshotProjection';
@@ -71,6 +75,9 @@ function presence(owners: readonly Owner[], input: PlanInput): PlannedDevicePres
 function projectPlannedPatch(device: Device, step: Extract<PlannedDeviceWriteStep, { kind: 'patch' }>): Device | null {
     if (step.preservedMetadata) {
         return projectCapturedDevicePatchWithMetadata(device, step.expected, step.after, step.preservedMetadata);
+    }
+    if (step.deviceStateDataKeys) {
+        return projectCapturedDevicePatchScoped(device, step.expected, step.after, step.deviceStateDataKeys);
     }
     return projectCapturedDevicePatch(device, step.expected, step.after);
 }

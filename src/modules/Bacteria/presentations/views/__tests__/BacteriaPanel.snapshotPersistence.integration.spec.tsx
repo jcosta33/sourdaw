@@ -56,10 +56,7 @@ import { registerProjectSlotProjections } from '#/app/registerProjectSlotProject
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { createEventBus } from '#/infra/events/createEventBus';
-import {
-    configureAutomergeStoragePort,
-    flushAutomergeStorageWrites,
-} from '#/infra/store/storage/createAutomergeStorage';
+import * as automergeStorage from '#/infra/store/storage/createAutomergeStorage';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { installTransactionalIndexedDb } from '#/infra/testing/installTransactionalIndexedDb';
 import { type Device, type Track, trackStore } from '#/modules/Arrangement/stores';
@@ -104,10 +101,11 @@ import {
 
 import { toBacteriaModAssignmentsState } from '../../../models/BacteriaModAssignmentsState';
 import { DEFAULT_PATCH, type BacteriaModAssignment, type BacteriaSnapshot } from '../../../models/BacteriaPatch';
-import { toBacteriaSnapshotsState } from '../../../models/BacteriaSnapshotsState';
+import { fromBacteriaSnapshotsState, toBacteriaSnapshotsState } from '../../../models/BacteriaSnapshotsState';
 import {
     bacteriaStore,
     getBacteriaState,
+    setBacteriaSnapshotValues,
     setBacteriaUiLevel,
     updateBacteriaMeters,
 } from '../../../stores/bacteriaStore';
@@ -119,6 +117,7 @@ import { setBacteriaBandParamWithAudio } from '../../../useCases/bacteriaParamBr
 import { setBacteriaParamWithAudio } from '../../../useCases/bacteriaParamBridge/setBacteriaParamWithAudio';
 import { bacteriaParameterPersistencePort } from '../../../useCases/bacteriaParameterPersistencePort';
 import { getBacteriaHandlers } from '../../../useCases/getBacteriaHandlers';
+import { hydrateBacteriaPatchFromProject } from '../../../useCases/hydrateBacteriaPatchFromProject';
 import { initBacteriaModAssignmentsPersistence } from '../../../useCases/initBacteriaModAssignmentsPersistence';
 import { resetBacteriaForProject } from '../../../useCases/resetBacteriaForProject';
 import { BacteriaPanel } from '../BacteriaPanel';
@@ -171,11 +170,11 @@ function seedBacteriaTrack(devices: Device[]): void {
         selectedTrackId: TRACK,
         ghostClips: [],
     });
-    flushAutomergeStorageWrites();
+    automergeStorage.flushAutomergeStorageWrites();
 }
 
 function rawDevice(id = DEVICE): Device {
-    flushAutomergeStorageWrites();
+    automergeStorage.flushAutomergeStorageWrites();
     const root = getCrdtDoc<{ tracks: { tracks: Track[] } }>('root');
     const value = root?.tracks.tracks.flatMap((track) => track.devices).find((candidate) => candidate.id === id);
     if (!value) {
@@ -226,7 +225,7 @@ describe('Bacteria snapshot persistence round-trip', () => {
         vi.stubGlobal('cancelAnimationFrame', vi.fn());
         indexedDb = installTransactionalIndexedDb();
 
-        configureAutomergeStoragePort(null);
+        automergeStorage.configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('Bacteria snapshot round-trip');
         registerCrdtStorageRuntime();
         registerProjectLifecycle();
@@ -276,7 +275,7 @@ describe('Bacteria snapshot persistence round-trip', () => {
         resetActionReplayAuthority();
         resetBacteriaForProject();
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
-        configureAutomergeStoragePort(null);
+        automergeStorage.configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
         await indexedDb?.dispose();
         indexedDb = null;
@@ -721,5 +720,104 @@ describe('Bacteria snapshot persistence round-trip', () => {
                 savedSnapshots[3],
             ]);
         });
+    });
+
+    it.each(['capture-first', 'preset-first'] as const)(
+        'applies Bitcrush Cascade when a snapshot capture races the factory preset (%s)',
+        async (order) => {
+            render(<BacteriaPanel deviceId={DEVICE} />);
+
+            await act(async () => {
+                if (order === 'capture-first') {
+                    captureBacteriaSnapshot(DEVICE, 0);
+                    await selectBacteriaFactoryPreset(DEVICE, BITCRUSH);
+                } else {
+                    const selection = selectBacteriaFactoryPreset(DEVICE, BITCRUSH);
+                    captureBacteriaSnapshot(DEVICE, 0);
+                    await selection;
+                }
+            });
+
+            expect(getBacteriaState(DEVICE).patch.name).toBe('Bitcrush Cascade');
+            await waitFor(() => {
+                expect(fromBacteriaSnapshotsState(rawDevice(DEVICE).deviceState)?.[0]?.paramValues.mix).toBeCloseTo(
+                    0.5,
+                    6
+                );
+            });
+        }
+    );
+
+    it('advances the hydrated baseline for a snapshot commit that lands after the panel unmounted', async () => {
+        const view = render(<BacteriaPanel deviceId={DEVICE} />);
+        view.unmount();
+        act(() => {
+            setBacteriaParamWithAudio(DEVICE, 'mix', 0.25);
+            flushRaf();
+        });
+        act(() => {
+            captureBacteriaSnapshot(DEVICE, 0);
+        });
+        await waitFor(() => {
+            expect(fromBacteriaSnapshotsState(rawDevice(DEVICE).deviceState)?.[0]?.paramValues.mix).toBeCloseTo(
+                0.25,
+                6
+            );
+        });
+
+        await act(async () => {
+            await executeAppAction({
+                type: 'setDeviceState',
+                payload: { deviceId: DEVICE, state: { version: 1, data: {} } },
+            });
+        });
+        act(() => {
+            hydrateBacteriaPatchFromProject(DEVICE);
+        });
+
+        expect(getBacteriaState(DEVICE).patch.snapshots).toEqual(DEFAULT_PATCH.snapshots);
+    });
+
+    it('eventually persists a snapshot after concurrent deviceState writes exhaust the retry burst and stop', async () => {
+        let writes = 0;
+        const waitSpy = vi
+            .spyOn(automergeStorage, 'waitForAutomergeSnapshotTransaction')
+            .mockImplementation(async () => {
+                if (writes >= 5) {
+                    return;
+                }
+                writes += 1;
+                const current = trackStore.value;
+                if (!current) {
+                    throw new Error('Expected a loaded track store');
+                }
+                const tracks = structuredClone(current.tracks);
+                const target = tracks[0]?.devices.find(({ id }) => id === DEVICE);
+                if (!target) {
+                    throw new Error('Expected Bacteria device in trackStore');
+                }
+                target.deviceState = { version: 1, data: { exportMetadata: { label: `Writer-${writes}` } } };
+                trackStore.set({ ...current, tracks });
+            });
+
+        try {
+            act(() => {
+                hydrateBacteriaPatchFromProject(DEVICE);
+            });
+            act(() => {
+                setBacteriaSnapshotValues(DEVICE, 0, { mix: 0.55 });
+            });
+            await waitFor(() => {
+                expect(rawDevice(DEVICE).deviceState?.data.snapshots).toEqual(
+                    DEFAULT_PATCH.snapshots.map((snapshot, index) =>
+                        index === 0 ? { ...snapshot, paramValues: { mix: 0.55 } } : snapshot
+                    )
+                );
+            });
+            expect(writes).toBe(5);
+            expect(rawDevice(DEVICE).deviceState?.data.exportMetadata).toEqual({ label: 'Writer-5' });
+        } finally {
+            waitSpy.mockRestore();
+        }
     });
 });

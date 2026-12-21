@@ -76,6 +76,7 @@ function bacteriaFactoryPatchStep(action: ActionOf<'setBacteriaFactoryPatch'>): 
         expectedDeviceType: DEVICE_TYPE_IDS.bacteria,
         expected: before,
         after,
+        deviceStateDataKeys: ['modAssignments'],
     };
 }
 
