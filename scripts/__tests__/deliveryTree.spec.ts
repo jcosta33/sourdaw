@@ -4214,6 +4214,14 @@ describe('delivery entry points', () => {
         writeBundle(canonical, pr, range, patch);
         call('manager', 'attach-pr', 'manager', { sliceId, pr });
         expect(call('worker', 'resume', 'worker', {}).slices[0].pr).toBe(pr);
+        const boundBlind = call('worker', 'blind', 'worker', {
+            sliceId,
+            headSha: range.headSha,
+            stance: 'security',
+            bundle: canonical,
+        }).ticket;
+        expect(boundBlind.status).toBe('pending');
+        expect(boundBlind.digest).toBe(range.digest);
 
         const liveSession = {
             configDir: temp,
