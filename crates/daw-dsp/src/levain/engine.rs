@@ -3039,9 +3039,7 @@ mod tests {
             engine.set_param("humanize_dynamic_max", 0.0);
             engine.set_param("humanize_vibrato_var_max", 0.0);
             let data: Vec<f32> = (0..SAMPLE_FRAMES)
-                .map(|frame| {
-                    (frame % PERIOD_FRAMES) as f32 / PERIOD_FRAMES as f32 * 2.0 - 1.0
-                })
+                .map(|frame| (frame % PERIOD_FRAMES) as f32 / PERIOD_FRAMES as f32 * 2.0 - 1.0)
                 .collect();
             let sample_id = engine
                 .add_sample(data, SAMPLE_FRAMES, 1, SAMPLE_RATE)
@@ -3070,7 +3068,10 @@ mod tests {
                 .iter()
                 .find(|voice| voice.active && voice.held)
                 .expect("the note triggers a voice");
-            assert_eq!(voice.zone_id, 0, "velocity 32 selects the lower primary zone");
+            assert_eq!(
+                voice.zone_id, 0,
+                "velocity 32 selects the lower primary zone"
+            );
             assert_eq!(
                 voice.layer_secondary[0].sample_id, 0,
                 "the adjacent CC1 layer uses the same looped sample"
