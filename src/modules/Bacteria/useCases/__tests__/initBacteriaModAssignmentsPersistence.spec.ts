@@ -43,6 +43,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     pushUndoEntry: mocks.pushUndoEntry,
     readUndoEntryForInverse: vi.fn(() => null),
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
     resetActionReplayAuthority: vi.fn(),
 }));
 
