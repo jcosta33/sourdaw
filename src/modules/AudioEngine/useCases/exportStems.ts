@@ -232,6 +232,19 @@ export const exportStems: ExportStemsFn = async function exportStems(
         ) {
             throw new Error('Offline musical projection is not configured');
         }
+        const projections = {
+            projectMidiEvents,
+            projectPpqEndpoints,
+            beatAtSecondsFromAnchor,
+            resolveTempoAtBeat,
+            processYeastMidi,
+            selectMidiEventProbability,
+            projectChordPitch,
+            evaluateAutomationValue,
+            resolveArticulationId,
+            projectClipControllers,
+            projectChannelBend,
+        };
 
         const toasterParentIds = new Set(
             tracks.tracks
@@ -427,19 +440,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                         regionEndSeconds,
                         defaultTempo,
                         changes,
-                        projections: {
-                            projectMidiEvents,
-                            projectPpqEndpoints,
-                            beatAtSecondsFromAnchor,
-                            resolveTempoAtBeat,
-                            processYeastMidi,
-                            selectMidiEventProbability,
-                            projectChordPitch,
-                            evaluateAutomationValue,
-                            resolveArticulationId,
-                            projectClipControllers,
-                            projectChannelBend,
-                        },
+                        projections,
                         onWarning,
                         pendingWorkletEvents,
                         allTracks: groupedTopology,
@@ -470,19 +471,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                         regionEndSeconds,
                         defaultTempo,
                         changes,
-                        projections: {
-                            projectMidiEvents,
-                            projectPpqEndpoints,
-                            beatAtSecondsFromAnchor,
-                            resolveTempoAtBeat,
-                            processYeastMidi,
-                            selectMidiEventProbability,
-                            projectChordPitch,
-                            evaluateAutomationValue,
-                            resolveArticulationId,
-                            projectClipControllers,
-                            projectChannelBend,
-                        },
+                        projections,
                         onWarning,
                         pendingWorkletEvents,
                         allTracks: tracks.tracks,
