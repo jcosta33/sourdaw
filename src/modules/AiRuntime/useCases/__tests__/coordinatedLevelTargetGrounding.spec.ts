@@ -3380,11 +3380,6 @@ describe('a pure percent list states one figure per track', () => {
                     gains: [0.75, 0.6],
                 },
                 {
-                    label: 'a head that moves the level by a figure',
-                    prompt: 'set the volume by 10% on Vocals, 60% on Drums',
-                    gains: [0.1, 0.6],
-                },
-                {
                     label: 'a trailing condition after the last member',
                     prompt: 'set the volume to 75% on Vocals, 60% on Drums when it plays',
                     gains: [0.75, 0.6],
@@ -3407,6 +3402,58 @@ describe('a pure percent list states one figure per track', () => {
                     }));
 
                     expect(result.actions).toEqual([gainAction(vocals.id, { gain: gains[0] ?? 0 })]);
+                    expect(result.rejections).toEqual([valueMismatch(1)]);
+                });
+            });
+
+            describe.each([
+                { prompt: 'set the volume by 10% on Vocals, 60% on Drums', gains: [0.1, 0.6], change: '10%' },
+                { prompt: 'turn Vocals down 30%, 60% on Drums', gains: [0.3, 0.6], change: '30%' },
+                { prompt: 'lower the volume by 5% on Vocals, 60% on Drums', gains: [0.05, 0.6], change: '5%' },
+            ])('a relative head in "$prompt"', ({ prompt, gains, change }) => {
+                const relativeRefusal = `Provider value gain cannot read "${change}" as a level, because the request states it as a change and a percent change names no single level: ask for a target such as "to 60%" or a change in decibels such as "down 1 dB"`;
+
+                it('refuses both calls on the direct route', () => {
+                    const result = bridge(
+                        [gainCall(vocals.id, { gain: gains[0] ?? 0 }), gainCall(drums.id, { gain: gains[1] ?? 0 })],
+                        prompt
+                    );
+
+                    expect(result.actions).toEqual([]);
+                    expect(result.rejections).toEqual(gainRejectionsOf(2));
+                });
+
+                it('refuses both calls on the compiled route', () => {
+                    const result = bridgeCompiledGainList(prompt, [vocals, drums], projectContext, (track) => ({
+                        gain: (track.id === vocals.id ? gains[0] : gains[1]) ?? 0,
+                    }));
+
+                    expect(result.actions).toEqual([]);
+                    expect(result.rejections).toEqual([
+                        gainRejection(0, relativeRefusal),
+                        gainRejection(1, relativeRefusal),
+                    ]);
+                });
+            });
+
+            describe.each([
+                'set the volume to 75% on Vocals, down 5% on Drums',
+                'set the volume to 75% on Vocals, 5% lower on Drums',
+            ])('a relative member in "%s"', (prompt) => {
+                it('refuses both calls on the direct route', () => {
+                    const result = bridge([vocalsCall, gainCall(drums.id, { gain: 0.05 })], prompt);
+
+                    expect(result.actions).toEqual([]);
+                    expect(result.rejections).toEqual(gainRejectionsOf(2));
+                });
+
+                // Parity guard for a known defect tracked in #8688; update it when #8688 lands.
+                it('grounds only the absolute head on the compiled route (#8688)', () => {
+                    const result = bridgeCompiledGainList(prompt, [vocals, drums], projectContext, (track) => ({
+                        gain: track.id === vocals.id ? 0.75 : 0.05,
+                    }));
+
+                    expect(result.actions).toEqual([gainAction(vocals.id, { gain: 0.75 })]);
                     expect(result.rejections).toEqual([valueMismatch(1)]);
                 });
             });
