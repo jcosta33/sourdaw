@@ -58,6 +58,7 @@ export type InstrumentCatalog = {
     soundPresets: SoundPreset[];
     filteredUser: SoundPreset[];
     crumbsSupported: boolean;
+    userPresetsVersion: number;
 };
 
 export type InstrumentCategoryMeta = {
@@ -86,7 +87,8 @@ function matchesInstrumentSearch(preset: SoundPreset, query: string): boolean {
 export function deriveInstrumentCatalog(
     factoryPresets: SoundPreset[],
     userPresets: SoundPreset[],
-    searchQuery: string
+    searchQuery: string,
+    userPresetsVersion: number
 ): InstrumentCatalog {
     const query = searchQuery.toLowerCase().trim();
     const crumbsSupported = factoryPresets.some((preset) => preset.id === 'sampler-default');
@@ -94,7 +96,7 @@ export function deriveInstrumentCatalog(
         (preset) => isSoundPreset(preset) && matchesInstrumentSearch(preset, query)
     );
     const filteredUser = userPresets.filter((preset) => matchesInstrumentSearch(preset, query));
-    return { query, soundPresets, filteredUser, crumbsSupported };
+    return { query, soundPresets, filteredUser, crumbsSupported, userPresetsVersion };
 }
 
 export function getPremiumMatches(query: string, crumbsSupported: boolean): PremiumInstrumentId[] {

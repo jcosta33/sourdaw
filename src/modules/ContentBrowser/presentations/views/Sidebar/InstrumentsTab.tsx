@@ -37,10 +37,10 @@ export const InstrumentsTab = ({
     pushRoute,
     panelActions,
 }: InstrumentsTabProps): ReactElement => {
+    const actions = useInstrumentPresetActions({ selectedTrackId, selectedTrack, panelActions });
     const factoryPresets = getFactoryPresets();
     const userPresets = getUserPresets();
-    const catalog = deriveInstrumentCatalog(factoryPresets, userPresets, searchQuery);
-    const actions = useInstrumentPresetActions({ selectedTrackId, selectedTrack, panelActions });
+    const catalog = deriveInstrumentCatalog(factoryPresets, userPresets, searchQuery, actions.userPresetsVersion);
     const view: InstrumentsViewProps = {
         catalog,
         selectedTrackId,

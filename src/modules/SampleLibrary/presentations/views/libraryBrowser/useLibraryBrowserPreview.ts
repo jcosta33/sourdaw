@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { FACTORY_LIBRARY_ROOT_ID } from '#/modules/FactorySynthesis/useCases';
@@ -300,9 +300,10 @@ export function useLibraryBrowserPreview({
     const dirHandleCacheRef = useRef<Map<string, FileSystemDirectoryHandle>>(new Map());
     const previewRequestIdRef = useRef(0);
 
-    // Mirror every committed render so handlers and unmount stop use the
-    // latest preview handle; changing the prop must not stop playback.
-    useEffect(() => {
+    // Mirror every committed render before passive effects so layout handlers
+    // and unmount stop use the latest preview handle; changing the prop must
+    // not stop playback.
+    useLayoutEffect(() => {
         previewRef.current = preview;
     });
     useEffect(() => {
