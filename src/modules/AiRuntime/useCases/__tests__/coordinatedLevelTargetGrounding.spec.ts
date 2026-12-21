@@ -3104,6 +3104,8 @@ describe('a pure percent list states one figure per track', () => {
         { prompt: 'set the clip volume to 30% on Vocals and 60% on Drums', gains: [0.3, 0.6] },
         { prompt: 'set the volume to 30% on Vocals when it plays, 60% on Drums', gains: [0.3, 0.6] },
         { prompt: 'set the volume to 70 to 80% on Vocals and 60% on Drums', gains: [0.8, 0.6] },
+        { prompt: 'set Vocals volume to 75% when it plays, 60% on Drums', gains: [0.75, 0.6] },
+        { prompt: 'set Vocals volume to 75% at most, 60% on Drums', gains: [0.75, 0.6] },
     ])('a head that is no plain level statement in "$prompt"', ({ prompt, gains }) => {
         it('takes main reading and refuses both calls', () => {
             const result = bridge(
