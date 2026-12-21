@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { projectNativeClipFade } from '../projectNativeClipFade';
 import { projectOfflineAudioClipPlaybacks } from '../projectOfflineAudioClipPlaybacks';
 
 /**
@@ -232,6 +233,96 @@ describe('projectOfflineAudioClipPlaybacks without a region end, as live playbac
         expect(playbacks).toHaveLength(2);
         expect(playbacks[0]).toMatchObject({ startSec: 2, bufferOffsetSec: 0, playDuration: 0.5 });
         expect(playbacks[1]).toMatchObject({ startSec: 2.5, bufferOffsetSec: 0, playDuration: 1.5 });
+    });
+});
+
+describe('projectOfflineAudioClipPlaybacks cut by the region end', () => {
+    // A 64-beat clip looping every 4 beats (2 s at 120 BPM): the passes start at 0, 2, 4, 6 s, and so on.
+    const LONG_CLIP = {
+        ...CLIP_BASE,
+        startBeat: 0,
+        endBeat: 64,
+        audioOffsetBeats: 0,
+        loopOriginBeat: undefined,
+    };
+
+    function projectUntil(
+        clip: typeof LONG_CLIP,
+        regionEndSeconds: number,
+        { bufferDurationSeconds = 4, compensationDelay = 0 } = {}
+    ) {
+        return projectOfflineAudioClipPlaybacks({
+            clip,
+            bufferDurationSeconds,
+            regionStartBeat: 0,
+            regionStartSec: 0,
+            durationSeconds: 40,
+            regionEndSeconds,
+            compensationDelay,
+            projectBeatToSeconds: (beat) => beat * 0.5,
+            resolveTempoAtBeat: () => 120,
+        });
+    }
+
+    it('micro-fades a playback the region end cuts in a pass that is not the clip’s last, and no earlier one', () => {
+        // The region ends at beat 14 (7 s), inside the pass that starts at 6 s and would run to 8 s.
+        const playbacks = projectUntil(LONG_CLIP, 7);
+
+        expect(playbacks).toHaveLength(4);
+        const cut = playbacks[3]!;
+        expect(cut).toMatchObject({ startSec: 6, playDuration: 1 });
+        expect(cut.fadeOut).toEqual({});
+        expect(playbacks.slice(0, 3).map((playback) => playback.fadeOut)).toEqual([undefined, undefined, undefined]);
+    });
+
+    it.each([0, 0.1])(
+        'micro-fades a pass that ends exactly on the region end of a clip that continues, delayed by %s s',
+        (compensationDelay) => {
+            // The region ends at beat 16 (8 s), where the pass that starts at 6 s ends by itself.
+            const playbacks = projectUntil(LONG_CLIP, 8, { compensationDelay });
+
+            expect(playbacks).toHaveLength(4);
+            const last = playbacks[3]!;
+            expect(last.startSec + last.playDuration).toBeCloseTo(8 + compensationDelay, 9);
+            expect(playbacks.map((playback) => playback.fadeOut)).toEqual([undefined, undefined, undefined, {}]);
+        }
+    );
+
+    it('stamps nothing on a pass whose material runs out before the region end', () => {
+        // 1 s of material in 2 s passes: the last pass to start before 8 s falls silent at 7 s.
+        const playbacks = projectUntil(LONG_CLIP, 8, { bufferDurationSeconds: 1 });
+
+        expect(playbacks.map((playback) => playback.fadeOut)).toEqual([undefined, undefined, undefined, undefined]);
+    });
+
+    it('reads that stamp as a micro-fade ending at the cut on the native engine', () => {
+        const cut = projectUntil(LONG_CLIP, 7)[3]!;
+
+        expect(projectNativeClipFade(cut)).toEqual({ fadeOut: {}, microFadeSeconds: expect.any(Number) });
+    });
+
+    it('keeps the drawn fade-out of the last pass when the region end cuts it (guard)', () => {
+        // 16 beats, a 4-beat fade-out from beat 12 (6 s); the last pass runs 6-8 s and the region ends at 7 s.
+        const playbacks = projectUntil({ ...LONG_CLIP, endBeat: 16, fadeOutBeats: 4 }, 7);
+        const cut = playbacks[playbacks.length - 1]!;
+
+        expect(cut.startSec + cut.playDuration).toBe(7);
+        expect(cut.fadeOut).toEqual({ userStartSec: 6 });
+    });
+
+    it('leaves a playback whole when no region end cuts it', () => {
+        const playbacks = projectOfflineAudioClipPlaybacks({
+            clip: LONG_CLIP,
+            bufferDurationSeconds: 4,
+            regionStartBeat: 0,
+            regionStartSec: 0,
+            durationSeconds: 7,
+            compensationDelay: 0,
+            projectBeatToSeconds: (beat) => beat * 0.5,
+            resolveTempoAtBeat: () => 120,
+        });
+
+        expect(playbacks.map((playback) => playback.fadeOut)).toEqual([undefined, undefined, undefined, undefined]);
     });
 });
 

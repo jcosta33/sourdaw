@@ -358,6 +358,43 @@ describe('scheduleTrackClips — audio clip scheduling', () => {
         expect(sources[0]!.start).toHaveBeenCalledWith(1, 0, 0.5);
     });
 
+    it('ramps a loop pass cut by the region end to silence by the region end, in a pass that is not the last', async () => {
+        mocks.audioBufferCache.get.mockReturnValue(makeBuffer(10));
+        const { ctx, sources, gains } = makeRecordingOfflineCtx();
+        // Four 0.5 s passes; the region ends at 0.75 s, inside the second.
+        const track = TrackDummy.create({
+            clips: [makeAudioClip({ startBeat: 0, endBeat: 4, loopEnabled: true, loopLength: 1, gain: 0.8 })],
+        });
+
+        await run({ track, ctx, regionEndSeconds: 0.75 });
+
+        expect(sources).toHaveLength(2);
+        // Each source builds an envelope node and a fade node; the fade node is the first of the pair.
+        const wholePass = gains[0]!;
+        const cutPass = gains[2]!;
+        expect(cutPass.gain.setValueAtTime).toHaveBeenCalledWith(0.8, 0.75 - MICRO_FADE_SECONDS);
+        expect(cutPass.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 0.75);
+        expect(wholePass.gain.linearRampToValueAtTime).not.toHaveBeenCalledWith(0, 0.5);
+    });
+
+    it('ramps a loop pass that ends exactly on the region end, in a clip that continues', async () => {
+        mocks.audioBufferCache.get.mockReturnValue(makeBuffer(10));
+        const { ctx, sources, gains } = makeRecordingOfflineCtx();
+        // Four 0.5 s passes; the region ends at 1 s, where the second one ends by itself.
+        const track = TrackDummy.create({
+            clips: [makeAudioClip({ startBeat: 0, endBeat: 4, loopEnabled: true, loopLength: 1, gain: 0.8 })],
+        });
+
+        await run({ track, ctx, regionEndSeconds: 1 });
+
+        expect(sources).toHaveLength(2);
+        const firstPass = gains[0]!;
+        const lastPass = gains[2]!;
+        expect(lastPass.gain.setValueAtTime).toHaveBeenCalledWith(0.8, 1 - MICRO_FADE_SECONDS);
+        expect(lastPass.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 1);
+        expect(firstPass.gain.linearRampToValueAtTime).not.toHaveBeenCalledWith(0, 0.5);
+    });
+
     it('measures the region end on the strip a latency compensation delays', async () => {
         mocks.audioBufferCache.get.mockReturnValue(makeBuffer(10));
         mocks.getCompensationDelay.mockReturnValue(0.25);

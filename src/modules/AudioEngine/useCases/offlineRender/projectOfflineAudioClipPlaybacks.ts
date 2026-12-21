@@ -45,14 +45,9 @@ export type ProjectOfflineAudioClipPlaybacksInput = Readonly<{
     regionStartSec: number;
     durationSeconds: number;
     /**
-     * Render-time seconds after which no segment starts and a straddling one
-     * stops, before `compensationDelay` moves the strip's material (which this
-     * projection adds, as it does to every time it places). The playback that
-     * is the clip's last (the one carrying its fade-out) keeps that fade, and
-     * the ramp, the drawn fade or the anti-click micro-fade, ends at the region
-     * end, where it is cut. A looped clip cut in a middle pass carries no
-     * fade-out and stops with none, as at the live loop seam. Absent, nothing
-     * bounds the clips but `durationSeconds`: a live session has no region.
+     * Render-time seconds at which material stops, before `compensationDelay`
+     * (which this projection adds). Absent for a live session, which has no
+     * region.
      */
     regionEndSeconds?: number;
     compensationDelay: number;
@@ -125,6 +120,21 @@ function delayRegionEnd(regionEndSeconds: number | undefined, compensationDelay:
         return Number.POSITIVE_INFINITY;
     }
     return regionEndSeconds + compensationDelay;
+}
+
+/** Far under one sample frame: absorbs the rounding of the float sums behind a playback's end. */
+const REGION_END_TOLERANCE_SECONDS = 1e-6;
+
+/**
+ * A fade-out with no drawn start is the anti-click micro-fade in both engines.
+ * Ending exactly on the region end needs it as much as being shortened does:
+ * no later pass is scheduled, so the sound would stop at full level.
+ */
+function regionCutFade(playbackEndSec: number, regionEndSec: number): { fadeOut?: { userStartSec?: number } } {
+    if (playbackEndSec >= regionEndSec - REGION_END_TOLERANCE_SECONDS) {
+        return { fadeOut: {} };
+    }
+    return {};
 }
 
 /** Whether the pass starting at `iterStartBeat` is the clip's last: the cap's, or the one reaching its end. */
@@ -338,6 +348,7 @@ export function projectOfflineAudioClipPlaybacks(
                 clipGainValue,
                 ...(envelope ? { envelope } : {}),
                 ...(fadeIn ? { fadeIn } : {}),
+                ...regionCutFade(startSec + playDuration, delayedRegionEndSeconds),
                 rawIterEndSec: rawSegmentEndSec,
             });
             emittedPlayback = true;

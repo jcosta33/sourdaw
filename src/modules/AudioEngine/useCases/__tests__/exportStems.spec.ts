@@ -757,17 +757,13 @@ describe('exportStems', () => {
 
         await exportStems(4);
 
-        const scheduled = offlineRenderMocks.scheduleTrackClips.mock.calls.map(
-            ([input]: [{ track: { id: string }; durationSeconds: number; regionEndSeconds: number }]) => ({
-                id: input.track.id,
-                regionEndSeconds: input.regionEndSeconds,
-                renderLongerThanRegion: input.durationSeconds > input.regionEndSeconds,
-            })
-        );
-        expect(scheduled).toEqual([
-            { id: 'toaster-folder', regionEndSeconds: 1, renderLongerThanRegion: true },
-            { id: 'child', regionEndSeconds: 1, renderLongerThanRegion: true },
-        ]);
+        expect(offlineRenderMocks.scheduleTrackClips).toHaveBeenCalledTimes(2);
+        // A grouped pad is scheduled without clips of its own.
+        for (const track of [toasterFolder, { ...child, clips: [] }]) {
+            expect(offlineRenderMocks.scheduleTrackClips).toHaveBeenCalledWith(
+                expect.objectContaining({ track, regionEndSeconds: 1, durationSeconds: 3 })
+            );
+        }
     });
 
     it('isolates each grouped stem to pads owned by its Toaster parent', async () => {
