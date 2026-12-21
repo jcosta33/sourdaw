@@ -409,7 +409,7 @@ fn the_constructor_default_renders_as_the_value_the_panel_resets_to() {
 /// the source rather than restated, so this file cannot go on describing a
 /// filter the engine has stopped building.
 fn declared_bandwidth_coefficient() -> f64 {
-    let source = include_str!("../src/proof_chamber.rs");
+    let source = include_str!("../src/proof_chamber/chamber.rs");
     let line = source
         .lines()
         .find(|line| {
