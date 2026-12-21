@@ -6,10 +6,11 @@ export function selectedFrozenControllerRows(clip: ResolvedClip, regionStartBeat
         ...value.controlChanges.map((row) => ({ ...row, closesClip: false })),
         ...value.closingControlChanges.map((row) => ({ ...row, closesClip: true })),
     ]);
-    const admitted = projected.filter((row) =>
-        row.closesClip
-            ? row.beat > regionStartBeat && row.beat <= clip.endBeat
-            : row.beat >= regionStartBeat && row.beat < clip.endBeat
-    );
+    const admitted = projected.filter((row) => {
+        if (row.closesClip) {
+            return row.beat > regionStartBeat && row.beat <= clip.endBeat;
+        }
+        return row.beat >= regionStartBeat && row.beat < clip.endBeat;
+    });
     return admitted.sort((left, right) => left.beat - right.beat);
 }
