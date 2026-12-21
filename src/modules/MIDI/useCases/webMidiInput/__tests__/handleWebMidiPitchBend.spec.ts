@@ -528,6 +528,32 @@ describe('handleWebMidiPitchBend', () => {
 
         /** An event admitted at a timeline beat, as the dispatcher stamps a recording take's events. */
         const at_beat = (recordingBeat: number) => ({ audioTime: 2, recordingBeat });
+        const disabled_destination_dependencies = (): HandleWebMidiPitchBendDependencies =>
+            recording_dependencies({
+                getTrackStoreState: () => ({
+                    tracks: [
+                        {
+                            id: 'track-1',
+                            kind: 'midi',
+                            armed: true,
+                            midiOutputTrackId: 'dest-track',
+                            devices: [],
+                            clips: [
+                                { id: RECORDING_CLIP_ID, type: 'midi', startBeat: 4, endBeat: 12, midiOffsetBeats: 0 },
+                            ],
+                        },
+                        {
+                            id: 'dest-track',
+                            kind: 'midi',
+                            midiOutputTrackId: null,
+                            disabled: true,
+                            devices: [],
+                            clips: [],
+                        },
+                    ],
+                    selectedTrackId: 'track-1',
+                }),
+            });
 
         const recorded_rows = () =>
             (recordedControllerTakeState.buffers.get(RECORDING_CLIP_ID)?.pitchBend ?? []).map(
@@ -559,6 +585,50 @@ describe('handleWebMidiPitchBend', () => {
                 { value: 8191, beat: 2, channel: 0 },
                 { value: 0, beat: 3, channel: 0 },
             ]);
+        });
+
+        it('records a non-MPE bend while its routed destination is disabled and withholds the voice', () => {
+            mpe_enabled.value = false;
+            const set_target_at_time = vi.fn();
+            activeNotes.set(createWebMidiNoteKey(0, 60), {
+                channel: 0,
+                note: 60,
+                trackId: 'track-1',
+                instrumentTrackId: 'dest-track',
+                startTime: 0,
+                startBeat: 0,
+                osc: { detune: { setTargetAtTime: set_target_at_time } } as unknown as OscillatorNode,
+            });
+            const fn = handleWebMidiPitchBend._factory(disabled_destination_dependencies());
+
+            fn(0, 0, 96, at_beat(6));
+
+            expect(recorded_rows()).toEqual([{ value: 4096, beat: 2, channel: 0 }]);
+            expect(apply_note_expression).not.toHaveBeenCalled();
+            expect(set_target_at_time).not.toHaveBeenCalled();
+        });
+
+        it('keeps an MPE member bend on its held note while the routed destination is disabled', () => {
+            mpe_enabled.value = true;
+            const key = createWebMidiNoteKey(2, 64);
+            activeNotes.set(key, {
+                channel: 2,
+                note: 64,
+                trackId: 'track-1',
+                instrumentTrackId: 'dest-track',
+                startTime: 0,
+                startBeat: 0,
+            });
+            channelToNote.set(2, key);
+            const fn = handleWebMidiPitchBend._factory(disabled_destination_dependencies());
+
+            fn(2, 0, 96, at_beat(6));
+
+            expect(activeNotes.get(key)?.pitchBend).toBe(4096);
+            expect(activeNotes.get(key)?.expressionTrails?.pitchBend?.points).toEqual([
+                { offsetSeconds: 2, value: 4096, bendRangeSemitones: 48 },
+            ]);
+            expect(apply_note_expression).not.toHaveBeenCalled();
         });
 
         it('records a full bend down as -8192 on the channel it arrived on', () => {

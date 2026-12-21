@@ -144,6 +144,35 @@ export function clearInvalidMidiOutputRoutes<TTrack extends MidiOutputRoutingTra
 }
 
 /**
+ * Follow a structurally valid route to the first disabled MIDI track on it.
+ * A disabled destination is temporarily withheld, unlike a missing, non-MIDI,
+ * or cyclic route, so live input can still record and release its note.
+ */
+export function resolveDisabledMidiOutputDestinationTrack<TTrack extends MidiOutputRoutingTrack>(
+    tracks: readonly TTrack[],
+    sourceTrack: TTrack
+): TTrack | null {
+    const visited = new Set<string>([sourceTrack.id]);
+    let currentId = sourceTrack.midiOutputTrackId;
+    let disabledDestination: TTrack | null = null;
+    while (currentId) {
+        if (visited.has(currentId)) {
+            return null;
+        }
+        visited.add(currentId);
+        const candidate = tracks.find((track) => track.id === currentId);
+        if (!candidate || !canTrackReceiveMidi(candidate)) {
+            return null;
+        }
+        if (candidate.disabled && disabledDestination === null) {
+            disabledDestination = candidate;
+        }
+        currentId = candidate.midiOutputTrackId;
+    }
+    return disabledDestination;
+}
+
+/**
  * Follow `midiOutputTrackId` from `sourceTrack` to the final destination MIDI track.
  * Returns `sourceTrack` when unrouted, or `null` on missing, non-MIDI, or cyclic routes.
  */

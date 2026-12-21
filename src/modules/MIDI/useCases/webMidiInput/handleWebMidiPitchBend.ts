@@ -1,6 +1,7 @@
 import { inject } from '#/infra/di/inject';
 import { applyNoteExpression, readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { PITCH_BEND_CENTER } from '#/utils/midiData';
+import { resolveDisabledMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
 
 import { MPE_FIRST_MEMBER_CHANNEL } from '../../models/MidiControllerState';
 import { getMpeEnabled } from '../../repositories/webMidi/getMpeEnabled';
@@ -37,7 +38,10 @@ function resolvePitchBendRoute(
     const targetTrack = trackState?.tracks.find((track) => track.id === targetTrackId);
     const resolvedInstrument = resolveInstrumentTrack(trackState, targetTrackId);
     if (targetTrack && resolvedInstrument === null) {
-        return { aborted: true };
+        if (!trackState || !resolveDisabledMidiOutputDestinationTrack(trackState.tracks, targetTrack)) {
+            return { aborted: true };
+        }
+        return { aborted: false, baseDetune: 0 };
     }
     const instrumentTrackId = resolvedInstrument ? resolvedInstrument.instrumentTrack.id : targetTrackId;
     return { aborted: false, baseDetune: deps.getSynthParamsForTrack(instrumentTrackId).detune };

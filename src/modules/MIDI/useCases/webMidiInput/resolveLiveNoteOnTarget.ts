@@ -1,3 +1,5 @@
+import { resolveDisabledMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
+
 import { resolveInstrumentTrack } from './resolveInstrumentTrack';
 
 import type { Track, TrackStoreState } from '#/modules/Arrangement/stores';
@@ -16,7 +18,22 @@ export function resolveLiveNoteOnTarget(
     const targetTrack = trackState?.tracks.find((track) => track.id === targetTrackId);
     const resolvedInstrument = resolveInstrumentTrack(trackState, targetTrackId);
     if (targetTrack && resolvedInstrument === null) {
-        return null;
+        if (!trackState) {
+            return null;
+        }
+        const disabledDestination = resolveDisabledMidiOutputDestinationTrack(trackState.tracks, targetTrack);
+        if (!disabledDestination) {
+            return null;
+        }
+        // Keep the route's identity for recording and key-up, but do not name
+        // an instrument: the withholding gate keeps this session silent until
+        // the destination is enabled again.
+        return {
+            targetTrack,
+            instrumentTrack: undefined,
+            instrumentTrackId: disabledDestination.id,
+            toasterChildPad: null,
+        };
     }
     const instrumentTrack = resolvedInstrument?.instrumentTrack;
     return {

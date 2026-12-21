@@ -1,6 +1,6 @@
 import { findMidiTransformDevice } from '#/modules/AudioEngine/useCases';
 import {
-    canTrackReceiveMidi,
+    resolveDisabledMidiOutputDestinationTrack,
     resolveMidiOutputDestinationTrack,
     shouldWithholdTrackMidi,
 } from '#/utils/midiOutputRouting';
@@ -21,33 +21,6 @@ type ScheduledMidiTrack = {
     readonly playbackReceiverId: string | undefined;
 };
 
-/** The disabled MIDI track a route reaches, which the resolver does not return as a destination. */
-function findDisabledMidiDestination(
-    tracks: readonly SchedulerTrack[],
-    sourceTrack: SchedulerTrack
-): SchedulerTrack | null {
-    const visited = new Set<string>([sourceTrack.id]);
-    let currentId = sourceTrack.midiOutputTrackId;
-    while (currentId) {
-        if (visited.has(currentId)) {
-            return null;
-        }
-        visited.add(currentId);
-        const candidate = tracks.find((track) => track.id === currentId);
-        if (!candidate || !canTrackReceiveMidi(candidate)) {
-            return null;
-        }
-        if (candidate.disabled) {
-            return candidate;
-        }
-        if (!candidate.midiOutputTrackId) {
-            return null;
-        }
-        currentId = candidate.midiOutputTrackId;
-    }
-    return null;
-}
-
 /** A routed destination the window skips because its frozen buffer owns playback. */
 function isFrozenRoutedDestination(track: SchedulerTrack, destination: SchedulerTrack): boolean {
     return !destination.disabled && track.id !== destination.id && frozenBufferIdOf(destination) !== undefined;
@@ -66,7 +39,7 @@ export function resolveScheduledMidiTrack(input: {
 }): ScheduledMidiTrack | null {
     const { track, tracks, busTrackIds, completeTrack } = input;
     const destinationTrack =
-        resolveMidiOutputDestinationTrack(tracks, track) ?? findDisabledMidiDestination(tracks, track);
+        resolveMidiOutputDestinationTrack(tracks, track) ?? resolveDisabledMidiOutputDestinationTrack(tracks, track);
     if (destinationTrack === null || isFrozenRoutedDestination(track, destinationTrack)) {
         keepHeldNoteExpressionOnReceiver(track.id, undefined);
         completeTrack();

@@ -2321,6 +2321,66 @@ describe('handleWebMidiNoteOff with a routed source withheld from voicing', () =
         }
     );
 
+    it('records an incoming routed note and releases its key while the routed destination is disabled', async () => {
+        activeNotes.clear();
+        channelToNote.clear();
+        ensure_track_strip.mockClear();
+        ensure_track_strip.mockReturnValue({ gainNode: {}, deviceNodes: [] });
+        const scheduleNote = vi.fn(() => null);
+        const appendRecordedMidiNote = vi.fn();
+        const state = routedTracks('muted', false);
+        const disabledDestinationState = {
+            ...state,
+            tracks: state.tracks.map((track) => (track.id === 'dest-track' ? { ...track, disabled: true } : track)),
+        };
+        const deps = make_dependencies({
+            getTrackStoreState: () => disabledDestinationState,
+            getTransportStoreValue: () => ({
+                isRecording: true,
+                overdubEnabled: false,
+                isLooping: false,
+                tempo: 120,
+            }),
+            playheadPositionRef: { current: 0 },
+            createMidiNote: (pitch: number, startBeat: number, duration: number, velocity: number) => ({
+                id: 'note-1',
+                pitch,
+                startBeat,
+                duration,
+                velocity,
+            }),
+            appendRecordedMidiNote,
+        });
+        const noteOff = handleWebMidiNoteOff._factory(deps);
+        const noteOn = handleWebMidiNoteOn._factory({
+            ...deps,
+            handleWebMidiNoteOff: noteOff,
+            stepRecordNoteOn: () => {},
+            scheduleNote,
+            scheduleKitNote: () => null,
+            getDrumKitByIndex: () => null,
+            getDrumKitDefByIndex: () => null,
+            scheduleDrumKitNote: () => {},
+        });
+
+        await noteOn(0, 60, 100);
+
+        const key = createWebMidiNoteKey(0, 60);
+        expect(activeNotes.has(key)).toBe(true);
+        expect(activeNotes.get(key)?.instrumentTrackId).toBe('dest-track');
+        expect(ensure_track_strip).not.toHaveBeenCalled();
+        expect(scheduleNote).not.toHaveBeenCalled();
+
+        await noteOff(0, 60, 0);
+
+        expect(appendRecordedMidiNote).toHaveBeenCalledTimes(1);
+        expect(appendRecordedMidiNote).toHaveBeenCalledWith({
+            clipId: 'clip-1',
+            note: expect.objectContaining({ pitch: 60, velocity: 100 }),
+        });
+        expect(activeNotes.size).toBe(0);
+    });
+
     it.each(['muted', 'disabled'] as const)(
         'still releases the destination voice when its routed source becomes %s after note-on',
         async (withheldField) => {

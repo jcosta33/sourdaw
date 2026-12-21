@@ -265,6 +265,48 @@ describe('handleWebMidiCC', () => {
         }
     );
 
+    it('withholds a routed MPE slide when the destination is disabled while keeping the recorded note state', () => {
+        mpe_enabled.value = true;
+        target_track_id.value = 'source-track';
+        const key = createWebMidiNoteKey(4, 60);
+        activeNotes.set(key, {
+            channel: 4,
+            note: 60,
+            trackId: 'source-track',
+            instrumentTrackId: 'dest-track',
+            startTime: 0,
+            startBeat: 0,
+        });
+        channelToNote.set(4, key);
+        const fn = handleWebMidiCC._factory(
+            make_dependencies({
+                getTrackStoreState: () => ({
+                    tracks: [
+                        {
+                            id: 'source-track',
+                            kind: 'midi',
+                            midiOutputTrackId: 'dest-track',
+                            devices: [],
+                        },
+                        {
+                            id: 'dest-track',
+                            kind: 'midi',
+                            midiOutputTrackId: null,
+                            disabled: true,
+                            devices: [],
+                        },
+                    ],
+                    selectedTrackId: 'source-track',
+                }),
+            })
+        );
+
+        fn(4, 74, 52);
+
+        expect(apply_note_expression).not.toHaveBeenCalled();
+        expect(activeNotes.get(key)?.slide).toBe(52);
+    });
+
     it('maps CC 7 (Channel Volume) to track gain normalized to 0..1', () => {
         // CC 7 is the standard Channel Volume controller. Max (127) is full gain 1.0.
         target_track_id.value = 'track-1';
