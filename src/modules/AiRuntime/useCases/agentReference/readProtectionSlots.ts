@@ -467,12 +467,18 @@ const NO_OBJECT_AT_START = new RegExp(
     'iu'
 );
 
+/** The mark a quotation opens with; the quoted content is masked to spaces, so the mark is all that shows the name. */
+const OPENING_QUOTE = /^["'“‘]/u;
+
 /**
- * Whether an object follows a verb. A kind noun that ends the member ("melody track") is part of a name, while one
- * that something follows ("mute track 2") opens the object.
+ * Whether an object follows a verb. A quoted name is one. A kind noun that ends the member ("melody track") is part of
+ * a name, while one that something follows ("mute track 2") opens the object.
  */
 function namesObject(rest: string): boolean {
     const text = rest.trimStart();
+    if (OPENING_QUOTE.test(text)) {
+        return true;
+    }
     const [word = ''] = LEADING_WORD.exec(text) ?? [];
     const lower = word.toLowerCase();
     if (!takesObject(text, 0) || NO_OBJECT_AT_START.test(text) || OWNER_PREPOSITIONS.has(lower)) {

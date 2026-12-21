@@ -172,6 +172,10 @@ describe('readExplicitProtections over protect, maintain, hold and preserve', ()
         'protect (the Vocals)',
         'preserve the Vocals (and mute Guitar)',
         'protect the Vocals, please mute Guitar and Bass',
+        'protect the Vocals and mute "Guitar"',
+        "protect the Vocals and mute 'Guitar'",
+        'protect the Vocals and mute “Guitar”',
+        'protect the Vocals and solo "Guitar"',
     ])('"%s" ends the object where the next instruction opens', (prompt) => {
         const reading = readExplicitProtections(prompt, context);
 
@@ -179,6 +183,32 @@ describe('readExplicitProtections over protect, maintain, hold and preserve', ()
         expect(reading.protectedControls).toEqual([]);
         expect(reading.unresolved).toEqual([]);
         expect(reading.unreadHeldClauses).toEqual([]);
+    });
+
+    it.each([
+        'preserve the balance between Guitar and Bass',
+        'preserve the balance among Guitar, Drums and Bass',
+        'preserve the balance across Guitar and Bass',
+        'preserve the energy in Drums and Bass',
+    ])('"%s" states a relation or place, which names nothing to protect', (prompt) => {
+        expect(readExplicitProtections(prompt, context)).toEqual(NOTHING);
+    });
+
+    it.each([
+        'protect the Vocals in the chorus',
+        'protect the Vocals between bars 4 and 8',
+        'protect the Vocals across the song',
+    ])('"%s" ends the object before a place or stretch', (prompt) => {
+        const reading = readExplicitProtections(prompt, context);
+
+        expect(reading.protectedTrackIds).toEqual([vocals.id]);
+        expect(reading.protectedControls).toEqual([]);
+        expect(reading.unresolved).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+    });
+
+    it('reads a hyphenated "plug-in" beside a track name as protecting nothing', () => {
+        expect(readExplicitProtections('protect the Vocals plug-in', context)).toEqual(NOTHING);
     });
 
     it.each([

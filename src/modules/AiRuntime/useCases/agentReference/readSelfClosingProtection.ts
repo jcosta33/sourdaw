@@ -9,11 +9,12 @@ const SELF_CLOSING_PROTECTION_VERB = String.raw`(?:protect|protecting|preserve|p
 
 const selfClosingVerbPattern = new RegExp(String.raw`^${SELF_CLOSING_PROTECTION_VERB}$`, 'iu');
 /**
- * The words that open a clause of their own after the object of a self-closing protection: `while`, `whilst` and
- * `when`, `as` before a subject pronoun ("as you lower Guitar"), and `by` before an -ing word ("by lowering Guitar").
- * `as well as` is no such word: it joins members of the object.
+ * The words that end the object of a self-closing protection because they open a clause of their own (`while`,
+ * `whilst` and `when`, `as` before a subject pronoun as in "as you lower Guitar", `by` before an -ing word as in "by
+ * lowering Guitar") or state a relation, a place or a stretch (`between`, `among`, `across`, `in`). `as well as` is no
+ * such word: it joins members of the object. `of` and `on` are none either: they name a control's owner.
  */
-const SUBORDINATE_WORD = /\b(?:while|whilst|when|as\s+(?:you|we|I)|by\s+\w+ing)\b/iu;
+const OBJECT_END_WORD = /\b(?:while|whilst|when|as\s+(?:you|we|I)|by\s+\w+ing|between|among|across|in)\b/iu;
 
 /** Whether the verb that opens a protection protects its object with no closing word after it. */
 function isSelfClosingVerb(verb: string): boolean {
@@ -40,7 +41,7 @@ function holdsMember(text: string): boolean {
 
 /**
  * Where the object of a self-closing protection ends, from the end of its verb: at the end of its piece, at the first
- * subordinate word above, which opens a clause the other readers read, or, once a member stands before it, at an
+ * object-ending word above, whose clause or phrase names no further member, or, once a member stands before it, at an
  * aside mark or at a separator whose following text opens an instruction. The earliest cut wins and the separator is
  * left out. The cut is this slot's alone, never a general clause boundary, since a closed protection reads on through
  * such a word.
@@ -51,9 +52,9 @@ function findSelfClosingObjectEnd(
     pieceEnd: number,
     boundary: InstructionBoundary
 ): number {
-    const subordinate = SUBORDINATE_WORD.exec(masked.slice(verbEnd, pieceEnd));
-    const subordinateEnd = subordinate === null ? pieceEnd : verbEnd + subordinate.index;
-    const object = masked.slice(verbEnd, subordinateEnd);
+    const endWord = OBJECT_END_WORD.exec(masked.slice(verbEnd, pieceEnd));
+    const wordEnd = endWord === null ? pieceEnd : verbEnd + endWord.index;
+    const object = masked.slice(verbEnd, wordEnd);
     const asides = Array.from(object.matchAll(ASIDE_MARK), (match) => match.index);
     const instructions = Array.from(object.matchAll(boundary.separators))
         .filter((match) => boundary.opensInstruction(masked.slice(verbEnd + match.index + match[0].length, pieceEnd)))

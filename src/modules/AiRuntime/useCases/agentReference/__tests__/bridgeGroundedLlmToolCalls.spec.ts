@@ -5403,6 +5403,32 @@ describe('bridgeGroundedLlmToolCalls', () => {
         expect(muteProtected.rejections).toHaveLength(1);
     });
 
+    it('reads a quoted name as an instruction object and a relation as no protected member', () => {
+        const bass = createTrack({ id: 'track-bass', name: 'Bass' });
+        const context = { ...projectContext, tracks: [...projectContext.tracks, bass] };
+
+        const muteQuoted = bridge(
+            [{ name: 'muteTrack', arguments: { trackId: guitar.id, muted: true } }],
+            'protect the Vocals and mute "Guitar"',
+            context
+        );
+        const lowerBeside = bridge(
+            [{ name: 'setTrackGain', arguments: { trackId: bass.id, deltaDb: -2 } }],
+            'lower Bass 2 dB, preserving the balance between Guitar and Bass',
+            context
+        );
+        const muteProtected = bridge(
+            [{ name: 'muteTrack', arguments: { trackId: vocals.id, muted: true } }],
+            'protect "Vocals" and mute "Vocals"',
+            context
+        );
+
+        expect(muteQuoted.actions).toEqual([{ type: 'muteTrack', payload: { trackId: guitar.id, muted: true } }]);
+        expect(lowerBeside.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: bass.id, deltaDb: -2 } }]);
+        expect(muteProtected.actions).toEqual([]);
+        expect(muteProtected.rejections).toHaveLength(1);
+    });
+
     it('grounds explicit solo-safe polarity and targetless clear-all intent', () => {
         const unnamed = createTrack({ id: 'track-unnamed', name: 'Unnamed' });
         const soloedContext = {
