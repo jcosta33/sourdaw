@@ -408,6 +408,47 @@ describe('manual timeline import residency through real placement', () => {
         expectReleased(id);
     });
 
+    it('preserves a replacement buffer when file-drop staging fails after its decoded id was replaced', async () => {
+        const decoded = pcmBuffer();
+        decoding.decode.mockResolvedValueOnce(decoded);
+        const stage = holdAssetStaging();
+        let pending: Promise<void> | undefined;
+        function DropTarget(): ReactElement {
+            const { handleFileDrop } = useTimelineFileDrop({
+                getCanvasCoords: () => ({ x: 4, y: 0 }),
+                getBeatFromX: () => 4,
+            });
+            return (
+                <div
+                    data-testid="drop-target"
+                    onDrop={(event) => {
+                        pending = handleFileDrop(event);
+                    }}
+                />
+            );
+        }
+        render(<DropTarget />);
+        fireEvent.drop(screen.getByTestId('drop-target'), {
+            dataTransfer: {
+                files: [sourceFile('audio/wav')],
+                getData: () => '',
+            },
+        });
+        await stage.entered;
+        const id = cacheWrites.mock.calls[0]![0];
+        const replacement = pcmBuffer(24_000);
+        expect(getCachedAudioBuffer({ bufferId: id })).toBe(decoded);
+        cacheAudioBuffer({ bufferId: id, buffer: replacement });
+        expect(getCachedAudioBuffer({ bufferId: id })).toBe(replacement);
+        stage.fail();
+        await act(async () => {
+            await pending;
+        });
+        expect(rawClips()).toEqual([]);
+        expect(trackStore.value?.tracks.flatMap((track) => track.clips)).toEqual([]);
+        expect(getCachedAudioBuffer({ bufferId: id })).toBe(replacement);
+    });
+
     it('empty timeline menu releases decoded material and hold when queued placement loses project authority', async () => {
         const entered = Promise.withResolvers<void>();
         const release = Promise.withResolvers<void>();

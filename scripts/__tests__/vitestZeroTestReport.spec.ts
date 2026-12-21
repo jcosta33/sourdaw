@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +18,22 @@ import {
 } from '../vitestZeroTestReport.ts';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+function readProgress(path: string): string {
+    const value: unknown = JSON.parse(readFileSync(path, 'utf8'));
+    if (typeof value !== 'object' || value === null || !('progress' in value) || typeof value.progress !== 'string') {
+        throw new Error('missing progress path');
+    }
+    return value.progress;
+}
+
+function readArgv(path: string): string[] {
+    const value: unknown = JSON.parse(readFileSync(path, 'utf8'));
+    if (!Array.isArray(value) || !value.every((item: unknown) => typeof item === 'string')) {
+        throw new Error('invalid argv');
+    }
+    return value;
+}
 
 function report(partial: Partial<VitestJsonReport> & Pick<VitestJsonReport, 'testResults'>): VitestJsonReport {
     return {
@@ -146,11 +162,8 @@ describe('readVitestJsonReport', () => {
 
 describe('pnpm test:run', () => {
     it('routes through the zero-test JSON guard', () => {
-        const packageJson = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as {
-            scripts: Record<string, string>;
-        };
-
-        expect(packageJson.scripts['test:run']).toBe('node scripts/runVitestZeroTestGuard.ts');
+        const packageJson: unknown = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
+        expect(packageJson).toMatchObject({ scripts: { 'test:run': 'node scripts/runVitestZeroTestGuard.ts' } });
     });
 });
 
@@ -213,6 +226,8 @@ describe('runZeroTestGuard', () => {
             [
                 '#!/usr/bin/env node',
                 "import { writeFileSync } from 'node:fs';",
+                "import { join } from 'node:path';",
+                "if (process.env.FAKE_BLOCK_METADATA) writeFileSync(join(process.env.SOURDAW_VITEST_PROGRESS, 'metadata'), 'blocked');",
                 `writeFileSync(${JSON.stringify(argvPath)}, JSON.stringify(process.argv.slice(2)));`,
                 `writeFileSync(${JSON.stringify(envPath)}, JSON.stringify({ progress: process.env.SOURDAW_VITEST_PROGRESS }));`,
                 "const output = process.argv.find((argument) => argument.startsWith('--outputFile='));",
@@ -238,7 +253,7 @@ describe('runZeroTestGuard', () => {
                 stdio: 'pipe',
                 env: { FAKE_VITEST_JSON: silentZeroJson, FAKE_VITEST_EXIT: '0' },
             });
-            const argv = JSON.parse(readFileSync(fake.argvPath, 'utf8')) as string[];
+            const argv = readArgv(fake.argvPath);
 
             expect(status).toBe(1);
             expect(argv[0]).toBe('run');
@@ -247,6 +262,93 @@ describe('runZeroTestGuard', () => {
             expect(argv).toContain('--reporter=json');
             expect(argv.some((argument) => argument.startsWith('--outputFile='))).toBe(true);
         } finally {
+            rmSync(fake.root, { recursive: true, force: true });
+        }
+    });
+
+    it('retains bounded failed case identities from a completed run', async () => {
+        const fake = fakeVitest('identities');
+        const stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        try {
+            const body = JSON.stringify({
+                success: false,
+                numTotalTests: 105,
+                testResults: [
+                    {
+                        name: join(repoRoot, 'a.spec.ts'),
+                        status: 'failed',
+                        message: 'private suite message',
+                        assertionResults: [{ status: 'passed' }, { status: 'failed', fullName: 'secret' }],
+                    },
+                    {
+                        name: join(repoRoot, 'b.spec.ts'),
+                        status: 'failed',
+                        assertionResults: [{ status: 'failed', fullName: 'secret', location: { line: 3, column: 2 } }],
+                    },
+                    { name: join(repoRoot, 'suite.spec.ts'), status: 'failed', assertionResults: [] },
+                    {
+                        name: join(repoRoot, 'many.spec.ts'),
+                        status: 'failed',
+                        assertionResults: Array.from({ length: 101 }, () => ({ status: 'failed' })),
+                    },
+                    { name: '/outside.spec.ts', status: 'failed', assertionResults: [{ status: 'failed' }] },
+                ],
+            });
+            expect(
+                await runZeroTestGuard({
+                    vitestBin: fake.bin,
+                    args: [],
+                    cwd: repoRoot,
+                    stdio: 'pipe',
+                    env: { FAKE_VITEST_JSON: body, FAKE_VITEST_EXIT: '1', SOURDAW_VITEST_DIAGNOSTICS_DIR: fake.root },
+                })
+            ).toBe(1);
+            const progress = readProgress(fake.envPath);
+            const evidence: unknown = JSON.parse(readFileSync(join(progress, 'metadata', 'failures.json'), 'utf8'));
+            expect(evidence).toMatchObject({
+                total: 104,
+                omitted: 4,
+                suiteTotal: 2,
+                suitesOmitted: 0,
+                suites: ['a.spec.ts', 'suite.spec.ts'],
+                cases: expect.arrayContaining([
+                    { path: 'a.spec.ts', ordinal: 2 },
+                    { path: 'b.spec.ts', ordinal: 1, location: { line: 3, column: 2 } },
+                ]),
+            });
+            expect(evidence).toMatchObject({ cases: { length: 100 } });
+            expect(JSON.stringify(evidence)).not.toContain('private suite message');
+            expect(JSON.stringify(stderr.mock.calls)).not.toContain('private suite message');
+            expect(JSON.stringify(evidence)).not.toContain('secret');
+            expect(JSON.stringify(evidence)).not.toContain('/outside.spec.ts');
+            expect(JSON.stringify(stderr.mock.calls)).not.toContain('secret');
+            expect(JSON.stringify(stderr.mock.calls)).not.toContain('a.spec.ts');
+        } finally {
+            stderr.mockRestore();
+            rmSync(fake.root, { recursive: true, force: true });
+        }
+    });
+
+    it('preserves the child status when diagnostic writing fails', async () => {
+        const fake = fakeVitest('blocked-metadata');
+        const stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        try {
+            const status = await runZeroTestGuard({
+                vitestBin: fake.bin,
+                args: [],
+                cwd: repoRoot,
+                stdio: 'pipe',
+                env: {
+                    FAKE_VITEST_JSON: passingJson,
+                    FAKE_VITEST_EXIT: '7',
+                    FAKE_BLOCK_METADATA: '1',
+                    SOURDAW_VITEST_DIAGNOSTICS_DIR: fake.root,
+                },
+            });
+            expect(status).toBe(7);
+            expect(stderr).toHaveBeenCalledWith('vitest failure diagnostics could not be retained');
+        } finally {
+            stderr.mockRestore();
             rmSync(fake.root, { recursive: true, force: true });
         }
     });
@@ -276,10 +378,16 @@ describe('runZeroTestGuard', () => {
                 args: ['scripts/__tests__/prContract.spec.ts'],
                 cwd: repoRoot,
                 stdio: 'pipe',
-                env: { FAKE_VITEST_JSON: passingJson, FAKE_VITEST_EXIT: '0' },
+                env: {
+                    FAKE_VITEST_JSON: passingJson,
+                    FAKE_VITEST_EXIT: '0',
+                    SOURDAW_VITEST_DIAGNOSTICS_DIR: fake.root,
+                },
             });
 
             expect(status).toBe(0);
+            const progress = readProgress(fake.envPath);
+            expect(existsSync(progress)).toBe(false);
         } finally {
             rmSync(fake.root, { recursive: true, force: true });
         }
@@ -408,19 +516,16 @@ describe('runZeroTestGuard', () => {
                 },
             });
             expect(status).toBe(1);
-            const childEnv = JSON.parse(readFileSync(fake.envPath, 'utf8')) as { progress: string };
-            expect(childEnv.progress).not.toBe(outer);
+            const progress = readProgress(fake.envPath);
+            expect(progress).not.toBe(outer);
             expect(readdirSync(outer)).toEqual([]);
-            const entry = JSON.parse(readFileSync(join(childEnv.progress, 'wrapper-entry.json'), 'utf8')) as {
-                event: string;
-                pid: number;
-                parentPid: number;
-                monotonicNs: string;
-            };
-            expect(entry.event).toBe('wrapper-entry');
-            expect(entry.pid).toBe(process.pid);
-            expect(entry.parentPid).toBe(process.ppid);
-            expect(entry.monotonicNs).toMatch(/^\d+$/);
+            const entry: unknown = JSON.parse(readFileSync(join(progress, 'wrapper-entry.json'), 'utf8'));
+            expect(entry).toMatchObject({
+                event: 'wrapper-entry',
+                pid: process.pid,
+                parentPid: process.ppid,
+                monotonicNs: expect.stringMatching(/^\d+$/),
+            });
         } finally {
             errorSpy.mockRestore();
             rmSync(fake.root, { recursive: true, force: true });
@@ -458,7 +563,7 @@ describe('runZeroTestGuard', () => {
                 env: { FAKE_VITEST_JSON: passingJson, FAKE_VITEST_EXIT: '0' },
             });
 
-            const argv = JSON.parse(readFileSync(fake.argvPath, 'utf8')) as string[];
+            const argv = readArgv(fake.argvPath);
             const excluded = argv.flatMap((argument, index) => (argument === '--exclude' ? [argv[index + 1]] : []));
             expect(argv).toContain('--shard=2/4');
             expect(excluded).toEqual(UNIT_SHARD_EXCLUDED_SPECS.map(unitShardExcludeGlob));

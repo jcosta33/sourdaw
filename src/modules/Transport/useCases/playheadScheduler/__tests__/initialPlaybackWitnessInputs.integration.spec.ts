@@ -202,6 +202,9 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
 vi.mock('../../evaluateFollowActions', () => ({
     evaluateFollowActions: () => ({ jumpToPosition: null, shouldStop: false }),
 }));
+vi.mock('../../ensureTrackStrips', () => ({
+    ensureTrackStrips: vi.fn(() => ({ status: 'ready', externalPluginActivations: [], hostedEffectActivations: [] })),
+}));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 
 function track(id: string, kind: Track['kind'], fields: Partial<Track>): Track {

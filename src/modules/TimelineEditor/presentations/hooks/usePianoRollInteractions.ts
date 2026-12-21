@@ -47,7 +47,6 @@ import {
     stepRecordNoteOff,
     type projectPianoRollTakeNotes,
 } from '#/modules/MIDI/useCases';
-import { preferencesStore } from '#/modules/Preferences/stores';
 import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 import { clampMidiData7 } from '#/utils/midiData';
 import { quantizeMidiNoteToScale } from '#/utils/Music/MusicalScale';
@@ -56,6 +55,7 @@ import { valuesEqual } from '#/utils/structuralEquality';
 import { type MidiNote } from '../../models/MidiNoteViewTypes';
 import { readClipPlayheadBeat } from '../helpers/clipPlayheadBeat';
 import { editPianoRollTakeNote, insertPianoRollTakeNote } from '../helpers/editPianoRollTakeNote';
+import { getDefaultNoteVelocity } from '../helpers/getDefaultNoteVelocity';
 import {
     RULER_HEIGHT,
     NOTE_INSET_X,
@@ -68,6 +68,7 @@ import {
     getPianoRollRowAtY,
     getPianoRollRowTop,
 } from '../helpers/pianoRollConstants';
+import { abandonArmedPrimaryGesture, ensurePrimaryPointerGesture } from '../helpers/pianoRollGestureAbort';
 import { movePianoRollTakeRows } from '../helpers/pianoRollTakeRowActions';
 import { keyClips, refuseNoteEditOnFrozenTrack, releaseClips } from '../helpers/refuseNoteEditOnFrozenTrack';
 
@@ -98,21 +99,6 @@ function buildNoteOwnershipMaps(
     }
     return { noteToClip, allNotesMap };
 }
-
-/**
- * Velocity for a created note when the preferences store holds no value yet.
- * Mirrors `defaultPreferences.defaultVelocity`; the store normally supplies
- * the user's Default Velocity preference.
- */
-const FALLBACK_NOTE_VELOCITY = 100;
-
-/**
- * Default Velocity preference for every note created without an explicit
- * velocity — step entry, chord stamp, paint, click stamp, and drag draw.
- * Read at gesture time so a preference edit reaches the next created note
- * without re-mounting the editor.
- */
-const getDefaultNoteVelocity = (): number => preferencesStore.value?.defaultVelocity ?? FALLBACK_NOTE_VELOCITY;
 
 // A frozen take redisplays a stamped row through the clip start, which misses
 // the stamped beat by float noise on non-dyadic grids.
@@ -385,6 +371,8 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
         dragRef.current = INITIAL_DRAG_STATE;
         return true;
     };
+
+    const gestureAbort = { dragRef, pendingStampRef, rubberBandRef, dragPreviewRef, drawPreviewRef, auditionRef, draw };
 
     const cancelLassoOnWindowBlur = useEffectEvent(cancelLasso);
     useEffect(() => {
@@ -702,6 +690,7 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
         if (!canvas) {
             return;
         }
+        const primaryPress = ensurePrimaryPointerGesture(event, gestureAbort);
         const rect = canvas.getBoundingClientRect();
         const x = contentX(event.clientX, rect);
         const rawY = event.clientY - rect.top;
@@ -726,6 +715,9 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
             }
             if (!selectedNoteIds.has(hit.note.id)) {
                 setSelectedNoteIds(new Set([hit.note.id]));
+            }
+            if (!primaryPress) {
+                return;
             }
             if (hit.edge === 'left') {
                 dragRef.current = {
@@ -770,6 +762,9 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
                 };
             }
         } else {
+            if (!primaryPress) {
+                return;
+            }
             if (event.altKey) {
                 if (!event.shiftKey) {
                     setSelectedNoteIds(new Set());
@@ -790,9 +785,6 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
                 pendingStampRef.current = null;
                 return;
             } else if (lassoMode) {
-                if (event.button !== 0) {
-                    return;
-                }
                 lassoPathRef.current = [{ x, y: noteY }];
                 pendingStampRef.current = null;
                 setSelectedNoteIds(new Set());
@@ -1110,7 +1102,8 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
 
     const handleMouseUp = (event: MouseEvent<HTMLCanvasElement>): void => {
         const drag = dragRef.current;
-        if (drag.mode === 'lasso' && event.button !== 0) {
+        // Paint's undo is owned by mouseup; other non-primary releases must not commit.
+        if (event.button !== 0 && drag.mode !== 'paint') {
             return;
         }
         if (auditionRef.current) {
@@ -2075,6 +2068,7 @@ export function usePianoRollInteractions(args: InteractionArgs): InteractionHand
     const handleContextMenu = (event: MouseEvent<HTMLCanvasElement>): void => {
         event.preventDefault();
         cancelLasso();
+        abandonArmedPrimaryGesture(gestureAbort);
         const canvas = canvasRef.current;
         if (!canvas) {
             return;

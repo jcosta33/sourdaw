@@ -33,6 +33,7 @@ export const TRUSTED_GATE_WORKFLOW_ENV = 'SOURDAW_TRUSTED_GATE_WORKFLOW';
 export type TrustedGithubWriteCommand =
     | 'deliver'
     | 'issue:claim'
+    | 'issue:handback'
     | 'issue:reconcile'
     | 'lane:publish'
     | 'lane:sync-parent'
@@ -164,6 +165,7 @@ const reviewPublicationCoreSources = [
     'scripts/reviewCommentDiffPreflight.ts',
     'scripts/reviewDocumentParser.ts',
     'scripts/reviewDossier.ts',
+    'scripts/reviewGeneralDossier.ts',
     'scripts/reviewDossierBindings.ts',
     'scripts/reviewDossierReassessed.ts',
     'scripts/reviewDossierChain.ts',
@@ -175,6 +177,28 @@ const reviewPublicationCoreSources = [
     'scripts/reviewerModelDiversity.ts',
     'scripts/reviewRiskPolicy.ts',
     'scripts/savedProjectStatePaths.ts',
+] as const;
+const reviewPublicationVerificationSources = [
+    'scripts/reviewPublicationRemoteInspection.ts',
+    'scripts/reviewPublicationBinding.ts',
+    'scripts/reviewFreshAdmission.ts',
+    'scripts/reviewGeneralPublication.ts',
+    'scripts/prepareReview.ts',
+    'scripts/reviewBundleLocator.ts',
+    'scripts/pullRequestMutationLock.ts',
+    'scripts/githubAppIdentity.ts',
+    'scripts/tokenBearingChildPlacement.ts',
+    'scripts/isolatedGitTransport.ts',
+    ...prContractSources,
+    'scripts/reviewApprovalFormat.ts',
+    'scripts/reviewApprovalContext.ts',
+    'scripts/reviewPolicyMarker.ts',
+    'scripts/stackedLanes.ts',
+    'scripts/laneStackForkMarkers.ts',
+    'scripts/reviewDiffSummary.ts',
+    'scripts/wasm-artifacts.ts',
+    'scripts/wasmToolchainPins.ts',
+    'scripts/workspaceManifestFingerprint.ts',
 ] as const;
 
 export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly string[]> = {
@@ -196,6 +220,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
     deliver: [
         'scripts/trustedGithubWriteBootstrap.ts',
         'scripts/deliverPullRequest.ts',
+        'scripts/deliveryReviewAuthorization.ts',
         'scripts/deliverCliArgs.ts',
         'scripts/uniqueKeyJson.ts',
         'scripts/deliveryReceipt.ts',
@@ -234,13 +259,17 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/resourceGuardLsofCensus.ts',
         'scripts/resourceGuardLsofDiagnostics.ts',
         'scripts/resourceGuardLsofRefusals.ts',
+        'scripts/resourceGuardProcessStart.ts',
         'scripts/resourceGuardProcessTree.ts',
         'scripts/resourceGuardProofReasons.ts',
         'scripts/resourceGuardStorage.ts',
+        'scripts/resourceGuardStorageCursor.ts',
         'scripts/resourceGuardStorageProcessProof.ts',
         'scripts/reviewBundleLocator.ts',
+        'scripts/reviewPolicyMarker.ts',
         'scripts/reviewDiffSummary.ts',
         'scripts/reviewDossier.ts',
+        'scripts/reviewGeneralDossier.ts',
         'scripts/reviewDossierBindings.ts',
         'scripts/reviewDossierChain.ts',
         'scripts/reviewDossierReassessed.ts',
@@ -255,6 +284,26 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
     'issue:claim': [
         'scripts/trustedGithubWriteBootstrap.ts',
         'scripts/claimTrackerIssue.ts',
+        'scripts/reconcileTrackerIssue.ts',
+        'scripts/trackerIssueReconciliation.ts',
+        'scripts/githubAppIdentity.ts',
+        'scripts/tokenBearingChildPlacement.ts',
+        ...prContractSources,
+    ],
+    'issue:handback': [
+        'scripts/trustedGithubWriteBootstrap.ts',
+        'scripts/handbackTrackerIssue.ts',
+        'scripts/handbackTrackerState.ts',
+        'scripts/handbackTrackerAdmission.ts',
+        'scripts/handbackDeliveryProof.ts',
+        'scripts/trackerIssueHandback.ts',
+        'scripts/deliveryReceipt.ts',
+        'scripts/canonicalRecord.ts',
+        'scripts/evidenceSafety.ts',
+        'scripts/uniqueKeyJson.ts',
+        'scripts/claimTrackerIssue.ts',
+        'scripts/reconcileTrackerIssue.ts',
+        'scripts/trackerIssueReconciliation.ts',
         'scripts/githubAppIdentity.ts',
         'scripts/tokenBearingChildPlacement.ts',
         ...prContractSources,
@@ -315,23 +364,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/reviewPublicationShellPort.ts',
         'scripts/reviewPublicationEscalation.ts',
         ...reviewPublicationCoreSources,
-        'scripts/reviewPublicationRemoteInspection.ts',
-        'scripts/reviewPublicationBinding.ts',
-        'scripts/prepareReview.ts',
-        'scripts/reviewBundleLocator.ts',
-        'scripts/pullRequestMutationLock.ts',
-        'scripts/githubAppIdentity.ts',
-        'scripts/tokenBearingChildPlacement.ts',
-        'scripts/isolatedGitTransport.ts',
-        ...prContractSources,
-        'scripts/reviewApprovalFormat.ts',
-        'scripts/reviewApprovalContext.ts',
-        'scripts/stackedLanes.ts',
-        'scripts/laneStackForkMarkers.ts',
-        'scripts/reviewDiffSummary.ts',
-        'scripts/wasm-artifacts.ts',
-        'scripts/wasmToolchainPins.ts',
-        'scripts/workspaceManifestFingerprint.ts',
+        ...reviewPublicationVerificationSources,
     ],
     'review:publish': [
         'scripts/trustedGithubWriteBootstrap.ts',
@@ -343,29 +376,14 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/reviewRepair.ts',
         'scripts/reviewRoundEscalation.ts',
         ...reviewPublicationCoreSources,
-        'scripts/reviewPublicationRemoteInspection.ts',
-        'scripts/reviewPublicationBinding.ts',
-        'scripts/prepareReview.ts',
-        'scripts/reviewBundleLocator.ts',
-        'scripts/pullRequestMutationLock.ts',
-        'scripts/githubAppIdentity.ts',
-        'scripts/tokenBearingChildPlacement.ts',
-        'scripts/isolatedGitTransport.ts',
-        ...prContractSources,
-        'scripts/reviewApprovalFormat.ts',
-        'scripts/reviewApprovalContext.ts',
-        'scripts/stackedLanes.ts',
-        'scripts/laneStackForkMarkers.ts',
-        'scripts/reviewDiffSummary.ts',
-        'scripts/wasm-artifacts.ts',
-        'scripts/wasmToolchainPins.ts',
-        'scripts/workspaceManifestFingerprint.ts',
+        ...reviewPublicationVerificationSources,
     ],
     'review:publish:recover': [
         'scripts/trustedGithubWriteBootstrap.ts',
         'scripts/recoverPublishReviewLock.ts',
         'scripts/reviewPublicationRecoveryDocument.ts',
         'scripts/reviewPublicationReceiptAdoption.ts',
+        'scripts/reviewPublicationRecoveryBinding.ts',
         'scripts/reconstructReviewRounds.ts',
         'scripts/reviewRepair.ts',
         'scripts/reviewRoundEscalation.ts',
@@ -376,23 +394,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         ...reviewPublicationCoreSources,
         'scripts/reviewPublicationLegacyIncidents.ts',
         'scripts/reviewPublicationRecoveryReceipt.ts',
-        'scripts/reviewPublicationRemoteInspection.ts',
-        'scripts/reviewPublicationBinding.ts',
-        'scripts/prepareReview.ts',
-        'scripts/reviewBundleLocator.ts',
-        'scripts/pullRequestMutationLock.ts',
-        'scripts/githubAppIdentity.ts',
-        'scripts/tokenBearingChildPlacement.ts',
-        'scripts/isolatedGitTransport.ts',
-        ...prContractSources,
-        'scripts/reviewApprovalFormat.ts',
-        'scripts/reviewApprovalContext.ts',
-        'scripts/stackedLanes.ts',
-        'scripts/laneStackForkMarkers.ts',
-        'scripts/reviewDiffSummary.ts',
-        'scripts/wasm-artifacts.ts',
-        'scripts/wasmToolchainPins.ts',
-        'scripts/workspaceManifestFingerprint.ts',
+        ...reviewPublicationVerificationSources,
     ],
     'review:repair': [
         'scripts/trustedGithubWriteBootstrap.ts',
@@ -404,6 +406,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/reviewRoundEscalation.ts',
         'scripts/reviewRepair.ts',
         'scripts/reviewDossier.ts',
+        'scripts/reviewGeneralDossier.ts',
         'scripts/reviewDossierBindings.ts',
         'scripts/reviewDossierReassessed.ts',
         'scripts/reviewDossierChain.ts',
@@ -489,6 +492,7 @@ export const commandEntries: Record<TrustedGithubWriteCommand, { path: string; r
     'pr:supersede': { path: 'scripts/supersedePullRequest.ts', runner: 'runSupersedePullRequestCli' },
     deliver: { path: 'scripts/deliverPullRequest.ts', runner: 'runDeliverCli' },
     'issue:claim': { path: 'scripts/claimTrackerIssue.ts', runner: 'runClaimTrackerIssueCli' },
+    'issue:handback': { path: 'scripts/handbackTrackerIssue.ts', runner: 'runHandbackTrackerIssueCli' },
     'issue:reconcile': { path: 'scripts/reconcileTrackerIssue.ts', runner: 'runReconcileTrackerIssueCli' },
     'lane:publish': { path: 'scripts/publishLane.ts', runner: 'runPublishLaneCli' },
     'lane:sync-parent': { path: 'scripts/syncParentLane.ts', runner: 'runSyncParentCli' },
@@ -6496,6 +6500,7 @@ function parseCommand(value: string | undefined): TrustedGithubWriteCommand {
     if (
         value === 'deliver' ||
         value === 'issue:claim' ||
+        value === 'issue:handback' ||
         value === 'issue:reconcile' ||
         value === 'lane:publish' ||
         value === 'lane:sync-parent' ||
@@ -6515,7 +6520,7 @@ function parseCommand(value: string | undefined): TrustedGithubWriteCommand {
         return value;
     }
     throw new Error(
-        'usage: trustedGithubWriteBootstrap.ts <deliver|issue:claim|issue:reconcile|lane:publish|lane:sync-parent|pr:supersede|review:accept|review:publish|review:publish:recover|review:repair|review:confirm|review:resolve|review:shadow-status|pr:retire|ruleset:harden|branch:prune|release:cut> [args...]'
+        'usage: trustedGithubWriteBootstrap.ts <deliver|issue:claim|issue:handback|issue:reconcile|lane:publish|lane:sync-parent|pr:supersede|review:accept|review:publish|review:publish:recover|review:repair|review:confirm|review:resolve|review:shadow-status|pr:retire|ruleset:harden|branch:prune|release:cut> [args...]'
     );
 }
 

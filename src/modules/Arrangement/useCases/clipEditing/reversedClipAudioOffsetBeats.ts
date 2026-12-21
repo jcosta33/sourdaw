@@ -3,10 +3,10 @@ import { consumedStretchFactor } from './consumedStretchFactor';
 /**
  * After the whole source is mirrored, `[offset, offset + consumed)` lives at
  * `[D - offset - consumed, D - offset)`. Offset is unstretched source beats;
- * `consumed` is clip length, or `clipLengthBeats * stretchRatio` when stretch
- * is on — the window the scheduler actually reads. Point `audioOffsetBeats`
- * there so a trimmed, split, slipped, or stretched clip still plays its own
- * window backwards.
+ * `consumed` is the window the scheduler actually reads — the clip length, one
+ * loop body for a looped clip, times `stretchRatio` when stretch is on. Point
+ * `audioOffsetBeats` there so a trimmed, split, slipped, or stretched clip
+ * still plays its own window backwards.
  */
 export function reversedClipAudioOffsetBeats(input: {
     audioOffsetBeats: number;

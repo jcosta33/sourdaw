@@ -8,17 +8,19 @@ import {
     spawnCaptureBytes,
     type GhSession,
 } from './githubAppIdentity.ts';
-import { fail } from './prContract.ts';
+import { fail, TRUSTED_ORIGIN_COMMIT_ENV } from './prContract.ts';
 import { EXPECTED_REVIEW_STATE, reviewPublicationPayload, type PublishReviewPort } from './publishReview.ts';
 import { readPullRequestReviewState } from './pullRequestReviewState.ts';
 import { readPublicReviewComments, readPublicReviews } from './reconstructReviewRounds.ts';
 import {
     readLiveApprovalContext,
     readLiveReviewComparison,
+    readLiveReviewBaseRefName,
     readLiveReviewMergeBase,
     readPublicationPullRequest,
     readSameModelBlindSessionsPolicy,
 } from './reviewApprovalContext.ts';
+import { readGeneralReviewPolicy } from './reviewPolicyMarker.ts';
 import { readRemoteReview, readReviewComments } from './reviewPublicationRemoteInspection.ts';
 
 import type {
@@ -53,7 +55,10 @@ export function shellPort(
         liveReviewComparison: (number, head) =>
             readLiveReviewComparison(primaryRoot, number, head, session, capture, captureBytes),
         liveReviewMergeBase: (number, head) => readLiveReviewMergeBase(primaryRoot, number, head, session, capture),
+        liveReviewBaseRefName: (number, head) => readLiveReviewBaseRefName(primaryRoot, number, head, session, capture),
         sameModelBlindSessionsPolicy: (base) => readSameModelBlindSessionsPolicy(primaryRoot, base, capture),
+        generalReviewPolicy: (base) =>
+            readGeneralReviewPolicy(primaryRoot, base, process.env[TRUSTED_ORIGIN_COMMIT_ENV] ?? '', capture),
         postReview: ({ number, commitId, event, body, comments }) => {
             const input = reviewPublicationPayload({ commitId, event, body, comments });
             markRemoteMutationAttempt();

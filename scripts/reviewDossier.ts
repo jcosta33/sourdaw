@@ -147,7 +147,7 @@ export type ReviewDossier = {
     dossierDigest: string;
 };
 
-type ReviewEvidence = ReviewDossier['evidence'][number];
+export type ReviewEvidence = ReviewDossier['evidence'][number];
 type ReadEventRecord = { event: ReviewDossierEvent; sequence: unknown; previousDigest: unknown; digest: unknown };
 export type DossierPayload = Omit<ReviewDossier, 'format' | 'events' | 'headDigest' | 'dossierDigest'> & {
     events: ReviewDossierEvent[];
@@ -208,7 +208,7 @@ const EVENT_KIND_KEYS: Record<ReviewDossierEvent['kind'], readonly string[]> = {
 const EVIDENCE_KEYS = ['observable', 'verification', 'observed'] as const;
 const DISCARDED_KEYS = ['finding', 'stance', 'reason'] as const;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -220,7 +220,7 @@ function isReviewRiskClass(value: string): value is ReviewRiskClass {
     return Object.hasOwn(RISK_CLASS_MEMBERSHIP, value);
 }
 
-function readLiteral<Value extends string>(
+export function readLiteral<Value extends string>(
     label: string,
     value: unknown,
     matches: (candidate: string) => candidate is Value,
@@ -244,18 +244,18 @@ function isSide(value: string): value is 'LEFT' | 'RIGHT' {
     return SIDES.has(value);
 }
 
-function isRecommendation(value: string): value is 'approve' | 'request-changes' {
+export function isRecommendation(value: string): value is 'approve' | 'request-changes' {
     return RECOMMENDATIONS.has(value);
 }
 
-function readArray(label: string, value: unknown): readonly unknown[] {
+export function readArray(label: string, value: unknown): readonly unknown[] {
     if (!Array.isArray(value)) {
         fail(`review dossier ${label} must be an array, found ${describeValue(value)}`);
     }
     return value;
 }
 
-function readNonBlankString(label: string, value: unknown): string {
+export function readNonBlankString(label: string, value: unknown): string {
     if (typeof value !== 'string' || value.trim() === '') {
         fail(`review dossier ${label} must be a non-blank string, found ${describeValue(value)}`);
     }
@@ -279,7 +279,7 @@ export function readReviewFindingSources(value: unknown, label: string): ReviewF
     return readFindingSourceBindings(value, label, readPublicationSafeString);
 }
 
-function readPositiveInteger(label: string, value: unknown): number {
+export function readPositiveInteger(label: string, value: unknown): number {
     if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
         fail(`review dossier ${label} must be a positive safe integer, found ${describeValue(value)}`);
     }
@@ -293,7 +293,7 @@ function readNonNegativeInteger(label: string, value: unknown): number {
     return value;
 }
 
-function assertExactKeys(record: Record<string, unknown>, allowed: readonly string[], label: string): void {
+export function assertExactKeys(record: Record<string, unknown>, allowed: readonly string[], label: string): void {
     const actual = Object.keys(record).sort().join(',');
     const expected = [...allowed].sort().join(',');
     if (actual !== expected) {
@@ -425,7 +425,7 @@ function readEvent(
     };
 }
 
-function readEventRecord(value: unknown, label: string, withChain: boolean): ReadEventRecord {
+export function readEventRecord(value: unknown, label: string, withChain: boolean): ReadEventRecord {
     if (!isRecord(value)) {
         fail(`review dossier ${label} must be an object, found ${describeValue(value)}`);
     }
@@ -461,7 +461,7 @@ function readEvidenceEntry(value: unknown, index: number): ReviewEvidence {
     };
 }
 
-function readEvidence(value: unknown): ReviewEvidence[] {
+export function readEvidence(value: unknown): ReviewEvidence[] {
     return readArray('evidence', value).map(readEvidenceEntry);
 }
 
@@ -543,7 +543,7 @@ function assertTotalMaps(payload: DossierPayload): void {
     }
 }
 
-function assertEvidenceSafe(evidence: readonly ReviewEvidence[], limitations: readonly string[]): void {
+export function assertEvidenceSafe(evidence: readonly ReviewEvidence[], limitations: readonly string[]): void {
     for (const [index, entry] of evidence.entries()) {
         for (const field of EVIDENCE_KEYS) {
             assertPublicationSafeEvidence(`evidence[${index}].${field}`, [entry[field]]);
@@ -552,7 +552,7 @@ function assertEvidenceSafe(evidence: readonly ReviewEvidence[], limitations: re
     assertPublicationSafeEvidence('limitations', limitations);
 }
 
-function verifyEventChain(records: readonly ReadEventRecord[]): ReviewDossierEventRecord[] {
+export function verifyEventChain(records: readonly ReadEventRecord[]): ReviewDossierEventRecord[] {
     const chained: ReviewDossierEventRecord[] = [];
     let previousDigest = GENESIS_DIGEST;
     for (const [index, record] of records.entries()) {

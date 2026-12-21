@@ -70,11 +70,10 @@ export const scanWorkerCommand = (helperPath: string): ScanWorkerCommand => ({
  * The environment variable assignment that hands the leaf launch command to
  * the Rust scan policy.
  *
- * A plain object rather than a side effect on `process.env`: this is the pure
- * core {@link publishScanWorkerLaunch}, its one caller, applies to the main
- * process's own environment. The forked scan-supervisor process never calls
- * this directly — it inherits the published key through `main.ts`'s
- * `...process.env` spread when it forks.
+ * A plain object rather than a side effect on `process.env`:
+ * {@link publishScanWorkerLaunch} applies this to the main process's own
+ * environment, and `main.ts` also reads it directly to seed `buildScanWorkerEnv`
+ * when forking the scan-supervisor process (which never calls this directly).
  */
 export const scanWorkerLaunchEnvironment = (helperPath: string): { readonly [SCAN_WORKER_COMMAND_ENV]: string } => ({
     [SCAN_WORKER_COMMAND_ENV]: JSON.stringify(scanWorkerCommand(helperPath)),

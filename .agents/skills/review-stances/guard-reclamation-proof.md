@@ -23,7 +23,7 @@ Historical reviewer prompts and tiers are unestablished unless a probe says othe
    and only a cwd or open file under owned storage, including after the payload moves into a claim. Require OS
    file-use evidence, complete same-UID coverage, and retention for empty process output, missing utilities, and
    denied or partial fields.
-3. **Linux descriptor closure and terminal file proof.** Runs: CI; the reviewer reads the Review tooling unit
+3. **Linux descriptor closure and terminal file proof.** Read the Review tooling unit
    suite job on the head. Include the scanner's own enumeration descriptor and a genuinely recreated slot; check
    presence without re-enumerating the directory; unavailable metadata retains. Probe terminal file proof with a
    real unreaped child and a zombie leader with live threads: require matching PID, thread group, four UIDs and
@@ -33,7 +33,7 @@ Historical reviewer prompts and tiers are unestablished unless a probe says othe
    started before the supervisor that created the storage (read live, or from its recorded start ticks during
    recovery), which inherited nothing from it. That start time does not prove it never opens a storage path it is
    later handed.
-4. **Hosted test isolation must not excuse production inspection.** Runs: CI; the reviewer reads the Unit suite
+4. **Hosted test isolation must not excuse production inspection.** Read the Unit suite
    jobs' Prepare isolated unit account step and shard results on the head. Prove the account's UID unused before
    install, every runtime identity field unprivileged, groups and capabilities cleared, private storage owned.
    Attack denied same-test-UID consumers before worker concurrency and require actual retention followed by
@@ -42,7 +42,7 @@ Historical reviewer prompts and tiers are unestablished unless a probe says othe
    negative stat as a missing module, so admit source and the full tool closure under the actual identity before
    importing source. A private execution copy keeps the exact checked-out HEAD, all refs and history without
    shared object inodes; leave runner ancestry and action cleanup unchanged.
-5. **Foreign same-UID processes must not be attributed to every run (#5274).** Runs: CI; the reviewer reads the
+5. **Foreign same-UID processes must not be attributed to every run (#5274).** Read the
    Review tooling unit suite job on the head. A Linux census proven only in a fresh isolated account missed the
    runner account's long-lived same-UID process with EACCES on `/proc/<pid>/cwd`, which made every cleanup unknown
    and reported `leak`. Run a guarded no-op in a populated Linux account beside an uninspectable process that
@@ -72,7 +72,7 @@ Historical reviewer prompts and tiers are unestablished unless a probe says othe
    and ignore an unrelated newcomer and another account's launchd children. Never merge partial catalogs or extend
    the deadline. Restoring a fixed observation cap on Darwin must fail the alternating-omission case.
    Convergence under natural process churn is a measurement the author owns with repeated guarded real specs.
-8. **A documented `LINK` vnode type must not invalidate the census (#5274).** Runs: author. The parser omitted
+8. **A documented `LINK` vnode type must not invalidate the census (#5274).** The parser omitted
    lsof's `LINK` type, so a same-UID capture with an absolute `LINK` outside guarded storage refused the whole
    catalog as `unknown-file-type`. The author opens a private symlink with Darwin `O_SYMLINK` and records its
    installed lsof record as the fixture. The reviewer runs the owning spec with that fixture: a complete catalog

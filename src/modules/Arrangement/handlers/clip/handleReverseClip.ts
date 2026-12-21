@@ -10,6 +10,7 @@ import { findReversedBufferIdRefusal } from '../../useCases/clipEditing/findReve
 import { reverseClip } from '../../useCases/clipEditing/reverseClip';
 import { reversedClipAudioOffsetBeats } from '../../useCases/clipEditing/reversedClipAudioOffsetBeats';
 import { reversedClipAudioSource } from '../../useCases/clipEditing/reversedClipAudioSource';
+import { reversedClipConsumedLengthBeats } from '../../useCases/clipEditing/reversedClipConsumedLengthBeats';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { liveTempoTimeline } from '../../useCases/liveTempoTimeline';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
@@ -39,7 +40,7 @@ function resolveReversedSource(clip: Clip) {
     return {
         audioOffsetBeats: reversedClipAudioOffsetBeats({
             audioOffsetBeats: clip.audioOffsetBeats ?? 0,
-            clipLengthBeats: clip.endBeat - clip.startBeat,
+            clipLengthBeats: reversedClipConsumedLengthBeats(clip, clipTempo, liveTempoTimeline.secondsAtBeat),
             bufferLength: buffer.length,
             sampleRate: buffer.sampleRate,
             tempo: clipTempo,
