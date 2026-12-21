@@ -933,4 +933,55 @@ describe('yeastStore', () => {
 
         expect(rate).toBe(99);
     });
+
+    it('keeps a hydrated peer processor when another pending aborts', () => {
+        seedYeastDevices(DEVICE_ID, SECOND_DEVICE_ID);
+        setActiveYeastDevice(DEVICE_ID);
+        yeastStore.set({ processors: [ratedProcessor('chord-a', 8)], uiLevel: 1 });
+        flushAutomergeStorageWrites();
+        setActiveYeastDevice(SECOND_DEVICE_ID);
+        yeastStore.set({ processors: [ratedProcessor('arp-b', 8)], uiLevel: 1 });
+        flushAutomergeStorageWrites();
+        setActiveYeastDevice(DEVICE_ID);
+
+        const first = runWithAutomergeStorageTransaction(undefined, () => {
+            yeastStore.set({ processors: [ratedProcessor('chord-a', 10)], uiLevel: 1 });
+        });
+        expect(yeastStore.value?.processors.map((entry) => entry.id)).toEqual(['chord-a']);
+
+        document = change(document, (draft) => {
+            const slot = draft.yeast as {
+                racks: Record<string, { processors: Record<string, unknown> }>;
+            };
+            const rack = slot.racks[DEVICE_ID];
+            if (!rack) {
+                throw new Error('Expected the first device rack');
+            }
+            rack.processors['peer-a'] = {
+                deleted: false,
+                order: 1,
+                value: ratedProcessor('peer-a', 3),
+            };
+        });
+        yeastStore.hydrate();
+        expect(yeastStore.value?.processors.map((entry) => entry.id).toSorted()).toEqual(['chord-a', 'peer-a']);
+
+        const second = runWithAutomergeStorageTransaction(undefined, () => {
+            yeastStore.set({
+                processors: [ratedProcessor('chord-a', 12), ratedProcessor('peer-a', 3)],
+                uiLevel: 1,
+            });
+        });
+        second.abort();
+
+        expect(yeastStore.value?.processors.map((entry) => entry.id).toSorted()).toEqual(['chord-a', 'peer-a']);
+        expect(
+            readYeastRack(DEVICE_ID)
+                .processors.map((entry) => entry.id)
+                .toSorted()
+        ).toEqual(['chord-a', 'peer-a']);
+        expect(yeastStore.value?.processors.find((entry) => entry.id === 'chord-a')?.params?.rate_denom).toBe(10);
+
+        first.abort();
+    });
 });

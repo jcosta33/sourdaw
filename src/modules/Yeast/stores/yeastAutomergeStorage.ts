@@ -122,12 +122,10 @@ function normalizeProcessor(value: unknown): YeastProcessorInfo | null {
 }
 
 /**
- * Validate and de-duplicate, keeping each id's LAST occurrence but its FIRST
- * position — a `Map` never moves an existing key on re-`set`. Order here is
- * "whatever order the caller supplied it in", not a canonical one: callers
- * that need a specific order (a fresh encode, a decode from stored `order`
- * fields) impose it themselves. Resorting here unconditionally is what
- * silently discarded every reorder before this module tracked `order`.
+ * Validate and de-duplicate, keeping each id's LAST occurrence but its FIRST position — a `Map` never moves an existing
+ * key on re-`set`. Order here is "whatever order the caller supplied it in", not a canonical one: callers that need a
+ * specific order (a fresh encode, a decode from stored `order` fields) impose it themselves. Resorting here
+ * unconditionally is what silently discarded every reorder before this module tracked `order`.
  */
 function normalizeProcessors(values: unknown): YeastProcessorInfo[] {
     if (!Array.isArray(values)) {
@@ -177,11 +175,9 @@ function isSlotCrdtState(value: unknown): value is YeastSlotCrdtState {
 }
 
 /**
- * One device's rack exactly as a root document stores it — undecoded, so the
- * read touches no adapter state — or `undefined` when the slot holds none for
- * that device. A slot not keyed by device (a legacy single rack, or a format
- * this build cannot read) stands whole for every device's rack, since any
- * device may adopt it.
+ * One device's rack exactly as a root document stores it — undecoded, so the read touches no adapter state — or
+ * `undefined` when the slot holds none for that device. A slot not keyed by device (a legacy single rack, or a format
+ * this build cannot read) stands whole for every device's rack, since any device may adopt it.
  */
 export function readStoredYeastRack(rootDocument: Readonly<Record<string, unknown>>, deviceId: string): unknown {
     const slot = rootDocument[YEAST_SLOT_KEY];
@@ -213,11 +209,9 @@ export function holdsLegacyYeastRack(rootDocument: Readonly<Record<string, unkno
 }
 
 /**
- * Slot versions this build reads: v2 (current) and v1 (the project-wide
- * single-rack slot main ships — the migration source, parked by
- * {@link parseSlot}). A versionless record is pre-v1 and also parks. Anything
- * else is a future format this build cannot interpret; failing loudly beats
- * writing a flattened rack back over it.
+ * Slot versions this build reads: v2 (current) and v1 (the project-wide single-rack slot main ships — the migration
+ * source, parked by {@link parseSlot}). A versionless record is pre-v1 and also parks. Anything else is a future format
+ * this build cannot interpret; failing loudly beats writing a flattened rack back over it.
  */
 function isSupportedLegacySlotVersion(version: unknown): boolean {
     return version === YEAST_SLOT_SCHEMA_VERSION || version === 1;
@@ -382,11 +376,9 @@ export type YeastAutomergeStorageView = {
      */
     withRackWrittenForDevice(deviceId: string, processors: readonly YeastProcessorInfo[], write: () => void): void;
     /**
-     * Every device id the adapter holds a rack for — document-decoded and
-     * locally written alike, including the parked legacy key. The union the
-     * whole-project readers (groove-assignment reconcile) iterate; unlike a
-     * track-store enumeration it also covers devices that live only in
-     * stored arrangements.
+     * Every device id the adapter holds a rack for — document-decoded and locally written alike, including the parked
+     * legacy key. The union the whole-project readers (groove-assignment reconcile) iterate; unlike a track-store
+     * enumeration it also covers devices that live only in stored arrangements.
      */
     listRackDeviceIds(): string[];
 };
@@ -632,7 +624,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         },
         // Re-decode on abort and rebuild pending views from the current racks and remaining journals.
         reprojectCommittedOnAbort: true,
-        reprojectPendingView: () => buildStoredViewState(projectedDeviceId ?? null),
+        reprojectPendingView: () => buildRebasedPendingView(projectedDeviceId ?? null),
         // Audit CC-2 — projection default for a document without this slot, so
         // hydrate never writes the previous project's cache back into truth.
         hydrateMissing: () => {
@@ -753,6 +745,13 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
     /** A device's rack as stored, with its still-pending write laid over it. */
     function buildStoredViewState(deviceId: string | null): YeastState {
         const pending = deviceId === null ? undefined : lastPendingRackWrite(deviceId);
+        return buildViewState(pending ? encodeRack(pending) : resolveRackFor(deviceId));
+    }
+
+    /** Rebuild the pending view over the current decoded racks for the abort projection. */
+    function buildRebasedPendingView(deviceId: string | null): YeastState {
+        const rebased = rebaseRackWriteIntents(pendingRackWrites(), (id) => decodeProcessors(resolveRackFor(id)));
+        const pending = deviceId === null ? undefined : lastDeviceRackWrite(rebased, deviceId);
         return buildViewState(pending ? encodeRack(pending) : resolveRackFor(deviceId));
     }
 
