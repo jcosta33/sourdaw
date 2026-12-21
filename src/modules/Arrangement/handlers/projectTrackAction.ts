@@ -185,6 +185,21 @@ function projectUnfreeze(_action: ActionOf<'unfreezeTrack'>, projected: Track): 
     projected.freezeState = { status: 'unfrozen' };
 }
 
+function projectRestoreFreezeState(action: ActionOf<'restoreFreezeState'>, projected: Track): void {
+    // The handler writes the whole replacement aggregate, so a later device guard
+    // in the same replay batch must see the restored frozen state, not the
+    // pre-batch one.
+    const replacement = action.payload.replacement;
+    projected.frozen = replacement.frozen;
+    projected.frozenBufferId = replacement.frozenBufferId;
+    projected.freezeState = {
+        ...replacement.freezeState,
+        ...(replacement.freezeState.renderSettings === undefined
+            ? {}
+            : { renderSettings: { ...replacement.freezeState.renderSettings } }),
+    };
+}
+
 // Every action type states how it changes the projected track: a new action does not compile until it does.
 export const trackProjectionByActionType: {
     readonly [Type in AppActionType]: (action: ActionOf<Type>, projected: Track) => void;
@@ -215,7 +230,7 @@ export const trackProjectionByActionType: {
     armTrack: keepTrack,
     freezeTrack: projectFreeze,
     unfreezeTrack: projectUnfreeze,
-    restoreFreezeState: keepTrack,
+    restoreFreezeState: projectRestoreFreezeState,
     flattenTrack: keepTrack,
     bounceInPlace: keepTrack,
     reorderTrack: keepTrack,

@@ -78,6 +78,7 @@ describe('projectTrackAction', () => {
                 'restoreTrackHeights',
                 'freezeTrack',
                 'unfreezeTrack',
+                'restoreFreezeState',
             ].sort()
         );
     });
@@ -119,6 +120,42 @@ describe('projectTrackAction', () => {
             { type: 'unfreezeTrack', payload: { trackId: 't' } },
         ]);
         expect(unfrozen.frozen).toBe(false);
+    });
+
+    it('projects a restoreFreezeState as the whole replacement freeze aggregate', () => {
+        const replacement: Extract<AppAction, { type: 'restoreFreezeState' }>['payload']['replacement'] = {
+            frozen: true,
+            frozenBufferId: 'freeze-buffer-1',
+            freezeState: {
+                status: 'frozen',
+                freezeId: 'freeze-1',
+                frozenBufferId: 'freeze-buffer-1',
+                sourceContentHash: 'hash-1',
+                compensationSeconds: 0.125,
+                renderSettings: {
+                    sampleRate: 48000,
+                    bitDepth: 32,
+                    channelCount: 2,
+                    tailLengthSeconds: 1.5,
+                    bakeVersion: 1,
+                },
+                renderedAt: 1700000000000,
+            },
+        };
+        const restored = project([
+            {
+                type: 'restoreFreezeState',
+                payload: {
+                    trackId: 't',
+                    expected: { frozen: false, freezeState: { status: 'unfrozen' } },
+                    replacement,
+                },
+            },
+        ]);
+        expect(restored.frozen).toBe(true);
+        expect(restored.frozenBufferId).toBe('freeze-buffer-1');
+        expect(restored.freezeState).toEqual(replacement.freezeState);
+        expect(restored.freezeState.renderSettings).not.toBe(replacement.freezeState.renderSettings);
     });
 
     it('adds, adjusts and removes a send', () => {
