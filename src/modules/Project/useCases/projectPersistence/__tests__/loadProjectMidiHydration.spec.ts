@@ -1,4 +1,4 @@
-import { change, from, type Doc } from '@automerge/automerge';
+import { change, from, toJS, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -8,7 +8,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { markerStore, type MarkerStoreState } from '#/modules/Arrangement/stores';
+import { markerStore, trackStore, type MarkerStoreState } from '#/modules/Arrangement/stores';
 import { projectCrdtToStores } from '#/modules/CrdtDocument/useCases';
 import { LEGACY_MIDI_PROBABILITY_SEED, midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
 
@@ -164,6 +164,74 @@ describe('project-load MIDI hydration', () => {
 
         expect(markerStore.value).toEqual(persisted);
         expect(readMarkerDocument(peer)).toEqual(persisted);
+    });
+
+    it('clears structurally invalid persisted MIDI routes when the CRDT track slot is projected', () => {
+        const persistedTracks = {
+            tracks: [
+                { id: 'missing-destination', name: 'Missing destination', kind: 'midi', midiOutputTrackId: 'deleted' },
+                { id: 'cycle-a', name: 'Cycle A', kind: 'midi', midiOutputTrackId: 'cycle-b' },
+                { id: 'cycle-b', name: 'Cycle B', kind: 'midi', midiOutputTrackId: 'cycle-a' },
+                { id: 'cycle-tail', name: 'Cycle tail', kind: 'midi', midiOutputTrackId: 'cycle-a' },
+                {
+                    id: 'to-disabled',
+                    name: 'To disabled',
+                    kind: 'midi',
+                    midiOutputTrackId: 'disabled-destination',
+                },
+                {
+                    id: 'disabled-destination',
+                    name: 'Disabled destination',
+                    kind: 'midi',
+                    disabled: true,
+                    midiOutputTrackId: null,
+                },
+                { id: 'to-frozen', name: 'To frozen', kind: 'midi', midiOutputTrackId: 'frozen-destination' },
+                {
+                    id: 'frozen-destination',
+                    name: 'Frozen destination',
+                    kind: 'midi',
+                    frozen: true,
+                    freezeState: { status: 'frozen', freezeId: 'fz', frozenBufferId: 'fb' },
+                    midiOutputTrackId: null,
+                },
+                { id: 'valid-source', name: 'Valid source', kind: 'midi', midiOutputTrackId: 'valid-destination' },
+                { id: 'valid-destination', name: 'Valid destination', kind: 'midi', midiOutputTrackId: null },
+            ],
+            selectedTrackId: null,
+        };
+        const peer = createPeer(from<RootDocument>({ tracks: persistedTracks }));
+        configureAutomergeStoragePort(peer.port);
+
+        resetModuleStoresToDefault({
+            resetGrooveTemplates: false,
+            resetMidiState: false,
+            resetYeastState: false,
+        });
+        projectCrdtToStores({ resetProjections: true });
+
+        const routes = Object.fromEntries(
+            (trackStore.value?.tracks ?? []).map((track) => [track.id, track.midiOutputTrackId])
+        );
+        expect(routes).toEqual({
+            'missing-destination': null,
+            'cycle-a': null,
+            'cycle-b': null,
+            'cycle-tail': null,
+            'to-disabled': 'disabled-destination',
+            'disabled-destination': null,
+            'to-frozen': 'frozen-destination',
+            'frozen-destination': null,
+            'valid-source': 'valid-destination',
+            'valid-destination': null,
+        });
+        // The projection sanitizes its read model; it must not rewrite the
+        // loaded CRDT document, and re-projecting gives the same repaired view.
+        expect(toJS(peer.getDoc()).tracks).toEqual(persistedTracks);
+        projectCrdtToStores({ resetProjections: true });
+        expect(
+            Object.fromEntries((trackStore.value?.tracks ?? []).map((track) => [track.id, track.midiOutputTrackId]))
+        ).toEqual(routes);
     });
 
     it('projects the deterministic legacy default without writing a missing MIDI slot', () => {
