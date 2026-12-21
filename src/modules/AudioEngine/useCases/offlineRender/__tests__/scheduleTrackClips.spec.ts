@@ -4556,6 +4556,8 @@ describe('scheduleTrackClips — MIDI output routing', () => {
         const destEntry: DeviceNodeEntry = {
             deviceId: 'lev-1',
             deviceType: 'levain',
+            contributesAudio: true,
+            node: {} as DeviceNodeEntry['node'],
             instrumentControls: { noteOn: vi.fn(), noteOff: vi.fn() },
             strategy: {
                 kind: 'levain',
@@ -4677,10 +4679,12 @@ describe('scheduleTrackClips — MIDI output routing', () => {
                 'clip-b': [{ id: 'bb', value: 2048, beat: 0, channel: 0 }],
             },
         };
-        const projectChannelBendSpy = vi.fn(() => []);
+        const projectChannelBendSpy = vi.fn((_input: unknown) => []);
         const destEntry: DeviceNodeEntry = {
             deviceId: 'lev-1',
             deviceType: 'levain',
+            contributesAudio: true,
+            node: {} as DeviceNodeEntry['node'],
             instrumentControls: { noteOn: vi.fn(), noteOff: vi.fn() },
             strategy: {
                 kind: 'levain',

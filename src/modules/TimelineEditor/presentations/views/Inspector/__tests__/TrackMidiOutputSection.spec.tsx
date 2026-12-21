@@ -5,7 +5,7 @@ import { TrackMidiOutputSection } from '../TrackMidiOutputSection';
 
 import type { Track } from '../../../../models/TrackViewTypes';
 
-const mockExecuteUserAppAction = vi.fn(async () => undefined);
+const mockExecuteUserAppAction = vi.fn(async (..._args: unknown[]) => undefined);
 const mockToggleChordTrackFollow = vi.fn();
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => {

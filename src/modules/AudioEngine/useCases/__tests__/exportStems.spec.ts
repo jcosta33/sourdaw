@@ -2137,10 +2137,9 @@ describe('exportStems — option parsing, validation & control flow', () => {
 
             it('passes full project allTracks with routed MIDI sources while preserving frozen Toaster pad clip overrides', async () => {
                 const toasterParent: Track = {
-                    ...stemTrack,
-                    id: 'toaster-parent',
+                    ...storeTrack('toaster-parent', 'master', [latentDevice('toaster-1', 'toaster')]),
+                    kind: 'midi',
                     name: 'Toaster',
-                    devices: [latentDevice('toaster-1', 'toaster')],
                 };
                 const frozenPad: Track = {
                     ...storeTrack('frozen-pad', 'master', []),
