@@ -10,18 +10,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const actionHistoryFills = vi.hoisted(() => [] as unknown[]);
 
-async function mockCommandUseCases(importOriginal: () => Promise<typeof import('#/modules/Command/useCases')>) {
-    const original = await importOriginal();
-    return {
-        ...original,
-        setActionHistoryMetadataPort: (port: Parameters<typeof original.setActionHistoryMetadataPort>[0]) => {
-            actionHistoryFills.push(port);
-            original.setActionHistoryMetadataPort(port);
-        },
+type ActionHistoryMetadataSetter = typeof import('#/modules/Command/useCases').setActionHistoryMetadataPort;
+
+function recordActionHistoryFill(forward: ActionHistoryMetadataSetter): ActionHistoryMetadataSetter {
+    return (port) => {
+        actionHistoryFills.push(port);
+        forward(port);
     };
 }
 
-vi.mock('#/modules/Command/useCases', (importOriginal) => mockCommandUseCases(importOriginal));
+vi.mock('#/modules/Command/useCases', async (importOriginal) => {
+    const original = await importOriginal<typeof import('#/modules/Command/useCases')>();
+    return {
+        ...original,
+        setActionHistoryMetadataPort: recordActionHistoryFill(original.setActionHistoryMetadataPort),
+    };
+});
 
 async function loadModules() {
     const [registrar, command, crdtDocument, inspection] = await Promise.all([
@@ -66,7 +70,13 @@ const unfilledModules = await loadModules();
 vi.resetModules();
 // resetModules keeps a mock factory's cached module, so re-register it to give
 // the registered graph its own fresh Command ports.
-vi.doMock('#/modules/Command/useCases', (importOriginal) => mockCommandUseCases(importOriginal));
+vi.doMock('#/modules/Command/useCases', async (importOriginal) => {
+    const original = await importOriginal<typeof import('#/modules/Command/useCases')>();
+    return {
+        ...original,
+        setActionHistoryMetadataPort: recordActionHistoryFill(original.setActionHistoryMetadataPort),
+    };
+});
 const filledModules = await loadModules();
 
 describe('registerCommandPorts', () => {
