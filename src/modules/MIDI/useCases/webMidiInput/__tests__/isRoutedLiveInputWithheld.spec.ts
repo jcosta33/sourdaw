@@ -101,4 +101,29 @@ describe('isRoutedLiveInputWithheld', () => {
         bus.disabled = true;
         expect(isRoutedLiveInputWithheld(create_track_state([parent, muted_child, bus]), 'child')).toBe(true);
     });
+
+    it('withholds an unmuted routed source when its Toaster-child destination is muted', () => {
+        const parent = create_track({ id: 'parent', devices: [create_device({ id: 'toaster-1', type: 'toaster' })] });
+        const muted_child = create_track({ id: 'child', parent_id: 'parent', muted: true });
+        const source = create_track({ id: 'source', midiOutputTrackId: 'child' });
+
+        expect(isRoutedLiveInputWithheld(create_track_state([parent, muted_child, source]), 'source')).toBe(true);
+    });
+
+    it('matches the destination child’s pre-fader cue-send semantics', () => {
+        const parent = create_track({ id: 'parent', devices: [create_device({ id: 'toaster-1', type: 'toaster' })] });
+        const bus = create_track({ id: 'bus-1', kind: 'bus' });
+        const muted_child = create_track({
+            id: 'child',
+            parent_id: 'parent',
+            muted: true,
+            sends: [{ busId: 'bus-1', level: 1, preFader: true }],
+        });
+        const source = create_track({ id: 'source', midiOutputTrackId: 'child' });
+        const state = create_track_state([parent, muted_child, source, bus]);
+
+        expect(isRoutedLiveInputWithheld(state, 'source')).toBe(false);
+        bus.disabled = true;
+        expect(isRoutedLiveInputWithheld(state, 'source')).toBe(true);
+    });
 });

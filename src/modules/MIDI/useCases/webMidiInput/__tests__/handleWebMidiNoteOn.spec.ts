@@ -3033,6 +3033,102 @@ describe('handleWebMidiNoteOn', () => {
         );
     });
 
+    describe('a routed source into a Toaster child destination', () => {
+        it('withholds the routed source when the Toaster child destination is muted', async () => {
+            const toaster_note_on = vi.fn();
+            const strip = {
+                gainNode: {},
+                deviceNodes: [
+                    {
+                        type: 'toaster',
+                        deviceId: 'toaster-1',
+                        toasterControls: { ready: true, noteOn: toaster_note_on },
+                    },
+                ],
+            };
+            ensure_track_strip.mockReturnValue(strip);
+            get_track_strip.mockReturnValue(strip);
+            target_track_id.value = 'source';
+            const fn = handleWebMidiNoteOn._factory(
+                make_dependencies({
+                    getTrackStoreState: () => ({
+                        tracks: [
+                            { id: 'parent', devices: [{ id: 'toaster-1', type: 'toaster' }] },
+                            {
+                                id: 'child',
+                                parentId: 'parent',
+                                kind: 'midi',
+                                muted: true,
+                                devices: [],
+                                sends: [],
+                            },
+                            {
+                                id: 'source',
+                                kind: 'midi',
+                                midiOutputTrackId: 'child',
+                                devices: [],
+                                sends: [],
+                            },
+                        ],
+                        selectedTrackId: 'source',
+                    }),
+                })
+            );
+
+            await fn(0, 60, 100);
+
+            expect(toaster_note_on).not.toHaveBeenCalled();
+            expect(activeNotes.has(createWebMidiNoteKey(0, 60))).toBe(true);
+        });
+
+        it('keeps a muted Toaster child destination sounding through its enabled pre-fader cue send', async () => {
+            const toaster_note_on = vi.fn();
+            const strip = {
+                gainNode: {},
+                deviceNodes: [
+                    {
+                        type: 'toaster',
+                        deviceId: 'toaster-1',
+                        toasterControls: { ready: true, noteOn: toaster_note_on },
+                    },
+                ],
+            };
+            ensure_track_strip.mockReturnValue(strip);
+            get_track_strip.mockReturnValue(strip);
+            target_track_id.value = 'source';
+            const fn = handleWebMidiNoteOn._factory(
+                make_dependencies({
+                    getTrackStoreState: () => ({
+                        tracks: [
+                            { id: 'parent', devices: [{ id: 'toaster-1', type: 'toaster' }] },
+                            {
+                                id: 'child',
+                                parentId: 'parent',
+                                kind: 'midi',
+                                muted: true,
+                                devices: [],
+                                sends: [{ busId: 'bus-1', level: 1, preFader: true }],
+                            },
+                            { id: 'bus-1', kind: 'bus', disabled: false, devices: [], sends: [] },
+                            {
+                                id: 'source',
+                                kind: 'midi',
+                                midiOutputTrackId: 'child',
+                                devices: [],
+                                sends: [],
+                            },
+                        ],
+                        selectedTrackId: 'source',
+                    }),
+                })
+            );
+
+            await fn(0, 60, 100);
+
+            expect(toaster_note_on).toHaveBeenCalledExactlyOnceWith(0, 100, 60, LIVE_DISPATCH_FRAME);
+        });
+    });
+
     // Note-off and panic release the very node the note-on played. With two
     // nodes of one kind and the receiver's own not yet built, the note plays
     // the other; a lookup by kind or by the receiver's id after its node is
