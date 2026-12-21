@@ -17,6 +17,10 @@ function contextFor(action: AppAction, prefix: readonly AppAction[] = []) {
     return { actions: [...prefix, action], actionIndex: prefix.length };
 }
 
+function alternativeStateSnapshot(id: string, clips: Track['clips']) {
+    return { id, clips };
+}
+
 function seed(tracks: readonly Track[], ghostClips: Track['clips'] = []): void {
     setTrackStoreState({ ...defaultTrackState, tracks: [...tracks], ghostClips: [...ghostClips] });
 }
@@ -787,14 +791,14 @@ describe('hasProjectEntityIdCollision', () => {
                 trackId: 'track-live',
                 expected: {
                     alternatives: [
-                        { id: 'alt-state-old-active', name: 'Old Active', clips: [oldActiveClip] },
-                        { id: 'alt-state-old-inactive', name: 'Old Inactive', clips: [oldInactiveClip] },
+                        alternativeStateSnapshot('alt-state-old-active', [oldActiveClip]),
+                        alternativeStateSnapshot('alt-state-old-inactive', [oldInactiveClip]),
                     ],
                     activeAlternativeId: 'alt-state-old-active',
                     clips: [oldActiveClip],
                 },
                 replacement: {
-                    alternatives: [{ id: 'alt-state-new-active', name: 'New Active', clips: [newActiveClip] }],
+                    alternatives: [alternativeStateSnapshot('alt-state-new-active', [newActiveClip])],
                     activeAlternativeId: 'alt-state-new-active',
                     clips: [newActiveClip],
                 },

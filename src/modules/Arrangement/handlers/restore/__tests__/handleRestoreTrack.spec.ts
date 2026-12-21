@@ -1802,7 +1802,7 @@ describe('handleRestoreTrack', () => {
             const row = storeTrackRow();
             const { trackParentId: _dropped, ...payload } = captureWithMembers(row);
 
-            expect(payload.trackParentId).toBeUndefined();
+            expect('trackParentId' in payload).toBe(false);
             expectRestored({ type: 'restoreTrack', payload: payload as RestoreTrackPayload }, row);
         });
 
