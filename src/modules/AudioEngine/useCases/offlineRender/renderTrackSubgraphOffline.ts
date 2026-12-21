@@ -54,6 +54,15 @@ function readAdjustmentLayers(captured: CapturedAdjustmentLayers | null) {
     return captured?.adjustmentLayers ?? readOfflineAdjustmentLayerSnapshot();
 }
 
+function audioRenderTracksFor(
+    renderTracks: readonly Track[],
+    targetTrackId: string,
+    midiOnlyTrackIds: readonly string[] | undefined
+): readonly Track[] {
+    const midiOnlyIds = new Set(midiOnlyTrackIds ?? []);
+    return renderTracks.filter((track) => track.id === targetTrackId || !midiOnlyIds.has(track.id));
+}
+
 type RenderTrackSubgraphOfflineInput = {
     /** Track whose strip output is captured into the returned buffer. */
     targetTrackId: string;
@@ -150,7 +159,7 @@ export async function renderTrackSubgraphOffline({
     targetTrackId,
     renderTracks,
     printTrackIds = [],
-    midiOnlyTrackIds = [],
+    midiOnlyTrackIds,
     startBeat,
     endBeat,
     tailSeconds = 0,
@@ -173,8 +182,7 @@ export async function renderTrackSubgraphOffline({
     }
 
     const sampleRate = getAudioContext().sampleRate;
-    const midiOnlyIds = new Set(midiOnlyTrackIds);
-    const audioRenderTracks = renderTracks.filter((track) => track.id === targetTrackId || !midiOnlyIds.has(track.id));
+    const audioRenderTracks = audioRenderTracksFor(renderTracks, targetTrackId, midiOnlyTrackIds);
     const { renderContext, historySeconds, historyFrameCount, outputFrameCount } = resolveHistoryAwareRenderContext(
         { durationBeats, startBeat, tailSeconds, sampleRate },
         source?.project
