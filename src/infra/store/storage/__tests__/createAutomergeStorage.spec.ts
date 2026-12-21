@@ -4971,7 +4971,7 @@ describe('createAutomergeStorage', () => {
         let beforeHydrate: { count: number } | null | undefined;
         let hydrateReturn: boolean | undefined;
         let afterHydrate: { count: number } | null | undefined;
-        let storage!: ReturnType<typeof createAutomergeStorage<{ count: number }>>;
+        let storage!: ReturnType<typeof createAutomergeStorage<{ count: number } | null>>;
         configureAutomergeStoragePort({
             getDoc: (docId) => docs.get(docId),
             getSemanticMessage: () => undefined,
@@ -4993,7 +4993,7 @@ describe('createAutomergeStorage', () => {
         });
 
         const otherStorage = createAutomergeStorage<{ count: number }>('other', 'state');
-        storage = createAutomergeStorage<{ count: number }>('root', 'state', {
+        storage = createAutomergeStorage<{ count: number } | null>('root', 'state', {
             hydrateMissing: () => null,
         });
 
