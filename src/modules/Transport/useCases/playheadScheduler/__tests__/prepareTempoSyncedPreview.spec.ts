@@ -13,6 +13,8 @@ const authority = vi.hoisted(() => ({
     position: vi.fn(),
 }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    getCachedAudioBuffer: vi.fn(() => null),
+    getCompensationDelay: vi.fn(() => 0),
     readNativeEngineStatus: authority.status,
     readNativeEnginePlayheadSeconds: authority.position,
 }));

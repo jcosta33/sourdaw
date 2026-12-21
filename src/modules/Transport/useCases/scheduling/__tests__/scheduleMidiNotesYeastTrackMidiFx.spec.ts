@@ -176,6 +176,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         // exports it (audit MD-8).
         getDefaultBendRangeSemitones: () => 48,
         getNoteExpressionDimensions: () => [],
+        getCachedAudioBuffer: vi.fn(() => null),
         getCompensationDelay: vi.fn(() => 0),
         ensureTrackStrip: vi.fn(() => ({ gainNode: {}, preFaderTap: { connect: vi.fn() }, deviceNodes: [] })),
         getTrackStrip: vi.fn(),
