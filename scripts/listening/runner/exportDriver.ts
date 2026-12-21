@@ -6,7 +6,8 @@ import { parseLoopRegionLabel } from './playheadText';
 import type { ElectronApplication, Locator, Page } from 'playwright';
 
 const UI_TIMEOUT_MS = 15_000;
-const EXPORT_TIMEOUT_MS = 10 * 60_000;
+export const EXPORT_NO_PROGRESS_MS = 3 * 60_000;
+const STALL_EXCERPT_CHARS = 200;
 const POLL_MS = 500;
 const ORIGINAL_SAVE_KEY = '__listeningOriginalShowSaveDialog';
 
@@ -132,20 +133,53 @@ export async function stubSaveDialog(app: ElectronApplication, target: string): 
     };
 }
 
+export type ExportProgress = { text: string; changedAtMs: number };
+
+export type ExportVerdict =
+    | { kind: 'complete' }
+    | { kind: 'failed'; message: string }
+    | { kind: 'stalled'; message: string }
+    | { kind: 'waiting'; progress: ExportProgress };
+
+/**
+ * Decides what one poll of the export dialog means. The product's segmented render has no
+ * total time cap and aborts only on no progress, so the harness matches it: aborting an export
+ * that is still progressing is the failure mode, and a total cap cannot separate a slow export
+ * from a wedged one. The dialog text (percentages, phase labels) changes while the export
+ * advances, so only text that stays unchanged for `EXPORT_NO_PROGRESS_MS` counts as a stall.
+ */
+export function judgeExportText(text: string, previous: ExportProgress, nowMs: number): ExportVerdict {
+    const failure = /Export failed\.(.{0,300})/u.exec(text);
+    if (failure !== null) {
+        return { kind: 'failed', message: `The export failed: ${failure[1] ?? ''}` };
+    }
+    if (/Export complete\./u.test(text)) {
+        return { kind: 'complete' };
+    }
+    const progress = text === previous.text ? previous : { text, changedAtMs: nowMs };
+    if (nowMs - progress.changedAtMs > EXPORT_NO_PROGRESS_MS) {
+        return {
+            kind: 'stalled',
+            message: `The export made no progress for ${EXPORT_NO_PROGRESS_MS / 1000} s. Last dialog text: ${text.slice(0, STALL_EXCERPT_CHARS)}`,
+        };
+    }
+    return { kind: 'waiting', progress };
+}
+
 async function waitForExportOutcome(dialog: Locator): Promise<void> {
-    const deadline = Date.now() + EXPORT_TIMEOUT_MS;
-    while (Date.now() < deadline) {
+    let progress: ExportProgress = { text: '', changedAtMs: Date.now() };
+    for (;;) {
         const text = (await dialog.textContent({ timeout: UI_TIMEOUT_MS })) ?? '';
-        const failure = /Export failed\.(.{0,300})/u.exec(text);
-        if (failure !== null) {
-            throw new HarnessError(`The export failed: ${failure[1] ?? ''}`);
-        }
-        if (/Export complete\./u.test(text)) {
+        const verdict = judgeExportText(text, progress, Date.now());
+        if (verdict.kind === 'complete') {
             return;
         }
+        if (verdict.kind === 'failed' || verdict.kind === 'stalled') {
+            throw new HarnessError(verdict.message);
+        }
+        progress = verdict.progress;
         await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     }
-    throw new HarnessError(`The export did not finish within ${EXPORT_TIMEOUT_MS / 1000} s.`);
 }
 
 export type ExportRecord = { choices: ExportChoices; path: string; bytes: number };
