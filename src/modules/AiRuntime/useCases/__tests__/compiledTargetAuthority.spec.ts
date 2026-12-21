@@ -5924,4 +5924,16 @@ describe('a VCA member states its own control in a state-verb prohibition', () =
         expect(result.rejections).toEqual([]);
         expect(targetsOf(result)).toEqual([mixKeys.id]);
     });
+
+    it('refuses mute Drums when a member names Drums and the Strings VCA together', () => {
+        const result = compileAndBridge(
+            "don't mute Drums/Strings, mute Drums",
+            [trackItem('muteTrack', mixDrums, { muted: true })],
+            [],
+            vcaStateContext
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).not.toEqual([]);
+    });
 });

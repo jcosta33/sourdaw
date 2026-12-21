@@ -967,6 +967,27 @@ describe('readExplicitProtections', () => {
         ])('reads a VCA-bound state clause as resolved in "%s"', (prompt) => {
             expect(stateProtectionClauses.readResolved(prompt, context)).toHaveLength(1);
         });
+
+        it.each(["don't mute Drums/Strings", "don't mute Drums+Strings", "don't mute Drums Strings"])(
+            'does not resolve a state clause whose member mixes a track and a VCA in "%s"',
+            (prompt) => {
+                expect(stateProtectionClauses.readResolved(prompt, context)).toEqual([]);
+                expect(readExplicitProtections(prompt, context)).toEqual({
+                    ...NOTHING,
+                    protectedControls: [
+                        { trackId: keys.id, actionTypes: ['muteTrack'] },
+                        { trackId: bass.id, actionTypes: ['muteTrack'] },
+                    ],
+                });
+            }
+        );
+
+        it('does not resolve a multi-reference member when the VCA shares a track name', () => {
+            const stringsTrack = createTrack('track-strings', 'Strings');
+            const collision = { ...context, tracks: [...context.tracks, stringsTrack] };
+
+            expect(stateProtectionClauses.readResolved("don't mute Drums/Strings", collision)).toEqual([]);
+        });
     });
 
     describe('intact exempts only a quality', () => {

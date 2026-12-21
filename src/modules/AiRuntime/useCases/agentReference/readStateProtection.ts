@@ -33,12 +33,16 @@ function readVcaMemberTracks(input: {
     references: readonly NamedRange[];
     range: Range;
     vcaGroups: ReadonlyMap<string, readonly string[]>;
-}): string[] {
+}): { trackIds: string[]; ownerBinds: boolean } {
     const { slot, memberKind, references, range, vcaGroups } = input;
     if (slot.stateVerb === null || memberKind !== 'bound') {
-        return [];
+        return { trackIds: [], ownerBinds: false };
     }
-    return slotReferences.readVcaMemberTracks(references, range, vcaGroups, []);
+    const memberReferences = references.filter(
+        (reference) => reference.start >= range.start && reference.end <= range.end
+    );
+    const trackIds = slotReferences.readVcaMemberTracks(references, range, vcaGroups, []);
+    return { trackIds, ownerBinds: memberReferences.length === 1 && trackIds.length > 0 };
 }
 
 function recordVcaMember(
@@ -63,9 +67,9 @@ function recordVcaMember(
 function boundMemberOwns(
     owner: object | null,
     member: { kind: string; onlyNames?: boolean },
-    ids: readonly string[]
+    vcaOwnerBinds: boolean
 ): boolean {
-    return owner !== null || (member.kind === 'bound' && member.onlyNames === true && ids.length > 0);
+    return owner !== null || (member.kind === 'bound' && member.onlyNames === true && vcaOwnerBinds);
 }
 
 function bindVcaMemberToOwner(

@@ -321,19 +321,14 @@ function applySlotMember(
         state.reading.selection.push(selection);
         state.lastOwner = adoptControls(selection, takePendingControls(state));
     } else {
-        const vcaTrackIds = stateProtectionReading.readVcaMemberTracks({
+        const vcaTracks = stateProtectionReading.readVcaMemberTracks({
             slot,
             memberKind: member.kind,
             references,
             range,
             vcaGroups,
         });
-        applyOwnerMember(
-            state,
-            member,
-            (bound) => readBoundTrackMember(bound, references, range, trackIds),
-            vcaTrackIds
-        );
+        applyOwnerMember(state, member, (bound) => readBoundTrackMember(bound, references, range, trackIds), vcaTracks);
     }
     state.namedBefore ||= tokens.some(isBoundToken);
 }
@@ -355,7 +350,7 @@ function applyOwnerMember(
     state: SlotMemberState,
     member: MemberReading,
     readBound: (member: MemberReading) => ReturnType<typeof readBoundTrackMember>,
-    vcaTrackIds: readonly string[]
+    vcaTracks: ReturnType<typeof stateProtectionReading.readVcaMemberTracks>
 ): void {
     const pending = takePendingControls(state);
     state.lastOwner = null;
@@ -375,8 +370,8 @@ function applyOwnerMember(
     } else {
         const owner = readBound(member);
         state.reading.complete &&= owner !== null && owner.complete;
-        state.reading.everyOwnerBinds &&= stateProtectionReading.boundMemberOwns(owner, member, vcaTrackIds);
-        const vcaMember = stateProtectionReading.recordVcaMember(state.reading, member, pending, vcaTrackIds);
+        state.reading.everyOwnerBinds &&= stateProtectionReading.boundMemberOwns(owner, member, vcaTracks.ownerBinds);
+        const vcaMember = stateProtectionReading.recordVcaMember(state.reading, member, pending, vcaTracks.trackIds);
         if (owner !== null) {
             state.reading.uniqueTrackOwners &&= owner.uniqueOwner;
             state.reading.bound.push(owner.member);
