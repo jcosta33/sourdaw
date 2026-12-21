@@ -132,6 +132,18 @@ function projectTrackOutput(action: ActionOf<'setTrackOutput'>, projected: Track
     projected.outputId = action.payload.outputId;
 }
 
+function projectSetMidiOutput(action: ActionOf<'setMidiOutput'>, projected: Track): void {
+    projected.midiOutputTrackId = action.payload.destinationTrackId;
+}
+
+function projectClearMidiOutput(_action: ActionOf<'clearMidiOutput'>, projected: Track): void {
+    projected.midiOutputTrackId = null;
+}
+
+function projectRestoreMidiOutput(action: ActionOf<'restoreMidiOutput'>, projected: Track): void {
+    projected.midiOutputTrackId = action.payload.replacement;
+}
+
 function projectAddedSend(action: ActionOf<'addSend'>, projected: Track): void {
     // The send does not exist yet, so a relative request measures from
     // unity — the same reference `handleAddSend` writes against.
@@ -501,9 +513,9 @@ export const trackProjectionByActionType: {
     removeFromVca: keepTrack,
     setVcaGain: keepTrack,
     restoreLegacyVcaState: keepTrack,
-    setMidiOutput: keepTrack,
-    clearMidiOutput: keepTrack,
-    restoreMidiOutput: keepTrack,
+    setMidiOutput: projectSetMidiOutput,
+    clearMidiOutput: projectClearMidiOutput,
+    restoreMidiOutput: projectRestoreMidiOutput,
     addNotes: keepTrack,
     completeMidi: keepTrack,
     variationMidi: keepTrack,
