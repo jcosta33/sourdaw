@@ -206,7 +206,7 @@ describe('handleBypassDevice', () => {
         expect(
             handleBypassDevice.validateSessionEntry?.({
                 action,
-                inverseAction: desc.inverseAction,
+                inverseAction: desc.inverseAction ?? null,
                 redoAction: desc.redoAction,
             })
         ).toBe(true);
@@ -215,7 +215,7 @@ describe('handleBypassDevice', () => {
         expect(
             handleBypassDevice.validateSessionEntry?.({
                 action,
-                inverseAction: desc.inverseAction,
+                inverseAction: desc.inverseAction ?? null,
                 redoAction: {
                     type: 'bypassDevice',
                     payload: { deviceId: 'd1', bypassed: true, expectedBypassed: true },

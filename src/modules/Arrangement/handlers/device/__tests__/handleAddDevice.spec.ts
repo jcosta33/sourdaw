@@ -788,7 +788,7 @@ describe('handleAddDevice', () => {
         expect(
             handleAddDevice.validateSessionEntry?.({
                 action,
-                inverseAction: desc.inverseAction,
+                inverseAction: desc.inverseAction ?? null,
                 redoAction: desc.redoAction,
             })
         ).toBe(true);
@@ -800,7 +800,7 @@ describe('handleAddDevice', () => {
         expect(
             handleAddDevice.validateSessionEntry?.({
                 action,
-                inverseAction: desc.inverseAction,
+                inverseAction: desc.inverseAction ?? null,
                 redoAction: {
                     ...desc.redoAction,
                     payload: { ...desc.redoAction.payload, expectedFrozen: true },

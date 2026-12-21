@@ -472,7 +472,7 @@ describe('handleSetClipGainEnvelope', () => {
         expect(
             handleSetClipGainEnvelope.validateSessionEntry?.({
                 action: setAction,
-                inverseAction: setDesc.inverseAction,
+                inverseAction: setDesc.inverseAction ?? null,
                 redoAction: setDesc.redoAction,
             })
         ).toBe(true);
@@ -482,7 +482,7 @@ describe('handleSetClipGainEnvelope', () => {
         expect(
             handleRemoveGainEnvelopePoint.validateSessionEntry?.({
                 action: rmAction,
-                inverseAction: rmDesc.inverseAction,
+                inverseAction: rmDesc.inverseAction ?? null,
                 redoAction: rmDesc.redoAction,
             })
         ).toBe(true);
@@ -492,7 +492,7 @@ describe('handleSetClipGainEnvelope', () => {
         expect(
             handleResetClipGainEnvelope.validateSessionEntry?.({
                 action: resetAction,
-                inverseAction: resetDesc.inverseAction,
+                inverseAction: resetDesc.inverseAction ?? null,
                 redoAction: resetDesc.redoAction,
             })
         ).toBe(true);
@@ -502,7 +502,7 @@ describe('handleSetClipGainEnvelope', () => {
         expect(
             handleToggleClipGainEnvelope.validateSessionEntry?.({
                 action: toggleAction,
-                inverseAction: toggleExistingDesc.inverseAction,
+                inverseAction: toggleExistingDesc.inverseAction ?? null,
                 redoAction: toggleExistingDesc.redoAction,
             })
         ).toBe(true);
@@ -515,7 +515,7 @@ describe('handleSetClipGainEnvelope', () => {
         expect(
             handleAddGainEnvelopePoint.validateSessionEntry?.({
                 action: addNonEmptyAction,
-                inverseAction: addNonEmptyDesc.inverseAction,
+                inverseAction: addNonEmptyDesc.inverseAction ?? null,
                 redoAction: addNonEmptyDesc.redoAction,
             })
         ).toBe(true);
@@ -525,7 +525,7 @@ describe('handleSetClipGainEnvelope', () => {
         expect(
             handleToggleClipGainEnvelope.validateSessionEntry?.({
                 action: toggleAction,
-                inverseAction: toggleCreatedDesc.inverseAction,
+                inverseAction: toggleCreatedDesc.inverseAction ?? null,
                 redoAction: toggleCreatedDesc.redoAction,
             })
         ).toBe(true);
@@ -534,7 +534,7 @@ describe('handleSetClipGainEnvelope', () => {
         expect(
             handleAddGainEnvelopePoint.validateSessionEntry?.({
                 action: addNonEmptyAction,
-                inverseAction: addCreatedDesc.inverseAction,
+                inverseAction: addCreatedDesc.inverseAction ?? null,
                 redoAction: addCreatedDesc.redoAction,
             })
         ).toBe(true);
