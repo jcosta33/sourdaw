@@ -3162,15 +3162,15 @@ mod tests {
         });
         engine.set_param("current_articulation", 1.0);
         engine.note_on_with_channel_and_articulation(60, 30, 0, 1);
-        engine.note_on_with_channel_and_articulation(60, 100, 1, 1);
+        engine.note_on_with_channel_and_articulation(60, 90, 1, 1);
         render(&mut engine, 400);
 
         engine.note_off_on_channel(60, 1);
 
         assert_eq!(
             release_trigger_voices(&engine, 60),
-            vec![(3, 1, 100)],
-            "the release lookup must use the channel-1 voice's velocity (100), not the \
+            vec![(3, 1, 90)],
+            "the release lookup must use the channel-1 voice's velocity (90), not the \
              lower-velocity channel-0 voice sounding the same pitch"
         );
     }
@@ -3254,6 +3254,7 @@ mod tests {
             "the note-on's attack must still be pending before any render"
         );
 
+        engine.set_param("current_articulation", 0.0);
         engine.note_off(60);
         render(&mut engine, 400);
         engine.handle_cc(64, 0);
@@ -3303,9 +3304,22 @@ mod tests {
         engine.handle_cc(64, 127);
         engine.note_on_with_channel_and_articulation(60, 30, 0, 1);
         engine.note_on_with_channel_and_articulation(62, 100, 0, 1);
+        engine.note_on_with_channel_and_articulation(62, 30, 1, 1);
         render(&mut engine, 400);
+        let held_62_velocities: Vec<u8> = engine
+            .voice_pool
+            .voices
+            .iter()
+            .filter(|voice| voice.active && voice.held && voice.note == 62)
+            .map(|voice| voice.velocity)
+            .collect();
+        assert_eq!(
+            held_62_velocities,
+            vec![100, 30],
+            "the channel-0 velocity-100 and channel-1 velocity-30 voices at 62 must both hold"
+        );
         engine.note_off(60);
-        engine.note_off(62);
+        engine.note_off_on_channel(62, 1);
         assert!(release_trigger_voices(&engine, 60).is_empty());
         assert!(release_trigger_voices(&engine, 62).is_empty());
 
@@ -3323,7 +3337,7 @@ mod tests {
         render(&mut engine, 20);
         assert_eq!(
             release_trigger_voices(&engine, 62),
-            vec![(3, 1, 100)],
+            vec![(2, 1, 30)],
             "the staggered note must keep its own articulation and velocity in the queue"
         );
     }
