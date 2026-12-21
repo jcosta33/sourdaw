@@ -1,5 +1,6 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
 
+import { assertSameLength } from './assertSameLength';
 import { MASKED_REFERENCE_PATTERN, maskProjectReferences, PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { maskQuotedLabels } from './maskQuotedLabels';
 
@@ -11,9 +12,7 @@ const CLIP_PREFIX = 'clip';
  * literally the word "clip" is a name, so it is written as glyphs like every other masked name.
  */
 function maskClipNamePrefixes(prompt: string, masked: string): string {
-    if (prompt.length !== masked.length) {
-        throw new Error(`Chord prompt masking changed the prompt length from ${prompt.length} to ${masked.length}`);
-    }
+    assertSameLength(prompt, masked);
     return masked.replaceAll(MASKED_REFERENCE_PATTERN, (reference: string, offset: number) => {
         const isNamePrefix =
             reference.startsWith(CLIP_PREFIX) &&

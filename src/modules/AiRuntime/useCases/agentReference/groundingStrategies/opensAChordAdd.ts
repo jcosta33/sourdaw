@@ -2,7 +2,8 @@ import { CHORD_POSITION_PREPOSITION } from './chordPositionPreposition';
 import { OPENING_REQUEST_VERB } from './chordRequestVerbs';
 import { getChordVocabularyPatterns, POSITION_NUMBER } from './getChordVocabularyPatterns';
 
-const LEADING_WORDS = /^(?:(?:and then|then|and|also|now|next|ok|okay|please|can you|could you|would you)\s+)*/iu;
+export const LEADING_WORDS =
+    /^(?:(?:and then|then|and|also|now|next|ok|okay|please|can you|could you|would you)\s+)*/iu;
 /**
  * The first word of the object: a root letter in either case past one article, with an optional accidental
  * and an optional attached worded chord suffix such as m or maj7. A bare digit suffix (G7) is also a note

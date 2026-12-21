@@ -1,5 +1,6 @@
 import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
 
+import { WORD } from './chordReaderParts';
 import { normalizePromptText } from './normalizePromptText';
 import { resolveClauseActionIntent } from './resolveClauseActionIntent';
 
@@ -14,8 +15,6 @@ export type PlannedCommandOpening = {
     /** Where the phrase opens in `text`, as an offset into `text` itself (not into its normalized form). */
     index: number;
 };
-
-const WORD = /[\p{L}\p{N}]+/gu;
 
 /**
  * The intent index counts into the normalized text, which collapses runs of marks and spaces and drops the

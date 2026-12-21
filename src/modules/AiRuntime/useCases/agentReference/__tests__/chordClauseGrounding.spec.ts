@@ -14,6 +14,7 @@ import { type ProjectContext, type ProjectContextClip, type ProjectContextTrack 
 import { groundCompiledCommandBatch } from '../../groundCompiledCommandBatch';
 import { bridgeGroundedLlmToolCalls } from '../bridgeGroundedLlmToolCalls';
 import { getValueMismatchReason } from '../groundingStrategies/getValueMismatchReason';
+import { promptRequestsChords } from '../groundingStrategies/promptRequestsChords';
 
 /**
  * A chord add is grounded in the chord's own clause of the request. Every quantity and chord phrase
@@ -2518,5 +2519,268 @@ describe('round 24: a quote inside a project name pairs differently once the nam
         expect(
             observeChord("Add a C major chord at beat 4 'Guns N' Roses F major at beat 8'", "Guns N' Roses")
         ).toMatchObject(refusedAsOutside);
+    });
+});
+
+describe('the omission detector refuses a plan with no chord call only for a worded chord request', () => {
+    const OMITTED = 'chords the plan does not add';
+    const contextWith = (...names: string[]): ProjectContext => ({
+        ...fourFour,
+        tracks: [lead, ...names.map((name) => ({ ...lead, id: `track-${name.toLowerCase()}`, name }))],
+    });
+
+    /** Whether grounding refused the plan for leaving out the chords the prompt asks for. */
+    function refusesAsOmitted(calls: readonly PlannedCall[], prompt: string, context = fourFour): boolean {
+        return JSON.stringify(ground(calls, prompt, context).rejections).includes(OMITTED);
+    }
+
+    type NoteArguments = { pitch: number; startBeat: number; duration: number };
+    const note = (pitch: number, startBeat: number): NoteArguments => ({ pitch, startBeat, duration: 1 });
+    const addNotes = (...notes: readonly NoteArguments[]): PlannedCall => ({
+        name: 'addNotes',
+        arguments: { clipId: 'clip-song', notes },
+    });
+    const insertNotes = (...notes: readonly NoteArguments[]): PlannedCall => ({
+        name: 'editMidiNotes',
+        arguments: { clipId: 'clip-song', operations: notes.map((entry) => ({ type: 'insert', note: entry })) },
+    });
+
+    it('B1-1 grounds "Transpose the chords up an octave" beside a transpose', () => {
+        expect(
+            refusesAsOmitted(
+                [{ name: 'transposeNotes', arguments: { clipId: 'clip-song', semitones: 12 } }],
+                'Transpose the chords up an octave'
+            )
+        ).toBe(false);
+    });
+
+    it('B1-2 grounds "Quantize the chord notes" beside a quantize', () => {
+        expect(
+            refusesAsOmitted(
+                [{ name: 'quantizeNotes', arguments: { clipId: 'clip-song', gridSize: 0.25 } }],
+                'Quantize the chord notes'
+            )
+        ).toBe(false);
+    });
+
+    it('B1-3 grounds a rename whose new name is Chords', () => {
+        expect(
+            refusesAsOmitted(
+                [{ name: 'renameTrack', arguments: { trackId: 'track-bass', name: 'Chords' } }],
+                'Rename track Bass to Chords',
+                contextWith('Bass')
+            )
+        ).toBe(false);
+    });
+
+    it('B1-4 grounds a rename of a track called Am', () => {
+        expect(
+            refusesAsOmitted(
+                [{ name: 'renameTrack', arguments: { trackId: 'track-am', name: 'Lead' } }],
+                'Rename track Am to Lead',
+                contextWith('Am', 'Lead')
+            )
+        ).toBe(false);
+    });
+
+    it('B1-5 grounds a track created with the name Chords', () => {
+        expect(
+            refusesAsOmitted(
+                [{ name: 'addTrack', arguments: { kind: 'midi', name: 'Chords' } }],
+                'Create a track Chords'
+            )
+        ).toBe(false);
+    });
+
+    it('B1-6 grounds a melody in a minor key beside its notes', () => {
+        expect(refusesAsOmitted([addNotes(note(69, 0))], 'Add a melody in A minor')).toBe(false);
+    });
+
+    it('B2-1 grounds a root at a position when an addNotes note places it', () => {
+        expect(refusesAsOmitted([addNotes(note(67, 4))], 'Add G at beat 4')).toBe(false);
+    });
+
+    const rename = (trackId: string, name: string): PlannedCall => ({
+        name: 'renameTrack',
+        arguments: { trackId, name },
+    });
+    const addMarker = (name: string): PlannedCall => ({ name: 'addMarker', arguments: { beat: 8, name } });
+    const addReverb = (trackId: string): PlannedCall => ({
+        name: 'addDevice',
+        arguments: { trackId, deviceType: 'builtin-reverb' },
+    });
+    const withReverb = (context: ProjectContext): ProjectContext => ({
+        ...context,
+        availableDeviceTypes: [{ id: 'builtin-reverb', name: 'Reverb' }],
+    });
+    const mute = (trackId: string): PlannedCall => ({ name: 'muteTrack', arguments: { trackId, muted: true } });
+    const trackGain = (args: Record<string, number>): PlannedCall => ({
+        name: 'setTrackGain',
+        arguments: { trackId: 'track-chords', ...args },
+    });
+
+    it.each([
+        { prompt: 'Rename track Bass to Am', calls: [rename('track-bass', 'Am')], context: contextWith('Bass') },
+        {
+            prompt: 'Rename track Bass to Chords',
+            calls: [rename('track-bass', 'Chords')],
+            context: contextWith('Bass'),
+        },
+        { prompt: 'Rename track Am to Lead', calls: [rename('track-am', 'Lead')], context: contextWith('Am') },
+        {
+            prompt: 'Add reverb to Chords',
+            calls: [addReverb('track-chords')],
+            context: withReverb(contextWith('Chords')),
+        },
+        {
+            prompt: 'Set the Chords volume to -6 dB',
+            calls: [trackGain({ gainDb: -6 })],
+            context: contextWith('Chords'),
+        },
+        { prompt: 'Turn Chords down by 3 dB', calls: [trackGain({ deltaDb: -3 })], context: contextWith('Chords') },
+        { prompt: 'Mute Chords', calls: [mute('track-chords')], context: contextWith('Chords') },
+        { prompt: 'Make Chords louder by 3 dB', calls: [trackGain({ deltaDb: 3 })], context: contextWith('Chords') },
+        { prompt: 'Add reverb to Am', calls: [addReverb('track-am')], context: withReverb(contextWith('Am')) },
+        { prompt: 'Mute Am', calls: [mute('track-am')], context: contextWith('Am') },
+    ])('grounds "$prompt" with no rejection', ({ prompt, calls, context }) => {
+        expect(ground(calls, prompt, context).rejections).toEqual([]);
+    });
+
+    const UNREAD_MARKER_BEAT = 'Provider value beat does not match the user request';
+    const UNNAMED_CLIP = 'Target clipId is not grounded in the user request';
+
+    // A marker's beat is read only from "at beat N" and a clip only from its name, so another gate refuses
+    // these; the omission check runs before both, and would answer for the whole batch in their place.
+    it.each([
+        { prompt: 'Add a marker C at bar 3', calls: [addMarker('C')], reason: UNREAD_MARKER_BEAT },
+        { prompt: 'Add a marker named Am7 at bar 3', calls: [addMarker('Am7')], reason: UNREAD_MARKER_BEAT },
+        { prompt: 'Add a marker Am7 at bar 3', calls: [addMarker('Am7')], reason: UNREAD_MARKER_BEAT },
+        {
+            prompt: 'Transpose notes of the chords up an octave',
+            calls: [{ name: 'transposeNotes', arguments: { clipId: 'clip-song', semitones: 12 } }],
+            reason: UNNAMED_CLIP,
+        },
+        {
+            prompt: 'Quantize notes in the chords',
+            calls: [{ name: 'quantizeNotes', arguments: { clipId: 'clip-song', gridSize: 0.25 } }],
+            reason: UNNAMED_CLIP,
+        },
+        {
+            prompt: 'Add notes for a C major scale starting at beat 0',
+            calls: [addNotes(note(60, 0), note(62, 1))],
+            reason: UNNAMED_CLIP,
+        },
+        { prompt: 'Add notes for a melody in A minor', calls: [addNotes(note(69, 0))], reason: UNNAMED_CLIP },
+        {
+            prompt: 'Add notes for a C major chord',
+            calls: [addNotes(note(60, 0), note(64, 0), note(67, 0))],
+            reason: UNNAMED_CLIP,
+        },
+        {
+            prompt: 'Add notes G at beat 4 and C at beat 8',
+            calls: [addNotes(note(67, 4), note(60, 8))],
+            reason: UNNAMED_CLIP,
+        },
+        {
+            prompt: 'Add notes C at bar 1 and G at bar 2',
+            calls: [addNotes(note(60, 0), note(67, 4))],
+            reason: UNNAMED_CLIP,
+        },
+    ])('refuses "$prompt" for its own call and never for an omitted chord', ({ prompt, calls, reason }) => {
+        expect(ground(calls, prompt).rejections.map((rejection) => rejection.reason)).toEqual([reason]);
+    });
+
+    it.each([
+        'Change the key to C major at beat 8',
+        'Write a melody in C major at beat 8',
+        'Loop the hook of C major at beat 8',
+    ])('reads the chord phrase of "%s" as a key or a name', (prompt) => {
+        expect(promptRequestsChords(prompt, fourFour, [addNotes(note(60, 8))])).toBe(false);
+    });
+
+    it('control: a chord phrase at a position with no such lead word is a chord request', () => {
+        expect(promptRequestsChords('A C major at beat 8', fourFour, [addNotes(note(60, 8))])).toBe(true);
+    });
+
+    it.each(['Add G at beat 4', 'Add G at beat 20'])(
+        'reads "%s" as placed by a note 4 beats into a clip that starts at beat 16',
+        (prompt) => {
+            const context = { ...fourFour, tracks: [{ ...lead, clips: [{ ...song, startBeat: 16 }] }] };
+
+            expect(promptRequestsChords(prompt, context, [addNotes(note(67, 4))])).toBe(false);
+        }
+    );
+
+    // Another gate rejects an editMidiNotes plan before the omission check, so the detector is read directly.
+    it('B2-1b reads a root at a position as placed by an editMidiNotes insert, in any octave', () => {
+        expect(promptRequestsChords('Add G at beat 4', fourFour, [insertNotes(note(55, 4))])).toBe(false);
+    });
+
+    it('B2-1c reads it as unplaced when the insert has another pitch class or another beat', () => {
+        expect(promptRequestsChords('Add G at beat 4', fourFour, [insertNotes(note(56, 4))])).toBe(true);
+        expect(promptRequestsChords('Add G at beat 4', fourFour, [insertNotes(note(55, 5))])).toBe(true);
+    });
+
+    it('B2-1d reads two roots at two positions as placed by two notes of two calls', () => {
+        expect(
+            promptRequestsChords('Add G at beat 4 and C at beat 8', fourFour, [
+                addNotes(note(67, 4)),
+                insertNotes(note(60, 8)),
+            ])
+        ).toBe(false);
+    });
+
+    it('B1-7 grounds "Make the chords louder" beside a gain change', () => {
+        const calls = [{ name: 'setTrackGain', arguments: { trackId: 'track-lead', deltaDb: 3 } }];
+
+        expect(refusesAsOmitted(calls, 'Make the chords louder by 3 dB')).toBe(false);
+    });
+
+    it('control: a chord added in the same prompt as a transpose of the chords is still refused', () => {
+        expect(
+            refusesAsOmitted(
+                [{ name: 'transposeNotes', arguments: { clipId: 'clip-song', semitones: 12 } }],
+                'Transpose the chords up an octave and add a C major chord at beat 4'
+            )
+        ).toBe(true);
+    });
+
+    it('control: a chord added in the same prompt as a track named Chords is still refused', () => {
+        expect(
+            refusesAsOmitted(
+                [{ name: 'addTrack', arguments: { kind: 'midi', name: 'Chords' } }],
+                'Create a track Chords and add a C chord at beat 0'
+            )
+        ).toBe(true);
+    });
+
+    it('control: "Add a chord in A minor" is still a chord request beside a note plan', () => {
+        expect(refusesAsOmitted([addNotes(note(69, 0))], 'Add a chord in A minor')).toBe(true);
+    });
+
+    it('B2-2 still refuses a second root at a position that no note places', () => {
+        expect(refusesAsOmitted([addNotes(note(67, 4))], 'Add G at beat 4 and C at beat 8')).toBe(true);
+    });
+
+    it('B2-3 still refuses a root whose only note sits at another beat', () => {
+        expect(refusesAsOmitted([addNotes(note(67, 5))], 'Add G at beat 4')).toBe(true);
+    });
+
+    it('B2-4 still refuses a root whose only note is another pitch class', () => {
+        expect(refusesAsOmitted([addNotes(note(69, 4))], 'Add G at beat 4')).toBe(true);
+    });
+
+    it('B2-5 lets one note account for one root-position only', () => {
+        expect(refusesAsOmitted([addNotes(note(67, 4))], 'Add G at beat 4 and G at beat 4')).toBe(true);
+    });
+
+    it('control: a mute beside a chord named by its root and position is still refused', () => {
+        expect(
+            refusesAsOmitted(
+                [{ name: 'muteTrack', arguments: { trackId: 'track-drums', muted: true } }],
+                'Mute Drums and also Dm at beat 4',
+                contextWith('Drums')
+            )
+        ).toBe(true);
     });
 });

@@ -1,5 +1,4 @@
-import { STRAY_QUANTITY } from './chordReaderParts';
-import { WORD } from './chordResidue';
+import { STRAY_QUANTITY, WORD } from './chordReaderParts';
 import { hasUnreadMark } from './hasUnreadMark';
 
 /**

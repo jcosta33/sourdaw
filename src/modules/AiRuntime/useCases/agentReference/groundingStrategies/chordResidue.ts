@@ -1,4 +1,6 @@
-import { SENTENCE_END } from './chordReaderParts';
+import { blankRanges } from '../blankRanges';
+
+import { type Span, SENTENCE_END, WORD } from './chordReaderParts';
 import { findQuotedLabelSpans } from './findQuotedLabelSpans';
 import { getRetractionCues } from './getRetractionCues';
 import { hasBareRootPosition } from './hasBareRootPosition';
@@ -10,26 +12,16 @@ import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { readChordSegmentSeparators } from './readChordSegmentSeparators';
 import { splitChordSegments } from './splitChordSegments';
 
-export type Span = { start: number; end: number };
-
 export const CHORD_OUTSIDE_REASON = 'The request mentions a chord outside the part read for this call';
 export const CHORD_WITHDRAWN_REASON = 'The request withdraws or negates the chord';
 export const CHORD_LIST_REASON = 'The chord list does not pair exactly with the positions it names';
 
-export const WORD = /[\p{L}\p{N}]+/gu;
 const REFERRING_WORD = /\b(?:it|them|those|that|this)\b/iu;
 const CHANGE_VERB =
     /\b(?:make|turn|change|set|move|shift|transpose|raise|lower|extend|shorten|lengthen|double|swap|replace)\b/iu;
 /** Quote marks and the project-name mask: what a masked quotation or name leaves of a segment. */
 const MASKED_TEXT = /["'“”‘’□]/u;
 export const CLAUSE_COORDINATOR = /\s*[,，]\s*(?:(?:and then|then|and)\s+)?|\s+(?:and then|then|and)\s+/giu;
-
-function blank(text: string, spans: readonly Span[]): string {
-    return spans.reduce(
-        (result, span) => result.slice(0, span.start) + ' '.repeat(span.end - span.start) + result.slice(span.end),
-        text
-    );
-}
 
 /**
  * Whether a quotation of the prompt reaches into a chord span, whatever the quote holds: a project name, an id
@@ -124,7 +116,7 @@ export function readChordTalkOutside(
     spans: readonly Span[],
     plannedActionNames: readonly string[]
 ): string | null {
-    const rest = blank(masked, spans);
+    const rest = blankRanges(masked, spans, ' ');
     if (getRetractionCues(rest.toLowerCase()).length > 0) {
         return CHORD_WITHDRAWN_REASON;
     }

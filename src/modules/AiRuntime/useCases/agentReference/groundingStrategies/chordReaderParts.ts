@@ -16,6 +16,12 @@ export const NUMBER_WORDS: Readonly<Record<string, number>> = {
     twelve: 12,
 };
 
+/** A run of letters and digits: what the chord readers count as a word. Global, so never use it with `.test()`. */
+export const WORD = /[\p{L}\p{N}]+/gu;
+
+/** A half-open span of a text, as start and end offsets. */
+export type Span = { start: number; end: number };
+
 /** A sentence ends at a stop, semicolon, question or exclamation mark or a line break, but not before a digit. */
 export const SENTENCE_END = /[.;!?\n。；](?!\d)/u;
 

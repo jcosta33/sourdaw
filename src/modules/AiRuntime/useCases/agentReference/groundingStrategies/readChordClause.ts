@@ -1,7 +1,8 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
+import { blankRanges } from '../blankRanges';
 
 import { CHORD_POSITION_PREPOSITION } from './chordPositionPreposition';
-import { getChordVocabulary, NUMBER_WORDS, STRAY_QUANTITY } from './chordReaderParts';
+import { getChordVocabulary, NUMBER_WORDS, type Span, STRAY_QUANTITY } from './chordReaderParts';
 import { CHORD_WITHDRAWN_REASON } from './chordResidue';
 import { escapeRegExp } from './escapeRegExp';
 import { getChordVocabularyPatterns } from './getChordVocabularyPatterns';
@@ -10,6 +11,12 @@ import { isNegatedBefore } from './isNegatedBefore';
 import { isTimePositionFigure } from './isTimePositionFigure';
 import { readBarPositionBeat } from './readBarPositionBeat';
 import { readChordMeter } from './readChordMeter';
+
+/**
+ * The root a lowercase letter before a quality word stands for ("in a minor", "d minor"). It names a root
+ * the clause states but no pitch class resolves, so it matches no value of a call and only counts the mention.
+ */
+export const UNRESOLVED_ROOT = -1;
 
 /** What a chord's length reads as: stated in beats, stated in a way no unit here resolves, or not stated. */
 export type ChordLengthReading = { stated: false } | { stated: true; beats: number | null };
@@ -40,8 +47,6 @@ export type ChordClauseReading = {
  * `end` are the clause's span in the prompt.
  */
 export type ChordClause = { text: string; masked: string; prefix: string; start: number; end: number };
-
-type Span = { start: number; end: number };
 
 const LEADING_INTENT = /^[\s,]*(?:(?:and|then)\s+)?(?:(?:add|insert|place)\s+(?:an?\s+)?)?chords?\b/iu;
 
@@ -126,13 +131,6 @@ function readQualities(text: string, phrases: Readonly<Record<string, readonly s
         })
     );
     return dropEnclosed(qualities);
-}
-
-function blank(text: string, spans: readonly Span[]): string {
-    return spans.reduce(
-        (result, span) => result.slice(0, span.start) + ' '.repeat(span.end - span.start) + result.slice(span.end),
-        text
-    );
 }
 
 function readNumber(raw: string): number {
@@ -255,9 +253,10 @@ export function readChordClause(
     const qualities = readQualities(text, phrases).filter((quality) =>
         isDirectlyAfterRoot(text, quality.span, [...roots, ...lowercaseRoots])
     );
-    const remaining = blank(
+    const remaining = blankRanges(
         text,
-        [...roots, ...qualities].map((part) => part.span)
+        [...roots, ...qualities].map((part) => part.span),
+        ' '
     );
     const isContiguous = countPositions(text) === countPositions(remaining);
     const beat = isContiguous ? readBeat(remaining, text, context) : null;
@@ -268,7 +267,7 @@ export function readChordClause(
         refusal: negated ? CHORD_WITHDRAWN_REASON : null,
         beat,
         // Every mention counts, so a root or a quality the clause names twice is no single value to match.
-        roots: [...roots.map((root) => root.pitchClass), ...lowercaseRoots.map(() => -1)],
+        roots: [...roots.map((root) => root.pitchClass), ...lowercaseRoots.map(() => UNRESOLVED_ROOT)],
         qualities: qualities.map((quality) => quality.quality),
         namesBassNote: BASS_PHRASE.test(text),
         length: readLength(remaining, text, beat, context),
