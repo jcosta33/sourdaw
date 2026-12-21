@@ -1972,7 +1972,7 @@ setInterval(() => {}, 1000);
             `#!${process.execPath}
 const fs=require('node:fs');const {execFileSync}=require('node:child_process');
 const args=process.argv.slice(2),marker=${JSON.stringify(marker)},rootMarker=${JSON.stringify(rootMarker)},childMarker=${JSON.stringify(childMarker)};
-if(!args.includes('pid=,ppid=,pgid=,rss=,command=')){
+if(!args.includes('pid=,ppid=,pgid=,rss=,lstart=,command=')){
  process.stdout.write(execFileSync('/bin/ps',args,{encoding:'utf8',maxBuffer:16*1024*1024}));
 }else if(fs.existsSync(marker)){
  fs.appendFileSync(${JSON.stringify(samplesPath)},JSON.stringify({empty:true})+'\\n');
@@ -2056,9 +2056,10 @@ cp.execFileSync=(file,args,options)=>{
         'forwards a valid process catalog above one MiB through the %s fixture route',
         (route) => {
             const input = emptyProcessCensusFixture(false);
-            const catalog = `${process.pid} 1 ${process.pid} 1 ${'synthetic-opaque-command '.repeat(50_000)}end\n`;
+            const catalog = `${process.pid} 1 ${process.pid} 1 Thu Dec 17 23:34:00 2026 ${'synthetic-opaque-command '.repeat(50_000)}end\n`;
             expect(Buffer.byteLength(catalog)).toBeGreaterThan(1024 * 1024);
-            const args = route === 'catalog' ? ['-axo', 'pid=,ppid=,pgid=,rss=,command='] : ['-p', String(process.pid)];
+            const args =
+                route === 'catalog' ? ['-axo', 'pid=,ppid=,pgid=,rss=,lstart=,command='] : ['-p', String(process.pid)];
             const result = syntheticProcessCatalog(input, catalog, args);
             expect(result.error).toBeUndefined();
             expect(result.status, result.stderr.slice(0, 512)).toBe(0);
@@ -2072,8 +2073,9 @@ cp.execFileSync=(file,args,options)=>{
         'refuses an over-ceiling process catalog without forwarding partial %s output',
         (route) => {
             const input = emptyProcessCensusFixture(false);
-            const catalog = `${process.pid} 1 ${process.pid} 1 ${'x'.repeat(16 * 1024 * 1024 + 65_536)}\n`;
-            const args = route === 'catalog' ? ['-axo', 'pid=,ppid=,pgid=,rss=,command='] : ['-p', String(process.pid)];
+            const catalog = `${process.pid} 1 ${process.pid} 1 Thu Dec 17 23:34:00 2026 ${'x'.repeat(16 * 1024 * 1024 + 65_536)}\n`;
+            const args =
+                route === 'catalog' ? ['-axo', 'pid=,ppid=,pgid=,rss=,lstart=,command='] : ['-p', String(process.pid)];
             const result = syntheticProcessCatalog(input, catalog, args);
             expect(result.error).toBeUndefined();
             expect(result.status).not.toBe(0);
@@ -2086,7 +2088,7 @@ cp.execFileSync=(file,args,options)=>{
         const input = emptyProcessCensusFixture(false);
         const result = syntheticProcessCatalog(input, 'not a process catalog\n', [
             '-axo',
-            'pid=,ppid=,pgid=,rss=,command=',
+            'pid=,ppid=,pgid=,rss=,lstart=,command=',
         ]);
         expect(result.error).toBeUndefined();
         expect(result.status).not.toBe(0);
