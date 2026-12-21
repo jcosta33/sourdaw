@@ -8180,7 +8180,7 @@ describe('storage identity replacement', () => {
             ])
         );
         expect(readOwner(storage.tempDirectory).tracked).toEqual([{ pid: 200, startedAt: oldStart }]);
-        expect(readFileSync(join(dirname(storage.tempDirectory), 'owner.json'), 'utf8')).not.toContain('201');
+        expect(readOwner(storage.tempDirectory).tracked.some((identity) => identity.pid === 201)).toBe(false);
     });
 
     it.each([
