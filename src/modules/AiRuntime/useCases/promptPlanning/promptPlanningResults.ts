@@ -73,5 +73,3 @@ export const promptPlanningResults = {
     createChatHandOffResult,
     createResolutionRejection: buildResolutionRejection,
 };
-
-export const createResolutionRejection = promptPlanningResults.createResolutionRejection;
