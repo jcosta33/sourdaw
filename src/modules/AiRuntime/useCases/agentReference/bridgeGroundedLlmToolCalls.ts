@@ -123,7 +123,9 @@ import {
     type SyncopatedArpeggioRequestScope,
 } from './getSyncopatedArpeggioPromptScope';
 import { getUnresolvedClipProtectionMembers } from './getUnresolvedClipProtectionMembers';
+import { answersCoordinatedTargets } from './groundingStrategies/answersCoordinatedTargets';
 import { bindDecibelFiguresToReferences } from './groundingStrategies/bindDecibelFiguresToReferences';
+import { canonicalGroundingJson } from './groundingStrategies/canonicalGroundingJson';
 import {
     classifyPromptDecibelFigures,
     type PromptDecibelFigure,
@@ -348,27 +350,15 @@ type ResolveBatchLocalCreationReferenceResult =
     | { status: 'resolved'; binding: BatchLocalCreationBinding }
     | { status: 'rejected'; reason: string };
 
-function canonicalJson(value: unknown): string {
-    if (Array.isArray(value)) {
-        return `[${value.map(canonicalJson).join(',')}]`;
-    }
-    if (typeof value === 'object' && value !== null) {
-        const record = value as Readonly<Record<string, unknown>>;
-        return `{${Object.keys(record)
-            .sort()
-            .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
-            .join(',')}}`;
-    }
-    return JSON.stringify(value) ?? 'undefined';
-}
-
 function hasExactCanonicalToolCallOrder(
     expected: readonly ToolCallResult[],
     actual: readonly ToolCallResult[]
 ): boolean {
     return (
         expected.length === actual.length &&
-        expected.every((expectedCall, index) => canonicalJson(expectedCall) === canonicalJson(actual[index]))
+        expected.every(
+            (expectedCall, index) => canonicalGroundingJson(expectedCall) === canonicalGroundingJson(actual[index])
+        )
     );
 }
 
@@ -1558,28 +1548,6 @@ function getCoordinatedLevelLists(input: {
     });
 }
 
-/**
- * Whether the calls a coordinated scope grounds are exactly its targets, one call each, all making
- * the same change: a list states one figure, so a call that differs from its siblings, a call for a
- * track the list does not name, or a listed track left out refuses the whole list.
- */
-function matchesCoordinatedTargets(input: {
-    assignedArguments: readonly Readonly<Record<string, unknown>>[];
-    targetArgument: string;
-    targetIds: readonly string[];
-}): boolean {
-    const assertedIds = input.assignedArguments.map((arguments_) => arguments_[input.targetArgument]);
-    const [first, ...siblings] = input.assignedArguments.map((arguments_) =>
-        canonicalJson({ ...arguments_, [input.targetArgument]: null })
-    );
-    return (
-        assertedIds.length === input.targetIds.length &&
-        new Set(assertedIds).size === assertedIds.length &&
-        assertedIds.every((id) => typeof id === 'string' && input.targetIds.includes(id)) &&
-        siblings.every((change) => change === first)
-    );
-}
-
 /** The scope grounding the call at `actionOrdinal`, counting each scope once per reference slot. */
 function getScopeAtOrdinal(scopes: readonly PromptClauseScope[], actionOrdinal: number): PromptClauseScope | undefined {
     let firstOrdinal = 0;
@@ -1901,25 +1869,16 @@ function resolveActionPromptScope({
     if (!selectedScope) {
         return null;
     }
-    const coordinatedTargets = selectedScope.coordinatedTargets;
-    if (coordinatedTargets) {
-        const scopeIndex = matchingScopes.indexOf(selectedScope);
-        const firstOrdinal = matchingScopes
-            .slice(0, scopeIndex)
-            .reduce((count, scope) => count + (scope.referenceSlots ?? 1), 0);
-        const assignedArguments = appliesOneExplicitScopeToCompilerExpansion
-            ? sameActionAssertedArguments
-            : sameActionAssertedArguments.slice(firstOrdinal, firstOrdinal + coordinatedTargets.memberIds.length);
-        if (
-            scopeIndex < 0 ||
-            !matchesCoordinatedTargets({
-                assignedArguments,
-                targetArgument: groundingRules.targetRules[0]!.argument,
-                targetIds: coordinatedTargets.memberIds,
-            })
-        ) {
-            return null;
-        }
+    if (
+        !answersCoordinatedTargets({
+            selectedScope,
+            scopes: matchingScopes,
+            calls: sameActionAssertedArguments,
+            targetRules: groundingRules.targetRules,
+            appliesOneScopeToExpansion: appliesOneExplicitScopeToCompilerExpansion,
+        })
+    ) {
+        return null;
     }
     if (compilerExpandedTargets) {
         selectedScope = extendCompiledTargetListScope({
@@ -6573,7 +6532,7 @@ function getCarriedCommandIndexes(
             (command, index) =>
                 !carried.has(index) &&
                 proposalCommandShape.targetKey(command.type, command.payload) === key &&
-                canonicalJson(command.payload) === canonicalJson(call.arguments)
+                canonicalGroundingJson(command.payload) === canonicalGroundingJson(call.arguments)
         );
         if (exact !== -1) {
             carried.add(exact);
@@ -6646,7 +6605,7 @@ function validateBoundToggle(
     const changedArgument = [...new Set([...Object.keys(call.arguments), ...Object.keys(command.payload)])].find(
         (candidate) =>
             candidate !== argument &&
-            canonicalJson(call.arguments[candidate]) !== canonicalJson(command.payload[candidate])
+            canonicalGroundingJson(call.arguments[candidate]) !== canonicalGroundingJson(command.payload[candidate])
     );
     if (changedArgument !== undefined) {
         return getValueMismatchReason(changedArgument);
@@ -6676,7 +6635,7 @@ function validateBoundValue(
     const changedArgument = [...new Set([...Object.keys(call.arguments), ...Object.keys(command.payload)])].find(
         (argument) =>
             !valueArguments.has(argument) &&
-            canonicalJson(call.arguments[argument]) !== canonicalJson(command.payload[argument])
+            canonicalGroundingJson(call.arguments[argument]) !== canonicalGroundingJson(command.payload[argument])
     );
     if (changedArgument !== undefined) {
         return getValueMismatchReason(changedArgument);
@@ -6776,7 +6735,7 @@ function groundInheritedCall(input: {
     }
     const bound = binding.values.get(commandIndex);
     if (bound === undefined) {
-        if (canonicalJson(call.arguments) !== canonicalJson(command.payload)) {
+        if (canonicalGroundingJson(call.arguments) !== canonicalGroundingJson(command.payload)) {
             return {
                 status: 'refused',
                 reason: `Refined proposal changes the pending ${describePendingCommand(command, context)} value the refinement does not state`,
@@ -6860,7 +6819,8 @@ function findDirectComparativeOutcome(
     const compared = calls.flatMap((call, index) => {
         const command = basis.commands[inheritedCommandIndexes[index] ?? -1];
         const argument = proposalCommandShape.value(call.name, call.arguments)?.argument;
-        const changed = command !== undefined && canonicalJson(call.arguments) !== canonicalJson(command.payload);
+        const changed =
+            command !== undefined && canonicalGroundingJson(call.arguments) !== canonicalGroundingJson(command.payload);
         return command === undefined || argument === undefined || !changed ? [] : [{ call, command, argument }];
     });
     if (compared.length === 0) {
@@ -7027,7 +6987,9 @@ function changesPendingValue(
 ): boolean {
     return calls.some((call, index) => {
         const command = basis.commands[inheritedCommandIndexes[index] ?? -1];
-        return command !== undefined && canonicalJson(call.arguments) !== canonicalJson(command.payload);
+        return (
+            command !== undefined && canonicalGroundingJson(call.arguments) !== canonicalGroundingJson(command.payload)
+        );
     });
 }
 
@@ -8345,8 +8307,8 @@ function bridgeUnrefinedLlmToolCalls(
                               candidate.name === call.name &&
                               valueRules.every(
                                   (rule) =>
-                                      canonicalJson(candidate.arguments[rule.argument]) ===
-                                      canonicalJson(call.arguments[rule.argument])
+                                      canonicalGroundingJson(candidate.arguments[rule.argument]) ===
+                                      canonicalGroundingJson(call.arguments[rule.argument])
                               )
                       )
                       .map((candidate) => candidate.arguments)
