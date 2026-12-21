@@ -185,14 +185,20 @@ function projectRoutingTable(
 
 /**
  * The patch with its XY-morph snapshots replaced by the device's decoded chunk,
- * or the same patch reference when the chunk is absent or already equal.
+ * or the same patch reference when there is nothing to project.
+ *
+ * An absent or malformed chunk normally leaves the session snapshots alone.
+ * When an already-hydrated device loses a chunk that decoded to snapshots,
+ * however, the project's new absent-chunk meaning is the canonical empty
+ * corners: projecting those replaces the stale session corners.
  */
-function projectSnapshots(patch: BacteriaPatch, deviceState: unknown): BacteriaPatch {
+function projectSnapshots(patch: BacteriaPatch, deviceState: unknown, snapshotsLost: boolean): BacteriaPatch {
     const decoded = fromBacteriaSnapshotsState(deviceState);
-    if (decoded === null || snapshotsEqual(decoded, patch.snapshots)) {
+    const snapshots = decoded ?? (snapshotsLost ? DEFAULT_PATCH.snapshots : null);
+    if (snapshots === null || snapshotsEqual(snapshots, patch.snapshots)) {
         return patch;
     }
-    return { ...patch, snapshots: decoded };
+    return { ...patch, snapshots };
 }
 
 type FactoryProjection = {
@@ -252,10 +258,10 @@ function snapshotsChunkChanged(previousDeviceState: unknown, nextDeviceState: un
         return false;
     }
     const next = fromBacteriaSnapshotsState(nextDeviceState);
-    if (next === null) {
-        return false;
-    }
     const prev = fromBacteriaSnapshotsState(previousDeviceState);
+    if (next === null) {
+        return prev !== null;
+    }
     return prev === null || !snapshotsEqual(prev, next);
 }
 
@@ -295,7 +301,11 @@ function projectDevicePatch({
     }
     let patch = routed;
     if (projectAllChunks || snapshotsChunkChanged(previousDeviceState, device.deviceState)) {
-        patch = projectSnapshots(routed, device.deviceState);
+        const snapshotsLost =
+            alreadyHydrated &&
+            fromBacteriaSnapshotsState(previousDeviceState) !== null &&
+            fromBacteriaSnapshotsState(device.deviceState) === null;
+        patch = projectSnapshots(routed, device.deviceState, snapshotsLost);
     }
     const parameterValues = mergeProjectParameters(device.parameterValues, factory);
     if (parameterValues) {

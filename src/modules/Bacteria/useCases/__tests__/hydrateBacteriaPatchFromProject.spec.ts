@@ -354,6 +354,37 @@ describe('hydrateBacteriaPatchFromProject', () => {
         expect(getBacteriaState(DEVICE_ID).patch.snapshots).toEqual(existingSnapshots);
     });
 
+    it('returns an already-hydrated device to default corners when its snapshots chunk is removed or malformed', () => {
+        const savedSnapshots: BacteriaSnapshot[] = [
+            { id: 'A', name: 'A', paramValues: { mix: 0.15, band0_drive: 12 } },
+            ...DEFAULT_PATCH.snapshots.slice(1),
+        ];
+        seedProjectDevice(undefined, 'bacteria', {
+            version: BACTERIA_SNAPSHOTS_STATE_VERSION,
+            data: { snapshots: savedSnapshots },
+        });
+        hydrateBacteriaPatchFromProject(DEVICE_ID);
+        expect(getBacteriaState(DEVICE_ID).patch.snapshots).toEqual(savedSnapshots);
+
+        seedProjectDevice(undefined, 'bacteria', { version: BACTERIA_SNAPSHOTS_STATE_VERSION, data: {} });
+        hydrateBacteriaPatchFromProject(DEVICE_ID);
+        expect(getBacteriaState(DEVICE_ID).patch.snapshots).toEqual(DEFAULT_PATCH.snapshots);
+
+        seedProjectDevice(undefined, 'bacteria', {
+            version: BACTERIA_SNAPSHOTS_STATE_VERSION,
+            data: { snapshots: savedSnapshots },
+        });
+        hydrateBacteriaPatchFromProject(DEVICE_ID);
+        expect(getBacteriaState(DEVICE_ID).patch.snapshots).toEqual(savedSnapshots);
+
+        seedProjectDevice(undefined, 'bacteria', {
+            version: BACTERIA_SNAPSHOTS_STATE_VERSION,
+            data: { snapshots: 'malformed' },
+        });
+        hydrateBacteriaPatchFromProject(DEVICE_ID);
+        expect(getBacteriaState(DEVICE_ID).patch.snapshots).toEqual(DEFAULT_PATCH.snapshots);
+    });
+
     it('hydrates coexisting modAssignments and snapshots together and stays referentially stable on repeat', () => {
         const savedRow = row({ sourceId: 'macro2', targetParam: 'mix', amount: 0.3, bipolar: false });
         const savedSnapshots: BacteriaSnapshot[] = [

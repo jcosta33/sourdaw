@@ -75,7 +75,14 @@ import {
     readAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
-import { clearUndoHistory, redo, resetActionReplayAuthority, undo } from '#/modules/Command/useCases';
+import {
+    clearUndoHistory,
+    executeAppAction,
+    isAppActionCommittedError,
+    redo,
+    resetActionReplayAuthority,
+    undo,
+} from '#/modules/Command/useCases';
 import {
     getCrdtDoc,
     registerCrdtStorageRuntime,
@@ -96,7 +103,7 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { toBacteriaModAssignmentsState } from '../../../models/BacteriaModAssignmentsState';
-import { type BacteriaModAssignment, type BacteriaSnapshot } from '../../../models/BacteriaPatch';
+import { DEFAULT_PATCH, type BacteriaModAssignment, type BacteriaSnapshot } from '../../../models/BacteriaPatch';
 import { toBacteriaSnapshotsState } from '../../../models/BacteriaSnapshotsState';
 import {
     bacteriaStore,
@@ -187,6 +194,16 @@ function expectCaptureUnpopulated(container: HTMLElement, corner: (typeof CORNER
     const button = within(container).getByRole('button', { name: `Capture snapshot ${corner}` });
     expect(button).not.toHaveAttribute('aria-description');
     expect(button).not.toHaveClass('text-[var(--color-accent-mint)]');
+}
+
+async function ignoreCommittedRuntimeError(action: () => Promise<unknown>): Promise<void> {
+    try {
+        await action();
+    } catch (error) {
+        if (!isAppActionCommittedError(error)) {
+            throw error;
+        }
+    }
 }
 
 describe('Bacteria snapshot persistence round-trip', () => {
@@ -443,6 +460,41 @@ describe('Bacteria snapshot persistence round-trip', () => {
         expect(rawDevice(DEVICE).deviceState?.data.snapshots).toEqual(capturedSnapshots);
         expect(getBacteriaState(DEVICE).patch.snapshots).toEqual(capturedSnapshots);
         expectCapturePopulated(container, 'A');
+    });
+
+    it('returns the store to default corners when a redone addDevice has no snapshots chunk', async () => {
+        const ADDED_DEVICE = 'bacteria-added';
+        await act(async () => {
+            await ignoreCommittedRuntimeError(() =>
+                executeAppAction({
+                    type: 'addDevice',
+                    payload: { trackId: TRACK, deviceType: 'bacteria', deviceId: ADDED_DEVICE },
+                })
+            );
+        });
+
+        const { container } = render(<BacteriaPanel deviceId={ADDED_DEVICE} />);
+        act(() => {
+            setBacteriaParamWithAudio(ADDED_DEVICE, 'mix', 0.22);
+            flushRaf();
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Capture snapshot A' }));
+        expectCapturePopulated(container, 'A');
+        expect(getBacteriaState(ADDED_DEVICE).patch.snapshots[0]?.paramValues).toMatchObject({ mix: 0.22 });
+
+        await waitFor(() => {
+            expect(rawDevice(ADDED_DEVICE).deviceState?.data.snapshots).toBeDefined();
+        });
+
+        await act(() => ignoreCommittedRuntimeError(undo));
+        expect(
+            trackStore.value?.tracks.some((track) => track.devices.some((device) => device.id === ADDED_DEVICE))
+        ).toBe(false);
+        await act(() => ignoreCommittedRuntimeError(redo));
+
+        expect(rawDevice(ADDED_DEVICE).deviceState?.data.snapshots).toBeUndefined();
+        expect(getBacteriaState(ADDED_DEVICE).patch.snapshots).toEqual(DEFAULT_PATCH.snapshots);
+        expectCaptureUnpopulated(container, 'A');
     });
 
     it('captures current project parameter values on first sight without a mounted panel or prior param edits', async () => {
