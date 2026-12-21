@@ -214,6 +214,8 @@ describe('readExplicitProtections over protect, maintain, hold and preserve', ()
     it.each([
         ['protect the drums, bass and keys', [drums.id, bass.id, keys.id]],
         ['preserve Keys as well as Bass', [keys.id, bass.id]],
+        ['protect the fade-in and the Vocals', [vocals.id]],
+        ['protect the count-in, Drums and Bass', [drums.id, bass.id]],
     ])('"%s" keeps every member of the object', (prompt, protectedTrackIds) => {
         const reading = readExplicitProtections(prompt, context);
 
