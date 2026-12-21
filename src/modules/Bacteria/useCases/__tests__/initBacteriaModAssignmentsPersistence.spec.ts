@@ -545,14 +545,17 @@ describe('initBacteriaModAssignmentsPersistence', () => {
             return 'committed';
         });
 
-        setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.77 });
-        await reachedCap.promise;
-        await setImmediate();
-        expect(attempt).toBe(5);
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+            setBacteriaSnapshotValues(DEVICE_ID, 0, { mix: 0.77 });
+            await reachedCap.promise;
+            await setImmediate();
+            expect(attempt).toBe(5);
 
-        // The writer has stopped; the retained edit must commit after quiescence.
-        writerActive = false;
-        await vi.waitFor(() => {
+            // The writer has stopped; the retained edit must commit after quiescence.
+            writerActive = false;
+            await vi.advanceTimersByTimeAsync(100);
+            await setImmediate();
             expect(mocks.executeAppAction).toHaveBeenCalledWith(
                 {
                     type: 'setDeviceState',
@@ -575,7 +578,9 @@ describe('initBacteriaModAssignmentsPersistence', () => {
                     shouldCommit: expect.any(Function),
                 }
             );
-        });
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('stops immediately without retrying when outcome is refused or the device was removed from trackStore', async () => {

@@ -118,7 +118,11 @@ export const deviceChainProjectorByActionType: {
     setToasterFactoryKit: (action, devices) => projectToasterFactoryKit(devices, action),
     setToasterMasterGain: null,
     setBacteriaFactoryPatch: (action, devices) =>
-        projectFactoryPatch(devices, { ...action.payload, deviceType: DEVICE_TYPE_IDS.bacteria }),
+        projectFactoryPatch(devices, {
+            ...action.payload,
+            deviceType: DEVICE_TYPE_IDS.bacteria,
+            deviceStateDataKeys: ['modAssignments'],
+        }),
     setCrustFactoryPreset: null,
     setGlutenFactoryPreset: null,
     setGrinderFactoryPreset: null,

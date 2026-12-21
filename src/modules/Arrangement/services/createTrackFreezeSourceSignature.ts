@@ -233,10 +233,14 @@ function decodedGrandBouleProjection(deviceState: DeviceStateChunk): string | nu
  * rows applies nothing just like an absent chunk.
  *
  * This file cannot import the decoder: a cross-module import must target a
- * contract-folder barrel, `models/` is not one, and the `Bacteria/useCases`
- * barrel transitively imports Arrangement stores. The mirror below is
- * therefore a standing drift risk: if the decoder's row validation or the
- * modulation grammar changes, change it here in the same commit.
+ * contract-folder barrel, `models/` is not one, and importing the
+ * `Bacteria/useCases` barrel from here would be an upward module edge. The
+ * mirror below is therefore bound to the owner by the parity tests in
+ * `services/__tests__/createTrackFreezeSourceSignature.spec.ts`, which derive
+ * the expected mapping from the public `resolveNativeBacteriaModAssignments`
+ * operation (the owner's decode → map composition). If the decoder's row
+ * validation or the modulation grammar changes, that parity spec fails until
+ * this mirror is updated.
  */
 const BACTERIA_DEVICE_STATE_VERSION = 1;
 const BACTERIA_MAX_MOD_ASSIGNMENTS = 64;
@@ -362,16 +366,21 @@ function decodedBacteriaProjection(deviceState: DeviceStateChunk): string | null
  * a device that never wrote a chunk produces the signature it always did, so
  * pre-chunk tracks do not churn stale on this change.
  *
- * The Grand Boule family is discriminated by the device entry's type — the
- * exact `grand-boule` id the offline hydration (`prepareOfflineDeviceSetup`)
- * dispatches on, read through `deviceStateSignatureKind` — because `DeviceStateChunk` is
- * a generic `{version, data}` envelope other native devices write with their
- * own schemas. Inside the family every chunk is decoded to the canonical
- * projection above (an undecodable chunk hydrates as wholesale defaults, so
- * it signs as them); every other device's chunk hashes raw through
- * `canonicalJson` so key order never leaks into the signature, and the
- * leading delimiter rides the slot so a present chunk can never collide with
- * an absent one.
+ * `deviceStateSignatureKind` discriminates by the device entry's exact type
+ * because `DeviceStateChunk` is a generic `{version, data}` envelope that
+ * different native devices write with their own schemas:
+ * - `grand-boule-projection` decodes to the canonical Grand Boule leaves and
+ *   signs an undecodable chunk as the wholesale defaults the offline hydration
+ *   falls back to.
+ * - `bacteria-projection` decodes to the modulation-assignment table the
+ *   offline render applies and ignores sibling snapshot/export metadata. A
+ *   chunk with no renderable table (no rows, only invalid rows, an unmappable
+ *   row, or more rows than the live node accepts) deliberately signs with the
+ *   empty suffix of an absent chunk, because the render applies no routing
+ *   either way.
+ * - every other device's chunk hashes raw through `canonicalJson` so key order
+ *   never leaks into the signature, and the leading delimiter rides the slot
+ *   so a present chunk can never collide with an absent one.
  */
 function deviceStateSignature(deviceType: string, deviceState: DeviceStateChunk | undefined): string {
     if (deviceState === undefined) {

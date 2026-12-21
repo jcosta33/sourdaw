@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest';
 
+import { resolveNativeBacteriaModAssignments } from '#/modules/Bacteria/useCases';
+import { canonicalJson } from '#/utils/canonicalDigest';
+
 import { ClipDummy } from '../../__tests__/ClipDummy';
-import { type Clip, type DeviceStateChunk } from '../../models/Track';
+import { type Clip, type DeviceStateChunk, type DeviceStateValue } from '../../models/Track';
 import { createTrackFreezeSourceSignature } from '../createTrackFreezeSourceSignature';
 
 function signatureOf(clip: Clip): string {
@@ -344,7 +347,7 @@ describe('createTrackFreezeSourceSignature', () => {
                 devices: [
                     {
                         ...device,
-                        deviceState: { version: 1, data: { ...input } },
+                        deviceState: { version: 1, data: input },
                     },
                 ],
             });
@@ -397,6 +400,111 @@ describe('createTrackFreezeSourceSignature', () => {
                 },
             })
         ).toBe(absent);
+    });
+
+    describe('Bacteria freeze projection parity with the owner', () => {
+        const SOURCE_IDS = [
+            'lfo1',
+            'lfo2',
+            'env',
+            'lorenz',
+            'lorenzZ',
+            'stepseq',
+            'macro1',
+            'macro2',
+            'macro3',
+            'macro4',
+            'macro5',
+            'macro6',
+            'macro7',
+            'macro8',
+        ] as const;
+        const TARGET_PARAMS = [0, 1, 2, 3, 4, 5].flatMap((band) =>
+            ['gain', 'drive', 'filterCutoff'].map((family) => `band${band}_${family}`)
+        );
+
+        function chunkWithAssignments(rows: DeviceStateValue): DeviceStateChunk {
+            return { version: 1, data: { modAssignments: rows } };
+        }
+
+        function assignment(overrides: Record<string, DeviceStateValue> = {}): DeviceStateValue {
+            return {
+                sourceId: 'lfo1',
+                targetParam: 'band0_gain',
+                amount: 0.4,
+                bipolar: false,
+                ...overrides,
+            };
+        }
+
+        function bacteriaSignature(deviceState?: DeviceStateChunk): string {
+            const device = { id: 'd1', type: 'bacteria', parameterValues: {}, bypassed: false };
+            return createTrackFreezeSourceSignature({
+                clips: [],
+                devices: [deviceState === undefined ? device : { ...device, deviceState }],
+            });
+        }
+
+        const absent = bacteriaSignature();
+
+        function ownerSignature(chunk: DeviceStateChunk): string {
+            const mapped = resolveNativeBacteriaModAssignments(chunk);
+            return mapped === null ? absent : `${absent}:${canonicalJson(mapped)}`;
+        }
+
+        it.each(SOURCE_IDS)('binds sourceId %s to the owner mapping', (sourceId) => {
+            const chunk = chunkWithAssignments([assignment({ sourceId })]);
+            expect(bacteriaSignature(chunk)).toBe(ownerSignature(chunk));
+        });
+
+        it.each(TARGET_PARAMS)('binds target %s to the owner mapping', (targetParam) => {
+            const chunk = chunkWithAssignments([assignment({ targetParam })]);
+            expect(bacteriaSignature(chunk)).toBe(ownerSignature(chunk));
+        });
+
+        it('binds the mix target to the owner mapping', () => {
+            const chunk = chunkWithAssignments([assignment({ targetParam: 'mix' })]);
+            expect(bacteriaSignature(chunk)).toBe(ownerSignature(chunk));
+        });
+
+        it('binds the 64-row limit and the 65-row refusal to the owner', () => {
+            const row = assignment();
+            const atLimit = chunkWithAssignments(Array.from({ length: 64 }, () => row));
+            expect(bacteriaSignature(atLimit)).toBe(ownerSignature(atLimit));
+            const overLimit = chunkWithAssignments(Array.from({ length: 65 }, () => row));
+            expect(bacteriaSignature(overLimit)).toBe(ownerSignature(overLimit));
+        });
+
+        it('binds invalid rows and non-finite amounts to the owner', () => {
+            const mixed = chunkWithAssignments([
+                assignment(),
+                { sourceId: 'lfo1', targetParam: 'band0_gain', amount: 0.4 },
+                { sourceId: 'lfo1', targetParam: 'band0_gain', amount: Number.POSITIVE_INFINITY, bipolar: false },
+                { sourceId: 'unknown', targetParam: 'band0_gain', amount: 0.4, bipolar: false },
+            ]);
+            expect(bacteriaSignature(mixed)).toBe(ownerSignature(mixed));
+            const nonFinite = chunkWithAssignments([
+                { sourceId: 'lfo1', targetParam: 'band0_gain', amount: Number.NaN, bipolar: false },
+            ]);
+            expect(bacteriaSignature(nonFinite)).toBe(ownerSignature(nonFinite));
+            const f32Overflow = chunkWithAssignments([assignment({ amount: 1e308 })]);
+            expect(bacteriaSignature(f32Overflow)).toBe(ownerSignature(f32Overflow));
+            const bandOutOfRange = chunkWithAssignments([assignment({ targetParam: 'band6_gain' })]);
+            expect(bacteriaSignature(bandOutOfRange)).toBe(ownerSignature(bandOutOfRange));
+            const wrongVersion = { version: 2, data: { modAssignments: [assignment()] } };
+            expect(bacteriaSignature(wrongVersion)).toBe(ownerSignature(wrongVersion));
+            const malformedTable = { version: 1, data: { modAssignments: 'not a table' } };
+            expect(bacteriaSignature(malformedTable)).toBe(ownerSignature(malformedTable));
+        });
+
+        it('changes the signature when only sourceId or only the target band changes', () => {
+            const base = chunkWithAssignments([assignment({ sourceId: 'lfo1', targetParam: 'band0_gain' })]);
+            const sourceOnly = chunkWithAssignments([assignment({ sourceId: 'macro1', targetParam: 'band0_gain' })]);
+            const bandOnly = chunkWithAssignments([assignment({ sourceId: 'lfo1', targetParam: 'band1_gain' })]);
+
+            expect(bacteriaSignature(base)).not.toBe(bacteriaSignature(sourceOnly));
+            expect(bacteriaSignature(base)).not.toBe(bacteriaSignature(bandOnly));
+        });
     });
 
     // Every render-affecting clip field the freeze render reads must move the

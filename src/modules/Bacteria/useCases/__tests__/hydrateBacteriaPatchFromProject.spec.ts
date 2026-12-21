@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 import { trackStore } from '#/modules/Arrangement/stores';
 
+import { type BacteriaFactoryPatchAction } from '../../events/bacteriaAppActions';
 import { BACTERIA_MOD_ASSIGNMENTS_STATE_VERSION } from '../../models/BacteriaModAssignmentsState';
 import {
     DEFAULT_PATCH,
@@ -19,6 +20,7 @@ import {
     setBacteriaUiLevel,
     updateBacteriaMeters,
 } from '../../stores/bacteriaStore';
+import { bacteriaFactoryPatchPublication } from '../bacteriaParamBridge/bacteriaFactoryPatchPublication';
 import { captureBacteriaSnapshot } from '../bacteriaParamBridge/captureBacteriaSnapshot';
 import { hydrateBacteriaPatchFromProject } from '../hydrateBacteriaPatchFromProject';
 
@@ -352,6 +354,59 @@ describe('hydrateBacteriaPatchFromProject', () => {
         });
         hydrateBacteriaPatchFromProject(DEVICE_ID);
         expect(getBacteriaState(DEVICE_ID).patch.snapshots).toEqual(existingSnapshots);
+    });
+
+    it('keeps a held factory publication matched across snapshot-only changes and stops matching on routing changes', () => {
+        const routed = row({ sourceId: 'macro1', targetParam: 'band0_gain', amount: 0.4, bipolar: false });
+        const savedSnapshots: BacteriaSnapshot[] = [
+            { id: 'A', name: 'A', paramValues: { mix: 0.2 } },
+            ...DEFAULT_PATCH.snapshots.slice(1),
+        ];
+        const movedSnapshots = savedSnapshots.map((snapshot, index) =>
+            index === 0 ? { ...snapshot, paramValues: { mix: 0.9 } } : snapshot
+        );
+        const routedChunk = {
+            version: BACTERIA_MOD_ASSIGNMENTS_STATE_VERSION,
+            data: { modAssignments: [routed], snapshots: savedSnapshots },
+        };
+        const parameters = { mix: 0.25, bandCount: 1 };
+        const payload: BacteriaFactoryPatchAction['payload'] = {
+            trackId: TRACK_ID,
+            deviceId: DEVICE_ID,
+            deviceIds: [DEVICE_ID],
+            label: 'Load Bitcrush Cascade',
+            before: { name: 'Init', deviceState: routedChunk, parameterValues: parameters },
+            after: { name: 'Bitcrush Cascade', deviceState: routedChunk, parameterValues: parameters },
+        };
+        loadBacteriaPatch(DEVICE_ID, {
+            ...DEFAULT_PATCH,
+            name: 'Init',
+            modAssignments: [routed],
+            snapshots: savedSnapshots,
+        });
+        seedProjectDevice(parameters, 'bacteria', routedChunk);
+        bacteriaFactoryPatchPublication.hold(payload);
+        try {
+            seedProjectDevice(parameters, 'bacteria', {
+                ...routedChunk,
+                data: { ...routedChunk.data, snapshots: movedSnapshots },
+            });
+            const storeBefore = bacteriaStore.value;
+            hydrateBacteriaPatchFromProject(DEVICE_ID);
+            expect(bacteriaStore.value).toBe(storeBefore);
+            expect(getBacteriaState(DEVICE_ID).patch.snapshots).toEqual(savedSnapshots);
+
+            const nextRows = [row({ sourceId: 'lfo1', targetParam: 'mix', amount: 0.7, bipolar: true })];
+            seedProjectDevice(parameters, 'bacteria', {
+                ...routedChunk,
+                data: { ...routedChunk.data, modAssignments: nextRows, snapshots: movedSnapshots },
+            });
+            hydrateBacteriaPatchFromProject(DEVICE_ID);
+            expect(getBacteriaState(DEVICE_ID).patch.modAssignments).toEqual(nextRows);
+            expect(getBacteriaState(DEVICE_ID).patch.snapshots).toEqual(movedSnapshots);
+        } finally {
+            bacteriaFactoryPatchPublication.release(payload);
+        }
     });
 
     it('returns an already-hydrated device to default corners when its snapshots chunk is removed or malformed', () => {
