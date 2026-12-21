@@ -763,6 +763,13 @@ command successfully in the lane. If a failed install left a receipt and no
 `node_modules`, use `node scripts/resourceGuard.ts --recover` there. The guard
 retains the output tail by default. Use `--show-output` for full output.
 
+On macOS, `lsof` can print a same-user descriptor as a typeless `(revoked)` name when a vnode
+lookup fails; it may still be an open regular file. Lane removal and guard storage therefore
+keep it as an unresolved veto (`open-file inspection was incomplete`,
+`lsof-fields-unusable:descriptor-type-missing`). Find the holder with
+`lsof -nP -a -u "$(id -u)" -F0pftn` (the record has no `t` field), restart its process or
+service (or reboot), then retry; see [ADR 0076](../.agents/decisions/0076-revoked-lsof-descriptor-remains-an-unresolved-veto.md).
+
 ### Select a check
 
 Use `pnpm format <changed-files>` for explicit file paths. For Rust, restrict
