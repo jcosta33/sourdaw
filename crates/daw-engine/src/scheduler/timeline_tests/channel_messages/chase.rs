@@ -153,7 +153,7 @@ fn a_live_controller_queued_later_supersedes_the_chase_of_the_same_controller() 
 fn a_live_message_supersedes_a_banked_chase_without_allocating() {
     let (mut harness, received) = playing_harness();
     let (mut left, mut right) = (vec![0.0; BLOCK], vec![0.0; BLOCK]);
-    harness.send_in_one_drain([chase(1, 100), chase(11, 90), live_control(1, 50)]);
+    harness.queue_in_one_drain([chase(1, 100), chase(11, 90), live_control(1, 50)]);
     assert_no_alloc::assert_no_alloc(|| {
         harness.scheduler.update_graph();
         harness
@@ -181,6 +181,23 @@ fn a_chase_for_a_device_bypassed_later_in_the_drain_is_dropped_untracked() {
         delivered(&received),
         vec![],
         "the press never reached the instrument, so the stop owes it no lift"
+    );
+}
+
+#[test]
+fn a_chase_survives_a_bypass_round_trip_later_in_the_same_drain() {
+    let (mut harness, received) = playing_harness();
+    harness.send_in_one_drain([
+        GraphCommand::SetBypass(7, true),
+        chase(1, 100),
+        GraphCommand::SetBypass(7, false),
+    ]);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![Delivered::Control(1, 100)],
+        "the device receives a block at the end of the drain, so its chase flushes"
     );
 }
 
@@ -292,6 +309,19 @@ fn a_live_pressure_queued_later_supersedes_the_chased_pressure() {
             control(1, 100)
         ],
         "the chased pressure is dropped, the chased controller survives"
+    );
+}
+
+#[test]
+fn a_live_reset_all_controllers_keeps_the_chase_of_an_exempted_controller() {
+    let (mut harness, received) = playing_harness();
+    harness.send_in_one_drain([chase(74, 100), live_control(121, 0)]);
+    harness.render(BLOCK);
+
+    assert_eq!(
+        delivered(&received),
+        vec![Delivered::Control(121, 0), Delivered::Control(74, 100)],
+        "RP-015 leaves the sound controller 74 standing, so the reset must not drop its chase"
     );
 }
 

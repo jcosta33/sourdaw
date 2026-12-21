@@ -162,7 +162,7 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   force, and the control side states that state as `ChaseMidi` commands (the native decode refuses a
   chase carrying a channel mode message, controllers 120 to 127, by name). The drain only banks
   each on its device (128 per device, a full bank refuses and counts; a device that receives no
-  block drops it at the door, untracked; a note is no chase state). The banks flush after the
+  block when the bank flushes drops it untracked; a note is no chase state). The banks flush after the
   drain's owed note-offs, pedal lifts and live releases and after the drain's end has spared the
   live presses queued, through the same shedding rule a stored render push keeps, so a chase
   sheds no live pedal press queued ahead of it. What reaches the buffer is tracked as stored: a
@@ -170,9 +170,10 @@ Real-time audio processing graph, CPAL/WASAPI device drivers, audio thread prior
   wheel claim; a refusal is counted, not retried. A stop, a locate or a wrap later in the
   drain drops every chase banked before it, because the position it was folded for is gone. A
   live message queued later in the drain supersedes the banked chases it outdates: the same
-  channel and controller, bend or pressure; Reset All Controllers drops the channel's whole
-  bank; a registered-parameter or Data Entry message (6, 38, 96 to 101) drops the channel's
-  whole banked registered-parameter block. A release of the player's live holds
+  channel and controller, bend or pressure; Reset All Controllers drops the chases of the state
+  it resets (bend, channel pressure and every controller outside the RP-015 exemptions: 0, 32,
+  7, 10, 70 to 79, 91 to 95); a registered-parameter or Data Entry message (6, 38, 96 to 101)
+  drops the channel's whole banked registered-parameter block. A release of the player's live holds
   speaks for the player but states no position, so its lift or centred bend
   outdates no banked chase: the chase lands behind it and the instrument ends on
   the stored state. A chase presses pedals only, except the lift a stored

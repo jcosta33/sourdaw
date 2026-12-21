@@ -2275,20 +2275,47 @@ const REGISTERED_PARAMETER_CONTROLLERS: [u8; 8] = [99, 98, 101, 100, 6, 38, 96, 
 /// its channel stale.
 ///
 /// Reset All Controllers returns every controller, bend and pressure the chase
-/// restored, so it outdates the channel's whole bank. A registered-parameter
-/// message changes which parameter the channel's Data Entry means, so it
-/// outdates the whole banked registered-parameter block: a fragment of it
-/// delivered behind the player's message would write the chased data under the
-/// player's selection. Any other message outdates only a chase of the same
-/// state.
+/// restored, except the controllers MIDI RP-015 leaves as they were
+/// ([`reset_all_controllers_leaves_unchanged`]); the chase of an exempted
+/// controller still restores state the reset did not touch. A
+/// registered-parameter message changes which parameter the channel's Data
+/// Entry means, so it outdates the whole banked registered-parameter block: a
+/// fragment of it delivered behind the player's message would write the chased
+/// data under the player's selection. Any other message outdates only a chase
+/// of the same state.
 fn live_message_supersedes_chase(live: MidiChannelMessage, banked: MidiChannelMessage) -> bool {
     if is_control_change(live, CC_RESET_ALL_CONTROLLERS) {
-        return true;
+        return reset_all_controllers_changes(banked);
     }
     if is_registered_parameter_message(live) {
         return is_registered_parameter_message(banked);
     }
     same_message_key(banked, live)
+}
+
+/// Whether a Reset All Controllers changes the state `message` restored.
+///
+/// MIDI RP-015 leaves bank select (0, 32), volume (7), pan (10), sound
+/// controllers (70 to 79) and effect depths (91 to 95) as they were, and
+/// channel mode messages (120 to 127) are never banked as a chase. Everything
+/// else is reset.
+fn reset_all_controllers_changes(message: MidiChannelMessage) -> bool {
+    match message {
+        MidiChannelMessage::ControlChange { controller, .. } => {
+            !reset_all_controllers_leaves_unchanged(controller)
+        }
+        MidiChannelMessage::PitchBend { .. } | MidiChannelMessage::ChannelPressure { .. } => true,
+        MidiChannelMessage::Note => false,
+    }
+}
+
+fn reset_all_controllers_leaves_unchanged(controller: u8) -> bool {
+    controller == 0
+        || controller == 32
+        || controller == 7
+        || controller == 10
+        || (70..=79).contains(&controller)
+        || (91..=95).contains(&controller)
 }
 
 fn is_control_change(message: MidiChannelMessage, number: u8) -> bool {
@@ -6268,12 +6295,14 @@ impl ActiveEffect {
         paid
     }
 
-    /// Bank one chased channel message for the end of the drain. A device that
-    /// receives no block drops it at the door, untracked; a full bank refuses
-    /// it, counted as an event-buffer overflow.
+    /// Bank one chased channel message for the end of the drain. A note is no
+    /// chase state; a full bank refuses it, counted as an event-buffer overflow.
+    /// Whether the device receives a block is decided when the bank flushes
+    /// ([`Self::enqueue_chase`]), because a later command in the same drain can
+    /// bypass, un-bypass or re-place the device.
     #[inline]
     fn bank_chase(&mut self, event: MidiNoteEvent, diagnostics: &mut ActiveMidiRtDiagnostics) {
-        if event.is_note() || self.receives_no_block() {
+        if event.is_note() {
             return;
         }
         if !self.deferred_chases.try_push(event) {
@@ -15071,12 +15100,11 @@ mod timeline_tests {
             self
         }
 
-        /// Push several commands and apply them in one drain, which is how a
-        /// producer's rewrite of a bar reaches the callback: the clear and the
-        /// batch replacing what it took out are one publication, never two the
-        /// graph could act on separately. The fence marks what makes it one
-        /// publication, matching `EngineHandle::send_graph_batch`.
-        fn send_in_one_drain(
+        /// Push several commands as one fenced publication without draining the
+        /// graph, so a caller can wrap the drain itself in an allocation guard.
+        /// The fence marks what makes it one publication, matching
+        /// `EngineHandle::send_graph_batch`.
+        fn queue_in_one_drain(
             &mut self,
             commands: impl IntoIterator<Item = GraphCommand>,
         ) -> &mut Self {
@@ -15098,7 +15126,18 @@ mod timeline_tests {
                     "the command ring should have room"
                 );
             }
+            self
+        }
 
+        /// Push several commands and apply them in one drain, which is how a
+        /// producer's rewrite of a bar reaches the callback: the clear and the
+        /// batch replacing what it took out are one publication, never two the
+        /// graph could act on separately.
+        fn send_in_one_drain(
+            &mut self,
+            commands: impl IntoIterator<Item = GraphCommand>,
+        ) -> &mut Self {
+            self.queue_in_one_drain(commands);
             self.scheduler.update_graph();
             self
         }
