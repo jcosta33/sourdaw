@@ -1,7 +1,6 @@
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
-import { type MidiFxSnapshot } from '../../events/arrangementDeviceAppActions';
 import { getTrackEligibility } from '../../stores/trackEligibility';
 import { removeMidiFx } from '../../useCases/device/removeMidiFx';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
@@ -16,6 +15,7 @@ import {
 } from './midiFxGuards';
 
 type RemoveMidiFxAction = Extract<AppAction, { type: 'removeMidiFx' }>;
+type MidiFxRestore = NonNullable<Extract<AppAction, { type: 'addMidiFx' }>['payload']['restore']>;
 
 function hasRemoveGuards(action: RemoveMidiFxAction): boolean {
     return action.payload.expectedMidiFxIds !== undefined || action.payload.expectedFx !== undefined;
@@ -70,9 +70,8 @@ function validateRemoveInverse(action: RemoveMidiFxAction, inverseAction: AppAct
 function validateRemoveRedo(
     action: RemoveMidiFxAction,
     redoAction: AppAction | undefined,
-    restoredFx: MidiFxSnapshot,
-    afterIds: readonly string[],
-    atIndex: number
+    restore: MidiFxRestore,
+    afterIds: readonly string[]
 ): boolean {
     if (redoAction === undefined) {
         return true;
@@ -85,14 +84,18 @@ function validateRemoveRedo(
         return false;
     }
     const expectedFx = redoAction.payload.expectedFx;
-    if (!isValidMidiFxSnapshot(expectedFx) || !isSameMidiFxSnapshot(expectedFx, restoredFx)) {
+    if (!isValidMidiFxSnapshot(expectedFx) || !isSameMidiFxSnapshot(expectedFx, restore.fx)) {
         return false;
     }
     const expectedMidiFxIds = redoAction.payload.expectedMidiFxIds;
     if (!isStringArray(expectedMidiFxIds)) {
         return false;
     }
-    const restoredIds = [...afterIds.slice(0, atIndex), action.payload.fxId, ...afterIds.slice(atIndex)];
+    const restoredIds = [
+        ...afterIds.slice(0, restore.atIndex),
+        action.payload.fxId,
+        ...afterIds.slice(restore.atIndex),
+    ];
     return (
         expectedMidiFxIds.length === restoredIds.length &&
         expectedMidiFxIds.every((id, index) => id === restoredIds[index])
@@ -131,13 +134,7 @@ export const handleRemoveMidiFx = createHandler<'removeMidiFx'>({
         if (!isStringArray(afterIds)) {
             return false;
         }
-        return validateRemoveRedo(
-            action,
-            redoAction,
-            inverseAction.payload.restore.fx,
-            afterIds,
-            inverseAction.payload.restore.atIndex
-        );
+        return validateRemoveRedo(action, redoAction, inverseAction.payload.restore, afterIds);
     },
     isNoop: (action) => {
         if (hasRemoveGuards(action) && !removeGuardsMatch(action)) {
