@@ -91,24 +91,75 @@ afterEach(() => {
 
 describe('a second press on a dock that the first press was not over', () => {
     it.each([
-        ['mouse at the same point', 'mouse', 0],
-        ['mouse 3 px away', 'mouse', 3],
-        ['mouse 5 px away', 'mouse', 5],
-        ['pen 5 px away', 'pen', 5],
-        ['touch 15 px away', 'touch', 15],
-        ['touch 20 px away', 'touch', 20],
-    ])('suppresses its pointerdown, click and dblclick when the dock mounts in between: %s', (_case, type, drift) => {
+        ['mouse at the same point', 'mouse', 0, 0],
+        ['mouse 3 px away', 'mouse', 3, 0],
+        ['mouse 5 px away', 'mouse', 5, 0],
+        ['mouse 5 px lower', 'mouse', 0, 5],
+        ['pen 5 px away', 'pen', 5, 0],
+        ['touch 15 px away', 'touch', 15, 0],
+        ['touch 20 px away', 'touch', 20, 0],
+        ['touch 20 px lower', 'touch', 0, 20],
+    ])('suppresses its pointerdown, click and dblclick when the dock mounts in between: %s', (_case, type, dx, dy) => {
         const { tap, deliver, outside, control, mountDock } = setup();
         tap(outside, { at: 1000, pointerType: type });
         mountDock();
 
-        const second = { at: 1200, pointerType: type, pointerId: 2, clientX: point.clientX + drift, detail: 2 };
+        const second = {
+            at: 1200,
+            pointerType: type,
+            pointerId: 2,
+            clientX: point.clientX + dx,
+            clientY: point.clientY + dy,
+            detail: 2,
+        };
         const pointerdown = deliver('pointerdown', control, { ...second, detail: 0 });
         const pointerup = deliver('pointerup', control, { ...second, detail: 0 });
         const click = deliver('click', control, second);
         const doubleClick = deliver('dblclick', control, second);
 
         expectSuppressed(pointerdown, pointerup, click, doubleClick);
+    });
+
+    it('suppresses the click of a prompt second press that the browser counts as a single click', () => {
+        const { tap, outside, control, mountDock } = setup();
+        tap(outside, { at: 1000, pointerType: 'touch' });
+        mountDock();
+
+        const { click } = tap(control, {
+            at: 1200,
+            pointerType: 'touch',
+            pointerId: 2,
+            clientX: point.clientX + 15,
+        });
+
+        expectSuppressed(click);
+    });
+
+    it('holds back the moves of a blocked touch press until it is released', () => {
+        const { tap, deliver, outside, control, mountDock } = setup();
+        tap(outside, { at: 1000, pointerType: 'touch' });
+        mountDock();
+        const second = { at: 1200, pointerType: 'touch', pointerId: 2 };
+        const drag = { ...second, at: 1250, clientX: point.clientX + 40 };
+        deliver('pointerdown', control, second);
+
+        expectSuppressed(deliver('pointermove', control, drag), deliver('pointermove', control, drag));
+        expectAdmitted(deliver('pointermove', control, { ...drag, pointerId: 3 }));
+        deliver('pointerup', control, drag);
+        expectAdmitted(deliver('pointermove', control, drag));
+    });
+
+    it.each([
+        ['an untrusted', { isTrusted: false }],
+        ['a second-finger', { isPrimary: false }],
+        ['a right-button', { button: 2 }],
+    ])('still blocks the prompt second press after %s press in between', (_case, overrides) => {
+        const { tap, deliver, outside, control, mountDock } = setup();
+        tap(outside, { at: 1000 });
+        mountDock();
+        deliver('pointerdown', control, { at: 1100, clientX: 400, ...overrides });
+
+        expectSuppressed(deliver('pointerdown', control, { at: 1200 }));
     });
 
     it('suppresses it when the dock was mounted elsewhere and grows under the pointer', () => {
@@ -165,15 +216,18 @@ describe('admitted input', () => {
     });
 
     it.each([
-        ['more than 500 ms later at the same point', { at: 1501 }],
-        ['6 px to the side with a mouse', { at: 1200, clientX: point.clientX + 6 }],
-        ['6 px lower with a mouse', { at: 1200, clientY: point.clientY + 6 }],
-        ['15 px away with a mouse', { at: 1200, clientX: point.clientX + 15 }],
-        ['21 px away by touch', { at: 1200, clientX: point.clientX + 21, pointerType: 'touch' }],
-        ['with another pointer type', { at: 1200, pointerType: 'pen' }],
-    ])('admits a single press %s', (_case, press: Press) => {
+        ['more than 500 ms later at the same point', 'mouse', { at: 1501 }],
+        ['6 px to the right with a mouse', 'mouse', { at: 1200, clientX: point.clientX + 6 }],
+        ['6 px to the left with a mouse', 'mouse', { at: 1200, clientX: point.clientX - 6 }],
+        ['6 px lower with a mouse', 'mouse', { at: 1200, clientY: point.clientY + 6 }],
+        ['6 px higher with a mouse', 'mouse', { at: 1200, clientY: point.clientY - 6 }],
+        ['15 px away with a mouse', 'mouse', { at: 1200, clientX: point.clientX + 15 }],
+        ['6 px away with a pen', 'pen', { at: 1200, clientX: point.clientX + 6, pointerType: 'pen' }],
+        ['21 px away by touch', 'touch', { at: 1200, clientX: point.clientX + 21, pointerType: 'touch' }],
+        ['with another pointer type', 'mouse', { at: 1200, pointerType: 'pen' }],
+    ])('admits a single press %s', (_case, firstPointerType, press: Press) => {
         const { tap, outside, control, mountDock } = setup();
-        tap(outside, { at: 1000, pointerType: press.pointerType === 'touch' ? 'touch' : 'mouse' });
+        tap(outside, { at: 1000, pointerType: firstPointerType });
         mountDock();
 
         const { pointerdown, mousedown, click } = tap(control, press);
@@ -234,6 +288,27 @@ describe('admitted input', () => {
         const target = where === 'control' ? control : outside;
 
         expectAdmitted(deliver('pointerdown', target, { at: 1200, ...overrides }));
+    });
+
+    it('delivers the moves of an admitted press', () => {
+        const { deliver, control, mountDock } = setup();
+        mountDock();
+        deliver('pointerdown', control, { at: 1000, pointerType: 'touch' });
+
+        expectAdmitted(deliver('pointermove', control, { at: 1050, pointerType: 'touch' }));
+    });
+
+    it('admits the click of a later press that reuses the pointer of a blocked press with no click', () => {
+        const { tap, deliver, outside, control, mountDock } = setup();
+        tap(outside, { at: 1000, pointerType: 'touch' });
+        mountDock();
+        const blocked = { at: 1200, pointerType: 'touch', pointerId: 2 };
+        deliver('pointerdown', control, blocked);
+        deliver('pointerup', control, blocked);
+
+        const { pointerdown, click } = tap(control, { ...blocked, at: 2000 });
+
+        expectAdmitted(pointerdown, click);
     });
 
     it('admits a keyboard click on a dock control right after an outside press', () => {

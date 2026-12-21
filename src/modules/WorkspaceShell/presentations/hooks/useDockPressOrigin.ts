@@ -74,6 +74,7 @@ function observeDockPresses(surfaceRef: RefObject<HTMLDivElement | null>): () =>
     }
 
     window.addEventListener('pointerdown', pointerDown, capture);
+    window.addEventListener('pointermove', blocked.pointerMove, capture);
     window.addEventListener('pointerup', blocked.pointerUp, capture);
     window.addEventListener('pointercancel', blocked.pointerCancel, capture);
     window.addEventListener('click', blocked.click, capture);

@@ -23,6 +23,14 @@ export function trackBlockedPress(isInSurface: (event: Event) => boolean, onDrai
         }
     }
 
+    // A touch press stays captured by its target after a canceled pointerdown, so its drag still reaches it.
+    function pointerMove(event: PointerEvent): void {
+        const isHeld = press?.pointerId === event.pointerId && !press.released;
+        if (event.isTrusted && isHeld && isInSurface(event)) {
+            suppress(event);
+        }
+    }
+
     function pointerUp(event: PointerEvent): void {
         if (event.isTrusted && press?.pointerId === event.pointerId) {
             press.released = true;
@@ -70,5 +78,5 @@ export function trackBlockedPress(isInSurface: (event: Event) => boolean, onDrai
         onDrained();
     }
 
-    return { clearForPrimaryPress, block, isPending, pointerUp, pointerCancel, click, doubleClick };
+    return { clearForPrimaryPress, block, isPending, pointerMove, pointerUp, pointerCancel, click, doubleClick };
 }
