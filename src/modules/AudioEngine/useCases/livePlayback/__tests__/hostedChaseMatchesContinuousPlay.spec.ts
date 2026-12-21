@@ -45,9 +45,9 @@ import {
     type AudioGraphMidiChannelMessage,
     type AudioGraphScheduledMidiEvent,
 } from '../../../models/AudioGraphBackend';
+import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { type OfflineClipControllerProjector } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { type OfflinePpqEndpointProjector } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
-import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { configureOfflineMidiEventProjection } from '../../configureOfflineMidiEventProjection';
 import { configureOfflinePpqEndpointProjection } from '../../configureOfflinePpqEndpointProjection';
 import { armNativeLiveMidiWriter } from '../armNativeLiveMidiWriter';

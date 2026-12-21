@@ -4,8 +4,8 @@ import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import * as synthVoices from '#/modules/Synth/useCases';
 import { gainToDb } from '#/utils/audioLevelLaw';
 
-import { builtinSynthVoice } from '../../scheduling/builtinSynthVoice';
 import { registeredParameterChase } from '../../../ports/registeredParameterChase';
+import { builtinSynthVoice } from '../../scheduling/builtinSynthVoice';
 import { renderTrackSubgraphOffline } from '../renderTrackSubgraphOffline';
 
 // The voices this spec's notes sound through, as the composition root registers them.

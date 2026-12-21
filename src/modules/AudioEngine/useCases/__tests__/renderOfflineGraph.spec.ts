@@ -28,6 +28,7 @@ import {
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { setAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
+import { registeredParameterChase } from '../../ports/registeredParameterChase';
 import { MAX_OFFLINE_FRAMES } from '../../repositories/clampRenderFrameCount';
 import { withNativeTimelineMaterialTransport } from '../../repositories/nativeGraph/__tests__/withNativeTimelineMaterialTransport';
 import { type NativeGraphTransport } from '../../repositories/nativeGraph/nativeGraphTransport';
@@ -35,7 +36,6 @@ import { type NativeGraphWireCommand } from '../../repositories/nativeGraph/seri
 import { type DeviceNodeEntry } from '../buildDeviceChain';
 import { configureOfflineMidiEventProjection } from '../configureOfflineMidiEventProjection';
 import { configureOfflinePpqEndpointProjection } from '../configureOfflinePpqEndpointProjection';
-import { registeredParameterChase } from '../../ports/registeredParameterChase';
 import { acquireRenderLock } from '../offlineRender/acquireRenderLock';
 import { captureOfflineRenderInput } from '../offlineRender/captureOfflineRenderInput';
 import { exportCancellationState } from '../offlineRender/exportCancellationState';

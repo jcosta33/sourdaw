@@ -18,13 +18,13 @@ import { defaultTransportState } from '#/modules/Transport/stores';
 import { beatAtSecondsFromAnchor, projectPpqEndpoints, resolveTempoAtBeat } from '#/modules/Transport/useCases';
 
 import { setAudioDeviceRuntimeSink } from '../../../engine/audioDeviceRuntimeSink';
+import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { type AudioDeviceStrategy } from '../../../repositories/deviceStrategy/setupDeviceStrategies';
 import { UnsupportedDeviceTypeError } from '../../../repositories/deviceStrategy/unsupportedDeviceTypeError';
 import { type DeviceNodeEntry } from '../../buildDeviceChain';
 import { clearAllReportedLatency } from '../../latencyCompensation/compensation/externalLatencyRegistry';
 import { reportLatency } from '../../latencyCompensation/compensation/reportLatency';
 import { builtinSynthVoice } from '../../scheduling/builtinSynthVoice';
-import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { type OfflineRenderProjectSource } from '../OfflineRenderSource';
 import { renderTrackSubgraphOffline } from '../renderTrackSubgraphOffline';
 

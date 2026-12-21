@@ -9,9 +9,9 @@ import {
     beatAtSecondsFromAnchor,
 } from '#/modules/Transport/useCases';
 
+import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { offlineMidiEventProjectorState } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
-import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { configureOfflineMidiEventProjection } from '../../configureOfflineMidiEventProjection';
 import { configureOfflinePpqEndpointProjection } from '../../configureOfflinePpqEndpointProjection';
 import { resolveRenderContext } from '../resolveRenderContext';

@@ -11,10 +11,10 @@ import {
     restoreTransportSnapshot,
 } from '#/modules/Transport/useCases';
 
+import { registeredParameterChase } from '../../ports/registeredParameterChase';
 import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
 import { configureOfflineMidiEventProjection } from '../configureOfflineMidiEventProjection';
 import { configureOfflinePpqEndpointProjection } from '../configureOfflinePpqEndpointProjection';
-import { registeredParameterChase } from '../../ports/registeredParameterChase';
 import { exportStems } from '../exportStems';
 import { clearAllReportedLatency } from '../latencyCompensation/compensation/externalLatencyRegistry';
 import { reportLatency } from '../latencyCompensation/compensation/reportLatency';

@@ -5,13 +5,13 @@ import {
     isDeviceParameterAutomatable,
     quantiseDeviceParameterValue,
 } from '#/modules/Arrangement/useCases';
+import { registeredParameterChase } from '#/modules/AudioEngine/ports';
 import {
     configureOfflineDeviceParameterLaw,
     configureOfflineMidiEventProjection,
     configureOfflinePpqEndpointProjection,
     configureOfflineYeastMidiProcessing,
 } from '#/modules/AudioEngine/useCases';
-import { registeredParameterChase } from '#/modules/AudioEngine/ports';
 import { createOfflineAutomationEvaluator, getAutomationValueAtBeat } from '#/modules/Automation/useCases';
 import {
     createChordPitchProjector,

@@ -5,11 +5,11 @@ import { adjustmentLayerStore, type AdjustmentLayer, type Track } from '#/module
 import { defaultTransportState } from '#/modules/Transport/stores';
 import { beatAtSecondsFromAnchor, projectPpqEndpoints, resolveTempoAtBeat } from '#/modules/Transport/useCases';
 
+import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { configureOfflineMidiEventProjection } from '../../configureOfflineMidiEventProjection';
 import { configureOfflinePpqEndpointProjection } from '../../configureOfflinePpqEndpointProjection';
 import { configureOfflineYeastMidiProcessing } from '../../configureOfflineYeastMidiProcessing';
-import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { buildOfflineWebAudioGraph } from '../buildOfflineWebAudioGraph';
 import { captureOfflineRenderInput } from '../captureOfflineRenderInput';
 import { createWebAudioOfflineBackend } from '../createWebAudioOfflineBackend';
