@@ -4,7 +4,9 @@ use super::capture::{
     attach_capture, capture_feed_channel, capture_side, spawn_capture_feed_reclaimer,
     CaptureCompletionService, CaptureFeedSender, CapturePeriodObservation,
 };
-use super::{AudioThreadError, DeviceRenderer, OwnerCommand, RenderLiveness, MAX_CALLBACK_FRAMES};
+#[cfg(any(not(windows), test))]
+use super::MAX_CALLBACK_FRAMES;
+use super::{AudioThreadError, DeviceRenderer, OwnerCommand, RenderLiveness};
 use crate::capture_clock::CaptureClock;
 use crate::device::{
     DeviceOpenRequest, InputBackend, OpenInput, OpenOutput, OutputBackend, OutputTiming,
