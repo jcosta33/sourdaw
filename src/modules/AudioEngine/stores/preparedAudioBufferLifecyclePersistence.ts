@@ -1,6 +1,21 @@
 import {
+    readPreparedOwner,
+    requiresPromotionReconciliation,
+    type PreparedAudioBufferMetadata,
+    type PreparedAudioBufferOwner,
+    type PreparedSerializedAudioBuffer,
+} from '../transformers/audioBufferPersistenceIdentity';
+
+import {
+    writePreparedPersistencePrimaryPhase,
+    type PreparedPersistenceAdmission,
+    type PreparedPersistenceFailure,
+    type PreparedPersistenceProgress,
+    type PreparedPersistenceResult,
+    type PreparedPersistenceStart,
+} from './preparedAudioBufferLifecyclePersistenceWrite';
+import {
     PreparedAudioStoragePhaseUnavailableError,
-    abortRejectedPreparedTransition,
     beginMutationSettlement,
     captureMutationSequence,
     failureReason,
@@ -15,34 +30,12 @@ import {
     waitForLaterMutationSettlements,
     waitForPromotionSettlements,
     type PreparedAudioBufferLifecycleState,
-    type PreparedMutationSettlement,
-    type PreparedPcmInvalidationWitness,
+    type PreparedPcmPublicationAuthority,
     type RunPreparedAudioStoragePhase,
     type RuntimeOwner,
 } from './preparedAudioBufferLifecycleState';
-
-import {
-    readPreparedOwner,
-    requiresPromotionReconciliation,
-    type PreparedAudioBufferMetadata,
-    type PreparedAudioBufferOwner,
-    type PreparedSerializedAudioBuffer,
-} from '../transformers/audioBufferPersistenceIdentity';
-
-import {
-    isValidPreparedAudioBufferPair,
-    preparedIdentityFailure,
-    serializedBuffersEqual,
-} from './preparedAudioBufferOwnership';
-
-import { type PreparedPersistenceAttempt } from './preparedAudioBufferPersistenceAttempts';
-
-import {
-    abortPreparedTransaction,
-    awaitPreparedRequest,
-    awaitPreparedTransaction,
-    type PreparedTransaction,
-} from './preparedAudioBufferTransactions';
+import { isValidPreparedAudioBufferPair, preparedIdentityFailure } from './preparedAudioBufferOwnership';
+import { awaitPreparedRequest, awaitPreparedTransaction } from './preparedAudioBufferTransactions';
 
 export type PreparedRuntimeSnapshot = {
     buffer: AudioBuffer;
@@ -69,36 +62,6 @@ export async function readDurableOwner(
     );
     await awaitPreparedTransaction(transaction);
     return readPreparedOwner(metadata);
-}
-
-export async function discardTemporaryLeaseIfExact(
-    state: PreparedAudioBufferLifecycleState,
-    id: string,
-    leaseId: string,
-    persistenceRevision: string
-): Promise<void> {
-    const database = await state.host.openDatabase();
-    const transaction = database.transaction([state.host.bufferStoreName, state.host.metadataStoreName], 'readwrite');
-    const tracked = state.transactions.track(id, 'reconciliation', transaction);
-    try {
-        const metadataStore = transaction.objectStore(state.host.metadataStoreName);
-        const metadata = await awaitPreparedRequest(
-            metadataStore.get(id) as IDBRequest<PreparedAudioBufferMetadata | undefined>
-        );
-        const owner = readPreparedOwner(metadata);
-        if (
-            owner !== 'invalid' &&
-            owner?.status === 'temporary' &&
-            owner.leaseId === leaseId &&
-            owner.persistenceRevision === persistenceRevision
-        ) {
-            transaction.objectStore(state.host.bufferStoreName).delete(id);
-            metadataStore.delete(id);
-        }
-        await awaitPreparedTransaction(transaction);
-    } finally {
-        state.transactions.untrack(id, tracked);
-    }
 }
 
 export async function readPreparedRuntimeSnapshot(
@@ -137,384 +100,317 @@ export async function readPreparedRuntimeSnapshot(
 
 export async function persist(
     state: PreparedAudioBufferLifecycleState,
-    { data, id, leaseId }: PersistPreparedAudioBufferInput,
+    input: PersistPreparedAudioBufferInput,
     runStoragePhase: RunPreparedAudioStoragePhase
-) {
-    let admittedOwner: RuntimeOwner | undefined;
-    let admittedProjectEpoch: number | undefined;
-    let admittedReservationEpoch: number | undefined;
-    let admittedToken: number | undefined;
-    let attempt: PreparedPersistenceAttempt | undefined;
-    let generation: number | undefined;
-    let mutationSettlement: PreparedMutationSettlement | undefined;
-    let activePersistenceRevision: string | undefined;
-    let persistenceRevision: string | undefined;
+): Promise<PreparedPersistenceResult> {
+    const progress: PreparedPersistenceProgress = {};
     try {
-        const invalidIdentity = preparedIdentityFailure(id, leaseId);
-        if (invalidIdentity) {
-            return { status: 'failed' as const, reason: invalidIdentity };
+        const start = beginPreparedPersistence(state, input, progress);
+        if (start.kind === 'failed') {
+            return start.result;
         }
-        if (hasProjectReservation(state, id)) {
-            return { status: 'failed' as const, reason: 'Prepared audio buffer ID is reserved by the project.' };
-        }
-        if (!isRuntimeSlotAvailableForPersist(state, id, leaseId)) {
-            return { status: 'failed' as const, reason: 'Prepared audio buffer ID is already occupied.' };
-        }
-
-        mutationSettlement = beginMutationSettlement(state, id);
-        state.transactions.abort(id, 'promotion');
-        state.transactions.abort(id, 'reclamation');
-        const publicationAuthority = state.host.capturePcmPublicationAuthority(id);
-        admittedOwner = state.runtimeOwnerById.get(id);
-        admittedToken = nextToken(state);
-        if (admittedOwner?.kind === 'prepared') {
-            state.runtimeOwnerById.set(id, { ...admittedOwner, reservationLeaseId: leaseId, token: admittedToken });
-        } else {
-            state.runtimeOwnerById.set(id, { kind: 'reservation', leaseId, token: admittedToken });
-        }
-        admittedProjectEpoch = state.projectEpoch;
-        admittedReservationEpoch = state.projectReservationEpochById.get(id);
-        generation = state.host.claimDurableMutation(id);
-        attempt = state.persistenceAttempts.register(id, generation, leaseId);
-        persistenceRevision = crypto.randomUUID();
-        activePersistenceRevision = persistenceRevision;
-        recordActivePersistenceRevision(state, id, leaseId, activePersistenceRevision);
-
-        let committedData = data;
-        let committedPersistenceRevision = persistenceRevision;
-        const primary = await runStoragePhase(async () => {
-            let trackedTransaction: PreparedTransaction | undefined;
-            let wroteTemporaryRow = false;
-            try {
-                const database = await state.host.openDatabase();
-                if (!state.host.isDurableMutationCurrent(id, generation!)) {
-                    return { kind: 'superseded' as const };
-                }
-                const transaction = database.transaction(
-                    [state.host.bufferStoreName, state.host.metadataStoreName],
-                    'readwrite'
-                );
-                trackedTransaction = state.transactions.track(id, 'persistence', transaction);
-                const bufferStore = transaction.objectStore(state.host.bufferStoreName);
-                const metadataStore = transaction.objectStore(state.host.metadataStoreName);
-                const [existingData, existingMetadata] = await Promise.all([
-                    awaitPreparedRequest(bufferStore.get(id) as IDBRequest<PreparedSerializedAudioBuffer | undefined>),
-                    awaitPreparedRequest(metadataStore.get(id) as IDBRequest<PreparedAudioBufferMetadata | undefined>),
-                ]);
-                if (
-                    state.projectEpoch !== admittedProjectEpoch ||
-                    hasProjectReservation(state, id) ||
-                    state.projectReservationEpochById.get(id) !== admittedReservationEpoch
-                ) {
-                    await abortPreparedTransaction(transaction);
-                }
-                const existingOwner = readPreparedOwner(existingMetadata);
-                const retryingExactLease =
-                    existingOwner !== 'invalid' &&
-                    existingOwner?.status === 'temporary' &&
-                    existingOwner.leaseId === leaseId;
-                if (retryingExactLease) {
-                    if (
-                        existingData === undefined ||
-                        existingMetadata === undefined ||
-                        !isValidPreparedAudioBufferPair(existingData, existingMetadata)
-                    ) {
-                        await awaitPreparedTransaction(transaction);
-                        return {
-                            kind: 'complete' as const,
-                            result: {
-                                status: 'failed' as const,
-                                reason: 'Prepared audio PCM metadata is invalid.',
-                            },
-                        };
-                    }
-                    if (!serializedBuffersEqual(existingData, data)) {
-                        await awaitPreparedTransaction(transaction);
-                        return {
-                            kind: 'complete' as const,
-                            result: {
-                                status: 'failed' as const,
-                                reason: 'Prepared audio retry does not match its durable PCM.',
-                            },
-                        };
-                    }
-                    const invalidationWitness: PreparedPcmInvalidationWitness =
-                        existingOwner.persistenceRevision !== undefined &&
-                        publicationAuthority.acceptsRead(existingOwner.persistenceRevision)
-                            ? { kind: 'read', persistenceRevision: existingOwner.persistenceRevision }
-                            : { kind: 'preserve' };
-                    if (
-                        !state.host.isDurableMutationCurrent(id, generation!) ||
-                        !publicationAuthority.invalidate(invalidationWitness)
-                    ) {
-                        await abortRejectedPreparedTransition(transaction);
-                        return { kind: 'superseded' as const };
-                    }
-                    committedData = existingData;
-                    if (existingOwner.persistenceRevision === undefined) {
-                        metadataStore.put(
-                            {
-                                ...existingMetadata,
-                                preparedOwner: { ...existingOwner, persistenceRevision },
-                            } satisfies PreparedAudioBufferMetadata,
-                            id
-                        );
-                    } else {
-                        committedPersistenceRevision = existingOwner.persistenceRevision;
-                        if (activePersistenceRevision !== committedPersistenceRevision) {
-                            if (activePersistenceRevision !== undefined) {
-                                removeActivePersistenceRevision(state, id, leaseId, activePersistenceRevision);
-                            }
-                            activePersistenceRevision = committedPersistenceRevision;
-                            recordActivePersistenceRevision(state, id, leaseId, activePersistenceRevision);
-                        }
-                    }
-                    await awaitPreparedTransaction(transaction);
-                } else {
-                    const occupied = existingData !== undefined || existingMetadata !== undefined;
-                    const replaceableActiveOwner =
-                        existingOwner !== 'invalid' &&
-                        existingOwner?.status === 'temporary' &&
-                        (state.persistenceAttempts.isLeaseActive(id, existingOwner.leaseId) ||
-                            (admittedOwner?.kind === 'prepared' &&
-                                admittedOwner.status === 'temporary' &&
-                                admittedOwner.leaseId === existingOwner.leaseId));
-                    if (
-                        !isRuntimeSlotAvailableForPersist(state, id, leaseId) ||
-                        (occupied && !replaceableActiveOwner)
-                    ) {
-                        await awaitPreparedTransaction(transaction);
-                        return {
-                            kind: 'complete' as const,
-                            result: {
-                                status: 'failed' as const,
-                                reason: 'Prepared audio buffer ID is already occupied.',
-                            },
-                        };
-                    }
-                    if (
-                        !state.host.isDurableMutationCurrent(id, generation!) ||
-                        !publicationAuthority.invalidate({ kind: 'preserve' })
-                    ) {
-                        await abortRejectedPreparedTransition(transaction);
-                        return { kind: 'superseded' as const };
-                    }
-                    bufferStore.put(data, id);
-                    metadataStore.put(
-                        {
-                            lastAccessed: data.lastAccessed,
-                            preparedOwner: {
-                                schemaVersion: 1,
-                                createdAtMs: Date.now(),
-                                leaseId,
-                                persistenceRevision,
-                                status: 'temporary',
-                            },
-                            sizeInBytes: data.sizeInBytes,
-                        } satisfies PreparedAudioBufferMetadata,
-                        id
-                    );
-                    wroteTemporaryRow = true;
-                    await awaitPreparedTransaction(transaction);
-                }
-                if (
-                    hasProjectReservation(state, id) ||
-                    state.projectReservationEpochById.get(id) !== admittedReservationEpoch
-                ) {
-                    if (wroteTemporaryRow) {
-                        await discardTemporaryLeaseIfExact(state, id, leaseId, persistenceRevision!);
-                    }
-                    return {
-                        kind: 'complete' as const,
-                        result: {
-                            status: 'failed' as const,
-                            reason: 'Prepared audio buffer ID is reserved by the project.',
-                        },
-                    };
-                }
-                if (!state.host.isDurableMutationCurrent(id, generation!)) {
-                    return { kind: 'reconcile' as const };
-                }
-                const currentOwner = state.runtimeOwnerById.get(id);
-                if (
-                    state.projectEpoch === admittedProjectEpoch &&
-                    !hasProjectReservation(state, id) &&
-                    state.projectReservationEpochById.get(id) === admittedReservationEpoch &&
-                    currentOwner?.token === admittedToken &&
-                    isRuntimeSlotAvailableForPersist(state, id, leaseId)
-                ) {
-                    if (
-                        !publishPreparedRuntime(
-                            state,
-                            publicationAuthority,
-                            id,
-                            leaseId,
-                            'temporary',
-                            state.host.createRuntimeBuffer(committedData),
-                            committedData.lastAccessed,
-                            committedPersistenceRevision,
-                            'commit'
-                        )
-                    ) {
-                        return { kind: 'superseded' as const };
-                    }
-                }
-                return {
-                    kind: 'complete' as const,
-                    result: { status: 'persisted' as const, bufferId: id, leaseId },
-                };
-            } finally {
-                state.transactions.untrack(id, trackedTransaction);
-            }
-        });
-
+        const admission = start.admission;
+        const primary = await runStoragePhase(() => writePreparedPersistencePrimaryPhase(state, admission));
         if (primary.kind === 'superseded') {
-            return { status: 'failed' as const, reason: 'Prepared audio persistence was superseded.' };
+            return { status: 'failed', reason: 'Prepared audio persistence was superseded.' };
         }
         if (primary.kind === 'complete') {
             return primary.result;
         }
-
-        for (;;) {
-            await state.persistenceAttempts.waitForSuperseding(id, generation);
-            await waitForLaterMutationSettlements(state, id, mutationSettlement.sequence);
-            const sequenceWitness = captureMutationSequence(state, id);
-            const reconciliation = await runStoragePhase(async () => {
-                if (!isMutationSequenceCurrent(state, id, sequenceWitness)) {
-                    return { kind: 'retry' as const };
-                }
-                const owner = await readDurableOwner(state, id);
-                if (!isMutationSequenceCurrent(state, id, sequenceWitness)) {
-                    return { kind: 'retry' as const };
-                }
-                if (
-                    owner === 'invalid' ||
-                    owner?.leaseId !== leaseId ||
-                    owner.persistenceRevision !== committedPersistenceRevision
-                ) {
-                    return {
-                        kind: 'complete' as const,
-                        result: {
-                            status: 'failed' as const,
-                            reason: 'Prepared audio persistence was superseded.',
-                        },
-                    };
-                }
-                if (requiresPromotionReconciliation(owner)) {
-                    if ((state.activePromotionSettlementsById.get(id)?.size ?? 0) > 0) {
-                        return { kind: 'wait-for-promotions' as const };
-                    }
-                    return {
-                        kind: 'complete' as const,
-                        result: {
-                            status: 'failed' as const,
-                            reason: 'Prepared audio ownership requires reconciliation.',
-                        },
-                    };
-                }
-                const reconciliationPublicationAuthority = state.host.capturePcmPublicationAuthority(id);
-                const snapshot = await readPreparedRuntimeSnapshot(state, id, leaseId);
-                if (!isMutationSequenceCurrent(state, id, sequenceWitness)) {
-                    return { kind: 'retry' as const };
-                }
-                if (snapshot !== undefined && snapshot.owner.persistenceRevision !== committedPersistenceRevision) {
-                    return {
-                        kind: 'complete' as const,
-                        result: {
-                            status: 'failed' as const,
-                            reason: 'Prepared audio persistence was superseded.',
-                        },
-                    };
-                }
-                committedPersistenceRevision = owner.persistenceRevision ?? committedPersistenceRevision;
-                const currentOwner = state.runtimeOwnerById.get(id);
-                if (
-                    snapshot !== undefined &&
-                    state.projectEpoch === admittedProjectEpoch &&
-                    !hasProjectReservation(state, id) &&
-                    state.projectReservationEpochById.get(id) === admittedReservationEpoch &&
-                    ((currentOwner?.token === admittedToken && isRuntimeSlotAvailableForPersist(state, id, leaseId)) ||
-                        (currentOwner === undefined && !state.host.hasRuntime(id)))
-                ) {
-                    if (
-                        !publishPreparedRuntime(
-                            state,
-                            reconciliationPublicationAuthority,
-                            id,
-                            leaseId,
-                            snapshot.owner.status,
-                            snapshot.buffer,
-                            snapshot.lastAccessed,
-                            snapshot.owner.persistenceRevision ?? committedPersistenceRevision,
-                            'commit'
-                        )
-                    ) {
-                        return {
-                            kind: 'complete' as const,
-                            result: {
-                                status: 'failed' as const,
-                                reason: 'Prepared audio persistence was superseded.',
-                            },
-                        };
-                    }
-                }
-                return {
-                    kind: 'complete' as const,
-                    result: { status: 'persisted' as const, bufferId: id, leaseId },
-                };
-            });
-            if (reconciliation.kind === 'retry') {
-                continue;
-            }
-            if (reconciliation.kind === 'wait-for-promotions') {
-                await waitForPromotionSettlements(state, id);
-                continue;
-            }
-            return reconciliation.result;
-        }
+        return await reconcilePreparedPersistence(state, admission, runStoragePhase);
     } catch (error) {
-        if (error instanceof PreparedAudioStoragePhaseUnavailableError) {
-            throw error.cause;
-        }
-        if (
-            admittedProjectEpoch !== undefined &&
-            (hasProjectReservation(state, id) || state.projectReservationEpochById.get(id) !== admittedReservationEpoch)
-        ) {
-            return { status: 'failed' as const, reason: 'Prepared audio buffer ID is reserved by the project.' };
-        }
-        return { status: 'failed' as const, reason: failureReason(error) };
+        return handlePreparedPersistenceFailure(state, input.id, progress, error);
     } finally {
-        if (admittedToken !== undefined) {
-            const runtimeOwner = state.runtimeOwnerById.get(id);
-            if (
-                runtimeOwner?.kind === 'prepared' &&
-                runtimeOwner.reservationLeaseId === leaseId &&
-                runtimeOwner.token === admittedToken
-            ) {
-                state.runtimeOwnerById.set(id, {
-                    kind: 'prepared',
-                    leaseId: runtimeOwner.leaseId,
-                    persistenceRevision: runtimeOwner.persistenceRevision,
-                    status: runtimeOwner.status,
-                    token: runtimeOwner.token,
-                });
-            } else if (
-                runtimeOwner?.kind === 'reservation' &&
-                runtimeOwner.leaseId === leaseId &&
-                runtimeOwner.token === admittedToken
-            ) {
-                state.runtimeOwnerById.delete(id);
-            }
+        finishPreparedPersistence(state, input.id, input.leaseId, progress);
+    }
+}
+
+type PreparedPersistenceReconciliationResult =
+    { kind: 'retry' } | { kind: 'wait-for-promotions' } | { kind: 'complete'; result: PreparedPersistenceResult };
+
+function beginPreparedPersistence(
+    state: PreparedAudioBufferLifecycleState,
+    { data, id, leaseId }: PersistPreparedAudioBufferInput,
+    progress: PreparedPersistenceProgress
+): PreparedPersistenceStart {
+    const invalidIdentity = preparedIdentityFailure(id, leaseId);
+    if (invalidIdentity) {
+        return { kind: 'failed', result: { status: 'failed', reason: invalidIdentity } };
+    }
+    if (hasProjectReservation(state, id)) {
+        return {
+            kind: 'failed',
+            result: { status: 'failed', reason: 'Prepared audio buffer ID is reserved by the project.' },
+        };
+    }
+    if (!isRuntimeSlotAvailableForPersist(state, id, leaseId)) {
+        return {
+            kind: 'failed',
+            result: { status: 'failed', reason: 'Prepared audio buffer ID is already occupied.' },
+        };
+    }
+
+    const mutationSettlement = beginMutationSettlement(state, id);
+    progress.mutationSettlement = mutationSettlement;
+    state.transactions.abort(id, 'promotion');
+    state.transactions.abort(id, 'reclamation');
+    const publicationAuthority = state.host.capturePcmPublicationAuthority(id);
+    const admittedOwner = state.runtimeOwnerById.get(id);
+    const admittedToken = nextToken(state);
+    progress.admittedToken = admittedToken;
+    if (admittedOwner?.kind === 'prepared') {
+        state.runtimeOwnerById.set(id, { ...admittedOwner, reservationLeaseId: leaseId, token: admittedToken });
+    } else {
+        state.runtimeOwnerById.set(id, { kind: 'reservation', leaseId, token: admittedToken });
+    }
+    const admittedProjectEpoch = state.projectEpoch;
+    progress.admittedProjectEpoch = admittedProjectEpoch;
+    const admittedReservationEpoch = state.projectReservationEpochById.get(id);
+    progress.admittedReservationEpoch = admittedReservationEpoch;
+    const generation = state.host.claimDurableMutation(id);
+    progress.generation = generation;
+    const attempt = state.persistenceAttempts.register(id, generation, leaseId);
+    progress.attempt = attempt;
+    const persistenceRevision = crypto.randomUUID();
+    progress.activePersistenceRevision = persistenceRevision;
+    recordActivePersistenceRevision(state, id, leaseId, persistenceRevision);
+    return {
+        kind: 'admitted',
+        admission: {
+            id,
+            leaseId,
+            data,
+            admittedOwner,
+            admittedProjectEpoch,
+            admittedReservationEpoch,
+            admittedToken,
+            generation,
+            mutationSettlement,
+            publicationAuthority,
+            persistenceRevision,
+            committedPersistenceRevision: persistenceRevision,
+            progress,
+        },
+    };
+}
+
+async function reconcilePreparedPersistence(
+    state: PreparedAudioBufferLifecycleState,
+    admission: PreparedPersistenceAdmission,
+    runStoragePhase: RunPreparedAudioStoragePhase
+): Promise<PreparedPersistenceResult> {
+    for (;;) {
+        await state.persistenceAttempts.waitForSuperseding(admission.id, admission.generation);
+        await waitForLaterMutationSettlements(state, admission.id, admission.mutationSettlement.sequence);
+        const sequenceWitness = captureMutationSequence(state, admission.id);
+        const reconciliation = await runStoragePhase(() =>
+            reconcilePreparedPersistencePhase(state, admission, sequenceWitness)
+        );
+        if (reconciliation.kind === 'retry') {
+            continue;
         }
-        if (attempt !== undefined) {
-            state.persistenceAttempts.unregister(id, leaseId, attempt);
+        if (reconciliation.kind === 'wait-for-promotions') {
+            await waitForPromotionSettlements(state, admission.id);
+            continue;
         }
-        if (activePersistenceRevision !== undefined) {
-            removeActivePersistenceRevision(state, id, leaseId, activePersistenceRevision);
+        return reconciliation.result;
+    }
+}
+
+async function reconcilePreparedPersistencePhase(
+    state: PreparedAudioBufferLifecycleState,
+    admission: PreparedPersistenceAdmission,
+    sequenceWitness: number
+): Promise<PreparedPersistenceReconciliationResult> {
+    const { id, leaseId } = admission;
+    if (!isMutationSequenceCurrent(state, id, sequenceWitness)) {
+        return { kind: 'retry' };
+    }
+    const owner = await readDurableOwner(state, id);
+    if (!isMutationSequenceCurrent(state, id, sequenceWitness)) {
+        return { kind: 'retry' };
+    }
+    if (!isReconciledPreparedPersistenceOwnerCurrent(admission, owner)) {
+        return persistenceFailure('Prepared audio persistence was superseded.');
+    }
+    if (requiresPromotionReconciliation(owner)) {
+        if (hasPendingPreparedPromotionSettlements(state, id)) {
+            return { kind: 'wait-for-promotions' };
         }
-        if (generation !== undefined) {
-            state.host.finishDurableMutation(id, generation);
+        return persistenceFailure('Prepared audio ownership requires reconciliation.');
+    }
+    const reconciliationPublicationAuthority = state.host.capturePcmPublicationAuthority(id);
+    const snapshot = await readPreparedRuntimeSnapshot(state, id, leaseId);
+    if (!isMutationSequenceCurrent(state, id, sequenceWitness)) {
+        return { kind: 'retry' };
+    }
+    if (!isReconciledPreparedPersistenceSnapshotCurrent(admission, snapshot)) {
+        return persistenceFailure('Prepared audio persistence was superseded.');
+    }
+    admission.committedPersistenceRevision = owner.persistenceRevision ?? admission.committedPersistenceRevision;
+    const currentOwner = state.runtimeOwnerById.get(id);
+    const publishableSnapshot = reconciledPersistencePublicationTarget(state, admission, snapshot, currentOwner);
+    if (publishableSnapshot !== undefined) {
+        if (
+            !publishReconciledPreparedPersistence(
+                state,
+                admission,
+                publishableSnapshot,
+                reconciliationPublicationAuthority
+            )
+        ) {
+            return persistenceFailure('Prepared audio persistence was superseded.');
         }
-        finishMutationSettlement(state, id, mutationSettlement);
+    }
+    return { kind: 'complete', result: { status: 'persisted', bufferId: id, leaseId } };
+}
+
+function isReconciledPreparedPersistenceOwnerCurrent(
+    admission: PreparedPersistenceAdmission,
+    owner: PreparedAudioBufferOwner | 'invalid' | null
+): owner is PreparedAudioBufferOwner {
+    if (owner === null || owner === 'invalid') {
+        return false;
+    }
+    if (owner.leaseId !== admission.leaseId) {
+        return false;
+    }
+    return owner.persistenceRevision === admission.committedPersistenceRevision;
+}
+
+function isReconciledPreparedPersistenceSnapshotCurrent(
+    admission: PreparedPersistenceAdmission,
+    snapshot: PreparedRuntimeSnapshot | undefined
+): boolean {
+    if (snapshot === undefined) {
+        return true;
+    }
+    return snapshot.owner.persistenceRevision === admission.committedPersistenceRevision;
+}
+
+function reconciledPersistencePublicationTarget(
+    state: PreparedAudioBufferLifecycleState,
+    admission: PreparedPersistenceAdmission,
+    snapshot: PreparedRuntimeSnapshot | undefined,
+    currentOwner: RuntimeOwner | undefined
+): PreparedRuntimeSnapshot | undefined {
+    if (snapshot === undefined) {
+        return undefined;
+    }
+    if (state.projectEpoch !== admission.admittedProjectEpoch) {
+        return undefined;
+    }
+    if (hasProjectReservation(state, admission.id)) {
+        return undefined;
+    }
+    if (state.projectReservationEpochById.get(admission.id) !== admission.admittedReservationEpoch) {
+        return undefined;
+    }
+    if (
+        currentOwner?.token === admission.admittedToken &&
+        isRuntimeSlotAvailableForPersist(state, admission.id, admission.leaseId)
+    ) {
+        return snapshot;
+    }
+    if (currentOwner === undefined && !state.host.hasRuntime(admission.id)) {
+        return snapshot;
+    }
+    return undefined;
+}
+
+function publishReconciledPreparedPersistence(
+    state: PreparedAudioBufferLifecycleState,
+    admission: PreparedPersistenceAdmission,
+    snapshot: PreparedRuntimeSnapshot,
+    publicationAuthority: PreparedPcmPublicationAuthority
+): boolean {
+    return publishPreparedRuntime(state, {
+        authority: publicationAuthority,
+        id: admission.id,
+        leaseId: admission.leaseId,
+        status: snapshot.owner.status,
+        buffer: snapshot.buffer,
+        lastAccessed: snapshot.lastAccessed,
+        persistenceRevision: snapshot.owner.persistenceRevision ?? admission.committedPersistenceRevision,
+        origin: 'commit',
+    });
+}
+
+function persistenceFailure(reason: string): PreparedPersistenceReconciliationResult {
+    return { kind: 'complete', result: { status: 'failed', reason } };
+}
+
+function hasPendingPreparedPromotionSettlements(state: PreparedAudioBufferLifecycleState, id: string): boolean {
+    const active = state.activePromotionSettlementsById.get(id);
+    return active !== undefined && active.size > 0;
+}
+
+function handlePreparedPersistenceFailure(
+    state: PreparedAudioBufferLifecycleState,
+    id: string,
+    progress: PreparedPersistenceProgress,
+    error: unknown
+): PreparedPersistenceFailure {
+    if (error instanceof PreparedAudioStoragePhaseUnavailableError) {
+        throw error.cause;
+    }
+    if (
+        progress.admittedProjectEpoch !== undefined &&
+        (hasProjectReservation(state, id) ||
+            state.projectReservationEpochById.get(id) !== progress.admittedReservationEpoch)
+    ) {
+        return { status: 'failed', reason: 'Prepared audio buffer ID is reserved by the project.' };
+    }
+    return { status: 'failed', reason: failureReason(error) };
+}
+
+function finishPreparedPersistence(
+    state: PreparedAudioBufferLifecycleState,
+    id: string,
+    leaseId: string,
+    progress: PreparedPersistenceProgress
+): void {
+    if (progress.admittedToken !== undefined) {
+        restorePreparedPersistenceRuntimeOwner(state, id, leaseId, progress.admittedToken);
+    }
+    if (progress.attempt !== undefined) {
+        state.persistenceAttempts.unregister(id, leaseId, progress.attempt);
+    }
+    if (progress.activePersistenceRevision !== undefined) {
+        removeActivePersistenceRevision(state, id, leaseId, progress.activePersistenceRevision);
+    }
+    if (progress.generation !== undefined) {
+        state.host.finishDurableMutation(id, progress.generation);
+    }
+    finishMutationSettlement(state, id, progress.mutationSettlement);
+}
+
+function restorePreparedPersistenceRuntimeOwner(
+    state: PreparedAudioBufferLifecycleState,
+    id: string,
+    leaseId: string,
+    admittedToken: number
+): void {
+    const runtimeOwner = state.runtimeOwnerById.get(id);
+    if (
+        runtimeOwner?.kind === 'prepared' &&
+        runtimeOwner.reservationLeaseId === leaseId &&
+        runtimeOwner.token === admittedToken
+    ) {
+        state.runtimeOwnerById.set(id, {
+            kind: 'prepared',
+            leaseId: runtimeOwner.leaseId,
+            persistenceRevision: runtimeOwner.persistenceRevision,
+            status: runtimeOwner.status,
+            token: runtimeOwner.token,
+        });
+        return;
+    }
+    if (
+        runtimeOwner?.kind === 'reservation' &&
+        runtimeOwner.leaseId === leaseId &&
+        runtimeOwner.token === admittedToken
+    ) {
+        state.runtimeOwnerById.delete(id);
     }
 }

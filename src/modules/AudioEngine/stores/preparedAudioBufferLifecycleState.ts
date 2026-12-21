@@ -5,7 +5,6 @@ import {
 } from '../transformers/audioBufferPersistenceIdentity';
 
 import { createPreparedAudioBufferPersistenceAttempts } from './preparedAudioBufferPersistenceAttempts';
-
 import {
     abortPreparedTransaction,
     createPreparedAudioBufferTransactionLedger,
@@ -71,6 +70,22 @@ export type PreparedAudioBufferLifecycleHost = {
     recoveryStoreName: string;
 };
 
+export type PromotionAdmission = {
+    epoch: number;
+    token: number | undefined;
+};
+
+export type PreparedRuntimePublication = {
+    authority: PreparedPcmPublicationAuthority;
+    id: string;
+    leaseId: string;
+    status: 'project-owned' | 'temporary';
+    buffer: AudioBuffer;
+    lastAccessed: number;
+    persistenceRevision: string | undefined;
+    origin: 'commit' | 'read';
+};
+
 export type PreparedAudioBufferLifecycleState = {
     host: PreparedAudioBufferLifecycleHost;
     nextReopenToken: number;
@@ -134,7 +149,8 @@ export function failureReason(error: unknown): string {
 export async function abortRejectedPreparedTransition(transaction: IDBTransaction): Promise<void> {
     try {
         await abortPreparedTransaction(transaction);
-    } catch {
+    } catch (error) {
+        void error;
         // The abort is the intended terminal state for this rejected transition.
     }
 }
@@ -202,10 +218,10 @@ export function beginMutationSettlement(
 ): PreparedMutationSettlement {
     const sequence = (state.mutationSequenceById.get(id) ?? 0) + 1;
     state.mutationSequenceById.set(id, sequence);
-    let settle = (): void => undefined;
-    const settled = new Promise<void>((resolve) => {
-        settle = resolve;
-    });
+    const { promise: settled, resolve } = Promise.withResolvers<void>();
+    function settle(): void {
+        resolve();
+    }
     const settlement = { sequence, settled, settle };
     const active = state.activeMutationSettlementsById.get(id) ?? new Set<PreparedMutationSettlement>();
     active.add(settlement);
@@ -235,9 +251,11 @@ export async function waitForLaterMutationSettlements(
     sequence: number
 ): Promise<void> {
     for (;;) {
-        const later = [...(state.activeMutationSettlementsById.get(id) ?? [])].filter(
-            (settlement) => settlement.sequence > sequence
-        );
+        const active = state.activeMutationSettlementsById.get(id);
+        if (active === undefined) {
+            return;
+        }
+        const later = Array.from(active).filter((settlement) => settlement.sequence > sequence);
         if (later.length === 0) {
             return;
         }
@@ -259,10 +277,10 @@ export function isMutationSequenceCurrent(
 
 export function beginPromotionSettlement(state: PreparedAudioBufferLifecycleState, id: string): PromotionSettlement {
     state.promotionSequenceById.set(id, (state.promotionSequenceById.get(id) ?? 0) + 1);
-    let settle = (): void => undefined;
-    const settled = new Promise<void>((resolve) => {
-        settle = resolve;
-    });
+    const { promise: settled, resolve } = Promise.withResolvers<void>();
+    function settle(): void {
+        resolve();
+    }
     const promotion = { settled, settle };
     const active = state.activePromotionSettlementsById.get(id) ?? new Set<PromotionSettlement>();
     active.add(promotion);
@@ -292,7 +310,7 @@ export async function waitForPromotionSettlements(state: PreparedAudioBufferLife
         if (!active || active.size === 0) {
             return;
         }
-        await Promise.all([...active].map((promotion) => promotion.settled));
+        await Promise.all(Array.from(active, (promotion) => promotion.settled));
     }
 }
 
@@ -401,12 +419,11 @@ export function isPromotionCurrent(
     state: PreparedAudioBufferLifecycleState,
     id: string,
     leaseId: string,
-    admittedEpoch: number,
-    admittedToken?: number
+    admission: PromotionAdmission
 ): boolean {
     return (
-        state.projectEpoch === admittedEpoch &&
-        state.runtimeOwnerById.get(id)?.token === admittedToken &&
+        state.projectEpoch === admission.epoch &&
+        state.runtimeOwnerById.get(id)?.token === admission.token &&
         isRuntimeSlotAvailable(state, id, leaseId)
     );
 }
@@ -426,19 +443,18 @@ export function isDiscardSuperseded(
 
 export function publishPreparedRuntime(
     state: PreparedAudioBufferLifecycleState,
-    authority: PreparedPcmPublicationAuthority,
-    id: string,
-    leaseId: string,
-    status: 'project-owned' | 'temporary',
-    buffer: AudioBuffer,
-    lastAccessed: number,
-    persistenceRevision: string,
-    origin: 'commit' | 'read'
+    publication: PreparedRuntimePublication
 ): boolean {
-    const published =
-        origin === 'commit'
-            ? authority.publishCommitted(buffer, lastAccessed, persistenceRevision)
-            : authority.publishRead(buffer, lastAccessed, persistenceRevision);
+    const { authority, id, leaseId, status, buffer, lastAccessed, persistenceRevision, origin } = publication;
+    let published: boolean;
+    if (origin === 'commit') {
+        if (persistenceRevision === undefined) {
+            return false;
+        }
+        published = authority.publishCommitted(buffer, lastAccessed, persistenceRevision);
+    } else {
+        published = authority.publishRead(buffer, lastAccessed, persistenceRevision);
+    }
     if (!published) {
         return false;
     }
@@ -509,18 +525,27 @@ export function shouldSuppressNonLeaseRead(
         return true;
     }
     if (state.host.hasRuntime(id)) {
-        const runtimeOwner = state.runtimeOwnerById.get(id);
-        if (
-            runtimeOwner?.kind === 'ordinary' ||
-            (runtimeOwner?.kind === 'prepared' && runtimeOwner.status === 'project-owned')
-        ) {
-            return false;
-        }
-        if (runtimeOwner?.kind === 'prepared' && runtimeOwner.status === 'temporary') {
-            return true;
+        const decision = nonLeaseRuntimeReadDecision(state.runtimeOwnerById.get(id));
+        if (decision !== undefined) {
+            return decision;
         }
     }
-    return (
-        durableOwner?.status === 'temporary' || (durableOwner !== null && requiresPromotionReconciliation(durableOwner))
-    );
+    return suppressesDurableNonLeaseRead(durableOwner);
+}
+
+function nonLeaseRuntimeReadDecision(runtimeOwner: RuntimeOwner | undefined): boolean | undefined {
+    if (runtimeOwner?.kind === 'ordinary') {
+        return false;
+    }
+    if (runtimeOwner?.kind === 'prepared') {
+        return runtimeOwner.status === 'temporary';
+    }
+    return undefined;
+}
+
+function suppressesDurableNonLeaseRead(durableOwner: PreparedAudioBufferOwner | null): boolean {
+    if (durableOwner?.status === 'temporary') {
+        return true;
+    }
+    return durableOwner !== null && requiresPromotionReconciliation(durableOwner);
 }

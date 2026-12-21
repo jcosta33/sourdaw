@@ -1,17 +1,21 @@
 import {
+    readPreparedOwner,
+    requiresPromotionReconciliation,
+    type PreparedAudioBufferMetadata,
+    type PreparedAudioBufferOwner,
+    type PreparedSerializedAudioBuffer,
+} from '../transformers/audioBufferPersistenceIdentity';
+
+import {
+    isProjectDurabilityWitnessCurrent,
+    type ProjectDurabilityWitness,
+    type ProjectReservations,
+} from './preparedAudioBufferLifecycleReservations';
+import {
     hasProjectReservation,
     type PreparedAudioBufferLifecycleState,
     type PreparedPcmPublicationAuthority,
 } from './preparedAudioBufferLifecycleState';
-
-import {
-    readDurableAudioBufferRevision,
-    readPreparedOwner,
-    requiresPromotionReconciliation,
-    type PreparedAudioBufferMetadata,
-    type PreparedSerializedAudioBuffer,
-} from '../transformers/audioBufferPersistenceIdentity';
-
 import {
     finalizedOwner,
     isValidPreparedAudioBufferPair,
@@ -21,7 +25,6 @@ import {
     type PreparedAudioBufferRecoveryMetadata,
     type PreparedAudioBufferRecoveryRecord,
 } from './preparedAudioBufferOwnership';
-
 import {
     abortPreparedTransaction,
     awaitPreparedRequest,
@@ -29,20 +32,23 @@ import {
     type PreparedTransaction,
 } from './preparedAudioBufferTransactions';
 
-import {
-    isProjectDurabilityWitnessCurrent,
-    type ProjectDurabilityWitness,
-    type ProjectReservations,
-} from './preparedAudioBufferLifecycleReservations';
+export type PreparedRecoveryStageInput = {
+    recoveryStore: IDBObjectStore;
+    id: string;
+    revision: string;
+    operation: PreparedAudioBufferRecoveryMetadata['operation'];
+    data: PreparedSerializedAudioBuffer;
+    metadata: PreparedAudioBufferMetadata;
+};
 
-export function stagePreparedRecovery(
-    recoveryStore: IDBObjectStore,
-    id: string,
-    revision: string,
-    operation: PreparedAudioBufferRecoveryMetadata['operation'],
-    data: PreparedSerializedAudioBuffer,
-    metadata: PreparedAudioBufferMetadata
-): void {
+export function stagePreparedRecovery({
+    recoveryStore,
+    id,
+    revision,
+    operation,
+    data,
+    metadata,
+}: PreparedRecoveryStageInput): void {
     recoveryStore.put(
         {
             data,
@@ -57,14 +63,23 @@ export function stagePreparedRecovery(
     );
 }
 
-export async function restorePreparedRecoveryInTransaction(
-    bufferStore: IDBObjectStore,
-    metadataStore: IDBObjectStore,
-    recoveryStore: IDBObjectStore,
-    id: string,
-    revision: string,
-    publicationAuthority: PreparedPcmPublicationAuthority
-): Promise<boolean> {
+export type PreparedRecoveryRestoreInput = {
+    bufferStore: IDBObjectStore;
+    metadataStore: IDBObjectStore;
+    recoveryStore: IDBObjectStore;
+    id: string;
+    revision: string;
+    publicationAuthority: PreparedPcmPublicationAuthority;
+};
+
+export async function restorePreparedRecoveryInTransaction({
+    bufferStore,
+    metadataStore,
+    recoveryStore,
+    id,
+    revision,
+    publicationAuthority,
+}: PreparedRecoveryRestoreInput): Promise<boolean> {
     const [recoveryValue, currentData, currentMetadata] = await Promise.all([
         awaitPreparedRequest(recoveryStore.get(id) as IDBRequest<unknown>),
         awaitPreparedRequest(bufferStore.get(id) as IDBRequest<PreparedSerializedAudioBuffer | undefined>),
@@ -105,14 +120,14 @@ export async function restorePreparedRecoveryIfExact(
     );
     const tracked = state.transactions.track(id, 'reconciliation', transaction);
     try {
-        const restored = await restorePreparedRecoveryInTransaction(
-            transaction.objectStore(state.host.bufferStoreName),
-            transaction.objectStore(state.host.metadataStoreName),
-            transaction.objectStore(state.host.recoveryStoreName),
+        const restored = await restorePreparedRecoveryInTransaction({
+            bufferStore: transaction.objectStore(state.host.bufferStoreName),
+            metadataStore: transaction.objectStore(state.host.metadataStoreName),
+            recoveryStore: transaction.objectStore(state.host.recoveryStoreName),
             id,
             revision,
-            publicationAuthority
-        );
+            publicationAuthority,
+        });
         await awaitPreparedTransaction(transaction);
         return restored;
     } finally {
@@ -120,76 +135,25 @@ export async function restorePreparedRecoveryIfExact(
     }
 }
 
-export async function deletePreparedRecoveryIfExact(
-    state: PreparedAudioBufferLifecycleState,
-    id: string,
-    revision: string,
-    persistenceRevision: string
-): Promise<'deleted' | 'failed' | 'superseded'> {
-    const admittedReservationEpoch = state.projectReservationEpochById.get(id);
-    const database = await state.host.openDatabase();
-    if (hasProjectReservation(state, id)) {
-        return 'failed';
-    }
-    const transaction = database.transaction(
-        [state.host.bufferStoreName, state.host.metadataStoreName, state.host.recoveryStoreName],
-        'readwrite'
-    );
-    const tracked = state.transactions.track(id, 'recovery-cleanup', transaction);
-    try {
-        const bufferStore = transaction.objectStore(state.host.bufferStoreName);
-        const metadataStore = transaction.objectStore(state.host.metadataStoreName);
-        const recoveryStore = transaction.objectStore(state.host.recoveryStoreName);
-        const [recoveryValue, currentData, currentMetadata] = await Promise.all([
-            awaitPreparedRequest(recoveryStore.get(id) as IDBRequest<unknown>),
-            awaitPreparedRequest(bufferStore.get(id) as IDBRequest<PreparedSerializedAudioBuffer | undefined>),
-            awaitPreparedRequest(metadataStore.get(id) as IDBRequest<PreparedAudioBufferMetadata | undefined>),
-        ]);
-        const recovery = readPreparedAudioRecoveryRecord(recoveryValue);
-        let deletedFinalRecovery: PreparedAudioBufferRecoveryRecord | undefined;
-        let result: 'deleted' | 'failed' | 'superseded' = 'failed';
-        if (recovery?.id === id && recovery.revision === revision) {
-            if (currentData === undefined && currentMetadata === undefined) {
-                recoveryStore.delete(id);
-                deletedFinalRecovery = recovery;
-                result = 'deleted';
-            } else if (
-                currentData !== undefined &&
-                currentMetadata !== undefined &&
-                ((state.host.isValidSerializedBuffer(currentData) &&
-                    Number.isFinite(currentMetadata.lastAccessed) &&
-                    currentMetadata.sizeInBytes === currentData.sizeInBytes) ||
-                    readDurableAudioBufferRevision(currentData, currentMetadata) !== null)
-            ) {
-                const currentOwner = readPreparedOwner(currentMetadata);
-                if (currentOwner === null) {
-                    recoveryStore.delete(id);
-                    result = 'deleted';
-                } else if (currentOwner !== 'invalid' && currentOwner.persistenceRevision !== persistenceRevision) {
-                    recoveryStore.delete(id);
-                    result = 'superseded';
-                }
-            }
-        }
-        await awaitPreparedTransaction(transaction);
-        if (
-            result === 'deleted' &&
-            deletedFinalRecovery !== undefined &&
-            (hasProjectReservation(state, id) || state.projectReservationEpochById.get(id) !== admittedReservationEpoch)
-        ) {
-            const reconciliation = database.transaction(state.host.recoveryStoreName, 'readwrite');
-            const reconciliationStore = reconciliation.objectStore(state.host.recoveryStoreName);
-            const currentRecovery = await awaitPreparedRequest(reconciliationStore.get(id) as IDBRequest<unknown>);
-            if (currentRecovery === undefined) {
-                reconciliationStore.put(deletedFinalRecovery, id);
-            }
-            await awaitPreparedTransaction(reconciliation);
-            return 'failed';
-        }
-        return result;
-    } finally {
-        state.transactions.untrack(id, tracked);
-    }
+export { deletePreparedRecoveryIfExact } from './preparedAudioBufferLifecycleRecoveryCleanup';
+
+type PreparedRecoveryStores = {
+    bufferStore: IDBObjectStore;
+    metadataStore: IDBObjectStore;
+    recoveryStore: IDBObjectStore;
+};
+
+type PreparedRecoveryReadRows = {
+    recoveryValues: unknown[];
+    legacyRecoveryValues: unknown[];
+    legacyDataValues: Array<PreparedSerializedAudioBuffer | undefined>;
+};
+
+function awaitPreparedRequests<Result>(
+    ids: readonly string[],
+    read: (id: string) => IDBRequest<Result>
+): Promise<Result[]> {
+    return Promise.all(ids.map((id) => awaitPreparedRequest(read(id))));
 }
 
 export async function recoverProjectReservations(
@@ -208,6 +172,17 @@ export async function recoverProjectReservations(
         uniqueIds.map((id) => [id, state.host.capturePcmPublicationAuthority(id)] as const)
     );
     const database = await state.host.openDatabase();
+    if (!(await hasPreparedRecoveryPresence(state, database, uniqueIds))) {
+        return;
+    }
+    await recoverPreparedReservationsInTransaction(state, database, uniqueIds, publicationAuthorityById);
+}
+
+async function hasPreparedRecoveryPresence(
+    state: PreparedAudioBufferLifecycleState,
+    database: IDBDatabase,
+    uniqueIds: readonly string[]
+): Promise<boolean> {
     const presenceTransaction = database.transaction(
         [state.host.bufferStoreName, state.host.metadataStoreName, state.host.recoveryStoreName],
         'readonly'
@@ -215,88 +190,70 @@ export async function recoverProjectReservations(
     const presenceStore = presenceTransaction.objectStore(state.host.recoveryStoreName);
     const presenceMetadataStore = presenceTransaction.objectStore(state.host.metadataStoreName);
     const [presenceValues, legacyPresenceValues] = await Promise.all([
-        Promise.all(uniqueIds.map((id) => awaitPreparedRequest(presenceStore.get(id) as IDBRequest<unknown>))),
-        Promise.all(
-            uniqueIds.map((id) =>
-                awaitPreparedRequest(presenceMetadataStore.get(preparedAudioRecoveryKey(id)) as IDBRequest<unknown>)
-            )
+        awaitPreparedRequests(uniqueIds, (id) => presenceStore.get(id) as IDBRequest<unknown>),
+        awaitPreparedRequests(
+            uniqueIds,
+            (id) => presenceMetadataStore.get(preparedAudioRecoveryKey(id)) as IDBRequest<unknown>
         ),
     ]);
     await awaitPreparedTransaction(presenceTransaction);
-    const hasRecovery = uniqueIds.some((id, index) => {
+    return uniqueIds.some((id, index) => {
         const recovery = readPreparedAudioRecoveryRecord(presenceValues[index]);
         const legacyRecovery = readPreparedAudioRecoveryMetadata(legacyPresenceValues[index]);
         return recovery?.id === id || legacyRecovery?.id === id;
     });
-    if (!hasRecovery) {
-        return;
-    }
+}
+
+async function recoverPreparedReservationsInTransaction(
+    state: PreparedAudioBufferLifecycleState,
+    database: IDBDatabase,
+    uniqueIds: readonly string[],
+    publicationAuthorityById: ReadonlyMap<string, PreparedPcmPublicationAuthority>
+): Promise<void> {
     const transaction = database.transaction(
         [state.host.bufferStoreName, state.host.metadataStoreName, state.host.recoveryStoreName],
         'readwrite'
     );
-    const recoveryStore = transaction.objectStore(state.host.recoveryStoreName);
-    const bufferStore = transaction.objectStore(state.host.bufferStoreName);
-    const metadataStore = transaction.objectStore(state.host.metadataStoreName);
+    const stores: PreparedRecoveryStores = {
+        bufferStore: transaction.objectStore(state.host.bufferStoreName),
+        metadataStore: transaction.objectStore(state.host.metadataStoreName),
+        recoveryStore: transaction.objectStore(state.host.recoveryStoreName),
+    };
     const [recoveryValues, legacyRecoveryValues, legacyDataValues] = await Promise.all([
-        Promise.all(uniqueIds.map((id) => awaitPreparedRequest(recoveryStore.get(id) as IDBRequest<unknown>))),
-        Promise.all(
-            uniqueIds.map((id) =>
-                awaitPreparedRequest(metadataStore.get(preparedAudioRecoveryKey(id)) as IDBRequest<unknown>)
-            )
+        awaitPreparedRequests(uniqueIds, (id) => stores.recoveryStore.get(id) as IDBRequest<unknown>),
+        awaitPreparedRequests(
+            uniqueIds,
+            (id) => stores.metadataStore.get(preparedAudioRecoveryKey(id)) as IDBRequest<unknown>
         ),
-        Promise.all(
-            uniqueIds.map((id) =>
-                awaitPreparedRequest(
-                    bufferStore.get(preparedAudioRecoveryKey(id)) as IDBRequest<
-                        PreparedSerializedAudioBuffer | undefined
-                    >
-                )
-            )
+        awaitPreparedRequests(
+            uniqueIds,
+            (id) =>
+                stores.bufferStore.get(preparedAudioRecoveryKey(id)) as IDBRequest<
+                    PreparedSerializedAudioBuffer | undefined
+                >
         ),
     ]);
-    const recoveryById = new Map<string, string>();
-    for (let index = 0; index < uniqueIds.length; index++) {
-        const id = uniqueIds[index]!;
-        const recovery = readPreparedAudioRecoveryRecord(recoveryValues[index]);
-        if (recovery?.id === id) {
-            recoveryById.set(id, recovery.revision);
-            continue;
-        }
-        const legacyRecovery = readPreparedAudioRecoveryMetadata(legacyRecoveryValues[index]);
-        const legacyData = legacyDataValues[index];
-        if (
-            legacyRecovery?.id === id &&
-            legacyData !== undefined &&
-            isValidPreparedAudioBufferPair(legacyData, legacyRecovery.metadata)
-        ) {
-            stagePreparedRecovery(
-                recoveryStore,
-                id,
-                legacyRecovery.revision,
-                legacyRecovery.operation,
-                legacyData,
-                legacyRecovery.metadata
-            );
-            bufferStore.delete(preparedAudioRecoveryKey(id));
-            metadataStore.delete(preparedAudioRecoveryKey(id));
-            recoveryById.set(id, legacyRecovery.revision);
-        }
-    }
-    const tracked = [...recoveryById].map(([id]) => ({
+    const recoveryById = collectPreparedRecoveryRevisions(stores, uniqueIds, {
+        recoveryValues,
+        legacyRecoveryValues,
+        legacyDataValues,
+    });
+    const tracked = Array.from(recoveryById.keys(), (id) => ({
         id,
         transaction: state.transactions.track(id, 'reconciliation', transaction),
     }));
     try {
         for (const [id, revision] of recoveryById) {
-            await restorePreparedRecoveryInTransaction(
-                bufferStore,
-                metadataStore,
-                recoveryStore,
+            const publicationAuthority = publicationAuthorityById.get(id);
+            if (publicationAuthority === undefined) {
+                throw new Error('Prepared audio recovery publication authority is missing.');
+            }
+            await restorePreparedRecoveryInTransaction({
+                ...stores,
                 id,
                 revision,
-                publicationAuthorityById.get(id)!
-            );
+                publicationAuthority,
+            });
         }
         await awaitPreparedTransaction(transaction);
     } finally {
@@ -304,6 +261,41 @@ export async function recoverProjectReservations(
             state.transactions.untrack(id, trackedTransaction);
         }
     }
+}
+
+function collectPreparedRecoveryRevisions(
+    stores: PreparedRecoveryStores,
+    uniqueIds: readonly string[],
+    rows: PreparedRecoveryReadRows
+): Map<string, string> {
+    const recoveryById = new Map<string, string>();
+    for (const [index, id] of uniqueIds.entries()) {
+        const recovery = readPreparedAudioRecoveryRecord(rows.recoveryValues[index]);
+        if (recovery?.id === id) {
+            recoveryById.set(id, recovery.revision);
+            continue;
+        }
+        const legacyRecovery = readPreparedAudioRecoveryMetadata(rows.legacyRecoveryValues[index]);
+        const legacyData = rows.legacyDataValues[index];
+        if (
+            legacyRecovery?.id === id &&
+            legacyData !== undefined &&
+            isValidPreparedAudioBufferPair(legacyData, legacyRecovery.metadata)
+        ) {
+            stagePreparedRecovery({
+                recoveryStore: stores.recoveryStore,
+                id,
+                revision: legacyRecovery.revision,
+                operation: legacyRecovery.operation,
+                data: legacyData,
+                metadata: legacyRecovery.metadata,
+            });
+            stores.bufferStore.delete(preparedAudioRecoveryKey(id));
+            stores.metadataStore.delete(preparedAudioRecoveryKey(id));
+            recoveryById.set(id, legacyRecovery.revision);
+        }
+    }
+    return recoveryById;
 }
 
 export async function captureProjectRecoveryRevisions(
@@ -337,13 +329,48 @@ export async function captureProjectRecoveryRevisions(
     );
 }
 
+type CapturedRecoveryRun = {
+    recoveryRevisions: ReadonlyMap<string, string | null>;
+    witness: ProjectDurabilityWitness;
+    reservations: Pick<ProjectReservations, 'isCurrent'>;
+    publicationAuthorityById: ReadonlyMap<string, PreparedPcmPublicationAuthority>;
+    recoveryIds: readonly string[];
+};
+
+type CapturedRecoveryStores = PreparedRecoveryStores & {
+    transaction: IDBTransaction;
+};
+
+type CapturedRecoverySnapshot = {
+    data: PreparedSerializedAudioBuffer | undefined;
+    id: string;
+    metadata: PreparedAudioBufferMetadata | undefined;
+    recoveryValue: unknown;
+};
+
+function isCapturedRecoveryCurrent(
+    state: PreparedAudioBufferLifecycleState,
+    witness: ProjectDurabilityWitness,
+    reservations: Pick<ProjectReservations, 'isCurrent'>
+): boolean {
+    return isProjectDurabilityWitnessCurrent(state, witness) && reservations.isCurrent();
+}
+
+async function abortCapturedRecoveryTransaction(transaction: IDBTransaction): Promise<void> {
+    try {
+        await abortPreparedTransaction(transaction);
+    } catch (error) {
+        void error;
+    }
+}
+
 export async function recoverCapturedProjectReservations(
     state: PreparedAudioBufferLifecycleState,
     recoveryRevisions: ReadonlyMap<string, string | null>,
     witness: ProjectDurabilityWitness,
     reservations: Pick<ProjectReservations, 'isCurrent'>
 ): Promise<'failed' | 'recovered' | 'superseded'> {
-    if (!isProjectDurabilityWitnessCurrent(state, witness) || !reservations.isCurrent()) {
+    if (!isCapturedRecoveryCurrent(state, witness, reservations)) {
         return 'superseded';
     }
     const recoveryIds = witness.ids.filter((id) => recoveryRevisions.get(id) !== null);
@@ -353,10 +380,17 @@ export async function recoverCapturedProjectReservations(
     const publicationAuthorityById = new Map(
         recoveryIds.map((id) => [id, state.host.capturePcmPublicationAuthority(id)] as const)
     );
+    const run: CapturedRecoveryRun = {
+        recoveryRevisions,
+        witness,
+        reservations,
+        publicationAuthorityById,
+        recoveryIds,
+    };
     let tracked: Array<{ id: string; transaction: PreparedTransaction }> = [];
     try {
         const database = await state.host.openDatabase();
-        if (!isProjectDurabilityWitnessCurrent(state, witness) || !reservations.isCurrent()) {
+        if (!isCapturedRecoveryCurrent(state, witness, reservations)) {
             return 'superseded';
         }
         const transaction = database.transaction(
@@ -367,76 +401,131 @@ export async function recoverCapturedProjectReservations(
             id,
             transaction: state.transactions.track(id, 'reconciliation', transaction),
         }));
-        const bufferStore = transaction.objectStore(state.host.bufferStoreName);
-        const metadataStore = transaction.objectStore(state.host.metadataStoreName);
-        const recoveryStore = transaction.objectStore(state.host.recoveryStoreName);
-        const snapshots = await Promise.all(
-            recoveryIds.map(async (id) => {
-                const [data, metadata, recoveryValue] = await Promise.all([
-                    awaitPreparedRequest(bufferStore.get(id) as IDBRequest<PreparedSerializedAudioBuffer | undefined>),
-                    awaitPreparedRequest(metadataStore.get(id) as IDBRequest<PreparedAudioBufferMetadata | undefined>),
-                    awaitPreparedRequest(recoveryStore.get(id) as IDBRequest<unknown>),
-                ]);
-                return { data, id, metadata, recoveryValue };
-            })
-        );
-        if (!isProjectDurabilityWitnessCurrent(state, witness) || !reservations.isCurrent()) {
-            try {
-                await abortPreparedTransaction(transaction);
-            } catch {
-                // Expected abort after a project/source reservation supersedes this recovery.
-            }
+        const stores: CapturedRecoveryStores = {
+            transaction,
+            bufferStore: transaction.objectStore(state.host.bufferStoreName),
+            metadataStore: transaction.objectStore(state.host.metadataStoreName),
+            recoveryStore: transaction.objectStore(state.host.recoveryStoreName),
+        };
+        const snapshots = await readCapturedRecoverySnapshots(stores, recoveryIds);
+        if (!isCapturedRecoveryCurrent(state, witness, reservations)) {
+            await abortCapturedRecoveryTransaction(transaction);
             return 'superseded';
         }
-        for (const snapshot of snapshots) {
-            const recovery = readPreparedAudioRecoveryRecord(snapshot.recoveryValue);
-            const actualRevision = recovery?.id === snapshot.id ? recovery.revision : null;
-            if (actualRevision !== recoveryRevisions.get(snapshot.id)) {
-                try {
-                    await abortPreparedTransaction(transaction);
-                } catch {
-                    // The recovery source changed after admission.
-                }
-                return 'superseded';
-            }
-            if (
-                snapshot.data !== undefined ||
-                snapshot.metadata !== undefined ||
-                recovery === null ||
-                actualRevision === null
-            ) {
-                continue;
-            }
-            const owner = readPreparedOwner(recovery.metadata);
-            if (
-                owner === null ||
-                owner === 'invalid' ||
-                owner.status !== 'project-owned' ||
-                requiresPromotionReconciliation(owner)
-            ) {
-                continue;
-            }
-            if (!publicationAuthorityById.get(snapshot.id)!.acceptsRead(owner.persistenceRevision)) {
-                try {
-                    await abortPreparedTransaction(transaction);
-                } catch {
-                    // A known source cannot be replaced from a mismatched recovery record.
-                }
-                return 'superseded';
-            }
-            bufferStore.put(recovery.data, snapshot.id);
-            metadataStore.put(recovery.metadata, snapshot.id);
-            recoveryStore.delete(snapshot.id);
+        const outcome = await applyCapturedRecoverySnapshots(run, stores, snapshots);
+        if (outcome !== 'continue') {
+            return outcome;
         }
         await awaitPreparedTransaction(transaction);
-        return isProjectDurabilityWitnessCurrent(state, witness) && reservations.isCurrent()
-            ? 'recovered'
-            : 'superseded';
-    } catch {
-        return isProjectDurabilityWitnessCurrent(state, witness) && reservations.isCurrent() ? 'failed' : 'superseded';
+        if (isCapturedRecoveryCurrent(state, witness, reservations)) {
+            return 'recovered';
+        }
+        return 'superseded';
+    } catch (error) {
+        void error;
+        if (isCapturedRecoveryCurrent(state, witness, reservations)) {
+            return 'failed';
+        }
+        return 'superseded';
     } finally {
         for (const entry of tracked) {
             state.transactions.untrack(entry.id, entry.transaction);
         }
     }
+}
+
+async function readCapturedRecoverySnapshots(
+    stores: CapturedRecoveryStores,
+    recoveryIds: readonly string[]
+): Promise<CapturedRecoverySnapshot[]> {
+    return Promise.all(
+        recoveryIds.map(async (id) => {
+            const [data, metadata, recoveryValue] = await Promise.all([
+                awaitPreparedRequest(
+                    stores.bufferStore.get(id) as IDBRequest<PreparedSerializedAudioBuffer | undefined>
+                ),
+                awaitPreparedRequest(
+                    stores.metadataStore.get(id) as IDBRequest<PreparedAudioBufferMetadata | undefined>
+                ),
+                awaitPreparedRequest(stores.recoveryStore.get(id) as IDBRequest<unknown>),
+            ]);
+            return { data, id, metadata, recoveryValue };
+        })
+    );
+}
+
+async function applyCapturedRecoverySnapshots(
+    run: CapturedRecoveryRun,
+    stores: CapturedRecoveryStores,
+    snapshots: readonly CapturedRecoverySnapshot[]
+): Promise<'continue' | 'superseded'> {
+    for (const snapshot of snapshots) {
+        const recovery = readPreparedAudioRecoveryRecord(snapshot.recoveryValue);
+        const actualRevision = capturedRecoveryActualRevision(snapshot.id, recovery);
+        if (actualRevision !== run.recoveryRevisions.get(snapshot.id)) {
+            await abortCapturedRecoveryTransaction(stores.transaction);
+            return 'superseded';
+        }
+        if (capturedRecoverySnapshotSkipped(snapshot, recovery, actualRevision)) {
+            continue;
+        }
+        if (recovery === null) {
+            continue;
+        }
+        const owner = readPreparedOwner(recovery.metadata);
+        if (!isCapturedRecoveryOwnerApplicable(owner)) {
+            continue;
+        }
+        const publicationAuthority = run.publicationAuthorityById.get(snapshot.id);
+        if (publicationAuthority === undefined) {
+            throw new Error('Prepared audio recovery publication authority is missing.');
+        }
+        if (!publicationAuthority.acceptsRead(owner.persistenceRevision)) {
+            await abortCapturedRecoveryTransaction(stores.transaction);
+            return 'superseded';
+        }
+        stores.bufferStore.put(recovery.data, snapshot.id);
+        stores.metadataStore.put(recovery.metadata, snapshot.id);
+        stores.recoveryStore.delete(snapshot.id);
+    }
+    return 'continue';
+}
+
+function capturedRecoveryActualRevision(
+    snapshotId: string,
+    recovery: PreparedAudioBufferRecoveryRecord | null
+): string | null {
+    if (recovery?.id !== snapshotId) {
+        return null;
+    }
+    return recovery.revision;
+}
+
+function capturedRecoverySnapshotSkipped(
+    snapshot: CapturedRecoverySnapshot,
+    recovery: PreparedAudioBufferRecoveryRecord | null,
+    actualRevision: string | null
+): boolean {
+    if (snapshot.data !== undefined) {
+        return true;
+    }
+    if (snapshot.metadata !== undefined) {
+        return true;
+    }
+    if (recovery === null) {
+        return true;
+    }
+    return actualRevision === null;
+}
+
+function isCapturedRecoveryOwnerApplicable(
+    owner: PreparedAudioBufferOwner | 'invalid' | null
+): owner is PreparedAudioBufferOwner {
+    if (owner === null || owner === 'invalid') {
+        return false;
+    }
+    if (owner.status !== 'project-owned') {
+        return false;
+    }
+    return !requiresPromotionReconciliation(owner);
 }

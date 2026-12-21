@@ -4,7 +4,6 @@ import {
     invalidateReopen,
     type PreparedAudioBufferLifecycleState,
 } from './preparedAudioBufferLifecycleState';
-
 import { type PreparedPersistenceWitness } from './preparedAudioBufferPersistenceAttempts';
 
 export type ProjectDurabilityWitness = {
@@ -44,8 +43,9 @@ export function signalProjectReservation(
     state: PreparedAudioBufferLifecycleState,
     id: string,
     evictTemporaryRuntime: boolean
-): void {
-    state.projectReservationEpochById.set(id, (state.projectReservationEpochById.get(id) ?? 0) + 1);
+): number {
+    const reservationEpoch = (state.projectReservationEpochById.get(id) ?? 0) + 1;
+    state.projectReservationEpochById.set(id, reservationEpoch);
     invalidateReopen(state, id);
     state.transactions.abort(id, 'discard');
     state.transactions.abort(id, 'persistence');
@@ -56,6 +56,16 @@ export function signalProjectReservation(
     const runtimeOwner = state.runtimeOwnerById.get(id);
     if (evictTemporaryRuntime && runtimeOwner?.kind === 'prepared' && runtimeOwner.status === 'temporary') {
         evictPreparedRuntimeIfOwned(state, id, runtimeOwner.leaseId);
+    }
+    return reservationEpoch;
+}
+
+function decrementActiveCount(countById: Map<string, number>, id: string): void {
+    const remaining = (countById.get(id) ?? 1) - 1;
+    if (remaining > 0) {
+        countById.set(id, remaining);
+    } else {
+        countById.delete(id);
     }
 }
 
@@ -79,40 +89,32 @@ export function beginProjectReservations(
                 (state.promotionBlockingReservationCountById.get(id) ?? 0) + 1
             );
         }
-        signalProjectReservation(state, id, false);
-        reservationEpochById.set(id, state.projectReservationEpochById.get(id)!);
+        reservationEpochById.set(id, signalProjectReservation(state, id, false));
     }
-    const finish = (): void => {
+    function finish(): void {
         if (!active) {
             return;
         }
         active = false;
         for (const id of reservedIds) {
             if (blockPromotions) {
-                const remainingPromotionBlocks = (state.promotionBlockingReservationCountById.get(id) ?? 1) - 1;
-                if (remainingPromotionBlocks > 0) {
-                    state.promotionBlockingReservationCountById.set(id, remainingPromotionBlocks);
-                } else {
-                    state.promotionBlockingReservationCountById.delete(id);
-                }
+                decrementActiveCount(state.promotionBlockingReservationCountById, id);
             }
-            const remaining = (state.provisionalProjectReservationCountById.get(id) ?? 1) - 1;
-            if (remaining > 0) {
-                state.provisionalProjectReservationCountById.set(id, remaining);
-            } else {
-                state.provisionalProjectReservationCountById.delete(id);
-            }
+            decrementActiveCount(state.provisionalProjectReservationCountById, id);
             clearProjectReservationEpochIfIdle(state, id);
         }
-    };
-    const isCurrent = (): boolean =>
-        active &&
-        state.projectEpoch === admittedProjectEpoch &&
-        reservedIds.every(
-            (id) =>
-                state.provisionalProjectReservationCountById.has(id) &&
-                state.projectReservationEpochById.get(id) === reservationEpochById.get(id)
+    }
+    function isCurrent(): boolean {
+        return (
+            active &&
+            state.projectEpoch === admittedProjectEpoch &&
+            reservedIds.every(
+                (id) =>
+                    state.provisionalProjectReservationCountById.has(id) &&
+                    state.projectReservationEpochById.get(id) === reservationEpochById.get(id)
+            )
         );
+    }
     return { isCurrent, promote: finish, release: finish };
 }
 
@@ -133,7 +135,7 @@ export function beginProjectDurabilityReservations(
             );
         }
     }
-    const isCurrent = (): boolean => {
+    function isCurrent(): boolean {
         if (
             !active ||
             state.projectEpoch !== admittedProjectEpoch ||
@@ -149,38 +151,23 @@ export function beginProjectDurabilityReservations(
                 state.provisionalProjectReservationCountById.has(id) &&
                 state.projectReservationEpochById.get(id) === reservationEpochById.get(id)
         );
-    };
-    const release = (): void => {
+    }
+    function release(): void {
         if (!active) {
             return;
         }
         active = false;
         for (const id of reservedIds) {
             if (!strengthened) {
-                const remainingProtection = (state.projectCollectionProtectionCountById.get(id) ?? 1) - 1;
-                if (remainingProtection > 0) {
-                    state.projectCollectionProtectionCountById.set(id, remainingProtection);
-                } else {
-                    state.projectCollectionProtectionCountById.delete(id);
-                }
+                decrementActiveCount(state.projectCollectionProtectionCountById, id);
                 continue;
             }
-            const remainingPromotionBlocks = (state.promotionBlockingReservationCountById.get(id) ?? 1) - 1;
-            if (remainingPromotionBlocks > 0) {
-                state.promotionBlockingReservationCountById.set(id, remainingPromotionBlocks);
-            } else {
-                state.promotionBlockingReservationCountById.delete(id);
-            }
-            const remainingReservations = (state.provisionalProjectReservationCountById.get(id) ?? 1) - 1;
-            if (remainingReservations > 0) {
-                state.provisionalProjectReservationCountById.set(id, remainingReservations);
-            } else {
-                state.provisionalProjectReservationCountById.delete(id);
-            }
+            decrementActiveCount(state.promotionBlockingReservationCountById, id);
+            decrementActiveCount(state.provisionalProjectReservationCountById, id);
             clearProjectReservationEpochIfIdle(state, id);
         }
-    };
-    const strengthen = (): boolean => {
+    }
+    function strengthen(): boolean {
         if (strengthened) {
             return isCurrent();
         }
@@ -197,20 +184,14 @@ export function beginProjectDurabilityReservations(
                 id,
                 (state.promotionBlockingReservationCountById.get(id) ?? 0) + 1
             );
-            signalProjectReservation(state, id, false);
-            reservationEpochById.set(id, state.projectReservationEpochById.get(id)!);
+            reservationEpochById.set(id, signalProjectReservation(state, id, false));
         }
         strengthened = true;
         for (const id of reservedIds) {
-            const remainingProtection = (state.projectCollectionProtectionCountById.get(id) ?? 1) - 1;
-            if (remainingProtection > 0) {
-                state.projectCollectionProtectionCountById.set(id, remainingProtection);
-            } else {
-                state.projectCollectionProtectionCountById.delete(id);
-            }
+            decrementActiveCount(state.projectCollectionProtectionCountById, id);
         }
         return isCurrent();
-    };
+    }
     return { isCurrent, release, strengthen };
 }
 
@@ -224,10 +205,16 @@ export function captureProjectDurabilityWitness(
         persistence: state.persistenceAttempts.capture(uniqueIds),
         projectEpoch: state.projectEpoch,
         promotionSequenceById: new Map(uniqueIds.map((id) => [id, state.promotionSequenceById.get(id) ?? 0] as const)),
-        promotionSettlements: uniqueIds.flatMap((id) =>
-            [...(state.activePromotionSettlementsById.get(id) ?? [])].map((settlement) => settlement.settled)
-        ),
+        promotionSettlements: uniqueIds.flatMap((id) => capturePromotionSettlements(state, id)),
     };
+}
+
+function capturePromotionSettlements(state: PreparedAudioBufferLifecycleState, id: string): readonly Promise<void>[] {
+    const active = state.activePromotionSettlementsById.get(id);
+    if (active === undefined) {
+        return [];
+    }
+    return Array.from(active, (settlement) => settlement.settled);
 }
 
 export function isProjectDurabilityWitnessCurrent(
