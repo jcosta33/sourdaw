@@ -48,7 +48,7 @@ export function parseArgs(args: string[]): Options {
     return { files, fix, full };
 }
 
-const ESLINT_HEAP_MIB = 6_144;
+const ESLINT_HEAP_MIB = 8_192;
 const HEAP_FLAG = /--max[-_]old[-_]space[-_]size(?:=|\s+)(\d+)/;
 
 /**
@@ -56,6 +56,8 @@ const HEAP_FLAG = /--max[-_]old[-_]space[-_]size(?:=|\s+)(\d+)/;
  * and needs more heap than Node's default gives it on a small machine, so the
  * run aborts with an OOM mark-compact failure instead of reporting lint results
  * — a crash a caller tells from a pass only by reading the output.
+ * The single-worker CI full lint exhausted the 6144 MiB cap on 00494f9ba5
+ * (job 156971988586), so this default ceiling is 8192 MiB.
  *
  * An ancestor that already set `--max-old-space-size` is obeyed rather than
  * overridden. `pnpm guard` is such an ancestor, and V8 honours the last

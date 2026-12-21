@@ -1,0 +1,226 @@
+import { type KeyboardEvent, type ReactElement, type RefObject } from 'react';
+
+import { DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
+import { Row } from '#/components/layout';
+import { Button } from '#/components/ui/button';
+import { formatChordName } from '#/modules/MIDI/useCases';
+import { cn } from '#/utils/Styles/cn';
+
+import {
+    ADD_MENU_QUALITIES,
+    ROOT_NAMES,
+    getContextMenuQualities,
+    type ChordContextMenu,
+    type ChordQuality,
+    type ChordTrackEvent,
+} from './chordTrackModel';
+
+type ChordQualityOptionsProps = {
+    event: ChordTrackEvent;
+    pending: boolean;
+    onPickQuality: (quality: ChordQuality) => void;
+};
+
+const ChordQualityOptions = ({ event, pending, onPickQuality }: ChordQualityOptionsProps): ReactElement => (
+    <Row align="stretch" wrap gap={0.5} className="px-2 pb-1" aria-label="Quality" role="group">
+        {getContextMenuQualities(event.quality).map((query) => (
+            <Button
+                variant="bare"
+                size="bare"
+                type="button"
+                key={query}
+                className={cn(
+                    'rounded px-1.5 py-0.5 text-[9px] transition-colors',
+                    event.quality === query
+                        ? 'bg-accent text-accent-foreground'
+                        : 'text-popover-foreground hover:bg-accent/50'
+                )}
+                disabled={pending}
+                onClick={() => onPickQuality(query)}
+                aria-checked={event.quality === query}
+                role="menuitemradio"
+                tabIndex={-1}
+            >
+                {query}
+            </Button>
+        ))}
+    </Row>
+);
+
+type ChordRootOptionsProps = {
+    event: ChordTrackEvent;
+    pending: boolean;
+    onPickRoot: (root: number) => void;
+};
+
+const ChordRootOptions = ({ event, pending, onPickRoot }: ChordRootOptionsProps): ReactElement => (
+    <Row align="stretch" wrap gap={0.5} className="px-2 pb-1" aria-label="Root" role="group">
+        {ROOT_NAMES.map((name, idx) => (
+            <Button
+                variant="bare"
+                size="bare"
+                type="button"
+                key={name}
+                className={cn(
+                    'rounded px-1.5 py-0.5 text-[9px] transition-colors',
+                    event.root === idx
+                        ? 'bg-accent text-accent-foreground'
+                        : 'text-popover-foreground hover:bg-accent/50'
+                )}
+                disabled={pending}
+                onClick={() => onPickRoot(idx)}
+                aria-checked={event.root === idx}
+                role="menuitemradio"
+                tabIndex={-1}
+            >
+                {name}
+            </Button>
+        ))}
+    </Row>
+);
+
+type ChordEventMenuProps = {
+    contextMenu: Extract<ChordContextMenu, { kind: 'chord' }>;
+    pending: boolean;
+    onPickQuality: (quality: ChordQuality) => void;
+    onPickRoot: (root: number) => void;
+    onDeleteChord: () => void;
+};
+
+const ChordEventMenu = ({
+    contextMenu,
+    pending,
+    onPickQuality,
+    onPickRoot,
+    onDeleteChord,
+}: ChordEventMenuProps): ReactElement => (
+    <>
+        <DawMenuMutedRow className="px-2">{formatChordName(contextMenu.event)}</DawMenuMutedRow>
+        <DawMenuMutedRow className="px-2">Quality</DawMenuMutedRow>
+        <ChordQualityOptions event={contextMenu.event} pending={pending} onPickQuality={onPickQuality} />
+        <DawMenuMutedRow className="px-2">Root</DawMenuMutedRow>
+        <ChordRootOptions event={contextMenu.event} pending={pending} onPickRoot={onPickRoot} />
+        <DawMenuSeparator className="my-0.5 border-border/50" />
+        <Button
+            variant="bare"
+            size="bare"
+            type="button"
+            className="flex w-full items-center rounded-sm px-2 py-1.5 text-xs text-destructive hover:bg-destructive/10"
+            disabled={pending}
+            onClick={onDeleteChord}
+            role="menuitem"
+            tabIndex={-1}
+        >
+            Delete Chord
+        </Button>
+    </>
+);
+
+type ChordEmptyMenuProps = {
+    contextMenu: Extract<ChordContextMenu, { kind: 'empty' }>;
+    pending: boolean;
+    onAddAtBeat: (beat: number, root: number, quality: ChordQuality) => void;
+};
+
+const ChordEmptyMenu = ({ contextMenu, pending, onAddAtBeat }: ChordEmptyMenuProps): ReactElement => (
+    <>
+        <DawMenuMutedRow className="px-2">Beat {Math.floor(contextMenu.beat)}</DawMenuMutedRow>
+        {ROOT_NAMES.slice(0, 7).map((name, rootIdx) => (
+            <Button
+                variant="bare"
+                size="bare"
+                type="button"
+                key={name}
+                className="flex w-full items-center rounded-sm px-2 py-1 text-xs text-popover-foreground hover:bg-accent hover:text-accent-foreground"
+                disabled={pending}
+                onClick={() => onAddAtBeat(contextMenu.beat, rootIdx, 'major')}
+                role="menuitem"
+                tabIndex={-1}
+            >
+                Add {name}
+            </Button>
+        ))}
+    </>
+);
+
+export type ChordTrackMenuProps = {
+    contextMenu: ChordContextMenu;
+    pending: boolean;
+    menuRef: RefObject<HTMLDivElement | null>;
+    onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
+    onAddAtBeat: (beat: number, root: number, quality: ChordQuality) => void;
+    onPickQuality: (quality: ChordQuality) => void;
+    onPickRoot: (root: number) => void;
+    onDeleteChord: () => void;
+};
+
+export const ChordTrackMenu = ({
+    contextMenu,
+    pending,
+    menuRef,
+    onKeyDown,
+    onAddAtBeat,
+    onPickQuality,
+    onPickRoot,
+    onDeleteChord,
+}: ChordTrackMenuProps): ReactElement => (
+    <div
+        ref={menuRef}
+        className="daw-floating-surface fixed z-50 min-w-[140px] rounded-md p-1"
+        style={{ left: contextMenu.x, top: contextMenu.y }}
+        aria-label={
+            contextMenu.kind === 'chord' ? `Chord actions for ${formatChordName(contextMenu.event)}` : 'Add chord'
+        }
+        onKeyDown={onKeyDown}
+        role="menu"
+        tabIndex={-1}
+    >
+        {contextMenu.kind === 'empty' ? (
+            <ChordEmptyMenu contextMenu={contextMenu} pending={pending} onAddAtBeat={onAddAtBeat} />
+        ) : null}
+        {contextMenu.kind === 'chord' ? (
+            <ChordEventMenu
+                contextMenu={contextMenu}
+                pending={pending}
+                onPickQuality={onPickQuality}
+                onPickRoot={onPickRoot}
+                onDeleteChord={onDeleteChord}
+            />
+        ) : null}
+    </div>
+);
+
+// ── Chord picker popover ──────────────────────────────────────────────────
+
+export const ChordPickerPopover = ({
+    onPick,
+}: {
+    onPick: (root: number, quality: ChordQuality) => void;
+}): ReactElement => (
+    <div
+        className="daw-floating-surface absolute left-0 top-full z-50 mt-1 max-h-56 w-48 overflow-y-auto rounded-md p-1.5"
+        role="menu"
+    >
+        {ROOT_NAMES.map((name, rootIdx) => (
+            <div key={name}>
+                <div className="px-1.5 pt-1 pb-0.5 text-[9px] font-bold text-muted-foreground/50 uppercase tracking-wider">
+                    {name}
+                </div>
+                <Row align="stretch" wrap gap={0.5} className="px-1 pb-1">
+                    {ADD_MENU_QUALITIES.map((quality) => (
+                        <Button
+                            variant="bare"
+                            size="bare"
+                            type="button"
+                            key={`${name}-${quality}`}
+                            className="rounded px-1.5 py-0.5 text-[9px] text-popover-foreground/80 hover:bg-accent hover:text-accent-foreground transition-colors"
+                            onClick={() => onPick(rootIdx, quality)}
+                        >
+                            {quality === 'major' ? name : `${name}${quality}`}
+                        </Button>
+                    ))}
+                </Row>
+            </div>
+        ))}
+    </div>
+);

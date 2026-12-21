@@ -158,4 +158,35 @@ describe('AnalysisPanel', () => {
         expect(screen.getByTestId('analysis-card-phase-correlation')).toBeInTheDocument();
         expect(screen.getByText('Phase Correlation')).toBeInTheDocument();
     });
+
+    it('sizes measured metering children from the measured body box', () => {
+        const OriginalResizeObserver = globalThis.ResizeObserver;
+        class MeasuringResizeObserver {
+            private readonly callback: ResizeObserverCallback;
+            constructor(callback: ResizeObserverCallback) {
+                this.callback = callback;
+            }
+            observe(target: Element): void {
+                this.callback(
+                    [
+                        {
+                            target,
+                            contentRect: DOMRectReadOnly.fromRect({ width: 100, height: 80 }),
+                        } as ResizeObserverEntry,
+                    ],
+                    this
+                );
+            }
+            unobserve(): void {}
+            disconnect(): void {}
+        }
+        globalThis.ResizeObserver = MeasuringResizeObserver;
+        try {
+            render(<AnalysisPanel />);
+            expect(screen.getByTestId('phase-correlation')).toHaveStyle({ width: '100px', height: '80px' });
+            expect(screen.getByTestId('lufs-meter')).toHaveStyle({ width: '60px', height: '80px' });
+        } finally {
+            globalThis.ResizeObserver = OriginalResizeObserver;
+        }
+    });
 });

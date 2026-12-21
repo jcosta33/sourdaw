@@ -2099,6 +2099,7 @@ function AmpLineup({
 
 export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
     const allInstances = useStore(grinderStore, {});
+    const neuralLibraryHydrated = useStoreSelector(grinderNeuralLibraryStore, (library) => library?.hydrated ?? false);
     const projectParameterSnapshot = useStoreSelector(trackStore, (state) =>
         selectProjectParameterSnapshot(state, deviceId)
     );
@@ -2118,7 +2119,7 @@ export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement =
 
     useEffect(() => {
         hydrateGrinderPatchFromProject(deviceId);
-    }, [deviceId, projectParameterSnapshot]);
+    }, [deviceId, projectParameterSnapshot, neuralLibraryHydrated]);
 
     function replacePatch(next: GrinderPatch): void {
         loadGrinderPatchWithAudio(deviceId, next);

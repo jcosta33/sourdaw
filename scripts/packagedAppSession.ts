@@ -205,7 +205,7 @@ let activeStep = '';
  */
 export async function step<Result>(
     name: string,
-    run: () => Promise<Result>,
+    run: (startedAt: number) => Promise<Result>,
     timeoutMs: number = STEP_TIMEOUT_MS
 ): Promise<Result> {
     activeStep = name;
@@ -217,7 +217,7 @@ export async function step<Result>(
         }, timeoutMs);
     });
     try {
-        const result = await Promise.race([run(), expiry]);
+        const result = await Promise.race([run(startedAt), expiry]);
         process.stdout.write(`  step: ${name} … ${String(Date.now() - startedAt)} ms\n`);
         return result;
     } catch (error) {

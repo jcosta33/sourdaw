@@ -151,7 +151,7 @@ operation device-manifest builtin-synth-brass descriptor-v1:e0b5d9cb available
 operation device-manifest builtin-synth-mellotron descriptor-v1:f9e1a882 available
 operation device-manifest builtin-synth-strings descriptor-v1:62519c0a available
 operation device-manifest builtin-tremolo descriptor-v1:cfbd51d9 available
-operation device-manifest crust descriptor-v1:4fbed1d6 available
+operation device-manifest crust descriptor-v1:391f1e97 available
 operation device-manifest dutch-oven descriptor-v1:697d31a3 available
 operation device-manifest faust-1176-compressor descriptor-v1:5b2d5282 available
 operation device-manifest faust-brick-wall-limiter descriptor-v1:feea1aba available
@@ -162,9 +162,9 @@ operation device-manifest faust-lufs-meter descriptor-v1:6b8d7980 available
 operation device-manifest faust-multiband-compressor descriptor-v1:f7e38327 available
 operation device-manifest faust-noise-gate descriptor-v1:bbab4ffb available
 operation device-manifest faust-pro-parametric-eq descriptor-v1:660c3122 available
-operation device-manifest faust-rhodes descriptor-v1:419b06d4 available
+operation device-manifest faust-rhodes descriptor-v1:0a8866b4 available
 operation device-manifest faust-spring-reverb descriptor-v1:c22c48df available
-operation device-manifest faust-stereo-widener descriptor-v1:1af04a73 available
+operation device-manifest faust-stereo-widener descriptor-v1:a10cc8ca available
 operation device-manifest faust-supersaw-unison descriptor-v1:521524c5 available
 operation device-manifest faust-tape-delay descriptor-v1:8a578bc0 available
 operation device-manifest faust-zita-rev1-reverb descriptor-v1:8fe5016c available

@@ -3417,6 +3417,149 @@ fn mixed_rack_device_output_matches_export_with_vst3_latency_and_tail() {
     mixed_rack_device_output_matches_export(Format::Vst3);
 }
 
+fn monitored_crusher_receives_stereo_input() {
+    const BLOCK: usize = 512;
+    const MARKER: usize = 128;
+    let (engine, mut output) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
+    let state = AppState::default();
+    *state.engine.lock().unwrap() = Some(engine);
+    let result = block_on_test(apply_graph_commands(
+        batch(vec![
+            strip(
+                "wet",
+                json!([
+                    { "id": "crusher", "type": "builtin-bitcrusher", "bypassed": false,
+                      "parameterValues": { "bits": 2, "rate": 1, "mix": 1 } },
+                ]),
+            ),
+            json!({ "kind": "set-track-input-monitoring", "trackId": "wet", "enabled": true }),
+            json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0 }),
+        ]),
+        &state,
+        &CrumbsState::default(),
+    ))
+    .unwrap();
+    assert_eq!(result["application"], "applied", "{result}");
+    output.service_owner_commands();
+    let mut input = vec![0.0; 2 * BLOCK];
+    for _ in 0..4 {
+        output.deliver_input(&input, 2).unwrap();
+    }
+    assert!(output
+        .render_pcm(BLOCK)
+        .unwrap()
+        .iter()
+        .all(|sample| *sample == 0.0));
+    input[2 * MARKER..2 * MARKER + 2].copy_from_slice(&[0.23, -0.63]);
+    output.deliver_input(&input, 2).unwrap();
+    let mut expected = vec![0.0; 2 * BLOCK];
+    expected[2 * MARKER..2 * MARKER + 2].copy_from_slice(&[0.25, -0.75]);
+    assert_frames_equal(output.render_pcm(BLOCK).unwrap(), &expected);
+}
+
+fn monitored_mixed_rack_preserves_order_and_hosted_tail(format: Format) {
+    const BLOCK: usize = 512;
+    const MARKER: usize = 128;
+    monitored_crusher_receives_stereo_input();
+    let fx = InstalledFx::create(&format!("monitored-mixed-rack-{format:?}"));
+    let (mut engine, mut output) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
+    let (state, hosted) = state_with_live_fx(&fx, format);
+    engine
+        .add_hosted_plugin(ENGINE_PLUGIN_ID, Box::new(HostedPluginSlot::new(hosted)))
+        .expect("register the hosted effect");
+    engine
+        .set_effect_latency(ENGINE_PLUGIN_ID, LATENCY_FRAMES)
+        .expect("declare the hosted latency");
+    *state.engine.lock().unwrap() = Some(engine);
+    let crumbs = CrumbsState::default();
+    let graph = batch(vec![
+        strip(
+            "wet",
+            json!([
+                { "id": "crusher", "type": "builtin-bitcrusher", "bypassed": false,
+                  "parameterValues": { "bits": 2, "rate": 1, "mix": 1 } },
+                fx_device(),
+            ]),
+        ),
+        json!({ "kind": "set-track-input-monitoring", "trackId": "wet", "enabled": true }),
+        json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0 }),
+    ]);
+    let result = block_on_test(apply_graph_commands(graph, &state, &crumbs)).unwrap();
+    assert_eq!(result["application"], "applied", "{result}");
+    output.service_owner_commands();
+    let silence = vec![0.0; 2 * BLOCK];
+    for _ in 0..4 {
+        output.deliver_input(&silence, 2).unwrap();
+    }
+    assert!(output
+        .render_pcm(BLOCK)
+        .unwrap()
+        .iter()
+        .all(|sample| *sample == 0.0));
+    let position =
+        block_on_test(crate::commands::engine_transport::engine_transport_position(&state))
+            .unwrap();
+    assert_eq!(position.input_monitor_ready, Some(true));
+    let mut input = vec![0.0; 2 * BLOCK];
+    input[2 * MARKER..2 * MARKER + 2].copy_from_slice(&[0.23, -0.63]);
+    let mut expected = vec![0.0; 4 * BLOCK];
+    for (frame, scale) in [
+        (MARKER + LATENCY_FRAMES, 1.0),
+        (MARKER + LATENCY_FRAMES + ECHO_FRAMES, 0.5),
+    ] {
+        expected[2 * frame..2 * frame + 2].copy_from_slice(&[0.0625 * scale, -0.1875 * scale]);
+    }
+    for _ in 0..2 {
+        output.deliver_input(&input, 2).unwrap();
+        let mut pcm = output.render_pcm(BLOCK).unwrap().to_vec();
+        output.deliver_input(&silence, 2).unwrap();
+        pcm.extend_from_slice(output.render_pcm(BLOCK).unwrap());
+        let markers: Vec<_> = pcm
+            .iter()
+            .enumerate()
+            .filter(|(_, sample)| **sample != 0.0)
+            .collect();
+        assert!(
+            pcm == expected,
+            "observed nonzero interleaved samples {markers:?}"
+        );
+    }
+    let position =
+        block_on_test(crate::commands::engine_transport::engine_transport_position(&state))
+            .unwrap();
+    assert_eq!(position.input_monitor_ready, Some(true));
+    assert_eq!(position.playhead_frame, (5 * BLOCK) as f64);
+    let result = block_on_test(apply_graph_commands(
+        batch(vec![
+            json!({ "kind": "set-track-input-monitoring", "trackId": "wet", "enabled": false }),
+        ]),
+        &state,
+        &crumbs,
+    ))
+    .unwrap();
+    assert_eq!(result["application"], "applied", "{result}");
+    output.service_owner_commands();
+    assert!(matches!(
+        output.deliver_input(&input, 2),
+        Err(daw_engine::audio_thread::CaptureFixtureError::InputNotOpen)
+    ));
+    assert!(output
+        .render_pcm(BLOCK)
+        .unwrap()
+        .iter()
+        .all(|sample| *sample == 0.0));
+}
+
+#[test]
+fn monitored_mixed_rack_preserves_clap_order_and_hosted_tail() {
+    monitored_mixed_rack_preserves_order_and_hosted_tail(Format::Clap);
+}
+
+#[test]
+fn monitored_mixed_rack_preserves_vst3_order_and_hosted_tail() {
+    monitored_mixed_rack_preserves_order_and_hosted_tail(Format::Vst3);
+}
+
 fn delay_and_bitcrusher_mixed_rack_matches_export(format: Format) {
     const CALLBACK_FRAMES: usize = 128;
     // The 2.5x decimator grabs at frame 510 and holds through the 512 seam.

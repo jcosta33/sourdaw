@@ -474,7 +474,6 @@ const { parsed: cargoDependencySeed } = loadWorkflow('cargo-dependency-seed.yml'
 const { parsed: guestKernelCache } = loadWorkflow('guest-kernel-cache.yml');
 const { document: nightlyDocument, parsed: nightly } = loadWorkflow('nightly.yml');
 const { parsed: nightlyEvidenceReporter } = loadWorkflow('nightly-evidence-report.yml');
-const { parsed: projectFields } = loadWorkflow('project-fields.yml');
 const { parsed: hostedQuantumMeasurement } = loadWorkflow('quantum-measurements.yml');
 const { parsed: hostedWasm } = loadWorkflow('wasm-artifacts.yml');
 const { parsed: desktopPackageSmoke } = loadWorkflow('desktop-package-smoke.yml');
@@ -1910,7 +1909,6 @@ type WorkflowSet = {
     guestKernelCache: UnknownRecord;
     nightly: UnknownRecord;
     nightlyEvidenceReporter: UnknownRecord;
-    projectFields: UnknownRecord;
     hostedQuantumMeasurement: UnknownRecord;
     hostedWasm: UnknownRecord;
     desktopPackageSmoke: UnknownRecord;
@@ -1925,7 +1923,6 @@ function workflowSet(): WorkflowSet {
         guestKernelCache,
         nightly,
         nightlyEvidenceReporter,
-        projectFields,
         hostedQuantumMeasurement,
         hostedWasm,
         desktopPackageSmoke,
@@ -1942,7 +1939,6 @@ function cloneWorkflows(label: string): WorkflowSet {
         guestKernelCache: asRecord(clone.guestKernelCache, `${label} guest kernel cache`),
         nightly: asRecord(clone.nightly, `${label} nightly`),
         nightlyEvidenceReporter: asRecord(clone.nightlyEvidenceReporter, `${label} nightly evidence reporter`),
-        projectFields: asRecord(clone.projectFields, `${label} project fields`),
         hostedQuantumMeasurement: asRecord(clone.hostedQuantumMeasurement, `${label} hosted quantum measurement`),
         hostedWasm: asRecord(clone.hostedWasm, `${label} hosted WASM`),
         desktopPackageSmoke: asRecord(clone.desktopPackageSmoke, `${label} desktop package smoke`),
@@ -1975,7 +1971,6 @@ function workflowFiles(set: WorkflowSet): ReadonlyArray<readonly [string, Unknow
         ['guest-kernel-cache.yml', set.guestKernelCache],
         ['nightly.yml', set.nightly],
         ['nightly-evidence-report.yml', set.nightlyEvidenceReporter],
-        ['project-fields.yml', set.projectFields],
         ['quantum-measurements.yml', set.hostedQuantumMeasurement],
         ['wasm-artifacts.yml', set.hostedWasm],
         ['desktop-package-smoke.yml', set.desktopPackageSmoke],
@@ -5106,7 +5101,7 @@ describe('health gates workflow contract', () => {
         expect(lint.if).toBe("needs.decide.outputs.code == 'true'");
         expect(stepNamed(lint, 'Lint').run).toBe('node scripts/prLintScope.ts');
         expect(recordAt(stepNamed(lint, 'Lint'), 'env')).toEqual({
-            SOURDAW_LINT_CONCURRENCY: 'auto',
+            SOURDAW_LINT_CONCURRENCY: 'off',
             SOURDAW_LINT_THREADS: '0',
             PR_LINT_PLAN: '${{ inputs.lint }}',
         });
@@ -6301,8 +6296,13 @@ describe('health gates workflow contract', () => {
                         '  process.exit(0);',
                         '}',
                         "if (args[0] === 'issue' && args[1] === 'create' && process.env.GH_LOOKUP_RESULT === '') {",
-                        "  if (args.length !== 14 || args[2] !== '--repo' || args[3] !== 'owner/repository' || args[4] !== '--title' || args[5] !== 'ci(nightly): health gates red on main' || args[6] !== '--body' || args[8] !== '--label' || args[9] !== 'bug' || args[10] !== '--label' || args[11] !== 'status:ready' || args[12] !== '--label' || args[13] !== 'priority:P1') fail();",
+                        "  if (args.length !== 12 || args[2] !== '--repo' || args[3] !== 'owner/repository' || args[4] !== '--title' || args[5] !== 'ci(nightly): health gates red on main' || args[6] !== '--body' || args[8] !== '--label' || args[9] !== 'bug' || args[10] !== '--label' || args[11] !== 'priority:P1') fail();",
                         "  if (!args[7].includes('Failing jobs: e2e-report') || !args[7].includes('https://github.com/owner/repository/actions/runs/1')) fail();",
+                        '  append();',
+                        "  process.stdout.write('https://github.com/owner/repository/issues/88\\n');",
+                        '  process.exit(0);',
+                        '}',
+                        "if (args[0] === 'api' && args[1] === '--method' && args[2] === 'PATCH' && args[3] === 'repos/owner/repository/issues/88' && args[4] === '-f' && args[5] === 'status=Todo') {",
                         '  append();',
                         '  process.exit(0);',
                         '}',
@@ -6339,13 +6339,22 @@ describe('health gates workflow contract', () => {
         };
 
         const createCalls = runReporter('');
-        expect(createCalls).toHaveLength(2);
+        expect(createCalls).toHaveLength(3);
         expect(createCalls[0]).toEqual(expect.arrayContaining(['issue', 'list']));
+        expect(createCalls[2]).toEqual([
+            'api',
+            '--method',
+            'PATCH',
+            'repos/owner/repository/issues/88',
+            '-f',
+            'status=Todo',
+        ]);
         const createCall = createCalls[1];
         if (createCall === undefined) {
             throw new Error('nightly issue create call was not captured');
         }
         expect(createCall.slice(0, 2)).toEqual(['issue', 'create']);
+        expect(createCall).not.toContain('status:ready');
         const createdBody = createCall[7];
         expect(createdBody).toContain('Failing jobs: e2e-report');
         expect(createdBody).toContain('https://github.com/owner/repository/actions/runs/1');

@@ -372,21 +372,23 @@ class HarnessAudioNode {
     protected renderedQuantum = -1;
 
     /**
-     * One argument, one kind of destination — anything else throws.
+     * Input 0 only — any other destination index or an `AudioParam` throws.
      *
      * Web Audio's `connect` also takes output/input indices and accepts an
      * `AudioParam` as a destination. Production uses both:
      * `connectOfflineSidechainRoutes.ts:70` connects to input 1 of a two-input
-     * node. Modelling those as "push an edge and ignore the index" would make an
-     * indexed connect silently collapse onto input 0, and a source→param connect
-     * silently become no edge at all — a fixture using either would render
-     * confidently wrong audio. Refusing is the same discipline the unmodelled
-     * node constructors follow.
+     * node, and the deterministic offline sum connects its root with an explicit
+     * `connect(destination, 0, inputIndex)`. The explicit output 0 / input 0 form
+     * is the same edge as an unindexed connect; other indices are not modelled,
+     * because collapsing them onto input 0 would render confidently wrong audio.
+     * Refusing is the same discipline the unmodelled node constructors follow.
      */
     connect(destination: unknown, ...indices: unknown[]): unknown {
-        if (indices.length > 0) {
+        const outputIndex = indices.length > 0 ? indices[0] : 0;
+        const inputIndex = indices.length > 1 ? indices[1] : 0;
+        if (indices.length > 2 || outputIndex !== 0 || inputIndex !== 0) {
             throw new Error(
-                'nullTestRenderHarness models no indexed connect(); it would collapse onto input 0. ' +
+                'nullTestRenderHarness models no indexed connect() beyond input 0; it would collapse onto input 0. ' +
                     'Model multi-input routing before fixturing a device that needs it.'
             );
         }

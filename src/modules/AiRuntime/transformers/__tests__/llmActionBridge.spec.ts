@@ -6,7 +6,8 @@ import { createPunchRegionPatch } from '#/modules/Transport/useCases';
 import { FADER_MAX_GAIN, toLevelDb } from '#/utils/audioLevelLaw';
 
 import { type ProjectContext, type ProjectContextClip } from '../../models/ProjectContext';
-import { bridgeLlmToolCalls, buildLlmActionSystemPrompt, buildLlmActionUserMessage } from '../llmActionBridge';
+import { bridgeLlmToolCalls } from '../llmActionBridge';
+import { buildLlmActionSystemPrompt, buildLlmActionUserMessage } from '../llmActionMessages';
 
 const projectContext: ProjectContext = {
     tempo: 120,

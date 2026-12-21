@@ -5,6 +5,8 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { setTrackOutput } from '../../useCases/toggleTrackState/setTrackOutput';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 
+import { readPlannedDisplayTrack } from './readPlannedDisplayTrack';
+
 export const handleSetTrackOutput = createHandler<'setTrackOutput'>({
     canReapplyAfterDivergence: (action) => action.payload.expectedOutputId !== undefined,
     validate: (action, context) => {
@@ -56,8 +58,8 @@ export const handleSetTrackOutput = createHandler<'setTrackOutput'>({
         }
         return outputId === action.payload.outputId;
     },
-    describe: (action) => {
-        const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
+    describe: (action, context) => {
+        const track = readPlannedDisplayTrack(action.payload.trackId, context);
         if (!track) {
             return { label: 'Set track output', inverseAction: null };
         }
