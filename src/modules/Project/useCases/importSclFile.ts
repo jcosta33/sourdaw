@@ -14,6 +14,23 @@ import { captureProjectTransitionAuthority } from './projectPersistence/captureP
 
 let latestImportRequest = 0;
 
+function handleImportSclError(error: unknown, isCurrent: () => boolean): void {
+    if (!isCurrent()) {
+        return;
+    }
+    if (isAppActionConflictError(error)) {
+        notifyUser(describeAppActionRefusal('setProjectTuning'), 'warning');
+        return;
+    }
+    if (isAppActionCommittedError(error)) {
+        notifyUser('Imported scale was stored, but follow-up bookkeeping failed', 'warning');
+        console.error('Scala import error:', error);
+        return;
+    }
+    notifyUser('Failed to import Scala file', 'error');
+    console.error('Scala import error:', error);
+}
+
 export async function importSclFile(): Promise<void> {
     const request = ++latestImportRequest;
     const authority = captureProjectTransitionAuthority();
@@ -91,19 +108,6 @@ export async function importSclFile(): Promise<void> {
             'success'
         );
     } catch (error) {
-        if (!isCurrent()) {
-            return;
-        }
-        if (isAppActionConflictError(error)) {
-            notifyUser(describeAppActionRefusal('setProjectTuning'), 'warning');
-            return;
-        }
-        if (isAppActionCommittedError(error)) {
-            notifyUser('Imported scale was stored, but follow-up bookkeeping failed', 'warning');
-            console.error('Scala import error:', error);
-            return;
-        }
-        notifyUser('Failed to import Scala file', 'error');
-        console.error('Scala import error:', error);
+        handleImportSclError(error, isCurrent);
     }
 }
