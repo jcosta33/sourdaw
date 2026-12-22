@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { type ProjectContext, type ProjectContextTrack } from '../../../models/ProjectContext';
 import { readExplicitProtections } from '../readExplicitProtections';
-import { refinementRequestReading } from '../refinementRequestReading';
 
 function createTrack(id: string, name: string, kind = 'audio'): ProjectContextTrack {
     return {
@@ -58,7 +57,7 @@ const bassSelected: ProjectContext = { ...context, selectedTrackId: bass.id };
 
 const CUT = 'turn the Vocals down 3 dB and ';
 const REST_IDS = [drums.id, bass.id, master.id];
-const GAIN_ACTIONS = refinementRequestReading.operationActions.fader;
+const GAIN_ACTIONS = ['setTrackGain'];
 
 function readCore(prompt: string, where: ProjectContext = context) {
     const { unresolved, unreadHeldClauses, protectedTrackIds, protectedControls } = readExplicitProtections(
@@ -365,6 +364,48 @@ describe('a protection of the rest of the mix with an exception', () => {
         'leave everything but Cello alone',
     ])('reads nothing from "%s"', (protection) => {
         expect(readCore(`${CUT}${protection}`)).toEqual(NOTHING);
+    });
+});
+
+describe('an instruction outside the protection that does not name its own target (#8573)', () => {
+    it.each([
+        'turn the Vocals down 3 dB and mute the first track',
+        'turn the Vocals down 3 dB and mute track 1',
+        'turn the Vocals down 3 dB and mute the MIDI track',
+        'turn the Vocals down 3 dB and pan the audio tracks left',
+        'turn the Vocals down 3 dB and bypass all the compressors',
+        'turn the Vocals down 3 dB and delete every MIDI clip',
+        'turn the Vocals down 3 dB and make it warmer',
+        'add an EQ to Vocals and every audio track',
+        'add an EQ to Vocals with each audio track',
+        'turn Vocals up 2 dB and the others down 2 dB',
+        'turn the others down 2 dB under Vocals',
+        'turn Vocals down 3 dB! Bypass the compressors',
+    ])('reads nothing collective from "%s"', (instruction) => {
+        expect(readCore(`${instruction}, keep everything else unchanged`)).toEqual(NOTHING);
+        expect(readCore(`${instruction}, keep them unchanged`)).toEqual(NOTHING);
+    });
+
+    it.each([
+        'turn the Vocals track down 3 dB',
+        'turn the track "Vocals" down 3 dB',
+        'please, turn "Vocals" down 3 dB',
+    ])('protects the rest of the mix beside "%s"', (instruction) => {
+        expect(readCore(`${instruction} and keep everything else unchanged`)).toEqual({
+            ...NOTHING,
+            protectedTrackIds: REST_IDS,
+        });
+    });
+
+    it('protects the rest of the mix when each instruction names its track', () => {
+        expect(readCore('mute Drums, turn Vocals down 3 dB, and keep everything else unchanged')).toEqual({
+            ...NOTHING,
+            protectedTrackIds: [bass.id, master.id],
+        });
+        expect(readCore('turn Vocals and Bass down 3 dB, keep everything else unchanged')).toEqual({
+            ...NOTHING,
+            protectedTrackIds: [drums.id, master.id],
+        });
     });
 });
 

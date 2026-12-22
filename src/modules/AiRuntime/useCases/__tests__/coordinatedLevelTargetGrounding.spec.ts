@@ -3056,7 +3056,7 @@ describe('a request that also points at something it does not name protects noth
     it('reads nothing collective beside a role family the request states', () => {
         const kick = {
             ...createTrack({ id: 'track-kick', name: 'Kick' }),
-            canonicalRole: { role: 'kick', confidence: 1, source: 'user' as const },
+            canonicalRole: { role: 'kick', source: 'user', evidence: 'test' },
         };
         const prompt = `turn the drums down 3 dB to match the Vocals and ${rest}`;
 
@@ -3204,7 +3204,7 @@ describe('a refinement keeps the rest of the mix inert on every route (#8573)', 
     it('keeps no compiled target protected for the rest of the mix in a refinement', () => {
         const readProtectedIds = (refines: boolean) =>
             getCompiledTargetProtectedIds({
-                capability: 'setTrackGain',
+                capability: 'track',
                 compilerExcludedIds: new Set<string>(),
                 context: projectContext,
                 getTrackOwnedObjectIds: () => [],
@@ -3241,6 +3241,88 @@ describe('a refinement keeps the rest of the mix inert on every route (#8573)', 
             status: 'grounded',
             providerProposal: { scope: { protectedTargetIds: [] } },
         });
+    });
+});
+
+describe('a compiled list reaching tracks the request does not name (#8573)', () => {
+    const guitar = createTrack({ id: 'track-guitar', name: 'Guitar' });
+    const piano = createTrack({ id: 'track-piano', name: 'Piano' });
+    const context = {
+        ...projectContext,
+        tracks: [guitar, piano, vocals, master],
+        availableDeviceTypes: [{ id: 'builtin-eq', name: 'EQ' }],
+    };
+
+    it('grounds an EQ on every audio track beside the Vocals cut and "keep everything else unchanged"', () => {
+        const prompt = 'turn Vocals down 3 dB; add an EQ to every audio track; keep everything else unchanged';
+        const compiled = compileArbitraryCommandList({
+            context,
+            revision: 'revision-coordinated-level',
+            calls: [
+                {
+                    name: 'command.batch.propose',
+                    arguments: {
+                        plan: {
+                            semantic: { classification: 'simple', uncertainty: [] },
+                            objective: prompt,
+                            constraints: [],
+                            scope: {
+                                targetIds: [guitar.id, piano.id, vocals.id],
+                                targetRanges: [],
+                                protectedTargetIds: [],
+                                protectedRanges: [],
+                            },
+                            capabilityIds: [],
+                            assetIds: [],
+                            alternatives: [],
+                            validationStrategy: [],
+                            stoppingConditions: [],
+                        },
+                        list: {
+                            schemaVersion: 1,
+                            items: [
+                                {
+                                    id: 'cut',
+                                    name: 'setTrackGain',
+                                    arguments: { deltaDb: -3 },
+                                    selector: {
+                                        targetArgument: 'trackId',
+                                        entity: 'track',
+                                        where: { name: vocals.name },
+                                        quantity: { unit: 'targets', exactly: 1 },
+                                    },
+                                },
+                                {
+                                    id: 'eq',
+                                    name: 'addDevice',
+                                    arguments: { deviceType: 'builtin-eq' },
+                                    selector: {
+                                        targetArgument: 'trackId',
+                                        entity: 'track',
+                                        where: { kind: 'audio' },
+                                        quantity: { unit: 'targets', exactly: 3 },
+                                    },
+                                },
+                            ],
+                        },
+                    },
+                },
+            ],
+        });
+        if (compiled.status !== 'accepted' || compiled.compilerEvidence === undefined) {
+            throw new Error(`Expected the list to compile: ${JSON.stringify(compiled)}`);
+        }
+
+        const result = bridgeGroundedLlmToolCalls({
+            calls: compiled.compilerEvidence.commands,
+            compilerEvidence: compiled.compilerEvidence,
+            context,
+            projectRevision: 'revision-coordinated-level',
+            prompt,
+        });
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions.map(({ type }) => type)).toEqual(['setTrackGain', 'addDevice', 'addDevice', 'addDevice']);
     });
 });
 

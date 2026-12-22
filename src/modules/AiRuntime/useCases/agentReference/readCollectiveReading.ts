@@ -2,10 +2,14 @@ import { type ProjectContext } from '../../models/ProjectContext';
 
 import { exceptedRestClauses } from './addExceptedRestProtection';
 import { blankRanges } from './blankRanges';
+import { getPromptClauses } from './groundingStrategies/getPromptClauses';
+import { isTrackKindNoun } from './groundingStrategies/isTrackKindNoun';
+import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { namesRole } from './namesRole';
-import { type CollectiveTrackIds } from './readCollectiveProtectionMember';
+import { protectionObjectForms, type Token } from './protectionObjectForms';
+import { readCollectiveProtectionMember, type CollectiveTrackIds } from './readCollectiveProtectionMember';
 import { protectionMemberRanges } from './readProtectionMemberEnd';
-import { protectionSlots, type Range, type Slot } from './readProtectionSlots';
+import { MEMBER_SEPARATOR, protectionSlots, type Range, type Slot } from './readProtectionSlots';
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
 import { RESERVED_SELECTION } from './readSelectionPhrases';
 
@@ -41,18 +45,72 @@ function readProtectionClauseRanges(masked: string, slots: readonly Slot[]): Ran
     return [...slots.flatMap((slot) => readStatedRanges(masked, slot)), ...exceptedRestClauses.read(masked)];
 }
 
-/** A protection with its opening and closing words, where a selection phrase ("as it is") points at nothing. */
+/**
+ * A protection with its opening and closing words, where a selection phrase ("as it is") points at nothing.
+ * One with no opening words closes from where its subject ends, taking its stay verb with it.
+ */
 function readWholeProtectionRanges(masked: string, slot: Slot): Range[] {
     if (slot.lead !== null) {
         return [slot.clause];
     }
-    const closer = slot.closerRange === null ? [] : [slot.closerRange];
+    const closer = slot.closerRange === null ? [] : [{ start: slot.end, end: slot.closerRange.end }];
     return [...readStatedRanges(masked, slot), ...closer];
 }
 
+/** Longer than any rest-of-mix or plural form with its controls ("the faders of the rest"). */
+const COLLECTIVE_PHRASE_WORDS = 6;
+
+/** Whether some run of the words is a rest-of-mix or plural form the member reader knows. */
+function statesCollective(tokens: readonly Token[]): boolean {
+    const anyRest = { all: [], buses: [] };
+    return tokens.some((_, start) =>
+        tokens
+            .slice(start, start + COLLECTIVE_PHRASE_WORDS)
+            .some(
+                (_word, last) => readCollectiveProtectionMember(tokens.slice(start, start + last + 1), anyRest) !== null
+            )
+    );
+}
+
+function isName(token: Token | undefined): boolean {
+    return token !== undefined && token.text.includes(PROJECT_REFERENCE_MASK_GLYPH);
+}
+
+/** Whether a track kind noun stands apart from every name: "every audio track", not "the Vocals track". */
+function statesUnnamedKind(tokens: readonly Token[]): boolean {
+    return tokens.some(
+        (token, index) => isTrackKindNoun(token.lower) && !isName(tokens[index - 1]) && !isName(tokens[index + 1])
+    );
+}
+
 /**
- * Whether the request, outside its protections, also points at something it does not name: the selection,
- * a role or a VCA group. Which tracks that changes is not read here, so none can be called untouched.
+ * Whether one instruction clause of the request, with its names written as mask glyphs, has a target it
+ * does not name.
+ */
+function lacksOwnTarget(instruction: string, clause: Range): boolean {
+    const text = instruction.slice(clause.start, clause.end);
+    if (protectionSlots.isAside(text)) {
+        return false;
+    }
+    const tokens = protectionObjectForms.readTokens(instruction, instruction, clause);
+    return !tokens.some(isName) || statesUnnamedKind(tokens) || statesCollective(tokens);
+}
+
+/** The request's instruction clauses, cut where a sentence, a connector or a list ends one. */
+function readInstructionClauses(instruction: string): Range[] {
+    const sentences = instruction.replaceAll(/[!?:]/gu, ';');
+    return getPromptClauses(sentences, sentences).flatMap(({ start, masked }) => {
+        const separators = Array.from(masked.matchAll(MEMBER_SEPARATOR));
+        const starts = [0, ...separators.map((separator) => separator.index + separator[0].length)];
+        const ends = [...separators.map((separator) => separator.index), masked.length];
+        return starts.map((from, index) => ({ start: start + from, end: start + (ends[index] ?? masked.length) }));
+    });
+}
+
+/**
+ * Whether the request, outside its protections, also points at something it does not name: a clause or a
+ * kind of track with no project name, a plural or the rest of the mix, the selection, a role or a VCA group.
+ * Which tracks that changes is not read here, so none can be called untouched.
  */
 function pointsAtUnnamedTarget(
     masked: string,
@@ -64,7 +122,11 @@ function pointsAtUnnamedTarget(
         ...slots.flatMap((slot) => readWholeProtectionRanges(masked, slot)),
         ...exceptedRestClauses.read(masked),
     ];
-    const instruction = blankRanges(masked, protections, ' ');
+    // A quoted name is blank in `masked`, so every name is written back as glyphs.
+    const instruction = blankRanges(blankRanges(masked, references), protections, ' ');
+    if (readInstructionClauses(instruction).some((clause) => lacksOwnTarget(instruction, clause))) {
+        return true;
+    }
     const groupIds = new Set((context.vcaGroups ?? []).map((group) => group.id));
     const namesGroup = references.some(
         (reference) =>
@@ -77,7 +139,7 @@ function pointsAtUnnamedTarget(
 /**
  * The one gate for every collective reading. A request reads as it would without its collective members
  * when it names no track to change outside its protection clauses, since nothing says what "else" or "them"
- * leaves out, and when it also points at a target it does not name.
+ * leaves out, and unless every instruction there names its own target.
  */
 export function readCollectiveReading(input: {
     references: Parameters<typeof readRequestTargetTrackIds>[0];

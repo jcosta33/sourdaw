@@ -609,6 +609,7 @@ export const protectionSlots = {
     startRanges: readProtectionStartRanges,
     opensInstructionWithObject,
     statesAction,
+    isAside: (text: string) => ASIDE_ONLY.test(text),
     closerEndsItsClause,
     startsInstruction: (text: string) => instructionStartPattern.test(` ${text.trimStart()}`),
 } as const;
