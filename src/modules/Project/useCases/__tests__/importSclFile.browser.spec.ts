@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
     projectStore: { value: null as ProjectStoreState | null, set: vi.fn() },
     registerTuningTable: vi.fn(),
     executeAppAction: vi.fn(),
+    isAppActionCommittedError: vi.fn(() => false),
     isAppActionConflictError: vi.fn(() => false),
     describeAppActionRefusal: vi.fn((actionType: string) => `Refused ${actionType}`),
 }));
@@ -27,6 +28,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 vi.mock('#/modules/Command/useCases', () => ({
     describeAppActionRefusal: mocks.describeAppActionRefusal,
     executeAppAction: mocks.executeAppAction,
+    isAppActionCommittedError: mocks.isAppActionCommittedError,
     isAppActionConflictError: mocks.isAppActionConflictError,
     resetActionReplayAuthority: vi.fn(),
 }));
@@ -128,6 +130,7 @@ describe('importSclFile browser', () => {
         mocks.projectStore.set.mockImplementation((project: ProjectStoreState) => {
             mocks.projectStore.value = project;
         });
+        mocks.isAppActionCommittedError.mockReturnValue(false);
         mocks.isAppActionConflictError.mockReturnValue(false);
         mocks.describeAppActionRefusal.mockImplementation((actionType: string) => `Refused ${actionType}`);
         mocks.executeAppAction.mockImplementation(
@@ -150,6 +153,7 @@ describe('importSclFile browser', () => {
                     tuning: action.payload.tuning,
                 });
                 if (options?.shouldCommit && !options.shouldCommit()) {
+                    mocks.projectStore.value = project;
                     return;
                 }
                 options?.onCommitted?.();

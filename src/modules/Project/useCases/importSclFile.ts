@@ -1,4 +1,9 @@
-import { describeAppActionRefusal, executeAppAction, isAppActionConflictError } from '#/modules/Command/useCases';
+import {
+    describeAppActionRefusal,
+    executeAppAction,
+    isAppActionCommittedError,
+    isAppActionConflictError,
+} from '#/modules/Command/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { parseScl } from '../repositories/nativeTuning/parseScl';
@@ -91,6 +96,11 @@ export async function importSclFile(): Promise<void> {
         }
         if (isAppActionConflictError(error)) {
             notifyUser(describeAppActionRefusal('setProjectTuning'), 'warning');
+            return;
+        }
+        if (isAppActionCommittedError(error)) {
+            notifyUser('Imported scale was stored, but follow-up bookkeeping failed', 'warning');
+            console.error('Scala import error:', error);
             return;
         }
         notifyUser('Failed to import Scala file', 'error');

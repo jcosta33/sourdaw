@@ -80,9 +80,10 @@ describe('handleSetProjectTuning', () => {
             { name: 'Bad', frequencies: makeTuning('Bad').frequencies.with(0, Number.POSITIVE_INFINITY) },
         ],
         ['non-positive frequency', { name: 'Bad', frequencies: makeTuning('Bad').frequencies.with(0, 0) }],
-        ['non-string name', { name: 123 as unknown as string, frequencies: makeTuning('Bad').frequencies }],
+        ['non-string name', { name: 123, frequencies: makeTuning('Bad').frequencies }],
     ])('conflicts on invalid tuning (%s)', (_label, tuning) => {
-        const result = handleSetProjectTuning.execute({
+        const executeRaw = handleSetProjectTuning.execute as (action: unknown) => unknown;
+        const result = executeRaw({
             type: 'setProjectTuning',
             payload: { tuning },
         });
@@ -122,20 +123,21 @@ describe('handleSetProjectTuning', () => {
             redoAction: { type: 'setProjectTuning' as const, payload: { tuning: next } },
         };
 
-        expect(handleSetProjectTuning.validateSessionEntry?.(valid)).toBe(true);
-        expect(handleSetProjectTuning.validateSessionEntry?.({ ...valid, redoAction: undefined })).toBe(true);
-        expect(handleSetProjectTuning.validateSessionEntry?.({ ...valid, inverseAction: undefined })).toBe(false);
+        const validateRaw = handleSetProjectTuning.validateSessionEntry as (entry: unknown) => boolean;
+        expect(validateRaw(valid)).toBe(true);
+        expect(validateRaw({ ...valid, redoAction: undefined })).toBe(false);
+        expect(validateRaw({ ...valid, inverseAction: undefined })).toBe(false);
         expect(
-            handleSetProjectTuning.validateSessionEntry?.({
+            validateRaw({
                 ...valid,
                 action: {
                     type: 'setProjectTuning',
-                    payload: { tuning: { ...next, extra: true } as unknown as typeof next },
+                    payload: { tuning: { ...next, extra: true } },
                 },
             })
         ).toBe(false);
         expect(
-            handleSetProjectTuning.validateSessionEntry?.({
+            validateRaw({
                 ...valid,
                 redoAction: {
                     type: 'setProjectTuning',

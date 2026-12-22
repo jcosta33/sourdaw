@@ -2,11 +2,9 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-    pickFiles: vi.fn<() => Promise<File[] | null>>(),
     notifyUser: vi.fn(),
 }));
 
-vi.mock('#/modules/Project/useCases/fileDialog', () => ({ pickFiles: mocks.pickFiles }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
@@ -14,7 +12,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import { clearUndoHistory, redo, undo } from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
@@ -22,7 +20,6 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import references from '#/modules/Project/services/__tests__/fixtures/scalaParity.json';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import {
     getProjectHandlers,
@@ -33,7 +30,34 @@ import {
 
 import { ProjectTab } from '../ProjectTab';
 
-const reference = references.parsed.find((entry) => entry.id === 'mixed')!;
+const INLINE_SCL_CONTENT =
+    [
+        '! custom.scl',
+        'Bright twelve',
+        '12',
+        '150.0',
+        '200.0',
+        '300.0',
+        '400.0',
+        '500.0',
+        '600.0',
+        '700.0',
+        '800.0',
+        '900.0',
+        '1000.0',
+        '1100.0',
+        '2/1',
+    ].join('\n') + '\n';
+const EXPECTED_IMPORTED_NAME = 'Unnamed';
+
+function selectBrowserFile(file: File) {
+    return vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+        expect(this.type).toBe('file');
+        expect(this.accept).toBe('.scl');
+        Object.defineProperty(this, 'files', { configurable: true, value: [file] });
+        this.dispatchEvent(new Event('change'));
+    });
+}
 
 describe('ProjectTab Scala import undo/redo integration', () => {
     let stopDirtyTracking: (() => void) | undefined;
@@ -59,7 +83,6 @@ describe('ProjectTab Scala import undo/redo integration', () => {
         await expect(transaction.prepare()).resolves.toBe(true);
         expect(transaction.activate()).toBe(true);
         stopDirtyTracking = initProjectDirtyTracking();
-        mocks.pickFiles.mockResolvedValue([new File([reference.content], 'valid.scl')]);
     });
 
     afterEach(() => {
@@ -77,25 +100,42 @@ describe('ProjectTab Scala import undo/redo integration', () => {
         }
     });
 
-    it('updates the displayed tuning name on import, reverts on undo, and restores on redo', async () => {
-        const previousName = projectStore.value!.tuning.name;
+    it('updates displayed tuning name, frequencies, and undo history across import, undo, and redo', async () => {
+        const previousTuning = structuredClone(projectStore.value!.tuning);
+        const picker = selectBrowserFile(new File([INLINE_SCL_CONTENT], 'custom.scl'));
         render(<ProjectTab />);
 
-        expect(screen.getByText(previousName)).toBeInTheDocument();
+        expect(screen.getByText(previousTuning.name)).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('button', { name: /import scala/i }));
         await waitFor(() => {
-            expect(screen.getByText(reference.name)).toBeInTheDocument();
+            expect(mocks.notifyUser).toHaveBeenCalled();
         });
+        expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('Imported scale'), 'success');
+        expect(screen.getByText(EXPECTED_IMPORTED_NAME)).toBeInTheDocument();
+
+        expect(picker).toHaveBeenCalledOnce();
+        const importedTuning = structuredClone(projectStore.value!.tuning);
+        expect(importedTuning.name).toBe(EXPECTED_IMPORTED_NAME);
+        expect(importedTuning.frequencies).toHaveLength(128);
+        expect(importedTuning.frequencies).not.toEqual(previousTuning.frequencies);
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+        expect(undoHistoryStore.value?.past[0]?.action.type).toBe('setProjectTuning');
 
         await act(async () => {
             await undo();
         });
-        expect(screen.getByText(previousName)).toBeInTheDocument();
+        expect(screen.getByText(previousTuning.name)).toBeInTheDocument();
+        expect(projectStore.value?.tuning).toEqual(previousTuning);
+        expect(projectStore.value?.tuning.frequencies).toHaveLength(128);
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
 
         await act(async () => {
             await redo();
         });
-        expect(screen.getByText(reference.name)).toBeInTheDocument();
+        expect(screen.getByText(EXPECTED_IMPORTED_NAME)).toBeInTheDocument();
+        expect(projectStore.value?.tuning).toEqual(importedTuning);
+        expect(projectStore.value?.tuning.frequencies).toHaveLength(128);
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
     });
 });

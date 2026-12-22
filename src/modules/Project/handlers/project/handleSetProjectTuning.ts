@@ -68,15 +68,10 @@ export const handleSetProjectTuning = createHandler<'setProjectTuning'>({
         projectStore.set({ ...project, tuning: nextTuning });
         return { status: 'written', afterCommit: markDirty, afterAmbiguousCommit: markDirty };
     },
-    validateSessionEntry: (entry) => {
-        if (!isValidTuningAction(entry.action) || !isValidTuningAction(entry.inverseAction)) {
-            return false;
-        }
-        if (entry.redoAction !== undefined && !isValidTuningAction(entry.redoAction)) {
-            return false;
-        }
-        return true;
-    },
+    validateSessionEntry: (entry) =>
+        isValidTuningAction(entry.action) &&
+        isValidTuningAction(entry.inverseAction) &&
+        isValidTuningAction(entry.redoAction),
     batchExecution: 'singleton',
     batchRestriction: 'domain-singleton',
     undoable: true,
