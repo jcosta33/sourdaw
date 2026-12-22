@@ -310,6 +310,7 @@ describe('moveHistoryToStep', () => {
         let settled = false;
         const movePromise = moveHistoryToStep('E0').then(() => {
             settled = true;
+            return undefined;
         });
         await entered.promise;
 
@@ -344,6 +345,7 @@ describe('moveHistoryToStep', () => {
         let settled = false;
         const movePromise = moveHistoryToStep('F1').then(() => {
             settled = true;
+            return undefined;
         });
         await entered.promise;
 

@@ -604,7 +604,7 @@ describe('redo', () => {
         expect(countPendingAutomergeStorageWrites()).toBe(0);
     });
 
-    it('waits for undoRecordingSettlementPort before reading undoStore and clears stale redo (#8337)', async () => {
+    it('waits for undoRecordingSettlementPort before reading undoStore and does not replay stale redo (#8337)', async () => {
         const e0 = actionEntry({ id: 'e0', label: 'E0' });
         const e1 = actionEntry({ id: 'e1', label: 'E1' });
         const e2 = actionEntry({ id: 'e2', label: 'E2' });
@@ -621,6 +621,7 @@ describe('redo', () => {
         let settled = false;
         const redoPromise = redo().then(() => {
             settled = true;
+            return undefined;
         });
         await entered.promise;
 
@@ -650,6 +651,7 @@ describe('redo', () => {
         let settled = false;
         const redoPromise = redo().then(() => {
             settled = true;
+            return undefined;
         });
         await entered.promise;
 

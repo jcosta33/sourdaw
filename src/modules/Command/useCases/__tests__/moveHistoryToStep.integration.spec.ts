@@ -245,6 +245,7 @@ describe('moveHistoryToStep via the Undo History panel path', () => {
         let settled = false;
         const movePromise = moveHistoryToStep('E0').then(() => {
             settled = true;
+            return undefined;
         });
         await entered.promise;
 
