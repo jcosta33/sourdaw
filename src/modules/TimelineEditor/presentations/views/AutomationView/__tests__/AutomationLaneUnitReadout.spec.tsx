@@ -472,7 +472,7 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
         expect(screen.getByText('440 Hz')).toBeInTheDocument();
         expect(screen.getByText('4.4 kHz')).toBeInTheDocument();
         expect(screen.getByText('Y:20 Hz–20.0 kHz')).toBeInTheDocument();
-        expect(screen.queryByText('44000%')).not.toBeInTheDocument();
+        expect(screen.queryByText('440')).not.toBeInTheDocument();
     });
 
     it('updates the readout when the track store gains the matching device after mount', () => {
@@ -493,7 +493,7 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
         });
 
         expect(screen.getByText('440 Hz')).toBeInTheDocument();
-        expect(screen.queryByText('44000%')).not.toBeInTheDocument();
+        expect(screen.queryByText('440')).not.toBeInTheDocument();
     });
 
     it('rewrites a plain-domain unit when scan metadata identifies VST3', () => {
@@ -538,7 +538,7 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
         });
 
         expect(screen.getByText('440 Hz')).toBeInTheDocument();
-        expect(screen.queryByText('44000%')).not.toBeInTheDocument();
+        expect(screen.queryByText('440')).not.toBeInTheDocument();
     });
 
     it('displays Grinder Gain automation on the amp 0-10 scale in tooltip and playhead readout', () => {
@@ -559,29 +559,35 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
             parameterName: 'Grinder → Gain',
             minValue: 0,
             maxValue: 10,
+            viewMinValue: 2,
+            viewMaxValue: 8,
             points: [
                 { beat: 0, value: 6.467, curve: 'linear', tension: 0 },
                 { beat: 4, value: 3.862, curve: 'linear', tension: 0 },
             ],
         };
 
-        const { container, rerender } = render(<AutomationLaneRow {...laneProps} lane={grinderGainLane} />);
+        mockTransportState.isPlaying = true;
+        const { container } = render(<AutomationLaneRow {...laneProps} lane={grinderGainLane} />);
 
         expect(screen.getByText('6.467')).toBeInTheDocument();
         expect(screen.queryByText('646.7%')).not.toBeInTheDocument();
+        expect(screen.getByText('Y:2–8')).toBeInTheDocument();
+        expect(screen.queryByText('Y:200–800%')).not.toBeInTheDocument();
 
         const pointGroups = container.querySelectorAll('[data-auto-point="true"]');
         expect(pointGroups).toHaveLength(2);
         const firstPointHitTarget = pointGroups[0]!.querySelector('circle');
         expect(firstPointHitTarget).not.toBeNull();
         fireEvent.mouseEnter(firstPointHitTarget!);
-        expect(screen.getAllByText('6.467').length).toBeGreaterThanOrEqual(2);
+        expect(screen.getAllByText('6.467')).toHaveLength(2);
         expect(screen.queryByText('646.7%')).not.toBeInTheDocument();
 
         playheadPositionRef.current = 4;
-        mockTransportState.playheadPosition = 4;
+        const latestFrame = frameCallbacks[frameCallbacks.length - 1];
+        expect(latestFrame).toBeDefined();
         act(() => {
-            rerender(<AutomationLaneRow {...laneProps} lane={grinderGainLane} />);
+            latestFrame!(1000);
         });
 
         expect(screen.getByText('3.862')).toBeInTheDocument();
