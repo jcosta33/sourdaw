@@ -10,15 +10,18 @@ import { BranchManagerDialog } from '#/modules/CrdtDocument/presentations/views'
 import { branchStore } from '#/modules/CrdtDocument/stores';
 import {
     agentProjectInspectionPort,
+    beginBranchSession,
     branchSwitchTransport,
     captureProjectRootIdentity,
     createCrdtProject,
+    endBranchSession,
     getCrdtDoc,
     initBranchState,
     sessionUndoWitnessStampPort,
     whenBranchStateSettled,
 } from '#/modules/CrdtDocument/useCases';
 
+import { confirmBranchLoss } from '../../saveProject/confirmBranchLoss';
 import { resetCrdtProjectWithTransportStopped } from '../resetCrdtProjectWithTransportStopped';
 
 const mocks = vi.hoisted(() => ({
@@ -131,14 +134,48 @@ describe('resetCrdtProjectWithTransportStopped with real branches', () => {
         await whenBranchStateSettled();
         await createCrdtProject('Night Session');
         render(createElement(BranchManagerDialog, { onClose: () => undefined }));
-        await forkBranch('Idea');
     });
 
     afterEach(() => {
         vi.unstubAllGlobals();
     });
 
+    it('names Main for a branch forked inside a session, keeps all on Cancel and asks once', async () => {
+        const session = await beginBranchSession();
+        if (session.status !== 'begun') {
+            throw new Error(`session refused (${session.reason})`);
+        }
+        await forkBranch('Idea');
+        const branches = openBranches();
+        const rootIdentity = captureProjectRootIdentity();
+        const root = getCrdtDoc('root');
+        mocks.confirmUser.mockResolvedValueOnce(false);
+
+        await expect(confirmBranchLoss()).resolves.toBe('stay');
+
+        expect(mocks.confirmUser.mock.calls[0]?.[0].message).toContain('"Main" will be deleted.');
+        expect(openBranches()).toEqual(branches);
+        expect(captureProjectRootIdentity()).toBe(rootIdentity);
+        expect(getCrdtDoc('root')).toBe(root);
+
+        mocks.confirmUser.mockClear();
+        mocks.confirmUser.mockResolvedValue(true);
+        await expect(confirmBranchLoss()).resolves.toBe('leave');
+        // A replacement leaves the session between its question and its switch.
+        await endBranchSession(session.handle);
+        const reset = await resetCrdtProjectWithTransportStopped(
+            'Next',
+            () => undefined,
+            () => true
+        );
+
+        expect(reset.status).toBe('replaced');
+        expect(mocks.confirmUser).toHaveBeenCalledOnce();
+        expect(openBranches()).toEqual({ names: ['Main'], activeBranchId: 'main' });
+    });
+
     it('replaces the project once the user agrees to delete the other branches', async () => {
+        await forkBranch('Idea');
         mocks.confirmUser.mockResolvedValue(true);
         const outgoingRoot = captureProjectRootIdentity();
 
@@ -155,6 +192,7 @@ describe('resetCrdtProjectWithTransportStopped with real branches', () => {
     });
 
     it('asks again for a branch added while the reset waits, and Cancel keeps everything', async () => {
+        await forkBranch('Idea');
         mocks.confirmUser.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
         const paused = pausable.pauseReset('before-record');
         const reset = resetCrdtProjectWithTransportStopped(
@@ -181,6 +219,7 @@ describe('resetCrdtProjectWithTransportStopped with real branches', () => {
     });
 
     it('refuses a branch write made once the reset is recorded, then asks again before the switch', async () => {
+        await forkBranch('Idea');
         mocks.confirmUser.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
         const paused = pausable.pauseReset('after-record');
         const reset = resetCrdtProjectWithTransportStopped(
