@@ -381,8 +381,8 @@ describe('recent-menu switch after a fresh renderer restored the blank project (
         vi.unstubAllGlobals();
     });
 
-    // Both saves here start a preparation worker that compiles its sources anew,
-    // so the case runs for seconds on a busy machine.
+    // Both saves in each case below start a preparation worker that compiles its
+    // sources anew, so a case runs for seconds on a busy machine: hence 15 s.
     it('the menu save-before-switch commits the saved project over the restored blank one', async () => {
         await saveProjectA();
         startBlankProjectB();
@@ -468,5 +468,5 @@ describe('recent-menu switch after a fresh renderer restored the blank project (
         expect(projectStore.value?.name).toBe(BLANK_PROJECT_NAME);
         expect(projectStore.value?.loading).toBe(false);
         expect(getRecentProjects().some((entry) => entry.name === SAVED_PROJECT_NAME)).toBe(true);
-    });
+    }, 15_000);
 });
