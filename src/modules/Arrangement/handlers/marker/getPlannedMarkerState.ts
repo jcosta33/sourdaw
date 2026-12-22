@@ -65,6 +65,14 @@ export function getPlannedMarkerState(context?: HandlerValidationContext): Marke
                 sections = nextSections;
                 break;
             }
+            case 'removeMarker': {
+                markers = markers.filter((marker) => marker.id !== action.payload.markerId);
+                break;
+            }
+            case 'removeSection': {
+                sections = sections.filter((section) => section.id !== action.payload.sectionId);
+                break;
+            }
             case 'restoreSectionBeats': {
                 const restored = applyRestoredSectionBeats(sections, action.payload.sections);
                 if (restored) {

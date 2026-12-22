@@ -28,6 +28,11 @@ vi.mock('../../../useCases/marker/sectionOperations/reorderSection', async (impo
     reorderSection: vi.fn(),
 }));
 
+vi.mock('../../../useCases/marker/sectionOperations/restoreSectionBeats', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../useCases/marker/sectionOperations/restoreSectionBeats')>()),
+    restoreSectionBeats: vi.fn(),
+}));
+
 vi.mock('../../../useCases/timelineQueries', () => ({
     getMarkerState: vi.fn(),
 }));
@@ -37,6 +42,7 @@ import { renameMarker } from '../../../useCases/marker/markerOperations/renameMa
 import { moveSection } from '../../../useCases/marker/sectionOperations/moveSection';
 import { reorderSection } from '../../../useCases/marker/sectionOperations/reorderSection';
 import { resizeSection } from '../../../useCases/marker/sectionOperations/resizeSection';
+import { restoreSectionBeats } from '../../../useCases/marker/sectionOperations/restoreSectionBeats';
 import { setSectionColor } from '../../../useCases/marker/sectionOperations/setSectionColor';
 import { getMarkerState } from '../../../useCases/timelineQueries';
 import { handleMoveMarker } from '../handleMoveMarker';
@@ -265,6 +271,7 @@ describe('handleRestoreSectionBeats', () => {
             },
         });
         expect(result).toEqual({ status: 'conflict' });
+        expect(restoreSectionBeats).not.toHaveBeenCalled();
     });
 
     it('inverts onto the current spans and list positions with expected guards, in payload order', () => {

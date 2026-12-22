@@ -444,13 +444,16 @@ describe('marker and section undo/redo conflict guards (#9064)', () => {
                 payload: { markerId: 'm1', beat: -5 },
             });
             expect(markerInBoth('m1').store?.beat).toBe(0);
+            expect(markerInBoth('m1').crdt?.beat).toBe(0);
 
             const undoResult = await undo({ stepOverConflicts: false });
             expect(undoResult).toEqual({ headConsumed: true });
             expect(markerInBoth('m1').store?.beat).toBe(6);
+            expect(markerInBoth('m1').crdt?.beat).toBe(6);
 
             await redo();
             expect(markerInBoth('m1').store?.beat).toBe(0);
+            expect(markerInBoth('m1').crdt?.beat).toBe(0);
         });
 
         it('undoes and redoes a negative moveSection clamped to 0', async () => {
@@ -463,13 +466,16 @@ describe('marker and section undo/redo conflict guards (#9064)', () => {
                 payload: { sectionId: 's1', startBeat: -4 },
             });
             expect(sectionInBoth('s1').store).toMatchObject({ startBeat: 0, endBeat: 8 });
+            expect(sectionInBoth('s1').crdt).toMatchObject({ startBeat: 0, endBeat: 8 });
 
             const undoResult = await undo({ stepOverConflicts: false });
             expect(undoResult).toEqual({ headConsumed: true });
             expect(sectionInBoth('s1').store).toMatchObject({ startBeat: 4, endBeat: 12 });
+            expect(sectionInBoth('s1').crdt).toMatchObject({ startBeat: 4, endBeat: 12 });
 
             await redo();
             expect(sectionInBoth('s1').store).toMatchObject({ startBeat: 0, endBeat: 8 });
+            expect(sectionInBoth('s1').crdt).toMatchObject({ startBeat: 0, endBeat: 8 });
         });
 
         it('undoes and redoes a resizeSection clamped to minimum duration 4', async () => {
@@ -482,13 +488,16 @@ describe('marker and section undo/redo conflict guards (#9064)', () => {
                 payload: { sectionId: 's1', startBeat: 4, endBeat: 5 },
             });
             expect(sectionInBoth('s1').store).toMatchObject({ startBeat: 4, endBeat: 8 });
+            expect(sectionInBoth('s1').crdt).toMatchObject({ startBeat: 4, endBeat: 8 });
 
             const undoResult = await undo({ stepOverConflicts: false });
             expect(undoResult).toEqual({ headConsumed: true });
             expect(sectionInBoth('s1').store).toMatchObject({ startBeat: 2, endBeat: 14 });
+            expect(sectionInBoth('s1').crdt).toMatchObject({ startBeat: 2, endBeat: 14 });
 
             await redo();
             expect(sectionInBoth('s1').store).toMatchObject({ startBeat: 4, endBeat: 8 });
+            expect(sectionInBoth('s1').crdt).toMatchObject({ startBeat: 4, endBeat: 8 });
         });
     });
 
@@ -543,6 +552,69 @@ describe('marker and section undo/redo conflict guards (#9064)', () => {
             await redo();
             expect(sectionInBoth('s1').store).toMatchObject({ startBeat: 4, endBeat: 20 });
             expect(sectionInBoth('s1').crdt).toMatchObject({ startBeat: 4, endBeat: 20 });
+        });
+
+        it('undoes and redoes batched reorderSection and resizeSection actions against both CRDT authority and store', async () => {
+            await executeAppAction({
+                type: 'addSection',
+                payload: { sectionId: 's1', startBeat: 0, endBeat: 16, name: 'Intro' },
+            });
+            await executeAppAction({
+                type: 'addSection',
+                payload: { sectionId: 's2', startBeat: 24, endBeat: 40, name: 'Verse' },
+            });
+            const initialSections = structuredClone(markerStore.value?.sections);
+
+            const batchResult = await executeAppActionBatch(
+                [
+                    { type: 'reorderSection', payload: { sectionId: 's1', direction: 'right' } },
+                    { type: 'resizeSection', payload: { sectionId: 's1', startBeat: 16, endBeat: 40 } },
+                ],
+                { groupId: 'batch-reorder-resize', groupLabel: 'Reorder and resize section' }
+            );
+            expect(batchResult).toEqual({ status: 'committed', actions: expect.anything() });
+            const expectedAfter = [
+                { id: 's2', startBeat: 0, endBeat: 16, name: 'Verse' },
+                { id: 's1', startBeat: 16, endBeat: 40, name: 'Intro' },
+            ];
+            expect(
+                markerStore.value?.sections.map(({ id, startBeat, endBeat, name }) => ({
+                    id,
+                    startBeat,
+                    endBeat,
+                    name,
+                }))
+            ).toEqual(expectedAfter);
+            expect(
+                rootDocument().markers.sections.map(({ id, startBeat, endBeat, name }) => ({
+                    id,
+                    startBeat,
+                    endBeat,
+                    name,
+                }))
+            ).toEqual(expectedAfter);
+
+            await undo();
+            expect(markerStore.value?.sections).toEqual(initialSections);
+            expect(rootDocument().markers.sections).toEqual(initialSections);
+
+            await redo();
+            expect(
+                markerStore.value?.sections.map(({ id, startBeat, endBeat, name }) => ({
+                    id,
+                    startBeat,
+                    endBeat,
+                    name,
+                }))
+            ).toEqual(expectedAfter);
+            expect(
+                rootDocument().markers.sections.map(({ id, startBeat, endBeat, name }) => ({
+                    id,
+                    startBeat,
+                    endBeat,
+                    name,
+                }))
+            ).toEqual(expectedAfter);
         });
     });
 
