@@ -319,19 +319,19 @@ function followedSets(): string[][] {
 /** Every AudioParam of the voices, as written. Times and values round at a millionth, far under one sample. */
 function voiceCurves(rendered: ReturnType<typeof makeGraph>) {
     const params: Record<string, FakeParam> = {};
-    rendered.filters.forEach((filter, index) => {
+    for (const [index, filter] of rendered.filters.entries()) {
         params[`cutoff ${index}`] = filter.frequency;
         params[`resonance ${index}`] = filter.Q;
         params[`envelope ${index}`] = (filter.outputs[0] as FakeGain).gain;
-    });
-    rendered.oscillators.forEach((oscillator, index) => {
+    }
+    for (const [index, oscillator] of rendered.oscillators.entries()) {
         params[`frequency ${index}`] = oscillator.frequency;
         params[`detune ${index}`] = oscillator.detune;
         params[`level ${index}`] = (oscillator.outputs[0] as FakeGain).gain;
-    });
-    rendered.panners.forEach((panner, index) => {
+    }
+    for (const [index, panner] of rendered.panners.entries()) {
         params[`pan ${index}`] = panner.pan;
-    });
+    }
     return Object.fromEntries(
         Object.entries(params).map(([name, param]) => [
             name,

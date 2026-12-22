@@ -33,7 +33,8 @@ import { beatAtSecondsFromAnchor } from '../../playheadScheduler/beatAtSecondsFr
 import { schedulerSession } from '../../playheadScheduler/schedulerSession';
 
 import { appliedAutomationBases, clearAppliedAutomationBases } from './appliedAutomationBases';
-import { clampToDeclaredParameterRange, deviceAcceptsAutomationParameter } from './deviceAutomationParameterLaw';
+import { clampToDeclaredParameterRange } from './clampToDeclaredParameterRange';
+import { deviceAcceptsAutomationParameter } from './deviceAcceptsAutomationParameter';
 import { clearDeviceReadBeatByTrack, deviceReadBeatByTrack } from './deviceReadBeatByTrack';
 import { deviceRuntimeParameterWriters } from './deviceRuntimeParameterWriters';
 import { recordAppliedAutomationWrite } from './recordAppliedAutomationWrite';

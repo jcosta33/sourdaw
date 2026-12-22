@@ -14,15 +14,14 @@ import {
 } from '../models/BuiltinSynthTypes';
 import { type OfflineSumConnector } from '../models/OfflineSumConnector';
 
+import { createBuiltinSynthVoiceFollower } from './builtinSynthVoiceFollower';
 import {
-    type BuiltinSynthVoiceTarget,
-    createBuiltinSynthVoiceFollower,
     DEFAULT_VIBRATO_DELAY_SECONDS,
-    isBuiltinSynthTargetFollowed,
     NOISE_BURST_SECONDS,
     VIBRATO_FADE_IN_SECONDS,
-} from './builtinSynthVoiceFollower';
+} from './createBuiltinSynthVoiceStages';
 import { fillSeededNoise, NOISE_STREAM_SEEDS } from './fillSeededNoise';
+import { type BuiltinSynthVoiceTarget, isBuiltinSynthTargetFollowed } from './isBuiltinSynthTargetFollowed';
 import { resolveBuiltinSynthFilterCutoff } from './resolveBuiltinSynthFilterCutoff';
 
 /** The longest release the descriptor declares; a followed voice's sources stop no sooner until release is latched. */

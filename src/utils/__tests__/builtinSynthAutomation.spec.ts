@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { projectBuiltinSynthAutomation } from '../builtinSynthAutomation';
 import { resolveLinkedLane } from '../automationLaneLink';
+import { projectBuiltinSynthAutomation } from '../builtinSynthAutomation';
 
 type ProjectionInput = Parameters<typeof projectBuiltinSynthAutomation>[0];
 type Lane = ProjectionInput['lanes'][number];

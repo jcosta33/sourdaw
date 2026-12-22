@@ -386,16 +386,6 @@ function followedSets(): string[][] {
     return vi.mocked(scheduleAutomatedNote).mock.calls.map(([input]) => Array.from(input.followedParams));
 }
 
-/** Every write of every AudioParam the render made. */
-function writes(rendered: Graph): ParamEvent[][] {
-    return [
-        ...rendered.gains.map((node) => node.gain.events),
-        ...rendered.filters.flatMap((node) => [node.frequency.events, node.Q.events]),
-        ...rendered.oscillators.flatMap((node) => [node.frequency.events, node.detune.events]),
-        ...rendered.panners.map((node) => node.pan.events),
-    ];
-}
-
 /** The plain call's arguments without the context, the leaf and the connector, which differ by render. */
 function plainCalls(): unknown[][] {
     return vi
