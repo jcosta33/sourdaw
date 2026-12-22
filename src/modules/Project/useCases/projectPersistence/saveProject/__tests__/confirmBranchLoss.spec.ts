@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { branchStore } from '#/modules/CrdtDocument/stores';
+import { resetCrdtProjectAuthority } from '#/modules/CrdtDocument/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 
 import { branchListFixture } from '../../../../__tests__/branchListFixture';
@@ -115,6 +116,19 @@ describe('confirmBranchLoss', () => {
         branchStore.set(branchListFixture('Idea'));
         vi.mocked(confirmUser).mockImplementationOnce(() => {
             openProject(2);
+            return Promise.resolve(true);
+        });
+
+        await expect(confirmBranchLoss()).resolves.toBe('stay');
+        expect(confirmUser).toHaveBeenCalledOnce();
+    });
+
+    it('stays when the root document was replaced while the dialog was up', async () => {
+        branchStore.set(branchListFixture('Idea'));
+        vi.mocked(confirmUser).mockImplementationOnce(() => {
+            // A branch switch installs another root without changing the project's creation time.
+            resetCrdtProjectAuthority('Night Session');
+            branchStore.set(branchListFixture('Idea'));
             return Promise.resolve(true);
         });
 
