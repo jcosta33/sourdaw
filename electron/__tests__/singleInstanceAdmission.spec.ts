@@ -470,7 +470,7 @@ describe('Electron main entry wiring', () => {
         );
     });
 
-    it('starts as usual on Wayland when the restart is refused', async () => {
+    it('starts as usual on Wayland when Node rejects the restart before attempting it', async () => {
         state.probeX11Server.mockResolvedValueOnce(true);
         state.execve.mockImplementationOnce(() => {
             throw new Error('refused');

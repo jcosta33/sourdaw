@@ -152,7 +152,7 @@ describe('startOnX11WhenPossible', () => {
         expect(subject.log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('staying on Wayland'));
     });
 
-    it('stays on Wayland and logs the cause when the restart is refused', async () => {
+    it('stays on Wayland and logs the cause when Node rejects the restart before attempting it', async () => {
         const subject = host({
             execve: () => {
                 throw new TypeError('invalid argument');

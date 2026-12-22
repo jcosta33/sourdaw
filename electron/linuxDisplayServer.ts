@@ -86,6 +86,8 @@ const restartOnX11 = async (host: DisplayServerHost): Promise<WaylandStay | unde
         execve(execPath, [execPath, X11_ARGUMENT, ...argv.slice(1)], env);
         return undefined;
     } catch (error: unknown) {
+        // Of `execve`'s failures, only those Node raises before the system call arrive here: Node 24
+        // aborts the process when the kernel refuses the exec.
         return stay('restart-not-possible', error instanceof Error ? error.message : String(error));
     }
 };
