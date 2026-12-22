@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import { applyNoteExpression, createAudioEngine, registerAudioEngine } from '#/modules/AudioEngine/useCases';
+import { createMidiNote } from '#/modules/MIDI/useCases';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { type DawProjectImportWarning, type DawProjectParseResult } from '../dawProjectTypes';
@@ -253,7 +254,7 @@ describe('mapToProjectData — clip mapping', () => {
     });
 
     it('sends an instrument the same expression for an imported plain note as for a drawn one', () => {
-        const drawn = { pitch: 60, startBeat: 0, duration: 1, velocity: 90 };
+        const drawn = createMidiNote(60, 0, 1, 90);
         const data = mapToProjectData({
             parsed: minimalParsed({
                 tracks: [
