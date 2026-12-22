@@ -8,6 +8,7 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 
 import { type ClipAutomationLaneActionSnapshot } from '../../events/arrangementClipSnapshots';
 import { type Clip } from '../../models/Track';
+import { timelineEditingStore } from '../../stores/timelineEditingStore';
 import { nudgeClip } from '../../useCases/clipEditing/nudgeClip';
 import { planClipNudge } from '../../useCases/clipEditing/planClipNudge';
 import { type ClipPlacement, readClipPlacement } from '../../useCases/clipEditing/readClipPlacement';
@@ -139,7 +140,10 @@ function projectClipAutomationLanes(
                 continue;
             }
             if (prior.payload.automationLanes !== undefined) {
-                if (!isExactClipAutomationMoveSnapshots(prior.payload.automationLanes)) {
+                if (
+                    !Number.isFinite(prior.payload.beats) ||
+                    !isExactClipAutomationMoveSnapshots(prior.payload.automationLanes)
+                ) {
                     return null;
                 }
                 lanes = getClipAutomationMoveState({
@@ -157,7 +161,11 @@ function projectClipAutomationLanes(
             }
             continue;
         }
-        if (prior.type === 'removeClip' && prior.payload.ripple && lanes.length > 0) {
+        if (
+            prior.type === 'removeClip' &&
+            (prior.payload.ripple ?? timelineEditingStore.value?.rippleEditing ?? false) &&
+            lanes.length > 0
+        ) {
             return null;
         }
         if (!touchesClip(prior, liveClip)) {

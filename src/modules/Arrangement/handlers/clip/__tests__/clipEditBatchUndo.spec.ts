@@ -1185,6 +1185,13 @@ describe('clip edits batched with actions the plan does not project', () => {
             expect(readStoreLaneBeats()).toEqual([1, 1.25]);
             expect(readCrdtLaneBeats()).toEqual([1, 1.25]);
 
+            const nudgeInverses = readUndoNudgePayloads();
+            expect(nudgeInverses).toHaveLength(2);
+            expect(nudgeInverses[0]?.expectedAutomationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0, 0.25]);
+            expect(nudgeInverses[0]?.automationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0.5, 1.25]);
+            expect(nudgeInverses[1]?.expectedAutomationLanes?.[0]?.points.map((p) => p.beat)).toEqual([1, 1.25]);
+            expect(nudgeInverses[1]?.automationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0, 0.25]);
+
             await undo();
             expect(notifications).toEqual([]);
             expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([1, 9]);
