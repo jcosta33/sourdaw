@@ -96,7 +96,9 @@ describe('pnpm listen:restore (#8651)', () => {
         const { events, lines, deps } = harness({ recover: () => null, readOutput: () => 'BlackHole 2ch' });
 
         expect(runListenRestore(deps)).toBe(2);
-        expect(lines.join('\n')).toContain('Set the real output device by hand');
+        expect(lines.join('\n')).toContain(
+            'Set the real output device by hand once no app process of an earlier run is alive'
+        );
         expect(events).toEqual(['acquire', 'release']);
     });
 

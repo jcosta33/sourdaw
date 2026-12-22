@@ -72,7 +72,7 @@ const REFUSED_HELD =
 const REFUSED_AUDIBLE =
     'A previous live run left the default output on BlackHole 2ch; the output is NOT confirmed held on BlackHole 2ch and may be audible: mute it, then run `pnpm listen:restore`.';
 const REFUSED_NO_RECORD =
-    'The default output is already BlackHole 2ch and no pending-restore record says what to restore. Set the real output device by hand (`pnpm listen:restore` has nothing to restore), then run again.';
+    'The default output is already BlackHole 2ch and no pending-restore record says what to restore. Set the real output device by hand once no app process of an earlier run is alive (`pnpm listen:restore` has nothing to restore), then run again.';
 
 /** `cause` is what the failure text must still say about why the run failed, beside the outcome. */
 type Row = { name: string; cls: OutputOutcome; build: () => RunRecord; cause?: RegExp };
@@ -346,8 +346,8 @@ const EXPECTED: Record<OutputOutcome, Expectation> = {
         forbidden: /HELD on|was left on BlackHole|restored the default/u,
     },
     'manual-reset': {
-        headline: /Set the real output by hand.*nothing to restore/u,
-        line: /Set the real output by hand.*nothing to restore/u,
+        headline: /Set the real output by hand once no app process of an earlier run is alive.*nothing to restore/u,
+        line: /Set the real output by hand once no app process of an earlier run is alive.*nothing to restore/u,
         failure: /by hand/u,
         forbidden: /may be audible|HELD on|Once the app/u,
     },

@@ -63,7 +63,9 @@ describe('preparing the host for a live run (#8651)', () => {
     it('refuses an output that is already BlackHole, and tells the owner to set the real one', () => {
         const { deps } = harness({ snapshot: () => ({ output: 'BlackHole 2ch', input: 'Mic' }) });
 
-        expect(() => prepareHost(newRecord(), deps)).toThrow(/Set the real output device by hand/u);
+        expect(() => prepareHost(newRecord(), deps)).toThrow(
+            /Set the real output device by hand once no app process of an earlier run is alive/u
+        );
     });
 
     it('accepts an input on BlackHole', () => {

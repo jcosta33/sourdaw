@@ -13,7 +13,7 @@ function stopHeadline(stop: OutputStop): string {
         case 'not-confirmed-held':
             return `The default output is not confirmed held on BlackHole and may be audible: mute it. The remaining scenarios were not run. Once the app's processes are gone, run \`${RESTORE_COMMAND}\`; if that refuses, reset the output by hand.`;
         case 'manual-reset':
-            return `The default output already reads BlackHole and no pending-restore record says what to restore; the remaining scenarios were not run. Set the real output by hand, then run again (\`${RESTORE_COMMAND}\` has nothing to restore).`;
+            return `The default output already reads BlackHole and no pending-restore record says what to restore; the remaining scenarios were not run. Set the real output by hand once no app process of an earlier run is alive, then run again (\`${RESTORE_COMMAND}\` has nothing to restore).`;
         default:
             return assertNever(stop);
     }

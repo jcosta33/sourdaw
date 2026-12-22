@@ -106,7 +106,7 @@ function restoreLine(record: RunRecord): string {
         return `- Restore: ${restore}; the output was not restored and the pending-restore record stays: run \`${RESTORE_COMMAND}\` or reset it by hand`;
     }
     if (stop === 'manual-reset') {
-        return `- Restore: none; the output already read BlackHole 2ch and no pending-restore record says what to restore. Set the real output by hand, then run again (\`${RESTORE_COMMAND}\` has nothing to restore)`;
+        return `- Restore: none; the output already read BlackHole 2ch and no pending-restore record says what to restore. Set the real output by hand once no app process of an earlier run is alive, then run again (\`${RESTORE_COMMAND}\` has nothing to restore)`;
     }
     if (stop === 'held') {
         return `- Restore: HELD on BlackHole, ${heldCause(record)} (${restore}); once no app process is alive, run \`${RESTORE_COMMAND}\` or reset the output by hand`;

@@ -39,7 +39,7 @@ function settleWithoutRecord(deps: RestoreDependencies): 0 | 2 {
     }
     if (current === BLACKHOLE_DEVICE) {
         deps.log(
-            `No pending-restore record, but the default output reads ${BLACKHOLE_DEVICE}. Set the real output device by hand.`
+            `No pending-restore record, but the default output reads ${BLACKHOLE_DEVICE}. Set the real output device by hand once no app process of an earlier run is alive.`
         );
         return 2;
     }

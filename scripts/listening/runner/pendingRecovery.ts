@@ -113,7 +113,7 @@ export type HoldDependencies = Pick<RecoveryDependencies, 'readOutput' | 'hold'>
 function describeHold(held: DeviceRestore): string {
     return held.ok
         ? `it reads back ${BLACKHOLE_DEVICE}, so nothing can play out loud`
-        : `it failed (read back "${String(held.readBack)}", ${held.error ?? 'mismatch'}): mute or move it by hand`;
+        : `it failed (read back "${String(held.readBack)}", ${held.error ?? 'mismatch'}): mute it, or move it to ${BLACKHOLE_DEVICE} by hand`;
 }
 
 /**

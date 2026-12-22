@@ -326,7 +326,7 @@ describe('the pending-restore record and the next run recovering from it (#8651)
                 const error = refusalOf(deps);
 
                 expect(error.message).toMatch(
-                    /switching it to BlackHole 2ch was attempted: it failed.*mute or move it by hand/su
+                    /switching it to BlackHole 2ch was attempted: it failed.*mute it, or move it to BlackHole 2ch by hand/su
                 );
                 expect(error.outputHeld).toBe(false);
                 expect(readPendingRestore(recordPath()).kind).toBe('pending');
