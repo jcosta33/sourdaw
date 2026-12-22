@@ -6,8 +6,8 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { type renderTrackSubgraphOffline } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { registerHandlerMap } from '#/modules/Command/stores';
-import { getProjectHandlers } from '#/modules/Project/useCases';
 import { projectStore } from '#/modules/Project/stores';
+import { getProjectHandlers } from '#/modules/Project/useCases';
 
 import { DEFAULT_AGENT_RESOURCE_LIMITS } from '../../models/AgentResourceLimits';
 import { type ToolCallResult } from '../../models/ToolCallResult';
