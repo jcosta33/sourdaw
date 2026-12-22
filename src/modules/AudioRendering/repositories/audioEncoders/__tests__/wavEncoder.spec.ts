@@ -222,8 +222,8 @@ describe('audioBufferToWav', () => {
 
     it('normalizes down when the mix peak exceeds full scale', async () => {
         // A hot mix (peak 2.0) must be scaled by 1/peak = 0.5 so peaks land at
-        // full scale — not hard-clamped to a flat top. Use 32-bit float so the
-        // written samples are read back exactly (no dither / quantization).
+        // full scale — not hard-clamped to a flat top. Integer depth with dither
+        // off reads back exact codes.
         const buffer = createMockAudioBuffer(1, 4, 48000);
         const data = buffer.getChannelData(0);
         data[0] = 2.0;
@@ -231,14 +231,44 @@ describe('audioBufferToWav', () => {
         data[2] = 0.5;
         data[3] = 0;
 
-        const promise = audioBufferToWav(buffer, 32);
+        const promise = audioBufferToWav(buffer, 16, undefined, { mode: 'none' });
         vi.runAllTimers();
         const view = new DataView(await promise);
 
         const dataOffset = dataOffsetOf(view);
-        expect(view.getFloat32(dataOffset, true)).toBeCloseTo(1.0, 6); // 2.0 * 0.5
-        expect(view.getFloat32(dataOffset + 4, true)).toBeCloseTo(-0.5, 6); // -1.0 * 0.5
-        expect(view.getFloat32(dataOffset + 8, true)).toBeCloseTo(0.25, 6); // 0.5 * 0.5
+        expect(view.getInt16(dataOffset, true)).toBe(32767); // 2.0 * 0.5, top code
+        expect(view.getInt16(dataOffset + 2, true)).toBe(-16384); // -1.0 * 0.5
+        expect(view.getInt16(dataOffset + 4, true)).toBe(8192); // 0.5 * 0.5
+    });
+
+    /** Read the leading float samples of a 32-bit WAV. */
+    async function readFloatSamples(buffer: AudioBuffer, count: number) {
+        const promise = audioBufferToWav(buffer, 32);
+        vi.runAllTimers();
+        const view = new DataView(await promise);
+        const dataOffset = dataOffsetOf(view);
+        return Array.from({ length: count }, (_, index) => view.getFloat32(dataOffset + index * 4, true));
+    }
+
+    it('keeps peaks above full scale bit-exactly in 32-bit float', async () => {
+        const buffer = createMockAudioBuffer(1, 4, 48000);
+        buffer.getChannelData(0).set([2.0, -3.5, 1.0000001, 0.25]);
+
+        expect(await readFloatSamples(buffer, 4)).toEqual([2.0, -3.5, Math.fround(1.0000001), 0.25]);
+    });
+
+    it('keeps the finite overs of a hot float mix beside NaN and Infinity samples', async () => {
+        const buffer = createMockAudioBuffer(1, 5, 48000);
+        buffer.getChannelData(0).set([2.0, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -1.5]);
+
+        expect(await readFloatSamples(buffer, 5)).toEqual([2.0, 0, 1, -1, -1.5]);
+    });
+
+    it('scales a normalized source down to full scale in 32-bit float', async () => {
+        const buffer = createMockAudioBuffer(1, 4, 48000);
+        buffer.getChannelData(0).set([2.0, -1.0, 0.5, 0]);
+
+        expect(await readFloatSamples(Object.assign(buffer, { normalized: true }), 4)).toEqual([1, -0.5, 0.25, 0]);
     });
 
     it('leaves sub-full-scale audio at its authored level (no upward normalization)', async () => {
@@ -305,14 +335,14 @@ describe('audioBufferToWav', () => {
         data[1] = Number.POSITIVE_INFINITY;
         data[2] = -1.0;
 
-        const promise = audioBufferToWav(buffer, 32);
+        const promise = audioBufferToWav(buffer, 16, undefined, { mode: 'none' });
         vi.runAllTimers();
         const view = new DataView(await promise);
 
         const dataOffset = dataOffsetOf(view);
-        expect(view.getFloat32(dataOffset, true)).toBeCloseTo(1.0, 6); // 2.0 * 0.5
-        expect(view.getFloat32(dataOffset + 4, true)).toBe(1); // Infinity survives gain, clamps
-        expect(view.getFloat32(dataOffset + 8, true)).toBeCloseTo(-0.5, 6); // -1.0 * 0.5
+        expect(view.getInt16(dataOffset, true)).toBe(32767); // 2.0 * 0.5, top code
+        expect(view.getInt16(dataOffset + 2, true)).toBe(32767); // Infinity survives gain, clamps
+        expect(view.getInt16(dataOffset + 4, true)).toBe(-16384); // -1.0 * 0.5
     });
 
     it('keeps gain at 1 when the buffer contains no finite sample (no 1/0 or NaN gain)', async () => {
@@ -345,15 +375,15 @@ describe('audioBufferToWav', () => {
         buffer.getChannelData(1)[0] = 2.0; // global peak lives in channel 1
         buffer.getChannelData(1)[1] = 1.0;
 
-        const promise = audioBufferToWav(buffer, 32);
+        const promise = audioBufferToWav(buffer, 16, undefined, { mode: 'none' });
         vi.runAllTimers();
         const view = new DataView(await promise);
 
         // Interleaved frames: [ch0[0], ch1[0], ch0[1], ch1[1]], gain = 1/2.
         const dataOffset = dataOffsetOf(view);
-        expect(view.getFloat32(dataOffset, true)).toBeCloseTo(0.25, 6); // 0.5 * 0.5
-        expect(view.getFloat32(dataOffset + 4, true)).toBeCloseTo(1.0, 6); // 2.0 * 0.5
-        expect(view.getFloat32(dataOffset + 8, true)).toBeCloseTo(-0.125, 6); // -0.25 * 0.5
-        expect(view.getFloat32(dataOffset + 12, true)).toBeCloseTo(0.5, 6); // 1.0 * 0.5
+        expect(view.getInt16(dataOffset, true)).toBe(8192); // 0.5 * 0.5
+        expect(view.getInt16(dataOffset + 2, true)).toBe(32767); // 2.0 * 0.5, top code
+        expect(view.getInt16(dataOffset + 4, true)).toBe(-4096); // -0.25 * 0.5
+        expect(view.getInt16(dataOffset + 6, true)).toBe(16384); // 1.0 * 0.5
     });
 });

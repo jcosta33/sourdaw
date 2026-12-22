@@ -3,13 +3,13 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { projectOriginalMediaPort } from '../../../ports/projectOriginalMediaPort';
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
-import { projectStore } from '../../../stores/projectStore';
 import { pickFiles } from '../../fileDialog';
 import { collectProjectOriginalHashes } from '../helpers/collectProjectOriginalHashes';
 import { isHydratableProjectData } from '../helpers/isHydratableProjectData';
 import { normalizeLegacyProjectData } from '../helpers/normalizeLegacyProjectData';
 import { runProjectLoadTransaction } from '../helpers/runProjectLoadTransaction';
 import { pendingProjectReplacements } from '../pendingProjectReplacements';
+import { owesSaveBeforeReplacement } from '../saveProject/owesSaveBeforeReplacement';
 import { saveProjectBeforeReplacement } from '../saveProject/saveProjectBeforeReplacement';
 
 import { applyImportedProjectData } from './applyImportedProjectData';
@@ -49,7 +49,7 @@ export async function pickAndImportProjectFile(): Promise<boolean> {
     // failed save, or one that resolved with the project still dirty (a plugin
     // capture rejected before commit), asks whether to leave without saving;
     // Cancel keeps the current project open.
-    const outgoingProject = projectStore.value?.dirty ? await saveProjectBeforeReplacement() : 'save-closed-takes';
+    const outgoingProject = owesSaveBeforeReplacement() ? await saveProjectBeforeReplacement() : 'save-closed-takes';
     if (outgoingProject === 'stay' || !isStillChosen()) {
         return false;
     }

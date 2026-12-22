@@ -33,7 +33,8 @@ describe('ExportDialog browser export readiness', () => {
         expect(start).toHaveTextContent('Export mixdown');
         expect(start).toBeDisabled();
 
-        const notice = screen.getByRole('status');
+        // The first status region in the dialog; the text assertions below pin which one it is.
+        const notice = screen.getAllByRole('status')[0]!;
         expect(notice).toHaveTextContent(/Save File picker/);
         expect(notice).toHaveTextContent(/Open Sourdaw in Chrome with file saving enabled/);
         expect(notice).toHaveAttribute('aria-live', 'polite');
@@ -62,12 +63,12 @@ describe('ExportDialog browser export readiness', () => {
         expect(screen.getByRole('dialog', { name: 'Export audio' })).not.toHaveAccessibleDescription(
             /Save File picker/
         );
-        expect(screen.getByRole('status')).toBe(notice);
+        expect(screen.getAllByRole('status')[0]).toBe(notice);
 
         fireEvent.click(screen.getByTestId('export-mode-mixdown'));
         expect(screen.getByTestId('export-start')).toBeDisabled();
-        expect(screen.getByRole('status')).toHaveTextContent(/Save File picker/);
-        expect(screen.getByRole('status')).toBe(notice);
+        expect(screen.getAllByRole('status')[0]).toHaveTextContent(/Save File picker/);
+        expect(screen.getAllByRole('status')[0]).toBe(notice);
         expect(screen.getByRole('dialog', { name: 'Export audio' })).toHaveAccessibleDescription(/Save File picker/);
     });
 

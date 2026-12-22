@@ -4,6 +4,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import {
+    installNativePreparationWorker,
+    settleNativePreparationWorkers,
+} from '#/helpers/__tests__/nativePreparationWorker';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -129,6 +133,7 @@ async function importRuntime() {
         transport,
         audio,
         picker,
+        workspace,
     ] = await Promise.all([
         import('#/app/registerProjectLifecycle'),
         import('#/app/registerProjectSlotProjections'),
@@ -145,9 +150,11 @@ async function importRuntime() {
         import('#/modules/Transport/stores'),
         import('#/modules/AudioEngine/useCases'),
         import('../pickAndImportDawProject'),
+        import('#/modules/WorkspaceShell/useCases'),
     ]);
     return {
         picker,
+        workspace,
         project,
         projectStores,
         crdt,
@@ -206,6 +213,12 @@ async function seedBaselineProject(name = 'Open Baseline', editedMasterName = 'B
         payload: { trackId: masterId, name: editedMasterName },
     });
     expect(runtime.commandStores.undoHistoryStore.value?.past).toHaveLength(1);
+}
+
+/** The .sourdaw import saves the open project first, so these cases need the real Save. */
+function registerRealSave(): void {
+    installNativePreparationWorker();
+    runtime.commandStores.registerHandlerMap({ saveProject: runtime.workspace.getWorkspaceHandlers().saveProject });
 }
 
 async function recordSuccessorEdit(name = 'Successor Edit'): Promise<void> {
@@ -289,6 +302,7 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         if (!setupComplete) {
             return;
         }
+        await settleNativePreparationWorkers();
         for (const stop of stopAutosaves.splice(0)) {
             stop();
         }
@@ -356,6 +370,7 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
     });
 
     it('lets pickAndImportProjectFile (.sourdaw) win during pre-save and refuses stale DAWproject read', async () => {
+        registerRealSave();
         const { file: dawFile, readBuffer } = createDawProjectFile(
             'stale.dawproject',
             dawProjectBytes('Stale DAWproject', 'Stale Lead', true)
@@ -386,6 +401,7 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
     });
 
     it('lets pickAndImportProjectFile (.sourdaw) win during delayed File.arrayBuffer() read', async () => {
+        registerRealSave();
         const {
             file: dawFile,
             readBuffer,
