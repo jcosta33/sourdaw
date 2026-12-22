@@ -8,6 +8,7 @@ import { analyzeCaptures } from '../listening/runner/analysisStage.ts';
 import { launchApp, quitApp, type AppSession } from '../listening/runner/launchApp.ts';
 import { createLiveWiring, type LiveWiring } from '../listening/runner/liveSessionWiring.ts';
 import { acquireLock } from '../listening/runner/lockFile.ts';
+import { LIVE_CAPTURE_RESTORE } from '../listening/runner/pendingRestore.ts';
 import { runScenarioFile } from '../listening/runner/runScenario.ts';
 import { executeSteps } from '../listening/runner/stepRunner.ts';
 
@@ -128,6 +129,33 @@ describe('a live run through runScenarioFile (#8651)', () => {
         const written = readRunRecord(outcome.runDir ?? '');
         expect(written.steps[0]).toMatchObject({ kind: 'launch', error: null });
         expect(written.steps[0]?.detail).toEqual({ pid: 4242 });
+    });
+
+    it('hands the wiring the host record path and the lane main script, and arms it before the launch', async () => {
+        const order: string[] = [];
+        const wire = vi.mocked(createLiveWiring).getMockImplementation();
+        vi.mocked(createLiveWiring).mockImplementation((init) => ({
+            ...wire!(init),
+            arm: () => {
+                order.push('arm');
+            },
+        }));
+        vi.mocked(launchApp).mockImplementation((_lane, scopeRoot, _tmpdir, onSpawned) => {
+            order.push('launch');
+            onSpawned(4242);
+            return launchedSession(scopeRoot);
+        });
+
+        await runScenarioFile(SCENARIO, state.out);
+
+        expect(order).toEqual(['arm', 'launch']);
+        expect(createLiveWiring).toHaveBeenCalledWith(
+            expect.objectContaining({
+                restorePath: LIVE_CAPTURE_RESTORE,
+                // `laneRoot` is doubled as the working directory.
+                appMarker: join(process.cwd(), 'electron', 'out', 'main.js'),
+            })
+        );
     });
 
     it('has the settled output in run.json before analysis starts', async () => {
