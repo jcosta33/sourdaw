@@ -4,10 +4,18 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
+import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { Button } from '#/components/ui/button';
 
-import { gradientSurfaces, keyLightToken, litKeySurface, shortfalls, textColorToken } from '../testing/controlSurfaces';
-import { contrastRatio, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
+import {
+    gradientSurfaces,
+    litKeySurface,
+    shortfalls,
+    textColor,
+    tokenColor,
+    type Painted,
+} from '../testing/controlSurfaces';
+import { contrastRatio, THEMES, type Theme } from '../testing/themeTokens';
 
 const KEY_VARIANTS = ['default', 'secondary', 'surface', 'transport', 'danger', 'destructive'] as const;
 const FLAT_VARIANTS = ['outline', 'ghost'] as const;
@@ -26,16 +34,30 @@ const CHIP_TONES = [
     'copper',
 ] as const;
 
+const LED_TONES = [
+    'amber',
+    'peach',
+    'cyan',
+    'mint',
+    'lavender',
+    'danger',
+    'neutral',
+    'rose',
+    'indigo',
+    'sage',
+    'copper',
+] as const;
+
 /** The colour the element's label takes under a variant prefix, falling back to its unprefixed one. */
-function labelColorToken(theme: Theme, element: Element, prefix = ''): string {
+function labelColor(theme: Theme, element: Element, prefix = ''): Painted {
     for (const wanted of [prefix, '']) {
         for (const className of element.classList) {
             if (!className.startsWith(wanted)) {
                 continue;
             }
-            const token = textColorToken(theme, className.slice(wanted.length));
-            if (token !== undefined) {
-                return token;
+            const painted = textColor(theme, className.slice(wanted.length), element);
+            if (painted !== undefined) {
+                return painted;
             }
         }
     }
@@ -61,19 +83,14 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
             expect(button).toHaveClass('daw-key', 'aria-pressed:daw-key-on');
 
             expect([
-                ...shortfalls(theme, labelColorToken(theme, button), gradientSurfaces(theme, 'daw-key'), 4.5),
+                ...shortfalls(theme, labelColor(theme, button), gradientSurfaces(theme, 'daw-key'), 4.5),
                 ...shortfalls(
                     theme,
-                    labelColorToken(theme, button, 'hover:'),
+                    labelColor(theme, button, 'hover:'),
                     gradientSurfaces(theme, 'daw-key-hover'),
                     4.5
                 ),
-                ...shortfalls(
-                    theme,
-                    labelColorToken(theme, button, 'aria-pressed:'),
-                    [litKeySurface(theme, keyLightToken(button))],
-                    4.5
-                ),
+                ...shortfalls(theme, labelColor(theme, button, 'aria-pressed:'), [litKeySurface(theme, button)], 4.5),
             ]).toEqual([]);
         }
     );
@@ -82,16 +99,11 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         render(createElement(Button, { variant }, variant));
         const button = screen.getByRole('button', { name: variant });
         expect(button).toHaveClass('hover:bg-accent', 'aria-pressed:daw-key-on');
-        const hovered = { name: 'hover --color-accent', color: readThemeToken(theme, '--color-accent') };
+        const hovered = tokenColor(theme, '--color-accent');
 
         expect([
-            ...shortfalls(theme, labelColorToken(theme, button, 'hover:'), [hovered], 4.5),
-            ...shortfalls(
-                theme,
-                labelColorToken(theme, button, 'aria-pressed:'),
-                [litKeySurface(theme, keyLightToken(button))],
-                4.5
-            ),
+            ...shortfalls(theme, labelColor(theme, button, 'hover:'), [hovered], 4.5),
+            ...shortfalls(theme, labelColor(theme, button, 'aria-pressed:'), [litKeySurface(theme, button)], 4.5),
         ]).toEqual([]);
     });
 
@@ -99,9 +111,19 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         render(createElement(DawPluginChip, { active: true, tone }, tone));
         const chip = screen.getByRole('button', { name: tone });
         expect(chip).toHaveClass('daw-key-on');
-        const surfaces = [...gradientSurfaces(theme, 'daw-key'), litKeySurface(theme, keyLightToken(chip))];
+        const surfaces = [...gradientSurfaces(theme, 'daw-key'), litKeySurface(theme, chip)];
 
-        expect(shortfalls(theme, labelColorToken(theme, chip), surfaces, 4.5)).toEqual([]);
+        expect(shortfalls(theme, labelColor(theme, chip), surfaces, 4.5)).toEqual([]);
+    });
+
+    it.each(LED_TONES)('keeps the %s LED text at 4.5:1 or better on its inset ground', (tone) => {
+        render(createElement(DawPluginLed, { tone }, tone));
+        const led = screen.getByText(tone);
+        expect(led).toHaveClass('bg-surface-inset');
+
+        expect(shortfalls(theme, labelColor(theme, led), [tokenColor(theme, '--color-surface-inset')], 4.5)).toEqual(
+            []
+        );
     });
 
     it('keeps the brass label of the primary Button at 4.5:1 or better on every stop', () => {
@@ -111,13 +133,13 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         const surfaces = [...gradientSurfaces(theme, 'daw-brass'), ...gradientSurfaces(theme, 'daw-brass-pressed')];
 
         expect(surfaces).toHaveLength(4);
-        expect(shortfalls(theme, labelColorToken(theme, button), surfaces, 4.5)).toEqual([]);
+        expect(shortfalls(theme, labelColor(theme, button), surfaces, 4.5)).toEqual([]);
     });
 
     it('keeps the cap pointer at 3:1 or better against every shade of the cap', () => {
         const surfaces = gradientSurfaces(theme, 'daw-cap');
 
         expect(surfaces).toHaveLength(3);
-        expect(shortfalls(theme, '--color-cap-pointer', surfaces, 3)).toEqual([]);
+        expect(shortfalls(theme, tokenColor(theme, '--color-cap-pointer'), surfaces, 3)).toEqual([]);
     });
 });
