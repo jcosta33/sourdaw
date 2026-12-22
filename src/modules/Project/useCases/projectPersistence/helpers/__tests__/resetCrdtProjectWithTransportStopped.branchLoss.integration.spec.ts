@@ -1,20 +1,23 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
-import { fillCrdtDocumentRegisteredPorts } from '#/modules/CrdtDocument/__tests__/fillRegisteredPorts';
+import { BranchManagerDialog } from '#/modules/CrdtDocument/presentations/views';
 import { branchStore } from '#/modules/CrdtDocument/stores';
 import {
+    agentProjectInspectionPort,
     branchSwitchTransport,
     captureProjectRootIdentity,
     createCrdtProject,
     getCrdtDoc,
     initBranchState,
+    sessionUndoWitnessStampPort,
     whenBranchStateSettled,
 } from '#/modules/CrdtDocument/useCases';
-import { forkProjectBranch } from '#/modules/CrdtDocument/useCases/crdtBranching/forkProjectBranch';
 
 import { resetCrdtProjectWithTransportStopped } from '../resetCrdtProjectWithTransportStopped';
 
@@ -95,6 +98,18 @@ function storedEnvelope(): unknown {
     return raw === null ? null : JSON.parse(raw);
 }
 
+/** Asks for a branch the way a musician does: the Fork button of the branch manager. */
+function pressFork(name: string): void {
+    fireEvent.change(screen.getByLabelText('New branch name'), { target: { value: name } });
+    fireEvent.click(screen.getByRole('button', { name: 'Fork' }));
+}
+
+/** The dialog clears the name only once the branch has been written. */
+async function forkBranch(name: string): Promise<void> {
+    pressFork(name);
+    await waitFor(() => expect(screen.getByLabelText('New branch name')).toHaveValue(''));
+}
+
 describe('resetCrdtProjectWithTransportStopped with real branches', () => {
     let pausable: ReturnType<typeof createPausableLocks>;
 
@@ -106,11 +121,17 @@ describe('resetCrdtProjectWithTransportStopped with real branches', () => {
         vi.stubGlobal('IDBKeyRange', IDBKeyRange);
         vi.stubGlobal('navigator', { ...navigator, locks: pausable.locks });
         fillCommandRegisteredPorts();
-        fillCrdtDocumentRegisteredPorts();
+        sessionUndoWitnessStampPort.setProvider(() => undefined);
+        agentProjectInspectionPort.setProvider(() => ({
+            audioGraphValid: true,
+            projectInvariantsValid: true,
+            targetFingerprints: {},
+        }));
         initBranchState();
         await whenBranchStateSettled();
         await createCrdtProject('Night Session');
-        await forkProjectBranch('Idea');
+        render(createElement(BranchManagerDialog, { onClose: () => undefined }));
+        await forkBranch('Idea');
     });
 
     afterEach(() => {
@@ -143,7 +164,7 @@ describe('resetCrdtProjectWithTransportStopped with real branches', () => {
         );
         await paused.reached;
 
-        await forkProjectBranch('Late');
+        await forkBranch('Late');
         const branches = openBranches();
         const rootIdentity = captureProjectRootIdentity();
         const root = getCrdtDoc('root');
@@ -174,7 +195,8 @@ describe('resetCrdtProjectWithTransportStopped with real branches', () => {
         });
         const rootIdentity = captureProjectRootIdentity();
 
-        await expect(forkProjectBranch('Late')).rejects.toThrow();
+        pressFork('Late');
+        expect(await screen.findByRole('alert')).toHaveTextContent('Could not create branch "Late"');
         expect(openBranches()).toMatchObject({ names: ['Main', 'Idea'] });
         // The refused fork installs its rollback root, which voids the earlier approval.
         expect(captureProjectRootIdentity()).not.toBe(rootIdentity);
