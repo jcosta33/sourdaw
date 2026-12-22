@@ -535,7 +535,7 @@ function adoptPersistenceSnapshot(snapshot: CrdtPersistenceSnapshot): void {
     }
 }
 
-/** Leave a transition pending so the next compaction stores the loaded root's lineage. */
+/** When the load could not store the root's lineage, leave it pending for the next compaction. */
 function relabelLoadedRoot(rootLineage: string): void {
     if (rootLineage === persistenceState.activeRootLineage) {
         return;
