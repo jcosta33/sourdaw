@@ -67,6 +67,11 @@ export type ClipStretchStateSnapshot = {
     loopOriginBeat?: number;
     audioLoopPassOriginBeat?: number;
 };
+/** The loop fields one side of an edit holds. An absent key is untouched by it; `null` is a field the clip lacks. */
+export type ClipLoopFieldsSnapshot = {
+    loopLength?: number | null;
+    loopOriginBeat?: number | null;
+};
 /**
  * A global time operation's restore plan, as produced by `executeGlobalTimeOperation`.
  * Opaque here on purpose: the owning module encodes plans through its own codec, and
@@ -283,10 +288,11 @@ export type ArrangementClipAppAction =
               newEndBeat: number;
               expectedEndBeat?: number;
               /**
-               * The loop length a recorded inverse or redo writes: a value restores it, `null` removes
-               * the key. Only a trim that writes one records it, so a replay without it leaves the length.
+               * The loop fields a recorded inverse or redo writes: `to`, and only while the clip still
+               * holds `from`, so a later edit of them survives the replay. Only a trim that writes a
+               * loop field records it, so a replay without it leaves them.
                */
-              loopLength?: number | null;
+              loopChange?: { from: ClipLoopFieldsSnapshot; to: ClipLoopFieldsSnapshot };
           };
       }
     | {

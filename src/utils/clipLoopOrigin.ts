@@ -378,6 +378,14 @@ export function midiFragmentWindowEntry(
  */
 export const CLIP_LOOP_WINDOW_BEAT_TOLERANCE = 1e-9;
 
+/**
+ * Whether a clip still holds a recorded loop anchor. A move and its undo can
+ * bring an anchor back a rounding step off, so the two are compared as beats.
+ */
+export function holdsLoopAnchorBeat(heldBeat: number | undefined, recordedBeat: number): boolean {
+    return heldBeat !== undefined && Math.abs(heldBeat - recordedBeat) <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE;
+}
+
 type ClipLoopWindowMembershipInput = Readonly<{
     /**
      * The candidate's position in the coordinate the loop window reads. Every

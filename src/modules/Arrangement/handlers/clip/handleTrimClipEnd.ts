@@ -1,7 +1,8 @@
 import { createHandler } from '#/utils/createHandler';
 
 import { planEndTrim } from '../../useCases/clipEditing/planEndTrim';
-import { readEndTrimLoopLengthWrite } from '../../useCases/clipEditing/readEndTrimLoopLengthWrite';
+import { readEndTrimLoopChange } from '../../useCases/clipEditing/readEndTrimLoopChange';
+import { readEndTrimLoopWrite } from '../../useCases/clipEditing/readEndTrimLoopWrite';
 import { trimClipEnd } from '../../useCases/clipEditing/trimClipEnd';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
@@ -22,7 +23,7 @@ export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
             return { status: 'conflict' };
         }
         return toHandlerExecutionResult(
-            trimClipEnd(alpha.payload.clipId, alpha.payload.newEndBeat, readEndTrimLoopLengthWrite(alpha.payload))
+            trimClipEnd(alpha.payload.clipId, alpha.payload.newEndBeat, readEndTrimLoopWrite(alpha.payload))
         );
     },
     describe: (alpha, context) => {
@@ -32,7 +33,7 @@ export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
             if (!clip) {
                 return { label, inverseAction: null };
             }
-            const planned = planEndTrim(clip, alpha.payload.newEndBeat, readEndTrimLoopLengthWrite(alpha.payload));
+            const planned = planEndTrim(clip, alpha.payload.newEndBeat, readEndTrimLoopWrite(alpha.payload));
             const writtenEndBeat = planned?.endBeat ?? clip.endBeat;
             const inversePayload = { clipId: clip.id, newEndBeat: clip.endBeat, expectedEndBeat: writtenEndBeat };
             const redoPayload = {
@@ -40,18 +41,14 @@ export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
                 newEndBeat: alpha.payload.newEndBeat,
                 expectedEndBeat: clip.endBeat,
             };
-            // Both directions carry the length only when this trim writes one.
-            const writesLength = planned !== null && !Object.is(planned.loopLength, clip.loopLength);
+            // Both directions carry the loop fields only when this trim writes one.
+            const change = planned ? readEndTrimLoopChange(clip, planned) : undefined;
+            const inverseLoopEntry = change ? { loopChange: { from: change.after, to: change.before } } : {};
+            const redoLoopEntry = change ? { loopChange: { from: change.before, to: change.after } } : {};
             return {
                 label,
-                inverseAction: {
-                    type: 'trimClipEnd',
-                    payload: writesLength ? { ...inversePayload, loopLength: clip.loopLength ?? null } : inversePayload,
-                },
-                redoAction: {
-                    type: 'trimClipEnd',
-                    payload: writesLength ? { ...redoPayload, loopLength: planned.loopLength ?? null } : redoPayload,
-                },
+                inverseAction: { type: 'trimClipEnd', payload: { ...inversePayload, ...inverseLoopEntry } },
+                redoAction: { type: 'trimClipEnd', payload: { ...redoPayload, ...redoLoopEntry } },
             };
         } catch {
             return { label, inverseAction: null };

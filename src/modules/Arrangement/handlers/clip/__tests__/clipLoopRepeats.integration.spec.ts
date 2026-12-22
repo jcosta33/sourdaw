@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
@@ -36,6 +36,9 @@ import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { handleTrimClipEnd } from '../handleTrimClipEnd';
+
+const mocks = vi.hoisted(() => ({ notifyUser: vi.fn() }));
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 
 const noActionHistoryMetadataPort = {
     record: () => [],
@@ -180,6 +183,7 @@ describe('a looped clip repeats when its end is dragged out', () => {
         takeLaneStore.set({ lanes: [] });
         clearUndoHistory();
         resetActionReplayAuthority();
+        mocks.notifyUser.mockClear();
         transportStore.set(defaultTransportState);
         tempoMapStore.set({ changes: [] });
         flushAutomergeStorageWrites();
@@ -423,6 +427,95 @@ describe('a looped clip repeats when its end is dragged out', () => {
         });
     });
 
+    describe('a clip saved looping with neither a length nor an anchor', () => {
+        const saved = { startBeat: 8, endBeat: 12, loopEnabled: true };
+
+        function seedSavedClip(): void {
+            seedClip(saved);
+            midiStore.set({
+                ...midiStore.value!,
+                notesByClipId: {
+                    [CLIP_ID]: [0, 1, 2, 3].map((beat) => ({
+                        id: `note-${String(beat)}`,
+                        pitch: 60 + beat,
+                        startBeat: beat,
+                        duration: 0.5,
+                        velocity: 80,
+                    })),
+                },
+            });
+        }
+
+        it('keeps every note when its start is revealed after its end was dragged out', async () => {
+            seedSavedClip();
+
+            await trimEnd(16);
+            expect(readClip()).toMatchObject({ loopLength: 4, loopOriginBeat: 8 });
+            await run({ type: 'trimClipStart', payload: { clipId: CLIP_ID, newStartBeat: 6 } });
+
+            expectBeats(playedNoteBeats(), [6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+        });
+
+        it('takes the length and the anchor away together on undo', async () => {
+            seedSavedClip();
+            const before = readClip();
+
+            await trimEnd(16);
+            const extended = readClip();
+            await stepBack();
+
+            expect(readClip()).toStrictEqual(before);
+
+            await stepForward();
+
+            expect(readClip()).toStrictEqual(extended);
+        });
+    });
+
+    describe('a loop length set after the edit that stored one', () => {
+        /** A hand or a collaborator sets another length, outside this undo history. */
+        function setLengthElsewhere(loopLength: number): void {
+            const state = trackStore.value!;
+            trackStore.set({
+                ...state,
+                tracks: state.tracks.map((track) => ({
+                    ...track,
+                    clips: track.clips.map((clip) => (clip.id === CLIP_ID ? { ...clip, loopLength } : clip)),
+                })),
+            });
+            flushAutomergeStorageWrites();
+        }
+
+        it.each([
+            { name: 'turning the loop on', overrides: { endBeat: 4 }, edit: enableLoop },
+            {
+                name: 'turning the loop off',
+                overrides: { endBeat: 4, loopEnabled: true, loopLength: 4 },
+                edit: disableLoop,
+            },
+            { name: 'the first end trim', overrides: { endBeat: 4, loopEnabled: true }, edit: () => trimEnd(8) },
+        ])('survives stepping back over $name, and forward again', async ({ overrides, edit }) => {
+            seedClip(overrides);
+            const before = readClip();
+            await edit();
+            const edited = readClip();
+            setLengthElsewhere(2);
+
+            await stepBack();
+
+            expect(readClip().loopLength).toBe(2);
+            expect(readClip().loopEnabled).toBe(before.loopEnabled);
+            expect(readClip().endBeat).toBe(before.endBeat);
+
+            await stepForward();
+
+            expect(readClip().loopLength).toBe(2);
+            expect(readClip().loopEnabled).toBe(edited.loopEnabled);
+            expect(readClip().endBeat).toBe(edited.endBeat);
+            expect(mocks.notifyUser).not.toHaveBeenCalled();
+        });
+    });
+
     describe('stretching an extended loop', () => {
         async function extendAudio(overrides: Partial<Clip> = {}): Promise<Clip> {
             seedClip({ type: 'audio', audioBufferId: 'buffer-1', stretchMode: 'repitch', ...overrides });
@@ -510,8 +603,73 @@ describe('a looped clip repeats when its end is dragged out', () => {
                 expect(pass.bufferOffsetSec).toBeCloseTo(before.bufferOffsetSec, 9);
             }
 
+            const stretched = readClip();
+            expect(stretched.audioLoopPassOriginBeat).toBeCloseTo(
+                0.5 + (trimmed.audioLoopPassOriginBeat! - 0.5) * 2,
+                9
+            );
+
             await stepBack();
             expect(readClip()).toStrictEqual(trimmed);
+            await stepForward();
+            expect(readClip()).toStrictEqual(stretched);
+        });
+
+        it('keeps the passes through a timestretch fit', async () => {
+            const extended = await extendAudio({ stretchMode: 'timestretch' });
+
+            await run({ type: 'fitClipToBeats', payload: { clipId: CLIP_ID, targetBeats: 9 } });
+
+            expect(readClip().loopLength).toBeCloseTo(TRIPLET_LENGTH * 2, 9);
+            await stepBack();
+            expect(readClip()).toStrictEqual(extended);
+        });
+
+        it('refuses to step back over a stretch whose loop length was changed elsewhere', async () => {
+            await extendAudio();
+            await run({ type: 'setClipStretchRatio', payload: { clipId: CLIP_ID, ratio: 0.5 } });
+            const state = trackStore.value!;
+            trackStore.set({
+                ...state,
+                tracks: state.tracks.map((track) => ({
+                    ...track,
+                    clips: track.clips.map((clip) => ({ ...clip, loopLength: 1 })),
+                })),
+            });
+            flushAutomergeStorageWrites();
+            const diverged = readClip();
+
+            await stepBack();
+
+            expect(readClip()).toStrictEqual(diverged);
+            expect(mocks.notifyUser).toHaveBeenCalled();
+        });
+
+        it('steps back over a stretch after a move brought its anchor back a rounding step off', async () => {
+            const start = 2 / 3;
+            seedClip({
+                type: 'audio',
+                audioBufferId: 'buffer-1',
+                stretchMode: 'repitch',
+                startBeat: start,
+                endBeat: start + TRIPLET_LENGTH,
+            });
+            await enableLoop();
+            await trimEnd(start + EXTENDED_END);
+            await run({ type: 'trimClipStart', payload: { clipId: CLIP_ID, newStartBeat: 1 } });
+            const trimmed = readClip();
+            await run({ type: 'setClipStretchRatio', payload: { clipId: CLIP_ID, ratio: 0.5 } });
+            const stretchedAnchorBeat = readClip().loopOriginBeat;
+            await run({ type: 'moveClip', payload: { clipId: CLIP_ID, trackId: 'track-1', startBeat: 3 } });
+
+            await stepBack();
+            // The premise: the move's undo does not bring the anchor back to the exact bit.
+            expect(readClip().loopOriginBeat).not.toBe(stretchedAnchorBeat);
+            await stepBack();
+
+            expect(readClip().stretchRatio).toBe(trimmed.stretchRatio);
+            expect(readClip().endBeat).toBe(trimmed.endBeat);
+            expect(readClip().loopOriginBeat).toBe(trimmed.loopOriginBeat);
         });
     });
 });

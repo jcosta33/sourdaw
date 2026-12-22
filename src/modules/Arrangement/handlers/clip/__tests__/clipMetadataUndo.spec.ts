@@ -323,12 +323,12 @@ describe('clip loop disable undo keeps the pre-disable anchor (#5198)', () => {
         if (description.inverseAction?.type !== 'restoreClipLoop') {
             throw new Error('Expected exact loop inverse action');
         }
-        // The inverse records the anchor the clip carried before the disable.
+        // The inverse records the anchor the clip carried before the disable,
+        // and no length: a disable changes none.
         expect(description.inverseAction.payload.replacement).toEqual({
             present: true,
             enabled: true,
             loopOriginBeat: 0,
-            loopLength: 8,
         });
 
         expect(handleRestoreClipLoop.execute(description.inverseAction)).toEqual({ status: 'written' });
@@ -598,7 +598,6 @@ describe('clip loop disable undo keeps a never-anchored clip anchorless (#5198)'
             present: true,
             enabled: true,
             loopOriginBeat: null,
-            loopLength: null,
         });
 
         expect(handleRestoreClipLoop.execute(description.inverseAction)).toEqual({ status: 'written' });

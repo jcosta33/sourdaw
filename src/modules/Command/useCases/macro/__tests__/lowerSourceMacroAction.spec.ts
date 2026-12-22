@@ -201,7 +201,15 @@ describe('lowerSourceMacroAction on captured source actions', () => {
             'trimClipEnd undo that removes a loop length',
             {
                 type: 'trimClipEnd',
-                payload: { clipId: 'clip', newEndBeat: 4, expectedEndBeat: 12, loopLength: null },
+                payload: {
+                    clipId: 'clip',
+                    newEndBeat: 4,
+                    expectedEndBeat: 12,
+                    loopChange: {
+                        from: { loopLength: 4, loopOriginBeat: 0 },
+                        to: { loopLength: null, loopOriginBeat: null },
+                    },
+                },
             },
             { type: 'trimClipEnd', payload: { clipId: 'clip', newEndBeat: 4 } },
         ],

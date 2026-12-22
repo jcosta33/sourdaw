@@ -18,7 +18,8 @@ export const STRETCH_LOOP_KEYS = ['loopLength', 'loopOriginBeat', 'audioLoopPass
  * The loop fields of a clip stretched from its start to `endBeat`, so the whole
  * loop stretches with its source (#8996). A source that does not stretch, MIDI
  * notes or audio with no stretch mode after the edit, is read in its own beats
- * and keeps every loop field, so the edit repeats it as moving the end would.
+ * and keeps every loop field: a stored length repeats it as moving the end
+ * would, and a looped clip with none still loops its own new duration.
  *
  * Where the source stretches, a stored loop length scales with the clip, loop
  * on or off. The two loop anchors are timeline beats on the repeat grid and
@@ -27,7 +28,8 @@ export const STRETCH_LOOP_KEYS = ['loopLength', 'loopOriginBeat', 'audioLoopPass
  */
 export function planStretchLoopFields(clip: Clip, { endBeat, stretchMode }: StretchResult): StretchLoopFields {
     const factor = (endBeat - clip.startBeat) / (clip.endBeat - clip.startBeat);
-    if (!Number.isFinite(factor) || factor <= 0 || !stretchesSource(clip, stretchMode)) {
+    // Scaling an anchor by one can still move it a rounding step, so no stretch writes nothing.
+    if (factor === 1 || !Number.isFinite(factor) || factor <= 0 || !stretchesSource(clip, stretchMode)) {
         return {};
     }
     const fields = scaledLoopLength(clip, factor);

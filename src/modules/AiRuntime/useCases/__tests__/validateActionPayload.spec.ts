@@ -457,7 +457,11 @@ const guardedPayloadContractCases = [
             { clipId: 'clip-1', newEndBeat: Number.NaN },
             { clipId: 'clip-1', newEndBeat: Number.NEGATIVE_INFINITY },
             { clipId: 'clip-1', newEndBeat: 2, extra: true },
-            { clipId: 'clip-1', newEndBeat: 2, loopLength: 1 },
+            {
+                clipId: 'clip-1',
+                newEndBeat: 2,
+                loopChange: { from: { loopLength: null }, to: { loopLength: 1 } },
+            },
         ],
     }),
     guardedPayloadCase({

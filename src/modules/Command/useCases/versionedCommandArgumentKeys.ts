@@ -7659,9 +7659,27 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
+            loopLength: 382,
+            loopOriginBeat: 382,
+        },
+        required: [],
+        additionalProperties: false,
+    },
+    {
+        type: 'object',
+        properties: {
+            from: 940,
+            to: 940,
+        },
+        required: ['from', 'to'],
+        additionalProperties: false,
+    },
+    {
+        type: 'object',
+        properties: {
             clipId: 1,
             expectedEndBeat: 0,
-            loopLength: 382,
+            loopChange: 941,
             newEndBeat: 0,
         },
         required: ['clipId', 'newEndBeat'],
@@ -7717,7 +7735,7 @@ const schemaDefinitions = [
         type: 'object',
         properties: {
             modulatorId: 1,
-            patch: 944,
+            patch: 946,
         },
         required: ['modulatorId', 'patch'],
         additionalProperties: false,
@@ -8131,17 +8149,17 @@ const schemaIdByActionType = {
     toggleUndoTree: 123,
     transposeNotes: 938,
     triggerScene: 939,
-    trimClipEnd: 940,
-    trimClipStart: 941,
+    trimClipEnd: 942,
+    trimClipStart: 943,
     undo: 123,
     unfreezeTrack: 165,
-    ungroupTracks: 942,
-    updateChordEvent: 943,
-    updateModulator: 945,
-    variationMidi: 946,
+    ungroupTracks: 944,
+    updateChordEvent: 945,
+    updateModulator: 947,
+    variationMidi: 948,
     zoomToFit: 123,
     zoomToSelection: 123,
-    zoomTracksVertical: 947,
+    zoomTracksVertical: 949,
 } as const satisfies Readonly<Record<AppActionType, number>>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {

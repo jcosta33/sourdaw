@@ -32,17 +32,24 @@ export const handleSetClipLoop = createHandler<'setClipLoop'>({
         // restamp stays the fresh-enable law, so the next state never records
         // one.
         const anchorEntry = { loopOriginBeat: clip?.loopOriginBeat ?? null };
+        // Both directions carry the length only when the toggle changes it. Redo writes back the
+        // length the enable leaves, which no restamp derives for a restore.
+        const lengthBefore = clip?.loopLength ?? null;
+        const lengthAfter = clip ? readLoopLengthAfterToggle(clip, action.payload.enabled) : null;
+        const writesLength = !Object.is(lengthBefore, lengthAfter);
         const previousState = clip
             ? {
                   present: clip.loopEnabled !== undefined,
                   enabled: clip.loopEnabled ?? false,
                   ...anchorEntry,
-                  loopLength: clip.loopLength ?? null,
+                  ...(writesLength ? { loopLength: lengthBefore } : {}),
               }
             : null;
-        // Redo writes back the length the enable leaves, which no restamp derives for a restore.
-        const loopLength = clip ? readLoopLengthAfterToggle(clip, action.payload.enabled) : null;
-        const nextState = { present: true, enabled: action.payload.enabled, loopLength };
+        const nextState = {
+            present: true,
+            enabled: action.payload.enabled,
+            ...(writesLength ? { loopLength: lengthAfter } : {}),
+        };
         return {
             label: action.payload.enabled ? 'Enable clip loop' : 'Disable clip loop',
             inverseAction: previousState

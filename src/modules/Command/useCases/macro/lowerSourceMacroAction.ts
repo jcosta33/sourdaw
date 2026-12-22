@@ -84,7 +84,7 @@ function cloneTrimClipStartForReplay(action: ActionOf<'trimClipStart'>): AppActi
 function cloneTrimClipEndForReplay(action: ActionOf<'trimClipEnd'>): AppAction {
     const replay = structuredClone(action);
     delete replay.payload.expectedEndBeat;
-    delete replay.payload.loopLength;
+    delete replay.payload.loopChange;
     return replay;
 }
 
