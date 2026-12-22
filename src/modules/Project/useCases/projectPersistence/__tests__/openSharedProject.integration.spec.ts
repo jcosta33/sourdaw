@@ -1083,9 +1083,6 @@ describe('openSharedProject across a restart', () => {
         await runtime.crdt.whenBranchStateSettled();
         const forkId = await runtime.forkProjectBranch('Idea');
         await runtime.command.executeAppAction({ type: 'addTrack', payload: { name: 'Fork track', kind: 'midi' } });
-        // Until #8780 is fixed, a reload opens a fork from its last switch, so the edit is switched in first.
-        await runtime.switchBranch('main');
-        await runtime.switchBranch(forkId);
         runtime.storage.flushAutomergeStorageWrites();
         await runtime.crdt.persistCrdtProject();
         const stored = async () =>
