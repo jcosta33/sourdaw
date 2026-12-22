@@ -1,5 +1,5 @@
 import { render } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 
@@ -79,5 +79,68 @@ describe('Goniometer', () => {
         // Each channel is read into its own buffer, not sliced out of a
         // shared interleaved one.
         expect(left.getFloatTimeDomainData.mock.calls[0]![0]).not.toBe(right.getFloatTimeDomainData.mock.calls[0]![0]);
+    });
+});
+
+function makeFakeContext() {
+    const methods = {
+        fillRect: vi.fn(),
+        beginPath: vi.fn(),
+        moveTo: vi.fn(),
+        lineTo: vi.fn(),
+        arc: vi.fn(),
+        stroke: vi.fn(),
+        fillText: vi.fn(),
+        drawImage: vi.fn(),
+        getImageData: vi.fn(),
+        putImageData: vi.fn(),
+        setLineDash: vi.fn(),
+    };
+    const shadowBlur = vi.fn();
+    const ctx = { ...methods, globalAlpha: 1, globalCompositeOperation: 'source-over' };
+    Object.defineProperty(ctx, 'shadowBlur', { get: () => 0, set: shadowBlur });
+    return { ctx: ctx as unknown as CanvasRenderingContext2D, methods, shadowBlur };
+}
+
+describe('Goniometer — per-frame drawing', () => {
+    let visible: ReturnType<typeof makeFakeContext>;
+    let trail: ReturnType<typeof makeFakeContext>;
+
+    beforeEach(() => {
+        visible = makeFakeContext();
+        trail = makeFakeContext();
+        // The first 2d context is the visible canvas; the second is the offscreen trail.
+        const contexts = [visible.ctx, trail.ctx];
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => contexts.shift() ?? null);
+        vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+        vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+        getMasterStereoAnalysers.mockReturnValue({
+            left: makeAnalyser([1, -1, 0.5]),
+            right: makeAnalyser([-1, 1, -0.5]),
+        });
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('never writes shadowBlur, so points are drawn without a glow pass', () => {
+        renderWithTooltip(<Goniometer />);
+        expect(visible.shadowBlur).not.toHaveBeenCalled();
+        expect(trail.shadowBlur).not.toHaveBeenCalled();
+    });
+
+    it('does not read or write pixel buffers per frame', () => {
+        renderWithTooltip(<Goniometer />);
+        expect(visible.methods.getImageData).not.toHaveBeenCalled();
+        expect(visible.methods.putImageData).not.toHaveBeenCalled();
+        expect(trail.methods.getImageData).not.toHaveBeenCalled();
+        expect(trail.methods.putImageData).not.toHaveBeenCalled();
+    });
+
+    it('draws the points on the offscreen trail and blits that trail onto the visible canvas', () => {
+        renderWithTooltip(<Goniometer />);
+        expect(trail.methods.fillRect).toHaveBeenCalled();
+        expect(visible.methods.drawImage).toHaveBeenCalledTimes(1);
     });
 });
