@@ -18,8 +18,8 @@ import {
 import { measureClicks, measureDiscontinuities } from './clickMetrics';
 import { compareSignals, type Comparison, type SignalData } from './compareSignals';
 import { parseListenArgs, UsageError, type ListenArgs } from './listenArgs';
-import { isPathInside, resolveRealPath } from './outputDirectory';
 import { measureNonFinite } from './nonFiniteMetrics';
+import { isPathInside, resolveRealPath } from './outputDirectory';
 import { analyzePeriodic, type PeriodicResult } from './periodic';
 import { readWav } from './readWav';
 import { renderDifferencePng, renderSpectrogramPng } from './renderImages';
@@ -140,7 +140,7 @@ function evaluate(
     return checkExpectations(scenario, args.capture, report, {
         referenceCaptureId: args.referenceCapture ?? undefined,
         periodic: periodicResults(scenario, args.capture, wav),
-        automation: measureAutomation(wav, scenario, args.capture, context.playStartSeconds),
+        automation: measureAutomation(wav, scenario, args.capture),
         playStartSeconds: context.playStartSeconds,
         nonNativeEngine: context.nonNativeEngine,
         referenceEvents: context.referenceEvents,

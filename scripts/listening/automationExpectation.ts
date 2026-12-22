@@ -50,8 +50,13 @@ export function checkStep(expectation: StepExpectation, result: AutomationResult
     if (!(Math.abs(offsetMs) <= expectation.maxOffsetMs)) {
         failed.push('offset');
     }
+    const unit = CHANGE_UNITS[expectation.metric];
     if (!within(result.change, expectation)) {
-        failed.push('change');
+        failed.push(`change (${signed(result.change, 2)} ${unit})`);
+    }
+    // One decaying hit moves the whole after side but not its second half.
+    if (!within(result.outerChange, expectation)) {
+        failed.push(`outer-half change (${signed(result.outerChange, 2)} ${unit})`);
     }
     // A steady ramp also splits best in the middle; only a step is fitted better by two levels than by a line.
     if (!(result.stepError < result.lineError)) {
@@ -60,9 +65,10 @@ export function checkStep(expectation: StepExpectation, result: AutomationResult
     const timing = `split at ${result.splitSeconds.toFixed(3)} s (predicted ${result.predictedSeconds.toFixed(3)} s, offset ${signed(offsetMs, 0)} ms, limit ${expectation.maxOffsetMs} ms)`;
     const fits = `squared error: two levels ${result.stepError.toPrecision(3)}, straight line ${result.lineError.toPrecision(3)}`;
     const verdict = failed.length === 0 ? '' : `; failed: ${failed.join(', ')}`;
+    const changes = `${describeChange(result.change, expectation)}, outer halves ${signed(result.outerChange, 2)} ${unit}`;
     return {
         passed: failed.length === 0,
-        message: `${expectation.id}: ${timing}; ${describeChange(result.change, expectation)}; ${fits}${verdict}`,
+        message: `${expectation.id}: ${timing}; ${changes}; ${fits}${verdict}`,
         timestamps: [result.splitSeconds],
     };
 }

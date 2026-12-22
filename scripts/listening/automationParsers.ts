@@ -27,18 +27,17 @@ export function parseBeatSpan(value: unknown, path: string, errors: Errors): Bea
     if (source === undefined) {
         return undefined;
     }
-    readObject(source, path, ['bpm', 'from', 'to'], errors);
-    const bpm = readNumber(source, 'bpm', path, errors, 'positive');
+    readObject(source, path, ['from', 'to'], errors);
     const from = readNumber(source, 'from', path, errors, 'nonNegative');
     const to = readNumber(source, 'to', path, errors, 'nonNegative');
-    if (bpm === undefined || from === undefined || to === undefined) {
+    if (from === undefined || to === undefined) {
         return undefined;
     }
     if (to <= from) {
         fail(errors, `${path}/to`, `must be greater than from (${from})`);
         return undefined;
     }
-    return { bpm, from, to };
+    return { from, to };
 }
 
 /** Refuses a tolerance so wide that a signal which never moved would pass. */
@@ -51,10 +50,9 @@ function admitsNoMovement(tolerance: number, expected: number, path: string, err
 }
 
 export function parseChange(source: Record<string, unknown>, path: string, errors: Errors, common: Common) {
-    const keys = ['kind', 'id', 'capture', 'metric', 'bpm', 'before', 'after', 'expected', 'tolerance'];
+    const keys = ['kind', 'id', 'capture', 'metric', 'before', 'after', 'expected', 'tolerance'];
     readObject(source, path, keys, errors);
     const metric = readEnum(source, 'metric', path, errors, AUTOMATION_METRICS);
-    const bpm = readNumber(source, 'bpm', path, errors, 'positive');
     const before = parseBeatRange(source.before, `${path}/before`, errors);
     const after = parseBeatRange(source.after, `${path}/after`, errors);
     const expected = readNumber(source, 'expected', path, errors, 'finite');
@@ -65,7 +63,6 @@ export function parseChange(source: Record<string, unknown>, path: string, error
     }
     if (
         metric === undefined ||
-        bpm === undefined ||
         before === undefined ||
         after === undefined ||
         expected === undefined ||
@@ -77,14 +74,16 @@ export function parseChange(source: Record<string, unknown>, path: string, error
     if (expected !== 0 && admitsNoMovement(tolerance, expected, path, errors)) {
         return undefined;
     }
-    return { kind: 'change' as const, ...common, metric, bpm, before, after, expected, tolerance };
+    return { kind: 'change' as const, ...common, metric, before, after, expected, tolerance };
 }
 
+/** Level frames are this long and centroid frames overlap by half, so a split is placed to about this. */
+const STEP_TIMING_MS = 20;
+
 export function parseStepExpectation(source: Record<string, unknown>, path: string, errors: Errors, common: Common) {
-    const keys = ['kind', 'id', 'capture', 'metric', 'bpm', 'atBeat', 'windowBeats', 'expected', 'tolerance'];
+    const keys = ['kind', 'id', 'capture', 'metric', 'atBeat', 'windowBeats', 'expected', 'tolerance'];
     readObject(source, path, [...keys, 'maxOffsetMs'], errors);
     const metric = readEnum(source, 'metric', path, errors, AUTOMATION_METRICS);
-    const bpm = readNumber(source, 'bpm', path, errors, 'positive');
     const atBeat = readNumber(source, 'atBeat', path, errors, 'nonNegative');
     const windowBeats = readNumber(source, 'windowBeats', path, errors, 'positive');
     const expected = readNumber(source, 'expected', path, errors, 'finite');
@@ -92,7 +91,6 @@ export function parseStepExpectation(source: Record<string, unknown>, path: stri
     const maxOffsetMs = readNumber(source, 'maxOffsetMs', path, errors, 'positive');
     if (
         metric === undefined ||
-        bpm === undefined ||
         atBeat === undefined ||
         windowBeats === undefined ||
         expected === undefined ||
@@ -104,11 +102,11 @@ export function parseStepExpectation(source: Record<string, unknown>, path: stri
     if (admitsNoMovement(tolerance, expected, path, errors)) {
         return undefined;
     }
-    const halfMs = (windowBeats * 60_000) / bpm;
-    if (maxOffsetMs >= halfMs) {
-        fail(errors, `${path}/maxOffsetMs`, `must be shorter than windowBeats (${halfMs} ms)`);
+    if (maxOffsetMs < STEP_TIMING_MS) {
+        const reason = `must be at least ${STEP_TIMING_MS}: step timing resolves to about ${STEP_TIMING_MS} ms`;
+        fail(errors, `${path}/maxOffsetMs`, reason);
         return undefined;
     }
-    const parsed = { metric, bpm, atBeat, windowBeats, expected, tolerance, maxOffsetMs };
+    const parsed = { metric, atBeat, windowBeats, expected, tolerance, maxOffsetMs };
     return { kind: 'step' as const, ...common, ...parsed };
 }

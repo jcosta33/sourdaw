@@ -377,9 +377,9 @@ function listReport(
         const listed = describeReport(expectation, report, extras.playStartSeconds, extras.referenceEvents);
         return { passed: false, informational: true, ...listed };
     }
-    const { bpm, from, to } = expectation.withinBeats;
+    const { from, to } = expectation.withinBeats;
     const timeline = captureTimeline(scenario.steps, expectation.capture);
-    const window = beatRangeSeconds([from, to], bpm, timeline, extras.playStartSeconds);
+    const window = beatRangeSeconds([from, to], scenario.fixture.template, timeline);
     return { passed: false, informational: true, ...describeBeatReport(expectation, report, window) };
 }
 

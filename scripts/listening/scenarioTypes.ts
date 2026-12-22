@@ -69,8 +69,8 @@ export type SeamWindow = { periodBeats: number; bpm: number; index: number; half
 /** `[from, to]` in project beats. */
 export type BeatRange = readonly [number, number];
 
-/** Project beats at a constant tempo. */
-export type BeatSpan = { bpm: number; from: number; to: number };
+/** Project beats; the fixture's tempo places them. */
+export type BeatSpan = { from: number; to: number };
 
 type ExpectationBase = { id: string; capture: string };
 
@@ -86,8 +86,6 @@ type ReportWindow =
 
 type AutomationBase = ExpectationBase & {
     metric: AutomationMetric;
-    /** The constant tempo that places the project beats in the capture. */
-    bpm: number;
     /** In dB or octaves, signed: later minus earlier. */
     expected: number;
     tolerance: number;
@@ -119,7 +117,8 @@ export type ScenarioExpectation =
               event: ReportEvent;
           })
     | (AutomationBase & { kind: 'change'; before: BeatRange; after: BeatRange })
-    // A ramp shorter than about a quarter of the region (2 * windowBeats) can read as a step.
+    // A ramp shorter than about a third of the region (2 * windowBeats) can read as a step.
+    // A level `step` needs sound throughout its region, as silent gaps dominate the fit: use `change` for gaps.
     | (AutomationBase & { kind: 'step'; atBeat: number; windowBeats: number; maxOffsetMs: number })
     | (ExpectationBase & {
           kind: 'null';

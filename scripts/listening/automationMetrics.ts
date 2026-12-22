@@ -1,6 +1,6 @@
 /**
  * The measurements behind `change` and `step` expectations. Power is summed over all channels, so
- * content that lives only in the side signal counts.
+ * content that lives only in the side signal counts. A constant offset does not count as sound.
  */
 
 import { beatRangeSeconds, captureTimeline } from './beatWindow';
@@ -16,8 +16,15 @@ const LEVEL_FRAME_SECONDS = 0.02;
 const CENTROID_HOP = FRAME_SIZE / 2;
 /** A two-level fit and a line are only told apart with at least this many frames. */
 const MIN_SERIES_FRAMES = 4;
+const DC_CUTOFF_HZ = 5;
+/** Mean power of -100 dBFS: a window below it is silent. */
+const SILENT_POWER = 1e-10;
+/** Centroid frames more than 40 dB below the loudest of a step region are left out of its series. */
+const QUIET_FRAME_POWER_RATIO = 1e-4;
 
 type Capture = { channels: Channels; length: number; sampleRate: number };
+/** `channels` are free of DC offset, for level and silence; `raw` are the captured samples. */
+type Prepared = Capture & { raw: Channels };
 type Seconds = { from: number; to: number };
 type Samples = { start: number; end: number };
 type Measured<Value> = ({ ok: true } & Value) | { ok: false; reason: string };
@@ -30,12 +37,34 @@ export type AutomationResult =
           splitSeconds: number;
           predictedSeconds: number;
           change: number;
+          /** The change between the first half of the before side and the second half of the after side. */
+          outerChange: number;
           /** Summed squared error of the best two-level fit and of a straight line, in metric units squared. */
           stepError: number;
           lineError: number;
       };
 
-function samplesOf(capture: Capture, window: Seconds): Measured<Samples> {
+/**
+ * A one-pole high-pass that starts as if the first sample had always been there, so a constant gives
+ * zero from sample 0. Non-finite samples are skipped, so one cannot spread into the rest.
+ */
+function withoutDc(channel: Float32Array, sampleRate: number): Float32Array {
+    const coefficient = 1 / (1 + (2 * Math.PI * DC_CUTOFF_HZ) / sampleRate);
+    const filtered = new Float32Array(channel.length);
+    let previous = channel.find((value) => Number.isFinite(value)) ?? 0;
+    let output = 0;
+    for (const [index, input] of channel.entries()) {
+        if (!Number.isFinite(input)) {
+            continue;
+        }
+        output = coefficient * (output + input - previous);
+        previous = input;
+        filtered[index] = output;
+    }
+    return filtered;
+}
+
+function samplesOf(capture: Prepared, window: Seconds): Measured<Samples> {
     const start = Math.round(window.from * capture.sampleRate);
     const end = Math.round(window.to * capture.sampleRate);
     if (start < 0 || end > capture.length) {
@@ -47,7 +76,7 @@ function samplesOf(capture: Capture, window: Seconds): Measured<Samples> {
     if (end - start < FRAME_SIZE) {
         return { ok: false, reason: `is shorter than one ${FRAME_SIZE}-sample analysis frame` };
     }
-    for (const channel of capture.channels) {
+    for (const channel of capture.raw) {
         if (!channel.subarray(start, end).every(Number.isFinite)) {
             return { ok: false, reason: 'holds non-finite samples' };
         }
@@ -66,63 +95,83 @@ function meanPower(channels: Channels, { start, end }: Samples): number {
     return total / (end - start);
 }
 
-/** Power-weighted spectral centroid over the Hann frames lying wholly inside the range; 0 when there is none. */
-function centroidHz(capture: Capture, { start, end }: Samples): number {
+/** The frames of a range on the hop grid, plus one ending at its end if the grid stops short of it. */
+function frameStarts({ start, end }: Samples): number[] {
+    const starts: number[] = [];
+    for (let from = start; from + FRAME_SIZE <= end; from += CENTROID_HOP) {
+        starts.push(from);
+    }
+    const last = starts.at(-1);
+    if (last !== undefined && last + FRAME_SIZE < end) {
+        starts.push(end - FRAME_SIZE);
+    }
+    return starts;
+}
+
+/**
+ * Power-weighted spectral centroid over the Hann frames of the range, 0 when there is none, and the
+ * spectral power it was weighted by. Above 48 kHz the bins are wider, so a centroid below about
+ * 100 Hz is unreliable.
+ */
+function spectrumOf(capture: Prepared, range: Samples): { centroidHz: number; power: number } {
     const window = hannWindow();
     const real = new Float64Array(FRAME_SIZE);
     const imag = new Float64Array(FRAME_SIZE);
     let weighted = 0;
     let total = 0;
-    for (let from = start; from + FRAME_SIZE <= end; from += CENTROID_HOP) {
-        for (const channel of capture.channels) {
+    for (const from of frameStarts(range)) {
+        for (const channel of capture.raw) {
             for (let n = 0; n < FRAME_SIZE; n++) {
                 real[n] = channel[from + n]! * window[n]!;
                 imag[n] = 0;
             }
             fft(real, imag);
-            for (let bin = 0; bin <= FRAME_SIZE / 2; bin++) {
+            // A constant offset lands in bins 0 and 1 through the Hann window, so both are left out.
+            for (let bin = 2; bin <= FRAME_SIZE / 2; bin++) {
                 const power = real[bin]! * real[bin]! + imag[bin]! * imag[bin]!;
                 weighted += ((bin * capture.sampleRate) / FRAME_SIZE) * power;
                 total += power;
             }
         }
     }
-    return total > 0 ? weighted / total : 0;
+    return { centroidHz: total > 0 ? weighted / total : 0, power: total };
 }
 
 /** A window's value in the metric's own unit: dBFS, or log2 of the centroid in Hz. */
-function windowValue(capture: Capture, window: Seconds, metric: AutomationMetric): Measured<{ value: number }> {
+function windowValue(capture: Prepared, window: Seconds, metric: AutomationMetric): Measured<{ value: number }> {
     const samples = samplesOf(capture, window);
     if (!samples.ok) {
         return samples;
     }
     const power = meanPower(capture.channels, samples);
-    if (!(power > 0)) {
-        return { ok: false, reason: 'is digitally silent, so the change is undefined' };
+    if (!(power >= SILENT_POWER)) {
+        return { ok: false, reason: 'is silent (mean power below -100 dBFS), so the change is undefined' };
     }
     if (metric === 'levelDb') {
         return { ok: true, value: 10 * Math.log10(power) };
     }
-    const centroid = centroidHz(capture, samples);
+    const centroid = spectrumOf(capture, samples).centroidHz;
     if (!(centroid > 0)) {
         return { ok: false, reason: 'has no spectral content above DC, so the centroid is undefined' };
     }
     return { ok: true, value: Math.log2(centroid) };
 }
 
+type Named = { name: string; window: Seconds };
+
 function compareWindows(
-    capture: Capture,
-    before: Seconds,
-    after: Seconds,
+    capture: Prepared,
+    before: Named,
+    after: Named,
     metric: AutomationMetric
 ): Measured<{ before: number; after: number; change: number }> {
-    const first = windowValue(capture, before, metric);
+    const first = windowValue(capture, before.window, metric);
     if (!first.ok) {
-        return { ok: false, reason: `the before window ${first.reason}` };
+        return { ok: false, reason: `${before.name} ${first.reason}` };
     }
-    const second = windowValue(capture, after, metric);
+    const second = windowValue(capture, after.window, metric);
     if (!second.ok) {
-        return { ok: false, reason: `the after window ${second.reason}` };
+        return { ok: false, reason: `${after.name} ${second.reason}` };
     }
     const display = (value: number) => (metric === 'levelDb' ? value : 2 ** value);
     return {
@@ -135,25 +184,32 @@ function compareWindows(
 
 type Point = { seconds: number; value: number };
 
-/** The metric over short frames of a region; a digitally silent frame has no centroid and is left out. */
-function frameSeries(capture: Capture, region: Samples, metric: AutomationMetric): Point[] {
-    const size = metric === 'levelDb' ? Math.round(LEVEL_FRAME_SECONDS * capture.sampleRate) : FRAME_SIZE;
-    const hop = metric === 'levelDb' ? size : CENTROID_HOP;
+function middleSeconds(capture: Capture, { start, end }: Samples): number {
+    return (start + end) / 2 / capture.sampleRate;
+}
+
+function levelSeries(capture: Capture, region: Samples): Point[] {
+    const size = Math.round(LEVEL_FRAME_SECONDS * capture.sampleRate);
     const points: Point[] = [];
-    for (let start = region.start; start + size <= region.end; start += hop) {
+    for (let start = region.start; start + size <= region.end; start += size) {
         const frame = { start, end: start + size };
-        const seconds = (start + size / 2) / capture.sampleRate;
-        if (metric === 'levelDb') {
-            const db = 10 * Math.log10(meanPower(capture.channels, frame));
-            points.push({ seconds, value: Math.max(STEP_LEVEL_FLOOR_DB, db) });
-            continue;
-        }
-        const centroid = centroidHz(capture, frame);
-        if (centroid > 0) {
-            points.push({ seconds, value: Math.log2(centroid) });
-        }
+        const db = 10 * Math.log10(meanPower(capture.channels, frame));
+        points.push({ seconds: middleSeconds(capture, frame), value: Math.max(STEP_LEVEL_FLOOR_DB, db) });
     }
     return points;
+}
+
+/** Faint noise in the gaps of a gated part has its own centroid, so quiet frames are left out. */
+function centroidSeries(capture: Prepared, region: Samples): Point[] {
+    const frames: Array<{ seconds: number; centroidHz: number; power: number }> = [];
+    for (let start = region.start; start + FRAME_SIZE <= region.end; start += CENTROID_HOP) {
+        const frame = { start, end: start + FRAME_SIZE };
+        frames.push({ seconds: middleSeconds(capture, frame), ...spectrumOf(capture, frame) });
+    }
+    const quietest = Math.max(...frames.map((frame) => frame.power)) * QUIET_FRAME_POWER_RATIO;
+    return frames
+        .filter((frame) => frame.power >= quietest && frame.centroidHz > 0)
+        .map((frame) => ({ seconds: frame.seconds, value: Math.log2(frame.centroidHz) }));
 }
 
 function squaredError(values: readonly number[]): number {
@@ -196,23 +252,35 @@ function lineError(points: readonly Point[]): number {
 
 type StepExpectation = Extract<ScenarioExpectation, { kind: 'step' }>;
 
-function measureStep(capture: Capture, expectation: StepExpectation, region: Seconds): AutomationResult {
+function measureStep(capture: Prepared, expectation: StepExpectation, region: Seconds): AutomationResult {
     const samples = samplesOf(capture, region);
     if (!samples.ok) {
         return { kind: 'unavailable', reason: `the step region ${samples.reason}` };
     }
     const predictedSeconds = (region.from + region.to) / 2;
     const guard = expectation.maxOffsetMs / 1000;
+    const before = { from: region.from, to: predictedSeconds - guard };
+    const after = { from: predictedSeconds + guard, to: region.to };
     const sides = compareWindows(
         capture,
-        { from: region.from, to: predictedSeconds - guard },
-        { from: predictedSeconds + guard, to: region.to },
+        { name: 'the before window', window: before },
+        { name: 'the after window', window: after },
         expectation.metric
     );
     if (!sides.ok) {
         return { kind: 'unavailable', reason: sides.reason };
     }
-    const points = frameSeries(capture, samples, expectation.metric);
+    const outer = compareWindows(
+        capture,
+        { name: 'the outer half of the before side', window: { ...before, to: (before.from + before.to) / 2 } },
+        { name: 'the outer half of the after side', window: { ...after, from: (after.from + after.to) / 2 } },
+        expectation.metric
+    );
+    if (!outer.ok) {
+        return { kind: 'unavailable', reason: outer.reason };
+    }
+    const series = expectation.metric === 'levelDb' ? levelSeries : centroidSeries;
+    const points = series(capture, samples);
     if (points.length < MIN_SERIES_FRAMES) {
         return { kind: 'unavailable', reason: `the step region holds only ${points.length} sounding frame(s)` };
     }
@@ -222,6 +290,7 @@ function measureStep(capture: Capture, expectation: StepExpectation, region: Sec
         splitSeconds: split.seconds,
         predictedSeconds,
         change: sides.change,
+        outerChange: outer.change,
         stepError: split.error,
         lineError: lineError(points),
     };
@@ -229,15 +298,9 @@ function measureStep(capture: Capture, expectation: StepExpectation, region: Sec
 
 type AutomationExpectation = Extract<ScenarioExpectation, { kind: 'change' | 'step' }>;
 
-function measureOne(
-    capture: Capture,
-    scenario: Scenario,
-    expectation: AutomationExpectation,
-    playStartSeconds: number | undefined
-): AutomationResult {
+function measureOne(capture: Prepared, scenario: Scenario, expectation: AutomationExpectation): AutomationResult {
     const timeline = captureTimeline(scenario.steps, expectation.capture);
-    const seconds = (range: readonly [number, number]) =>
-        beatRangeSeconds(range, expectation.bpm, timeline, playStartSeconds);
+    const seconds = (range: readonly [number, number]) => beatRangeSeconds(range, scenario.fixture.template, timeline);
     if (expectation.kind === 'step') {
         const { atBeat, windowBeats } = expectation;
         const region = seconds([atBeat - windowBeats, atBeat + windowBeats]);
@@ -251,7 +314,12 @@ function measureOne(
     if (!after.ok) {
         return { kind: 'unavailable', reason: after.reason };
     }
-    const compared = compareWindows(capture, before, after, expectation.metric);
+    const compared = compareWindows(
+        capture,
+        { name: 'the before window', window: before },
+        { name: 'the after window', window: after },
+        expectation.metric
+    );
     if (!compared.ok) {
         return { kind: 'unavailable', reason: compared.reason };
     }
@@ -259,18 +327,27 @@ function measureOne(
     return { kind: 'change', before: first, after: second, change, afterSeconds: after.from };
 }
 
-/** Results per `change` and `step` expectation id on one capture. */
+/** Results per `change` and `step` expectation id on one capture. The capture's samples are not modified. */
 export function measureAutomation(
     capture: Capture,
     scenario: Scenario,
-    captureId: string,
-    playStartSeconds: number | undefined
+    captureId: string
 ): Record<string, AutomationResult> {
+    const expectations = scenario.expectations.filter(
+        (expectation): expectation is AutomationExpectation =>
+            expectation.capture === captureId && (expectation.kind === 'change' || expectation.kind === 'step')
+    );
+    if (expectations.length === 0) {
+        return {};
+    }
+    const prepared = {
+        ...capture,
+        raw: capture.channels,
+        channels: capture.channels.map((channel) => withoutDc(channel, capture.sampleRate)),
+    };
     const results: Record<string, AutomationResult> = {};
-    for (const expectation of scenario.expectations) {
-        if (expectation.capture === captureId && (expectation.kind === 'change' || expectation.kind === 'step')) {
-            results[expectation.id] = measureOne(capture, scenario, expectation, playStartSeconds);
-        }
+    for (const expectation of expectations) {
+        results[expectation.id] = measureOne(prepared, scenario, expectation);
     }
     return results;
 }
