@@ -398,6 +398,7 @@ describe('a looped clip repeats when its end is dragged out', () => {
         it('plays a note added where the piano roll still shows the loop', async () => {
             seedClip(trimmedByOneLoop);
             await run({ type: 'trimClipStart', payload: { clipId: CLIP_ID, newStartBeat: 8 } });
+            expect(readClip().startBeat).toBe(8);
             const state = midiStore.value!;
             const added = { id: 'note-added', pitch: 67, startBeat: 2, duration: 1 / 3, velocity: 80 };
             midiStore.set({

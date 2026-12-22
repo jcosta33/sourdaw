@@ -52,7 +52,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 vi.mock('../../../useCases/timelineInteractions/hitTestClip/hitTestClip', () => ({
-    hitTestClip: () => ({ ...mocks.hit }),
+    hitTestClip: () => mocks.hit,
 }));
 vi.mock('../../../useCases/timelineInteractions/hitTestClipEdge', () => ({
     hitTestClipEdge: () => ({ ...mocks.hit, edge: mocks.edge }),

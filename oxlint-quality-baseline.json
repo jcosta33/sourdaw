@@ -5157,7 +5157,7 @@
     },
     "src/modules/Arrangement/handlers/clip/handleSetClipLoop.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
+            "count": 2
         }
     },
     "src/modules/Arrangement/handlers/clip/handleSetClipLoopLength.ts": {
@@ -5622,9 +5622,6 @@
         }
     },
     "src/modules/Arrangement/models/InlineMidiGeometry.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 5
         }

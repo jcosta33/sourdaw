@@ -8,7 +8,7 @@ import { preferencesStore } from '#/modules/Preferences/stores';
 import { seekWouldInterruptCapture } from '#/modules/Transport/useCases';
 import { type EditingTool, workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { setWorkspaceMode } from '#/modules/WorkspaceShell/useCases';
-import { loopOriginEntry, shiftLoopOriginEntry } from '#/utils/clipLoopOrigin';
+import { shiftLoopOriginEntry } from '#/utils/clipLoopOrigin';
 import { clampMidiData7 } from '#/utils/midiData';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -27,10 +27,7 @@ import { relocateAudioSourceTimeFields } from '../../useCases/clip/relocateAudio
 import { audioClipSlipOffsetBeats } from '../../useCases/clipEditing/audioClipSlipOffsetBeats';
 import { audioClipStartTrimState } from '../../useCases/clipEditing/audioClipStartTrimState';
 import { limitClipEndToSource } from '../../useCases/clipEditing/limitClipEndToSource';
-import { planEndTrim } from '../../useCases/clipEditing/planEndTrim';
-import { planStartTrim } from '../../useCases/clipEditing/planStartTrim';
 import { prepareAudioClipStartTrim } from '../../useCases/clipEditing/prepareAudioClipStartTrim';
-import { resolveSlipOffsetWrap } from '../../useCases/clipEditing/resolveSlipOffsetWrap';
 import { toggleInlineEditing } from '../../useCases/clipEditing/toggleInlineEditing';
 import { clearClipSelection } from '../../useCases/clipSelection/clearClipSelection';
 import { selectClip } from '../../useCases/clipSelection/selectClip';
@@ -56,6 +53,12 @@ import { snapToGrid } from '../../useCases/timelineInteractions/snapToGrid';
 import { snapToGridOrClips } from '../../useCases/timelineInteractions/snapToGridOrClips';
 import { snapToZeroCrossing } from '../../useCases/timelineInteractions/snapToZeroCrossingBeat';
 import { selectTrack } from '../../useCases/toggleTrackState/selectTrack';
+import {
+    findStoredClip,
+    previewEndTrimLoopLength,
+    previewSlippedClip,
+    previewStartTrimAnchor,
+} from '../helpers/timelineLoopPreview';
 import { canvasXToBeat, getContentY } from '../helpers/timelineMouse';
 import {
     handleCutTool,
@@ -627,22 +630,9 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
                 const preview = clipDragPreviewRef.current;
                 if (preview) {
                     const current = preview.positions.get(clipId);
-                    const liveClip = trackStore.value?.tracks
-                        .flatMap((track) => track.clips)
-                        .find((clip) => clip.id === clipId);
+                    const liveClip = findStoredClip(clipId);
                     if (current && liveClip) {
-                        let midiOffsetBeats = current.midiOffsetBeats;
-                        if (clipType === 'midi') {
-                            // The preview moves no rows, so it takes the lift the commit gives them off the offset.
-                            const wrap = resolveSlipOffsetWrap(liveClip, newOffset);
-                            midiOffsetBeats = wrap.midiOffsetBeats - wrap.rowLiftBeats;
-                        }
-                        preview.positions.set(clipId, {
-                            ...current,
-                            audioOffsetBeats: clipType === 'audio' ? newOffset : current.audioOffsetBeats,
-                            audioSlipOffsetBeats: clipType === 'audio' ? newOffset : undefined,
-                            midiOffsetBeats,
-                        });
+                        preview.positions.set(clipId, previewSlippedClip(current, liveClip, clipType, newOffset));
                     }
                 }
                 previewDirtyFlag.value = true;
@@ -700,17 +690,10 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
                         return;
                     }
                     const sourceFields = trimmed ? previewAudioSource(trimmed) : {};
-                    // A looped MIDI clip with no anchor gets one from the commit, which the drawing reads.
-                    const liveClip = trackStore.value?.tracks
-                        .flatMap((track) => track.clips)
-                        .find((clip) => clip.id === dragState.clipId);
-                    const planned = clipType === 'midi' && liveClip ? planStartTrim(liveClip, newStart) : null;
-                    const anchorFields =
-                        planned && planned !== 'refused' ? loopOriginEntry(planned.clip.loopOriginBeat) : {};
                     preview.positions.set(dragState.clipId, {
                         ...orig,
                         ...sourceFields,
-                        ...anchorFields,
+                        ...previewStartTrimAnchor(dragState.clipId, clipType, newStart),
                         startBeat: newStart,
                         audioOffsetBeats: (orig.audioOffsetBeats ?? 0) + delta,
                         midiOffsetBeats:
@@ -723,9 +706,7 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
         }
         if (dragState.mode === 'stretch') {
             let newEnd = Math.max(dragState.startBeat + 0.25, snapToGrid(rawBeat));
-            const trimmedClip = trackStore.value?.tracks
-                .flatMap((track) => track.clips)
-                .find((clip) => clip.id === dragState.clipId);
+            const trimmedClip = findStoredClip(dragState.clipId);
 
             if (preferencesStore.value?.snapToZeroCrossing && trimmedClip?.type === 'audio') {
                 newEnd = snapToZeroCrossing(trimmedClip, newEnd);
@@ -740,12 +721,8 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
                 const orig = preview.originals.get(dragState.clipId);
                 if (orig) {
                     // The loop length the commit will write, so the preview repeats as it will (#8996).
-                    const planned = trimmedClip && planEndTrim(trimmedClip, newEnd);
-                    preview.positions.set(dragState.clipId, {
-                        ...orig,
-                        endBeat: newEnd,
-                        loopLength: planned?.loopLength,
-                    });
+                    const loopLength = previewEndTrimLoopLength(trimmedClip, newEnd);
+                    preview.positions.set(dragState.clipId, { ...orig, endBeat: newEnd, loopLength });
                     previewDirtyFlag.value = true;
                 }
             }

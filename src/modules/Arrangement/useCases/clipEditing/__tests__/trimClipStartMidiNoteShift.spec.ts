@@ -306,9 +306,11 @@ describe('trimClipStart keeps a looped MIDI clip inside its loop', () => {
         function trimmed(): void {
             seedFourBeatLoop();
             seed([{ ...readClip('c-keys'), midiOffsetBeats: seedOffset }]);
+            let applied = true;
             if (trimBeats > 0) {
-                expect(trimClipStart('c-keys', 4 + trimBeats)).toBe(true);
+                applied = trimClipStart('c-keys', 4 + trimBeats);
             }
+            expect(applied).toBe(true);
         }
 
         function storedOffset(): number {

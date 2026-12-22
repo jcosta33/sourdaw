@@ -30,7 +30,8 @@ function drawnBeats(clip: InlineMidiGeometryClip, visibleBeats?: { from: number;
         resolveMidiPitchWindow(clip.midiNotes, true, frame.contentHeight),
         { inline: true, visibleBeats },
         (visited, x) => {
-            beats[visited.id] = [...(beats[visited.id] ?? []), (x - frame.x) / PIXELS_PER_BEAT];
+            const earlier = beats[visited.id] ?? [];
+            beats[visited.id] = [...earlier, (x - frame.x) / PIXELS_PER_BEAT];
         }
     );
     return beats;
