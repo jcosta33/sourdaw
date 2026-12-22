@@ -2,6 +2,7 @@ import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { midiStore } from '#/modules/MIDI/stores';
+import { loopStationStore, type LoopSlot } from '#/modules/SessionLauncher/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { handleDiscardDuplicatedClip } from '../../../handlers/clip/handleDiscardDuplicatedClip';
@@ -332,6 +333,29 @@ const applyCapturedAction = (action: AppAction): { label: string; undo: () => vo
     };
 };
 
+const idleLoopStation = {
+    slots: [],
+    sceneCount: 8,
+    activeScene: 0,
+    armed: false,
+    syncToTransport: true,
+    fixedLoopLength: 0,
+};
+
+const recordingLoopSlot: LoopSlot = {
+    id: 'loop-1',
+    trackId: 't1',
+    row: 0,
+    column: 0,
+    state: 'recording',
+    lengthBeats: 0,
+    layers: [],
+    loopCount: 0,
+    volume: 1,
+    quantize: true,
+    fadeBeats: 0,
+};
+
 describe('useTimelineInteractions — selection/drag commit core (real stores)', () => {
     let canvas: HTMLCanvasElement;
     let canvasRef: { current: HTMLCanvasElement | null };
@@ -391,6 +415,7 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
 
         trackStore.set({ ...defaultTrackState, tracks: [] });
         clipSelectionStore.set(defaultClipSelectionState);
+        loopStationStore.set(idleLoopStation);
         timelineViewStore.set({
             scrollX: 0,
             scrollY: 0,
@@ -1760,6 +1785,37 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
             mouseDown(result, 100, 20);
 
             expect(mocks.setPlayheadFromClick).toHaveBeenCalledExactlyOnceWith(100);
+        });
+
+        it.each([
+            { where: 'a clip', overClip: true },
+            { where: 'an empty lane', overClip: false },
+        ])('selects a range from $where without seeking while a loop slot records', ({ overClip }) => {
+            mocks.workspaceStoreValue.value = { activeTool: 'marquee', automationVisibility: 'hidden' };
+            setupClipUnderPointer();
+            if (!overClip) {
+                mocks.hitTestClip.mockReturnValue(null);
+            }
+            const { result } = renderInteractions();
+            loopStationStore.set({ ...idleLoopStation, slots: [recordingLoopSlot] });
+
+            mouseDown(result, 100, 20);
+            mouseMove(result, 300, 120);
+            mouseUp(result, 300, 120);
+
+            expect(mocks.setPlayheadFromClick).not.toHaveBeenCalled();
+            expect(clipSelectionStore.value?.marqueeSelection).toEqual(draggedRange);
+        });
+
+        it('asks at the press, not at render, whether a seek would end a take', () => {
+            mocks.workspaceStoreValue.value = { activeTool: 'marquee', automationVisibility: 'hidden' };
+            setupClipUnderPointer();
+            const { result } = renderInteractions();
+            mocks.seekWouldEndTake.mockReturnValue(true);
+
+            mouseDown(result, 100, 20);
+
+            expect(mocks.setPlayheadFromClick).not.toHaveBeenCalled();
         });
 
         /** A Select press on the empty lane past c1's end, with an earlier time range set. */

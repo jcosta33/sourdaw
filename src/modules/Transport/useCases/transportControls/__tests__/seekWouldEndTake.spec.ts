@@ -67,6 +67,12 @@ describe('seekWouldEndTake', () => {
             armed: true,
             frozen: false,
         },
+        {
+            name: 'the punch region is inverted',
+            patch: { isPlaying: true, punchInEnabled: true, punchInBeat: 8, punchOutBeat: 4 },
+            armed: true,
+            frozen: false,
+        },
     ])('is false when $name', ({ patch, armed, frozen }) => {
         setTransport(patch);
         setTrack({ armed, frozen });
