@@ -12,16 +12,16 @@ import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumen
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import {
+    installNativePreparationWorker,
+    settleNativePreparationWorkers,
+} from '#/helpers/__tests__/nativePreparationWorker';
 import { Container } from '#/infra/di/Container';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
-import {
-    installNativePreparationWorker,
-    settleNativePreparationWorkers,
-} from '#/helpers/__tests__/nativePreparationWorker';
 import {
     getArrangementHandlers,
     getAutomationParameterRange,
