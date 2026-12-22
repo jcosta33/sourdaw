@@ -591,6 +591,7 @@ describe('registerDeviceEnginePorts after registration', () => {
         const { audioEngine, synth } = modules;
         const voice = audioEngine.builtinSynthVoice.read('spec');
 
+        expect(voice.scheduleAutomatedNote).toBe(synth.scheduleAutomatedNote);
         expect(voice.scheduleNote).toBe(synth.scheduleNote);
         expect(voice.scheduleNoteOffline).toBe(synth.scheduleNoteOffline);
         expect(voice.scheduleKitNote).toBe(synth.scheduleKitNote);
@@ -711,6 +712,12 @@ describe('registerDeviceEnginePorts after registration', () => {
         expect(() => audioEngine.builtinSynthVoice.configure({ ...voice, getDrumKitDefByIndex: () => null })).toThrow(
             /builtinSynthVoice\.configure: .*differs/
         );
+        expect(() =>
+            audioEngine.builtinSynthVoice.configure({
+                ...voice,
+                scheduleAutomatedNote: (input) => voice.scheduleAutomatedNote(input),
+            })
+        ).toThrow(/builtinSynthVoice\.configure: .*differs/);
         expect(audioEngine.builtinSynthVoice.read('spec')).toBe(voice);
     });
 

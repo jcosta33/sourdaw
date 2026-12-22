@@ -43,6 +43,7 @@ import {
 import {
     getDrumKitDefByIndex,
     getSynthParamsFromDevices,
+    scheduleAutomatedNote,
     scheduleDrumKitNote,
     scheduleKitNote,
     scheduleNote,
@@ -162,6 +163,7 @@ function buildProductionPorts(): DeviceEnginePorts {
         },
         storedDrumVoices: { voicesOf: getStoredDrumVoiceMetadata },
         builtinSynthVoice: {
+            scheduleAutomatedNote,
             scheduleNote,
             scheduleNoteOffline,
             scheduleKitNote,

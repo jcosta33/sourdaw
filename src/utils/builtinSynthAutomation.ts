@@ -1,0 +1,167 @@
+import { getDeviceAutomationParameterId, resolveDeviceAutomationTargetIndex } from './automationDeviceTarget';
+import { resolveLinkedLane } from './automationLaneLink';
+
+type BuiltinSynthAutomationDevice = {
+    id: string;
+    type: string;
+    parameterValues: Record<string, number>;
+    externalInstanceId?: string;
+};
+
+type BuiltinSynthAutomationClip = {
+    id: string;
+    startBeat: number;
+    endBeat: number;
+};
+
+type BuiltinSynthAutomationLane = {
+    id: string;
+    trackId: string;
+    parameterId: string;
+    enabled: boolean;
+    clipId?: string;
+    linkedLaneId?: string;
+    linkScale?: number;
+    points: readonly { beat: number }[];
+};
+
+type ProjectBuiltinSynthAutomationInput<Device extends BuiltinSynthAutomationDevice> = {
+    trackId: string;
+    automationMode: string;
+    devices: readonly Device[];
+    synthDeviceId: string;
+    clips: readonly BuiltinSynthAutomationClip[];
+    lanes: readonly BuiltinSynthAutomationLane[];
+    evaluateAutomationValue: (laneId: string, beat: number) => number | null;
+    acceptsParameter: (device: Device, parameterId: string) => boolean;
+    clampValue: (parameterId: string, value: number) => number;
+    isAutomationRecording?: (trackId: string, parameterId: string) => boolean;
+    baseValue: (parameterId: string) => number;
+};
+
+export type BuiltinSynthAutomation = {
+    parameterIds: ReadonlySet<string>;
+    valueAtBeat: (parameterId: string, beat: number) => number;
+};
+
+/** `gain`, `pan` and `send:*` address the track strip, never a device on it. */
+function isTrackParameter(parameterId: string): boolean {
+    return parameterId === 'gain' || parameterId === 'pan' || parameterId.startsWith('send:');
+}
+
+type CurveSpan = 'empty' | 'single-beat' | 'material';
+
+function resolveCurveSpan(
+    lane: BuiltinSynthAutomationLane,
+    laneById: ReadonlyMap<string, BuiltinSynthAutomationLane>
+): CurveSpan {
+    const link = resolveLinkedLane(lane.id, (id) => laneById.get(id));
+    const points = link ? (laneById.get(link.sourceLaneId)?.points ?? []) : [];
+    const first = points[0];
+    if (!first) {
+        return 'empty';
+    }
+    return points.some((point) => point.beat !== first.beat) ? 'material' : 'single-beat';
+}
+
+/** A track lane covering no span stands down for a track lane with material, as it does live and on export. */
+function dropZeroSpanDuplicates(
+    lanes: BuiltinSynthAutomationLane[],
+    laneById: ReadonlyMap<string, BuiltinSynthAutomationLane>
+): BuiltinSynthAutomationLane[] {
+    const hasMaterial = lanes.some(
+        (lane) => lane.clipId === undefined && resolveCurveSpan(lane, laneById) === 'material'
+    );
+    if (!hasMaterial) {
+        return lanes;
+    }
+    return lanes.filter((lane) => lane.clipId !== undefined || resolveCurveSpan(lane, laneById) !== 'single-beat');
+}
+
+/**
+ * The automation driving one built-in synth, as the live apply path decides it
+ * for a device parameter, without its slew. Null when no lane targets the synth.
+ */
+export function projectBuiltinSynthAutomation<Device extends BuiltinSynthAutomationDevice>({
+    trackId,
+    automationMode,
+    devices,
+    synthDeviceId,
+    clips,
+    lanes,
+    evaluateAutomationValue,
+    acceptsParameter,
+    clampValue,
+    isAutomationRecording,
+    baseValue,
+}: ProjectBuiltinSynthAutomationInput<Device>): BuiltinSynthAutomation | null {
+    if (automationMode === 'off') {
+        return null;
+    }
+
+    const lanesByParameter = new Map<string, BuiltinSynthAutomationLane[]>();
+    for (const lane of lanes) {
+        const holdsNothing = lane.points.length === 0 && !lane.linkedLaneId;
+        if (lane.trackId !== trackId || lane.enabled === false || holdsNothing || isTrackParameter(lane.parameterId)) {
+            continue;
+        }
+        const deviceIndex = resolveDeviceAutomationTargetIndex(lane.parameterId, devices, acceptsParameter);
+        const parameterId = getDeviceAutomationParameterId(lane.parameterId);
+        if (deviceIndex < 0 || devices[deviceIndex]?.id !== synthDeviceId || !parameterId) {
+            continue;
+        }
+        const parameterLanes = lanesByParameter.get(parameterId);
+        if (parameterLanes) {
+            parameterLanes.push(lane);
+        } else {
+            lanesByParameter.set(parameterId, [lane]);
+        }
+    }
+    if (lanesByParameter.size === 0) {
+        return null;
+    }
+
+    const laneById = new Map(lanes.map((lane) => [lane.id, lane]));
+    for (const [parameterId, parameterLanes] of lanesByParameter) {
+        lanesByParameter.set(parameterId, dropZeroSpanDuplicates(parameterLanes, laneById));
+    }
+
+    function clipCovers(clipId: string, beat: number): boolean {
+        const clip = clips.find((candidate) => candidate.id === clipId);
+        return clip !== undefined && beat >= clip.startBeat && beat <= clip.endBeat;
+    }
+
+    function readLane(lane: BuiltinSynthAutomationLane, parameterId: string, beat: number): number | null {
+        if (isAutomationRecording?.(lane.trackId, lane.parameterId)) {
+            return null;
+        }
+        const raw = evaluateAutomationValue(lane.id, beat);
+        if (raw === null || !Number.isFinite(raw)) {
+            return null;
+        }
+        const clamped = clampValue(parameterId, raw);
+        return Number.isFinite(clamped) ? clamped : null;
+    }
+
+    function valueAtBeat(parameterId: string, beat: number): number {
+        let clipValue: number | null = null;
+        let trackValue: number | null = null;
+        for (const lane of lanesByParameter.get(parameterId) ?? []) {
+            if (lane.clipId !== undefined && !clipCovers(lane.clipId, beat)) {
+                continue;
+            }
+            const value = readLane(lane, parameterId, beat);
+            if (value === null) {
+                continue;
+            }
+            if (lane.clipId === undefined) {
+                trackValue = value;
+            } else {
+                clipValue = value;
+            }
+        }
+        return clipValue ?? trackValue ?? baseValue(parameterId);
+    }
+
+    return { parameterIds: new Set(lanesByParameter.keys()), valueAtBeat };
+}

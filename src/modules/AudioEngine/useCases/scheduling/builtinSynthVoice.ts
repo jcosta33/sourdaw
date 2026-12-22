@@ -4,6 +4,7 @@ let registeredVoice: BuiltinSynthVoice | null = null;
 
 function voiceDiffers(current: BuiltinSynthVoice, next: BuiltinSynthVoice): boolean {
     return (
+        current.scheduleAutomatedNote !== next.scheduleAutomatedNote ||
         current.scheduleNote !== next.scheduleNote ||
         current.scheduleNoteOffline !== next.scheduleNoteOffline ||
         current.scheduleKitNote !== next.scheduleKitNote ||
