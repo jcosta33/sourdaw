@@ -1,5 +1,10 @@
 import { logger } from '#/infra/logger/appLogger';
-import { describeAppActionRefusal, executeAppAction, isAppActionAdmissionRefusal } from '#/modules/Command/useCases';
+import {
+    describeAppActionRefusal,
+    executeAppAction,
+    isAppActionAdmissionRefusal,
+    isAppActionConflictError,
+} from '#/modules/Command/useCases';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { defaultPreferences, updatePreferences } from '#/modules/Preferences/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -8,7 +13,9 @@ import { elasticAudioStore } from '../../stores/elasticAudio';
 
 import { captureElasticDetectionOwner } from './captureElasticDetectionOwner';
 import { elasticSensitivityDependencies } from './elasticSensitivityDependencies';
+import { readReportedTransientDetectionReason } from './readReportedTransientDetectionReason';
 import { transientDetectionLifecycle } from './transientDetectionLifecycle';
+import { ABANDONED_DETECTION_REASON } from './transientDetectionReasons';
 import { transientDetectionRevision } from './transientDetectionRevision';
 
 const DEBOUNCE_MS = 150;
@@ -56,6 +63,25 @@ function captureSensitivityOwner(sensitivity: number, signal?: AbortSignal) {
         logger.error(error instanceof Error ? error : new Error('Transient detection failed', { cause: error }));
         notifyUser('Transient detection failed. Try again.', 'error');
         return undefined;
+    }
+}
+
+/** A newer Detect, a closed pane or a tempo change took the run over; nobody is told about it. */
+function isAbandonedRun(error: unknown): boolean {
+    return isAppActionConflictError(error) && error.reason === ABANDONED_DETECTION_REASON;
+}
+
+function reportSensitivityFailure(error: unknown, signal: AbortSignal): void {
+    if (isAppActionAdmissionRefusal(error)) {
+        notifyUser(describeAppActionRefusal('detectTransients'), 'warning');
+        return;
+    }
+    if (signal.aborted || isAbandonedRun(error)) {
+        return;
+    }
+    logger.error(error instanceof Error ? error : new Error('Transient detection failed', { cause: error }));
+    if (readReportedTransientDetectionReason(error) === null) {
+        notifyUser('Transient detection failed. Try again.', 'error');
     }
 }
 
@@ -122,14 +148,7 @@ export function setElasticSensitivity(sensitivity: number, signal?: AbortSignal)
             }
             completeOwnedSensitivityDetection(owner.clipId, owner.revision, committed);
         } catch (error) {
-            if (isAppActionAdmissionRefusal(error)) {
-                notifyUser(describeAppActionRefusal('detectTransients'), 'warning');
-            } else if (!owner.signal.aborted) {
-                logger.error(
-                    error instanceof Error ? error : new Error('Transient detection failed', { cause: error })
-                );
-                notifyUser('Transient detection failed. Try again.', 'error');
-            }
+            reportSensitivityFailure(error, owner.signal);
         } finally {
             if (inFlight === scheduled) {
                 inFlight = undefined;

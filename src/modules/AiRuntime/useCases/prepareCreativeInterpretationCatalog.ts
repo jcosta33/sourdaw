@@ -26,6 +26,7 @@ import { findNamedRoleFamilies } from './agentReference/findNamedRoleFamilies';
 import { getBestAgentReferenceNameRanges } from './agentReference/getBestAgentReferenceNameRanges';
 import { getExplicitClipProtection } from './agentReference/getExplicitlyProtectedClips';
 import { hasExplicitTrackSelection } from './agentReference/hasExplicitTrackSelection';
+import { namesWholeProject } from './agentReference/namesWholeProject';
 import { normalizeAgentReferenceText } from './agentReference/normalizeAgentReferenceText';
 import { readExplicitProtections } from './agentReference/readExplicitProtections';
 import { protectionSlots, type Range, type Slot } from './agentReference/readProtectionSlots';
@@ -69,6 +70,17 @@ function maskRanges(text: string, ranges: readonly Range[]): string {
         (masked, { start, end }) => `${masked.slice(0, start)}${' '.repeat(end - start)}${masked.slice(end)}`,
         text
     );
+}
+
+/**
+ * `masked` with a letter wherever masking removed a word of `original`, so "the Reverb mix" never
+ * reads as "the mix". Both texts share their offsets.
+ */
+function markMaskedWords(original: string, masked: string): string {
+    return masked
+        .split('')
+        .map((unit, index) => (unit === ' ' && original[index] !== ' ' ? 'ǂ' : unit))
+        .join('');
 }
 
 function hasAmbiguousProtectedName(text: string, objects: readonly { id: string; name: string }[]): boolean {
@@ -202,6 +214,8 @@ type RoleFamilyReading = {
      * drum machine"). Either way the agent decides no target.
      */
     pointsAtObject: boolean;
+    /** The request opens by saying how the whole mix, song or project changes ("make the mix warmer"). */
+    namesWholeProject: boolean;
 };
 
 /**
@@ -214,7 +228,7 @@ type RoleFamilyReading = {
  */
 function readNamedRoleFamilies(positivePrompt: string, context: ProjectContext): RoleFamilyReading {
     if (hasExplicitTrackSelection(positivePrompt)) {
-        return { named: [], pointsAtObject: true };
+        return { named: [], pointsAtObject: true, namesWholeProject: false };
     }
     const slotRanges = protectionSlots.read(scanPromptQuotedText(positivePrompt).maskedText).map(slotRange);
     const unnamed = maskTrackReferences(positivePrompt, context, ' ');
@@ -222,9 +236,13 @@ function readNamedRoleFamilies(positivePrompt: string, context: ProjectContext):
     const uncreated = maskRanges(unnamed, createdObjects);
     const outsideProtections = maskRanges(uncreated, slotRanges);
     const outside = findNamedRoleFamilies(outsideProtections, SEMANTIC_COMMAND_LIST_ROLE_FAMILIES);
+    // A protection that binds something is already blank in `positivePrompt`. Any other wording shaped
+    // like one ("except solo") stays visible, since it may narrow what the request changes.
+    const marked = maskRanges(markMaskedWords(positivePrompt, unnamed), createdObjects);
     return {
         named: outside.named,
         pointsAtObject: createdObjects.length > 0 || outside.modifying.length > 0,
+        namesWholeProject: namesWholeProject(marked),
     };
 }
 
@@ -295,8 +313,11 @@ function collectAgentDecidedTargets(
 
 /**
  * The targets a request reaches, strongest reference first: named objects alone, else the tracks of
- * the role families it names, else the selection, else, when it names no family and points at no
- * object of its own, every plannable source the request and the brief do not protect.
+ * the role families it names, else, when it takes the one form that certainly asks to change the whole
+ * project (`namesWholeProject`), names no family and points at neither the selection nor an object,
+ * every plannable source. Otherwise the selection, else, when it names no family and points at no
+ * object of its own, every plannable source again. A plannable source is one the request and the brief
+ * do not protect.
  */
 function collectRequestTargets(
     positivePrompt: string,
@@ -312,13 +333,12 @@ function collectRequestTargets(
     if (roleTargets.length > 0) {
         return roleTargets;
     }
+    const pointsElsewhere = families.pointsAtObject || pointsAtSelection(positivePrompt);
+    if (families.namesWholeProject && families.named.length === 0 && !pointsElsewhere) {
+        return collectAgentDecidedTargets(context, protectedIds);
+    }
     const contextualTargets = collectContextualTargets(context, protectedIds);
-    if (
-        contextualTargets.length > 0 ||
-        families.named.length > 0 ||
-        families.pointsAtObject ||
-        pointsAtSelection(positivePrompt)
-    ) {
+    if (contextualTargets.length > 0 || families.named.length > 0 || pointsElsewhere) {
         return contextualTargets;
     }
     return collectAgentDecidedTargets(context, protectedIds);

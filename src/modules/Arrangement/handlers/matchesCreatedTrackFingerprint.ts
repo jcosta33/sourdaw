@@ -1,19 +1,16 @@
 import { matchesJsonFingerprint } from '#/utils/jsonSemanticEquality';
 import { isRecord } from '#/utils/structuralEquality';
 
+import { withSaveWrittenDeviceFieldsFrom } from '../models/SaveWrittenDeviceFields';
 import { withoutTrackViewFields } from '../models/TrackViewFields';
 
 function withoutFieldsNoUndoProtects(track: unknown): unknown {
     if (!isRecord(track) || !Array.isArray(track.devices)) {
         return track;
     }
-    const devices: unknown[] = track.devices.map((device: unknown) => {
-        if (!isRecord(device)) {
-            return device;
-        }
-        const { externalStateChunk: _stateChunk, ...withoutChunk } = device;
-        return withoutChunk;
-    });
+    const devices: unknown[] = track.devices.map((device: unknown) =>
+        isRecord(device) ? withSaveWrittenDeviceFieldsFrom(device, {}) : device
+    );
     return { ...withoutTrackViewFields(track), devices };
 }
 
@@ -27,11 +24,11 @@ function parseFingerprint(fingerprint: string): { valid: true; value: unknown } 
 
 /**
  * Whether a created track still matches the fingerprint its creation left, with every
- * device's `externalStateChunk` and the track's view fields set aside on both sides. A save
- * writes the live plugin state through the non-undoable `setExternalPluginState` capture,
- * which no user gesture authored and no undo entry protects; the same rule as
- * `deviceMatches` in `handleRestoreTrackClipStates`. View fields change with no undo entry
- * either. Every other field, device fields included, still counts.
+ * device's save-written fields and the track's view fields set aside on both sides. A save
+ * writes the device fields through the non-undoable `setExternalPluginState` capture, which
+ * no user gesture authored and no undo entry protects; the same rule as `deviceMatches` in
+ * `handleRestoreTrackClipStates`. View fields change with no undo entry either. Every other
+ * field, device fields included, still counts.
  */
 export function matchesCreatedTrackFingerprint(track: unknown, fingerprint: string): boolean {
     const parsed = parseFingerprint(fingerprint);

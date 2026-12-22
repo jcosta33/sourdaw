@@ -10,6 +10,8 @@ type UseKneadEditorAnalysisOptions = {
     kneadState: KneadClipState | undefined;
     contour: PitchContour | undefined;
     clipId: string;
+    audioBufferId: string | undefined;
+    fileId: string | undefined;
 };
 
 export const useKneadEditorAnalysis = ({
@@ -17,9 +19,14 @@ export const useKneadEditorAnalysis = ({
     kneadState,
     contour,
     clipId,
+    audioBufferId,
+    fileId,
 }: UseKneadEditorAnalysisOptions): void => {
+    const needsAnalysis = (!kneadState || kneadState.blobs.length === 0) && !contour;
+
+    // Keyed on the need, never on the state object: a running analysis writes to
+    // the store, and the new objects that hands back must not start another.
     useEffect(() => {
-        const needsAnalysis = (!kneadState || kneadState.blobs.length === 0) && !contour;
         if (hasKnead && needsAnalysis) {
             analyzeClipPitch(clipId)
                 .then((outcome) => {
@@ -37,5 +44,5 @@ export const useKneadEditorAnalysis = ({
                     return null;
                 });
         }
-    }, [hasKnead, kneadState, contour, clipId]);
+    }, [hasKnead, needsAnalysis, clipId, audioBufferId, fileId]);
 };

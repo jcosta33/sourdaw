@@ -30,6 +30,7 @@ export type Device = {
     bypassed: boolean;
     parameterValues: Record<string, number>;
     externalPluginId?: string;
+    externalPluginPortableId?: string;
     externalInstanceId?: string;
 };
 
@@ -49,6 +50,7 @@ export type Clip = {
     endBeat: number;
     type: 'audio' | 'midi';
     audioBufferId?: string;
+    fileId?: string;
     assetHash?: string;
     audioOffsetSeconds?: number;
     audioOffsetBeats?: number;

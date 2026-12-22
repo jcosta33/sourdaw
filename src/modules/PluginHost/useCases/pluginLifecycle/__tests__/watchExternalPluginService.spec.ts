@@ -11,7 +11,11 @@ import {
 } from '../../../stores/externalPluginActivationStore';
 import { clearLoadedExternalPlugins } from '../clearLoadedExternalPlugins';
 import { forgetPluginInstance } from '../forgetPluginInstance';
-import { loadedExternalInstancePluginIds, loadedExternalInstances } from '../loadedExternalInstances';
+import {
+    loadedExternalInstancePluginIds,
+    loadedExternalInstancePluginNames,
+    loadedExternalInstances,
+} from '../loadedExternalInstances';
 import { watchExternalPluginService } from '../watchExternalPluginService';
 
 vi.mock('../../../repositories/pluginBridge/onPluginServiceChanged', () => ({
@@ -38,6 +42,7 @@ function setSlot(instanceId: string, entry: ExternalPluginActivationStatus): voi
 function loadInstance(instanceId: string): void {
     loadedExternalInstances.add(instanceId);
     loadedExternalInstancePluginIds.set(instanceId, 'vendor.reverb');
+    loadedExternalInstancePluginNames.set(instanceId, 'Hall Reverb');
     setSlot(instanceId, { status: 'active' });
 }
 
@@ -73,7 +78,16 @@ describe('watchExternalPluginService', () => {
         push({ instance_id: 'inst-1', out_of_service_reason: REASON });
 
         expect(slot('inst-1')).toEqual({ status: 'active', message: MESSAGE });
-        expect(notifyUser).toHaveBeenCalledWith(`vendor.reverb: ${MESSAGE}`, 'warning');
+        expect(notifyUser).toHaveBeenCalledWith(`Hall Reverb: ${MESSAGE}`, 'warning');
+    });
+
+    it('does not call a plugin with no device name by its id', () => {
+        loadInstance('inst-1');
+        loadedExternalInstancePluginNames.delete('inst-1');
+
+        push({ instance_id: 'inst-1', out_of_service_reason: REASON });
+
+        expect(notifyUser).toHaveBeenCalledWith(`A plugin: ${MESSAGE}`, 'warning');
     });
 
     it('clears the slot when the instance is back in service', () => {
