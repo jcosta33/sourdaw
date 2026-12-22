@@ -39,12 +39,13 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
     checkQualityBudgetShrinks,
     checkSizeBaselineShrinks as checkSizeBaselineShrinksWith,
     isEntryModule,
+    runSizeBaselineCheck,
 } from '../checkSizeBaselineShrinks';
 import {
     countFileLines,
@@ -895,6 +896,22 @@ describe('size baseline check against the merge base', { timeout: CASE_TIMEOUT_M
         expect(await checkQualityBudgetShrinks(dir, base)).toContain(
             'a.ts: vitest/no-conditional-expect budget increased from 2 to 3 in oxlint-quality-baseline.json.'
         );
+        const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+        try {
+            await expect(runSizeBaselineCheck(dir, base)).resolves.toBe(1);
+            const reported = stderr.mock.calls.map((call) => String(call[0])).join('');
+            expect(reported).toContain('z.ts: added to the native size warning list');
+            expect(reported).toContain(
+                'a.ts: vitest/no-conditional-expect budget increased from 2 to 3 in oxlint-quality-baseline.json.'
+            );
+            stderr.mockClear();
+            await expect(runSizeBaselineCheck(dir, 'HEAD')).resolves.toBe(1);
+            expect(stderr.mock.calls.map((call) => String(call[0])).join('')).toContain(
+                'must be a strict ancestor of HEAD'
+            );
+        } finally {
+            stderr.mockRestore();
+        }
     });
 
     it('fails closed when an explicit base is empty or does not resolve to a commit', async () => {

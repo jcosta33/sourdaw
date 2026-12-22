@@ -5423,12 +5423,12 @@ describe('health gates workflow contract', () => {
             // group cleanup races it; macOS briefly answers EPERM for the now-empty
             // group. A short background member keeps that cleanup deterministic
             // without changing the preflight's status or output.
-            const resolveBase = (cwd: string) => {
+            const resolveBase = (cwd: string, extraEnv: NodeJS.ProcessEnv = {}) => {
                 writeFileSync(outputPath, '');
                 const result = spawnSync('bash', ['-c', `sleep 0.5 &\n${baseRun}`], {
                     cwd,
                     encoding: 'utf8',
-                    env: { ...process.env, ...gitEnv, GITHUB_OUTPUT: outputPath },
+                    env: { ...process.env, ...gitEnv, ...extraEnv, GITHUB_OUTPUT: outputPath },
                 });
                 return { status: result.status, stderr: result.stderr, output: readFileSync(outputPath, 'utf8') };
             };
@@ -5466,11 +5466,27 @@ describe('health gates workflow contract', () => {
             makeOrigin(branch, join(directory, 'branch-origin.git'));
             fixtureGit(branch, ['push', '-q', 'origin', 'main']);
             fixtureGit(branch, ['switch', '-q', 'feature']);
+            fixtureGit(branch, ['update-ref', 'refs/remotes/origin/main', featureParent]);
+            expect(fixtureGit(branch, ['merge-base', 'HEAD', 'refs/remotes/origin/main'])).toBe(featureParent);
             expect(fixtureGit(branch, ['merge-base', 'HEAD', mainTip])).toBe(dispatchMergeBase);
             expect(featureParent).not.toBe(dispatchMergeBase);
             const dispatched = resolveBase(branch);
             expect(dispatched.status, dispatched.stderr).toBe(0);
             expect(dispatched.output).toBe(`base=${dispatchMergeBase}\n`);
+            expect(fixtureGit(branch, ['rev-parse', 'refs/remotes/origin/main'])).toBe(mainTip);
+
+            const unrelatedOrigin = join(directory, 'unrelated-origin');
+            mkdirSync(unrelatedOrigin);
+            fixtureGit(unrelatedOrigin, ['init', '--initial-branch=main']);
+            commit(unrelatedOrigin, 'unrelated origin main');
+            const unrelated = join(directory, 'unrelated-history');
+            mkdirSync(unrelated);
+            fixtureGit(unrelated, ['init', '--initial-branch=main']);
+            commit(unrelated, 'unrelated candidate');
+            fixtureGit(unrelated, ['remote', 'add', 'origin', unrelatedOrigin]);
+            const noMergeBase = resolveBase(unrelated);
+            expect(noMergeBase.status).not.toBe(0);
+            expect(noMergeBase.output).toBe('');
 
             const missing = join(directory, 'missing-origin-main');
             mkdirSync(missing);
@@ -5490,6 +5506,22 @@ describe('health gates workflow contract', () => {
             const noParent = resolveBase(single);
             expect(noParent.status).not.toBe(0);
             expect(noParent.output).toBe('');
+
+            const bin = join(directory, 'bin');
+            mkdirSync(bin);
+            const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+            writeFileSync(
+                join(bin, 'git'),
+                ['#!/bin/sh', 'if [ "$1" = fetch ]; then exit 0; fi', `exec "${realGit}" "$@"`, ''].join('\n'),
+                { mode: 0o755 }
+            );
+            const unresolved = join(directory, 'unresolved-origin-main');
+            mkdirSync(unresolved);
+            fixtureGit(unresolved, ['init', '--initial-branch=main']);
+            commit(unresolved, 'only revision without origin/main');
+            const missingRef = resolveBase(unresolved, { PATH: `${bin}:${process.env.PATH ?? ''}` });
+            expect(missingRef.status).not.toBe(0);
+            expect(missingRef.output).toBe('');
 
             const shallow = join(directory, 'shallow');
             fixtureGit(directory, ['clone', '--quiet', '--depth', '1', `file://${history}`, shallow]);
