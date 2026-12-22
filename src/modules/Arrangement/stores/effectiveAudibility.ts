@@ -20,7 +20,8 @@ export type { SoloMode };
  *
  * `audible` folds in both individual mute and solo-implied muting (mute ∪ solo),
  * honouring the solo mode (SIP / PFL), `soloSafe`, and solo-in-place
- * routing (soloing a bus keeps the tracks feeding it audible).
+ * routing (soloing a bus keeps the tracks feeding it audible, and every strip
+ * a soloed track plays through stays open).
  */
 
 export type EffectiveAudibilityInput = {

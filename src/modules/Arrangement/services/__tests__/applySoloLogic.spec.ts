@@ -371,4 +371,111 @@ describe('applySoloLogic', () => {
             expect([...result.soloGatedTrackIds]).toEqual([]);
         });
     });
+
+    // A soloed strip is only heard if every strip it plays through stays open.
+    describe('the path a soloed track plays through', () => {
+        const chainTracks = ({ soloedPad = true, busMuted = false, folderDisabled = false } = {}) => [
+            TrackDummy.create({ id: 'pad', soloed: soloedPad, outputId: 'folder' }),
+            TrackDummy.create({ id: 'sibling-pad', outputId: 'folder' }),
+            TrackDummy.create({ id: 'folder', kind: 'folder', outputId: 'bus', disabled: folderDisabled }),
+            TrackDummy.create({ id: 'bus', kind: 'bus', muted: busMuted }),
+            TrackDummy.create({ id: 'unrelated' }),
+        ];
+        const chainStripIds = new Set(['pad', 'sibling-pad', 'folder', 'bus', 'unrelated']);
+
+        const planFor = (tracks: ReturnType<typeof chainTracks>, soloMode: 'sip' | 'pfl') => {
+            const result = applySoloLogic({
+                tracks,
+                soloMode,
+                savedGains: new Map(),
+                liveStripTrackIds: chainStripIds,
+            });
+            const mutes = Object.fromEntries(
+                result.actions.flatMap((action) =>
+                    action.type === 'setMute' ? [[action.trackId, action.muted] as const] : []
+                )
+            );
+            return { mutes, gated: result.soloGatedTrackIds };
+        };
+
+        it.each(['sip', 'pfl'] as const)('leaves every downstream strip open in %s mode', (soloMode) => {
+            const { mutes, gated } = planFor(chainTracks(), soloMode);
+
+            expect(mutes).toEqual({
+                pad: false,
+                'sibling-pad': true,
+                folder: false,
+                bus: false,
+                unrelated: true,
+            });
+            expect(gated).toEqual(new Set(['sibling-pad', 'unrelated']));
+        });
+
+        it.each(['sip', 'pfl'] as const)('keeps a user-muted downstream bus muted but ungated in %s', (soloMode) => {
+            const { mutes, gated } = planFor(chainTracks({ busMuted: true }), soloMode);
+
+            expect(mutes.bus).toBe(true);
+            expect(mutes.folder).toBe(false);
+            expect(gated).toEqual(new Set(['sibling-pad', 'unrelated']));
+        });
+
+        it('stops at a disabled downstream strip and opens nothing past it', () => {
+            const { mutes, gated } = planFor(chainTracks({ folderDisabled: true }), 'sip');
+
+            expect(mutes.folder).toBe(true);
+            expect(mutes.bus).toBe(true);
+            expect(gated).toEqual(new Set(['sibling-pad', 'folder', 'bus', 'unrelated']));
+        });
+
+        it('terminates on a routing cycle downstream of the solo and opens its members', () => {
+            const tracks = [
+                TrackDummy.create({ id: 'solo', soloed: true, outputId: 'a' }),
+                TrackDummy.create({ id: 'a', kind: 'bus', outputId: 'b' }),
+                TrackDummy.create({ id: 'b', kind: 'bus', outputId: 'a' }),
+                TrackDummy.create({ id: 'unrelated' }),
+            ];
+
+            const result = applySoloLogic({
+                tracks,
+                soloMode: 'sip',
+                savedGains: new Map(),
+                liveStripTrackIds: new Set(['solo', 'a', 'b', 'unrelated']),
+            });
+
+            expect(result.soloGatedTrackIds).toEqual(new Set(['unrelated']));
+        });
+
+        it('opens both chains, and only those, for two solos on different chains', () => {
+            const tracks = [
+                TrackDummy.create({ id: 'drum', soloed: true, outputId: 'drum-bus' }),
+                TrackDummy.create({ id: 'drum-bus', kind: 'bus' }),
+                TrackDummy.create({ id: 'vocal', soloed: true, outputId: 'vocal-bus' }),
+                TrackDummy.create({ id: 'vocal-bus', kind: 'bus' }),
+                TrackDummy.create({ id: 'synth', outputId: 'synth-bus' }),
+                TrackDummy.create({ id: 'synth-bus', kind: 'bus' }),
+            ];
+
+            const result = applySoloLogic({
+                tracks,
+                soloMode: 'sip',
+                savedGains: new Map(),
+                liveStripTrackIds: new Set(tracks.map((track) => track.id)),
+            });
+
+            expect(result.soloGatedTrackIds).toEqual(new Set(['synth', 'synth-bus']));
+        });
+
+        it('restores the original mutes and gates nothing once the solo is cleared', () => {
+            const { mutes, gated } = planFor(chainTracks({ soloedPad: false, busMuted: true }), 'sip');
+
+            expect(mutes).toEqual({
+                pad: false,
+                'sibling-pad': false,
+                folder: false,
+                bus: true,
+                unrelated: false,
+            });
+            expect(gated).toEqual(new Set());
+        });
+    });
 });

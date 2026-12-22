@@ -379,10 +379,11 @@ describe('renderOffline effective audibility (OE-4)', () => {
         expect(scheduledTrackIds()).toEqual(['solo']);
     });
 
-    it('closes a solo-gated destination bus pre-fader tap while scheduling its soloed source', async () => {
+    it('keeps the soloed source destination bus pre-fader tap open and closes an unrelated bus tap', async () => {
         offlineRenderMocks.resolveRenderContext.mockReturnValue(
             renderContext([
                 audioTrack({ id: 'reverb-bus', kind: 'bus' }),
+                audioTrack({ id: 'other-bus', kind: 'bus' }),
                 audioTrack({ id: 'lead', soloed: true, outputId: 'reverb-bus' }),
             ])
         );
@@ -390,8 +391,10 @@ describe('renderOffline effective audibility (OE-4)', () => {
 
         await renderOffline(4);
 
-        expect(scheduledTrackIds()).toEqual(['lead']);
-        expect(stripsByTrackId.get('reverb-bus')?.preFaderTap.gain.value).toBe(0);
+        // The open bus is scheduled like any audible strip; the unrelated one is not.
+        expect(scheduledTrackIds()).toEqual(['reverb-bus', 'lead']);
+        expect(stripsByTrackId.get('reverb-bus')?.preFaderTap.gain.value).toBe(1);
+        expect(stripsByTrackId.get('other-bus')?.preFaderTap.gain.value).toBe(0);
     });
 
     it('schedules every non-muted track when nothing is soloed', async () => {

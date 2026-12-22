@@ -58,6 +58,32 @@ function isRoutedToSoloedTrack(
     return isRoutedToSoloedTrack(outputTrack, allTracks, liveStripTrackIds, visited);
 }
 
+/**
+ * The strips a soloed strip is heard through: every output hop from each
+ * engaging solo towards the master. The walk ends where the engines send audio
+ * straight to the master instead (no such track, a disabled one, one without a
+ * strip), and at a strip already collected, so a routing cycle terminates.
+ */
+function collectStripsPlayedThroughBySolos(
+    tracks: readonly Track[],
+    soloedTracks: readonly Track[],
+    liveStripTrackIds: ReadonlySet<string>
+): ReadonlySet<string> {
+    const playedThrough = new Set<string>();
+    for (const soloed of soloedTracks) {
+        let outputId = soloed.outputId;
+        while (outputId !== '' && outputId !== 'master' && outputId !== 'hw_out' && !playedThrough.has(outputId)) {
+            const outputTrack = tracks.find((candidate) => candidate.id === outputId);
+            if (!outputTrack || outputTrack.disabled || !liveStripTrackIds.has(outputTrack.id)) {
+                break;
+            }
+            playedThrough.add(outputTrack.id);
+            outputId = outputTrack.outputId;
+        }
+    }
+    return playedThrough;
+}
+
 function restoreSavedGain(
     trackId: string,
     soloMode: SoloMode,
@@ -86,9 +112,11 @@ export function applySoloLogic({
     const nextSavedGains = new Map(savedGains);
     const actions: SoloLogicAction[] = [];
     const soloGatedTrackIds = new Set<string>();
-    const anySoloed = tracks.some(
+    const soloedTracks = tracks.filter(
         (track) => track.kind !== 'master' && !track.disabled && track.soloed && liveStripTrackIds.has(track.id)
     );
+    const anySoloed = soloedTracks.length > 0;
+    const playedThroughBySolos = collectStripsPlayedThroughBySolos(tracks, soloedTracks, liveStripTrackIds);
 
     for (const track of tracks) {
         if (!liveStripTrackIds.has(track.id) || track.kind === 'master') {
@@ -108,7 +136,9 @@ export function applySoloLogic({
             continue;
         }
 
-        if (track.soloSafe) {
+        // Solo-safe strips, and the strips a soloed one plays through, stay
+        // open with only the user's own mute in force.
+        if (track.soloSafe || (!track.soloed && playedThroughBySolos.has(track.id))) {
             actions.push({ type: 'setMute', trackId: track.id, muted: track.muted });
             continue;
         }
@@ -129,8 +159,8 @@ export function applySoloLogic({
         }
 
         // Disabled tracks returned above as gated regardless of solo; solo-safe
-        // and soloed tracks returned above or are explicitly audible; everything
-        // else that solo is silencing is gated while a solo is engaged.
+        // and downstream-of-solo strips returned above; soloed strips are
+        // audible; everything else that solo is silencing is gated.
         if (!track.soloed && !routedToSoloed) {
             soloGatedTrackIds.add(track.id);
         }
