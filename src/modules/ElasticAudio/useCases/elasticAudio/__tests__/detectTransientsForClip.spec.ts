@@ -5,13 +5,13 @@ import { preferencesStore } from '#/modules/Preferences/stores';
 import { defaultPreferences } from '#/modules/Preferences/useCases';
 import { tempoMapStore, type TempoMapStoreState } from '#/modules/Transport/stores';
 
-type TempoChange = TempoMapStoreState['changes'][number];
-
 import { elasticAudioStore, defaultElasticAudioState } from '../../../stores/elasticAudio';
 import { cancelTransientDetection } from '../cancelTransientDetection';
 import { detectTransientsForClip } from '../detectTransientsForClip';
 import { setElasticRootIdentityProvider } from '../setElasticRootIdentityProvider';
 import { transientDetectionLifecycle } from '../transientDetectionLifecycle';
+
+type TempoChange = TempoMapStoreState['changes'][number];
 
 const mocks = vi.hoisted(() => ({ read: vi.fn(), root: 'root-1', tempo: 120 }));
 vi.mock('../readProductTransientOnsets', () => ({ readProductTransientOnsets: mocks.read }));

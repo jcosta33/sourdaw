@@ -25,8 +25,6 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { defaultElasticAudioState, elasticAudioStore } from '#/modules/ElasticAudio/stores';
 import { tempoMapStore, transportStore, type TempoMapStoreState } from '#/modules/Transport/stores';
-
-type TempoChange = TempoMapStoreState['changes'][number];
 import { type ConfirmPayload, type NotifyPayload, type PromptPayload } from '#/utils/Notification/notificationEventBus';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -36,6 +34,8 @@ import {
     openWarpActionProject,
     WARP_AUDIO_CLIP_ID,
 } from '../../../__tests__/warpActionProject';
+
+type TempoChange = TempoMapStoreState['changes'][number];
 
 const clipId = WARP_AUDIO_CLIP_ID;
 type Root = { warpStates?: { states: Record<string, unknown> }; actionHistory?: { entries: unknown[] } };
