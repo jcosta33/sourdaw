@@ -74,9 +74,9 @@ export type ProtectionReading = {
         exceptActionTypes?: string[];
     }>;
     /**
-     * Where the request states each track name a protection bound its tracks by, when that name denotes one track and
-     * nothing else. Reported even when the clause around it is not consumed, so a protected name is never read as a
-     * target.
+     * Where the request states the name of a track its protection keeps whole, when that name denotes one track and
+     * nothing else. Reported even when the clause around it is not consumed. A track protected only in part keeps its
+     * name readable, since the request may still edit it.
      */
     protectedNameRanges: Range[];
 };

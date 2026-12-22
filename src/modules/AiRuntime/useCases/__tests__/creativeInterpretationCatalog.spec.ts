@@ -736,13 +736,30 @@ describe('a protected name followed by more words', () => {
         expect(offer.unresolved).toEqual([]);
     });
 
-    it('keeps the fader of the named track out of the targets the same way in either order', () => {
-        const context = projectWith(band, 'vocal');
+    it.each([
+        'leave the Bass fader alone, brighten its top end',
+        'do not touch the pan of Bass, turn it up',
+        'do not touch the Bass fader, add reverb',
+        'do not touch the fader of Bass, make it warmer',
+    ])('keeps a partly protected track as the named target: %s', (prompt) => {
+        const offer = readOffer(prompt, projectWith(band, 'vocal'));
 
-        const offer = readOffer('do not touch the fader of Bass, make it warmer', context);
-        const protectionLast = readOffer('make it warmer, do not touch the fader of Bass', context);
+        expect(offer.targetIds).toEqual([['bass']]);
+        expect(offer.targets.map((target) => target.provenance)).toEqual(['explicit-reference']);
+    });
 
-        expect(protectionLast.targetIds).toEqual([['vocal']]);
-        expect(offer).toEqual(protectionLast);
+    it('offers the selection when a carve-out leaves only a control of the protected track editable', () => {
+        const offer = readOffer('leave Bass alone except the fader, turn it up', projectWith(band, 'vocal'));
+
+        expect(offer.protectedIds).toEqual(['bass']);
+        expect(offer.targetIds).toEqual([['vocal']]);
+    });
+
+    it('offers no target when everything about the protected track is kept otherwise', () => {
+        const offer = readOffer('turn it down 3 dB, leave Bass untouched otherwise', projectWith(band, 'vocal'));
+
+        expect(offer.protectedIds).toEqual(['bass']);
+        expect(offer.targets).toEqual([]);
+        expect(offer.modes).not.toContain('edit');
     });
 });

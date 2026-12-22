@@ -86,7 +86,7 @@ const NOTHING = {
     protectedTrackIds: [],
     namedTrackIds: [],
     protectedControls: [],
-    protectedNameRanges: expect.any(Array),
+    protectedNameRanges: [],
 };
 
 describe('readExplicitProtections', () => {
@@ -383,6 +383,7 @@ describe('readExplicitProtections', () => {
                 ...NOTHING,
                 protectedTrackIds: [keys.id],
                 namedTrackIds: [keys.id],
+                protectedNameRanges: expect.any(Array),
             });
         });
 
@@ -911,7 +912,12 @@ describe('readExplicitProtections', () => {
                     'turn Drums down 3 dB, pan Drums left 20% and leave Bass alone except its pan',
                     context
                 )
-            ).toEqual({ ...NOTHING, protectedTrackIds: [bass.id], namedTrackIds: [bass.id] });
+            ).toEqual({
+                ...NOTHING,
+                protectedTrackIds: [bass.id],
+                namedTrackIds: [bass.id],
+                protectedNameRanges: expect.any(Array),
+            });
         });
     });
 
@@ -1057,6 +1063,7 @@ describe('readExplicitProtections', () => {
                 ...NOTHING,
                 protectedTrackIds: [vocals.id],
                 namedTrackIds: [vocals.id],
+                protectedNameRanges: expect.any(Array),
             });
         });
     });
@@ -2917,6 +2924,9 @@ describe('protected name ranges', () => {
         ['leave the drums alone except Bass', kickAndBass],
         ['turn Bass down 3 dB; leave Bass untouched otherwise', context],
         ['do not touch the Ghost track', context],
+        ['leave the Bass fader alone, brighten its top end', context],
+        ['leave Bass alone except the fader', context],
+        ['turn it down 3 dB, leave Bass untouched otherwise', context],
     ])('covers no name of "%s"', (prompt, project) => {
         expect(namesAt(prompt, project)).toEqual([]);
     });

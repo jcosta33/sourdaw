@@ -78,7 +78,7 @@ function hasAmbiguousProtectedName(text: string, objects: readonly { id: string;
     );
 }
 
-/** Only consumed, resolved clauses may disappear from positive name lookup. */
+/** Positive name lookup loses only consumed, resolved clauses and the names of tracks protected whole. */
 function readMutationProtections(prompt: string, context: ProjectContext) {
     const reading = readExplicitProtections(prompt, context);
     const unique = readExplicitProtections(prompt, context, { requireUniqueTrackOwners: true });
@@ -115,7 +115,7 @@ function readMutationProtections(prompt: string, context: ProjectContext) {
         }
     }
     return {
-        // A protected name is no target even where the words after it left its clause unconsumed.
+        // Words after a protected name can leave its clause unconsumed, so the name is blanked on its own.
         positivePrompt: maskRanges(trackMasked, [...clipRanges, ...reading.protectedNameRanges]),
         objectIds: [...new Set([...reading.protectedTrackIds, ...clips.clips.map((clip) => clip.id)])],
         unresolved,

@@ -9,7 +9,7 @@ export type Accumulator = {
     namedTrackIds: Set<string>;
     controls: Map<string, Set<string>>;
     complements: Array<{ trackId: string; actionTypes: string[]; exceptActionTypes: string[] }>;
-    /** Where the track names that bound a protection stand in the request. */
+    /** Where the request names a track whose whole track is protected. */
     nameRanges: Range[];
 };
 
@@ -61,14 +61,13 @@ function protectBoundMembers(
 ): void {
     for (const member of bound) {
         const exemptsTargets = otherwise || !member.byName;
-        const keptTrackIds = member.trackIds.filter((id) => !exemptsTargets || !targetTrackIds.has(id));
-        for (const trackId of keptTrackIds) {
+        for (const trackId of member.trackIds.filter((id) => !exemptsTargets || !targetTrackIds.has(id))) {
             protectControls(found, trackId, member.controls);
             if (member.controls.length === 0 && member.byName) {
                 found.namedTrackIds.add(trackId);
             }
         }
-        if (member.nameRange !== undefined && keptTrackIds.length === member.trackIds.length) {
+        if (member.nameRange !== undefined && member.controls.length === 0 && !otherwise) {
             found.nameRanges.push(member.nameRange);
         }
     }
@@ -80,6 +79,7 @@ function exemptControls(found: Accumulator, trackIds: readonly string[], carvedO
     if (exempted.length === 0) {
         return;
     }
+    found.nameRanges = [];
     for (const trackId of trackIds) {
         found.wholeTrackIds.delete(trackId);
         found.namedTrackIds.delete(trackId);
