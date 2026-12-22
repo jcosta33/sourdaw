@@ -153,6 +153,15 @@ export type TrackClipStateSnapshot = {
      */
     readonly retiredTakeLanes?: readonly RetiredTakeLaneSnapshot[];
 };
+
+/** The id order of each list `removeTrack` takes rows out of, as it was before the removal. */
+export type RemovedTrackListOrderSnapshot = {
+    readonly trackIds: readonly string[];
+    readonly automationLaneIds: readonly string[];
+    readonly takeLaneIds: readonly string[];
+    readonly sidechainRouteIds: readonly string[];
+    readonly modulatorIds: readonly string[];
+};
 /** Everything `removeTrack` deletes, so one track can be put back exactly as it was. */
 export type RestoreTrackPayloadSnapshot = {
     trackId: string;
@@ -175,4 +184,6 @@ export type RestoreTrackPayloadSnapshot = {
     sidechainRouteSnapshots: readonly SidechainRouteSnapshot[];
     ownedModulatorSnapshots: readonly ModulatorSnapshot[];
     incomingModulationMappingSnapshots: readonly IncomingModulationMappingSnapshot[];
+    /** Absent from older history entries: their track returns at `trackIndex` and its rows at the end. */
+    listOrder?: RemovedTrackListOrderSnapshot;
 };
