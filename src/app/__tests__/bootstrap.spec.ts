@@ -241,6 +241,8 @@ const {
     updateTunerTelemetryMock,
     canExecuteCommandBatchMock,
     configureCollaborationAssetOwnerMock,
+    configureSharedProjectOpenerMock,
+    openSharedProjectMock,
     configureProjectOriginalMediaMock,
     originalMediaMocks,
     configureDurableAssetCommitProofMock,
@@ -329,6 +331,8 @@ const {
         configureCommandBatchIdempotencyMock: vi.fn(),
         canExecuteCommandBatchMock: vi.fn(() => true),
         configureCollaborationAssetOwnerMock: vi.fn(),
+        configureSharedProjectOpenerMock: vi.fn(),
+        openSharedProjectMock: vi.fn(),
         configureProjectOriginalMediaMock: vi.fn(),
         originalMediaMocks: { capture: vi.fn(), restore: vi.fn(), activate: vi.fn() },
         configureDurableAssetCommitProofMock: vi.fn<(provider: DurableAssetCommitProofProvider) => void>(),
@@ -632,7 +636,7 @@ vi.mock('#/modules/Collaboration/useCases', () => ({
 
 vi.mock('#/modules/Collaboration/ports', () => ({
     configureCollaborationAssetOwner: configureCollaborationAssetOwnerMock,
-    configureSharedProjectOpener: noop,
+    configureSharedProjectOpener: configureSharedProjectOpenerMock,
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
@@ -859,7 +863,7 @@ vi.mock('#/modules/Project/useCases', () => ({
     initGrooveTemplateDirtyTracking: noop,
     initPluginStateDirtyTracking: noop,
     initProjectDirtyTracking: noop,
-    openSharedProject: noop,
+    openSharedProject: openSharedProjectMock,
     getDurableProjectOwnerId: getDurableProjectOwnerIdMock,
     setProjectIdentityTransitionDependencies: setProjectIdentityTransitionDependenciesMock,
 }));
@@ -1320,6 +1324,12 @@ describe('bootstrap', () => {
     it('gives Collaboration only Project-owned settled identity reads', () => {
         expect(configureCollaborationAssetOwnerMock).toHaveBeenCalledExactlyOnceWith({
             captureOwnerId: getDurableProjectOwnerIdMock,
+        });
+    });
+
+    it('fills the shared project opener port with Project', () => {
+        expect(configureSharedProjectOpenerMock).toHaveBeenCalledExactlyOnceWith({
+            openSharedProject: openSharedProjectMock,
         });
     });
 

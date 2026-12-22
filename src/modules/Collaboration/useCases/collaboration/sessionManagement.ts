@@ -80,7 +80,8 @@ type InstalledSessionOwner = {
 export type SessionReceiver = {
     receive: (input: { peerId: PeerId; message: PeerMessage }) => void;
     hostConnected: (peerId: PeerId) => void;
-    hostLost: () => void;
+    /** The receiver decides when the departed host is removed. */
+    hostLost: (removeHost: () => void) => void;
 };
 
 let installedSessionOwner: InstalledSessionOwner | null = null;
@@ -1273,13 +1274,26 @@ function handlePeerLeave(
     // Only honor a self-leave: a peer may remove itself, never a third
     // party. Without this a hostile joiner could eject any other peer by
     // id (closing the underlying connection).
-    if (message.peerId === peerId) {
-        const hostLeft = collaborationStore.value?.peers.some((param) => param.id === peerId && param.isHost);
-        removePeer(owner, message.peerId);
-        if (hostLeft) {
-            owner.receiver?.hostLost();
-        }
+    if (message.peerId !== peerId) {
+        return;
     }
+    const hostLeft = collaborationStore.value?.peers.some((param) => param.id === peerId && param.isHost);
+    if (hostLeft) {
+        handleHostDeparture(owner, peerId);
+        return;
+    }
+    removePeer(owner, peerId);
+}
+
+/** The host is gone for good: it left, or its cleanup timer elapsed. */
+function handleHostDeparture(owner: InstalledSessionOwner, hostPeerId: PeerId): void {
+    const removeHost = () => removePeer(owner, hostPeerId);
+    if (owner.receiver) {
+        owner.receiver.hostLost(removeHost);
+        return;
+    }
+    removeHost();
+    endSessionAfterHostDeparture();
 }
 
 type HandlePeerMessageInput = { peerId: PeerId; message: PeerMessage };
@@ -1438,14 +1452,11 @@ function handlePeerDisconnected(owner: InstalledSessionOwner, peerId: PeerId): v
         const current = collaborationStore.value;
         const hostDeparted =
             current !== null && !current.isHost && current.peers.some((param) => param.id === peerId && param.isHost);
-        removePeer(owner, peerId);
         if (hostDeparted) {
-            if (owner.receiver) {
-                owner.receiver.hostLost();
-                return;
-            }
-            endSessionAfterHostDeparture();
+            handleHostDeparture(owner, peerId);
+            return;
         }
+        removePeer(owner, peerId);
     }, PEER_CLEANUP_DELAY_MS);
     peerCleanupTimers.set(peerId, timer);
 
@@ -1653,6 +1664,7 @@ export const sessionRuntimePrimitives = {
     runLifecycle: runSessionLifecycle,
     startBranchSync,
     startPlayheadBroadcast,
+    endSessionAfterHostDeparture,
     generatePeerId,
     generateSessionId,
     generateSessionSecret,

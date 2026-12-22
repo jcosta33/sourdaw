@@ -17,6 +17,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+    beginBranchSession,
     createCrdtDoc,
     getCrdtDoc,
     hasCrdtDoc,
@@ -24,6 +25,7 @@ import {
     projectBranchSession,
     removeCrdtDoc,
     replaceCrdtDocInLineage,
+    setupProjectionBridge,
 } from '#/modules/CrdtDocument/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { transportStore } from '#/modules/Transport/stores';
@@ -35,6 +37,7 @@ import { DOC_ID_ASSET } from '../../../models/SyncChannelConstants';
 import { configureSharedProjectOpener } from '../../../ports/sharedProjectOpener';
 import { collaborationStore } from '../../../stores/collaborationStore';
 import { createPeerSyncMessages } from '../../__tests__/peerSyncHandshake';
+import { broadcastPresence } from '../broadcastPresence';
 import { joinSession } from '../joinSession';
 import { leaveSession } from '../leaveSession';
 import { sessionRuntimePrimitives } from '../sessionManagement';
@@ -270,6 +273,8 @@ type OpenOutcome = 'opened' | 'opened-without-saving' | 'stayed' | 'failed';
 const opener = {
     outcome: 'opened' as OpenOutcome,
     gate: null as Promise<void> | null,
+    /** Holds the answer back once the switch has happened. */
+    returnGate: null as Promise<void> | null,
     open: vi.fn(async ({ document, shouldContinue }: { document: Uint8Array; shouldContinue: () => boolean }) => {
         await opener.gate;
         if (!shouldContinue()) {
@@ -280,11 +285,12 @@ const opener = {
             replaceCrdtDocInLineage({ id: 'root', doc: shared });
             publishOpenProject(shared.projectMeta!.projectId, shared.projectMeta!.name);
         }
+        await opener.returnGate;
         return opener.outcome;
     }),
 };
 
-async function connect(): Promise<void> {
+async function join(): Promise<void> {
     const offer = {
         type: 'offer',
         peerId: 'host-peer',
@@ -294,6 +300,10 @@ async function connect(): Promise<void> {
         pendingPeerId: 'joiner-1',
     };
     await joinSession(btoa(JSON.stringify(offer)), 'Alice');
+}
+
+async function connect(): Promise<void> {
+    await join();
     currentConnection().callbacks.onConnected('host-peer');
 }
 
@@ -325,6 +335,7 @@ describe('joining with a project already open', () => {
         wire.deliverToHost = null;
         opener.outcome = 'opened';
         opener.gate = null;
+        opener.returnGate = null;
         configureSharedProjectOpener({ openSharedProject: opener.open });
         hostProject = createProject(HOST_PROJECT, 'Night Drive', 'HostDrums');
         joinerProject = createProject(JOINER_PROJECT, 'My Song', 'MyBass');
@@ -388,6 +399,102 @@ describe('joining with a project already open', () => {
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
             'You left the session. "Night Drive" is still open here. Your own project is in Recent.',
             'info'
+        );
+    });
+
+    /** Join an unrelated host and stop once the open project is the host's, with the opener yet to answer. */
+    async function switchWithoutAnswering(): Promise<{ answer: () => void }> {
+        const returning = Promise.withResolvers<void>();
+        opener.returnGate = returning.promise;
+        await connect();
+        await vi.waitFor(() => expect(trackNames(openRoot())).toEqual(['HostDrums']));
+        return { answer: () => returning.resolve() };
+    }
+
+    const entered = 'You are now in "Night Drive". Your own project was saved and is in Recent.';
+
+    it('names the shared project once when the user leaves after the switch', async () => {
+        const host = createHost(clone(hostProject));
+        const hostBytes = save(host.document);
+        const { answer } = await switchWithoutAnswering();
+
+        await leaveSession();
+        answer();
+
+        await vi.waitFor(() => expect(notifyUser).toHaveBeenCalled());
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(entered, 'info');
+        expect(collaborationStore.value?.isEnabled).toBe(false);
+        expect(save(host.document)).toEqual(hostBytes);
+        expect(headsNamedToTheHost().filter((head) => changeHashes(joinerProject).includes(head))).toEqual([]);
+    });
+
+    it('names the shared project once when a second join starts after the switch', async () => {
+        createHost(clone(hostProject));
+        const { answer } = await switchWithoutAnswering();
+
+        await join();
+        answer();
+
+        await vi.waitFor(() => expect(notifyUser).toHaveBeenCalled());
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(entered, 'info');
+    });
+
+    it('reports both the switch and the failure when the session cannot start', async () => {
+        createHost(clone(hostProject));
+        vi.mocked(setupProjectionBridge).mockImplementationOnce(() => {
+            throw new Error('projection bridge failed');
+        });
+
+        await connect();
+
+        const failure = 'Could not join: the session could not be started.';
+        await vi.waitFor(() => expect(notifyUser).toHaveBeenCalledWith(failure, 'error'));
+        expect(notifyUser).toHaveBeenCalledWith(entered, 'info');
+        expect(notifyUser).toHaveBeenCalledTimes(2);
+        expect(collaborationStore.value).toMatchObject({ isEnabled: false, error: failure });
+    });
+
+    it('finishes going live, with what the host sent, when the host leaves during go-live', async () => {
+        const host = createHost(clone(hostProject));
+        const branchSession = await beginBranchSession();
+        const starting = Promise.withResolvers<void>();
+        vi.mocked(beginBranchSession).mockClear();
+        vi.mocked(beginBranchSession).mockImplementationOnce(async () => {
+            await starting.promise;
+            return branchSession;
+        });
+        await connect();
+        await vi.waitFor(() => expect(beginBranchSession).toHaveBeenCalled());
+
+        host.edit((draft) => addTrack(draft, 'HostLate'));
+        await Promise.resolve();
+        fromHost({ type: 'peer-leave', peerId: 'host-peer' });
+        starting.resolve();
+
+        await vi.waitFor(() => expect(trackNames(openRoot())).toEqual(['HostDrums', 'HostLate']));
+        expect(collaborationStore.value).toMatchObject({
+            isEnabled: true,
+            connectionStatus: 'disconnected',
+            peers: [],
+        });
+        expect(collaborationStore.value?.error).toMatch(/session host disconnected/);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(entered, 'info');
+    });
+
+    it('sends no cursor while receiving, and sends it once live', async () => {
+        const host = createHost(clone(hostProject));
+        host.hold();
+        await connect();
+
+        broadcastPresence({ cursorBeat: 4, cursorTrackId: 'track-MyBass' });
+        expect(wire.presence).not.toHaveBeenCalled();
+
+        host.resume();
+        await untilLive();
+        broadcastPresence({ cursorBeat: 8, cursorTrackId: 'track-HostDrums' });
+
+        expect(wire.presence).toHaveBeenCalledWith(
+            expect.objectContaining({ data: expect.objectContaining({ cursorBeat: 8 }) })
         );
     });
 
@@ -489,7 +596,7 @@ describe('joining with a project already open', () => {
         expect(notifyUser).not.toHaveBeenCalled();
     });
 
-    it('keeps a take that was being recorded while rejoining, and routes its audio', async () => {
+    it('keeps a take that was being recorded while rejoining, and dispatches an incoming asset message', async () => {
         const host = createHost(clone(joinerProject));
         const recording = { ...transportStore.value!, isRecording: true };
         transportStore.set(recording);
@@ -549,7 +656,7 @@ describe('joining with a project already open', () => {
         expect(projectBranchSession).toHaveBeenCalled();
     });
 
-    it('carries edits between two joiners through their host', async () => {
+    it('sends its edit to the host and takes in one the host got from another peer', async () => {
         const host = createHost(clone(hostProject));
         await connect();
         await untilLive();

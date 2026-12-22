@@ -1615,6 +1615,23 @@ describe('sessionRuntimePrimitives runtime wiring', () => {
             expect(latestPeerManager().broadcastPresence).toHaveBeenCalledTimes(callsAtDeparture);
         });
 
+        it('surfaces session end and stops the playhead broadcast when the host says it is leaving', async () => {
+            vi.useFakeTimers();
+            await startJoinerWithHost();
+
+            latestPeerManager().callbacks.onMessage({
+                peerId: 'host-1',
+                message: { type: 'peer-leave', peerId: 'host-1' },
+            });
+
+            expect(collaborationStore.value?.connectionStatus).toBe('disconnected');
+            expect(collaborationStore.value?.error).toMatch(/host disconnected/i);
+            expect(collaborationStore.value?.peers).toEqual([]);
+            const callsAtDeparture = latestPeerManager().broadcastPresence.mock.calls.length;
+            vi.advanceTimersByTime(1000);
+            expect(latestPeerManager().broadcastPresence).toHaveBeenCalledTimes(callsAtDeparture);
+        });
+
         it('treats a host disconnect that recovers inside the grace period as a blip, not a session end', async () => {
             vi.useFakeTimers();
             await startJoinerWithHost();
