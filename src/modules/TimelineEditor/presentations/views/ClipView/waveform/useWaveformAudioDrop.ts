@@ -78,49 +78,67 @@ const importDroppedWaveformAudio = async (input: WaveformDroppedAudioInput): Pro
     const { file, clipId, audioBufferId, isLatestDrop, onBufferReplaced } = input;
     const authority = captureArrangementMediaAuthority();
     const capturedOwner = captureClipSourceOwner(clipId, audioBufferId);
+    const sourceBufferId = audioBufferId ?? clipId;
+    const sourceIsMissing = getCachedAudioBuffer({ bufferId: sourceBufferId }) === null;
     try {
-        const { id: bufferId } = await decodeAudioFile(file);
-        if (!authority.isCurrent() || !isLatestDrop()) {
+        let bufferId: string;
+        try {
+            const decoded = await decodeAudioFile(file);
+            bufferId = decoded.id;
+        } catch {
+            if (authority.isCurrent() && isLatestDrop()) {
+                notifyUser(`Failed to import "${file.name}" — unsupported format or corrupt file`, 'error');
+            }
+            return;
+        }
+        let committed = false;
+        try {
+            if (!authority.isCurrent() || !isLatestDrop()) {
+                discardDecodedAudioFile(bufferId);
+                return;
+            }
+            let repaired: boolean | null;
+            if (sourceIsMissing) {
+                repaired = await relinkDroppedAudio({
+                    sourceBufferId,
+                    replacementBufferId: bufferId,
+                    fileName: file.name,
+                    isCurrent: () => authority.isCurrent() && isLatestDrop(),
+                });
+                if (repaired === null) {
+                    return;
+                }
+            } else {
+                if (!capturedOwner) {
+                    discardDecodedAudioFile(bufferId);
+                    return;
+                }
+                repaired = replaceClipAudioBuffer(clipId, bufferId, capturedOwner);
+            }
+            if (repaired) {
+                committed = true;
+            }
+            if (!authority.isCurrent()) {
+                if (!repaired) {
+                    discardDecodedAudioFile(bufferId);
+                }
+                return;
+            }
+            if (repaired) {
+                verifyAudioBufferReferences();
+                if (isLatestDrop()) {
+                    onBufferReplaced();
+                }
+                return;
+            }
             discardDecodedAudioFile(bufferId);
-            return;
-        }
-        const sourceBufferId = audioBufferId ?? clipId;
-        const sourceIsMissing = getCachedAudioBuffer({ bufferId: sourceBufferId }) === null;
-        let repaired: boolean | null;
-        if (sourceIsMissing) {
-            repaired = await relinkDroppedAudio({
-                sourceBufferId,
-                replacementBufferId: bufferId,
-                fileName: file.name,
-                isCurrent: () => authority.isCurrent() && isLatestDrop(),
-            });
-            if (repaired === null) {
-                return;
-            }
-        } else {
-            if (!capturedOwner) {
+        } catch {
+            if (!committed) {
                 discardDecodedAudioFile(bufferId);
-                return;
+                if (authority.isCurrent() && isLatestDrop()) {
+                    notifyUser(`Failed to replace audio with "${file.name}"`, 'error');
+                }
             }
-            repaired = replaceClipAudioBuffer(clipId, bufferId, capturedOwner);
-        }
-        if (!authority.isCurrent()) {
-            if (!repaired) {
-                discardDecodedAudioFile(bufferId);
-            }
-            return;
-        }
-        if (repaired) {
-            verifyAudioBufferReferences();
-            if (isLatestDrop()) {
-                onBufferReplaced();
-            }
-            return;
-        }
-        discardDecodedAudioFile(bufferId);
-    } catch {
-        if (authority.isCurrent() && isLatestDrop()) {
-            notifyUser(`Failed to import "${file.name}" — unsupported format or corrupt file`, 'error');
         }
     } finally {
         authority.dispose();

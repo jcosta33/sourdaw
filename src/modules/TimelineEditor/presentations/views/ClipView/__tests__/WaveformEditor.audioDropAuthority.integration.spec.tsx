@@ -4,14 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
+import { Container } from '#/infra/di/Container';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { type Clip, type Track, trackStore } from '#/modules/Arrangement/stores';
+import { type Clip, type Track, defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers, replaceClipAudioBuffer } from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
-import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
+import { AudioEngineToken, getCachedAudioBuffer, registerAudioEngine } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore, undoStore } from '#/modules/Command/stores';
 import { clearUndoHistory, resetActionReplayAuthority } from '#/modules/Command/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
@@ -34,18 +35,11 @@ import {
     setProjectIdentityTransitionDependencies,
     verifyAudioBufferReferences,
 } from '#/modules/Project/useCases';
-import { switchArrangement } from '#/modules/Project/useCases/arrangement/switchArrangement';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { WaveformEditor } from '../WaveformEditor';
 
-const mocks = vi.hoisted(() => ({
-    decodeAudioFileBuffer: vi.fn<(file: File) => Promise<AudioBuffer>>(),
-}));
-
-vi.mock('#/modules/AudioEngine/useCases/decodeAudioFileBuffer', () => ({
-    decodeAudioFileBuffer: mocks.decodeAudioFileBuffer,
-}));
+const decodeAudioDataMock = vi.fn<(data: ArrayBuffer) => Promise<AudioBuffer>>();
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
@@ -217,6 +211,8 @@ function getDropZone(): HTMLElement {
 describe('WaveformEditor audio drop authority integration', () => {
     const trackedBufferIds = new Set<string>();
     const bufferToId = new Map<AudioBuffer, string>();
+    let previousAudioEngine: unknown;
+    let hadPreviousAudioEngine = false;
 
     const seedBuffer = (bufferId: string, sampleValue: number, length = 8): AudioBuffer => {
         const buffer = makePcmBuffer(sampleValue, length);
@@ -263,6 +259,21 @@ describe('WaveformEditor audio drop authority integration', () => {
             return realSet(id, buffer);
         });
 
+        hadPreviousAudioEngine = false;
+        previousAudioEngine = undefined;
+        try {
+            previousAudioEngine = Container.get(AudioEngineToken);
+            hadPreviousAudioEngine = true;
+        } catch {
+            // AudioEngineToken is unregistered in clean test environments.
+        }
+        decodeAudioDataMock.mockReset();
+        registerAudioEngine({
+            context: {
+                decodeAudioData: decodeAudioDataMock,
+            },
+        } as unknown as Parameters<typeof registerAudioEngine>[0]);
+
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: async () => undefined });
         const transition = runProjectLoadTransaction();
         expect(await transition.prepare()).toBe(true);
@@ -305,6 +316,13 @@ describe('WaveformEditor audio drop authority integration', () => {
         removeCrdtDoc('root');
         clearHandlerRegistry();
         kneadStore.set({ ...defaultKneadState, contours: {} });
+        trackStore.set(defaultTrackState);
+        arrangementStore.set({ activeArrangementId: null, arrangements: [] });
+        projectStore.set(defaultProjectStoreState);
+        agentProjectRepairStateStore.set(null);
+        if (hadPreviousAudioEngine) {
+            registerAudioEngine(previousAudioEngine as Parameters<typeof registerAudioEngine>[0]);
+        }
         vi.restoreAllMocks();
     });
 
@@ -316,13 +334,13 @@ describe('WaveformEditor audio drop authority integration', () => {
         kneadStore.set({ ...defaultKneadState, contours: { 'clip-c': contour } });
 
         const decodeX = Promise.withResolvers<AudioBuffer>();
-        mocks.decodeAudioFileBuffer.mockReturnValueOnce(decodeX.promise);
+        decodeAudioDataMock.mockReturnValueOnce(decodeX.promise);
 
         render(<WaveformEditor clipId="clip-c" audioBufferId="buf-a" />);
         const dropZone = getDropZone();
         dropFile(dropZone, 'stale-x.wav');
 
-        await waitFor(() => expect(mocks.decodeAudioFileBuffer).toHaveBeenCalledOnce());
+        await waitFor(() => expect(decodeAudioDataMock).toHaveBeenCalledOnce());
 
         // While drop X is held, clip-c is replaced with buf-b while buf-a stays cached.
         expect(replaceClipAudioBuffer('clip-c', 'buf-b')).toBe(true);
@@ -362,14 +380,14 @@ describe('WaveformEditor audio drop authority integration', () => {
         const bufX2 = makePcmBuffer(0.8, 14);
         const decodeX1 = Promise.withResolvers<AudioBuffer>();
         const decodeX2 = Promise.withResolvers<AudioBuffer>();
-        mocks.decodeAudioFileBuffer.mockReturnValueOnce(decodeX1.promise).mockReturnValueOnce(decodeX2.promise);
+        decodeAudioDataMock.mockReturnValueOnce(decodeX1.promise).mockReturnValueOnce(decodeX2.promise);
 
         render(<WaveformEditor clipId="clip-c" audioBufferId="buf-a" />);
         const dropZone = getDropZone();
         dropFile(dropZone, 'first.wav');
         dropFile(dropZone, 'second.wav');
 
-        await waitFor(() => expect(mocks.decodeAudioFileBuffer).toHaveBeenCalledTimes(2));
+        await waitFor(() => expect(decodeAudioDataMock).toHaveBeenCalledTimes(2));
 
         await act(async () => {
             decodeX2.resolve(bufX2);
@@ -400,14 +418,14 @@ describe('WaveformEditor audio drop authority integration', () => {
         const bufX2 = makePcmBuffer(0.8, 14);
         const decodeX1 = Promise.withResolvers<AudioBuffer>();
         const decodeX2 = Promise.withResolvers<AudioBuffer>();
-        mocks.decodeAudioFileBuffer.mockReturnValueOnce(decodeX1.promise).mockReturnValueOnce(decodeX2.promise);
+        decodeAudioDataMock.mockReturnValueOnce(decodeX1.promise).mockReturnValueOnce(decodeX2.promise);
 
         render(<WaveformEditor clipId="clip-c" audioBufferId="buf-a" />);
         const dropZone = getDropZone();
         dropFile(dropZone, 'first.wav');
         dropFile(dropZone, 'second.wav');
 
-        await waitFor(() => expect(mocks.decodeAudioFileBuffer).toHaveBeenCalledTimes(2));
+        await waitFor(() => expect(decodeAudioDataMock).toHaveBeenCalledTimes(2));
 
         await act(async () => {
             decodeX1.resolve(bufX1);
@@ -435,11 +453,11 @@ describe('WaveformEditor audio drop authority integration', () => {
         seedBuffer('buf-a', 0.25, 8);
         const bufX = makePcmBuffer(-0.25, 12);
         const decodeX = Promise.withResolvers<AudioBuffer>();
-        mocks.decodeAudioFileBuffer.mockReturnValueOnce(decodeX.promise);
+        decodeAudioDataMock.mockReturnValueOnce(decodeX.promise);
 
         render(<WaveformEditor clipId="clip-c" audioBufferId="buf-a" />);
         dropFile(getDropZone(), 'removed.wav');
-        await waitFor(() => expect(mocks.decodeAudioFileBuffer).toHaveBeenCalledOnce());
+        await waitFor(() => expect(decodeAudioDataMock).toHaveBeenCalledOnce());
 
         setTrackState([makeAudioTrack('track-1', [])]);
 
@@ -458,11 +476,11 @@ describe('WaveformEditor audio drop authority integration', () => {
         seedBuffer('buf-a', 0.25, 8);
         const bufX = makePcmBuffer(-0.25, 12);
         const decodeX = Promise.withResolvers<AudioBuffer>();
-        mocks.decodeAudioFileBuffer.mockReturnValueOnce(decodeX.promise);
+        decodeAudioDataMock.mockReturnValueOnce(decodeX.promise);
 
         render(<WaveformEditor clipId="clip-c" audioBufferId="buf-a" />);
         dropFile(getDropZone(), 'moved.wav');
-        await waitFor(() => expect(mocks.decodeAudioFileBuffer).toHaveBeenCalledOnce());
+        await waitFor(() => expect(decodeAudioDataMock).toHaveBeenCalledOnce());
 
         setTrackState([
             makeAudioTrack('track-1', []),
@@ -486,7 +504,7 @@ describe('WaveformEditor audio drop authority integration', () => {
         seedBuffer('buf-a', 0.25, 8);
         const bufX = makePcmBuffer(-0.25, 12);
         const decodeX = Promise.withResolvers<AudioBuffer>();
-        mocks.decodeAudioFileBuffer.mockReturnValueOnce(decodeX.promise);
+        decodeAudioDataMock.mockReturnValueOnce(decodeX.promise);
 
         setTrackState([
             makeAudioTrack('track-1', [makeAudioClip('clip-c', 'track-1', 'buf-a')], {
@@ -496,7 +514,7 @@ describe('WaveformEditor audio drop authority integration', () => {
 
         render(<WaveformEditor clipId="clip-c" audioBufferId="buf-a" />);
         dropFile(getDropZone(), 'alt-changed.wav');
-        await waitFor(() => expect(mocks.decodeAudioFileBuffer).toHaveBeenCalledOnce());
+        await waitFor(() => expect(decodeAudioDataMock).toHaveBeenCalledOnce());
 
         setTrackState([
             makeAudioTrack('track-1', [makeAudioClip('clip-c', 'track-1', 'buf-a')], {
@@ -522,11 +540,11 @@ describe('WaveformEditor audio drop authority integration', () => {
         const contour = contourFixture(440);
         kneadStore.set({ ...defaultKneadState, contours: { 'clip-c': contour } });
         const decodeX = Promise.withResolvers<AudioBuffer>();
-        mocks.decodeAudioFileBuffer.mockReturnValueOnce(decodeX.promise);
+        decodeAudioDataMock.mockReturnValueOnce(decodeX.promise);
 
         render(<WaveformEditor clipId="clip-c" audioBufferId="buf-a" />);
         dropFile(getDropZone(), 'frozen.wav');
-        await waitFor(() => expect(mocks.decodeAudioFileBuffer).toHaveBeenCalledOnce());
+        await waitFor(() => expect(decodeAudioDataMock).toHaveBeenCalledOnce());
 
         setTrackState([
             makeAudioTrack('track-1', [makeAudioClip('clip-c', 'track-1', 'buf-a')], {
@@ -555,11 +573,11 @@ describe('WaveformEditor audio drop authority integration', () => {
         const contour = contourFixture(440);
         kneadStore.set({ ...defaultKneadState, contours: { 'clip-c': contour } });
         const decodeX = Promise.withResolvers<AudioBuffer>();
-        mocks.decodeAudioFileBuffer.mockReturnValueOnce(decodeX.promise);
+        decodeAudioDataMock.mockReturnValueOnce(decodeX.promise);
 
         render(<WaveformEditor clipId="clip-c" audioBufferId="buf-a" />);
         dropFile(getDropZone(), 'locked.wav');
-        await waitFor(() => expect(mocks.decodeAudioFileBuffer).toHaveBeenCalledOnce());
+        await waitFor(() => expect(decodeAudioDataMock).toHaveBeenCalledOnce());
 
         setTrackState([makeAudioTrack('track-1', [{ ...makeAudioClip('clip-c', 'track-1', 'buf-a'), locked: true }])]);
 
@@ -581,14 +599,14 @@ describe('WaveformEditor audio drop authority integration', () => {
         seedBuffer('buf-a', 0.25, 8);
         const bufX = makePcmBuffer(-0.25, 12);
         const decodeX = Promise.withResolvers<AudioBuffer>();
-        mocks.decodeAudioFileBuffer.mockReturnValueOnce(decodeX.promise);
+        decodeAudioDataMock.mockReturnValueOnce(decodeX.promise);
 
         render(<WaveformEditor clipId="clip-c" audioBufferId="buf-a" />);
         dropFile(getDropZone(), 'arr-switch.wav');
-        await waitFor(() => expect(mocks.decodeAudioFileBuffer).toHaveBeenCalledOnce());
+        await waitFor(() => expect(decodeAudioDataMock).toHaveBeenCalledOnce());
 
-        await switchArrangement('arr-b');
-        await switchArrangement('arr-a');
+        arrangementStore.set({ ...arrangementStore.value!, activeArrangementId: 'arr-b' });
+        arrangementStore.set({ ...arrangementStore.value!, activeArrangementId: 'arr-a' });
         flushAutomergeStorageWrites();
 
         await act(async () => {
@@ -607,11 +625,11 @@ describe('WaveformEditor audio drop authority integration', () => {
         seedBuffer('buf-a', 0.25, 8);
         const bufX = makePcmBuffer(-0.25, 12);
         const decodeX = Promise.withResolvers<AudioBuffer>();
-        mocks.decodeAudioFileBuffer.mockReturnValueOnce(decodeX.promise);
+        decodeAudioDataMock.mockReturnValueOnce(decodeX.promise);
 
         render(<WaveformEditor clipId="clip-c" audioBufferId="buf-a" />);
         dropFile(getDropZone(), 'project-switch.wav');
-        await waitFor(() => expect(mocks.decodeAudioFileBuffer).toHaveBeenCalledOnce());
+        await waitFor(() => expect(decodeAudioDataMock).toHaveBeenCalledOnce());
 
         const transition = runProjectLoadTransaction();
         expect(await transition.prepare()).toBe(true);
@@ -645,7 +663,7 @@ describe('WaveformEditor audio drop authority integration', () => {
                 makeAudioClip('clip-sibling', 'track-1', 'buf-a'),
             ]),
         ]);
-        mocks.decodeAudioFileBuffer.mockResolvedValueOnce(bufX);
+        decodeAudioDataMock.mockResolvedValueOnce(bufX);
 
         render(<WaveformEditor clipId="clip-c" audioBufferId="buf-a" />);
         dropFile(getDropZone(), 'healthy-swap.wav');
@@ -663,6 +681,126 @@ describe('WaveformEditor audio drop authority integration', () => {
         expect(audioBufferCache.get(xId)).toBe(bufX);
         expect(kneadStore.value?.contours['clip-c']).toBeUndefined();
         expect(kneadStore.value?.contours['clip-sibling']).toEqual(contourSibling);
+        expectHistoryEmpty();
+    });
+
+    it('refuses a delayed drop when activeAlternativeId changes from undefined to alt-2 during decode', async () => {
+        seedBuffer('buf-a', 0.25, 8);
+        const bufX = makePcmBuffer(-0.25, 12);
+        const decodeX = Promise.withResolvers<AudioBuffer>();
+        decodeAudioDataMock.mockReturnValueOnce(decodeX.promise);
+
+        setTrackState([
+            makeAudioTrack('track-1', [makeAudioClip('clip-c', 'track-1', 'buf-a')], {
+                activeAlternativeId: undefined,
+            }),
+        ]);
+
+        render(<WaveformEditor clipId="clip-c" audioBufferId="buf-a" />);
+        dropFile(getDropZone(), 'alt-undef-to-2.wav');
+        await waitFor(() => expect(decodeAudioDataMock).toHaveBeenCalledOnce());
+
+        setTrackState([
+            makeAudioTrack('track-1', [makeAudioClip('clip-c', 'track-1', 'buf-a')], {
+                activeAlternativeId: 'alt-2',
+            }),
+        ]);
+
+        const trackSetSpy = vi.spyOn(trackStore, 'set');
+        const verifySpy = vi.mocked(verifyAudioBufferReferences);
+
+        await act(async () => {
+            decodeX.resolve(bufX);
+            await decodeX.promise;
+        });
+
+        const xId = getWrittenIdFor(bufX);
+        await waitFor(() => expect(audioBufferCache.get(xId)).toBeUndefined());
+        expect(findRawClip('clip-c')?.audioBufferId).toBe('buf-a');
+        expect(findProjectedClip('clip-c')?.audioBufferId).toBe('buf-a');
+        expect(trackSetSpy).not.toHaveBeenCalled();
+        expect(verifySpy).not.toHaveBeenCalled();
+        expectHistoryEmpty();
+    });
+
+    it('keeps a healthy drop on the healthy path when buf-a is evicted after clip-c swaps to buf-b', async () => {
+        seedBuffer('buf-a', 0.25, 8);
+        const bufB = seedBuffer('buf-b', 0.75, 16);
+        const bufX = makePcmBuffer(-0.5, 12);
+        setTrackState([
+            makeAudioTrack('track-1', [
+                makeAudioClip('clip-c', 'track-1', 'buf-a'),
+                makeAudioClip('clip-sibling', 'track-1', 'buf-a'),
+            ]),
+        ]);
+
+        const decodeX = Promise.withResolvers<AudioBuffer>();
+        decodeAudioDataMock.mockReturnValueOnce(decodeX.promise);
+
+        render(<WaveformEditor clipId="clip-c" audioBufferId="buf-a" />);
+        dropFile(getDropZone(), 'evicted-after-swap.wav');
+        await waitFor(() => expect(decodeAudioDataMock).toHaveBeenCalledOnce());
+
+        expect(replaceClipAudioBuffer('clip-c', 'buf-b')).toBe(true);
+        flushAutomergeStorageWrites();
+        audioBufferCache.remove('buf-a');
+        expect(getCachedAudioBuffer({ bufferId: 'buf-a' })).toBeNull();
+
+        const trackSetSpy = vi.spyOn(trackStore, 'set');
+        const verifySpy = vi.mocked(verifyAudioBufferReferences);
+
+        await act(async () => {
+            decodeX.resolve(bufX);
+            await decodeX.promise;
+        });
+
+        const xId = getWrittenIdFor(bufX);
+        await waitFor(() => expect(audioBufferCache.get(xId)).toBeUndefined());
+        expect(findRawClip('clip-c')?.audioBufferId).toBe('buf-b');
+        expect(findProjectedClip('clip-c')?.audioBufferId).toBe('buf-b');
+        expect(findRawClip('clip-sibling')?.audioBufferId).toBe('buf-a');
+        expect(findProjectedClip('clip-sibling')?.audioBufferId).toBe('buf-a');
+        expect(audioBufferCache.get('buf-b')).toBe(bufB);
+        expect(trackSetSpy).not.toHaveBeenCalled();
+        expect(verifySpy).not.toHaveBeenCalled();
+        expectHistoryEmpty();
+    });
+
+    it('notifies decode failure on overlapping X2 while still discarding superseded X1', async () => {
+        seedBuffer('buf-a', 0.1, 8);
+        const bufX1 = makePcmBuffer(0.3, 10);
+        const decodeX1 = Promise.withResolvers<AudioBuffer>();
+        const decodeX2 = Promise.withResolvers<AudioBuffer>();
+        decodeAudioDataMock.mockReturnValueOnce(decodeX1.promise).mockReturnValueOnce(decodeX2.promise);
+
+        render(<WaveformEditor clipId="clip-c" audioBufferId="buf-a" />);
+        const dropZone = getDropZone();
+        dropFile(dropZone, 'first.wav');
+        dropFile(dropZone, 'corrupt-second.wav');
+
+        await waitFor(() => expect(decodeAudioDataMock).toHaveBeenCalledTimes(2));
+
+        await act(async () => {
+            decodeX2.reject(new Error('decode failed'));
+            await decodeX2.promise.catch(() => undefined);
+        });
+
+        await waitFor(() => {
+            expect(notifyUser).toHaveBeenCalledWith(
+                'Failed to import "corrupt-second.wav" — unsupported format or corrupt file',
+                'error'
+            );
+        });
+
+        await act(async () => {
+            decodeX1.resolve(bufX1);
+            await decodeX1.promise;
+        });
+
+        const x1Id = getWrittenIdFor(bufX1);
+        await waitFor(() => expect(audioBufferCache.get(x1Id)).toBeUndefined());
+        expect(findRawClip('clip-c')?.audioBufferId).toBe('buf-a');
+        expect(findProjectedClip('clip-c')?.audioBufferId).toBe('buf-a');
         expectHistoryEmpty();
     });
 });

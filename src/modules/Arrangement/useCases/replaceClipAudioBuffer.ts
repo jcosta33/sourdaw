@@ -66,7 +66,7 @@ export function replaceClipAudioBuffer(
                         return false;
                     }
                     if (
-                        expectedSource.activeAlternativeId !== undefined &&
+                        Object.hasOwn(expectedSource, 'activeAlternativeId') &&
                         track.activeAlternativeId !== expectedSource.activeAlternativeId
                     ) {
                         return false;

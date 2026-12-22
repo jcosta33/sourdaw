@@ -276,6 +276,42 @@ describe('replaceClipAudioBuffer', () => {
         expect(trackStore.value?.tracks[0]?.clips[0]?.audioBufferId).toBe('buf-new');
     });
 
+    it('enforces activeAlternativeId when explicitly provided as undefined', () => {
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'audio',
+                    activeAlternativeId: 'alt-1',
+                    clips: [clip],
+                }),
+            ],
+            selectedTrackId: null,
+        });
+        const before = trackStore.value;
+
+        expect(
+            replaceClipAudioBuffer('clip-1', 'buf-new', { audioBufferId: 'buf-old', activeAlternativeId: undefined })
+        ).toBe(false);
+        expect(trackStore.value).toBe(before);
+
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'audio',
+                    activeAlternativeId: undefined,
+                    clips: [clip],
+                }),
+            ],
+            selectedTrackId: null,
+        });
+        expect(
+            replaceClipAudioBuffer('clip-1', 'buf-new', { audioBufferId: 'buf-old', activeAlternativeId: undefined })
+        ).toBe(true);
+        expect(trackStore.value?.tracks[0]?.clips[0]?.audioBufferId).toBe('buf-new');
+    });
+
     it('refuses frozen tracks and locked clips for both 2-arg and 3-arg calls', () => {
         kneadStore.set({ ...defaultKneadState, contours: { 'clip-1': storedContour } });
 
