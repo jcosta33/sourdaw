@@ -6,6 +6,7 @@ import { type ProjectContext } from '../../models/ProjectContext';
 import { bridgeGroundedLlmToolCalls } from '../agentReference/bridgeGroundedLlmToolCalls';
 import { getApplicationProtectedObjects } from '../agentReference/getApplicationProtectedObjects';
 import { getCompiledTargetProtectedIds } from '../agentReference/getCompiledTargetProtectedIds';
+import { readExplicitProtections } from '../agentReference/readExplicitProtections';
 import { compileArbitraryCommandList } from '../compileArbitraryCommandList';
 import { groundCompiledCommandBatch } from '../groundCompiledCommandBatch';
 
@@ -2930,48 +2931,151 @@ describe('a protection of the rest of the mix, a plural pronoun or the selected 
     });
 });
 
-describe('a selection phrase beside a named track leaves the selected track out of the rest (#8573)', () => {
+describe('a request that also points at something it does not name protects nothing collectively (#8573)', () => {
+    const hit = { id: 'clip-hit', name: 'Hit', type: 'midi' as const, startBeat: 0, endBeat: 8, noteCount: 4 };
+    const snare = createTrack({ id: 'track-snare', name: 'Snare', clips: [hit] });
+    const rhythm = { id: 'vca-rhythm', name: 'Rhythm', gain: 1, muted: false, trackIds: [drums.id, snare.id] };
+    const mix = {
+        ...projectContext,
+        tracks: [drums, bass, vocals, snare, master],
+        vcaGroups: [rhythm],
+        selectedClipId: hit.id,
+        selectedClipIds: [hit.id],
+    };
+    const vocalsCut = gainCall(vocals.id, { deltaDb: -3 });
+    const vocalsCutAction = gainAction(vocals.id, { deltaDb: -3 });
+    const rest = 'keep everything else unchanged';
+    const selections = [bass.id, snare.id, null];
+
+    const readAll = (prompt: string, context: ProjectContext) => {
+        const { unresolved, unreadHeldClauses, protectedTrackIds, protectedControls } = readExplicitProtections(
+            prompt,
+            context
+        );
+        return { unresolved, unreadHeldClauses, protectedTrackIds, protectedControls };
+    };
+    const nothing = { unresolved: [], unreadHeldClauses: [], protectedTrackIds: [], protectedControls: [] };
+
+    it.each([
+        {
+            prompt: `turn the Vocals down 3 dB and delete the selected clip, ${rest}`,
+            call: { name: 'removeClip', arguments: { clipId: hit.id } },
+            action: { type: 'removeClip', payload: { clipId: hit.id } },
+        },
+        {
+            prompt: `turn the Vocals down 3 dB and split the selected clip at beat 4, ${rest}`,
+            call: { name: 'splitClip', arguments: { clipId: hit.id, beat: 4 } },
+            action: { type: 'splitClip', payload: { clipId: hit.id, beat: 4 } },
+        },
+        {
+            prompt: `turn the Vocals down 3 dB and set the Rhythm VCA gain to 60%, ${rest}`,
+            call: { name: 'setVcaGain', arguments: { vcaGroupId: rhythm.id, gain: 0.6 } },
+            action: { type: 'setVcaGain', payload: { vcaGroupId: rhythm.id, gain: 0.6 } },
+        },
+        {
+            prompt: `turn the Vocals down 3 dB and assign the Bass to the Rhythm VCA, ${rest}`,
+            call: { name: 'assignToVca', arguments: { trackId: bass.id, vcaGroupId: rhythm.id } },
+            action: { type: 'assignToVca', payload: { trackId: bass.id, vcaGroupId: rhythm.id } },
+        },
+    ])('reads and grounds "$prompt" as if it stated no protection', ({ prompt, call, action }) => {
+        for (const selectedTrackId of selections) {
+            const context = { ...mix, selectedTrackId };
+
+            const result = bridge([vocalsCut, call], prompt, context);
+
+            expect(readAll(prompt, context)).toEqual(nothing);
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([vocalsCutAction, action]);
+        }
+    });
+
+    it.each([bass.id, snare.id])('grounds a turn down of the selected %s as if it stated no protection', (selected) => {
+        const prompt = `turn down the selected track 2 dB to match the Snare, ${rest}`;
+        const context = { ...mix, selectedTrackId: selected };
+
+        const result = bridge([gainCall(selected, { deltaDb: -2 })], prompt, context);
+
+        expect(readAll(prompt, context)).toEqual(nothing);
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([gainAction(selected, { deltaDb: -2 })]);
+    });
+
+    it.each([bass.id, snare.id])('grounds a pan of the selected %s as if it stated no protection', (selected) => {
+        const prompt = `turn the Vocals down 3 dB and pan the selected track 25% left, ${rest}`;
+        const context = { ...mix, selectedTrackId: selected };
+
+        const result = bridge(
+            [vocalsCut, { name: 'setTrackPan', arguments: { trackId: selected, pan: -25 } }],
+            prompt,
+            context
+        );
+
+        expect(readAll(prompt, context)).toEqual(nothing);
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([
+            vocalsCutAction,
+            { type: 'setTrackPan', payload: { trackId: selected, pan: -25 } },
+        ]);
+    });
+
+    // Main refuses this call as ungrounded too.
+    it('reads "it" beside the rest kept unchanged as if it stated no protection', () => {
+        const prompt = `turn it down 2 dB to match the Snare, ${rest}`;
+
+        for (const selectedTrackId of selections) {
+            const context = { ...mix, selectedTrackId };
+
+            const result = bridge([gainCall(bass.id, { deltaDb: -2 })], prompt, context);
+
+            expect(readAll(prompt, context)).toEqual(nothing);
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([{ index: 0, name: 'setTrackGain', reason: NOT_GROUNDED }]);
+        }
+    });
+
+    it('reads nothing collective beside a role family the request states', () => {
+        const kick = {
+            ...createTrack({ id: 'track-kick', name: 'Kick' }),
+            canonicalRole: { role: 'kick', confidence: 1, source: 'user' as const },
+        };
+        const prompt = `turn the drums down 3 dB to match the Vocals and ${rest}`;
+
+        for (const selectedTrackId of selections) {
+            const context = { ...mix, tracks: [kick, bass, vocals, snare, master], selectedTrackId };
+
+            expect(readAll(prompt, context)).toEqual(nothing);
+        }
+    });
+});
+
+describe('the rest of the mix stays protected beside a named target alone (#8573)', () => {
     const snare = createTrack({ id: 'track-snare', name: 'Snare' });
     const mix = { ...projectContext, tracks: [drums, bass, vocals, snare, master], selectedTrackId: bass.id };
     const protectedNames = (prompt: string) =>
         getApplicationProtectedObjects({ prompt, context: mix, actions: [] }).map((object) => object.name);
-    const bassCut = gainCall(bass.id, { deltaDb: -2 });
     const vocalsCut = gainCall(vocals.id, { deltaDb: -3 });
     const rest = 'keep everything else unchanged';
 
     it.each([
-        {
-            prompt: `turn down the selected track 2 dB to match the Snare, ${rest}`,
-            calls: [bassCut],
-            actions: [gainAction(bass.id, { deltaDb: -2 })],
-            names: ['Drums', 'Vocals', 'Master'],
-        },
-        {
-            prompt: `turn the Vocals down 3 dB and pan the selected track 25% left, ${rest}`,
-            calls: [vocalsCut, { name: 'setTrackPan', arguments: { trackId: bass.id, pan: -25 } }],
-            actions: [
-                gainAction(vocals.id, { deltaDb: -3 }),
-                { type: 'setTrackPan', payload: { trackId: bass.id, pan: -25 } },
-            ],
-            names: ['Drums', 'Snare', 'Master'],
-        },
-    ])('grounds "$prompt" and protects the unnamed tracks', ({ prompt, calls, actions, names }) => {
-        const result = bridge(calls, prompt, mix);
+        'turn the Vocals down 3 dB, everything else stays as it is',
+        'turn the Vocals down 3 dB and the other tracks stay as they are',
+        "don't change it, turn the Vocals down 3 dB and keep everything else unchanged",
+    ])('grounds the Vocals cut and protects every other track in "%s"', (prompt) => {
+        for (const selectedTrackId of [bass.id, snare.id, null]) {
+            const context = { ...mix, selectedTrackId };
 
-        expect(result.rejections).toEqual([]);
-        expect(result.actions).toEqual(actions);
-        expect(protectedNames(prompt)).toEqual(names);
+            const result = bridge([vocalsCut], prompt, context);
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([gainAction(vocals.id, { deltaDb: -3 })]);
+            expect(
+                getApplicationProtectedObjects({ prompt, context, actions: [] }).map((object) => object.name)
+            ).toEqual(['Drums', 'Bass', 'Snare', 'Master']);
+        }
     });
 
-    // Main refuses this call as ungrounded too; the protection must not be what refuses it.
-    it('leaves the track "it" points at out of the rest', () => {
-        const prompt = `turn it down 2 dB to match the Snare, ${rest}`;
-
-        const result = bridge([bassCut], prompt, mix);
-
-        expect(result.actions).toEqual([]);
-        expect(result.rejections).toEqual([{ index: 0, name: 'setTrackGain', reason: NOT_GROUNDED }]);
-        expect(protectedNames(prompt)).toEqual(['Drums', 'Vocals', 'Master']);
+    it('protects the Vocals alone when the stay clause asks for no change at all', () => {
+        expect(protectedNames('Vocals and the other tracks stay as they are')).toEqual(['Vocals']);
     });
 
     it('keeps the selected Bass protected beside the Vocals cut and refuses an added Bass call as ungrounded', () => {

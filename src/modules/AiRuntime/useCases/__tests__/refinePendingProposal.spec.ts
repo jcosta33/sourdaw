@@ -795,7 +795,7 @@ describe('refining the pending proposal', () => {
         ]);
     });
 
-    it('records no protected track on a card refined with "keep everything else unchanged"', async () => {
+    it('records no further protected track on a card refined with "keep everything else unchanged"', async () => {
         let pendingId = '';
         scriptProvider([{ calls: MIX_PLAN }, { calls: REFINED_PLAN, refines: () => pendingId }]);
         pendingId = await proposeTheMix();

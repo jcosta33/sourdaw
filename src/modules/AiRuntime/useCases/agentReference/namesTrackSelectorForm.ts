@@ -35,15 +35,18 @@ function statesRoleFamily(masked: string): boolean {
 }
 
 /**
+ * Whether text with every object name masked states a role, in either number: a canonical role phrase
+ * ("the lead vocal") or a role family word ("the drums", "the drum tracks").
+ */
+export function namesRole(masked: string): boolean {
+    return PHRASED_ROLES.some((role) => statesPhrase(masked, role)) || statesRoleFamily(masked);
+}
+
+/**
  * Whether text with every object name masked states tracks in a form a selector reads beside whole
- * names, in either number: a canonical role phrase ("the lead vocal"), a role family word ("the
- * drums", "the drum tracks") or a whole word, other than a stop word, of one of the tracks' names
+ * names: a role (`namesRole`) or a whole word, other than a stop word, of one of the tracks' names
  * ("the pad" for Synth Pad).
  */
 export function namesTrackSelectorForm(masked: string, tracks: readonly ProjectContextTrack[]): boolean {
-    return (
-        PHRASED_ROLES.some((role) => statesPhrase(masked, role)) ||
-        statesRoleFamily(masked) ||
-        tracks.some((track) => statesTrackWord(masked, track))
-    );
+    return namesRole(masked) || tracks.some((track) => statesTrackWord(masked, track));
 }

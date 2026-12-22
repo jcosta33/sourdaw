@@ -177,6 +177,14 @@ describe('a protection of the rest of the mix', () => {
         });
     });
 
+    // The stay clause's slot also holds the change, whose target the rest must still leave out.
+    it.each([
+        'turn the Vocals down 3 dB, everything else stays as it is',
+        'turn the Vocals down 3 dB and the other tracks stay as they are',
+    ])('protects every track but the request\'s target in "%s"', (prompt) => {
+        expect(readCore(prompt)).toEqual({ ...NOTHING, protectedTrackIds: REST_IDS });
+    });
+
     it.each(['keep the faders of the rest unchanged', 'keep the fader of everything else unchanged'])(
         '"%s" protects only the gain operations of every other track',
         (protection) => {
@@ -309,7 +317,6 @@ describe('a collective protection the closed forms do not read', () => {
         ['keep the other buses unchanged', 'the other buses'],
         ['keep the other stuff unchanged', 'the other stuff'],
         ['keep the other faders unchanged', 'the other faders'],
-        ['and the other tracks stay as they are', 'and the other tracks'],
         ['keep the rest of the Bass track unchanged', 'the rest of the Bass track'],
     ])('reports "%s" unresolved', (protection, phrase) => {
         expect(readCore(`${CUT}${protection}`)).toEqual({ ...NOTHING, unresolved: [phrase] });

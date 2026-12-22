@@ -1,6 +1,8 @@
 import { type ProjectContext } from '../../models/ProjectContext';
 
 import { exceptedRestClauses } from './addExceptedRestProtection';
+import { blankRanges } from './blankRanges';
+import { namesRole } from './namesTrackSelectorForm';
 import { protectionMemberRanges } from './readProtectionMemberEnd';
 import { protectionSlots, type Range, type Slot } from './readProtectionSlots';
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
@@ -8,7 +10,8 @@ import { RESERVED_SELECTION } from './readSelectionPhrases';
 
 /**
  * How collective members are read, or null where they read as ordinary words. `restTrackIds` is every track
- * the rest of the mix stands for, or null where it alone is inert (a refinement's text).
+ * the rest of the mix stands for, all but the ones the request edits, or null where it alone is inert (a
+ * refinement's text).
  */
 export type CollectiveReading = { restTrackIds: readonly string[] | null } | null;
 
@@ -46,22 +49,34 @@ function readWholeProtectionRanges(masked: string, slot: Slot): Range[] {
     return [...readStatedRanges(masked, slot), ...closer];
 }
 
-/** The selected track, when a selection phrase outside every protection asks for it to change. */
-function readPointedTrackId(masked: string, slots: readonly Slot[], context: ProjectContext): string | null {
+/**
+ * Whether the request, outside its protections, also points at something it does not name: the selection,
+ * a role or a VCA group. Which tracks that changes is not read here, so none can be called untouched.
+ */
+function pointsAtUnnamedTarget(
+    masked: string,
+    slots: readonly Slot[],
+    references: Parameters<typeof readRequestTargetTrackIds>[0],
+    context: ProjectContext
+): boolean {
     const protections = [
         ...slots.flatMap((slot) => readWholeProtectionRanges(masked, slot)),
         ...exceptedRestClauses.read(masked),
     ];
-    const pointed = Array.from(masked.matchAll(RESERVED_SELECTION)).some(
-        ({ index }) => !protections.some(({ start, end }) => index >= start && index < end)
+    const instruction = blankRanges(masked, protections, ' ');
+    const groupIds = new Set((context.vcaGroups ?? []).map((group) => group.id));
+    const namesGroup = references.some(
+        (reference) =>
+            !protections.some(({ start, end }) => reference.start >= start && reference.end <= end) &&
+            Array.from(reference.denotes).some((id) => groupIds.has(id))
     );
-    return pointed ? context.selectedTrackId : null;
+    return namesGroup || instruction.search(RESERVED_SELECTION) !== -1 || namesRole(instruction);
 }
 
 /**
- * The one gate for every collective reading: a request that names no track to change outside its protection
- * clauses reads as it would without them, since nothing says what "else" or "them" leaves out. Once it
- * names one, the selected track it also points at is left out of the rest of the mix too.
+ * The one gate for every collective reading. A request reads as it would without its collective members
+ * when it names no track to change outside its protection clauses, since nothing says what "else" or "them"
+ * leaves out, and when it also points at a target it does not name.
  */
 export function readCollectiveReading(input: {
     references: Parameters<typeof readRequestTargetTrackIds>[0];
@@ -73,12 +88,12 @@ export function readCollectiveReading(input: {
 }): CollectiveReading {
     const { references, masked, slots, context, scanned } = input;
     const clauses = readProtectionClauseRanges(masked, slots);
-    if (readRequestTargetTrackIds(references, clauses, context, scanned).edited.size === 0) {
+    const { edited } = readRequestTargetTrackIds(references, clauses, context, scanned);
+    if (edited.size === 0 || pointsAtUnnamedTarget(masked, slots, references, context)) {
         return null;
     }
     if (input.readsRestOfMix === false) {
         return { restTrackIds: null };
     }
-    const pointedTrackId = readPointedTrackId(masked, slots, context);
-    return { restTrackIds: context.tracks.map((track) => track.id).filter((id) => id !== pointedTrackId) };
+    return { restTrackIds: context.tracks.map((track) => track.id).filter((id) => !edited.has(id)) };
 }

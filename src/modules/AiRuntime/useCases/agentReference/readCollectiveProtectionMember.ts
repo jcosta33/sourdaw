@@ -17,8 +17,8 @@ const REST_OF_MIX_MORE =
 const OWNER_PREPOSITIONS: ReadonlySet<string> = new Set(['of', 'on']);
 
 export type CollectiveProtectionMember =
-    /** The rest of the mix, over every project track; the request's own targets are exempted where it is applied. */
-    | { kind: 'family'; trackIds: string[]; controls: string[]; restPhrase: string }
+    /** The rest of the mix: every track but the request's own targets. */
+    | { kind: 'family'; trackIds: string[]; controls: string[]; restOfMix: true }
     /** A plural pronoun or quantifier, which binds nothing. */
     | { kind: 'unbound'; text: string };
 
@@ -78,7 +78,7 @@ export function readCollectiveProtectionMember(
         if (restTrackIds === null) {
             return null;
         }
-        return { kind: 'family', trackIds: [...restTrackIds], controls: reading.controls, restPhrase: text };
+        return { kind: 'family', trackIds: [...restTrackIds], controls: reading.controls, restOfMix: true };
     }
     return PLURAL_PRONOUN.test(reading.subject) ? { kind: 'unbound', text } : null;
 }

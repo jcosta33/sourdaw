@@ -56,9 +56,9 @@ import { type BoundMember, type SelectionMember, type SlotReading } from './Slot
  *
  * In a closed protection a member that is the rest of the mix ("everything else", "the rest", "the
  * others"), alone or after controls ("the faders of the rest"), keeps every project track but the
- * request's own targets, and with no target named it is unresolved, since nothing says what "else"
- * leaves out. A plural pronoun or quantifier ("them", "these", "both", "all of them", "their faders")
- * binds to no one object and is always unresolved. "The selected tracks" binds the one selected track.
+ * request's own targets. A plural pronoun or quantifier ("them", "these", "both", "all of them",
+ * "their faders") binds to no one object and is unresolved. Both are read only past
+ * `readCollectiveReading`'s gate. "The selected tracks" binds the one selected track.
  */
 
 export type ProtectionReading = {
@@ -106,7 +106,7 @@ type MemberReading =
     | { kind: 'controls'; controls: string[] }
     | { kind: 'bound'; controls: string[]; onlyNames: boolean }
     | { kind: 'variant'; trackIds: string[] }
-    | { kind: 'family'; trackIds: string[]; controls: string[]; restPhrase?: string }
+    | { kind: 'family'; trackIds: string[]; controls: string[]; restOfMix?: true }
     | { kind: 'selection'; phrase: string; scope: 'any' | 'track'; controls: string[]; pronoun: boolean };
 
 const isBoundToken = (token: Token) => token.text.includes(PROJECT_REFERENCE_MASK_GLYPH);
@@ -316,8 +316,8 @@ function applyOwnerMember(
             controls: [...member.controls],
             byName: false,
         };
-        if (member.restPhrase !== undefined) {
-            family.restPhrase = member.restPhrase;
+        if (member.restOfMix) {
+            family.restOfMix = true;
         }
         state.reading.bound.push(family);
         state.lastOwner = adoptControls(family, pending);
@@ -589,8 +589,7 @@ function readProtectionClauses(
     const objects = protectionCandidates.protectableObjects(context);
     const familyTrackIds: RoleTrackIds = (predicate) =>
         resolveWorkflowTrackIds(context, 'protection-role', { all: [predicate] });
-    const targets = readRequestTargetTrackIds(references, slots, context, scanned);
-    const targetTrackIds = targets.named;
+    const targetTrackIds = readRequestTargetTrackIds(references, slots, context, scanned).named;
     const { readsRestOfMix } = options;
     const collective = readCollectiveReading({ references, masked, slots, context, scanned, readsRestOfMix });
     let wholeBeforeCarveOut: string[] = [];
@@ -628,7 +627,7 @@ function readProtectionClauses(
             exemptRestMembers(found, reading.bound);
         } else if (slot.strict) {
             // "Leave the Drums alone otherwise" keeps everything but the request's own targets.
-            protectBoundMembers(reading.bound, found, targets, slot.otherwise);
+            protectBoundMembers(reading.bound, found, targetTrackIds, slot.otherwise);
             for (const trackId of slotReferences.readVcaMemberTracks(
                 references,
                 slot,
