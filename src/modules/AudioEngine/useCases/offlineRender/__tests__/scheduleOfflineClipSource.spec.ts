@@ -203,6 +203,30 @@ describe('scheduleOfflineClipSource — shared half-duration fade clamp', () => 
         expect(gains[0]!.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, startSec + playDuration);
         expect(gains[0]!.gain.setValueAtTime).not.toHaveBeenCalledWith(1, unclampedFadeOutStartSeconds);
     });
+
+    it('sets the fade-out no earlier than the fade-in ramp ends when both fades fill half the clip', () => {
+        const { context, gains } = makeRecordingContext();
+        const startSec = 274 / 48_000;
+        const playDuration = 4_862 / 48_000;
+
+        scheduleOfflineClipSource({
+            context,
+            destinationNode: { connect: vi.fn() } as unknown as AudioNode,
+            buffer: {} as AudioBuffer,
+            startSec,
+            bufferOffsetSec: 0,
+            playDuration,
+            playbackRate: 1,
+            clipGainValue: 0.8,
+            fadeIn: { userEndSec: startSec + playDuration },
+            fadeOut: { userStartSec: startSec },
+            microFadeSeconds: 0.003,
+        });
+
+        const fadeInRampEnd: number = gains[0]!.gain.linearRampToValueAtTime.mock.calls[0]![1];
+        const fadeOutSetTime: number = gains[0]!.gain.setValueAtTime.mock.calls.at(-1)![1];
+        expect(fadeOutSetTime).toBeGreaterThanOrEqual(fadeInRampEnd);
+    });
 });
 
 /** Beats 0-16 at 120 BPM: 8 s of clip with drawn 4 s fades at each end, as the projection states it. */
