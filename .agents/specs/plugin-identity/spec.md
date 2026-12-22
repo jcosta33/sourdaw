@@ -37,11 +37,11 @@ Verify with: `manual` — grep `src/styles/main.css` for each premium device's n
 ### AC-002 — Premium accents are unique and keep their distance
 
 Every premium accent must be unique, and any two must be at least 0.045 apart in OKLab in
-both themes. A device's accent is the one its browser item uses
-(`src/modules/ContentBrowser/presentations/components/Sidebar/InstrumentCard.tsx`). Identity
-must never rest on hue alone: each device's drawing differs too. These pairs do not yet meet
-the limit: Gluten and Crumbs, which share lavender, in both themes; and Toaster and Crust in
-the light theme.
+both themes. Identity must never rest on hue alone: each device's drawing differs too. These
+pairs do not yet meet the limit: Gluten and Crumbs, which share lavender, in both themes; and
+Toaster and Crust in the light theme. These distances were measured on the accents in
+`src/modules/ContentBrowser/presentations/components/Sidebar/InstrumentCard.tsx`; other places
+in the code use a different accent for some devices.
 
 Verify with: `manual` — compute the OKLab distance of every pair of premium accents in both themes
 
