@@ -25,8 +25,8 @@ import {
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 
-import { importWorkletProcessor } from '../../../testing/importWorkletProcessor';
 import { createEngineDeviceCollaborators } from '../../../repositories/webAudioEngine/createEngineDeviceCollaborators';
+import { importWorkletProcessor } from '../../../testing/importWorkletProcessor';
 import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { engineDeviceCollaborators } from '../../engineDeviceCollaborators';
 

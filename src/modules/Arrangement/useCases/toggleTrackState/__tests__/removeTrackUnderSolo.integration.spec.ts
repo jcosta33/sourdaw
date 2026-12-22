@@ -23,9 +23,9 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
-import { applySoloLogic as planSolo } from '../../../services/applySoloLogic';
 import { handleRestoreTrack } from '../../../handlers/restore/handleRestoreTrack';
 import { handleRemoveTrack } from '../../../handlers/track/handleRemoveTrack';
+import { applySoloLogic as planSolo } from '../../../services/applySoloLogic';
 import { soloModeStore } from '../../../stores/soloModeStore';
 import { trackStore, type Track } from '../../../stores/trackStore';
 import { ArrangementEventBus, setArrangementEventBus } from '../../arrangementEventBus';
