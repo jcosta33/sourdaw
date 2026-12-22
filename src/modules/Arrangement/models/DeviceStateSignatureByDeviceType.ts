@@ -6,16 +6,20 @@ import { type BuiltinDeviceType, resolveBuiltinDeviceType } from '#/utils/builti
  * - `grand-boule-projection` — the chunk is decoded to Grand Boule's canonical
  *   projection, because the offline render hydrates the device from it and an
  *   undecodable chunk hydrates as wholesale defaults.
+ * - `bacteria-projection` — the chunk is decoded to the modulation-assignment
+ *   table the render applies; sibling snapshot/export metadata is ignored. A
+ *   chunk with no renderable table signs as an absent chunk.
  * - `raw` — the chunk hashes as stored (through `canonicalJson`).
  */
-export type DeviceStateSignatureKind = 'grand-boule-projection' | 'raw';
+export type DeviceStateSignatureKind = 'grand-boule-projection' | 'bacteria-projection' | 'raw';
 
 /**
  * The signature kind of every built-in device type. Exhaustive over the
  * vocabulary, so a new built-in id fails to compile here until someone decides
- * how its state chunk is signed (ADR 0063). Only `grand-boule` itself selects
- * the projection: a generated variant family resolves to its own base id, never
- * to this row.
+ * how its state chunk is signed (ADR 0063). Two base ids select a decoding
+ * projection: `grand-boule` selects `grand-boule-projection` and `bacteria`
+ * selects `bacteria-projection`. A generated variant family resolves to its
+ * own base id, never to either row.
  */
 const DEVICE_STATE_SIGNATURE_BY_DEVICE_TYPE: { readonly [Type in BuiltinDeviceType]: DeviceStateSignatureKind } = {
     'builtin-eq': 'raw',
@@ -54,7 +58,7 @@ const DEVICE_STATE_SIGNATURE_BY_DEVICE_TYPE: { readonly [Type in BuiltinDeviceTy
     'grand-boule': 'grand-boule-projection',
     gluten: 'raw',
     crust: 'raw',
-    bacteria: 'raw',
+    bacteria: 'bacteria-projection',
     grinder: 'raw',
     proof: 'raw',
     'dutch-oven': 'raw',

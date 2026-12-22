@@ -417,3 +417,33 @@ describe('versioned Loop Station Record arguments', () => {
         expect(validateVersionedCommandArguments('toggleLoopRecord', payload)).toBe(false);
     });
 });
+
+describe('versioned Bacteria factory patch arguments', () => {
+    const snapshot = { name: 'Init', deviceState: null, parameterValues: { mix: 0.25 } };
+    const legacyPayload = {
+        trackId: 'track-1',
+        deviceId: 'bacteria-1',
+        deviceIds: ['bacteria-1'],
+        label: 'Load Bitcrush Cascade',
+        before: snapshot,
+        after: snapshot,
+    };
+
+    it('admits the field-scoped capture and a legacy capture that omits its scope', () => {
+        expect(
+            validateVersionedCommandArguments('setBacteriaFactoryPatch', {
+                ...legacyPayload,
+                deviceStateDataKeys: ['modAssignments'],
+            })
+        ).toBe(true);
+        expect(validateVersionedCommandArguments('setBacteriaFactoryPatch', legacyPayload)).toBe(true);
+    });
+
+    it.each([
+        ['a string scope', { ...legacyPayload, deviceStateDataKeys: 'modAssignments' }],
+        ['a non-string scope member', { ...legacyPayload, deviceStateDataKeys: [1] }],
+        ['an unlisted extra key', { ...legacyPayload, extra: true }],
+    ])('rejects %s', (_name, payload) => {
+        expect(validateVersionedCommandArguments('setBacteriaFactoryPatch', payload)).toBe(false);
+    });
+});

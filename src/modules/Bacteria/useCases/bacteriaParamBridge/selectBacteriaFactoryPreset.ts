@@ -4,6 +4,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type BacteriaFactoryPatchAction, type BacteriaFactoryPatchSnapshot } from '../../events/bacteriaAppActions';
+import { BACTERIA_FACTORY_OWNED_DEVICE_STATE_FIELDS } from '../../models/BacteriaFactoryPatchDeviceState';
 import {
     fromBacteriaModAssignmentsState,
     rowsEqual,
@@ -51,6 +52,7 @@ function prepareFactoryPreset(deviceId: string, preset: (typeof BACTERIA_PRESETS
                 label: `Load ${preset.name}`,
                 before: { name: session.name, deviceState: chunk, parameterValues: before },
                 after: { name: preset.name, deviceState: afterChunk, parameterValues: after },
+                deviceStateDataKeys: BACTERIA_FACTORY_OWNED_DEVICE_STATE_FIELDS,
             },
         },
     };
@@ -79,6 +81,7 @@ export async function selectBacteriaFactoryPreset(deviceId: string, presetId: st
         deviceId,
         parameterIds,
         requireCurrentProjection: true,
+        deviceStateDataKeys: BACTERIA_FACTORY_OWNED_DEVICE_STATE_FIELDS,
     });
     if (!authority?.isCurrent()) {
         notifyUser('Could not load the Bacteria preset while the project is changing.', 'warning');

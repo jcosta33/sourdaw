@@ -1,4 +1,8 @@
-import { deviceFactoryPresetSources, persistBridgedDeviceParameter } from '#/modules/Arrangement/useCases';
+import {
+    configureBacteriaModAssignmentsProjection,
+    deviceFactoryPresetSources,
+    persistBridgedDeviceParameter,
+} from '#/modules/Arrangement/useCases';
 import {
     applyRuntimeGrinderPreset,
     builtinSynthVoice,
@@ -9,7 +13,7 @@ import {
     registerAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import { readAppliedModulationValue } from '#/modules/Automation/useCases';
-import { bacteriaParameterPersistencePort } from '#/modules/Bacteria/useCases';
+import { bacteriaParameterPersistencePort, resolveNativeBacteriaModAssignments } from '#/modules/Bacteria/useCases';
 import { readAttachedCrumbsInstanceIds } from '#/modules/Crumbs/stores';
 import { markCrumbsEngineAttached, panicCrumbs, retractEveryCrumbsEngineAttachment } from '#/modules/Crumbs/useCases';
 import { crustParameterPersistencePort } from '#/modules/Crust/useCases';
@@ -202,6 +206,7 @@ export function registerDeviceEnginePorts(): void {
     templateDeviceContent.configure(productionPorts.templateDeviceContent);
     storedDrumVoices.configure(productionPorts.storedDrumVoices);
     builtinSynthVoice.configure(productionPorts.builtinSynthVoice);
+    configureBacteriaModAssignmentsProjection(resolveNativeBacteriaModAssignments);
     bacteriaParameterPersistencePort.configure(persistBridgedDeviceParameter);
     crustParameterPersistencePort.configure(persistBridgedDeviceParameter);
     glutenParameterPersistencePort.configure(persistBridgedDeviceParameter);

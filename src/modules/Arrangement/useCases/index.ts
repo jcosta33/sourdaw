@@ -40,6 +40,7 @@ export { setTrackState } from './setTrackState';
 export { setTrackStoreState } from './setTrackStoreState';
 export { resetArrangementStoresForProject } from './resetArrangementStoresForProject';
 export { freezeTrack } from './freezeBounce/freezeTrack';
+export { createTrackFreezeSourceSignature } from './freezeBounce/createTrackFreezeSourceSignature';
 export { resolveBouncedClipEndBeat } from './freezeBounce/resolveBouncedClipEndBeat';
 export { cancelFreezeTrack } from './freezeBounce/cancelFreezeTrack';
 export { unfreezeTrack } from './freezeBounce/unfreezeTrack';
@@ -342,6 +343,9 @@ export { detectSongStructure } from './detectSongStructure';
 export { getFactoryPresets } from './soundPresetLibrary';
 // Published because the composition root registers the factory presets device modules ship.
 export { deviceFactoryPresetSources } from './deviceFactoryPresetSources';
+// Published because the composition root registers the Bacteria modulation projection freeze signatures read.
+export { configureBacteriaModAssignmentsProjection } from './configureBacteriaModAssignmentsProjection';
+export { bacteriaModAssignmentsProjectionPort } from './bacteriaModAssignmentsProjectionPort';
 export { stripSilence } from './stripSilence';
 export { readTransientQuantizeOutcome } from './readTransientQuantizeOutcome';
 export { getBuiltinPlugins } from './getBuiltinPlugins';
@@ -359,6 +363,7 @@ export { getMixRecipeCatalog } from './getMixRecipeCatalog';
 export { getArrangementHandlers } from './getArrangementHandlers';
 export { setDeviceState } from './device/setDeviceState';
 export { applyDevicePatchState } from './device/applyDevicePatchState';
+export { matchesDevicePatchState } from './device/matchesDevicePatchState';
 export { getPlannedDevicePatchState } from './device/getPlannedDevicePatchState';
 export { captureDevicePatchCommitValidation } from './device/captureDevicePatchCommitValidation';
 export { getDevicePatchOwnerIncarnation } from './device/getDevicePatchOwnerIncarnation';

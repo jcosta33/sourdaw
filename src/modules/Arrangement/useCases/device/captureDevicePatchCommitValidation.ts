@@ -7,8 +7,12 @@ import { type HandlerCommitValidation } from '#/utils/handlerContract';
 import { matchesJsonFingerprint } from '#/utils/jsonSemanticEquality';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
-import { projectCapturedDevicePatch } from '../../models/CapturedDevicePatchProjection';
-import { type DevicePatchState } from '../../models/DevicePatchState';
+import {
+    projectCapturedDevicePatch,
+    projectCapturedDevicePatchScoped,
+} from '../../models/CapturedDevicePatchProjection';
+import { type DevicePatchState, type DevicePatchStateFieldScope } from '../../models/DevicePatchState';
+import { type Device } from '../../models/Track';
 import { trackStore } from '../../stores/trackStore';
 
 import { readDevicePatchSnapshot } from './readDevicePatchSnapshot';
@@ -24,6 +28,17 @@ function matchesOwnerFootprint(current: Snapshot | null, before: Snapshot): bool
         current?.track?.kind === before.track?.kind &&
         current?.owners[0]?.device.type === before.owners[0]?.device.type
     );
+}
+
+function matchesWrittenDevice(
+    device: Device,
+    written: DevicePatchState,
+    deviceStateDataKeys: DevicePatchStateFieldScope | undefined
+): boolean {
+    if (deviceStateDataKeys === undefined) {
+        return projectCapturedDevicePatch(device, written, written) !== null;
+    }
+    return projectCapturedDevicePatchScoped(device, written, written, { deviceStateDataKeys }) !== null;
 }
 
 function matchesParameterValues(stored: unknown, parameters: Readonly<DevicePatchState['parameterValues']>): boolean {
@@ -118,7 +133,7 @@ function startWrittenIntentObservation(
             if (
                 !target ||
                 target.track.id !== input.trackId ||
-                !projectCapturedDevicePatch(target.device, written, written)
+                !matchesWrittenDevice(target.device, written, input.deviceStateDataKeys)
             ) {
                 return false;
             }

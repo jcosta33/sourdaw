@@ -6453,6 +6453,7 @@ const schemaDefinitions = [
             before: 792,
             deviceId: 1,
             deviceIds: 2,
+            deviceStateDataKeys: 2,
             label: 1,
             trackId: 1,
         },

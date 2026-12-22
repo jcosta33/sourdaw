@@ -1,3 +1,4 @@
+import { resolveBacteriaFactoryPatchDeviceStateDataKeys } from '#/utils/bacteriaFactoryPatchScope';
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
@@ -118,7 +119,11 @@ export const deviceChainProjectorByActionType: {
     setToasterFactoryKit: (action, devices) => projectToasterFactoryKit(devices, action),
     setToasterMasterGain: null,
     setBacteriaFactoryPatch: (action, devices) =>
-        projectFactoryPatch(devices, { ...action.payload, deviceType: DEVICE_TYPE_IDS.bacteria }),
+        projectFactoryPatch(devices, {
+            ...action.payload,
+            deviceStateDataKeys: resolveBacteriaFactoryPatchDeviceStateDataKeys(action.payload.deviceStateDataKeys),
+            deviceType: DEVICE_TYPE_IDS.bacteria,
+        }),
     setCrustFactoryPreset: null,
     setGlutenFactoryPreset: null,
     setGrinderFactoryPreset: null,

@@ -1,3 +1,4 @@
+import { resolveBacteriaFactoryPatchDeviceStateDataKeys } from '#/utils/bacteriaFactoryPatchScope';
 import { type AppAction, type AppActionType, type HandlerValidationContext } from '#/utils/handlerContract';
 import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
@@ -66,7 +67,7 @@ function toasterKitStep(action: ActionOf<'setToasterFactoryKit'>): PlannedDevice
 }
 
 function bacteriaFactoryPatchStep(action: ActionOf<'setBacteriaFactoryPatch'>): PlannedDeviceWriteStep {
-    const { trackId, deviceId, deviceIds, before, after } = action.payload;
+    const { trackId, deviceId, deviceIds, before, after, deviceStateDataKeys } = action.payload;
     return {
         kind: 'patch',
         trackId,
@@ -76,6 +77,7 @@ function bacteriaFactoryPatchStep(action: ActionOf<'setBacteriaFactoryPatch'>): 
         expectedDeviceType: DEVICE_TYPE_IDS.bacteria,
         expected: before,
         after,
+        deviceStateDataKeys: resolveBacteriaFactoryPatchDeviceStateDataKeys(deviceStateDataKeys),
     };
 }
 

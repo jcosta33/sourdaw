@@ -2,10 +2,14 @@ import { type AppAction } from '#/utils/handlerContract';
 import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 import { valuesEqual } from '#/utils/structuralEquality';
 
-import { projectCapturedDevicePatch, projectCapturedDevicePatchWithMetadata } from './CapturedDevicePatchProjection';
+import {
+    projectCapturedDevicePatch,
+    projectCapturedDevicePatchScoped,
+    projectCapturedDevicePatchWithMetadata,
+} from './CapturedDevicePatchProjection';
 import { clampDeviceParameterValue } from './DeviceParameterLaw';
 import { type PluginDescriptor } from './DeviceParameterTypes';
-import { type DevicePatchState } from './DevicePatchState';
+import { type DevicePatchState, type DevicePatchStateFieldScope } from './DevicePatchState';
 import { type Device } from './Track';
 
 type AddDeviceAction = Extract<AppAction, { type: 'addDevice' }>;
@@ -115,11 +119,12 @@ type FactoryPatchProjection = {
     deviceType: string;
     before: DevicePatchState;
     after: DevicePatchState;
+    deviceStateDataKeys?: DevicePatchStateFieldScope;
 };
 
 export function projectFactoryPatch(
     devices: Device[],
-    { deviceId, deviceIds, deviceType, before, after }: FactoryPatchProjection
+    { deviceId, deviceIds, deviceType, before, after, deviceStateDataKeys }: FactoryPatchProjection
 ): Device[] | null {
     const index = devices.findIndex((device) => device.id === deviceId);
     const current = devices[index];
@@ -132,7 +137,12 @@ export function projectFactoryPatch(
     ) {
         return null;
     }
-    const next = projectCapturedDevicePatch(current, before, after);
+    let next: Device | null;
+    if (deviceStateDataKeys === undefined) {
+        next = projectCapturedDevicePatch(current, before, after);
+    } else {
+        next = projectCapturedDevicePatchScoped(current, before, after, { deviceStateDataKeys });
+    }
     if (!next) {
         return null;
     }

@@ -1,6 +1,15 @@
 import { inject } from '#/infra/di/inject';
 
-import { getBacteriaState, setBacteriaSnapshotValues } from '../../stores/bacteriaStore';
+import {
+    bacteriaStore,
+    getBacteriaState,
+    isBacteriaPatchHydrated,
+    loadBacteriaPatch,
+    markBacteriaPatchHydrated,
+    setBacteriaSnapshotValues,
+} from '../../stores/bacteriaStore';
+import { findProjectDeviceState } from '../findProjectDeviceState';
+import { hydrateBacteriaPatchFromProject } from '../hydrateBacteriaPatchFromProject';
 
 import { bacteriaParamBridgeDependencies } from './bacteriaParamBridgeDependencies';
 import { flattenPatchParams } from './flattenPatchParams';
@@ -13,9 +22,9 @@ export const MORPH_CORNER_COUNT = 4;
  *
  * The write is the owning module's store mutation — the same route every other
  * panel control takes — so the component never touches `bacteriaStore`
- * directly. Like `snapshots` itself (see BacteriaPatch.ts) the captured
- * corners are UI/persistence metadata: nothing here reaches the engine, and
- * the pad's next move is what interpolates them into scalar param writes.
+ * directly. Captured corners persist to project truth via `deviceState`
+ * (`initBacteriaModAssignmentsPersistence`); nothing here reaches the audio
+ * engine until the XY pad interpolates them into scalar param writes.
  */
 export const captureBacteriaSnapshot = inject(bacteriaParamBridgeDependencies)(
     ({ resolveEligibleDeviceWriteTarget: resolveEligibleDeviceWriteTargetFn }) =>
@@ -26,6 +35,18 @@ export const captureBacteriaSnapshot = inject(bacteriaParamBridgeDependencies)(
             }
             if (cornerIndex < 0 || cornerIndex >= MORPH_CORNER_COUNT) {
                 return;
+            }
+            if (!isBacteriaPatchHydrated(deviceId)) {
+                hydrateBacteriaPatchFromProject(deviceId);
+            }
+            if (!(deviceId in (bacteriaStore.value ?? {}))) {
+                const baseline = getBacteriaState(deviceId).patch;
+                loadBacteriaPatch(deviceId, {
+                    ...baseline,
+                    bands: structuredClone(baseline.bands),
+                    snapshots: structuredClone(baseline.snapshots),
+                });
+                markBacteriaPatchHydrated(deviceId, findProjectDeviceState(deviceId));
             }
 
             setBacteriaSnapshotValues(deviceId, cornerIndex, flattenPatchParams(getBacteriaState(deviceId).patch));

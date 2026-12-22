@@ -5,7 +5,11 @@ import { BUILTIN_DEVICE_TYPES } from '#/utils/builtinDeviceTypes';
 import { deviceStateSignatureKind } from '../DeviceStateSignatureByDeviceType';
 
 describe('deviceStateSignatureKind', () => {
-    it.each(BUILTIN_DEVICE_TYPES.map((type) => [type, type === 'grand-boule' ? 'grand-boule-projection' : 'raw']))(
+    const projections: Partial<Record<string, string>> = {
+        bacteria: 'bacteria-projection',
+        'grand-boule': 'grand-boule-projection',
+    };
+    it.each(BUILTIN_DEVICE_TYPES.map((type) => [type, projections[type] ?? 'raw']))(
         'answers %s with %s',
         (type, expected) => {
             expect(deviceStateSignatureKind(type)).toBe(expected);

@@ -5,12 +5,15 @@ import {
     bacteriaStore,
     DEFAULT_BACTERIA_STATE,
     getBacteriaState,
+    getHydratedBacteriaDeviceState,
+    isBacteriaPatchHydrated,
     setBacteriaParam,
     setBacteriaBandParam,
     setBacteriaUiLevel,
     setBacteriaActiveBand,
     setBacteriaActiveModule,
     loadBacteriaPatch,
+    markBacteriaPatchHydrated,
     updateBacteriaMeters,
     type BacteriaState,
 } from '../bacteriaStore';
@@ -269,5 +272,30 @@ describe('updateBacteriaMeters', () => {
         updateBacteriaMeters(DEVICE_A, -1, -2);
 
         expect(bacteriaStore.value?.[DEVICE_A]?.patch.name).toBe('Kept patch');
+    });
+});
+
+describe('isBacteriaPatchHydrated / markBacteriaPatchHydrated', () => {
+    it('tracks hydration and deviceState per device and clears both when the device leaves bacteriaStore', () => {
+        seed(DEVICE_A);
+        seed(DEVICE_B);
+        const deviceStateA = { version: 1, data: { snapshots: [] } };
+        expect(isBacteriaPatchHydrated(DEVICE_A)).toBe(false);
+        expect(isBacteriaPatchHydrated(DEVICE_B)).toBe(false);
+        expect(getHydratedBacteriaDeviceState(DEVICE_A)).toBeUndefined();
+
+        markBacteriaPatchHydrated(DEVICE_A, deviceStateA);
+        expect(isBacteriaPatchHydrated(DEVICE_A)).toBe(true);
+        expect(isBacteriaPatchHydrated(DEVICE_B)).toBe(false);
+        expect(getHydratedBacteriaDeviceState(DEVICE_A)).toBe(deviceStateA);
+
+        const keptState = bacteriaStore.value?.[DEVICE_B];
+        if (!keptState) {
+            throw new Error('Expected DEVICE_B in bacteriaStore');
+        }
+        bacteriaStore.set({ [DEVICE_B]: keptState });
+
+        expect(isBacteriaPatchHydrated(DEVICE_A)).toBe(false);
+        expect(getHydratedBacteriaDeviceState(DEVICE_A)).toBeUndefined();
     });
 });
