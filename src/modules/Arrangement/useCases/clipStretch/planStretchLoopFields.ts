@@ -16,21 +16,22 @@ export const STRETCH_LOOP_KEYS = ['loopLength', 'loopOriginBeat', 'audioLoopPass
 
 /**
  * The loop fields of a clip stretched from its start to `endBeat`, so the whole
- * loop stretches with it (#8996). A stored loop length scales with the clip.
+ * loop stretches with its source (#8996). A source that does not stretch, MIDI
+ * notes or audio with no stretch mode after the edit, is read in its own beats
+ * and keeps every loop field, so the edit repeats it as moving the end would.
  *
- * The two loop anchors are timeline beats on the repeat grid. They scale about
- * the clip start only where the source itself stretches: an unstretched source,
- * like MIDI notes, is read in its own beats, which the stretch does not move.
- * An audio clip with only a beat offset keeps them too, as that offset does not
- * scale either.
+ * Where the source stretches, a stored loop length scales with the clip, loop
+ * on or off. The two loop anchors are timeline beats on the repeat grid and
+ * scale about the clip start while the loop is on. An audio clip with only a
+ * beat offset keeps them, as that offset does not scale either.
  */
 export function planStretchLoopFields(clip: Clip, { endBeat, stretchMode }: StretchResult): StretchLoopFields {
     const factor = (endBeat - clip.startBeat) / (clip.endBeat - clip.startBeat);
-    if (!Number.isFinite(factor) || factor <= 0) {
+    if (!Number.isFinite(factor) || factor <= 0 || !stretchesSource(clip, stretchMode)) {
         return {};
     }
     const fields = scaledLoopLength(clip, factor);
-    if (clip.loopEnabled && stretchesSource(clip, stretchMode)) {
+    if (clip.loopEnabled && clip.audioOffsetSeconds !== undefined) {
         Object.assign(fields, scaledLoopAnchors(clip, factor));
     }
     return fields;
@@ -45,10 +46,7 @@ function scaledLoopLength(clip: Clip, factor: number): StretchLoopFields {
 }
 
 function stretchesSource(clip: Clip, stretchMode: Clip['stretchMode']): boolean {
-    if (clip.type !== 'audio' || clip.audioOffsetSeconds === undefined) {
-        return false;
-    }
-    return stretchMode !== undefined && stretchMode !== 'off';
+    return clip.type === 'audio' && stretchMode !== undefined && stretchMode !== 'off';
 }
 
 function scaledLoopAnchors(clip: Clip, factor: number): StretchLoopFields {

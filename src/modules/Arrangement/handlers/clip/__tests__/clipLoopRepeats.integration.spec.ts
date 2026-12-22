@@ -397,21 +397,40 @@ describe('a looped clip repeats when its end is dragged out', () => {
             expect(readClip()).toStrictEqual(stretched);
         });
 
-        it('scales the length of a MIDI loop and leaves the anchor its notes are read from', async () => {
+        it.each([
+            { name: 'shorter', targetBeats: 2.25, noteCount: 4 },
+            { name: 'longer', targetBeats: 9, noteCount: 14 },
+        ])('fits a MIDI loop $name by repeating the same content', async ({ targetBeats, noteCount }) => {
             seedClip({});
             await enableLoop();
             await trimEnd(EXTENDED_END);
-            await run({ type: 'trimClipStart', payload: { clipId: CLIP_ID, newStartBeat: 0.5 } });
-            const trimmed = readClip();
+            const extended = readClip();
 
-            await run({ type: 'fitClipToBeats', payload: { clipId: CLIP_ID, targetBeats: 8 } });
+            await run({ type: 'fitClipToBeats', payload: { clipId: CLIP_ID, targetBeats } });
             const fitted = readClip();
 
-            expect(fitted.loopLength).toBeCloseTo(TRIPLET_LENGTH * 2, 9);
-            expect(fitted.loopOriginBeat).toBe(trimmed.loopOriginBeat);
+            expect(fitted.endBeat).toBe(targetBeats);
+            expect(fitted.loopLength).toBe(TRIPLET_LENGTH);
+            // Two notes to a pass, at its start and halfway through it.
+            expectBeats(
+                playedNoteBeats(),
+                Array.from({ length: noteCount }, (_, index) => (index * TRIPLET_LENGTH) / 2)
+            );
 
             await stepBack();
-            expect(readClip()).toStrictEqual(trimmed);
+            expect(readClip()).toStrictEqual(extended);
+            await stepForward();
+            expect(readClip()).toStrictEqual(fitted);
+        });
+
+        it('keeps the length of audio that does not stretch', async () => {
+            const extended = await extendAudio({ stretchMode: undefined });
+
+            await run({ type: 'fitClipToBeats', payload: { clipId: CLIP_ID, targetBeats: 9 } });
+
+            expect(readClip().loopLength).toBe(TRIPLET_LENGTH);
+            await stepBack();
+            expect(readClip()).toStrictEqual(extended);
         });
 
         it('keeps the pass grid of a head trimmed off the loop', async () => {
