@@ -27,8 +27,6 @@ import { describeTrackGain } from './plannedActionDescriptions/describeTrackGain
 type DescribePlannedActionInput = {
     action: AppAction;
     context: ProjectContext;
-    /** Every action of the plan `action` belongs to. */
-    actions?: readonly AppAction[];
 };
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
@@ -121,11 +119,7 @@ function describeRenamedSection(action: ActionOf<'renameSection'>): string {
     return `Rename section "${section.name}" to "${action.payload.name}" from beat ${String(section.startBeat)} to beat ${String(section.endBeat)} (${section.id})`;
 }
 
-type PlannedActionDescriber<Type extends AppActionType> = (
-    action: ActionOf<Type>,
-    context: ProjectContext,
-    actions: readonly AppAction[]
-) => string;
+type PlannedActionDescriber<Type extends AppActionType> = (action: ActionOf<Type>, context: ProjectContext) => string;
 
 // Every action type states how it is described: a new action does not compile until it does.
 const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDescriber<Type> } = {
@@ -476,7 +470,7 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     generateBassline: describeFromRegistry,
     replayGeneratedMidi: describeFromRegistry,
     autoOrganizeProject: describeFromRegistry,
-    addChordEvent: (action, context, actions) => describeAddedChord(action, context, actions) ?? describeAction(action),
+    addChordEvent: (action, context) => describeAddedChord(action, context) ?? describeAction(action),
     moveChordEvent: describeFromRegistry,
     updateChordEvent: describeFromRegistry,
     removeChordEvent: describeFromRegistry,
@@ -575,14 +569,10 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     removeOverdubControllers: describeFromRegistry,
 };
 
-function lookup<Type extends AppActionType>(
-    action: ActionOf<Type>,
-    context: ProjectContext,
-    actions: readonly AppAction[]
-): string {
-    return describerByActionType[action.type](action, context, actions);
+function lookup<Type extends AppActionType>(action: ActionOf<Type>, context: ProjectContext): string {
+    return describerByActionType[action.type](action, context);
 }
 
-export function describePlannedAction({ action, context, actions = [action] }: DescribePlannedActionInput): string {
-    return lookup(action, context, actions);
+export function describePlannedAction({ action, context }: DescribePlannedActionInput): string {
+    return lookup(action, context);
 }

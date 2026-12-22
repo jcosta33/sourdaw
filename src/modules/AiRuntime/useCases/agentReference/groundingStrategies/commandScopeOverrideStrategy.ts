@@ -307,7 +307,7 @@ function refusedChordScope(prompt: string, reason: string): CommandScopeOverride
     };
 }
 
-export const METER_COMMAND_NAMES: readonly string[] = [
+const METER_COMMAND_NAMES: readonly string[] = [
     'setTimeSignature',
     'addTimeSignatureChange',
     'removeTimeSignatureChange',

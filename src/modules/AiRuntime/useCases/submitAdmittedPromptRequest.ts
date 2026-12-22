@@ -407,7 +407,7 @@ export async function submitAdmittedPromptRequest(
         }
 
         const actionLabels = planned.result.actions.map((action) =>
-            describePlannedAction({ action, context: planned.context, actions: planned.result.actions })
+            describePlannedAction({ action, context: planned.context })
         );
         const compiled = compileAgentActionExecution({
             actions: planned.result.actions,

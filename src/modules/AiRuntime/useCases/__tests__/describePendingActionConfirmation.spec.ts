@@ -47,9 +47,9 @@ describe('describePendingActionConfirmation', () => {
         });
 
         const expected = [
-            'Add C major chord at bar 1 (1.1.1), length 1.0.0',
-            'Add F major chord at bar 2 (2.1.1), length 1.0.0',
-            'Add G major chord at bar 3 (3.1.1), length 1.0.0',
+            'Add C major chord at bar 1 (1.1.1), length 1.0.0, planned in 4/4',
+            'Add F major chord at bar 2 (2.1.1), length 1.0.0, planned in 4/4',
+            'Add G major chord at bar 3 (3.1.1), length 1.0.0, planned in 4/4',
         ];
         expect(actionLabels).toEqual(expected);
         for (const label of expected) {
@@ -57,7 +57,7 @@ describe('describePendingActionConfirmation', () => {
         }
     });
 
-    it('marks a chord bar beside a meter change as counted in the current meter', () => {
+    it('names the meter a chord was counted in beside a meter change', () => {
         const { actionLabels } = describePendingActionConfirmation({
             actions: [
                 { type: 'setTimeSignature', payload: { numerator: 3, denominator: 4 } },
@@ -67,7 +67,7 @@ describe('describePendingActionConfirmation', () => {
             prompt: 'change to 3/4 and add a C chord at beat 4',
         });
 
-        expect(actionLabels[1]).toBe('Add C major chord at bar 2 (2.1.1), length 1.0.0, counted in the current meter');
+        expect(actionLabels[1]).toBe('Add C major chord at bar 2 (2.1.1), length 1.0.0, planned in 4/4');
     });
 
     it('words a created bus exactly, and as planned when it carries no identity', () => {
