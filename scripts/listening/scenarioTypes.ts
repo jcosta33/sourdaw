@@ -116,18 +116,22 @@ export type ScenarioExpectation =
               kind: 'report';
               event: ReportEvent;
           })
+    // On a rhythm, each `change` window must hold whole repeats of the pattern.
     | (AutomationBase & { kind: 'change'; before: BeatRange; after: BeatRange })
-    // A ramp shorter than about a third of the region (2 * windowBeats) can read as a step.
-    // A level `step` needs sound throughout its region, as silent gaps dominate the fit: use `change` for gaps.
-    // On rhythmic material, windowBeats must be a multiple of twice the pattern's repeat: each outer half
-    // must hold whole repeats. A hit whose tail lasts about as long as the window can read as a step, so
-    // keep the tolerance near 1 dB.
-    // A level `step` down on rhythmic material can be misplaced or read as a ramp, as the first hit after it
-    // can be louder than the tail before it: use `change` there.
-    // On tones below about 40 Hz, or strongly asymmetric waves, a level `step` needs many cycles on each
-    // side; with few, it can be misplaced by some tens of ms or confused with a ramp.
+    // `step` takes level only and is for steady material: it refuses when the level varies around its two
+    // levels by more than 0.15 of the expected step. That refused the late, wrong-sized and ramped steps swept
+    // on rhythms, but does not prove a signal steady. It also refused some true steps on lowpassed noise and
+    // on a 40 Hz tone. On a steady 440 Hz tone and wideband noise, a linear ramp up to about 0.3 of the region
+    // (2 * windowBeats), or an S-shaped one up to about 0.45, still reads as a step.
+    // Use `change` on demos and rhythms.
     // For `change` and `step` alike, an offset that switches on or drifts inside a window counts as sound.
-    | (AutomationBase & { kind: 'step'; atBeat: number; windowBeats: number; maxOffsetMs: number })
+    | (AutomationBase & {
+          kind: 'step';
+          metric: 'levelDb';
+          atBeat: number;
+          windowBeats: number;
+          maxOffsetMs: number;
+      })
     | (ExpectationBase & {
           kind: 'null';
           reference: string;

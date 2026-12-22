@@ -98,6 +98,8 @@ const cutoffStep = (atSeconds: number) => (seconds: number) => (seconds < atSeco
 
 const tone = () => sine(4, 440, 0.25);
 const hiss = () => noise(4, 0.5, 11);
+/** A step verdict whose only failure is the spread of the level around its two levels. */
+const ONLY_UNSTEADY = /failed: too unsteady to place a step [^;]*: use change$/u;
 
 describe('change in level', () => {
     const doubled = () => shaped(tone(), stepGain(2));
@@ -195,10 +197,10 @@ describe('windows that prove nothing never pass', () => {
         expect(result.message).toContain('non-finite');
     });
 
-    it.each(['levelDb', 'centroidOctaves'])('fails a %s step over digital silence', (metric) => {
+    it('fails a step over digital silence', () => {
         const result = judge([new Float32Array(secondsToSample(4))], {
             ...STEP,
-            metric,
+            metric: 'levelDb',
             expected: 1,
             tolerance: 0.5,
             maxOffsetMs: 30,
@@ -262,13 +264,15 @@ describe('step in level', () => {
     // Each outer half is half as long as a side, so it cuts the gate mid-cycle and needs 1 dB.
     const halved = { ...gated, tolerance: 1 };
 
-    it('passes a step under 16th-note gating with 20 dB gaps', () => {
+    it('refuses a step under 16th-note gating with 20 dB gaps, which change measures', () => {
         const signal = shaped(tone(), (seconds) => shallowGate(seconds) * stepGain(2)(seconds));
 
         const result = judge([signal], halved);
+        const change = judge([signal], { ...CHANGE, metric: 'levelDb', expected: 6.02, tolerance: 0.1 });
 
         expect(result.message).toContain('split at 2.000 s');
-        expect(result.status).toBe('pass');
+        expect(result.message).toMatch(ONLY_UNSTEADY);
+        expect(change.status).toBe('pass');
     });
 
     it('fails that gated signal without its step at the same 1 dB tolerance', () => {
@@ -303,35 +307,92 @@ describe('step in level', () => {
     });
 });
 
-describe('step in spectral centroid', () => {
-    const centroid = { ...STEP, metric: 'centroidOctaves', expected: 0.7, tolerance: 0.15, maxOffsetMs: 50 };
+describe('step on unsteady material', () => {
+    const BEAT_SECONDS = 60 / 84;
+    const AT_SECONDS = 4 * BEAT_SECONDS;
+    type Accent = { bed: number; decay: number; stepDb: number; late?: number };
 
-    it('passes a cutoff step at the predicted beat', () => {
-        const result = judge([lowpassed(hiss(), cutoffStep(2))], centroid);
+    /** A 440 Hz tone accented on every beat, stepping `late` seconds after beat 4. */
+    function accented({ bed, decay, stepDb, late = 0 }: Accent): Float32Array {
+        return Float32Array.from({ length: secondsToSample(8 * BEAT_SECONDS) }, (_, index) => {
+            const seconds = index / SAMPLE_RATE;
+            const envelope = bed + 0.8 * Math.exp(-(seconds % BEAT_SECONDS) / decay);
+            const gain = seconds < AT_SECONDS + late ? 1 : 10 ** (stepDb / 20);
+            return 0.3 * Math.sin(2 * Math.PI * 440 * seconds) * envelope * gain;
+        });
+    }
+
+    const step = { ...STEP, metric: 'levelDb', atBeat: 4, windowBeats: 2, expected: 6, tolerance: 1 };
+    const deep = { bed: 0.1, decay: 0.08 };
+
+    it('does not pass an 8.5 dB step that reads as 6', () => {
+        const result = judge([accented({ ...deep, stepDb: 8.5 })], { ...step, maxOffsetMs: 100 });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('failed: too unsteady to place a step');
+    });
+
+    it('refuses a true step on that rhythm, naming change as the way to check it', () => {
+        const result = judge([accented({ ...deep, stepDb: 6 })], { ...step, maxOffsetMs: 100 });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toMatch(/too unsteady to place a step \(varies by .+ dB.+\): use change/u);
+    });
+
+    it('does not pass a step 40 ms past its limit on a shallow accent', () => {
+        const signal = accented({ bed: 0.5, decay: 0.03, stepDb: 6, late: 0.07 });
+
+        const result = judge([signal], { ...step, maxOffsetMs: 30 });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('failed: too unsteady to place a step');
+    });
+
+    it('is measured by change over whole repeats, which tells 6 dB from 8.5', () => {
+        const signal = accented({ ...deep, stepDb: 6 });
+        const change = { ...CHANGE, metric: 'levelDb', before: [2, 4], after: [4, 6], tolerance: 0.1 };
+
+        const right = judge([signal], { ...change, expected: 6 });
+        const wrong = judge([signal], { ...change, expected: 8.5 });
+
+        expect(right.status).toBe('pass');
+        expect(wrong.status).toBe('fail');
+    });
+
+    // An 8 Hz sine of `depth` dB varies by about 0.71 of it; 0.15 of a 6.02 dB step is 0.9 dB.
+    const trembling = (depth: number) =>
+        shaped(tone(), (seconds) => 10 ** ((depth * Math.sin(2 * Math.PI * 8 * seconds)) / 20) * stepGain(2)(seconds));
+    const tremolo = { ...STEP, metric: 'levelDb', expected: 6.02, tolerance: 1, maxOffsetMs: 100 };
+
+    it('passes a step on a tremolo just inside the limit', () => {
+        const result = judge([trembling(1.1)], tremolo);
 
         expect(result.status).toBe('pass');
     });
 
-    it('fails the same cutoff step 200 ms late', () => {
-        const result = judge([lowpassed(hiss(), cutoffStep(2.2))], { ...centroid, tolerance: 0.5 });
+    it('refuses a step on a tremolo just outside the limit, on that alone', () => {
+        const result = judge([trembling(1.5)], tremolo);
 
         expect(result.status).toBe('fail');
-        expect(result.message).toContain('failed: offset');
+        expect(result.message).toMatch(/failed: too unsteady to place a step [^,]+, limit 0\.90 dB\): use change$/u);
     });
 
-    it('fails a cutoff sweep over the whole region as a ramp', () => {
-        const sweep = (seconds: number) => 500 * 2 ** Math.min(1, Math.max(0, (seconds - 1) / 2));
+    const steadySources = [
+        ['a 440 Hz sine', tone],
+        ['wideband noise', hiss],
+    ] as const;
+    const regions = [
+        ['the shortest region', { windowBeats: 0.15, maxOffsetMs: 20 }],
+        ['four beats', { windowBeats: 1.4, maxOffsetMs: 30 }],
+    ] as const;
+    const steadySteps = steadySources.flatMap(([source, make]) =>
+        regions.map(([region, limits]) => ({ source, make, region, limits }))
+    );
 
-        const result = judge([lowpassed(hiss(), sweep)], { ...centroid, tolerance: 0.6, maxOffsetMs: 400 });
+    it.each(steadySteps)('passes a true 6 dB step on $source in $region', ({ make, limits }) => {
+        const signal = shaped(make(), stepGain(2));
 
-        expect(result.status).toBe('fail');
-        expect(result.message).toContain('failed: ramp');
-    });
-
-    it('passes a cutoff step under 16th-note gating, skipping the silent frames', () => {
-        const signal = shaped(lowpassed(hiss(), cutoffStep(2)), gate);
-
-        const result = judge([signal], centroid);
+        const result = judge([signal], { ...STEP, metric: 'levelDb', expected: 6.02, tolerance: 1, ...limits });
 
         expect(result.status).toBe('pass');
     });
@@ -417,11 +478,11 @@ describe('one hit on the predicted beat', () => {
     });
 
     // The dip fills enough of the after side to pass as its change; only the second half of that side shows it.
-    it('does not pass a 930 ms dip that recovers, on the outer halves alone', () => {
+    it('does not pass a 930 ms dip that recovers, on its outer halves and its unsteadiness', () => {
         const result = judge([dipped(0.93)], halving);
 
         expect(result.status).toBe('fail');
-        expect(result.message).toMatch(/failed: outer-half change \(-4\.\d\d dB\) \[[^\]]*\]$/u);
+        expect(result.message).toMatch(/failed: outer-half change \(-4\.\d\d dB\), too unsteady [^;]*: use change$/u);
     });
 
     it('cannot judge a step whose outer halves are shorter than one analysis frame', () => {
@@ -508,20 +569,6 @@ describe('a constant offset is not sound', () => {
             expected: 6.02,
             tolerance: 0.3,
             maxOffsetMs: 30,
-        });
-
-        expect(result.status).toBe('pass');
-    });
-
-    it('passes a real cutoff step carrying a constant DC offset', () => {
-        const signal = Float32Array.from(lowpassed(hiss(), cutoffStep(2)), (value) => value + 0.2);
-
-        const result = judge([signal], {
-            ...STEP,
-            metric: 'centroidOctaves',
-            expected: 0.7,
-            tolerance: 0.15,
-            maxOffsetMs: 50,
         });
 
         expect(result.status).toBe('pass');
@@ -638,38 +685,24 @@ describe('channels and weighting', () => {
 });
 
 describe('gated material', () => {
-    it('passes a cutoff step under gating with a noise floor in its gaps', () => {
-        const gated = shaped(lowpassed(hiss(), cutoffStep(2)), gate);
-        const floor = noise(4, 0.0002, 5);
-        const signal = Float32Array.from(gated, (value, index) => value + floor[index]!);
-
-        const result = judge([signal], {
-            ...STEP,
-            metric: 'centroidOctaves',
-            expected: 0.7,
-            tolerance: 0.15,
-            maxOffsetMs: 50,
-        });
-
-        expect(result.status).toBe('pass');
-    });
-
     /** 40% of each 125 ms sounding, doubled from beat 2.8. */
     const fortyDuty = (gap: number) =>
         shaped(tone(), (seconds) => (seconds % 0.125 < 0.05 ? 1 : gap) * stepGain(2)(seconds));
     const level = { ...STEP, metric: 'levelDb', expected: 6.02, tolerance: 1, maxOffsetMs: 70 };
 
-    it('passes a real step under a 40% duty gate with 20 dB gaps', () => {
+    it('refuses a step under a 40% duty gate with 20 dB gaps, which change measures', () => {
         const result = judge([fortyDuty(0.1)], level);
+        const change = judge([fortyDuty(0.1)], { ...CHANGE, metric: 'levelDb', expected: 6.02, tolerance: 0.1 });
 
-        expect(result.status).toBe('pass');
+        expect(result.message).toMatch(ONLY_UNSTEADY);
+        expect(change.status).toBe('pass');
     });
 
     it('names neither a change nor a ramp failure for a 40% duty step with silent gaps', () => {
         const result = judge([fortyDuty(0)], level);
 
         expect(result.message).toContain('levelDb change +');
-        expect(result.message).not.toMatch(/failed: .*(change|ramp)/u);
+        expect(result.message).not.toMatch(/failed: .*(change \(|ramp \()/u);
     });
 
     it('measures that 40% duty signal with silent gaps as a change', () => {
@@ -773,29 +806,33 @@ describe('level falling from loud to quiet', () => {
         expect(result.message).toContain('failed: ramp');
     });
 
-    it('passes a downward step under 16th-note gating with 20 dB gaps', () => {
+    it('refuses a downward step under 16th-note gating with 20 dB gaps, which change measures', () => {
         const signal = shaped(tone(), (seconds) => shallowGate(seconds) * halving(seconds));
 
         const result = judge([signal], down);
+        const change = judge([signal], { ...level, expected: -6.02, tolerance: 0.1 });
 
-        expect(result.status).toBe('pass');
+        expect(result.message).toMatch(ONLY_UNSTEADY);
+        expect(change.status).toBe('pass');
     });
 
     /** 40% of each 125 ms sounding, halved from beat 2.8. */
     const fortyDutyDown = (gap: number) =>
         shaped(tone(), (seconds) => (seconds % 0.125 < 0.05 ? 1 : gap) * halving(seconds));
 
-    it('passes a downward step under a 40% duty gate with 20 dB gaps', () => {
+    it('refuses a downward step under a 40% duty gate with 20 dB gaps, which change measures', () => {
         const result = judge([fortyDutyDown(0.1)], down);
+        const change = judge([fortyDutyDown(0.1)], { ...level, expected: -6.02, tolerance: 0.1 });
 
-        expect(result.status).toBe('pass');
+        expect(result.message).toMatch(ONLY_UNSTEADY);
+        expect(change.status).toBe('pass');
     });
 
     it('names neither a change nor a ramp failure for a downward 40% duty step with silent gaps', () => {
         const result = judge([fortyDutyDown(0)], down);
 
         expect(result.message).toContain('levelDb change -');
-        expect(result.message).not.toMatch(/failed: .*(change|ramp)/u);
+        expect(result.message).not.toMatch(/failed: .*(change \(|ramp \()/u);
     });
 
     it('measures that downward 40% duty signal with silent gaps as a change', () => {
@@ -828,12 +865,30 @@ describe('step on a very low tone', () => {
         { frequency: 27.5, change: 6, phase: 0.63 },
         { frequency: 27.5, change: -6, phase: 2.52 },
         { frequency: 27.5, change: -6, phase: 2.52, offset: 0.3 },
+    ])('passes only the on-time step: %o', (signal) => {
+        const { onTime, late, ramped } = judgeThree(signal);
+
+        expect(onTime.status).toBe('pass');
+        expect(late.status).toBe('fail');
+        expect(ramped.status).toBe('fail');
+    });
+
+    // At 30 Hz the frames ripple by more than the share of a 3 dB step that the check allows.
+    it.each<LowStep>([
         { frequency: 30, change: 3, phase: 0.63 },
         { frequency: 30, change: 3, phase: 2.52 },
         { frequency: 30, change: -3, phase: 0.63 },
         { frequency: 30, change: -3, phase: 1.89 },
         { frequency: 30, change: -3, phase: 2.52 },
-    ])('passes only the on-time step: %o', (signal) => {
+    ])('refuses the on-time step as too unsteady: %o', (signal) => {
+        const { onTime, late, ramped } = judgeThree(signal);
+
+        expect(onTime.message).toMatch(ONLY_UNSTEADY);
+        expect(late.status).toBe('fail');
+        expect(ramped.status).toBe('fail');
+    });
+
+    function judgeThree(signal: LowStep) {
         const { change } = signal;
         const size = Math.abs(change);
         const stepAt = (at: number) => (seconds: number) => (seconds < at === change > 0 ? -size : 0);
@@ -852,10 +907,8 @@ describe('step on a very low tone', () => {
             maxOffsetMs: 200,
         });
 
-        expect(onTime.status).toBe('pass');
-        expect(late.status).toBe('fail');
-        expect(ramped.status).toBe('fail');
-    });
+        return { onTime, late, ramped };
+    }
 });
 
 describe('a constant offset that moves between the windows', () => {
@@ -960,20 +1013,25 @@ describe('step on rhythmic material', () => {
         maxOffsetMs: 30,
     };
 
-    it('passes a step over two repeats a side', () => {
-        const result = judge([shaped(groove(), stepGain(AT_SECONDS))], step);
+    it('refuses a step over two repeats a side, which change measures', () => {
+        const signal = shaped(groove(), stepGain(AT_SECONDS));
+        const windows = { before: [2, 4], after: [4, 6] };
 
-        expect(result.status).toBe('pass');
+        const result = judge([signal], step);
+        const change = judge([signal], { ...CHANGE, ...windows, metric: 'levelDb', expected: 6.02, tolerance: 0.1 });
+
+        expect(result.message).toMatch(ONLY_UNSTEADY);
+        expect(change.status).toBe('pass');
     });
 
     // The kick after a downward step is louder than the tail before it, so the best split lands past it.
-    it('places the same step downward late, and fails on its offset alone', () => {
+    it('places the same step downward late, and fails on its offset and its unsteadiness', () => {
         const signal = shaped(groove(), (seconds) => (seconds < AT_SECONDS ? 2 : 1));
 
         const result = judge([signal], { ...step, expected: -6.02 });
 
         expect(result.message).toContain('offset +171 ms');
-        expect(result.message).toMatch(/failed: offset$/u);
+        expect(result.message).toMatch(/failed: offset, too unsteady [^;]*: use change$/u);
     });
 
     it('fails the same rhythm without the step', () => {
@@ -982,12 +1040,11 @@ describe('step on rhythmic material', () => {
         expect(result.status).toBe('fail');
     });
 
-    it('hints at the window length when a side does not split into whole repeats', () => {
+    it('refuses a side that does not split into whole repeats on its outer halves too', () => {
         const result = judge([shaped(groove(), stepGain(AT_SECONDS))], { ...step, windowBeats: 3 });
 
         expect(result.status).toBe('fail');
-        expect(result.message).toContain('outer-half change (');
-        expect(result.message).toContain('on a rhythm, windowBeats must be a multiple of twice its repeat');
+        expect(result.message).toMatch(/failed: outer-half change \([^)]*\), too unsteady [^;]*: use change$/u);
     });
 });
 

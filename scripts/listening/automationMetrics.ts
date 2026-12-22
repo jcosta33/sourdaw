@@ -16,12 +16,8 @@ import type { AutomationMetric, Scenario, ScenarioExpectation } from './scenario
 const STEP_LEVEL_FLOOR_DB = -120;
 const LEVEL_FRAME_SECONDS = 0.02;
 const CENTROID_HOP = FRAME_SIZE / 2;
-/** A two-level fit and a line are only told apart with at least this many frames. */
-const MIN_SERIES_FRAMES = 4;
 /** Mean power of -100 dBFS: a window below it is silent. */
 const SILENT_POWER = 1e-10;
-/** Centroid frames more than 40 dB below the loudest of a step region are left out of its series. */
-const QUIET_FRAME_POWER_RATIO = 1e-4;
 
 type Capture = { channels: Channels; length: number; sampleRate: number };
 type Seconds = { from: number; to: number };
@@ -38,9 +34,11 @@ export type AutomationResult =
           change: number;
           /** The change between the first half of the before side and the second half of the after side. */
           outerChange: number;
-          /** Summed squared error of the best two-level fit and of a straight line, in metric units squared. */
+          /** Summed squared error of the best two-level fit and of a straight line, in dB squared. */
           stepError: number;
           lineError: number;
+          /** RMS distance of the series from the two levels, in dB. */
+          spread: number;
       };
 
 function samplesOf(capture: Capture, window: Seconds): Measured<Samples> {
@@ -100,11 +98,10 @@ function frameStarts({ start, end }: Samples): number[] {
 }
 
 /**
- * Power-weighted spectral centroid over the Hann frames of the range, 0 when there is none, and the
- * spectral power it was weighted by. A centroid below about 100 Hz is unreliable at any sample rate,
- * more so above 48 kHz, where the bins are wider.
+ * Power-weighted spectral centroid over the Hann frames of the range, 0 when there is none. A centroid
+ * below about 100 Hz is unreliable at any sample rate, more so above 48 kHz, where the bins are wider.
  */
-function spectrumOf(capture: Capture, range: Samples): { centroidHz: number; power: number } {
+function spectralCentroidHz(capture: Capture, range: Samples): number {
     const window = hannWindow();
     const real = new Float64Array(FRAME_SIZE);
     const imag = new Float64Array(FRAME_SIZE);
@@ -125,7 +122,7 @@ function spectrumOf(capture: Capture, range: Samples): { centroidHz: number; pow
             }
         }
     }
-    return { centroidHz: total > 0 ? weighted / total : 0, power: total };
+    return total > 0 ? weighted / total : 0;
 }
 
 /** A window's value in the metric's own unit: dBFS, or log2 of the centroid in Hz. */
@@ -141,7 +138,7 @@ function windowValue(capture: Capture, window: Seconds, metric: AutomationMetric
     if (metric === 'levelDb') {
         return { ok: true, value: 10 * Math.log10(power) };
     }
-    const centroid = spectrumOf(capture, samples).centroidHz;
+    const centroid = spectralCentroidHz(capture, samples);
     if (!(centroid > 0)) {
         return { ok: false, reason: 'has no spectral content above DC, so the centroid is undefined' };
     }
@@ -190,19 +187,6 @@ function levelSeries(capture: Capture, region: Samples): Point[] {
         points.push({ seconds: middleSeconds(capture, frame), value: Math.max(STEP_LEVEL_FLOOR_DB, db) });
     }
     return points;
-}
-
-/** Faint noise in the gaps of a gated part has its own centroid, so quiet frames are left out. */
-function centroidSeries(capture: Capture, region: Samples): Point[] {
-    const frames: Array<{ seconds: number; centroidHz: number; power: number }> = [];
-    for (let start = region.start; start + FRAME_SIZE <= region.end; start += CENTROID_HOP) {
-        const frame = { start, end: start + FRAME_SIZE };
-        frames.push({ seconds: middleSeconds(capture, frame), ...spectrumOf(capture, frame) });
-    }
-    const quietest = Math.max(...frames.map((frame) => frame.power)) * QUIET_FRAME_POWER_RATIO;
-    return frames
-        .filter((frame) => frame.power >= quietest && frame.centroidHz > 0)
-        .map((frame) => ({ seconds: frame.seconds, value: Math.log2(frame.centroidHz) }));
 }
 
 function squaredError(values: readonly number[]): number {
@@ -272,11 +256,7 @@ function measureStep(capture: Capture, expectation: StepExpectation, region: Sec
     if (!outer.ok) {
         return { kind: 'unavailable', reason: outer.reason };
     }
-    const series = expectation.metric === 'levelDb' ? levelSeries : centroidSeries;
-    const points = series(capture, samples);
-    if (points.length < MIN_SERIES_FRAMES) {
-        return { kind: 'unavailable', reason: `the step region holds only ${points.length} sounding frame(s)` };
-    }
+    const points = levelSeries(capture, samples);
     const split = bestSplit(points);
     return {
         kind: 'step',
@@ -286,6 +266,7 @@ function measureStep(capture: Capture, expectation: StepExpectation, region: Sec
         outerChange: outer.change,
         stepError: split.error,
         lineError: lineError(points),
+        spread: Math.sqrt(split.error / points.length),
     };
 }
 

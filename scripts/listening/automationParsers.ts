@@ -77,13 +77,25 @@ export function parseChange(source: Record<string, unknown>, path: string, error
     return { kind: 'change' as const, ...common, metric, before, after, expected, tolerance };
 }
 
-/** Level frames are this long and centroid frames overlap by half, so a split is placed to about this. */
+/** Level frames are this long, so a split is placed to about this. */
 const STEP_TIMING_MS = 20;
+
+/** A centroid varies too much from frame to frame to place a step, so `step` takes level alone. */
+function readStepMetric(source: Record<string, unknown>, path: string, errors: Errors): 'levelDb' | undefined {
+    const metric = readEnum(source, 'metric', path, errors, AUTOMATION_METRICS);
+    if (metric === 'centroidOctaves') {
+        const substitute =
+            'for a centroid use a change whose before window ends at the event and whose after window starts within the timing tolerance';
+        fail(errors, `${path}/metric`, `must be levelDb: ${substitute}`);
+        return undefined;
+    }
+    return metric;
+}
 
 export function parseStepExpectation(source: Record<string, unknown>, path: string, errors: Errors, common: Common) {
     const keys = ['kind', 'id', 'capture', 'metric', 'atBeat', 'windowBeats', 'expected', 'tolerance'];
     readObject(source, path, [...keys, 'maxOffsetMs'], errors);
-    const metric = readEnum(source, 'metric', path, errors, AUTOMATION_METRICS);
+    const metric = readStepMetric(source, path, errors);
     const atBeat = readNumber(source, 'atBeat', path, errors, 'nonNegative');
     const windowBeats = readNumber(source, 'windowBeats', path, errors, 'positive');
     const expected = readNumber(source, 'expected', path, errors, 'finite');

@@ -10,6 +10,9 @@ export type AutomationCheck = { passed: boolean; message: string; timestamps: nu
 
 const CHANGE_UNITS: Record<AutomationMetric, string> = { levelDb: 'dB', centroidOctaves: 'octaves' };
 
+/** The largest of the shares swept (0.1, 0.15, 0.2) at which no late, wrong-sized or ramped step passed. */
+const MAX_SPREAD_SHARE = 0.15;
+
 function signed(value: number, digits: number): string {
     return `${value >= 0 ? '+' : ''}${value.toFixed(digits)}`;
 }
@@ -56,8 +59,14 @@ export function checkStep(expectation: StepExpectation, result: AutomationResult
     }
     // One decaying hit moves the whole after side but not its second half.
     if (!within(result.outerChange, expectation)) {
-        const hint = 'on a rhythm, windowBeats must be a multiple of twice its repeat';
-        failed.push(`outer-half change (${signed(result.outerChange, 2)} ${unit}) [${hint}]`);
+        failed.push(`outer-half change (${signed(result.outerChange, 2)} ${unit})`);
+    }
+    // Material that varies about as much as the step leaves the split, and so the timing, to chance.
+    const limit = MAX_SPREAD_SHARE * Math.abs(expectation.expected);
+    if (!(result.spread <= limit)) {
+        const varies = `varies by ${result.spread.toPrecision(2)} ${unit} around the two levels`;
+        const bound = `limit ${limit.toPrecision(2)} ${unit}`;
+        failed.push(`too unsteady to place a step (${varies}, ${bound}): use change`);
     }
     // A steady ramp also splits best in the middle; only a step is fitted better by two levels than by a line.
     if (!(result.stepError < result.lineError)) {

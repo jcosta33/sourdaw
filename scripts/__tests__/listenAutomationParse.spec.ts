@@ -33,7 +33,7 @@ const STEP = {
     kind: 'step',
     id: 'jumped',
     capture: 'mix',
-    metric: 'centroidOctaves',
+    metric: 'levelDb',
     atBeat: 12,
     windowBeats: 2,
     expected: 1,
@@ -116,6 +116,14 @@ describe('automation expectations', () => {
 
         expect(errors).toContain('/expectations/0/expected: a step needs a nonzero size');
         expect(errors).not.toContain('/expectations/0/tolerance');
+    });
+
+    it('refuses a centroid step, saying which change checks it instead', () => {
+        const errors = errorsOf({ ...STEP, metric: 'centroidOctaves' });
+
+        expect(errors).toContain('/expectations/0/metric: must be levelDb');
+        expect(errors).toContain('use a change whose before window ends at the event');
+        expect(errorsOf({ ...CHANGE, metric: 'centroidOctaves' })).toBe('');
     });
 
     it('still refuses a pass/fail discontinuity check on a demo and points to both reports', () => {
