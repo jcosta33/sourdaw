@@ -110,7 +110,7 @@ function refusalBeforeSnapshot(selection: OpenSelection): ExportRefusal | null {
  * or branch, or the project going into repair, does.
  */
 async function packSnapshot(snapshot: ProjectSnapshot, selection: OpenSelection): Promise<PackedProject | Refused> {
-    const interruption = (): ExportRefusal | null => {
+    function interruption(): ExportRefusal | null {
         if (agentProjectRepairStateStore.value !== null) {
             return 'needs-repair';
         }
@@ -118,7 +118,7 @@ async function packSnapshot(snapshot: ProjectSnapshot, selection: OpenSelection)
             return 'project-changed';
         }
         return null;
-    };
+    }
     // Both taken before the first await: the audio as it is now, and a copy of
     // the project that no later write to a live store can reach.
     const audio = openCachedAudioBufferExport({ bufferIds: [...snapshot.audioBufferIds] });
