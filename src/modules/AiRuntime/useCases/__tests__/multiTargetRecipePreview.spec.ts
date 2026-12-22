@@ -6,6 +6,7 @@ import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomer
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { type renderTrackSubgraphOffline } from '#/modules/AudioEngine/useCases';
+import { clearAgentMeasurementArtifacts, getAgentMeasurementArtifacts } from '#/modules/AudioRendering/useCases';
 import { undoHistoryStore } from '#/modules/Command/stores';
 import { captureProjectRevision } from '#/modules/CrdtDocument/useCases';
 
@@ -335,6 +336,35 @@ describe('a measured preview of several retained recipes', () => {
             expect(undoHistoryStore.value).toEqual(before.undo);
         }
     );
+
+    it('keeps no audio from a preview that stops after an earlier batch was measured', async () => {
+        // The shorter prefix renders each target live and previewed; the whole batch's first render then fails.
+        const rendersPerBatch = 2 * TARGETS.length;
+        const sounding = audio.renderTrackSubgraphOffline.getMockImplementation();
+        if (sounding === undefined) {
+            throw new Error('The spec’s render engine is not set up.');
+        }
+        let renders = 0;
+        audio.renderTrackSubgraphOffline.mockImplementation(async (input) => {
+            renders += 1;
+            if (renders > rendersPerBatch) {
+                throw new Error('The render engine stopped.');
+            }
+            return sounding(input);
+        });
+        clearAgentMeasurementArtifacts();
+
+        const { planned } = await planHarshBackingVocals({
+            source: { recipeCallIds: ['dark-l', 'dark-r'] },
+            adopted: ['dark-l', 'dark-r'],
+        });
+
+        expect(renders).toBeGreaterThan(rendersPerBatch);
+        expect(planned.applicationToolReceipts?.find(({ callId }) => callId === 'harsh-preview')?.status).not.toBe(
+            'success'
+        );
+        expect(getAgentMeasurementArtifacts()).toEqual([]);
+    });
 
     it('still refuses as incomparable a preview missing one target’s recipe when the proposal holds both', async () => {
         const { planned, state, evaluation } = await planHarshBackingVocals({

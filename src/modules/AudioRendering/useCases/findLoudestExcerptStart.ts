@@ -1,8 +1,16 @@
+/** Indexed loops: a callback per sample froze the app for seconds on a long stereo render. */
 function sumOfSquares(channels: readonly Float32Array[], start: number, end: number): number {
-    return channels.reduce(
-        (total, channel) => total + channel.subarray(start, end).reduce((sum, sample) => sum + sample * sample, 0),
-        0
-    );
+    let total = 0;
+    for (const channel of channels) {
+        const stop = Math.min(end, channel.length);
+        let sum = 0;
+        for (let frame = start; frame < stop; frame++) {
+            const sample = channel[frame] ?? 0;
+            sum += sample * sample;
+        }
+        total += sum;
+    }
+    return total;
 }
 
 /**

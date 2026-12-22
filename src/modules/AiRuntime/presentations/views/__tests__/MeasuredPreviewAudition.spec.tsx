@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
     stop: vi.fn(),
     selections: [] as readonly string[][],
     excerptSeconds: null as number | null,
+    /** Targets listed after Drums: a playable one has no reason. */
+    otherTargets: [] as readonly { targetId: string; targetName: string; reason: string | null }[],
 }));
 vi.mock('../../../useCases/startMeasuredPreviewAudition', () => ({
     startMeasuredPreviewAudition: mocks.start,
@@ -37,6 +39,14 @@ vi.mock('../../../useCases/getMeasuredPreviewAuditionView', () => ({
                     excerptSeconds: mocks.excerptSeconds,
                     reason: available ? null : 'Re-preview the selected actions to obtain their exact measured audio.',
                 },
+                ...mocks.otherTargets.map((target) => ({
+                    ...target,
+                    available: target.reason === null,
+                    baselineLufs: -12,
+                    proposalLufs: -12,
+                    matchedLufs: -12,
+                    excerptSeconds: null,
+                })),
             ],
         };
     },
@@ -49,6 +59,7 @@ describe('connected measured audition controls', () => {
         vi.clearAllMocks();
         mocks.selections = [];
         mocks.excerptSeconds = null;
+        mocks.otherTargets = [];
         mocks.start.mockResolvedValue({ status: 'playing' });
         mocks.stop.mockResolvedValue({ status: 'stopped' });
     });
@@ -72,6 +83,33 @@ describe('connected measured audition controls', () => {
         expect(mocks.start).toHaveBeenLastCalledWith({
             confirmationId: 'pending',
             targetId: 'drums',
+            side: 'preview',
+            selectedIntentGroupIds: ['gain', 'trim'],
+            surface: 'chat',
+        });
+    });
+
+    it('plays the chosen target, and shows why an unplayable one cannot be heard', async () => {
+        mocks.otherTargets = [
+            { targetId: 'bass', targetName: 'Bass', reason: 'This part is silent.' },
+            { targetId: 'keys', targetName: 'Keys', reason: null },
+        ];
+        render(<MeasuredPreviewAudition {...input} />);
+        const target = screen.getByRole('combobox', { name: 'Audition target' });
+
+        fireEvent.change(target, { target: { value: 'bass' } });
+
+        expect(screen.getByText('This part is silent.')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Baseline' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Proposal' })).toBeDisabled();
+
+        fireEvent.change(target, { target: { value: 'keys' } });
+        await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Proposal' })));
+
+        expect(screen.queryByText('This part is silent.')).toBeNull();
+        expect(mocks.start).toHaveBeenCalledExactlyOnceWith({
+            confirmationId: 'pending',
+            targetId: 'keys',
             side: 'preview',
             selectedIntentGroupIds: ['gain', 'trim'],
             surface: 'chat',

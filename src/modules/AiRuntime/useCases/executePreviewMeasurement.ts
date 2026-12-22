@@ -356,7 +356,7 @@ function retainAuditionPairs(input: ExecutePreviewMeasurementInput, whole: Measu
         return;
     }
     for (const [index, [baseline, preview]] of whole.pairs.entries()) {
-        const audition = whole.targets[index]!.audition;
+        const audition = whole.targets[index]?.audition;
         if (audition === undefined || !hasAuditionLoudness(audition)) {
             continue;
         }

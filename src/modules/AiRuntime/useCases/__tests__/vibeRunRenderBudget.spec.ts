@@ -6,7 +6,12 @@ import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomer
 import { adjustmentLayerStore, type AdjustmentLayer } from '#/modules/Arrangement/stores';
 import { measureAgentScopeRender } from '#/modules/AudioAnalysis/useCases';
 import { type renderTrackSubgraphOffline } from '#/modules/AudioEngine/useCases';
-import { getAgentMeasurementArtifacts, retainAgentAuditionPair } from '#/modules/AudioRendering/useCases';
+import * as audioRenderingUseCases from '#/modules/AudioRendering/useCases';
+import {
+    clearAgentMeasurementArtifacts,
+    getAgentMeasurementArtifacts,
+    retainAgentAuditionPair,
+} from '#/modules/AudioRendering/useCases';
 import { registerHandlerMap } from '#/modules/Command/stores';
 import { captureProjectRevision } from '#/modules/CrdtDocument/useCases';
 import { getProjectHandlers } from '#/modules/Project/useCases';
@@ -222,7 +227,17 @@ describe('the render count of a vibe run', () => {
                 const index = DRUM_KIT.findIndex((track) => track.id === input.targetTrackId);
                 return renderVibeTimeline(input, () => 1 - index * 0.2);
             });
+            const retain = vi.spyOn(audioRenderingUseCases, 'retainAgentAuditionPair');
             await readExecutedRenders(['warm']);
+            const kept = retain.mock.calls.map(([input]) => input);
+            // All three targets of the batch share the store.
+            expect(kept.map((input) => input.pairsSharing)).toEqual([3, 3, 3]);
+            // Every target changes in the whole batch, so a candidate whose sides are the same audio is a
+            // shorter prefix's render, taken before that target changed.
+            const candidates = kept.flatMap((input) => input.candidates);
+            expect(candidates.filter((pair) => pair.preview.contentAddress === pair.baseline.contentAddress)).toEqual(
+                []
+            );
             const view = getMeasuredPreviewAuditionView({ confirmationId: requireOnlyProposedVibeCard().id });
             expect(
                 view.targets.map(({ targetName, available, reason }) => ({ targetName, available, reason }))
@@ -259,6 +274,7 @@ describe('a section figure', () => {
             subject: 'project',
         });
         expect(rest).toEqual([]);
+        clearAgentMeasurementArtifacts();
         const measured = await measureProjectUnit(
             { projectRevision: captureProjectRevision(), sections: context.sections ?? [] },
             unit!
@@ -266,6 +282,8 @@ describe('a section figure', () => {
         if (measured.status !== 'measured') {
             throw new Error(`Expected the unit to measure: ${measured.failure.safeMessage}`);
         }
+        // Nothing plays a project measurement, so it keeps no audio.
+        expect(getAgentMeasurementArtifacts()).toEqual([]);
         // The whole unit rendered once.
         expect(audio.renderTrackSubgraphOffline).toHaveBeenCalledTimes(1);
         for (const [index, range] of ranges.entries()) {

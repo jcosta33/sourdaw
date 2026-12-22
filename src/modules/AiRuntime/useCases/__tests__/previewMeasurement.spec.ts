@@ -17,6 +17,7 @@ import {
 } from '#/modules/Arrangement/useCases';
 import * as audioAnalysisUseCases from '#/modules/AudioAnalysis/useCases';
 import { agentMeasurementArtifactStore } from '#/modules/AudioRendering/stores';
+import * as audioRenderingUseCases from '#/modules/AudioRendering/useCases';
 import {
     clearAgentMeasurementArtifacts,
     getAgentAuditionPair,
@@ -40,6 +41,7 @@ import {
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
+import { ANALYSIS_MEASURE_MAX_TARGETS } from '../../models/AnalysisMeasureLimits';
 import { type AnalysisMeasureRead } from '../../models/AnalysisMeasureRead';
 import { type CreativeRequestAuthority } from '../../models/CreativeInterpretation';
 import { type HostedTurnHistory } from '../../models/HostedTurnHistory';
@@ -968,6 +970,14 @@ describe('what a measured comparison can still play', () => {
     });
     afterEach(() => {
         vi.unstubAllGlobals();
+    });
+
+    it('shares the store among as many targets as one planner preview can hold', async () => {
+        const retain = vi.spyOn(audioRenderingUseCases, 'retainAgentAuditionPair');
+
+        await proposeAuditionedDrums();
+
+        expect(retain.mock.calls.map(([kept]) => kept.pairsSharing)).toEqual([ANALYSIS_MEASURE_MAX_TARGETS]);
     });
 
     it('keeps an earlier card playable when a later card keeps an excerpt of the same baseline', async () => {

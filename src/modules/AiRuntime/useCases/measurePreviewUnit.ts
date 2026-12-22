@@ -233,7 +233,7 @@ function auditionCandidates(
     batchContentHash: string
 ): AuditionCandidate[] {
     return pairs.flatMap((pair, index) => {
-        const audition = targets[index]!.audition;
+        const audition = targets[index]?.audition;
         if (pair.read.prefix !== batchContentHash || audition === undefined || !hasAuditionLoudness(audition)) {
             return [];
         }

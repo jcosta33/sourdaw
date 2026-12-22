@@ -28,6 +28,12 @@ type KeptRender = {
     excerptLoudness: number | null;
 };
 
+/** `preview` is null when one address is on both sides, which is one artifact. */
+type KeptPair = { baseline: KeptRender; preview: KeptRender | null };
+
+/** One stored pair's artifacts, which are written and evicted together. */
+type StoredPair = { renderedAt: number; artifacts: AgentMeasurementArtifact[] };
+
 type ReadLoudness = (buffer: AudioBuffer) => number | null;
 
 function frameBytes(buffer: AudioBuffer): number {
@@ -88,7 +94,7 @@ function excerpt(render: MeasuredRender, firstFrame: number, frameCount: number)
  * renders of different lengths still compare the same stretch. Where the tempo map changes inside
  * the song that fraction is only approximately the same music.
  */
-function cutToShare(candidate: AuditionCandidate, share: number, readLoudness: ReadLoudness): KeptRender[] | null {
+function cutToShare(candidate: AuditionCandidate, share: number, readLoudness: ReadLoudness): KeptPair | null {
     const { baseline, preview } = candidate;
     const baselineFrames = baseline.buffer.length;
     const ratio = preview.buffer.length / baselineFrames;
@@ -112,12 +118,13 @@ function cutToShare(candidate: AuditionCandidate, share: number, readLoudness: R
     if (previewEnd <= previewFirst) {
         return null;
     }
-    const sides = [excerpt(baseline, first, frames)];
-    if (!isOneRender(candidate)) {
-        sides.push(excerpt(preview, previewFirst, previewEnd - previewFirst));
-    }
     // The measured figures describe the whole range; the gains have to match what is heard.
-    return sides.map((side) => ({ ...side, excerptLoudness: readLoudness(side.buffer) }));
+    const heard = (side: KeptRender): KeptRender => ({ ...side, excerptLoudness: readLoudness(side.buffer) });
+    const keptBaseline = heard(excerpt(baseline, first, frames));
+    if (isOneRender(candidate)) {
+        return { baseline: keptBaseline, preview: null };
+    }
+    return { baseline: keptBaseline, preview: heard(excerpt(preview, previewFirst, previewEnd - previewFirst)) };
 }
 
 /** The longest candidate that fits the share, whole; when none does, an excerpt of the shortest. */
@@ -125,14 +132,14 @@ function chooseSides(
     candidates: readonly AuditionCandidate[],
     share: number,
     readLoudness: ReadLoudness
-): KeptRender[] | null {
+): KeptPair | null {
     const byLength = [...candidates].sort(
         (left, right) => left.baseline.buffer.duration - right.baseline.buffer.duration
     );
     const longestFitting = byLength.findLast((candidate) => wholeBytes(candidate) <= share);
     if (longestFitting !== undefined) {
-        const sides = [whole(longestFitting.baseline)];
-        return isOneRender(longestFitting) ? sides : [...sides, whole(longestFitting.preview)];
+        const preview = isOneRender(longestFitting) ? null : whole(longestFitting.preview);
+        return { baseline: whole(longestFitting.baseline), preview };
     }
     const [shortest] = byLength;
     return shortest === undefined ? null : cutToShare(shortest, share, readLoudness);
@@ -162,15 +169,20 @@ function toArtifact(
 }
 
 /** The other kept pairs, each whole, oldest first. */
-function otherPairs(pairId: string): AgentMeasurementArtifact[][] {
-    const pairs = new Map<string, AgentMeasurementArtifact[]>();
+function otherPairs(pairId: string): StoredPair[] {
+    const pairs = new Map<string, StoredPair>();
     for (const artifact of agentMeasurementArtifactStore.value?.artifacts ?? []) {
         if (artifact.pairId === pairId) {
             continue;
         }
-        pairs.set(artifact.pairId, [...(pairs.get(artifact.pairId) ?? []), artifact]);
+        const pair = pairs.get(artifact.pairId);
+        if (pair === undefined) {
+            pairs.set(artifact.pairId, { renderedAt: artifact.renderedAt, artifacts: [artifact] });
+            continue;
+        }
+        pair.artifacts.push(artifact);
     }
-    return [...pairs.values()].sort((left, right) => left[0]!.renderedAt - right[0]!.renderedAt);
+    return [...pairs.values()].sort((left, right) => left.renderedAt - right.renderedAt);
 }
 
 function totalBytes(artifacts: readonly AgentMeasurementArtifact[]): number {
@@ -181,13 +193,17 @@ function totalBytes(artifacts: readonly AgentMeasurementArtifact[]): number {
 function storePair(pairId: string, incoming: readonly AgentMeasurementArtifact[], now: number): void {
     pruneExpiredAgentMeasurementArtifacts(now);
     const others = otherPairs(pairId);
-    let bytes = totalBytes([...others.flat(), ...incoming]);
+    let bytes = totalBytes([...others.flatMap((pair) => pair.artifacts), ...incoming]);
     let evicted = 0;
-    while (evicted < others.length && bytes > AGENT_MEASUREMENT_RETENTION_POLICY.maxPcmBytes) {
-        bytes -= totalBytes(others[evicted]!);
+    for (const pair of others) {
+        if (bytes <= AGENT_MEASUREMENT_RETENTION_POLICY.maxPcmBytes) {
+            break;
+        }
+        bytes -= totalBytes(pair.artifacts);
         evicted++;
     }
-    agentMeasurementArtifactStore.set({ artifacts: [...others.slice(evicted).flat(), ...incoming] });
+    const survivors = others.slice(evicted).flatMap((pair) => pair.artifacts);
+    agentMeasurementArtifactStore.set({ artifacts: [...survivors, ...incoming] });
     scheduleAgentMeasurementArtifactExpiry(now);
 }
 
@@ -206,12 +222,14 @@ export function retainAgentAuditionPair(input: {
     now?: number;
 }): void {
     const share = Math.floor(AGENT_MEASUREMENT_RETENTION_POLICY.maxPcmBytes / input.pairsSharing);
-    const sides = chooseSides(input.candidates, share, input.readLoudness);
-    if (sides === null) {
+    const kept = chooseSides(input.candidates, share, input.readLoudness);
+    if (kept === null) {
         return;
     }
+    const { baseline, preview } = kept;
     const now = input.now ?? Date.now();
-    const pairId = readAgentAuditionPairId(sides[0]!.contentAddress, sides.at(-1)!.contentAddress);
+    const pairId = readAgentAuditionPairId(baseline.contentAddress, (preview ?? baseline).contentAddress);
+    const sides = preview === null ? [baseline] : [baseline, preview];
     storePair(
         pairId,
         sides.map((side) => toArtifact(side, { pairId, sourceRevision: input.sourceRevision, renderedAt: now })),
