@@ -45,25 +45,25 @@ describe('projectClipLoopExpansion pass count', () => {
             { grid: '1/3', step: 1 / 3 },
             { grid: '1/6', step: 1 / 6 },
             { grid: '1/5', step: 1 / 5 },
-        ].flatMap((grid) => [0, 10_000, 100_000].map((offsetBeats) => ({ ...grid, offsetBeats })))
+        ].flatMap((grid) => [0, 10_000, 30_000].map((offsetBeats) => ({ ...grid, offsetBeats })))
     )('counts whole-step clips exactly on the $grid grid at beat $offsetBeats', ({ step, offsetBeats }) => {
         expect(miscountedClips({ step, offsetBeats })).toEqual([]);
     });
 
-    it.each([0, 10_000, 100_000])('counts whole-step clips exactly on the 1/4 grid at beat %d', (offsetBeats) => {
+    it.each([0, 10_000, 30_000])('counts whole-step clips exactly on the 1/4 grid at beat %d', (offsetBeats) => {
         expect(miscountedClips({ step: 1 / 4, offsetBeats })).toEqual([]);
     });
 
-    it.each([1 / 480, 1e-6, 2e-9])('keeps a real last pass of %d beats', (remainderBeats) => {
+    it.each([1 / 480, 1e-6, 5e-10, 5e-11])('keeps a real last pass of %d beats', (remainderBeats) => {
         expect(passesOf(4 + remainderBeats, 1)).toBe(5);
     });
 
-    it('takes a remainder within the same-beat tolerance for rounding', () => {
-        expect(passesOf(4 + 5e-10, 1)).toBe(4);
+    it('takes a remainder at the rounding scale of a clip length for rounding', () => {
+        expect(passesOf(4 + 2e-11, 1)).toBe(4);
     });
 
     it('never counts fewer than one pass', () => {
-        expect([countClipLoopPasses(0, 1), countClipLoopPasses(5e-10, 1)]).toEqual([1, 1]);
+        expect([countClipLoopPasses(0, 1), countClipLoopPasses(2e-11, 1)]).toEqual([1, 1]);
     });
 });
 

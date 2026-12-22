@@ -1,18 +1,13 @@
 export const MIN_CLIP_LOOP_LENGTH_BEATS = 1 / 480;
 export const MAX_CLIP_LOOP_ITERATIONS = 4096;
 
-/**
- * Beats closer than this are one instant — the same tolerance
- * `src/modules/MIDI/models/SameBeatTolerance.ts` gives the loop, groove, and
- * export machinery (`src/utils` never imports domain modules, so the value is
- * restated here). Projected beats on non-dyadic grids miss the exact figure by
- * about 1e-16 per beat, six orders below any length a musician places.
- */
-export const CLIP_LOOP_WINDOW_BEAT_TOLERANCE = 1e-9;
+// A clip's length is a difference of two rounded timeline beats, whose error grows with position and stays below
+// this up to beat 30,000 (over four hours at 120 BPM). A longer remainder is a pass, and MIDI plays and flattens it as one.
+const CLIP_LENGTH_ROUNDING_BEATS = 4e-11;
 
-// A remainder within the same-beat tolerance is rounding, not a pass, so the last pass is always index count - 1.
+// A remainder that is rounding is not a pass, so the last pass is always index count - 1.
 export function countClipLoopPasses(spanBeats: number, loopLengthBeats: number): number {
-    return Math.max(1, Math.ceil((spanBeats - CLIP_LOOP_WINDOW_BEAT_TOLERANCE) / loopLengthBeats));
+    return Math.max(1, Math.ceil((spanBeats - CLIP_LENGTH_ROUNDING_BEATS) / loopLengthBeats));
 }
 
 type ProjectClipLoopExpansionInput = {

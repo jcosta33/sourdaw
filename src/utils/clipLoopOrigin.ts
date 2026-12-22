@@ -20,9 +20,7 @@
  * not wrap an unlooped clip's read at a boundary nothing loops on.
  */
 
-import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE, countClipLoopPasses, projectClipLoopExpansion } from './clipLoopProjection';
-
-export { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from './clipLoopProjection';
+import { countClipLoopPasses, projectClipLoopExpansion } from './clipLoopProjection';
 
 export type ClipLoopOriginInput = Readonly<{
     startBeat: number;
@@ -345,6 +343,15 @@ export function midiFragmentWindowEntry(
         loopOriginBeat: sourceAnchorBeat + (fragmentStartBeat - cutBeat),
     };
 }
+
+/**
+ * Beats closer than this are one instant — the same tolerance
+ * `src/modules/MIDI/models/SameBeatTolerance.ts` gives the loop, groove, and
+ * export machinery (`src/utils` never imports domain modules, so the value is
+ * restated here). Projected beats on non-dyadic grids miss the exact figure by
+ * about 1e-16 per beat, six orders below any length a musician places.
+ */
+export const CLIP_LOOP_WINDOW_BEAT_TOLERANCE = 1e-9;
 
 type ClipLoopWindowMembershipInput = Readonly<{
     /**
