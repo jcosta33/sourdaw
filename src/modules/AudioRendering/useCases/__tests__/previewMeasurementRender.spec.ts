@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { writeActiveArrangementEntry } from '#/app/__tests__/writeActiveArrangementEntry';
 import { captureOfflineDeviceSetup, prepareOfflineDeviceSetup } from '#/app/prepareOfflineDeviceSetup';
 import { projectNativeDeviceState } from '#/app/projectNativeDeviceState';
-import { writeActiveArrangementEntry } from '#/app/__tests__/writeActiveArrangementEntry';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {

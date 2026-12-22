@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
-import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { writeActiveArrangementEntry } from '#/app/__tests__/writeActiveArrangementEntry';
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     configureAutomergeStoragePort,

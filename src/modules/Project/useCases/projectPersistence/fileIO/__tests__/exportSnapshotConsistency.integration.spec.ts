@@ -84,26 +84,26 @@ import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegistere
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
-import {
-    installNativePreparationWorker,
-    settleNativePreparationWorkers,
-} from '#/helpers/__tests__/nativePreparationWorker';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import {
+    installNativePreparationWorker,
+    settleNativePreparationWorkers,
+} from '#/helpers/__tests__/nativePreparationWorker';
 import { Container } from '#/infra/di/Container';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
+import { trackStore } from '#/modules/Arrangement/stores';
 import {
     getAutomationParameterRange,
     getAutomationParameterUnavailableReason,
     setArrangementEventBus,
 } from '#/modules/Arrangement/useCases';
-import { trackStore } from '#/modules/Arrangement/stores';
 import {
     cacheAudioBuffer,
     clearRuntimeCachedAudioBuffers,

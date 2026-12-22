@@ -106,8 +106,10 @@ import { readYeastRack } from '#/modules/Yeast/stores';
 
 import { type ProjectClapAuxReturn, type ProjectSidechainRoute } from '../../../../models/ProjectData';
 import { sanitize_arrangement_store_state } from '../../../../stores/arrangementStore';
-import { buildProjectData, captureProjectSnapshot, embedProjectAudio } from '../buildProjectData';
+import { buildProjectData } from '../buildProjectData';
+import { captureProjectSnapshot } from '../captureProjectSnapshot';
 import { cvGateProjection } from '../cvGateProjection';
+import { embedProjectAudio } from '../embedProjectAudio';
 import { midiLearnProjection } from '../midiLearnProjection';
 import { rackProcessorReader } from '../rackProcessorReader';
 

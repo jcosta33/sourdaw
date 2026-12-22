@@ -11,7 +11,8 @@ import { projectStore } from '../../../stores/projectStore';
 import { captureExternalPluginStates } from '../saveProject/captureExternalPluginStates';
 import { pluginStateEditCount } from '../saveProject/pluginStateEditCount';
 
-import { captureProjectSnapshot, embedProjectAudio, type ProjectSnapshot } from './buildProjectData';
+import { captureProjectSnapshot, type ProjectSnapshot } from './captureProjectSnapshot';
+import { embedProjectAudio } from './embedProjectAudio';
 import { buildProjectOriginalMediaArchive, type ProjectDataWithOriginalMedia } from './projectOriginalMediaArchive';
 
 type ExportRefusal = 'load-failed' | 'not-ready' | 'needs-repair' | 'project-changed' | 'too-large' | 'failed';

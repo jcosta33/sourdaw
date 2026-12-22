@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createElement } from 'react';
+
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { expect, vi } from 'vitest';
 
 import { BranchManagerDialog } from '#/modules/CrdtDocument/presentations/views';
