@@ -30,69 +30,68 @@ function applyReorderSection(
 }
 
 function applyActionToMarkerState(state: MarkerStoreState, action: AppAction): MarkerStoreState {
-    switch (action.type) {
-        case 'moveMarker': {
-            const beat = clampMarkerBeat(action.payload.beat);
-            return {
-                ...state,
-                markers: state.markers.map((marker) =>
-                    marker.id === action.payload.markerId ? { ...marker, beat } : marker
-                ),
-            };
-        }
-        case 'moveSection': {
-            return {
-                ...state,
-                sections: state.sections.map((section) => {
-                    if (section.id !== action.payload.sectionId) {
-                        return section;
-                    }
-                    const duration = section.endBeat - section.startBeat;
-                    const startBeat = clampSectionStartBeat(action.payload.startBeat);
-                    return { ...section, startBeat, endBeat: startBeat + duration };
-                }),
-            };
-        }
-        case 'resizeSection': {
-            return {
-                ...state,
-                sections: state.sections.map((section) => {
-                    if (section.id !== action.payload.sectionId) {
-                        return section;
-                    }
-                    const { startBeat, endBeat } = computeResizedSectionSpan(
-                        action.payload.startBeat,
-                        action.payload.endBeat
-                    );
-                    return { ...section, startBeat, endBeat };
-                }),
-            };
-        }
-        case 'reorderSection':
-            return {
-                ...state,
-                sections: applyReorderSection(state.sections, action.payload.sectionId, action.payload.direction),
-            };
-        case 'removeMarker':
-            return {
-                ...state,
-                markers: state.markers.filter((marker) => marker.id !== action.payload.markerId),
-            };
-        case 'removeSection':
-            return {
-                ...state,
-                sections: state.sections.filter((section) => section.id !== action.payload.sectionId),
-            };
-        case 'restoreSectionBeats': {
-            const restored = applyRestoredSectionBeats(state.sections, action.payload.sections);
-            if (restored) {
-                return { ...state, sections: restored };
-            }
-            return state;
-        }
-        default:
-            return state;
+    if (action.type === 'moveMarker') {
+        const beat = clampMarkerBeat(action.payload.beat);
+        return {
+            ...state,
+            markers: state.markers.map((marker) =>
+                marker.id === action.payload.markerId ? { ...marker, beat } : marker
+            ),
+        };
     }
+    if (action.type === 'moveSection') {
+        return {
+            ...state,
+            sections: state.sections.map((section) => {
+                if (section.id !== action.payload.sectionId) {
+                    return section;
+                }
+                const duration = section.endBeat - section.startBeat;
+                const startBeat = clampSectionStartBeat(action.payload.startBeat);
+                return { ...section, startBeat, endBeat: startBeat + duration };
+            }),
+        };
+    }
+    if (action.type === 'resizeSection') {
+        return {
+            ...state,
+            sections: state.sections.map((section) => {
+                if (section.id !== action.payload.sectionId) {
+                    return section;
+                }
+                const { startBeat, endBeat } = computeResizedSectionSpan(
+                    action.payload.startBeat,
+                    action.payload.endBeat
+                );
+                return { ...section, startBeat, endBeat };
+            }),
+        };
+    }
+    if (action.type === 'reorderSection') {
+        return {
+            ...state,
+            sections: applyReorderSection(state.sections, action.payload.sectionId, action.payload.direction),
+        };
+    }
+    if (action.type === 'removeMarker') {
+        return {
+            ...state,
+            markers: state.markers.filter((marker) => marker.id !== action.payload.markerId),
+        };
+    }
+    if (action.type === 'removeSection') {
+        return {
+            ...state,
+            sections: state.sections.filter((section) => section.id !== action.payload.sectionId),
+        };
+    }
+    if (action.type === 'restoreSectionBeats') {
+        const restored = applyRestoredSectionBeats(state.sections, action.payload.sections);
+        if (restored) {
+            return { ...state, sections: restored };
+        }
+    }
+    return state;
 }
 
 export function getPlannedMarkerState(context?: HandlerValidationContext): MarkerStoreState | null {
