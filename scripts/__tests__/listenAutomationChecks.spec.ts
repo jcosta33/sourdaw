@@ -1,20 +1,22 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { measureAutomation } from '../listening/automationMetrics.ts';
 import { measureClicks, measureDiscontinuities } from '../listening/clickMetrics.ts';
 import { writeWav } from '../listening/readWav.ts';
 import { analyzeCaptureFile, runListen } from '../listening/runListen.ts';
+import { parseScenario } from '../listening/scenario.ts';
 
 import { noise, SAMPLE_RATE, secondsToSample, sine } from './helpers/listenSignals.ts';
 
-// At 120 BPM one beat is 0.5 s, so beat 4 of a song export is 2 s into the capture.
-const BPM = 120;
+// The fixture, demo-amber-crumb, plays at 84 BPM: 1.4 beats last one second, so beat 2.8 of a song
+// export is 2 s into the capture.
 const EXPORT_STEPS = [{ kind: 'capture', id: 'mix', capture: { kind: 'export', range: 'song' } }];
-const CHANGE = { kind: 'change', id: 'moved', capture: 'mix', bpm: BPM, before: [0, 4], after: [4, 8] };
-const STEP = { kind: 'step', id: 'jumped', capture: 'mix', bpm: BPM, atBeat: 4, windowBeats: 2 };
+const CHANGE = { kind: 'change', id: 'moved', capture: 'mix', before: [0, 2.8], after: [2.8, 5.6] };
+const STEP = { kind: 'step', id: 'jumped', capture: 'mix', atBeat: 2.8, windowBeats: 1.4 };
 
 let work: string;
 
@@ -44,24 +46,17 @@ function writeInputs(channels: Float32Array[], expectations: object[], steps: ob
     return { scenario, input, out: join(work, 'out') };
 }
 
-function judge(
-    channels: Float32Array[],
-    expectation: object,
-    options: { steps?: object[]; captureId?: string; playStartSeconds?: number } = {}
-) {
-    const { scenario, input, out } = writeInputs(channels, [expectation], options.steps);
-    const analysis = analyzeCaptureFile(
-        {
-            input,
-            out,
-            reference: null,
-            referenceCapture: null,
-            scenario,
-            capture: options.captureId ?? 'mix',
-            title: null,
-        },
-        { playStartSeconds: options.playStartSeconds }
-    );
+function judge(channels: Float32Array[], expectation: object, steps?: object[]) {
+    const { scenario, input, out } = writeInputs(channels, [expectation], steps);
+    const analysis = analyzeCaptureFile({
+        input,
+        out,
+        reference: null,
+        referenceCapture: null,
+        scenario,
+        capture: 'mix',
+        title: null,
+    });
     const result = analysis.results.find((entry) => entry.kind !== 'absent')!;
     return { ...result, exitCode: analysis.exitCode };
 }
@@ -159,7 +154,7 @@ describe('windows that prove nothing never pass', () => {
         const result = judge([signal], { ...CHANGE, metric, ...anyChange });
 
         expect(result.status).toBe('fail');
-        expect(result.message).toContain('digitally silent');
+        expect(result.message).toContain('below -100 dBFS');
         expect(result.message).not.toMatch(/NaN|Infinity/u);
     });
 
@@ -175,7 +170,7 @@ describe('windows that prove nothing never pass', () => {
             ...CHANGE,
             metric: 'levelDb',
             before: [0, 0.05],
-            after: [4, 8],
+            after: [2.8, 5.6],
             ...anyChange,
         });
 
@@ -203,7 +198,7 @@ describe('windows that prove nothing never pass', () => {
         });
 
         expect(result.status).toBe('fail');
-        expect(result.message).toContain('digitally silent');
+        expect(result.message).toContain('below -100 dBFS');
         expect(result.message).not.toMatch(/NaN|Infinity/u);
     });
 
@@ -257,13 +252,23 @@ describe('step in level', () => {
     // Frames shorter than the gate period read its gaps as noise, so gated material needs a wider budget.
     const gated = { ...level, tolerance: 0.5, maxOffsetMs: 70 };
 
+    // Each outer half is half as long as a side, so it cuts the gate mid-cycle and needs 1 dB.
+    const halved = { ...gated, tolerance: 1 };
+
     it('passes a step under 16th-note gating with 20 dB gaps', () => {
         const signal = shaped(tone(), (seconds) => shallowGate(seconds) * stepGain(2)(seconds));
 
-        const result = judge([signal], gated);
+        const result = judge([signal], halved);
 
         expect(result.message).toContain('split at 2.000 s');
         expect(result.status).toBe('pass');
+    });
+
+    it('fails that gated signal without its step at the same 1 dB tolerance', () => {
+        const result = judge([shaped(tone(), shallowGate)], halved);
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toMatch(/failed: .*change \(/u);
     });
 
     it('fails a gated signal that never changes level', () => {
@@ -326,41 +331,25 @@ describe('step in spectral centroid', () => {
 });
 
 describe('beat windows on a capture', () => {
-    const looped = [
-        { kind: 'setLoop', startBar: 3, endBar: 7 },
-        { kind: 'capture', id: 'mix', capture: { kind: 'export', range: 'loop' } },
-        { kind: 'capture', id: 'live', capture: { kind: 'loopback', seconds: 8, fromBar: 3 } },
-    ];
-    // The loop starts at beat 8, so beats 12 and 16 are 2 s and 4 s after it.
-    const inLoop = { ...CHANGE, metric: 'levelDb', before: [8, 12], after: [12, 16], expected: 6.02, tolerance: 0.05 };
+    const setLoop = { kind: 'setLoop', startBar: 3, endBar: 7 };
+    const loopExport = { kind: 'capture', id: 'mix', capture: { kind: 'export', range: 'loop' } };
+    // The loop starts at beat 8, so beats 10.8 and 13.6 are 2 s and 4 s after it.
+    const inLoop = {
+        ...CHANGE,
+        metric: 'levelDb',
+        before: [8, 10.8],
+        after: [10.8, 13.6],
+        expected: 6.02,
+        tolerance: 0.05,
+    };
 
-    it('counts a loop export from the loop start', () => {
-        const result = judge([shaped(tone(), stepGain(2))], inLoop, { steps: looped });
-
-        expect(result.status).toBe('pass');
-    });
-
-    it('counts a live capture from the Play press', () => {
-        const signal = shaped(sine(4.5, 440, 0.25), stepGain(2.5));
-
-        const result = judge(
-            [signal],
-            { ...inLoop, capture: 'live' },
-            {
-                steps: looped,
-                captureId: 'live',
-                playStartSeconds: 0.5,
-            }
-        );
+    it.each([
+        ['', [setLoop, loopExport]],
+        [' after loopOff', [setLoop, { kind: 'loopOff' }, loopExport]],
+    ])('counts a loop export%s from the loop start', (_name, steps) => {
+        const result = judge([shaped(tone(), stepGain(2))], inLoop, steps);
 
         expect(result.status).toBe('pass');
-    });
-
-    it('fails a live capture whose Play time is unknown', () => {
-        const result = judge([tone()], { ...inLoop, capture: 'live' }, { steps: looped, captureId: 'live' });
-
-        expect(result.status).toBe('fail');
-        expect(result.message).toContain('Play time');
     });
 
     it('lists the events inside a beat window without judging them', () => {
@@ -373,7 +362,7 @@ describe('beat windows on a capture', () => {
             id: 'window-hits',
             capture: 'mix',
             event: 'discontinuities',
-            withinBeats: { bpm: BPM, from: 4, to: 6 },
+            withinBeats: { from: 2.8, to: 4.2 },
         });
 
         expect(result.status).toBe('informational');
@@ -381,6 +370,263 @@ describe('beat windows on a capture', () => {
         expect(result.message).toContain('2.500 s');
         expect(result.message).not.toContain('0.500 s (');
         expect(result.timestamps).toHaveLength(1);
+    });
+});
+
+describe('one hit on the predicted beat', () => {
+    // A quiet bed with one slowly decaying hit on beat 2.8: the sides differ, but the level does not stay.
+    const hit = () =>
+        shaped(sine(4, 440, 0.05), (seconds) => (seconds < 2 ? 1 : 1 + 9 * Math.exp(-(seconds - 2) / 0.5)));
+
+    it('does not pass as a step, naming the outer halves and their change', () => {
+        const result = judge([hit()], {
+            ...STEP,
+            metric: 'levelDb',
+            expected: 14.25,
+            tolerance: 1,
+            maxOffsetMs: 30,
+        });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toMatch(/failed: outer-half change \(\+9\.\d\d dB\)/u);
+    });
+
+    it('cannot judge a step whose outer halves are shorter than one analysis frame', () => {
+        const result = judge([shaped(tone(), stepGain(2))], {
+            ...STEP,
+            metric: 'levelDb',
+            windowBeats: 0.14,
+            expected: 6.02,
+            tolerance: 0.5,
+            maxOffsetMs: 30,
+        });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('outer half');
+        expect(result.message).toContain('2048-sample analysis frame');
+    });
+
+    it('names both changes of a step in the wrong direction at the predicted beat', () => {
+        const signal = shaped(tone(), (seconds) => (seconds < 2 ? 2 : 1));
+
+        const result = judge([signal], {
+            ...STEP,
+            metric: 'levelDb',
+            expected: 6.02,
+            tolerance: 0.3,
+            maxOffsetMs: 30,
+        });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('failed: change (-6.02 dB), outer-half change (-6.02 dB)');
+        expect(result.message).not.toMatch(/failed: .*(offset|ramp)/u);
+    });
+
+    it('leaves the guard zone out of both sides', () => {
+        const signal = shaped(tone(), stepGain(2));
+        for (let index = secondsToSample(1.975); index < secondsToSample(2.025); index++) {
+            signal[index] = 0.9 * Math.sin((2 * Math.PI * 440 * index) / SAMPLE_RATE);
+        }
+
+        const result = judge([signal], {
+            ...STEP,
+            metric: 'levelDb',
+            expected: 6.02,
+            tolerance: 0.3,
+            maxOffsetMs: 30,
+        });
+
+        expect(result.message).toContain('levelDb change +6.02 dB');
+    });
+});
+
+describe('a constant offset is not sound', () => {
+    it.each(['levelDb', 'centroidOctaves'])('reads a window of pure DC as silent for %s', (metric) => {
+        const signal = Float32Array.from(tone(), (value, index) => 0.2 + (index < secondsToSample(2) ? 0 : value));
+
+        const result = judge([signal], { ...CHANGE, metric, expected: 0, tolerance: 1000 });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('below -100 dBFS');
+    });
+
+    it('passes a real step carrying a constant DC offset', () => {
+        const signal = Float32Array.from(shaped(tone(), stepGain(2)), (value) => value + 0.1);
+
+        const result = judge([signal], {
+            ...STEP,
+            metric: 'levelDb',
+            expected: 6.02,
+            tolerance: 0.3,
+            maxOffsetMs: 30,
+        });
+
+        expect(result.status).toBe('pass');
+    });
+
+    it('passes a real cutoff step carrying a constant DC offset', () => {
+        const signal = Float32Array.from(lowpassed(hiss(), cutoffStep(2)), (value) => value + 0.2);
+
+        const result = judge([signal], {
+            ...STEP,
+            metric: 'centroidOctaves',
+            expected: 0.7,
+            tolerance: 0.15,
+            maxOffsetMs: 50,
+        });
+
+        expect(result.status).toBe('pass');
+    });
+
+    it('does not read an offset that starts between the windows as a centroid change', () => {
+        const signal = Float32Array.from(tone(), (value, index) => value + (index < secondsToSample(2) ? 0 : 0.2));
+
+        const result = judge([signal], { ...CHANGE, metric: 'centroidOctaves', expected: 0, tolerance: 0.01 });
+
+        expect(result.status).toBe('pass');
+    });
+
+    it('keeps a window finite when a NaN lies outside it', () => {
+        const signal = shaped(tone(), stepGain(2));
+        signal[secondsToSample(0.5)] = Number.NaN;
+        const change = { ...CHANGE, metric: 'levelDb', before: [1.4, 2.8], expected: 6.02, tolerance: 0.05 };
+
+        const result = judge([signal], change);
+
+        expect(result.status).toBe('pass');
+    });
+
+    it('leaves the samples of its caller untouched', () => {
+        const signal = Float32Array.from(shaped(tone(), stepGain(2)), (value) => value + 0.1);
+        const original = signal.slice();
+        const { scenario } = writeInputs([signal], [{ ...CHANGE, metric: 'levelDb', expected: 6, tolerance: 1 }]);
+        const parsed = parseScenario(JSON.parse(readFileSync(scenario, 'utf8')));
+        if (!parsed.ok) {
+            throw new Error(parsed.errors.join('\n'));
+        }
+
+        measureAutomation(
+            { channels: [signal], length: signal.length, sampleRate: SAMPLE_RATE },
+            parsed.scenario,
+            'mix'
+        );
+
+        expect(signal).toEqual(original);
+    });
+});
+
+describe('the silence floor', () => {
+    const quietThenTone = (amplitude: number) => shaped(tone(), (seconds) => (seconds < 2 ? amplitude / 0.25 : 1));
+
+    it('reads a window below -100 dBFS as silent', () => {
+        const result = judge([quietThenTone(1e-6)], { ...CHANGE, metric: 'levelDb', expected: 0, tolerance: 1000 });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('below -100 dBFS');
+    });
+
+    it('still measures a window at -83 dBFS', () => {
+        const result = judge([quietThenTone(1e-4)], {
+            ...CHANGE,
+            metric: 'levelDb',
+            expected: 67.96,
+            tolerance: 0.1,
+        });
+
+        expect(result.status).toBe('pass');
+    });
+});
+
+describe('channels and weighting', () => {
+    it.each([
+        ['levelDb', () => shaped(tone(), stepGain(2)), 6.02],
+        ['centroidOctaves', () => lowpassed(hiss(), cutoffStep(2)), 0.7],
+    ])('measures %s content that lives only in the second channel', (metric, make, expected) => {
+        const right = make();
+
+        const result = judge([new Float32Array(right.length), right], {
+            ...CHANGE,
+            metric,
+            expected,
+            tolerance: 0.15,
+        });
+
+        expect(result.status).toBe('pass');
+    });
+
+    it('fails a window holding a non-finite sample in the second channel only', () => {
+        const right = tone();
+        right[secondsToSample(1)] = Number.NaN;
+
+        const result = judge([tone(), right], { ...CHANGE, metric: 'levelDb', expected: 0, tolerance: 1000 });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('non-finite');
+    });
+
+    it('weights the centroid by power, so a quiet bright second barely moves a loud dark one', () => {
+        const signal = sine(4, 200, 0.5);
+        const bright = sine(1, 8000, 0.005);
+        signal.set(bright, secondsToSample(3));
+
+        const result = judge([signal], { ...CHANGE, metric: 'centroidOctaves', expected: 0, tolerance: 0.1 });
+
+        expect(result.status).toBe('pass');
+    });
+
+    it('hears the last samples of a window in its centroid', () => {
+        const signal = sine(4, 440, 0.05);
+        // The hop grid of the after window stops 768 samples short of its end.
+        const tail = secondsToSample(4) - 768;
+        for (let index = tail; index < signal.length; index++) {
+            signal[index] = 0.9 * Math.sin((2 * Math.PI * 8000 * index) / SAMPLE_RATE);
+        }
+
+        const result = judge([signal], { ...CHANGE, metric: 'centroidOctaves', expected: 3.3, tolerance: 1 });
+
+        expect(result.status).toBe('pass');
+    });
+});
+
+describe('gated material', () => {
+    it('passes a cutoff step under gating with a noise floor in its gaps', () => {
+        const gated = shaped(lowpassed(hiss(), cutoffStep(2)), gate);
+        const floor = noise(4, 0.0002, 5);
+        const signal = Float32Array.from(gated, (value, index) => value + floor[index]!);
+
+        const result = judge([signal], {
+            ...STEP,
+            metric: 'centroidOctaves',
+            expected: 0.7,
+            tolerance: 0.15,
+            maxOffsetMs: 50,
+        });
+
+        expect(result.status).toBe('pass');
+    });
+
+    /** 40% of each 125 ms sounding, doubled from beat 2.8. */
+    const fortyDuty = (gap: number) =>
+        shaped(tone(), (seconds) => (seconds % 0.125 < 0.05 ? 1 : gap) * stepGain(2)(seconds));
+    const level = { ...STEP, metric: 'levelDb', expected: 6.02, tolerance: 1, maxOffsetMs: 70 };
+
+    it('passes a real step under a 40% duty gate with 20 dB gaps', () => {
+        const result = judge([fortyDuty(0.1)], level);
+
+        expect(result.status).toBe('pass');
+    });
+
+    it('names neither a change nor a ramp failure for a 40% duty step with silent gaps', () => {
+        const result = judge([fortyDuty(0)], level);
+
+        expect(result.message).toContain('levelDb change +');
+        expect(result.message).not.toMatch(/failed: .*(change|ramp)/u);
+    });
+
+    it('measures that 40% duty signal with silent gaps as a change', () => {
+        const result = judge([fortyDuty(0)], { ...CHANGE, metric: 'levelDb', expected: 6.02, tolerance: 0.1 });
+
+        expect(result.status).toBe('pass');
     });
 });
 

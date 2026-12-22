@@ -21,7 +21,6 @@ const CHANGE = {
     id: 'moved',
     capture: 'mix',
     metric: 'levelDb',
-    bpm: 120,
     before: [8, 12],
     after: [12, 16],
     expected: 6,
@@ -32,7 +31,6 @@ const STEP = {
     id: 'jumped',
     capture: 'mix',
     metric: 'centroidOctaves',
-    bpm: 120,
     atBeat: 12,
     windowBeats: 2,
     expected: 1,
@@ -44,7 +42,7 @@ const REPORT = {
     id: 'hits',
     capture: 'mix',
     event: 'clicks',
-    withinBeats: { bpm: 120, from: 8, to: 16 },
+    withinBeats: { from: 8, to: 16 },
 };
 const SEAM = { periodBeats: 8, bpm: 120, index: 1, halfWidthSeconds: 0.5 };
 
@@ -82,14 +80,13 @@ describe('automation expectations', () => {
         ['windows in the wrong order', { ...CHANGE, before: [8, 13] }, '/expectations/0/after/0'],
         ['an unknown key', { ...CHANGE, seconds: 1 }, '/expectations/0/seconds: unknown key'],
         ['an unknown metric', { ...STEP, metric: 'lufs' }, '/expectations/0/metric'],
-        ['a missing bpm', { ...CHANGE, bpm: undefined }, '/expectations/0/bpm: is required'],
         ['a step that could pass unmoved', { ...STEP, tolerance: 1 }, '/expectations/0/tolerance'],
-        ['an offset reaching the region edge', { ...STEP, maxOffsetMs: 1000 }, '/expectations/0/maxOffsetMs'],
+        ['an offset reaching the region edge', { ...STEP, maxOffsetMs: 1500 }, '/expectations/0/maxOffsetMs'],
         ['both report windows', { ...REPORT, aroundSeam: SEAM }, 'exactly one of aroundSeam and withinBeats'],
         ['neither report window', { ...REPORT, withinBeats: undefined }, 'exactly one of aroundSeam and withinBeats'],
         ['a reference with withinBeats', { ...REPORT, reference: 'mix' }, '/expectations/0/reference'],
-        ['a reversed report window', { ...REPORT, withinBeats: { bpm: 120, from: 16, to: 8 } }, 'withinBeats/to'],
-        ['an unknown window key', { ...REPORT, withinBeats: { bpm: 120, from: 8, to: 9, at: 1 } }, 'withinBeats/at'],
+        ['a reversed report window', { ...REPORT, withinBeats: { from: 16, to: 8 } }, 'withinBeats/to'],
+        ['an unknown window key', { ...REPORT, withinBeats: { from: 8, to: 9, at: 1 } }, 'withinBeats/at'],
     ])('refuses %s', (_name, expectation, message) => {
         expect(errorsOf(expectation)).toContain(message);
     });
@@ -123,6 +120,68 @@ describe('automation expectations', () => {
     });
 });
 
+describe('beat-timed placement', () => {
+    const loopOffSteps = [LOOP_STEPS[0]!, { kind: 'loopOff' }, LOOP_STEPS[1]!];
+
+    it.each([
+        ['change', CHANGE],
+        ['step', STEP],
+        ['report withinBeats', REPORT],
+    ])('refuses a %s on a live capture', (_name, expectation) => {
+        const errors = errorsOf(expectation, [live(3)]);
+
+        expect(errors).toContain('/expectations/0: needs an export capture');
+    });
+
+    it('points a live report to aroundSeam', () => {
+        expect(errorsOf(REPORT, [live(3)])).toContain('aroundSeam');
+    });
+
+    it('places a loop export after loopOff on the last setLoop region', () => {
+        expect(errorsOf(CHANGE, loopOffSteps)).toBe('');
+        expect(errorsOf({ ...CHANGE, after: [20, 25] }, loopOffSteps)).toContain('ends after the loop end (beat 24)');
+        expect(errorsOf({ ...CHANGE, before: [4, 8] }, loopOffSteps)).toContain('starts before');
+    });
+
+    it.each([
+        ['change', { ...CHANGE, bpm: 120 }],
+        ['step', { ...STEP, bpm: 120 }],
+        ['report withinBeats', { ...REPORT, withinBeats: { bpm: 120, from: 8, to: 16 } }],
+    ])('refuses a bpm on a %s as an unknown key', (_name, expectation) => {
+        expect(errorsOf(expectation)).toContain('bpm: unknown key');
+    });
+
+    // A step offset may not reach a side's length, so this limit pins each fixture's tempo.
+    it.each([
+        ['demo-amber-crumb', 714, 715],
+        ['demo-concrete-pulse', 454, 455],
+        ['demo-glass-canopy', 810, 811],
+        ['demo-nebula-drift', 789, 790],
+    ])('places beats on %s at its own tempo', (template, inside, outside) => {
+        const step = { ...STEP, windowBeats: 1 };
+
+        expect(errorsOf({ ...step, maxOffsetMs: inside }, LOOP_STEPS, template)).toBe('');
+        expect(errorsOf({ ...step, maxOffsetMs: outside }, LOOP_STEPS, template)).toContain(
+            '/expectations/0/maxOffsetMs'
+        );
+    });
+
+    it('refuses a step offset finer than the timing resolves', () => {
+        expect(errorsOf({ ...STEP, maxOffsetMs: 19 })).toContain(
+            '/expectations/0/maxOffsetMs: must be at least 20: step timing resolves to about 20 ms'
+        );
+        expect(errorsOf({ ...STEP, maxOffsetMs: 20 })).toBe('');
+    });
+
+    it('lets a song export look past an earlier loop end', () => {
+        expect(errorsOf({ ...CHANGE, after: [24, 32] }, [LOOP_STEPS[0]!, MIX])).toBe('');
+    });
+
+    it('refuses a beat-timed expectation on a fixture with no recorded tempo', () => {
+        expect(errorsOf(CHANGE, [MIX], 'demo-unlisted')).toContain('no tempo is recorded for fixture demo-unlisted');
+    });
+});
+
 describe('beat windows against the steps', () => {
     const early = { ...CHANGE, before: [4, 8] };
 
@@ -131,17 +190,12 @@ describe('beat windows against the steps', () => {
         ['a step region before the loop start', { ...STEP, atBeat: 9 }, LOOP_STEPS, 'starts before'],
         [
             'a report window before the loop start',
-            { ...REPORT, withinBeats: { bpm: 120, from: 7, to: 9 } },
+            { ...REPORT, withinBeats: { from: 7, to: 9 } },
             LOOP_STEPS,
             'starts before',
         ],
         ['a window past the loop end', { ...CHANGE, after: [20, 25] }, LOOP_STEPS, 'ends after the loop end (beat 24)'],
-        ['a loop export with the loop off', CHANGE, [LOOP_STEPS[0]!, { kind: 'loopOff' }, LOOP_STEPS[1]!], '"mix"'],
-        ['a live capture with no position', CHANGE, [live()], '"mix"'],
-        ['a seek that Play has moved on from', CHANGE, [{ kind: 'seek', bar: 3 }, { kind: 'play' }, live()], '"mix"'],
-        ['a seek that Stop has undone', CHANGE, [{ kind: 'seek', bar: 3 }, { kind: 'stop' }, live()], '"mix"'],
-        ['a live window before the seek', early, [{ kind: 'seek', bar: 3 }, live()], 'starts before'],
-        ['a live window past the loop end', { ...CHANGE, after: [20, 25] }, [LOOP_STEPS[0]!, live(3)], 'loop end'],
+        ['a loop export with no earlier setLoop', CHANGE, [LOOP_STEPS[1]!], 'needs an earlier setLoop'],
     ])('refuses %s', (_name, expectation, steps, message) => {
         expect(errorsOf(expectation, steps)).toContain(message);
     });
@@ -149,12 +203,6 @@ describe('beat windows against the steps', () => {
     it.each([
         ['a window ending on the loop end', { ...CHANGE, after: [20, 24] }, LOOP_STEPS],
         ['a song export counted from beat 0', early, [LOOP_STEPS[0]!, MIX]],
-        [
-            'a live capture counted from the last seek',
-            CHANGE,
-            [{ kind: 'seek', bar: 2 }, { kind: 'seek', bar: 3 }, live()],
-        ],
-        ['a live capture counted from fromBar', CHANGE, [live(3)]],
     ])('accepts %s', (_name, expectation, steps) => {
         expect(errorsOf(expectation, steps)).toBe('');
     });
@@ -174,12 +222,7 @@ describe('constant tempo on Nebula Drift, which changes tempo and meter at beat 
 
     it.each([
         ['a window past beat 148', { ...late, after: [144, 149] }, [MIX], 'beat 148'],
-        [
-            'a report window past beat 148',
-            { ...REPORT, withinBeats: { bpm: 76, from: 148, to: 150 } },
-            [MIX],
-            'beat 148',
-        ],
+        ['a report window past beat 148', { ...REPORT, withinBeats: { from: 148, to: 150 } }, [MIX], 'beat 148'],
         ['a loop reaching bar 39', REPORT, [{ kind: 'setLoop', startBar: 1, endBar: 39 }, MIX], '/steps/0/endBar'],
         ['a seek past bar 38', REPORT, [{ kind: 'seek', bar: 39 }, MIX], '/steps/0/bar'],
         ['a capture from past bar 38', REPORT, [live(39)], '/steps/0/capture/fromBar'],
