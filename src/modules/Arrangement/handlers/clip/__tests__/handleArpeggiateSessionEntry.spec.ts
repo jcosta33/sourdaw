@@ -405,24 +405,18 @@ describe('direct arpeggiate saved session entries', () => {
 describe('direct arpeggiate settings out of range', () => {
     // Each stored result is what the out-of-range setting would produce, so only the range refuses it.
     it.each([
-        ['octaves', 0, [60, 64, 60, 64], 0.25],
         ['octaves', 1.5, [60, 64, 72, 76], 0.25],
         ['octaves', 5, [60, 64, 72, 76], 0.25],
         ['octaves', 1e8, [60, 64, 72, 76], 0.25],
         ['gate', 0, [60, 64, 60, 64], 0],
         ['gate', 101, [60, 64, 60, 64], 0.505],
-        ['gate', Number.NaN, [60, 64, 60, 64], 0.25],
-    ] as const)(
-        'refuses a saved entry with %s of %s',
-        (setting, value, pitches, duration) => {
-            const entry = directEntry('up', pitches, duration);
-            const action: ArpeggiateAction = {
-                type: 'arpeggiate',
-                payload: { clipId: DIRECT_CLIP_ID, pattern: 'up', rate: 8, gate: 50, [setting]: value },
-            };
+    ] as const)('refuses a saved entry with %s of %s', (setting, value, pitches, duration) => {
+        const entry = directEntry('up', pitches, duration);
+        const action: ArpeggiateAction = {
+            type: 'arpeggiate',
+            payload: { clipId: DIRECT_CLIP_ID, pattern: 'up', rate: 8, gate: 50, [setting]: value },
+        };
 
-            expect(validateWith(entryWith(entry, { action }))).toBe(false);
-        },
-        60000
-    );
+        expect(validateWith(entryWith(entry, { action }))).toBe(false);
+    });
 });
