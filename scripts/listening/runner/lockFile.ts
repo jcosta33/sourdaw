@@ -128,20 +128,37 @@ function releaseLock(path: string, isAlive: (pid: number) => boolean): void {
     }
 }
 
+function releasedWhileChecked(path: string): LockRefusal {
+    return new LockRefusal('live', `${path} was released while it was being checked; run again.`);
+}
+
 /** Why a claim that already exists stops this takeover. */
 function refuseExistingClaim(path: string, claim: string, isAlive: (pid: number) => boolean): LockRefusal {
     const text = readIfPresent(claim);
-    const state = text === null ? null : classifyLock(text, isAlive);
-    if (state === null || state.kind === 'live') {
+    if (text === null) {
         return new LockRefusal(
             'live',
             `Another process is taking over the stale lock ${path}; run again after it ends.`
         );
     }
-    const owner = state.kind === 'stale' ? ` by pid ${state.holder.pid}, which is gone` : '';
+    const state = classifyLock(text, isAlive);
+    const interrupted = `A takeover of the stale lock ${path} was interrupted`;
+    if (state.kind === 'unreadable') {
+        return new LockRefusal(
+            'stale',
+            `${interrupted}. Check that no listening run is alive, then remove ${claim} by hand and run again.`
+        );
+    }
+    const { pid } = state.holder;
+    if (state.kind === 'live') {
+        return new LockRefusal(
+            'live',
+            `Another process (pid ${pid}) appears to be taking over the stale lock ${path}; run again after it ends. If pid ${pid} is not a listening run (\`ps -p ${pid} -o command\`), remove ${claim} by hand and run again.`
+        );
+    }
     return new LockRefusal(
         'stale',
-        `A takeover of the stale lock ${path} was interrupted${owner}. Remove ${claim} by hand once that process is gone, then run again.`
+        `${interrupted} by pid ${pid}, which is gone. Remove ${claim} by hand once that process is gone, then run again.`
     );
 }
 
@@ -154,7 +171,11 @@ function takeOverStale(path: string, staleText: string, content: LockContent, is
         throw refuseExistingClaim(path, claim, isAlive);
     }
     try {
-        if (readIfPresent(path) !== staleText) {
+        const current = readIfPresent(path);
+        if (current === null) {
+            throw releasedWhileChecked(path);
+        }
+        if (current !== staleText) {
             throw new LockRefusal('live', `Another process took over ${path} first; run again after it ends.`);
         }
         renameSync(claim, path);
@@ -174,7 +195,7 @@ export function acquireLock(path: string, scenario: string, isAlive = isProcessA
     if (!createExclusive(path, content)) {
         const text = readIfPresent(path);
         if (text === null) {
-            throw new LockRefusal('live', `${path} was released while it was being checked; run again.`);
+            throw releasedWhileChecked(path);
         }
         const state = classifyLock(text, isAlive);
         if (state.kind === 'live') {

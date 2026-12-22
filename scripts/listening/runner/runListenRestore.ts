@@ -69,7 +69,7 @@ function describeRefusedLock(deps: RestoreDependencies, refusal: unknown): strin
     }
     let nextStep = `Follow the lock error above, then rerun \`${RESTORE_COMMAND}\`.`;
     if (refusal instanceof LockRefusal && refusal.kind === 'live') {
-        nextStep = `Rerun \`${RESTORE_COMMAND}\` after that run ends.`;
+        nextStep = `Rerun \`${RESTORE_COMMAND}\` once no listening run holds the lock.`;
     }
     return ` ${notSwitched} The pending-restore record says the output restores to "${state.pending.restoreTo}". ${nextStep}`;
 }

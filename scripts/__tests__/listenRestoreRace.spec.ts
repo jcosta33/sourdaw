@@ -114,7 +114,7 @@ describe('pnpm listen:restore never switches the output while a live run holds t
         expect(lines[0]).toContain('Another live capture holds lock: pid 1');
         expect(lines[0]).toContain('restores to "Built-in Speakers"');
         expect(lines[0]).not.toContain('owns the host');
-        expect(lines[0]).toContain('Rerun `pnpm listen:restore` after that run ends.');
+        expect(lines[0]).toContain('Rerun `pnpm listen:restore` once no listening run holds the lock.');
         expect(lines[0]).toContain('not switched');
     });
 });

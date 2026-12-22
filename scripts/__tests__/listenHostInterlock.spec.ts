@@ -1,8 +1,7 @@
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
-import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { assertSignalAllowed } from '../listening/runner/appProcessTree.ts';
 import { readDefaultDevice, readDefaultDeviceAsync, setDefaultOutput } from '../listening/runner/audioDevices.ts';
@@ -21,48 +20,100 @@ vi.mock('node:child_process', async (importOriginal) => ({
 }));
 
 /**
- * Every call the lock makes on the host's lock folder ends here, reads included, so a broken
- * refusal cannot reach the real folder. Other paths go to the real filesystem.
+ * Every function of `node:fs` and `node:fs/promises` is doubled: a call on the host's lock folder,
+ * reads included, ends here, so a broken refusal cannot reach the real folder through any of them.
+ * Other paths go to the real filesystem.
  */
-const hostFolder = vi.hoisted(
-    (): {
-        path: string;
-        calls: string[];
-        answer: (name: string, paths: readonly string[]) => unknown;
-    } => ({
-        path: '/Volumes/Development/.agents/artifacts/sourdaw/listening',
-        calls: [],
-        answer: () => undefined,
-    })
-);
+const hostFolder = await vi.hoisted(async () => {
+    const { resolve } = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const path = '/Volumes/Development/.agents/artifacts/sourdaw/listening';
+    const calls: string[] = [];
+    const doubles = new WeakSet();
+    const state = {
+        path,
+        calls,
+        doubles,
+        answer: (_name: string, _paths: readonly string[]): unknown => undefined,
+        double,
+    };
+
+    function hostPaths(values: readonly unknown[]): string[] {
+        const named = values.flatMap((value) => {
+            if (value instanceof URL) {
+                return value.protocol === 'file:' ? [fileURLToPath(value)] : [];
+            }
+            return typeof value === 'string' || Buffer.isBuffer(value) ? [resolve(value.toString())] : [];
+        });
+        return named.some((name) => name === path || name.startsWith(`${path}/`)) ? named : [];
+    }
+
+    /** The double of a function, class or namespace object; other values are returned as they are. */
+    function double(name: string, value: unknown): unknown {
+        if (typeof value === 'object' && value !== null) {
+            return Object.fromEntries(
+                Object.entries(value).map(([key, entry]) => [key, double(`${name}.${key}`, entry)])
+            );
+        }
+        if (typeof value !== 'function') {
+            return value;
+        }
+        const proxy = new Proxy(value, {
+            apply(target, self, args) {
+                const paths = hostPaths(args);
+                if (paths.length > 0) {
+                    calls.push(name);
+                    return state.answer(name, paths);
+                }
+                return Reflect.apply(target, self, args);
+            },
+            construct(target, args, newTarget) {
+                if (hostPaths(args).length > 0) {
+                    calls.push(name);
+                    throw new Error(`${name} on the host's lock folder is doubled.`);
+                }
+                return Reflect.construct(target, args, newTarget);
+            },
+            // `realpathSync.native` and the promisify forms are functions of their own.
+            get(target, key, receiver) {
+                const property: unknown = Reflect.get(target, key, receiver);
+                if (key === 'prototype' || typeof property !== 'function' || !Object.hasOwn(target, key)) {
+                    return property;
+                }
+                return double(`${name}.${String(key)}`, property);
+            },
+        });
+        doubles.add(proxy);
+        return proxy;
+    }
+
+    return state;
+});
 /** `broken` turns the refusal into a no-op, without editing production source. */
 const interlock = vi.hoisted(() => ({ broken: false }));
 
 vi.mock('node:fs', async (importOriginal) => {
     const real = await importOriginal<typeof import('node:fs')>();
-    function doubled<Call extends (...values: never[]) => unknown>(name: string, operation: Call) {
-        const guarded = new Proxy(operation, {
-            apply(target, self, args) {
-                const paths = args.filter((value): value is string => typeof value === 'string');
-                if (paths.some((path) => path === hostFolder.path || path.startsWith(`${hostFolder.path}/`))) {
-                    hostFolder.calls.push(name);
-                    return hostFolder.answer(name, paths);
-                }
-                return Reflect.apply(target, self, args);
-            },
-        });
-        return vi.fn(guarded);
-    }
-    return {
-        ...real,
-        linkSync: doubled('link', real.linkSync),
-        mkdirSync: doubled('mkdir', real.mkdirSync),
-        readFileSync: doubled('read', real.readFileSync),
-        renameSync: doubled('rename', real.renameSync),
-        rmSync: doubled('rm', real.rmSync),
-        unlinkSync: doubled('unlink', real.unlinkSync),
-        writeFileSync: doubled('write', real.writeFileSync),
-    };
+    const all: Record<string, unknown> = Object.fromEntries(
+        Object.entries(real).map(([name, value]) => [
+            name,
+            typeof value === 'function' ? hostFolder.double(name, value) : value,
+        ])
+    );
+    all.promises = hostFolder.double('promises', real.promises);
+    all.default = all;
+    return all;
+});
+vi.mock('node:fs/promises', async (importOriginal) => {
+    const real = await importOriginal<typeof import('node:fs/promises')>();
+    const all: Record<string, unknown> = Object.fromEntries(
+        Object.entries(real).map(([name, value]) => [
+            name,
+            typeof value === 'function' ? hostFolder.double(`promises.${name}`, value) : value,
+        ])
+    );
+    all.default = all;
+    return all;
 });
 vi.mock('../listening/runner/hostInterlock.ts', async (importOriginal) => {
     const real = await importOriginal<typeof import('../listening/runner/hostInterlock.ts')>();
@@ -78,6 +129,34 @@ vi.mock('../listening/runner/hostInterlock.ts', async (importOriginal) => {
 
 // Each case calls a real default with no double injected: it must refuse before touching the host.
 describe('the host interlock under Vitest', () => {
+    // The doubles guard this literal; if the lock moved away from it, no case may run.
+    beforeAll(() => {
+        expect(dirname(LIVE_CAPTURE_LOCK)).toBe(hostFolder.path);
+    });
+
+    /** Gates every case that could reach the host: each function export must be a double. */
+    async function assertFilesystemDoubled(): Promise<void> {
+        const sync = await import('node:fs');
+        const asynchronous = await import('node:fs/promises');
+        const bare = await import('fs');
+        const modules: [string, object][] = [
+            ['fs', sync],
+            ['fs.default', sync.default],
+            ['fs.promises', sync.promises],
+            ['fs/promises', asynchronous],
+            ['fs/promises.default', asynchronous.default],
+            ['bare fs', bare],
+        ];
+        for (const [label, namespace] of modules) {
+            const functions = Object.entries(namespace).filter(([, value]) => typeof value === 'function');
+            expect(functions.length, label).toBeGreaterThan(0);
+            for (const [name, value] of functions) {
+                expect(hostFolder.doubles.has(value), `${label}.${name}`).toBe(true);
+            }
+        }
+        expect(hostFolder.doubles.has(sync.realpathSync.native)).toBe(true);
+    }
+
     afterEach(() => {
         for (const start of [execFile, execFileSync, spawn, spawnSync]) {
             expect(start).not.toHaveBeenCalled();
@@ -99,19 +178,28 @@ describe('the host interlock under Vitest', () => {
         expect(() => acquireLock(LIVE_CAPTURE_LOCK, 'interlock-spec')).toThrow('refused under Vitest');
     });
 
-    it('ends every lock file call in the doubles when the refusal is broken', () => {
-        // Stops the case before it could reach the host if a double were missing.
-        for (const operation of [linkSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync]) {
-            expect(vi.isMockFunction(operation)).toBe(true);
-        }
-        expect(dirname(LIVE_CAPTURE_LOCK)).toBe(hostFolder.path);
+    it('records a call on the lock folder through functions the lock does not use', async () => {
+        await assertFilesystemDoubled();
+        const { existsSync, statSync } = await import('node:fs');
+        const { readFile } = await import('node:fs/promises');
+
+        existsSync(LIVE_CAPTURE_LOCK);
+        statSync(new URL(`file://${LIVE_CAPTURE_LOCK}`));
+        await readFile(Buffer.from(LIVE_CAPTURE_LOCK));
+
+        expect(hostFolder.calls).toEqual(['existsSync', 'statSync', 'promises.readFile']);
+        hostFolder.calls.length = 0;
+    });
+
+    it('ends every lock file call in the doubles when the refusal is broken', async () => {
+        await assertFilesystemDoubled();
         const holder = (pid: number) => `${JSON.stringify({ pid, startedAt: 'then', scenario: 'interlock-spec' })}\n`;
         let onLock = holder(999_999);
         hostFolder.answer = (name, paths) => {
-            if (name === 'read') {
+            if (name === 'readFileSync') {
                 return onLock;
             }
-            if (name === 'link' && paths.at(-1) === LIVE_CAPTURE_LOCK) {
+            if (name === 'linkSync' && paths.at(-1) === LIVE_CAPTURE_LOCK) {
                 throw Object.assign(new Error('exists'), { code: 'EEXIST' });
             }
             return undefined;
@@ -130,18 +218,18 @@ describe('the host interlock under Vitest', () => {
         }
 
         expect(hostFolder.calls).toEqual([
-            'mkdir',
-            'write',
-            'link',
-            'rm',
-            'read',
-            'write',
-            'link',
-            'rm',
-            'read',
-            'rename',
-            'read',
-            'unlink',
+            'mkdirSync',
+            'writeFileSync',
+            'linkSync',
+            'rmSync',
+            'readFileSync',
+            'writeFileSync',
+            'linkSync',
+            'rmSync',
+            'readFileSync',
+            'renameSync',
+            'readFileSync',
+            'unlinkSync',
         ]);
         hostFolder.calls.length = 0;
     });

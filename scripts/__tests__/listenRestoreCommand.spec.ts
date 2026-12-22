@@ -150,7 +150,7 @@ describe('pnpm listen:restore (#8651)', () => {
         expect(events).toEqual(['acquire']);
         expect(lines).toHaveLength(1);
         expect(lines[0]).toBe(
-            'Another live capture holds lock: pid 1. The output was not switched. The pending-restore record says the output restores to "Built-in Speakers". Rerun `pnpm listen:restore` after that run ends.'
+            'Another live capture holds lock: pid 1. The output was not switched. The pending-restore record says the output restores to "Built-in Speakers". Rerun `pnpm listen:restore` once no listening run holds the lock.'
         );
     });
 
@@ -170,7 +170,7 @@ describe('pnpm listen:restore (#8651)', () => {
         expect(lines[0]).toContain('is not a valid lock; remove it by hand after checking.');
         expect(lines[0]).toContain('restores to "Built-in Speakers"');
         expect(lines[0]).toContain('Follow the lock error above, then rerun `pnpm listen:restore`.');
-        expect(lines[0]).not.toContain('after that run ends');
+        expect(lines[0]).not.toContain('once no listening run holds the lock');
         expect(lines[0]).not.toContain('owns the host');
         expect(lines[0]).not.toContain('The live holder');
     });

@@ -172,8 +172,10 @@ describe('taking over a stale live-capture lock (#8669)', () => {
             }
         );
 
-        expect(refusalFrom(() => acquireLock(lock, 'C', onlyThisProcessLives)).kind).toBe('live');
+        const refusal = refusalFrom(() => acquireLock(lock, 'C', onlyThisProcessLives));
 
+        expect(refusal.kind).toBe('live');
+        expect(refusal.message).toBe(`Another process took over ${lock} first; run again after it ends.`);
         expect(readFileSync(lock, 'utf8')).toBe(other);
         expect(files()).toEqual([LOCK_NAME]);
     });
@@ -187,8 +189,10 @@ describe('taking over a stale live-capture lock (#8669)', () => {
             }
         );
 
-        expect(refusalFrom(() => acquireLock(lock, 'C', onlyThisProcessLives)).kind).toBe('live');
+        const refusal = refusalFrom(() => acquireLock(lock, 'C', onlyThisProcessLives));
 
+        expect(refusal.kind).toBe('live');
+        expect(refusal.message).toBe(`${lock} was released while it was being checked; run again.`);
         expect(files()).toEqual([]);
     });
 
@@ -207,18 +211,27 @@ describe('taking over a stale live-capture lock (#8669)', () => {
         expect(files()).toEqual([LOCK_NAME]);
     });
 
-    it.each<[string, string, string]>([
-        ['a dead process', lockText(DEAD_PID, 'interrupted'), `by pid ${DEAD_PID}, which is gone`],
-        ['an invalid claim', 'garbage', 'was interrupted.'],
-    ])('refuses as stale after a takeover interrupted by %s', (_name, claimText, detail) => {
+    it.each<[string, string, () => string]>([
+        [
+            'a dead process',
+            lockText(DEAD_PID, 'interrupted'),
+            () =>
+                `A takeover of the stale lock ${lock} was interrupted by pid ${DEAD_PID}, which is gone. Remove ${claim} by hand once that process is gone, then run again.`,
+        ],
+        [
+            'an invalid claim',
+            'garbage',
+            () =>
+                `A takeover of the stale lock ${lock} was interrupted. Check that no listening run is alive, then remove ${claim} by hand and run again.`,
+        ],
+    ])('refuses as stale after a takeover interrupted by %s', (_name, claimText, message) => {
         writeFileSync(lock, STALE);
         writeFileSync(claim, claimText);
 
         const refusal = refusalFrom(() => acquireLock(lock, 'C', onlyThisProcessLives));
 
         expect(refusal.kind).toBe('stale');
-        expect(refusal.message).toContain(detail);
-        expect(refusal.message).toContain(`Remove ${claim} by hand once that process is gone, then run again.`);
+        expect(refusal.message).toBe(message());
         expect(readFileSync(lock, 'utf8')).toBe(STALE);
         expect(readFileSync(claim, 'utf8')).toBe(claimText);
         expect(files()).toEqual([LOCK_NAME, claimName(STALE)]);
@@ -229,8 +242,12 @@ describe('taking over a stale live-capture lock (#8669)', () => {
         writeFileSync(lock, STALE);
         writeFileSync(claim, claimText);
 
-        expect(refusalFrom(() => acquireLock(lock, 'C', onlyThisProcessLives)).kind).toBe('live');
+        const refusal = refusalFrom(() => acquireLock(lock, 'C', onlyThisProcessLives));
 
+        expect(refusal.kind).toBe('live');
+        expect(refusal.message).toBe(
+            `Another process (pid ${process.pid}) appears to be taking over the stale lock ${lock}; run again after it ends. If pid ${process.pid} is not a listening run (\`ps -p ${process.pid} -o command\`), remove ${claim} by hand and run again.`
+        );
         expect(readFileSync(lock, 'utf8')).toBe(STALE);
         expect(readFileSync(claim, 'utf8')).toBe(claimText);
         expect(files()).toEqual([LOCK_NAME, claimName(STALE)]);
@@ -246,8 +263,10 @@ describe('taking over a stale live-capture lock (#8669)', () => {
             }
         );
 
-        expect(refusalFrom(() => acquireLock(lock, 'C', onlyThisProcessLives)).kind).toBe('live');
+        const refusal = refusalFrom(() => acquireLock(lock, 'C', onlyThisProcessLives));
 
+        expect(refusal.kind).toBe('live');
+        expect(refusal.message).toBe(`Another process is taking over the stale lock ${lock}; run again after it ends.`);
         expect(readFileSync(lock, 'utf8')).toBe(STALE);
         expect(files()).toEqual([LOCK_NAME]);
     });
@@ -264,7 +283,7 @@ describe('taking over a stale live-capture lock (#8669)', () => {
         const refusal = refusalFrom(() => acquireLock(lock, 'C', onlyThisProcessLives));
 
         expect(refusal.kind).toBe('live');
-        expect(refusal.message).toContain('was released while it was being checked');
+        expect(refusal.message).toBe(`${lock} was released while it was being checked; run again.`);
         expect(files()).toEqual([]);
     });
 
@@ -293,18 +312,25 @@ describe('taking over a stale live-capture lock (#8669)', () => {
         );
     });
 
-    it('makes the lock visible only with its whole content', () => {
-        const atLink: { lockExisted: boolean; content: string }[] = [];
+    /** The claim is renamed over the lock, so the final lock holds what either target first showed. */
+    it.each<[string, string | null, () => string]>([
+        ['lock', null, () => lock],
+        ['claim', STALE, () => claim],
+    ])('makes the %s visible only with its whole content', (_name, before, visible) => {
+        if (before !== null) {
+            writeFileSync(lock, before);
+        }
+        const atLink: { targetExisted: boolean; content: string }[] = [];
         beforeFirst(
-            (call, [, target]) => call === 'link' && target === lock,
+            (call, [, target]) => call === 'link' && target === visible(),
             ([source = '']) => {
-                atLink.push({ lockExisted: existsSync(lock), content: readFileSync(source, 'utf8') });
+                atLink.push({ targetExisted: existsSync(visible()), content: readFileSync(source, 'utf8') });
             }
         );
 
         acquireLock(lock, 'whole', onlyThisProcessLives);
 
-        expect(atLink).toEqual([{ lockExisted: false, content: readFileSync(lock, 'utf8') }]);
+        expect(atLink).toEqual([{ targetExisted: false, content: readFileSync(lock, 'utf8') }]);
         expect(files()).toEqual([LOCK_NAME]);
     });
 

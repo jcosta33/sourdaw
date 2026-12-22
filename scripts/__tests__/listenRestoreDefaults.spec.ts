@@ -113,6 +113,6 @@ describe('the pnpm listen:restore defaults reach the real seams (#8651)', () => 
         expect(recoverPendingRestore).not.toHaveBeenCalled();
         expect(lines[0]).toContain('restores to "Built-in Speakers"');
         expect(lines[0]).toContain('The output was not switched.');
-        expect(lines[0]).toContain('Rerun `pnpm listen:restore` after that run ends.');
+        expect(lines[0]).toContain('Rerun `pnpm listen:restore` once no listening run holds the lock.');
     });
 });
