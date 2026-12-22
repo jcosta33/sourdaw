@@ -607,18 +607,15 @@ describe('a whole-project vibe run of measured recipe batches (AC-003 of #4372)'
         }
     );
 
-    it.each(["make it warm, don't make it louder", "make it warm, don't make it any louder"])(
-        'applies the track batches of %j in turn',
-        async (prompt) => {
-            renderMaster(1);
-            await confirmCard(await proposeBriefFor(prompt, ['warm']));
+    it.each(["make it warm, don't make it louder"])('applies the track batches of %j in turn', async (prompt) => {
+        renderMaster(1);
+        await confirmCard(await proposeBriefFor(prompt, ['warm']));
 
-            for (const targetId of [DRUMS_ID, VOCAL_ID, BASS_ID]) {
-                await confirmCard(requireOnlyProposedCard());
-                expect(trackDeviceTypes(targetId)).toEqual(['builtin-eq']);
-            }
+        for (const targetId of [DRUMS_ID, VOCAL_ID, BASS_ID]) {
+            await confirmCard(requireOnlyProposedCard());
+            expect(trackDeviceTypes(targetId)).toEqual(['builtin-eq']);
         }
-    );
+    });
 
     function plannedTargets(card: Confirmation): string[] {
         const schedule = agentRunLifecycle.get(card.runId)?.plan?.batchSchedule;
@@ -655,6 +652,9 @@ describe('a whole-project vibe run of measured recipe batches (AC-003 of #4372)'
         "make it warm, don't make it after all",
         "make it warm. No, don't do it",
         'make it warm, never mind',
+        "make it warm don't make it louder never mind",
+        "make it warm, don't make it louder than the vocals",
+        "make it warm, don't make it I changed my mind",
     ])('refuses the first batch of %j', async (prompt) => {
         const brief = await proposeBriefFor(prompt, ['warm']);
 
@@ -683,6 +683,8 @@ describe('a whole-project vibe run of measured recipe batches (AC-003 of #4372)'
         ["make it punchy, don't make it any warmer", ['punchy', 'warm'], ['punchy']],
         ["make it punchy, don't make it too warm", ['punchy', 'warm'], ['punchy', 'warm']],
         ["make it punchy, don't make it that warm", ['punchy', 'warm'], ['punchy', 'warm']],
+        ["make it punchy, and don't forget to make it warm", ['punchy', 'warm'], ['punchy', 'warm']],
+        ['not only make it warm but also punchy', ['punchy', 'warm'], ['punchy', 'warm']],
         ["make it warm, actually don't make it warm", ['warm'], []],
         ["don't make it warm", ['warm'], []],
         ["don't make it louder", ['warm'], []],

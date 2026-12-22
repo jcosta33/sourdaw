@@ -3,6 +3,8 @@ import { type CatalogBriefMixAlternative } from './readBriefMixAlternatives';
 import { type CatalogBriefMixIntent } from './readBriefMixIntent';
 import { readMakeItLimits } from './readMakeItLimits';
 
+type MixDescriptor = ReturnType<typeof getBriefMixIntentCatalog>['descriptors'][number];
+
 type MixSelection = { mixIntent: CatalogBriefMixIntent; alternatives: readonly CatalogBriefMixAlternative[] };
 
 /**
@@ -12,13 +14,16 @@ type MixSelection = { mixIntent: CatalogBriefMixIntent; alternatives: readonly C
  */
 export function withoutRefusedQualities(prompt: string, selection: MixSelection): MixSelection {
     const limits = readMakeItLimits(prompt);
-    const corrective: readonly string[] = getBriefMixIntentCatalog().correctiveDescriptors;
-    function keeps(descriptor: string): boolean {
-        return !limits.asksOnlyForLimits && (corrective.includes(descriptor) || !limits.refusesQuality(descriptor));
+    const corrective = getBriefMixIntentCatalog().correctiveDescriptors;
+    function keptOf(descriptors: readonly MixDescriptor[]): MixDescriptor[] {
+        return descriptors.filter(
+            (descriptor) =>
+                !limits.asksOnlyForLimits && (corrective.includes(descriptor) || !limits.refusesQuality(descriptor))
+        );
     }
     const readings = new Map<string, CatalogBriefMixAlternative>();
     for (const { name, requestedDescriptors } of selection.alternatives) {
-        const kept = requestedDescriptors.filter(keeps);
+        const kept = keptOf(requestedDescriptors);
         const characters = kept.toSorted().join(',');
         if (kept.length > 0 && !readings.has(characters)) {
             readings.set(characters, { name, requestedDescriptors: kept });
@@ -27,7 +32,7 @@ export function withoutRefusedQualities(prompt: string, selection: MixSelection)
     const alternatives = [...readings.values()];
     // One reading left is no choice to offer, so it becomes the selection.
     const only = alternatives.length === 1 ? alternatives[0] : undefined;
-    const requestedDescriptors = only?.requestedDescriptors ?? selection.mixIntent.requestedDescriptors.filter(keeps);
+    const requestedDescriptors = only?.requestedDescriptors ?? keptOf(selection.mixIntent.requestedDescriptors);
     return {
         mixIntent: { catalogId: selection.mixIntent.catalogId, requestedDescriptors },
         alternatives: only === undefined ? alternatives : [],

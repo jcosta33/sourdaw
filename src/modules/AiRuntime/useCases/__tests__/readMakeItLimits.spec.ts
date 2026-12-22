@@ -9,17 +9,46 @@ function isBlanked(prompt: string): boolean {
 describe('readMakeItLimits', () => {
     it.each([
         "make it warm, don't make it louder",
+        "make it warm, don't make it louder please",
+        "make it warm, don't make it louder, leave the vocals alone",
+        "make it warm, don't make it louder and leave the vocals alone",
+        "make it brighter but don't make it harsh",
+        "make it punchy, don't make it warm",
+        "make it warm, don't make it louder or harsher",
+        'make it warm, don’t make it too bright',
+        "don't make it any louder but make it punchier",
+        "make it warm, don't make it louder, never mind",
         'make it warm, do not make it any louder',
         'make it warm, dont make it any more aggressive',
-        'make it warm, don’t make it too bright',
         'make it warm, never make it harsh',
-        'make it warm, not make it longer',
-        "make it warm, don't ever make it so bright",
-        "don't make it any louder but make it punchier",
         "don't make it louder, make it warm",
     ])('takes the limit out of %j', (prompt) => {
-        expect(readMakeItLimits(prompt).groundingPrompt).not.toMatch(/make it (?:any |too |so )?[lahb]/iu);
+        expect(readMakeItLimits(prompt).groundingPrompt).not.toMatch(/(?:do not|don['’]?t|never) make it/iu);
         expect(isBlanked(prompt)).toBe(true);
+    });
+
+    it.each([
+        "make it punchy, and don't forget to make it warm",
+        "make it punchy, but don't be afraid to make it warm",
+        'not only make it warm but also punchy',
+        "why don't you make it warmer",
+        'why not make it warm',
+        "don't just make it warm, make it punchy",
+        "make it warm don't make it louder never mind",
+        "make it warm don't make it louder actually no",
+        "make it warm, don't make it louder on second thought leave it unchanged",
+        "make it warm, don't make it I changed my mind",
+        "make it warm, don't make it louder or touch the vocals",
+        "make it warm, don't make it louder & leave the vocals alone",
+        "make it warm, don't make it louder than the vocals",
+        'make it warm, not make it longer',
+        "make it warm, don't ever make it so bright",
+    ])('reads no limit in %j', (prompt) => {
+        const limits = readMakeItLimits(prompt);
+
+        expect(limits.groundingPrompt).toBe(prompt);
+        expect(limits.asksOnlyForLimits).toBe(false);
+        expect(limits.refusesQuality('warm')).toBe(false);
     });
 
     it.each([
@@ -53,10 +82,14 @@ describe('readMakeItLimits', () => {
         }
     );
 
-    it('keeps the protection beside a blanked limit', () => {
-        const { groundingPrompt } = readMakeItLimits("make it warm, don't make it louder and leave the vocals alone");
+    it.each([
+        ["make it warm, don't make it louder, leave the vocals alone", 'leave the vocals alone'],
+        ["make it warm, don't make it louder and leave the vocals alone", 'leave the vocals alone'],
+        ["make it warm, don't make it louder, never mind", 'never mind'],
+    ])('keeps what follows the limit in %j', (prompt, kept) => {
+        const { groundingPrompt } = readMakeItLimits(prompt);
 
-        expect(groundingPrompt).toContain('leave the vocals alone');
+        expect(groundingPrompt).toContain(kept);
         expect(groundingPrompt).not.toContain('louder');
     });
 

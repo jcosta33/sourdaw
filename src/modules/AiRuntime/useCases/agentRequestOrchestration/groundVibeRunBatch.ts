@@ -57,7 +57,7 @@ export function groundVibeRunBatch(
     if (first === undefined) {
         return { status: 'rejected', reason: 'its stored plan could not be read back' };
     }
-    // The recorded constraints hold the batch to the limits this blanks out of the request.
+    // A limit is no withdrawal, so it is blanked here. The recorded constraints hold the batch to the ones they measure.
     const { groundingPrompt } = readMakeItLimits(run.request);
     const grounded = groundApplicationRecipeBatch({
         origin: 'vibe-run',
