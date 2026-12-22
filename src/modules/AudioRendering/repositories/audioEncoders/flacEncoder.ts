@@ -476,9 +476,8 @@ export async function audioBufferToFlac(
         } else if (blockSizeCode === 7) {
             wbe16(block.length - 1);
         }
-        for (const byte of headerRate.extraBytes) {
-            wb(byte);
-        }
+        out.set(headerRate.extraBytes, pos);
+        pos += headerRate.extraBytes.length;
         wb(crc8(out, 0, pos));
         const bw = new BitWriter(out, pos);
         for (const channel of block.channels) {
