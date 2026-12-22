@@ -65,6 +65,30 @@ async function writeSpoolFile(input: {
     }
 }
 
+async function readSpoolFile(input: {
+    root: FileSystemDirectoryHandle;
+    name: string;
+    length: number;
+    numberOfChannels: number;
+    checkCancelled: () => void;
+}): Promise<Float32Array[]> {
+    const { length, checkCancelled } = input;
+    const handle = await input.root.getFileHandle(input.name);
+    const file = await handle.getFile();
+    const channels: Float32Array[] = [];
+    for (let channel = 0; channel < input.numberOfChannels; channel++) {
+        const samples = new Float32Array(length);
+        for (let start = 0; start < length; start += CHUNK_FRAMES) {
+            checkCancelled();
+            const from = (channel * length + start) * STEM_SPOOL_BYTES_PER_SAMPLE;
+            const to = from + Math.min(CHUNK_FRAMES, length - start) * STEM_SPOOL_BYTES_PER_SAMPLE;
+            samples.set(new Float32Array(await file.slice(from, to).arrayBuffer()), start);
+        }
+        channels.push(samples);
+    }
+    return channels;
+}
+
 /**
  * One export's temporary float PCM in OPFS, one file per stem, planar, written and read back in bounded
  * chunks. A Web Lock held until `dispose` marks the files as live.
@@ -102,18 +126,12 @@ export async function openStemSpool(checkCancelled: () => void) {
             return {
                 /** The whole stem in memory, as the source it was. */
                 async read(): Promise<ExportAudioSource> {
-                    const handle = await root.getFileHandle(name);
-                    const file = await handle.getFile();
-                    const channels: Float32Array[] = [];
-                    for (let channel = 0; channel < numberOfChannels; channel++) {
-                        const samples = new Float32Array(length);
-                        for (let start = 0; start < length; start += CHUNK_FRAMES) {
-                            checkCancelled();
-                            const from = (channel * length + start) * STEM_SPOOL_BYTES_PER_SAMPLE;
-                            const to = from + Math.min(CHUNK_FRAMES, length - start) * STEM_SPOOL_BYTES_PER_SAMPLE;
-                            samples.set(new Float32Array(await file.slice(from, to).arrayBuffer()), start);
-                        }
-                        channels.push(samples);
+                    let channels: Float32Array[];
+                    try {
+                        channels = await readSpoolFile({ root, name, length, numberOfChannels, checkCancelled });
+                    } catch (error) {
+                        checkCancelled();
+                        throw unavailable(error);
                     }
                     return {
                         length,

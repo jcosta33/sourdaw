@@ -67,8 +67,11 @@ export function installStemSpoolStorage() {
     });
 
     const root = {
-        getFileHandle: async (name: string) => {
+        getFileHandle: async (name: string, options?: FileSystemGetFileOptions) => {
             if (!names.has(name)) {
+                if (!options?.create) {
+                    throw new DOMException(`${name} was not found.`, 'NotFoundError');
+                }
                 names.add(name);
                 created.push(name);
                 writeFileSync(pathOf(name), new Uint8Array());
@@ -115,7 +118,14 @@ export function installStemSpoolStorage() {
         reads,
         files: (): string[] => [...names],
         seed: async (name: string) => {
-            await root.getFileHandle(name);
+            await root.getFileHandle(name, { create: true });
+        },
+        /** The site's data cleared under a running export. */
+        clear: () => {
+            for (const name of names) {
+                rmSync(pathOf(name));
+            }
+            names.clear();
         },
         restore: () => {
             for (const [key, descriptor] of previous) {

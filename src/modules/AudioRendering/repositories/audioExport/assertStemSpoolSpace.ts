@@ -1,3 +1,5 @@
+import { logger } from '#/infra/logger/appLogger';
+
 import { NO_STEM_SPOOL_SPACE, STEM_SPOOL_BYTES_PER_SAMPLE } from './stemSpoolLaw';
 
 function describeBytes(bytes: number): string {
@@ -22,7 +24,14 @@ export async function assertStemSpoolSpace(samples: number): Promise<void> {
     if (!('storage' in navigator) || typeof navigator.storage.estimate !== 'function') {
         return;
     }
-    const { quota, usage } = await navigator.storage.estimate();
+    let estimate: StorageEstimate;
+    try {
+        estimate = await navigator.storage.estimate();
+    } catch (error) {
+        logger.debug('Free space for stem spools could not be estimated', error);
+        return;
+    }
+    const { quota, usage } = estimate;
     if (quota === undefined || usage === undefined) {
         return;
     }

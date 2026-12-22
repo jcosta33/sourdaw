@@ -451,6 +451,32 @@ describe('one gain across a stem export', () => {
         expect(storage.files()).toEqual([]);
     });
 
+    it('goes on when estimating free space fails', async () => {
+        storage.controls.estimate = async () => {
+            throw new DOMException('No estimate here.', 'SecurityError');
+        };
+        await exported([quiet(), loud()]);
+
+        expect(storage.created).toHaveLength(2);
+        expect(storage.files()).toEqual([]);
+    });
+
+    it('says temporary space is needed when the held stems are gone at writing, and commits nothing', async () => {
+        render_.afterStem = () => {
+            if (render_.rendered.length === 2) {
+                storage.clear();
+            }
+        };
+        const output = browserOutput();
+        start([quiet(), loud()]);
+        exportNow();
+
+        const message = /temporary space.*could not be used/i;
+        expect(await screen.findAllByText(message, {}, { timeout: 30_000 })).not.toHaveLength(0);
+        await waitFor(() => expect(output.abort).toHaveBeenCalled());
+        expect(output.close).not.toHaveBeenCalled();
+    });
+
     it('removes a leftover spool nobody holds and keeps one another export still holds', async () => {
         const abandoned = 'stem-spool-00000000-0000-4000-8000-000000000001-0.pcm';
         const live = 'stem-spool-00000000-0000-4000-8000-000000000002-0.pcm';

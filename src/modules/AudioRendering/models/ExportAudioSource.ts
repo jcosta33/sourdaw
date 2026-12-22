@@ -11,7 +11,7 @@ type ExportPcmShape = {
      * The highest peak, after `gain`, among the files that must keep their balance with this one, so
      * they are all turned down alike. It must cover every scaled file written from this source: that
      * file's own peak is then not measured, and its over gain answers to this alone. A stem export
-     * sets it for every stem. Loudness-normalised stems are not covered and carry none.
+     * sets it for every held stem; a loudness-normalised target ignores it.
      */
     readonly setPeak?: number;
     /** The export asked for loudness normalisation, so peaks above full scale are still scaled down. */

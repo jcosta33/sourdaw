@@ -143,6 +143,24 @@ describe('createStemSet', () => {
         expect(names).toEqual(['kick', 'snare']);
     });
 
+    it('gives the Web Lock back when it is disposed', async () => {
+        const set = createStemSet({
+            deliveries: [{ formats: ['wav'], bitDepth: 16, normalization: 'off' }],
+            layOut: () => [{ ...at48k, formats: ['wav'], bitDepth: 16 }],
+            write: async () => {},
+            checkCancelled: () => {},
+        });
+        await set.plan({ stemCount: 1, frameCount: FRAMES, channelCount: 2 });
+        expect(storage.locks.requestedNames).toHaveLength(1);
+        const name = storage.locks.requestedNames[0]!;
+        const isFree = () => storage.locks.locks.request(name, { ifAvailable: true }, (lock) => lock !== null);
+        await expect(isFree()).resolves.toBe(false);
+
+        await set.dispose();
+
+        await expect(isFree()).resolves.toBe(true);
+    });
+
     /** Ten stereo stems of 3125 s at 48 kHz, 12 GB of float PCM: more than the browser's capped figure. */
     async function planTwelveGigabytes(available: number): Promise<void> {
         storage.controls.estimate = async () => ({ quota: 5000 + available, usage: 5000 });
@@ -231,7 +249,7 @@ describe('createStemSet', () => {
                     const prepared = await prepareDeliveryTarget({ source: held, target, checkCancelled: () => {} });
                     const pcm = createPcmBlockReader({ source: prepared.source, bitDepth: 32 });
                     for (const channel of pcm.read(BLOCK).channels) {
-                        written.push(channel.reduce((top, sample) => Math.max(top, Math.abs(sample)), 0));
+                        written.push(Math.max(...Array.from(channel, Math.abs)));
                     }
                 }
             },
