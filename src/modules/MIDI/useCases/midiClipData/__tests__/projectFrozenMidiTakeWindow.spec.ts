@@ -1145,4 +1145,8 @@ describe('frozen MIDI take closing pedal lift on a last repeat that ends float s
     it('emits no lift in a window that stops clearly before the fragment end', () => {
         expect(closingLifts(1, fragment.endBeat - 0.1)).toEqual([]);
     });
+
+    it('emits no lift in a window that stops within the same-beat tolerance short of the fragment end', () => {
+        expect(closingLifts(1, fragment.endBeat - 5e-10)).toEqual([]);
+    });
 });
