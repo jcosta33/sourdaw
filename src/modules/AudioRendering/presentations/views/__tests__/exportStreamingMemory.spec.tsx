@@ -27,9 +27,9 @@ import { ExportDialog } from '../ExportDialog';
 // The voices this spec's notes sound through, as the composition root registers them.
 builtinSynthVoice.configure(synthVoices);
 
-// The fewest stems at which keeping each one passes 2B: the second is then live beside the first. A leak
-// far smaller than a stem per stem does not add up to the margin under 2B at this size.
-const GC_STEM_COUNT = 2;
+// Enough stems for a small amount kept per stem to pass the margin under 2B, few enough to stay far
+// from the time limit on a loaded machine.
+const GC_STEM_COUNT = 16;
 const GC_CASE_NAME = `observes sampled output ownership below 2B across ${GC_STEM_COUNT} WAV/MP3/FLAC stems`;
 
 // A slow runner stretches the export without breaking it, so the case fails when the export stops
