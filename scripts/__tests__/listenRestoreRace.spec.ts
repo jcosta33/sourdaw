@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setDefaultOutput } from '../listening/runner/audioDevices.ts';
-import { HarnessError } from '../listening/runner/harnessError.ts';
 import { createLiveWiring } from '../listening/runner/liveSessionWiring.ts';
+import { LockRefusal } from '../listening/runner/lockFile.ts';
 import { readPendingRestore } from '../listening/runner/pendingRestore.ts';
 import { runListenRestore } from '../listening/runner/runListenRestore.ts';
 import { createRunRecord } from '../listening/runner/runRecord.ts';
@@ -89,7 +89,7 @@ describe('pnpm listen:restore never switches the output while a live run holds t
                 return null;
             },
             acquire: () => {
-                throw new HarnessError('Another live capture holds lock: pid 1');
+                throw new LockRefusal('live', 'Another live capture holds lock: pid 1');
             },
             // The live run arms before the command reads the record and settles right after it: the
             // command acts on a record that no longer stands, so it must not switch.
@@ -114,7 +114,7 @@ describe('pnpm listen:restore never switches the output while a live run holds t
         expect(lines[0]).toContain('Another live capture holds lock: pid 1');
         expect(lines[0]).toContain('restores to "Built-in Speakers"');
         expect(lines[0]).not.toContain('owns the host');
-        expect(lines[0]).toContain('If a live run holds the lock, rerun `pnpm listen:restore`');
+        expect(lines[0]).toContain('Rerun `pnpm listen:restore` once no listening run holds the lock.');
         expect(lines[0]).toContain('not switched');
     });
 });

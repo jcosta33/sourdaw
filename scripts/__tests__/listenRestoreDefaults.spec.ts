@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { readDefaultDevice, setDefaultOutput } from '../listening/runner/audioDevices.ts';
-import { acquireLock, LIVE_CAPTURE_LOCK } from '../listening/runner/lockFile.ts';
+import { acquireLock, LIVE_CAPTURE_LOCK, LockRefusal } from '../listening/runner/lockFile.ts';
 import { recoverPendingRestore } from '../listening/runner/pendingRecovery.ts';
 import { LIVE_CAPTURE_RESTORE, readPendingRestore } from '../listening/runner/pendingRestore.ts';
 import { runListenRestore } from '../listening/runner/runListenRestore.ts';
@@ -65,7 +65,7 @@ describe('the pnpm listen:restore defaults reach the real seams (#8651)', () => 
 
     it('does not switch when the lock is refused and the real record path holds no record', () => {
         vi.mocked(acquireLock).mockImplementation(() => {
-            throw new Error('Another live capture holds the lock');
+            throw new LockRefusal('live', 'Another live capture holds the lock');
         });
         vi.mocked(readPendingRestore).mockReturnValue({ kind: 'none' });
         vi.mocked(readDefaultDevice).mockReturnValue('Built-in Speakers');
@@ -83,7 +83,7 @@ describe('the pnpm listen:restore defaults reach the real seams (#8651)', () => 
 
     it('never switches the output through the real setter when a record is owed and a live run holds the lock', () => {
         vi.mocked(acquireLock).mockImplementation(() => {
-            throw new Error('Another live capture holds the lock');
+            throw new LockRefusal('live', 'Another live capture holds the lock');
         });
         vi.mocked(readPendingRestore).mockReturnValue({
             kind: 'pending',
@@ -113,5 +113,6 @@ describe('the pnpm listen:restore defaults reach the real seams (#8651)', () => 
         expect(recoverPendingRestore).not.toHaveBeenCalled();
         expect(lines[0]).toContain('restores to "Built-in Speakers"');
         expect(lines[0]).toContain('The output was not switched.');
+        expect(lines[0]).toContain('Rerun `pnpm listen:restore` once no listening run holds the lock.');
     });
 });
