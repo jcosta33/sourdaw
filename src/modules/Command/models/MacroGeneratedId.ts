@@ -55,7 +55,9 @@ function clipIdOf(action: ActionOf<'addClip'>): string | undefined {
 }
 
 function targetClipIdOf(
-    action: ActionOf<'duplicateClip' | 'duplicateClipToNextBar' | 'duplicateClipAt' | 'createPatternInstance' | 'glueClips'>
+    action: ActionOf<
+        'duplicateClip' | 'duplicateClipToNextBar' | 'duplicateClipAt' | 'createPatternInstance' | 'glueClips'
+    >
 ): string | undefined {
     return action.payload.targetClipId;
 }

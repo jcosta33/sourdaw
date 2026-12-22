@@ -1715,7 +1715,12 @@ describe('playMacro', () => {
                     },
                     {
                         type: 'assignGrooveTemplate',
-                        payload: { consumerType: 'yeast-processor', consumerId: 'recorded-a', templateId: 'g1', amount: 1 },
+                        payload: {
+                            consumerType: 'yeast-processor',
+                            consumerId: 'recorded-a',
+                            templateId: 'g1',
+                            amount: 1,
+                        },
                     },
                 ],
                 createdAt: 0,

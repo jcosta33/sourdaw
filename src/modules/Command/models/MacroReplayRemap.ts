@@ -266,10 +266,7 @@ function remapCrossfadeClips(
     action.payload.clipBId = mappings.clipIds.get(action.payload.clipBId) ?? action.payload.clipBId;
 }
 
-function remapCopyMidiArticulations(
-    action: ActionOf<'copyMidiArticulations'>,
-    mappings: MacroReplayIdMappings
-): void {
+function remapCopyMidiArticulations(action: ActionOf<'copyMidiArticulations'>, mappings: MacroReplayIdMappings): void {
     action.payload.sourceClipId = mappings.clipIds.get(action.payload.sourceClipId) ?? action.payload.sourceClipId;
     action.payload.targetClipId = mappings.clipIds.get(action.payload.targetClipId) ?? action.payload.targetClipId;
 }
@@ -314,8 +311,7 @@ function remapAutomationPointPresence(
 ): void {
     action.payload.laneId = mappings.automationLaneIds.get(action.payload.laneId) ?? action.payload.laneId;
     if (action.payload.owner.clipId) {
-        action.payload.owner.clipId =
-            mappings.clipIds.get(action.payload.owner.clipId) ?? action.payload.owner.clipId;
+        action.payload.owner.clipId = mappings.clipIds.get(action.payload.owner.clipId) ?? action.payload.owner.clipId;
     }
 }
 
