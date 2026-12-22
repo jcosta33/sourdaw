@@ -147,3 +147,27 @@ export async function verifyNativePluginEditor(page: Page, pluginId: string, out
             )
     );
 }
+
+/** That the answer to opening an editor was a refusal giving `reason`. */
+export function verifyEditorRefusal(outcome: { reply: unknown } | { error: unknown }, reason: string): void {
+    assert(
+        'error' in outcome,
+        `open_plugin_gui answered ${JSON.stringify('reply' in outcome ? outcome.reply : undefined)} instead of refusing with "${reason}"`
+    );
+    const message = String(outcome.error);
+    assert(message.includes(reason), `open_plugin_gui failed without saying "${reason}": ${message}`);
+}
+
+export async function verifyNativePluginEditorRefused(page: Page, pluginId: string, reason: string): Promise<void> {
+    await invokeNative(page, 'load_plugin', [pluginId, HARNESS_INSTANCE_ID]);
+    await runThenCleanUp(
+        async () => {
+            const outcome = await invokeNative(page, 'open_plugin_gui', [HARNESS_INSTANCE_ID]).then(
+                (reply) => ({ reply }),
+                (error: unknown) => ({ error })
+            );
+            verifyEditorRefusal(outcome, reason);
+        },
+        () => unloadHarnessPlugin(page)
+    );
+}

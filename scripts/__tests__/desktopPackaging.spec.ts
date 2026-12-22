@@ -19,13 +19,8 @@ import {
 } from '../flipElectronFuses';
 import { capturePackagedAppOutput, packagedLaunchCommand, verifyLaunchReachedBrowser } from '../packagedAppSession';
 import { confirmsHarnessEmbedding, runThenCleanUp } from '../packagedHarnessPlugin';
-import {
-    directAppImageReceipt,
-    packageReceipt,
-    readPackagedRuntimeProvenance,
-    verifyAppImageMount,
-    X11_FLAG_UNDER_WAYLAND,
-} from '../smokeDesktopPackage';
+import { verifyAppImageMount } from '../linuxAppImageSmoke';
+import { directAppImageReceipt, packageReceipt, readPackagedRuntimeProvenance } from '../smokeDesktopPackage';
 
 vi.mock('@electron/fuses', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@electron/fuses')>()),
@@ -342,6 +337,7 @@ describe('AppImage mount and package smoke evidence', () => {
     const artifact = { name: 'Sourdaw.AppImage', sha256: digest(appImage) };
     const runner = { os: 'Ubuntu 22.04.5 LTS', kernel: '6.8.0-1045-azure' };
     const provenance = { electronRevision: 'electron', ffmpegRevision: 'ffmpeg', files: [] };
+    const spawnToFirstPageMs = { automatic: 2100, fallback: 1800 };
 
     it('attributes the live FUSE mount to the selected AppImage', () => {
         expect(verifyAppImageMount(appImage, observed)).toBe('fuse.Sourdaw');
@@ -422,6 +418,7 @@ describe('AppImage mount and package smoke evidence', () => {
             directAppImageReceipt(head, artifact, runner, {
                 filesystem: 'fuse.Sourdaw',
                 runtimeProvenance: provenance,
+                spawnToFirstPageMs,
                 output,
             })
         ).toMatchObject({
@@ -465,7 +462,11 @@ describe('AppImage mount and package smoke evidence', () => {
             launchMethod: 'AppImage --appimage-extract, then AppRun under Xvfb in CI',
         });
         expect(
-            directAppImageReceipt(head, artifact, runner, { filesystem: 'fuse.Sourdaw', runtimeProvenance: provenance })
+            directAppImageReceipt(head, artifact, runner, {
+                filesystem: 'fuse.Sourdaw',
+                runtimeProvenance: provenance,
+                spawnToFirstPageMs,
+            })
         ).toMatchObject({
             artifact,
             format: 'appimage',
@@ -474,7 +475,11 @@ describe('AppImage mount and package smoke evidence', () => {
             runner,
             status: 'passed',
             filesystem: 'fuse.Sourdaw',
-            editorSession: 'XDG_SESSION_TYPE=wayland under Xvfb with --ozone-platform=x11, not a real Wayland session',
+            editorSession:
+                'XDG_SESSION_TYPE=wayland with Weston nested in Xvfb, not a real Wayland desktop: no platform flag passed, the app restarted itself on X11 and the editor embedded',
+            fallbackSession:
+                'XDG_SESSION_TYPE=wayland with Weston nested in Xvfb, not a real Wayland desktop: DISPLAY named no X server, the app stayed on Wayland and refused the editor',
+            spawnToFirstPageMs: { automatic: 2100, fallback: 1800 },
             runtimeProvenance: provenance,
             renderer: 'launch-screen',
             rendererUrlPrefix: 'app://sourdaw/',
@@ -540,21 +545,20 @@ describe('harness editor embedding report', () => {
 });
 
 describe('verifyLaunchReachedBrowser', () => {
+    const launch = { args: ['--ozone-platform=x11'], env: { XDG_SESSION_TYPE: 'wayland' } };
     const commandLine = '/tmp/.mount/sourdaw\0--user-data-dir=/tmp/profile\0--ozone-platform=x11\0';
     const environment = 'APPDIR=/tmp/.mount\0XDG_SESSION_TYPE=wayland\0';
 
     it.each([
         ['NUL-separated arguments', commandLine],
         ['a rewritten process title', commandLine.replaceAll('\0', ' ')],
-    ])('accepts the launch the constant describes, with %s', (_name, observed) => {
-        expect(() =>
-            verifyLaunchReachedBrowser(X11_FLAG_UNDER_WAYLAND, { commandLine: observed, environment })
-        ).not.toThrow();
+    ])('accepts the added argument and environment, with %s', (_name, observed) => {
+        expect(() => verifyLaunchReachedBrowser(launch, { commandLine: observed, environment })).not.toThrow();
     });
 
     it('rejects a browser process that lost the platform flag', () => {
         expect(() =>
-            verifyLaunchReachedBrowser(X11_FLAG_UNDER_WAYLAND, {
+            verifyLaunchReachedBrowser(launch, {
                 commandLine: '/tmp/.mount/sourdaw\0',
                 environment,
             })
@@ -563,7 +567,7 @@ describe('verifyLaunchReachedBrowser', () => {
 
     it('rejects a browser process that lost the Wayland session type', () => {
         expect(() =>
-            verifyLaunchReachedBrowser(X11_FLAG_UNDER_WAYLAND, {
+            verifyLaunchReachedBrowser(launch, {
                 commandLine,
                 environment: 'XDG_SESSION_TYPE=x11\0',
             })

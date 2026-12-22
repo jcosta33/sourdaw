@@ -12,14 +12,13 @@ import {
     mkdtemp,
     readdir,
     readFile,
-    readlink,
     realpath,
     rm,
     stat,
     writeFile,
 } from 'node:fs/promises';
 import { homedir, release, tmpdir, version } from 'node:os';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 import { type Page } from 'playwright';
 
@@ -28,10 +27,19 @@ import { waitForVisibleLaunchScreen } from './desktopLatencyLaunch.ts';
 import { ELECTRON_RUNTIME_CONTRACT, MACOS_MINIMUM_SYSTEM_VERSION } from './electronRuntimeContract.ts';
 import { harnessPluginDestination } from './installHarnessPlugin.ts';
 import {
+    automaticLaunchOptions,
+    readBrowserProcess,
+    readMountedAppImage,
+    STARTUP_TIMEOUT_MS,
+    verifyFallbackLaunch,
+    verifyRestartedOnX11,
+} from './linuxAppImageSmoke.ts';
+import { startNestedWaylandCompositor } from './nestedWaylandCompositor.ts';
+import {
     launchPackagedApp,
     step,
-    verifyLaunchReachedBrowser,
     type DesktopWindow,
+    type PackagedApp,
     type PackagedAppOutput,
     type PackagedLaunchOptions,
 } from './packagedAppSession.ts';
@@ -76,30 +84,22 @@ type PackagedRuntimeProvenance = {
 };
 
 type AppImageRunner = { os: string; kernel: string };
-type AppImageMount = {
-    executable: string;
-    appDir: string;
-    appImage: string | undefined;
-    filesystem: string;
-};
 type DirectAppImageMountEvidence = { filesystem: string; runtimeProvenance: PackagedRuntimeProvenance };
-type DirectAppImageEvidence = DirectAppImageMountEvidence & { output?: PackagedAppOutput };
+type DirectAppImageEvidence = DirectAppImageMountEvidence & {
+    spawnToFirstPageMs: { automatic: number; fallback: number };
+    output?: PackagedAppOutput;
+};
+/** What the direct AppImage launch adds to the checks every installed package gets. */
+type DirectLaunch = {
+    launchOptions: PackagedLaunchOptions;
+    checkStartup: (app: PackagedApp) => Promise<void>;
+    observeMount: (page: Page) => Promise<DirectAppImageMountEvidence>;
+};
 
-const STARTUP_TIMEOUT_MS = 45_000;
 const INSTALL_TIMEOUT_MS = 300_000;
 const RENDERER_URL_PREFIX = 'app://sourdaw/';
 const SAMPLE = 'levain/bassoon/PSBassoon_A1_v1_1.wav';
 const SAMPLE_URL = `${RENDERER_URL_PREFIX}samples/${SAMPLE}`;
-/**
- * Plugin editors need X11, and a Wayland user is told to start the app with
- * this flag. Without it, a session type of `wayland` makes Chromium choose
- * Wayland, so an editor that opens proves the flag reached Chromium and won.
- */
-export const X11_FLAG_UNDER_WAYLAND: PackagedLaunchOptions = {
-    args: ['--ozone-platform=x11'],
-    env: { XDG_SESSION_TYPE: 'wayland' },
-};
-
 export function parseFormat(value: string | undefined): Format {
     switch (value) {
         case 'dmg':
@@ -214,53 +214,6 @@ async function verifyBundledSample(page: Page): Promise<void> {
     assert.equal(signature, 'RIFFWAVE');
 }
 
-export function verifyAppImageMount(expectedAppImage: string, observed: AppImageMount): string {
-    assert.equal(observed.appImage, expectedAppImage, 'browser APPIMAGE does not identify the copied package');
-    assert(
-        isAbsolute(observed.appDir) && dirname(observed.executable) === observed.appDir,
-        'browser executable did not run from its AppImage mount root'
-    );
-    assert.match(observed.filesystem, /^fuse(?:\.[\w.-]+)?$/u, 'browser mount must use FUSE');
-    return observed.filesystem;
-}
-
-async function readMountedAppImage(page: Page, artifact: string): Promise<DirectAppImageMountEvidence> {
-    const browser = page.context().browser();
-    assert(browser !== null, 'expected a browser CDP connection for the direct AppImage');
-    const session = await browser.newBrowserCDPSession();
-    try {
-        const { processInfo } = await session.send('SystemInfo.getProcessInfo');
-        const pid = processInfo.find((process) => process.type === 'browser')?.id;
-        assert(pid !== undefined && Number.isSafeInteger(pid) && pid > 0, 'CDP did not report a browser PID');
-        const proc = `/proc/${pid}`;
-        const executable = await readlink(join(proc, 'exe'));
-        const rawEnvironment = await readFile(join(proc, 'environ'), 'utf8');
-        verifyLaunchReachedBrowser(X11_FLAG_UNDER_WAYLAND, {
-            commandLine: await readFile(join(proc, 'cmdline'), 'utf8'),
-            environment: rawEnvironment,
-        });
-        const environment = rawEnvironment.split('\0');
-        const appDir = environment.find((entry) => entry.startsWith('APPDIR='))?.slice('APPDIR='.length);
-        const appImage = environment.find((entry) => entry.startsWith('APPIMAGE='))?.slice('APPIMAGE='.length);
-        assert(appDir !== undefined && isAbsolute(appDir), 'browser APPDIR must identify an absolute mount root');
-        const filesystem = execFileSync(
-            'findmnt',
-            ['--task', String(pid), '--noheadings', '--raw', '--output', 'FSTYPE', '--mountpoint', appDir],
-            { encoding: 'utf8', timeout: 5000 }
-        ).trim();
-        const observedFilesystem = verifyAppImageMount(await realpath(artifact), {
-            executable,
-            appDir,
-            appImage,
-            filesystem,
-        });
-        const runtimeProvenance = await readPackagedRuntimeProvenance(executable, FORMATS.appimage);
-        return { filesystem: observedFilesystem, runtimeProvenance };
-    } finally {
-        await session.detach();
-    }
-}
-
 async function checkDirectAppImagePrerequisites(): Promise<void> {
     for (const key of ['APPIMAGE_EXTRACT_AND_RUN', 'APPIMAGE_NO_FUSE', 'TARGET_APPIMAGE', 'APPDIR', 'APPIMAGE']) {
         assert(process.env[key] === undefined, `direct AppImage smoke must run without inherited ${key}`);
@@ -284,30 +237,32 @@ async function verifyInstalledApp(
     scratch: string,
     pluginPath: string,
     diagnostics: Diagnostics,
-    observeMount?: (page: Page) => Promise<DirectAppImageMountEvidence>,
-    launchOptions?: PackagedLaunchOptions
+    direct?: DirectLaunch
 ): Promise<{
     mount: DirectAppImageMountEvidence | undefined;
     output: PackagedAppOutput | undefined;
     launchCompleted: true;
+    spawnToFirstPageMs: number;
 }> {
     await access(binary, constants.X_OK);
-    const app = await launchPackagedApp(binary, join(scratch, 'profile'), diagnostics, scratch, launchOptions);
+    const app = await launchPackagedApp(binary, join(scratch, 'profile'), diagnostics, scratch, direct?.launchOptions);
     let mount: DirectAppImageMountEvidence | undefined;
     let output: PackagedAppOutput | undefined;
     try {
         await waitForVisibleLaunchScreen(app.page, STARTUP_TIMEOUT_MS);
         assert(app.page.url().startsWith(RENDERER_URL_PREFIX), 'expected the packaged app:// renderer');
+        // Before the editor, which a launch still on Wayland would refuse for a less telling reason.
+        await direct?.checkStartup(app);
         await verifyBundledSample(app.page);
         const pluginId = await verifyNativePluginScan(app.page, pluginPath);
         // Only the Linux runner has a display whose window handles this proves.
         if (process.platform === 'linux') {
             await verifyNativePluginEditor(app.page, pluginId, app.output);
         }
-        mount = await observeMount?.(app.page);
+        mount = await direct?.observeMount(app.page);
     } finally {
         try {
-            if (observeMount === undefined) {
+            if (direct === undefined) {
                 await app.quit();
             } else {
                 await app.quitObserved();
@@ -320,7 +275,7 @@ async function verifyInstalledApp(
             process.stdout.write(`\n--- packaged app output ---\n${app.output().trim()}\n`);
         }
     }
-    return { mount, output, launchCompleted: true };
+    return { mount, output, launchCompleted: true, spawnToFirstPageMs: app.firstPageMs };
 }
 
 async function verifyDirectAppImage(
@@ -331,19 +286,44 @@ async function verifyDirectAppImage(
 ): Promise<DirectAppImageEvidence> {
     await checkDirectAppImagePrerequisites();
     console.log(`Executing copied AppImage ${artifact.name} (${artifact.sha256})`);
-    const { mount, output } = await withFreshHarnessPlugin((pluginPath) =>
-        verifyInstalledApp(
-            copy,
-            scratch,
-            pluginPath,
-            diagnostics,
-            (page) =>
-                step('verify the live AppImage FUSE mount and runtime files', () => readMountedAppImage(page, copy)),
-            X11_FLAG_UNDER_WAYLAND
-        )
-    );
-    assert(mount !== undefined, 'direct launch must observe the running AppImage mount');
-    return { ...mount, output };
+    const compositor = await startNestedWaylandCompositor();
+    try {
+        const launchOptions = automaticLaunchOptions(compositor.env);
+        const automatic = await withFreshHarnessPlugin((pluginPath) =>
+            verifyInstalledApp(copy, scratch, pluginPath, diagnostics, {
+                launchOptions,
+                checkStartup: (app) =>
+                    step('verify the app restarted itself on X11', async () =>
+                        verifyRestartedOnX11({
+                            launch: launchOptions,
+                            spawned: app.spawned,
+                            browser: await readBrowserProcess(app.page),
+                            output: app.output(),
+                        })
+                    ),
+                observeMount: (page) =>
+                    step('verify the live AppImage FUSE mount and runtime files', async () => {
+                        const { filesystem, executable } = await readMountedAppImage(page, copy);
+                        const runtimeProvenance = await readPackagedRuntimeProvenance(executable, FORMATS.appimage);
+                        return { filesystem, runtimeProvenance };
+                    }),
+            })
+        );
+        assert(automatic.mount !== undefined, 'direct launch must observe the running AppImage mount');
+        const fallback = await withFreshHarnessPlugin((pluginPath) =>
+            verifyFallbackLaunch(copy, scratch, pluginPath, diagnostics, compositor.env)
+        );
+        return {
+            ...automatic.mount,
+            output: automatic.output,
+            spawnToFirstPageMs: { automatic: automatic.spawnToFirstPageMs, fallback },
+        };
+    } catch (error) {
+        process.stdout.write(`\n--- Weston output ---\n${compositor.output().trim()}\n`);
+        throw error;
+    } finally {
+        await compositor.stop();
+    }
 }
 
 function observedLaunchEvidence(runtimeProvenance: PackagedRuntimeProvenance) {
@@ -414,7 +394,11 @@ export function directAppImageReceipt(
         ...receipt,
         status: 'passed',
         filesystem: evidence.filesystem,
-        editorSession: 'XDG_SESSION_TYPE=wayland under Xvfb with --ozone-platform=x11, not a real Wayland session',
+        editorSession:
+            'XDG_SESSION_TYPE=wayland with Weston nested in Xvfb, not a real Wayland desktop: no platform flag passed, the app restarted itself on X11 and the editor embedded',
+        fallbackSession:
+            'XDG_SESSION_TYPE=wayland with Weston nested in Xvfb, not a real Wayland desktop: DISPLAY named no X server, the app stayed on Wayland and refused the editor',
+        spawnToFirstPageMs: evidence.spawnToFirstPageMs,
         ...observedLaunchEvidence(evidence.runtimeProvenance),
         ...bindRuntimeObservation(evidence.output, artifact.sha256, receipt),
     } as const;
