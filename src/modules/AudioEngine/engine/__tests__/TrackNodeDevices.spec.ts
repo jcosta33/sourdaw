@@ -1529,6 +1529,168 @@ describe('TrackNode — metering, devices, sends, and teardown', () => {
             expect(newer.isCurrent()).toBe(true);
         });
 
+        it('retains a newer write reentered synchronously while replaying a generic placeholder promotion', () => {
+            const deferred = installDeferredWasmDevice();
+            const track = new TrackNode('t1', makeDeps(ctx));
+            track.addDevice('wasm-1', 'levain');
+            const preview = captureDeviceParameterRuntimeWriteAuthority('t1', 'wasm-1', 'gain');
+            const newer = captureDeviceParameterRuntimeWriteAuthority('t1', 'wasm-1', 'gain');
+            const sequenceKey = JSON.stringify(['t1', 'wasm-1', 'gain']);
+            withDeviceParameterRuntimeWriteOwner('t1', 'wasm-1', 'gain', preview.owner, () =>
+                track.updateParam('wasm-1', 'gain', 0.25)
+            );
+
+            const loaded = createLoadedDevice();
+            let reentered = false;
+            let sequenceBeforeReentrant: number | undefined;
+            let sequenceAfterReentrant: number | undefined;
+            let previewCanCommitDuringReplay: boolean | undefined;
+            let newerCanCommitDuringReplay: boolean | undefined;
+            loaded.controller.setParam.mockImplementation((_name: string, value: number) => {
+                if (value === 0.25 && !reentered) {
+                    reentered = true;
+                    sequenceBeforeReentrant = deviceParameterRuntimeWriteSequences.get(sequenceKey);
+                    withDeviceParameterRuntimeWriteOwner('t1', 'wasm-1', 'gain', newer.owner, () =>
+                        track.updateParam('wasm-1', 'gain', 0.8)
+                    );
+                    sequenceAfterReentrant = deviceParameterRuntimeWriteSequences.get(sequenceKey);
+                    previewCanCommitDuringReplay = preview.canCommit();
+                    newerCanCommitDuringReplay = newer.canCommit();
+                }
+            });
+
+            deferred.resolve(loaded.device);
+
+            expect(sequenceAfterReentrant).toBe(sequenceBeforeReentrant);
+            expect(previewCanCommitDuringReplay).toBe(false);
+            expect(newerCanCommitDuringReplay).toBe(true);
+            expect(loaded.controller.setParam.mock.calls).toEqual([
+                ['gain', 0.25],
+                ['gain', 0.8],
+            ]);
+            expect(preview.isCurrent()).toBe(false);
+            expect(newer.isCurrent()).toBe(true);
+            expect(newer.canCommit()).toBe(true);
+
+            track.updateParam('wasm-1', 'gain', 0.9);
+            expect(loaded.controller.setParam.mock.calls).toEqual([
+                ['gain', 0.25],
+                ['gain', 0.8],
+                ['gain', 0.9],
+            ]);
+        });
+
+        it('preserves ordering of reentered scheduled, param, and bypass writes during queued replay', () => {
+            const deferred = installDeferredWasmDevice();
+            const track = new TrackNode('t1', makeDeps(ctx));
+            track.addDevice('wasm-1', 'levain');
+            track.updateParam('wasm-1', 'gain', 0.25);
+
+            const loaded = createLoadedDevice();
+            let reentered = false;
+            loaded.controller.setParam.mockImplementation((name: string, value: number) => {
+                if (name === 'gain' && value === 0.25 && !reentered) {
+                    reentered = true;
+                    track.scheduleParam('wasm-1', 'tone', 0.4, 0.5);
+                    track.updateParam('wasm-1', 'drive', 0.6);
+                    track.updateBypass('wasm-1', true);
+                }
+            });
+
+            deferred.resolve(loaded.device);
+
+            expect(loaded.controller.setParam.mock.calls).toEqual([
+                ['gain', 0.25],
+                ['tone', 0.4, 24_000],
+                ['drive', 0.6],
+            ]);
+            expect(loaded.controller.setBypass).toHaveBeenCalledWith(true);
+            expect(loaded.device.bypassed).toBe(true);
+        });
+
+        it('applies a reentrant updateParam inside onDeviceLoaded directly to finalDn with applied receipt', () => {
+            const deferred = installDeferredWasmDevice();
+            const preview = captureDeviceParameterRuntimeWriteAuthority('t1', 'wasm-1', 'gain');
+            const postSwap = captureDeviceParameterRuntimeWriteAuthority('t1', 'wasm-1', 'gain');
+            const sequenceKey = JSON.stringify(['t1', 'wasm-1', 'gain']);
+            let sequenceBeforeOnLoaded: number | undefined;
+            const track = new TrackNode(
+                't1',
+                makeDeps(ctx, {
+                    onDeviceLoaded: () => {
+                        sequenceBeforeOnLoaded = deviceParameterRuntimeWriteSequences.get(sequenceKey);
+                        withDeviceParameterRuntimeWriteOwner('t1', 'wasm-1', 'gain', postSwap.owner, () =>
+                            track.updateParam('wasm-1', 'gain', 0.9)
+                        );
+                    },
+                })
+            );
+            track.addDevice('wasm-1', 'levain');
+            withDeviceParameterRuntimeWriteOwner('t1', 'wasm-1', 'gain', preview.owner, () =>
+                track.updateParam('wasm-1', 'gain', 0.25)
+            );
+
+            const loaded = createLoadedDevice();
+            deferred.resolve(loaded.device);
+
+            expect(loaded.controller.setParam.mock.calls).toEqual([
+                ['gain', 0.25],
+                ['gain', 0.9],
+            ]);
+            expect(preview.isCurrent()).toBe(false);
+            expect(postSwap.isCurrent()).toBe(true);
+            expect(deviceParameterRuntimeWriteSequences.get(sequenceKey)).toBeGreaterThan(sequenceBeforeOnLoaded ?? -1);
+        });
+
+        it.each(['dispose', 'removeDevice'] as const)(
+            'stops remaining queued writes and rejects finalDn on mid-replay %s',
+            (action) => {
+                const deferred = installDeferredWasmDevice();
+                const onDeviceLoaded = vi.fn();
+                const track = new TrackNode('t1', makeDeps(ctx, { onDeviceLoaded }));
+                track.addDevice('wasm-1', 'levain');
+                track.updateParam('wasm-1', 'gain', 0.25);
+                track.updateParam('wasm-1', 'tone', 0.5);
+                track.updateParam('wasm-1', 'drive', 0.75);
+
+                const loaded = createLoadedDevice();
+                loaded.controller.setParam.mockImplementation((name: string, value: number) => {
+                    if (name === 'gain' && value === 0.25) {
+                        if (action === 'dispose') {
+                            track.dispose();
+                        } else {
+                            track.removeDevice('wasm-1');
+                        }
+                    }
+                });
+
+                deferred.resolve(loaded.device);
+
+                expect(loaded.controller.setParam.mock.calls).toEqual([['gain', 0.25]]);
+                expect(loaded.dispose).toHaveBeenCalledTimes(1);
+                expect(loaded.node.disconnect).toHaveBeenCalled();
+                expect(track.strip.deviceNodes).toEqual([]);
+                expect(onDeviceLoaded).not.toHaveBeenCalled();
+            }
+        );
+
+        it('throws, rolls back to placeholder, marks failed, and destroys finalDn on unbounded self-reentry', () => {
+            const deferred = installDeferredWasmDevice();
+            const track = new TrackNode('t1', makeDeps(ctx));
+            track.addDevice('wasm-1', 'levain');
+            track.updateParam('wasm-1', 'gain', 0.25);
+
+            const loaded = createLoadedDevice();
+            loaded.controller.setParam.mockImplementation(() => {
+                track.updateParam('wasm-1', 'gain', 0.8);
+            });
+
+            expect(() => deferred.resolve(loaded.device)).toThrow('exceeded maximum reentrant promotion replay passes');
+            expect(track.strip.deviceNodes[0]).toBe(deferred.placeholder);
+            expect(track.getDeviceLoadState('wasm-1')).toBe('failed');
+            expect(loaded.dispose).toHaveBeenCalledTimes(1);
+        });
+
         it('retains cancellable pending ownership without displacing a current effective producer', () => {
             const deferred = installDeferredWasmDevice();
             const track = new TrackNode('t1', makeDeps(ctx));

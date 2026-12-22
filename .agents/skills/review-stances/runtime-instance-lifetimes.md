@@ -171,3 +171,12 @@ wall-clock) prove ordering, ownership and cleanup; they never establish physical
     during the last await while the awaited call still resolves and prove through the registered action pipeline
     that the aborted transaction restores the prior state (a unit test with a mocked repository cannot show the
     rollback).
+13. **Reentrant writes during pending device promotion (#5769).** Iterating `pendingLoad.parameterWrites` once
+    while the placeholder still owns the slot drops any immediate write that coalesces into an already-visited
+    index during synchronous replay, clears nothing if replay disposes or removes the strip mid-loop, and leaves
+    post-swap `onDeviceLoaded` writes marked pending because `pendingLoad.resolved` is still false. Drain writes,
+    receipts, and bypass in a bounded pass loop that snapshots each batch with `splice(0)` and checks currentness
+    before every replay step and before swapping the placeholder; narrow `updateParam`'s pending branch to
+    `dn === pendingLoad.placeholder`. Test generic placeholder reentry (same-param, scheduled, different-param,
+    and bypass), post-swap `onDeviceLoaded` applied receipts, mid-replay `dispose()` / `removeDevice()`, and
+    unbounded self-reentry rolling back to the placeholder with `failed` state and `finalDn` destroyed.
