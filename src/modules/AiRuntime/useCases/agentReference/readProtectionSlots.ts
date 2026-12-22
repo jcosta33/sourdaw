@@ -9,12 +9,18 @@ import { refinementProtectionForms } from './refinementProtectionForms';
 
 /** Where an explicit protection clause sits in a request: the references it protects and how it was closed. */
 
+const CLIP_PROTECTION_VERB_WORDS = 'leave|leaving|keep|keeping|preserve|preserving|retain|retaining';
 /**
- * The one definition of a protection verb, shared with the clip reader so the two cannot drift apart. `hold` is
- * left out because it also names a gate, delay or arpeggiator setting. `protect` is one only where it opens a clause,
- * so a pattern built from this needs the `u` flag and reads the text before the verb.
+ * The clip reader's protection verbs, fewer than the track reader's: it refuses a request with an unfinished
+ * protection, so a verb added here refuses requests.
  */
-export const PROTECTION_VERB = String.raw`(?:leave|leaving|keep|keeping|preserve|preserving|retain|retaining|${CLAUSE_OPENING_PROTECT}|maintain|maintaining)`;
+export const CLIP_PROTECTION_VERB = String.raw`(?:${CLIP_PROTECTION_VERB_WORDS})`;
+/**
+ * The track reader's protection verbs. `hold` is left out because it also names a gate, delay or arpeggiator setting.
+ * `protect` is one only where it opens a clause, so a pattern built from this needs the `u` flag and reads the text
+ * before the verb.
+ */
+export const PROTECTION_VERB = String.raw`(?:${CLIP_PROTECTION_VERB_WORDS}|${CLAUSE_OPENING_PROTECT}|maintain|maintaining)`;
 /**
  * The words that end a protection clause where an instruction opens (a bare `and` before one closes the slot). The
  * list is kept narrow on purpose: a word such as `return`, `loop` or `record` can be a noun member of a protection

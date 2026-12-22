@@ -99,15 +99,22 @@ describe('getExplicitlyProtectedClips', () => {
         });
     });
 
-    describe('a self-closing protection verb', () => {
-        it('protects the clip a preserve with no closing word names', () => {
+    describe('a verb or a self-closing clause that only the track reader reads', () => {
+        it('reads a preserve with no closing word as an unfinished clip protection', () => {
             expect(getExplicitClipProtection('preserve Lead and rename Verse', context)).toEqual({
-                clips: [{ id: lead.id, name: lead.name }],
-                complete: true,
+                clips: [],
+                complete: false,
             });
-            expect(getExplicitClipProtection('rename Verse while protecting Lead', context).clips).toEqual([
-                { id: lead.id, name: lead.name },
-            ]);
+        });
+
+        it.each([
+            'rename Verse while protecting Lead',
+            'rename Verse and protect the mix',
+            'rename Verse and maintain the swing',
+            'mute Guitar, preserve Lead, please',
+            'protect Lead and rename Verse',
+        ])('reads "%s" as complete with no clips', (prompt) => {
+            expect(getExplicitClipProtection(prompt, context)).toEqual({ clips: [], complete: true });
         });
 
         it('reads a closed clip protection beside a purpose clause', () => {

@@ -5,7 +5,7 @@ import { getSelectedClipReferenceIds } from '../../transformers/promptParser/sel
 import { blankRanges } from './blankRanges';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { CONNECTIVE_WORDS, CONVENTIONAL_WORDS, protectionObjectForms } from './protectionObjectForms';
-import { PROTECTION_VERB, protectionSlots, type Range, type Slot } from './readProtectionSlots';
+import { CLIP_PROTECTION_VERB, protectionSlots, type Range, type Slot } from './readProtectionSlots';
 import { courtesyWords } from './readSelfClosingProtection';
 import { refinementRequestReading } from './refinementRequestReading';
 import { resolveAgentReference } from './resolveAgentReference';
@@ -20,19 +20,19 @@ type ProjectClip = ProjectContext['tracks'][number]['clips'][number];
 const protectionClauseBoundary = String.raw`(?:;|[.!?](?=\s|$))`;
 const protectionReferenceCharacter = String.raw`(?:(?!${protectionClauseBoundary})[\s\S])`;
 const protectionPattern = new RegExp(
-    String.raw`\b${PROTECTION_VERB}\s+(${protectionReferenceCharacter}+?)\s+unchanged\b`,
+    String.raw`\b${CLIP_PROTECTION_VERB}\s+(${protectionReferenceCharacter}+?)\s+unchanged\b`,
     'giu'
 );
-const nextInstructionVerb = String.raw`(?:${PROTECTION_VERB}|set|change|adjust|add|create|make|mute|remove|delete|rename|insert|move|copy|duplicate|trim|split|glue|stretch|quantize|transpose|normalize|fade|route|solo|arm)`;
+const nextInstructionVerb = String.raw`(?:${CLIP_PROTECTION_VERB}|set|change|adjust|add|create|make|mute|remove|delete|rename|insert|move|copy|duplicate|trim|split|glue|stretch|quantize|transpose|normalize|fade|route|solo|arm)`;
 const nextInstruction = String.raw`(?:(?:and|then)\s+)*${nextInstructionVerb}\b`;
 const exclusionPattern = new RegExp(
     String.raw`\b(?:excluding|except)\s+(${protectionReferenceCharacter}+?)(?=${protectionClauseBoundary}|,\s*(?=${nextInstruction})|\s+(?=(?:and|then)\s+${nextInstruction})|$)`,
     'giu'
 );
-const emptyProtectionPattern = new RegExp(String.raw`\b${PROTECTION_VERB}\s+unchanged\b`, 'iu');
-const protectionVerbPattern = new RegExp(String.raw`\b${PROTECTION_VERB}\b`, 'iu');
-const protectionClauseStartPattern = new RegExp(String.raw`^${PROTECTION_VERB}\b`, 'iu');
-const allProtectionVerbsPattern = new RegExp(String.raw`\b${PROTECTION_VERB}\b`, 'giu');
+const emptyProtectionPattern = new RegExp(String.raw`\b${CLIP_PROTECTION_VERB}\s+unchanged\b`, 'iu');
+const protectionVerbPattern = new RegExp(String.raw`\b${CLIP_PROTECTION_VERB}\b`, 'iu');
+const protectionClauseStartPattern = new RegExp(String.raw`^${CLIP_PROTECTION_VERB}\b`, 'iu');
+const allProtectionVerbsPattern = new RegExp(String.raw`\b${CLIP_PROTECTION_VERB}\b`, 'giu');
 const exclusionVerbPattern = /\b(?:excluding|except)\b/giu;
 const protectionClauseBoundaryPattern = new RegExp(protectionClauseBoundary, 'giu');
 const courtesySeparators = String.raw`[\s,.!…–—-]*`;
@@ -114,14 +114,10 @@ function opensProtectionClause(slot: Slot, maskedPrompt: string, range: Range): 
 
 const trailingClauseSeparatorPattern = /\s*[,;]\s*(?:(?:and|but|then)\s*)?$/iu;
 
-/**
- * A prohibition, like a self-closing verb slot, has no closing word, so its slot runs to the next clause: drop the
- * separator that joins them.
- */
+/** A prohibition has no closing word, so its slot runs to the next clause: drop the separator that joins them. */
 function readSlotReference(prompt: string, slot: Slot): string {
     const reference = prompt.slice(slot.start, slot.end);
-    const hasNoCloser = slot.lead === 'prohibition' || (slot.lead === 'verb' && slot.strict && slot.closer === null);
-    return hasNoCloser ? reference.replace(trailingClauseSeparatorPattern, '') : reference;
+    return slot.lead === 'prohibition' ? reference.replace(trailingClauseSeparatorPattern, '') : reference;
 }
 
 type NameBlanking = { text: string; names: Range[]; ambiguous: boolean };
@@ -188,6 +184,8 @@ function getProtectedReferenceTexts(prompt: string, context: ProjectContext): Pr
         if (
             range === null ||
             !slot.strict ||
+            // A self-closing slot is strict with no closing word; only the track reader reads it.
+            (slot.lead === 'verb' && slot.closer === null) ||
             completeVerbStarts.has(range.start) ||
             !opensProtectionClause(slot, quoteScan.maskedText, range)
         ) {
