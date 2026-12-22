@@ -61,6 +61,7 @@ function resolve(overrides: Partial<CommandScopeOverrideInput> & { actionName: s
         actionOrdinal: 0,
         assertedArguments: {},
         context: context([]),
+        plannedActionNames: [],
         prompt: 'do the thing',
         sameActionAssertedArguments: [],
         sameActionCallCount: 1,

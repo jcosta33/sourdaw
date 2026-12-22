@@ -350,5 +350,10 @@ export type ModulatorSnapshot = {
 export type IncomingModulationMappingSnapshot = {
     readonly modulatorId: string;
     readonly mapping: ModulatorMappingSnapshot;
+    /** The targets of the modulator's mappings, in order, before this one was removed. */
+    readonly targetOrder?: readonly Pick<
+        ModulatorMappingSnapshot,
+        'targetTrackId' | 'targetDeviceId' | 'targetParamId'
+    >[];
 };
 export type AutomationMode = 'read' | 'write' | 'touch' | 'latch' | 'off';

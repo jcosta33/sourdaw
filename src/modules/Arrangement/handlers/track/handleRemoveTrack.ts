@@ -4,6 +4,7 @@ import { wireSidechainRoutes } from '#/modules/Routing/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 import { isRoutingEditTargetingTrack } from '#/utils/isRoutingEditTargetingTrack';
+import { resolveCapturedInsertionIndex } from '#/utils/resolveCapturedInsertionIndex';
 import { runAllAsyncEffects } from '#/utils/runEffects';
 import { valuesEqual } from '#/utils/structuralEquality';
 
@@ -110,15 +111,30 @@ function currentStateMatches(action: RemoveTrackAction, context?: HandlerValidat
     return true;
 }
 
-function applyRemovedSiblingRouting(options: {
-    readonly projectedTrack: Track;
+/** Puts the sends an earlier removal took back among the ones that stayed, in their captured order. */
+function restoreRemovedSends(
+    sends: Track['sends'],
+    capturedSends: Track['sends'],
+    removedIds: ReadonlySet<string>
+): void {
+    const capturedOrder = capturedSends.map((send) => send.busId);
+    for (const send of capturedSends) {
+        const currentOrder = sends.map((existing) => existing.busId);
+        if (!removedIds.has(send.busId) || currentOrder.includes(send.busId)) {
+            continue;
+        }
+        const insertionIndex = resolveCapturedInsertionIndex(currentOrder, send.busId, capturedOrder);
+        sends.splice(insertionIndex, 0, structuredClone(send));
+    }
+}
+
+/** The track just before an earlier removal took its routing, unless the batch has re-routed it since. */
+function readStateBeforeSiblingRemoval(options: {
     readonly trackId: string;
-    readonly removedId: string;
     readonly removeIndex: number;
     readonly context: HandlerValidationContext;
-    readonly preserveOutput: boolean;
-}): boolean {
-    const { projectedTrack, trackId, removedId, removeIndex, context, preserveOutput } = options;
+}): Track | undefined {
+    const { trackId, removeIndex, context } = options;
     const laterStart = removeIndex + 1;
     const hasEffectiveRoutingEdit = context.actions.slice(laterStart, context.actionIndex).some((action, offset) => {
         if (!isRoutingEditTargetingTrack(action, trackId)) {
@@ -133,30 +149,16 @@ function applyRemovedSiblingRouting(options: {
         return before.outputId !== after.outputId || !valuesEqual(before.sends, after.sends);
     });
     if (hasEffectiveRoutingEdit) {
-        return false;
+        return undefined;
     }
-    const stateBeforeRemoval = getPlannedTrackState({ ...context, actionIndex: removeIndex }, trackId);
-    if (!stateBeforeRemoval) {
-        return false;
-    }
-    let preservedOutput = false;
-    if (preserveOutput && stateBeforeRemoval.outputId === removedId) {
-        projectedTrack.outputId = removedId;
-        preservedOutput = true;
-    }
-    for (const send of stateBeforeRemoval.sends) {
-        if (send.busId === removedId && !projectedTrack.sends.some((existing) => existing.busId === removedId)) {
-            projectedTrack.sends.push(structuredClone(send));
-        }
-    }
-    return preservedOutput;
+    return getPlannedTrackState({ ...context, actionIndex: removeIndex }, trackId) ?? undefined;
 }
 
 function preservePriorRemovedRouting(projectedTrack: Track, trackId: string, context: HandlerValidationContext): Track {
     const next = structuredClone(projectedTrack);
     const priorActions = context.actions.slice(0, context.actionIndex);
     const activeRemovedIds = collectActivePriorRemovedTrackIds(priorActions);
-    let outputRestoredFromRemovedTrack = false;
+    const siblingRemovals: { removedId: string; stateBeforeRemoval: Track }[] = [];
     for (const [removeIndex, prior] of priorActions.entries()) {
         if (
             prior.type !== 'removeTrack' ||
@@ -165,18 +167,21 @@ function preservePriorRemovedRouting(projectedTrack: Track, trackId: string, con
         ) {
             continue;
         }
-        if (
-            applyRemovedSiblingRouting({
-                projectedTrack: next,
-                trackId,
-                removedId: prior.payload.trackId,
-                removeIndex,
-                context,
-                preserveOutput: !outputRestoredFromRemovedTrack,
-            })
-        ) {
-            outputRestoredFromRemovedTrack = true;
+        const stateBeforeRemoval = readStateBeforeSiblingRemoval({ trackId, removeIndex, context });
+        if (stateBeforeRemoval) {
+            siblingRemovals.push({ removedId: prior.payload.trackId, stateBeforeRemoval });
         }
+    }
+    // The first removal to take the output holds the one the track had before the batch.
+    const outputRemoval = siblingRemovals.find(
+        ({ removedId, stateBeforeRemoval }) => stateBeforeRemoval.outputId === removedId
+    );
+    if (outputRemoval) {
+        next.outputId = outputRemoval.removedId;
+    }
+    // Newest first: each earlier state still lists every send taken after it, so those anchor it.
+    for (const { removedId, stateBeforeRemoval } of siblingRemovals.toReversed()) {
+        restoreRemovedSends(next.sends, stateBeforeRemoval.sends, new Set([removedId]));
     }
     return next;
 }
@@ -353,11 +358,7 @@ function mergePreservedRoutingOntoActualSnapshot(
     if (priorRemovedIds.has(pendingTrack.outputId)) {
         actualTrack.outputId = pendingTrack.outputId;
     }
-    for (const send of pendingTrack.sends) {
-        if (priorRemovedIds.has(send.busId) && !actualTrack.sends.some((existing) => existing.busId === send.busId)) {
-            actualTrack.sends.push(structuredClone(send));
-        }
-    }
+    restoreRemovedSends(actualTrack.sends, pendingTrack.sends, priorRemovedIds);
     actualSnapshot.trackSnapshot = actualTrack;
 }
 

@@ -87,7 +87,7 @@ export async function launchApp(
         throw new HarnessError('The electron package did not resolve to an executable path.');
     }
     const { env, dropped } = childEnvironment(scopeRoot, tmpdir);
-    const mainScript = join(lane, 'electron', 'out', 'main.js');
+    const mainScript = appMainScript(lane);
     const stopWatching = watchForSpawn(mainScript, onSpawned);
     let app: ElectronApplication;
     try {
@@ -119,6 +119,11 @@ export async function launchApp(
     const page = await app.firstWindow({ timeout: LAUNCH_TIMEOUT_MS });
     await provideKeepNamesHelper(page);
     return { app, page, pid, scopeRoot, droppedEnv: dropped };
+}
+
+/** The lane's Electron entry: the launch argument and the marker that finds the app's processes by command line. */
+export function appMainScript(lane: string): string {
+    return join(lane, 'electron', 'out', 'main.js');
 }
 
 function processExists(pid: number): boolean {
