@@ -198,6 +198,14 @@ describe('lowerSourceMacroAction on captured source actions', () => {
             { type: 'trimClipEnd', payload: { clipId: 'clip', newEndBeat: 10 } },
         ],
         [
+            'trimClipEnd undo that removes a loop length',
+            {
+                type: 'trimClipEnd',
+                payload: { clipId: 'clip', newEndBeat: 4, expectedEndBeat: 12, loopLength: null },
+            },
+            { type: 'trimClipEnd', payload: { clipId: 'clip', newEndBeat: 4 } },
+        ],
+        [
             'slipClipContent',
             { type: 'slipClipContent', payload: { clipId: 'clip', clipType: 'midi', offset: 1, expectedOffset: 0 } },
             { type: 'slipClipContent', payload: { clipId: 'clip', clipType: 'midi', offset: 1 } },

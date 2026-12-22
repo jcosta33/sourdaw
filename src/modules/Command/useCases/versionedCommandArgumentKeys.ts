@@ -5076,6 +5076,7 @@ const schemaDefinitions = [
         type: 'object',
         properties: {
             enabled: 13,
+            loopLength: 382,
             loopOriginBeat: 382,
             present: 13,
         },
@@ -5191,7 +5192,10 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
+            audioLoopPassOriginBeat: 0,
             endBeat: 0,
+            loopLength: 0,
+            loopOriginBeat: 0,
             mode: 645,
             ratio: 637,
             startBeat: 0,
@@ -7630,6 +7634,7 @@ const schemaDefinitions = [
         properties: {
             clipId: 1,
             expectedEndBeat: 0,
+            loopLength: 382,
             newEndBeat: 0,
         },
         required: ['clipId', 'newEndBeat'],

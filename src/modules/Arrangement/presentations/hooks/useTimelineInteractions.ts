@@ -26,6 +26,7 @@ import { relocateAudioSourceTimeFields } from '../../useCases/clip/relocateAudio
 import { audioClipSlipOffsetBeats } from '../../useCases/clipEditing/audioClipSlipOffsetBeats';
 import { audioClipStartTrimState } from '../../useCases/clipEditing/audioClipStartTrimState';
 import { limitClipEndToSource } from '../../useCases/clipEditing/limitClipEndToSource';
+import { planEndTrim } from '../../useCases/clipEditing/planEndTrim';
 import { prepareAudioClipStartTrim } from '../../useCases/clipEditing/prepareAudioClipStartTrim';
 import { toggleInlineEditing } from '../../useCases/clipEditing/toggleInlineEditing';
 import { clearClipSelection } from '../../useCases/clipSelection/clearClipSelection';
@@ -718,7 +719,13 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
             if (preview) {
                 const orig = preview.originals.get(dragState.clipId);
                 if (orig) {
-                    preview.positions.set(dragState.clipId, { ...orig, endBeat: newEnd });
+                    // The loop length the commit will write, so the preview repeats as it will (#8996).
+                    const planned = trimmedClip && planEndTrim(trimmedClip, newEnd);
+                    preview.positions.set(dragState.clipId, {
+                        ...orig,
+                        endBeat: newEnd,
+                        loopLength: planned?.loopLength,
+                    });
                     previewDirtyFlag.value = true;
                 }
             }

@@ -6,7 +6,7 @@ import { clampClipGain } from '../../transformers/clampClipGain';
 
 import { assignClipLoopAnchors } from './assignClipLoopAnchors';
 import { planClipNudge } from './planClipNudge';
-import { planEndTrim } from './planEndTrim';
+import { planEndTrim, readEndTrimLoopLengthWrite } from './planEndTrim';
 import { planStartTrim } from './planStartTrim';
 import { slippedMidiOffset } from './slippedMidiOffset';
 
@@ -92,9 +92,14 @@ function projectClipGain(action: ActionOf<'setClipGain'>, projected: Track): voi
 
 function projectClipEnd(action: ActionOf<'trimClipEnd'>, projected: Track): void {
     const clip = findProjectedClip(projected, action.payload.clipId);
-    const plan = clip && planEndTrim(clip, action.payload.newEndBeat);
+    const plan = clip && planEndTrim(clip, action.payload.newEndBeat, readEndTrimLoopLengthWrite(action.payload));
     if (clip && plan) {
         clip.endBeat = plan.endBeat;
+        if (plan.loopLength === undefined) {
+            delete clip.loopLength;
+        } else {
+            clip.loopLength = plan.loopLength;
+        }
     }
 }
 

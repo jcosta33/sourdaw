@@ -198,19 +198,20 @@ describe('clip metadata handler replay', () => {
                 type: 'restoreClipLoop',
                 payload: {
                     clipId: clip.id,
-                    expected: { present: true, enabled: true },
+                    expected: { present: true, enabled: true, loopLength: 8 },
                     // The enable's inverse records the pre-enable anchor state
                     // explicitly (#5198): this clip carried none, so the undo
-                    // removes the key the enable minted.
-                    replacement: { present: true, enabled: false, loopOriginBeat: null },
+                    // removes the key the enable minted. The loop length the
+                    // enable writes reads the same way (#8996).
+                    replacement: { present: true, enabled: false, loopOriginBeat: null, loopLength: null },
                 },
             },
             redoAction: {
                 type: 'restoreClipLoop',
                 payload: {
                     clipId: clip.id,
-                    expected: { present: true, enabled: false, loopOriginBeat: null },
-                    replacement: { present: true, enabled: true },
+                    expected: { present: true, enabled: false, loopOriginBeat: null, loopLength: null },
+                    replacement: { present: true, enabled: true, loopLength: 8 },
                 },
             },
         });
@@ -283,8 +284,8 @@ describe('clip metadata handler replay', () => {
             type: 'restoreClipLoop',
             payload: {
                 clipId: clip.id,
-                expected: { present: true, enabled: true },
-                replacement: { present: false, enabled: false, loopOriginBeat: null },
+                expected: { present: true, enabled: true, loopLength: 8 },
+                replacement: { present: false, enabled: false, loopOriginBeat: null, loopLength: null },
             },
         });
         expect(handleSetClipLoop.execute(action)).toEqual({ status: 'written' });
@@ -327,6 +328,7 @@ describe('clip loop disable undo keeps the pre-disable anchor (#5198)', () => {
             present: true,
             enabled: true,
             loopOriginBeat: 0,
+            loopLength: 8,
         });
 
         expect(handleRestoreClipLoop.execute(description.inverseAction)).toEqual({ status: 'written' });
@@ -393,6 +395,7 @@ describe('clip loop enable undo removes the minted anchor (#5198)', () => {
             present: false,
             enabled: false,
             loopOriginBeat: null,
+            loopLength: null,
         });
 
         expect(handleRestoreClipLoop.execute(description.inverseAction)).toEqual({ status: 'written' });
@@ -595,6 +598,7 @@ describe('clip loop disable undo keeps a never-anchored clip anchorless (#5198)'
             present: true,
             enabled: true,
             loopOriginBeat: null,
+            loopLength: null,
         });
 
         expect(handleRestoreClipLoop.execute(description.inverseAction)).toEqual({ status: 'written' });

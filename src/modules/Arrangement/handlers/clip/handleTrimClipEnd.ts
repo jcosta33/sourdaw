@@ -1,6 +1,6 @@
 import { createHandler } from '#/utils/createHandler';
 
-import { planEndTrim } from '../../useCases/clipEditing/planEndTrim';
+import { planEndTrim, readEndTrimLoopLengthWrite } from '../../useCases/clipEditing/planEndTrim';
 import { trimClipEnd } from '../../useCases/clipEditing/trimClipEnd';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
@@ -20,7 +20,9 @@ export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
         ) {
             return { status: 'conflict' };
         }
-        return toHandlerExecutionResult(trimClipEnd(alpha.payload.clipId, alpha.payload.newEndBeat));
+        return toHandlerExecutionResult(
+            trimClipEnd(alpha.payload.clipId, alpha.payload.newEndBeat, readEndTrimLoopLengthWrite(alpha.payload))
+        );
     },
     describe: (alpha, context) => {
         const label = 'Trim clip end';
@@ -29,16 +31,25 @@ export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
             if (!clip) {
                 return { label, inverseAction: null };
             }
-            const writtenEndBeat = planEndTrim(clip, alpha.payload.newEndBeat)?.endBeat ?? clip.endBeat;
+            const planned = planEndTrim(clip, alpha.payload.newEndBeat, readEndTrimLoopLengthWrite(alpha.payload));
+            const writtenEndBeat = planned?.endBeat ?? clip.endBeat;
+            const inversePayload = { clipId: clip.id, newEndBeat: clip.endBeat, expectedEndBeat: writtenEndBeat };
+            const redoPayload = {
+                clipId: clip.id,
+                newEndBeat: alpha.payload.newEndBeat,
+                expectedEndBeat: clip.endBeat,
+            };
+            // Both directions carry the length only when this trim writes one.
+            const writesLength = planned !== null && !Object.is(planned.loopLength, clip.loopLength);
             return {
                 label,
                 inverseAction: {
                     type: 'trimClipEnd',
-                    payload: { clipId: clip.id, newEndBeat: clip.endBeat, expectedEndBeat: writtenEndBeat },
+                    payload: writesLength ? { ...inversePayload, loopLength: clip.loopLength ?? null } : inversePayload,
                 },
                 redoAction: {
                     type: 'trimClipEnd',
-                    payload: { clipId: clip.id, newEndBeat: alpha.payload.newEndBeat, expectedEndBeat: clip.endBeat },
+                    payload: writesLength ? { ...redoPayload, loopLength: planned.loopLength ?? null } : redoPayload,
                 },
             };
         } catch {

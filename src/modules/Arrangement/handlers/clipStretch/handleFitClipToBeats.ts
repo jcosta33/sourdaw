@@ -3,10 +3,15 @@ import { createHandler } from '#/utils/createHandler';
 import { type ClipStretchStateSnapshot } from '../../events/arrangementClipAppActions';
 import { fitClipToBeats } from '../../useCases/clipStretch/fitClipToBeats';
 import { clampRatio } from '../../useCases/clipStretch/helpers';
+import {
+    planStretchLoopFields,
+    readStretchLoopFields,
+    type StretchLoopFields,
+} from '../../useCases/clipStretch/planStretchLoopFields';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
-type StretchableClip = {
+type StretchableClip = StretchLoopFields & {
     endBeat: number;
     startBeat: number;
     stretchMode?: 'off' | 'repitch' | 'timestretch';
@@ -60,8 +65,10 @@ export const handleFitClipToBeats = createHandler<'fitClipToBeats'>({
                 inverseAction: null,
             };
         }
-        const previousState = readStretchState(clip);
-        const nextState = getNextStretchState(clip, action.payload.targetBeats);
+        const next = getNextStretchState(clip, action.payload.targetBeats);
+        const loopFields = planStretchLoopFields(clip, { endBeat: next.endBeat, stretchMode: next.mode.value });
+        const previousState = { ...readStretchState(clip), ...readStretchLoopFields(clip, loopFields) };
+        const nextState = { ...next, ...loopFields };
         return {
             label: `Fit clip "${clip.name}" (${clip.id}) to ${action.payload.targetBeats} beats`,
             inverseAction: {

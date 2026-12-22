@@ -1,0 +1,438 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import { Container } from '#/infra/di/Container';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
+import { projectOfflineAudioClipPlaybacks } from '#/modules/AudioEngine/useCases';
+import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import {
+    clearUndoHistory,
+    executeAppAction,
+    redo,
+    resetActionReplayAuthority,
+    setActionHistoryMetadataPort,
+    undo,
+} from '#/modules/Command/useCases';
+import {
+    createCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
+import { midiStore } from '#/modules/MIDI/stores';
+import { projectMidiClipPlayback } from '#/modules/MIDI/useCases';
+import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
+import { type AppAction } from '#/utils/handlerContract';
+
+import { ClipDummy } from '../../../__tests__/ClipDummy';
+import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { forEachMidiNoteRect, resolveMidiPitchWindow } from '../../../models/InlineMidiGeometry';
+import { type Clip } from '../../../models/Track';
+import { takeLaneStore } from '../../../stores/takeLaneStore';
+import { trackStore } from '../../../stores/trackStore';
+import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+import { handleTrimClipEnd } from '../handleTrimClipEnd';
+
+const noActionHistoryMetadataPort = {
+    record: () => [],
+    markReverted: () => ({ status: 'unavailable' as const }),
+    clear: () => undefined,
+};
+
+const CLIP_ID = 'clip-loop';
+const TRIPLET_LENGTH = 4 / 3;
+
+function seedClip(overrides: Partial<Clip>): void {
+    const clip = ClipDummy.create({
+        id: CLIP_ID,
+        name: 'Riff',
+        trackId: 'track-1',
+        type: 'midi',
+        startBeat: 0,
+        endBeat: TRIPLET_LENGTH,
+        ...overrides,
+    });
+    const track = TrackDummy.create({ id: 'track-1', name: 'Keys', kind: clip.type, clips: [clip] });
+    trackStore.set({ tracks: [track], selectedTrackId: track.id, ghostClips: [] });
+    midiStore.set({
+        probabilitySeed: 1,
+        notesByClipId: {
+            [CLIP_ID]: [
+                { id: 'note-head', pitch: 60, startBeat: 0, duration: 1 / 3, velocity: 80 },
+                { id: 'note-late', pitch: 64, startBeat: 2 / 3, duration: 1 / 3, velocity: 90 },
+            ],
+        },
+        ccByClipId: {},
+        pitchBendByClipId: {},
+    });
+    flushAutomergeStorageWrites();
+}
+
+function readClip(): Clip {
+    const clip = trackStore.value?.tracks.flatMap((track) => track.clips).find((candidate) => candidate.id === CLIP_ID);
+    if (!clip) {
+        throw new Error('Expected the clip');
+    }
+    return structuredClone(clip);
+}
+
+async function run(action: AppAction): Promise<void> {
+    await executeAppAction(action);
+    flushAutomergeStorageWrites();
+}
+
+const enableLoop = () => run({ type: 'setClipLoop', payload: { clipId: CLIP_ID, enabled: true } });
+const disableLoop = () => run({ type: 'setClipLoop', payload: { clipId: CLIP_ID, enabled: false } });
+const trimEnd = (newEndBeat: number) => run({ type: 'trimClipEnd', payload: { clipId: CLIP_ID, newEndBeat } });
+
+async function stepBack(): Promise<void> {
+    await undo();
+    flushAutomergeStorageWrites();
+}
+
+async function stepForward(): Promise<void> {
+    await redo();
+    flushAutomergeStorageWrites();
+}
+
+function playedNoteBeats(): number[] {
+    const notes = midiStore.value?.notesByClipId[CLIP_ID] ?? [];
+    return projectMidiClipPlayback({ notes, controlChanges: [], clip: readClip() })
+        .notes.map((note) => note.startBeat)
+        .sort((left, right) => left - right);
+}
+
+/** Beats the timeline draws note bars at, over a frame one pixel per hundredth of a beat. */
+function drawnNoteBeats(): number[] {
+    const clip = { ...readClip(), midiNotes: midiStore.value?.notesByClipId[CLIP_ID] ?? [] };
+    const duration = clip.endBeat - clip.startBeat;
+    const frame = { x: 0, width: duration * 100, contentTop: 0, contentHeight: 100 };
+    const beats: number[] = [];
+    forEachMidiNoteRect(
+        clip,
+        frame,
+        resolveMidiPitchWindow(clip.midiNotes, false, frame.contentHeight),
+        { inline: false },
+        (_note, x) => beats.push(x / 100)
+    );
+    return beats.sort((left, right) => left - right);
+}
+
+function exportedAudioPasses(): { startSec: number; bufferOffsetSec: number; playDuration: number }[] {
+    const clip = readClip();
+    return projectOfflineAudioClipPlaybacks({
+        clip,
+        bufferDurationSeconds: 10,
+        regionStartBeat: 0,
+        regionStartSec: 0,
+        durationSeconds: 60,
+        compensationDelay: 0,
+        projectBeatToSeconds: (beat) => beat / 2,
+        resolveTempoAtBeat: () => 120,
+    }).map(({ startSec, bufferOffsetSec, playDuration }) => ({ startSec, bufferOffsetSec, playDuration }));
+}
+
+function expectBeats(actual: number[], expected: number[]): void {
+    expect(actual).toHaveLength(expected.length);
+    expected.forEach((beat, index) => expect(actual[index]).toBeCloseTo(beat, 9));
+}
+
+function expectPasses(passCount: number, passSeconds: number, lastPassSeconds: number): void {
+    const passes = exportedAudioPasses();
+    expect(passes).toHaveLength(passCount);
+    passes.forEach((pass, index) => {
+        expect(pass.startSec).toBeCloseTo(index * passSeconds, 9);
+        expect(pass.bufferOffsetSec).toBeCloseTo(0, 9);
+        expect(pass.playDuration).toBeCloseTo(index === passCount - 1 ? lastPassSeconds : passSeconds, 9);
+    });
+}
+
+/** Passes open every 4/3 beats and the clip ends at 4.5, half a beat into the fourth. */
+const EXTENDED_END = 4.5;
+const REPEATED_BEATS = [0, 2 / 3, 4 / 3, 2, 8 / 3, 10 / 3, 4];
+
+describe('a looped clip repeats when its end is dragged out', () => {
+    beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
+        Container.clear();
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('clip loop repeats');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
+        registerProjectSlotProjections();
+        clearHandlerRegistry();
+        registerHandlerMap(getArrangementHandlers());
+        setActionHistoryMetadataPort(noActionHistoryMetadataPort);
+        takeLaneStore.set({ lanes: [] });
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        transportStore.set({ ...defaultTransportState });
+        tempoMapStore.set({ changes: [] });
+        flushAutomergeStorageWrites();
+    });
+
+    afterEach(() => {
+        clearHandlerRegistry();
+        removeCrdtDoc('root');
+    });
+
+    it.each(['midi', 'audio'] as const)('stores the length of a %s clip when its loop turns on', async (type) => {
+        seedClip({ type });
+
+        await enableLoop();
+
+        expect(readClip().loopLength).toBe(TRIPLET_LENGTH);
+    });
+
+    it('keeps a length the clip already stores', async () => {
+        seedClip({ endBeat: 8, loopLength: 2 });
+
+        await enableLoop();
+
+        expect(readClip().loopLength).toBe(2);
+    });
+
+    it('takes the length away on undo and puts it back on redo', async () => {
+        seedClip({});
+        const before = readClip();
+
+        await enableLoop();
+        const enabled = readClip();
+        await stepBack();
+
+        expect(readClip()).toStrictEqual(before);
+
+        await stepForward();
+
+        expect(readClip()).toStrictEqual(enabled);
+    });
+
+    it('repeats the content in playback and on the timeline', async () => {
+        seedClip({});
+        await enableLoop();
+
+        await trimEnd(EXTENDED_END);
+
+        expect(readClip().loopLength).toBe(TRIPLET_LENGTH);
+        expectBeats(playedNoteBeats(), REPEATED_BEATS);
+        expectBeats(drawnNoteBeats(), REPEATED_BEATS);
+    });
+
+    it('repeats the audio passes of an export', async () => {
+        seedClip({ type: 'audio', audioBufferId: 'buffer-1' });
+        await enableLoop();
+
+        await trimEnd(EXTENDED_END);
+
+        expectPasses(4, TRIPLET_LENGTH / 2, (EXTENDED_END - 3 * TRIPLET_LENGTH) / 2);
+    });
+
+    it('steps back from the extended clip to the clip before the toggle', async () => {
+        seedClip({});
+        const before = readClip();
+        await enableLoop();
+        const enabled = readClip();
+        await trimEnd(EXTENDED_END);
+        const extended = readClip();
+
+        await stepBack();
+        expect(readClip()).toStrictEqual(enabled);
+        await stepBack();
+        expect(readClip()).toStrictEqual(before);
+
+        await stepForward();
+        await stepForward();
+        expect(readClip()).toStrictEqual(extended);
+    });
+
+    it('keeps length and end when the loop turns off, and repeats again when it turns on', async () => {
+        seedClip({});
+        await enableLoop();
+        await trimEnd(EXTENDED_END);
+        const extended = readClip();
+
+        await disableLoop();
+        const disabled = readClip();
+
+        expect(disabled.loopLength).toBe(TRIPLET_LENGTH);
+        expect(disabled.endBeat).toBe(EXTENDED_END);
+        expectBeats(playedNoteBeats(), [0, 2 / 3]);
+
+        await enableLoop();
+
+        expect(readClip().loopLength).toBe(TRIPLET_LENGTH);
+        expectBeats(playedNoteBeats(), REPEATED_BEATS);
+
+        await stepBack();
+        expect(readClip()).toStrictEqual(disabled);
+        await stepBack();
+        expect(readClip()).toStrictEqual(extended);
+    });
+
+    it('replays a toggle entry recorded before the length was carried', async () => {
+        seedClip({ loopEnabled: true, loopOriginBeat: 0 });
+        const looped = readClip();
+
+        await run({
+            type: 'restoreClipLoop',
+            payload: {
+                clipId: CLIP_ID,
+                expected: { present: true, enabled: true },
+                replacement: { present: false, enabled: false, loopOriginBeat: null },
+            },
+        });
+        await run({
+            type: 'restoreClipLoop',
+            payload: {
+                clipId: CLIP_ID,
+                expected: { present: false, enabled: false },
+                replacement: { present: true, enabled: true },
+            },
+        });
+
+        expect(readClip()).toStrictEqual(looped);
+        expect(Object.hasOwn(readClip(), 'loopLength')).toBe(false);
+    });
+
+    describe('a clip saved looping with no length', () => {
+        const savedClip = { loopEnabled: true, loopOriginBeat: 0 };
+
+        it('plays as before until its end moves, then repeats what it played', async () => {
+            seedClip(savedClip);
+            const saved = readClip();
+            expectBeats(playedNoteBeats(), [0, 2 / 3]);
+
+            await trimEnd(EXTENDED_END);
+
+            expect(readClip().loopLength).toBe(TRIPLET_LENGTH);
+            expectBeats(playedNoteBeats(), REPEATED_BEATS);
+            const extended = readClip();
+
+            await stepBack();
+            expect(readClip()).toStrictEqual(saved);
+            expect(Object.hasOwn(readClip(), 'loopLength')).toBe(false);
+
+            await stepForward();
+            expect(readClip()).toStrictEqual(extended);
+        });
+
+        it('gets its content back after being trimmed in and dragged out again', async () => {
+            seedClip(savedClip);
+
+            await trimEnd(1 / 3);
+            expectBeats(playedNoteBeats(), [0]);
+            await trimEnd(TRIPLET_LENGTH);
+
+            expect(readClip().loopLength).toBe(TRIPLET_LENGTH);
+            expectBeats(playedNoteBeats(), [0, 2 / 3]);
+        });
+
+        it('keeps no length when a recorded trim from before the field replays', async () => {
+            seedClip({ ...savedClip, endBeat: 4 });
+
+            await run({
+                type: 'trimClipEnd',
+                payload: { clipId: CLIP_ID, newEndBeat: TRIPLET_LENGTH, expectedEndBeat: 4 },
+            });
+
+            expect(Object.hasOwn(readClip(), 'loopLength')).toBe(false);
+        });
+    });
+
+    it('leaves a clip that does not loop with no length after a trim', async () => {
+        seedClip({});
+        const before = readClip();
+
+        const action = { type: 'trimClipEnd', payload: { clipId: CLIP_ID, newEndBeat: EXTENDED_END } } as const;
+        const description = handleTrimClipEnd.describe(action);
+        await run(action);
+
+        expect(readClip()).toStrictEqual({ ...before, endBeat: EXTENDED_END });
+        expect(description.inverseAction).toStrictEqual({
+            type: 'trimClipEnd',
+            payload: { clipId: CLIP_ID, newEndBeat: TRIPLET_LENGTH, expectedEndBeat: EXTENDED_END },
+        });
+        expect(description.redoAction).toStrictEqual({
+            type: 'trimClipEnd',
+            payload: { clipId: CLIP_ID, newEndBeat: EXTENDED_END, expectedEndBeat: TRIPLET_LENGTH },
+        });
+    });
+
+    describe('stretching an extended loop', () => {
+        async function extendAudio(overrides: Partial<Clip> = {}): Promise<Clip> {
+            seedClip({ type: 'audio', audioBufferId: 'buffer-1', stretchMode: 'repitch', ...overrides });
+            await enableLoop();
+            await trimEnd(EXTENDED_END);
+            return readClip();
+        }
+
+        it.each([
+            { name: 'a repitch ratio', action: { type: 'setClipStretchRatio' as const, ratio: 0.5 }, factor: 2 },
+            { name: 'fit to beats', action: { type: 'fitClipToBeats' as const, targetBeats: 9 }, factor: 2 },
+        ])('keeps the passes and the content through $name', async ({ action, factor }) => {
+            const extended = await extendAudio();
+
+            if (action.type === 'setClipStretchRatio') {
+                await run({ type: action.type, payload: { clipId: CLIP_ID, ratio: action.ratio } });
+            } else {
+                await run({ type: action.type, payload: { clipId: CLIP_ID, targetBeats: action.targetBeats } });
+            }
+            const stretched = readClip();
+
+            expect(stretched.endBeat).toBeCloseTo(EXTENDED_END * factor, 9);
+            expect(stretched.loopLength).toBeCloseTo(TRIPLET_LENGTH * factor, 9);
+            expectPasses(4, (TRIPLET_LENGTH * factor) / 2, ((EXTENDED_END - 3 * TRIPLET_LENGTH) * factor) / 2);
+
+            await stepBack();
+            expect(readClip()).toStrictEqual(extended);
+            await stepForward();
+            expect(readClip()).toStrictEqual(stretched);
+        });
+
+        it('scales the length of a MIDI loop and leaves the anchor its notes are read from', async () => {
+            seedClip({});
+            await enableLoop();
+            await trimEnd(EXTENDED_END);
+            await run({ type: 'trimClipStart', payload: { clipId: CLIP_ID, newStartBeat: 0.5 } });
+            const trimmed = readClip();
+
+            await run({ type: 'fitClipToBeats', payload: { clipId: CLIP_ID, targetBeats: 8 } });
+            const fitted = readClip();
+
+            expect(fitted.loopLength).toBeCloseTo(TRIPLET_LENGTH * 2, 9);
+            expect(fitted.loopOriginBeat).toBe(trimmed.loopOriginBeat);
+
+            await stepBack();
+            expect(readClip()).toStrictEqual(trimmed);
+        });
+
+        it('keeps the pass grid of a head trimmed off the loop', async () => {
+            await extendAudio();
+            await run({ type: 'trimClipStart', payload: { clipId: CLIP_ID, newStartBeat: 0.5 } });
+            const trimmed = readClip();
+            const passesBefore = exportedAudioPasses();
+            // Three clip-long passes from the new head, each split where the trimmed loop wraps.
+            expect(passesBefore).toHaveLength(6);
+
+            await run({ type: 'setClipStretchRatio', payload: { clipId: CLIP_ID, ratio: 0.5 } });
+
+            const passesAfter = exportedAudioPasses();
+            expect(passesAfter).toHaveLength(passesBefore.length);
+            passesAfter.forEach((pass, index) => {
+                const before = passesBefore[index]!;
+                // The clip start stays at beat 0.5 (0.25 s); every seam moves twice as far from it.
+                expect(pass.startSec - 0.25).toBeCloseTo((before.startSec - 0.25) * 2, 9);
+                expect(pass.playDuration).toBeCloseTo(before.playDuration * 2, 9);
+                expect(pass.bufferOffsetSec).toBeCloseTo(before.bufferOffsetSec, 9);
+            });
+
+            await stepBack();
+            expect(readClip()).toStrictEqual(trimmed);
+        });
+    });
+});

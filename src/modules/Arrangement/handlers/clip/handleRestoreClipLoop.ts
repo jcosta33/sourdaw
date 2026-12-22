@@ -30,7 +30,12 @@ export const handleRestoreClipLoop = createHandler<'restoreClipLoop'>({
         // the call — and the enable restamp — it always did; `null` records a
         // captured clip that carried no anchor and removes any key the forward
         // action minted; a value puts the captured anchor back (#5198).
-        return toHandlerExecutionResult(setClipLoop(action.payload.clipId, enabled, replacement.loopOriginBeat));
+        // The loop length reads the same way, except that an entry without it
+        // was recorded when no toggle wrote one, so it leaves the length alone (#8996).
+        const loopLengthWrite = replacement.loopLength === undefined ? 'unchanged' : replacement.loopLength;
+        return toHandlerExecutionResult(
+            setClipLoop(action.payload.clipId, enabled, replacement.loopOriginBeat, loopLengthWrite)
+        );
     },
     describe: () => ({ label: 'Restore clip loop state', inverseAction: null }),
     isNoop: (action) => {
