@@ -72,7 +72,7 @@ describe('openPluginGui', () => {
         } else {
             vi.mocked(openPluginGuiRepo).mockResolvedValue({
                 has_gui: true,
-                is_open: isOpen ?? false,
+                is_open: isOpen,
                 width: 0,
                 height: 0,
             });
