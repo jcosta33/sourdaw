@@ -572,6 +572,7 @@ function fixtureRenderContext(busShape: BusShape = {}, audioTrackPan?: number): 
         changes: [],
         startBeat: 0,
         durationSeconds: RENDER_SECONDS,
+        regionEndSeconds: RENDER_SECONDS,
         tailSeconds: 0,
         projectMidiEvents: ({ events }) => events,
         selectMidiEventProbability: () => true,

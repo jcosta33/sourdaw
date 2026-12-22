@@ -1303,6 +1303,7 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
                 changes: [],
                 startBeat: 0,
                 durationSeconds: 0.5,
+                regionEndSeconds: 0.5,
                 tailSeconds: 0,
                 projectMidiEvents: ({ events }) => events,
                 selectMidiEventProbability: () => true,

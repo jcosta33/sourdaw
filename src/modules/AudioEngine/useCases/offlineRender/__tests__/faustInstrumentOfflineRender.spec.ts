@@ -215,6 +215,7 @@ async function renderFaustTrack(): Promise<{
         trackPanNode,
         destination: makeAudioNode(),
         durationSeconds: 60,
+        regionEndSeconds: 60,
         defaultTempo: 120,
         changes: [],
         projections: {
