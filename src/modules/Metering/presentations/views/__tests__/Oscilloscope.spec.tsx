@@ -23,6 +23,7 @@ describe('Oscilloscope waveform', () => {
     let strokes: Stroke[];
     let callbacks: FrameRequestCallback[];
     let cancelled: number[];
+    let shadowBlurWrites: number[];
     let originalGetContext: typeof HTMLCanvasElement.prototype.getContext;
 
     beforeEach(() => {
@@ -32,6 +33,7 @@ describe('Oscilloscope waveform', () => {
         strokes = [];
         callbacks = [];
         cancelled = [];
+        shadowBlurWrites = [];
         originalGetContext = HTMLCanvasElement.prototype.getContext;
         HTMLCanvasElement.prototype.getContext = (() => {
             let points: Point[] = [];
@@ -40,7 +42,9 @@ describe('Oscilloscope waveform', () => {
                 strokeStyle: '',
                 lineWidth: 0,
                 shadowColor: '',
-                shadowBlur: 0,
+                set shadowBlur(value: number) {
+                    shadowBlurWrites.push(value);
+                },
                 globalAlpha: 1,
                 fillRect: vi.fn(),
                 drawImage: vi.fn(),
@@ -81,7 +85,7 @@ describe('Oscilloscope waveform', () => {
                 <Oscilloscope trackId="track-7" width={200} height={80} color="#336699" />
             </TooltipProvider>
         );
-        const sharp = () => strokes.filter((stroke) => stroke.color === '#336699' && stroke.width === 1.5);
+        const sharp = () => strokes.filter((stroke) => stroke.color === '#336699' && stroke.width === 1.25);
         expect(getTrackAnalyser).toHaveBeenCalledWith('track-7');
         expect(getMasterAnalyser).not.toHaveBeenCalled();
         expect(sharp().map((stroke) => stroke.points)).toEqual([
@@ -111,6 +115,7 @@ describe('Oscilloscope waveform', () => {
         ]);
         expect(track!.getFloatTimeDomainData).toHaveBeenCalledTimes(2);
         expect(callbacks).toHaveLength(2);
+        expect(shadowBlurWrites).toEqual([]);
         view.unmount();
         expect(cancelled).toEqual([2]);
     });
@@ -125,7 +130,7 @@ describe('Oscilloscope waveform', () => {
         expect(getTrackAnalyser).toHaveBeenCalledWith('missing');
         expect(getMasterAnalyser).toHaveBeenCalledOnce();
         expect(master.getFloatTimeDomainData).toHaveBeenCalledOnce();
-        expect(strokes.find((stroke) => stroke.color === '#336699' && stroke.width === 1.5)?.points).toEqual([
+        expect(strokes.find((stroke) => stroke.color === '#336699' && stroke.width === 1.25)?.points).toEqual([
             [0, 76],
             [50, 40],
             [100, 4],
