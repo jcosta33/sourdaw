@@ -25,7 +25,8 @@ function seedClipSource(source: { audioBufferId: string; fileId?: string }): voi
 
 describe('KneadEditor audio source', () => {
     afterEach(() => {
-        trackStore.set(defaultTrackState);
+        // The editor is still mounted here: cleanup runs after this hook.
+        act(() => trackStore.set(defaultTrackState));
     });
 
     it('analyses again when the clip gets another buffer or file', () => {
