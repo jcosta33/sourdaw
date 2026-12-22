@@ -538,6 +538,9 @@ describe('drawClip outlines and names', () => {
             fill: vi.fn(),
             fillRect: vi.fn(),
             translate: vi.fn(),
+            moveTo: vi.fn(),
+            lineTo: vi.fn(),
+            createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
             measureText: vi.fn(() => ({ width: 10 })),
             setLineDash: vi.fn((next: number[]) => {
                 dash = next;
