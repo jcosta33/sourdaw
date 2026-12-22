@@ -16,7 +16,7 @@ import { readChordMeter } from './readChordMeter';
  * The root a lowercase letter before a quality word stands for ("in a minor", "d minor"). It names a root
  * the clause states but no pitch class resolves, so it matches no value of a call and only counts the mention.
  */
-export const UNRESOLVED_ROOT = -1;
+const UNRESOLVED_ROOT = -1;
 
 /** What a chord's length reads as: stated in beats, stated in a way no unit here resolves, or not stated. */
 export type ChordLengthReading = { stated: false } | { stated: true; beats: number | null };

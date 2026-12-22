@@ -1,18 +1,26 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
 
 import { getCancellationCues } from './getCancellationCues';
+import { getRetractionCues } from './getRetractionCues';
 import { maskChordPrompt } from './maskChordPrompt';
-import { maskMidiTransformPhrases } from './maskMidiTransformPhrases';
 import { opensAChordWordAdd } from './opensAChordWordAdd';
 import { splitChordSegmentSpans } from './splitChordSegmentSpans';
 
-/** The commands that write MIDI notes: a plan holding one may be playing the chord out as notes. */
-const NOTE_WRITING_COMMANDS: ReadonlySet<string> = new Set(['addNotes', 'editMidiNotes', 'arpeggiate']);
+/**
+ * The commands that write notes, MIDI or free text. A plan holding one may be playing the chord out as MIDI
+ * notes, or may be quoting the request's chord words into a track's text notes.
+ */
+const NOTE_WRITING_COMMANDS: ReadonlySet<string> = new Set([
+    'addNotes',
+    'editMidiNotes',
+    'arpeggiate',
+    'setTrackNotes',
+]);
 
 /**
  * Whether the prompt asks for a chord the plan leaves out: the plan writes no notes, the prompt takes nothing
  * back, and a segment of it opens a worded chord add. A refusal here rejects the whole batch, so every other
- * wording is an accepted miss. A segment after a colon is free text, such as a track's notes.
+ * wording is an accepted miss.
  */
 export function promptRequestsChords(
     prompt: string,
@@ -25,10 +33,10 @@ export function promptRequestsChords(
     if (getCancellationCues(prompt.toLowerCase()).length > 0) {
         return false;
     }
-    const masked = maskMidiTransformPhrases(maskChordPrompt(prompt, context));
-    return splitChordSegmentSpans(masked).some((span) => {
-        const isFreeText = masked.slice(0, span.start).trimEnd().endsWith(':');
-        // The match runs past the segment, since "C, F and G chords" spans several.
-        return !isFreeText && opensAChordWordAdd(masked.slice(span.start));
-    });
+    const masked = maskChordPrompt(prompt, context);
+    if (getRetractionCues(masked.toLowerCase()).length > 0) {
+        return false;
+    }
+    // The match runs past the segment, since "C, F and G chords" spans several.
+    return splitChordSegmentSpans(masked).some((span) => opensAChordWordAdd(masked.slice(span.start)));
 }

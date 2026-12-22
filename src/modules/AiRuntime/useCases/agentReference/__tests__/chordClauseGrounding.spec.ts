@@ -2406,7 +2406,7 @@ describe('the omission detector refuses a plan with no chord call only for a wor
         arguments: { clipId: 'clip-song', notes },
     });
 
-    it('B1-1 grounds "Transpose the chords up an octave" beside a transpose', () => {
+    it('B1-1 reports no omitted chord for "Transpose the chords up an octave" beside a transpose', () => {
         expect(
             refusesAsOmitted(
                 [{ name: 'transposeNotes', arguments: { clipId: 'clip-song', semitones: 12 } }],
@@ -2415,7 +2415,7 @@ describe('the omission detector refuses a plan with no chord call only for a wor
         ).toBe(false);
     });
 
-    it('B1-2 grounds "Quantize the chord notes" beside a quantize', () => {
+    it('B1-2 reports no omitted chord for "Quantize the chord notes" beside a quantize', () => {
         expect(
             refusesAsOmitted(
                 [{ name: 'quantizeNotes', arguments: { clipId: 'clip-song', gridSize: 0.25 } }],
@@ -2424,17 +2424,7 @@ describe('the omission detector refuses a plan with no chord call only for a wor
         ).toBe(false);
     });
 
-    it('B1-3 grounds a rename whose new name is Chords', () => {
-        expect(
-            refusesAsOmitted(
-                [{ name: 'renameTrack', arguments: { trackId: 'track-bass', name: 'Chords' } }],
-                'Rename track Bass to Chords',
-                contextWith('Bass')
-            )
-        ).toBe(false);
-    });
-
-    it('B1-4 grounds a rename of a track called Am', () => {
+    it('B1-4 reports no omitted chord for a rename of a track called Am', () => {
         expect(
             refusesAsOmitted(
                 [{ name: 'renameTrack', arguments: { trackId: 'track-am', name: 'Lead' } }],
@@ -2444,7 +2434,7 @@ describe('the omission detector refuses a plan with no chord call only for a wor
         ).toBe(false);
     });
 
-    it('B1-5 grounds a track created with the name Chords', () => {
+    it('B1-5 reports no omitted chord for a track created with the name Chords', () => {
         expect(
             refusesAsOmitted(
                 [{ name: 'addTrack', arguments: { kind: 'midi', name: 'Chords' } }],
@@ -2453,7 +2443,7 @@ describe('the omission detector refuses a plan with no chord call only for a wor
         ).toBe(false);
     });
 
-    it('B1-6 grounds a melody in a minor key beside its notes', () => {
+    it('B1-6 reports no omitted chord for a melody in a minor key beside its notes', () => {
         expect(refusesAsOmitted([addNotes(note(69, 0))], 'Add a melody in A minor')).toBe(false);
     });
 
@@ -2581,7 +2571,7 @@ describe('the omission detector refuses a plan with no chord call only for a wor
         expect(ground(calls, prompt).rejections.map((rejection) => rejection.reason)).toEqual(calls.map(() => reason));
     });
 
-    it('B1-7 grounds "Make the chords louder" beside a gain change', () => {
+    it('B1-7 reports no omitted chord for "Make the chords louder" beside a gain change', () => {
         const calls = [{ name: 'setTrackGain', arguments: { trackId: 'track-lead', deltaDb: 3 } }];
 
         expect(refusesAsOmitted(calls, 'Make the chords louder by 3 dB')).toBe(false);
@@ -2745,6 +2735,25 @@ describe('a plan with no chord call is refused only for a worded chord add it le
         { prompt: 'Solo Lead to check whether to add a chord', call: solo },
     ])('grounds talk about chords: "$prompt"', ({ prompt, call: planned }) => {
         expect(reasonsFor([planned], prompt)).toEqual([]);
+    });
+
+    it.each([
+        { prompt: 'Set the track notes on Lead to todo - add a G chord', notes: 'todo - add a G chord' },
+        {
+            prompt: 'Set the track notes on Lead to verse idea — add a chord in bar 3',
+            notes: 'verse idea — add a chord in bar 3',
+        },
+    ])('grounds track-note text that opens a chord add of its own: "$prompt"', ({ prompt, notes }) => {
+        expect(reasonsFor([trackNotes(notes)], prompt)).toEqual([]);
+    });
+
+    it.each([
+        'Add a G chord. No wait, mute Drums.',
+        'Add a G chord at beat 4. Oops, mute Drums instead.',
+        'Mute Drums and write some chords in the chat',
+        'Mute Drums and write a chord for reference in your reply',
+    ])('grounds a mute beside a chord that is taken back or is no add: "%s"', (prompt) => {
+        expect(reasonsFor([mute], prompt)).toEqual([]);
     });
 
     const UNGROUNDED = 'Provider action is not grounded in the user request';

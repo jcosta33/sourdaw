@@ -4,7 +4,7 @@ import { getChordVocabularyPatterns } from './getChordVocabularyPatterns';
 const LEADING_WORDS = /^(?:(?:and then|then|and|also|now|next|ok|okay|please|can you|could you|would you)\s+)*/iu;
 const ADD_VERB = /^(?:add|insert|place|put|write)\s+/iu;
 const DETERMINER = ['a', 'an', 'some', 'new', String.raw`\d+`, ...Object.keys(NUMBER_WORDS)].join('|');
-const AT_OR_ON = 'at|on|in|from|for';
+const AT_OR_ON = 'at|on';
 
 /**
  * Whether the text opens with a request to add a chord the request words as one: a verb of adding, then a root
