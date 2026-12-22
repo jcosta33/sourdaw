@@ -139,6 +139,195 @@ function remapAdjustmentLayerRegion(action: ActionOf<'removeAdjustmentRegion'>, 
     action.payload.regionId = mappings.regionIds.get(action.payload.regionId) ?? action.payload.regionId;
 }
 
+function remapClip(
+    action: ActionOf<
+        | 'moveClip'
+        | 'restoreClipPlacement'
+        | 'removeClip'
+        | 'discardDuplicatedClip'
+        | 'renameClip'
+        | 'trimClipStart'
+        | 'trimClipEnd'
+        | 'restoreAudioClipStartTrim'
+        | 'restoreAudioClipSlip'
+        | 'slipClipContent'
+        | 'discardDrawnClip'
+        | 'restoreDrawnClip'
+        | 'setClipGainEnvelope'
+        | 'toggleClipGainEnvelope'
+        | 'addGainEnvelopePoint'
+        | 'removeGainEnvelopePoint'
+        | 'resetClipGainEnvelope'
+        | 'setClipFade'
+        | 'normalizeClip'
+        | 'reverseClip'
+        | 'restoreReversedClip'
+        | 'nudgeClip'
+        | 'setClipGain'
+        | 'setClipColor'
+        | 'lockClip'
+        | 'exportMidi'
+        | 'setClipLoop'
+        | 'restoreClipLoop'
+        | 'setClipLoopLength'
+        | 'restoreClipLoopLength'
+        | 'setClipStretchMode'
+        | 'setClipStretchRatio'
+        | 'restoreClipStretchState'
+        | 'fitClipToBeats'
+        | 'muteClip'
+        | 'stripSilence'
+        | 'arpeggiate'
+        | 'detectTransients'
+        | 'quantizeTransients'
+        | 'enableWarping'
+        | 'setClipWarpState'
+        | 'detachPatternInstance'
+        | 'quantizeNotes'
+        | 'removeShortMidiOverlaps'
+        | 'quantizeNoteLengths'
+        | 'transposeNotes'
+        | 'humanizeNotes'
+        | 'invertNotes'
+        | 'retrogradeNotes'
+        | 'scaleVelocities'
+        | 'scaleAllVelocities'
+        | 'setAllVelocities'
+        | 'extractGroove'
+        | 'applyGroove'
+        | 'addNotes'
+        | 'openElasticEditor'
+        | 'elasticAddMarker'
+        | 'setWarpAlgorithm'
+        | 'setWarpPitchShift'
+        | 'audioToMidi'
+        | 'detectTempo'
+        | 'detectKey'
+        | 'completeMidi'
+        | 'variationMidi'
+        | 'generateBassline'
+        | 'commitPitchEdit'
+        | 'restoreClipFileId'
+        | 'discardRecording'
+    >,
+    mappings: MacroReplayIdMappings
+): void {
+    action.payload.clipId = mappings.clipIds.get(action.payload.clipId) ?? action.payload.clipId;
+}
+
+function remapMoveClips(action: ActionOf<'moveClips'>, mappings: MacroReplayIdMappings): void {
+    action.payload.moves = action.payload.moves.map((move) => ({
+        ...move,
+        clipId: mappings.clipIds.get(move.clipId) ?? move.clipId,
+    }));
+}
+
+function remapRestoreClipMoves(action: ActionOf<'restoreClipMoves'>, mappings: MacroReplayIdMappings): void {
+    action.payload.movedClips = action.payload.movedClips.map((move) => ({
+        ...move,
+        clipId: mappings.clipIds.get(move.clipId) ?? move.clipId,
+    }));
+    action.payload.neighborShifts = action.payload.neighborShifts.map((shift) => ({
+        ...shift,
+        clipId: mappings.clipIds.get(shift.clipId) ?? shift.clipId,
+    }));
+}
+
+function remapRestoreMidiClipNotes(action: ActionOf<'restoreMidiClipNotes'>, mappings: MacroReplayIdMappings): void {
+    action.payload.clipId = mappings.clipIds.get(action.payload.clipId) ?? action.payload.clipId;
+    if (action.payload.articulationReplayGuard) {
+        action.payload.articulationReplayGuard.sourceClipId =
+            mappings.clipIds.get(action.payload.articulationReplayGuard.sourceClipId) ??
+            action.payload.articulationReplayGuard.sourceClipId;
+    }
+}
+
+function remapRestorePatternInstanceLink(
+    action: ActionOf<'restorePatternInstanceLink'>,
+    mappings: MacroReplayIdMappings
+): void {
+    action.payload.clipId = mappings.clipIds.get(action.payload.clipId) ?? action.payload.clipId;
+    if (action.payload.expected.parentClipId.present) {
+        action.payload.expected.parentClipId.value =
+            mappings.clipIds.get(action.payload.expected.parentClipId.value) ??
+            action.payload.expected.parentClipId.value;
+    }
+    if (action.payload.replacement.parentClipId.present) {
+        action.payload.replacement.parentClipId.value =
+            mappings.clipIds.get(action.payload.replacement.parentClipId.value) ??
+            action.payload.replacement.parentClipId.value;
+    }
+}
+
+function remapCrossfadeClips(
+    action: ActionOf<'crossfadeClips' | 'restoreCrossfadeClips'>,
+    mappings: MacroReplayIdMappings
+): void {
+    action.payload.clipAId = mappings.clipIds.get(action.payload.clipAId) ?? action.payload.clipAId;
+    action.payload.clipBId = mappings.clipIds.get(action.payload.clipBId) ?? action.payload.clipBId;
+}
+
+function remapCopyMidiArticulations(
+    action: ActionOf<'copyMidiArticulations'>,
+    mappings: MacroReplayIdMappings
+): void {
+    action.payload.sourceClipId = mappings.clipIds.get(action.payload.sourceClipId) ?? action.payload.sourceClipId;
+    action.payload.targetClipId = mappings.clipIds.get(action.payload.targetClipId) ?? action.payload.targetClipId;
+}
+
+function remapGrooveAssignment(action: ActionOf<'assignGrooveTemplate'>, mappings: MacroReplayIdMappings): void {
+    if (action.payload.consumerType === 'clip') {
+        action.payload.consumerId = mappings.clipIds.get(action.payload.consumerId) ?? action.payload.consumerId;
+    }
+}
+
+function remapRestoreGrooveAssignment(
+    action: ActionOf<'restoreGrooveAssignment'>,
+    mappings: MacroReplayIdMappings
+): void {
+    if (action.payload.consumerType === 'clip') {
+        action.payload.consumerId = mappings.clipIds.get(action.payload.consumerId) ?? action.payload.consumerId;
+    }
+    if (action.payload.assignment?.consumerType === 'clip') {
+        action.payload.assignment.consumerId =
+            mappings.clipIds.get(action.payload.assignment.consumerId) ?? action.payload.assignment.consumerId;
+    }
+    if (action.payload.expectedAssignment?.consumerType === 'clip') {
+        action.payload.expectedAssignment.consumerId =
+            mappings.clipIds.get(action.payload.expectedAssignment.consumerId) ??
+            action.payload.expectedAssignment.consumerId;
+    }
+}
+
+function remapRelinkClipAudioSources(
+    action: ActionOf<'relinkClipAudioSources'>,
+    mappings: MacroReplayIdMappings
+): void {
+    action.payload.targets = action.payload.targets.map((target) => ({
+        ...target,
+        clipId: mappings.clipIds.get(target.clipId) ?? target.clipId,
+    }));
+}
+
+function remapClipSplitRestore(
+    action: ActionOf<'restoreClipSplitState'>,
+    mappings: MacroReplayIdMappings
+): void {
+    action.payload.clipId = mappings.clipIds.get(action.payload.clipId) ?? action.payload.clipId;
+    action.payload.rightClipId = mappings.clipIds.get(action.payload.rightClipId) ?? action.payload.rightClipId;
+}
+
+function remapAutomationPointPresence(
+    action: ActionOf<'restoreAutomationPointPresence'>,
+    mappings: MacroReplayIdMappings
+): void {
+    action.payload.laneId = mappings.automationLaneIds.get(action.payload.laneId) ?? action.payload.laneId;
+    if (action.payload.owner.clipId) {
+        action.payload.owner.clipId =
+            mappings.clipIds.get(action.payload.owner.clipId) ?? action.payload.owner.clipId;
+    }
+}
+
 /** Points a replayed action's recorded ids at the ids the replay minted for the creates it re-ran. */
 export const macroReplayRemapByActionType: {
     readonly [Type in AppActionType]: (action: ActionOf<Type>, mappings: MacroReplayIdMappings) => void;
@@ -150,7 +339,7 @@ export const macroReplayRemapByActionType: {
     discardCreatedTrack: leaveReferencesUnmapped,
     restoreTrack: leaveReferencesUnmapped,
     restoreClip: leaveReferencesUnmapped,
-    discardDuplicatedClip: leaveReferencesUnmapped,
+    discardDuplicatedClip: remapClip,
     removeAllTracks: leaveReferencesUnmapped,
     renameTrack: leaveReferencesUnmapped,
     createTrackAlternative: leaveReferencesUnmapped,
@@ -193,26 +382,26 @@ export const macroReplayRemapByActionType: {
     restoreLoopRegion: leaveReferencesUnmapped,
     restoreTimeSignatureChanges: leaveReferencesUnmapped,
     addClip: leaveReferencesUnmapped,
-    moveClip: leaveReferencesUnmapped,
-    restoreClipPlacement: leaveReferencesUnmapped,
+    moveClip: remapClip,
+    restoreClipPlacement: remapClip,
     duplicateClip: leaveReferencesUnmapped,
     duplicateClipToNextBar: leaveReferencesUnmapped,
     duplicateTrack: leaveReferencesUnmapped,
-    removeClip: leaveReferencesUnmapped,
-    renameClip: leaveReferencesUnmapped,
+    removeClip: remapClip,
+    renameClip: remapClip,
     splitClip: leaveReferencesUnmapped,
-    restoreClipSplitState: leaveReferencesUnmapped,
-    trimClipStart: leaveReferencesUnmapped,
-    trimClipEnd: leaveReferencesUnmapped,
-    restoreAudioClipStartTrim: leaveReferencesUnmapped,
-    restoreAudioClipSlip: leaveReferencesUnmapped,
-    slipClipContent: leaveReferencesUnmapped,
+    restoreClipSplitState: remapClipSplitRestore,
+    trimClipStart: remapClip,
+    trimClipEnd: remapClip,
+    restoreAudioClipStartTrim: remapClip,
+    restoreAudioClipSlip: remapClip,
+    slipClipContent: remapClip,
     drawClip: leaveReferencesUnmapped,
-    discardDrawnClip: leaveReferencesUnmapped,
-    restoreDrawnClip: leaveReferencesUnmapped,
+    discardDrawnClip: remapClip,
+    restoreDrawnClip: remapClip,
     duplicateClipAt: leaveReferencesUnmapped,
-    moveClips: leaveReferencesUnmapped,
-    restoreClipMoves: leaveReferencesUnmapped,
+    moveClips: remapMoveClips,
+    restoreClipMoves: remapRestoreClipMoves,
     addDevice: leaveReferencesUnmapped,
     bypassDevice: leaveReferencesUnmapped,
     removeDevice: leaveReferencesUnmapped,
@@ -260,11 +449,11 @@ export const macroReplayRemapByActionType: {
     navigateSection: leaveReferencesUnmapped,
     rehearseSection: leaveReferencesUnmapped,
     restoreSectionBeats: leaveReferencesUnmapped,
-    setClipGainEnvelope: leaveReferencesUnmapped,
-    toggleClipGainEnvelope: leaveReferencesUnmapped,
-    addGainEnvelopePoint: leaveReferencesUnmapped,
-    removeGainEnvelopePoint: leaveReferencesUnmapped,
-    resetClipGainEnvelope: leaveReferencesUnmapped,
+    setClipGainEnvelope: remapClip,
+    toggleClipGainEnvelope: remapClip,
+    addGainEnvelopePoint: remapClip,
+    removeGainEnvelopePoint: remapClip,
+    resetClipGainEnvelope: remapClip,
     addModulator: leaveReferencesUnmapped,
     removeModulator: leaveReferencesUnmapped,
     updateModulator: leaveReferencesUnmapped,
@@ -284,44 +473,44 @@ export const macroReplayRemapByActionType: {
     setAutomationLaneEnabled: remapAutomationLane,
     addAutomationPoint: remapAutomationLane,
     insertAutomationLanePoints: leaveReferencesUnmapped,
-    quantizeNotes: leaveReferencesUnmapped,
+    quantizeNotes: remapClip,
     editMidiNotes: leaveReferencesUnmapped,
-    removeShortMidiOverlaps: leaveReferencesUnmapped,
+    removeShortMidiOverlaps: remapClip,
     createDrumPreviewBranches: leaveReferencesUnmapped,
     deleteDrumPreviewBranches: leaveReferencesUnmapped,
-    copyMidiArticulations: leaveReferencesUnmapped,
-    restoreMidiClipNotes: leaveReferencesUnmapped,
-    quantizeNoteLengths: leaveReferencesUnmapped,
-    transposeNotes: leaveReferencesUnmapped,
-    humanizeNotes: leaveReferencesUnmapped,
-    invertNotes: leaveReferencesUnmapped,
-    retrogradeNotes: leaveReferencesUnmapped,
-    scaleVelocities: leaveReferencesUnmapped,
-    scaleAllVelocities: leaveReferencesUnmapped,
-    setAllVelocities: leaveReferencesUnmapped,
+    copyMidiArticulations: remapCopyMidiArticulations,
+    restoreMidiClipNotes: remapRestoreMidiClipNotes,
+    quantizeNoteLengths: remapClip,
+    transposeNotes: remapClip,
+    humanizeNotes: remapClip,
+    invertNotes: remapClip,
+    retrogradeNotes: remapClip,
+    scaleVelocities: remapClip,
+    scaleAllVelocities: remapClip,
+    setAllVelocities: remapClip,
     setTrackGain: leaveReferencesUnmapped,
     setTrackPan: leaveReferencesUnmapped,
     setTrackColor: leaveReferencesUnmapped,
     copyClip: leaveReferencesUnmapped,
     cutClip: leaveReferencesUnmapped,
     pasteClip: leaveReferencesUnmapped,
-    setClipFade: leaveReferencesUnmapped,
+    setClipFade: remapClip,
     importMidiFile: leaveReferencesUnmapped,
-    normalizeClip: leaveReferencesUnmapped,
-    relinkClipAudioSources: leaveReferencesUnmapped,
-    reverseClip: leaveReferencesUnmapped,
-    restoreReversedClip: leaveReferencesUnmapped,
+    normalizeClip: remapClip,
+    relinkClipAudioSources: remapRelinkClipAudioSources,
+    reverseClip: remapClip,
+    restoreReversedClip: remapClip,
     glueClips: leaveReferencesUnmapped,
     restoreClipGlueState: leaveReferencesUnmapped,
     setCompRegion: leaveReferencesUnmapped,
     removeCompRegion: leaveReferencesUnmapped,
     restoreCompRegionInterval: leaveReferencesUnmapped,
-    nudgeClip: leaveReferencesUnmapped,
-    crossfadeClips: leaveReferencesUnmapped,
-    restoreCrossfadeClips: leaveReferencesUnmapped,
-    setClipGain: leaveReferencesUnmapped,
-    setClipColor: leaveReferencesUnmapped,
-    lockClip: leaveReferencesUnmapped,
+    nudgeClip: remapClip,
+    crossfadeClips: remapCrossfadeClips,
+    restoreCrossfadeClips: remapCrossfadeClips,
+    setClipGain: remapClip,
+    setClipColor: remapClip,
+    lockClip: remapClip,
     consolidateSelection: leaveReferencesUnmapped,
     bounceSelection: leaveReferencesUnmapped,
     seekPlayhead: leaveReferencesUnmapped,
@@ -353,7 +542,7 @@ export const macroReplayRemapByActionType: {
     saveProject: leaveReferencesUnmapped,
     newProject: leaveReferencesUnmapped,
     importAudioFile: leaveReferencesUnmapped,
-    exportMidi: leaveReferencesUnmapped,
+    exportMidi: remapClip,
     foldTrack: leaveReferencesUnmapped,
     groupTracks: leaveReferencesUnmapped,
     ungroupTracks: leaveReferencesUnmapped,
@@ -364,30 +553,30 @@ export const macroReplayRemapByActionType: {
     thinAutomation: remapAutomationLane,
     quantizeAutomation: remapAutomationLane,
     restoreAutomationLanePoints: remapAutomationLanePoints,
-    restoreAutomationPointPresence: leaveReferencesUnmapped,
+    restoreAutomationPointPresence: remapAutomationPointPresence,
     loadPreset: leaveReferencesUnmapped,
     restorePresetDeviceChain: leaveReferencesUnmapped,
     savePreset: leaveReferencesUnmapped,
     generateDrumPattern: leaveReferencesUnmapped,
     generateMelody: leaveReferencesUnmapped,
     generateChordProgression: leaveReferencesUnmapped,
-    setClipLoop: leaveReferencesUnmapped,
-    restoreClipLoop: leaveReferencesUnmapped,
-    setClipLoopLength: leaveReferencesUnmapped,
-    restoreClipLoopLength: leaveReferencesUnmapped,
+    setClipLoop: remapClip,
+    restoreClipLoop: remapClip,
+    setClipLoopLength: remapClip,
+    restoreClipLoopLength: remapClip,
     createGrooveTemplate: leaveReferencesUnmapped,
     renameGrooveTemplate: leaveReferencesUnmapped,
     restoreGrooveTemplateName: leaveReferencesUnmapped,
     deleteGrooveTemplate: leaveReferencesUnmapped,
     restoreDeletedGrooveTemplate: leaveReferencesUnmapped,
-    assignGrooveTemplate: leaveReferencesUnmapped,
-    restoreGrooveAssignment: leaveReferencesUnmapped,
-    extractGroove: leaveReferencesUnmapped,
-    applyGroove: leaveReferencesUnmapped,
-    setClipStretchMode: leaveReferencesUnmapped,
-    setClipStretchRatio: leaveReferencesUnmapped,
-    restoreClipStretchState: leaveReferencesUnmapped,
-    fitClipToBeats: leaveReferencesUnmapped,
+    assignGrooveTemplate: remapGrooveAssignment,
+    restoreGrooveAssignment: remapRestoreGrooveAssignment,
+    extractGroove: remapClip,
+    applyGroove: remapClip,
+    setClipStretchMode: remapClip,
+    setClipStretchRatio: remapClip,
+    restoreClipStretchState: remapClip,
+    fitClipToBeats: remapClip,
     analyzeMix: leaveReferencesUnmapped,
     autoFixMix: leaveReferencesUnmapped,
     enableMpe: leaveReferencesUnmapped,
@@ -398,10 +587,10 @@ export const macroReplayRemapByActionType: {
     leaveCollabSession: leaveReferencesUnmapped,
     scanPlugins: leaveReferencesUnmapped,
     loadExternalPlugin: leaveReferencesUnmapped,
-    audioToMidi: leaveReferencesUnmapped,
-    commitPitchEdit: leaveReferencesUnmapped,
-    restoreClipFileId: leaveReferencesUnmapped,
-    muteClip: leaveReferencesUnmapped,
+    audioToMidi: remapClip,
+    commitPitchEdit: remapClip,
+    restoreClipFileId: remapClip,
+    muteClip: remapClip,
     clearSolos: leaveReferencesUnmapped,
     restoreTrackSoloStates: leaveReferencesUnmapped,
     setTrackNotes: leaveReferencesUnmapped,
@@ -417,12 +606,12 @@ export const macroReplayRemapByActionType: {
     discardCreatedCompGroup: leaveReferencesUnmapped,
     restoreTrackAlternativeState: leaveReferencesUnmapped,
     restoreScratchPadState: leaveReferencesUnmapped,
-    stripSilence: leaveReferencesUnmapped,
+    stripSilence: remapClip,
     restoreStripSilenceState: leaveReferencesUnmapped,
-    detectTempo: leaveReferencesUnmapped,
-    detectKey: leaveReferencesUnmapped,
+    detectTempo: remapClip,
+    detectKey: remapClip,
     consolidateAllTracks: leaveReferencesUnmapped,
-    arpeggiate: leaveReferencesUnmapped,
+    arpeggiate: remapClip,
     addSidechainRoute: leaveReferencesUnmapped,
     removeSidechainRoute: remapSidechainRoute,
     bounceToNewTrack: leaveReferencesUnmapped,
@@ -440,10 +629,10 @@ export const macroReplayRemapByActionType: {
     setMidiOutput: leaveReferencesUnmapped,
     clearMidiOutput: leaveReferencesUnmapped,
     restoreMidiOutput: leaveReferencesUnmapped,
-    addNotes: leaveReferencesUnmapped,
-    completeMidi: leaveReferencesUnmapped,
-    variationMidi: leaveReferencesUnmapped,
-    generateBassline: leaveReferencesUnmapped,
+    addNotes: remapClip,
+    completeMidi: remapClip,
+    variationMidi: remapClip,
+    generateBassline: remapClip,
     replayGeneratedMidi: leaveReferencesUnmapped,
     autoOrganizeProject: leaveReferencesUnmapped,
     addChordEvent: leaveReferencesUnmapped,
@@ -466,8 +655,8 @@ export const macroReplayRemapByActionType: {
     reorderScratchPadSection: remapScratchPadSection,
     setScratchPadSectionColor: remapScratchPadSection,
     createPatternInstance: leaveReferencesUnmapped,
-    detachPatternInstance: leaveReferencesUnmapped,
-    restorePatternInstanceLink: leaveReferencesUnmapped,
+    detachPatternInstance: remapClip,
+    restorePatternInstanceLink: remapRestorePatternInstanceLink,
     startMacroRecording: leaveReferencesUnmapped,
     stopMacroRecording: leaveReferencesUnmapped,
     playMacro: leaveReferencesUnmapped,
@@ -508,12 +697,12 @@ export const macroReplayRemapByActionType: {
     setLayerAffectedTracks: remapAdjustmentLayer,
     setLayerInsertionIndex: remapAdjustmentLayer,
     restoreAdjustmentLayerMutation: leaveReferencesUnmapped,
-    detectTransients: leaveReferencesUnmapped,
-    quantizeTransients: leaveReferencesUnmapped,
-    openElasticEditor: leaveReferencesUnmapped,
+    detectTransients: remapClip,
+    quantizeTransients: remapClip,
+    openElasticEditor: remapClip,
     closeElasticEditor: leaveReferencesUnmapped,
     elasticSetSensitivity: leaveReferencesUnmapped,
-    elasticAddMarker: leaveReferencesUnmapped,
+    elasticAddMarker: remapClip,
     elasticRemoveMarker: leaveReferencesUnmapped,
     elasticToggleMarkerLock: leaveReferencesUnmapped,
     elasticSetTool: leaveReferencesUnmapped,
@@ -528,10 +717,10 @@ export const macroReplayRemapByActionType: {
     importDawProject: leaveReferencesUnmapped,
     loadRaveModel: leaveReferencesUnmapped,
     setRaveBlend: leaveReferencesUnmapped,
-    enableWarping: leaveReferencesUnmapped,
-    setClipWarpState: leaveReferencesUnmapped,
-    setWarpAlgorithm: leaveReferencesUnmapped,
-    setWarpPitchShift: leaveReferencesUnmapped,
+    enableWarping: remapClip,
+    setClipWarpState: remapClip,
+    setWarpAlgorithm: remapClip,
+    setWarpPitchShift: remapClip,
     setYeastProcessorParam: leaveReferencesUnmapped,
     setYeastArpPattern: leaveReferencesUnmapped,
     setYeastProcessorBypass: leaveReferencesUnmapped,
@@ -539,7 +728,7 @@ export const macroReplayRemapByActionType: {
     removeYeastProcessor: leaveReferencesUnmapped,
     reorderYeastProcessor: leaveReferencesUnmapped,
     commitRecording: leaveReferencesUnmapped,
-    discardRecording: leaveReferencesUnmapped,
+    discardRecording: remapClip,
     restoreRecording: leaveReferencesUnmapped,
     appendOverdubControllers: leaveReferencesUnmapped,
     removeOverdubControllers: leaveReferencesUnmapped,

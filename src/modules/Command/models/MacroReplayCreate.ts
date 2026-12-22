@@ -176,6 +176,71 @@ function beginScratchPadCapture(
     };
 }
 
+function beginAddClipCreate(action: ActionOf<'addClip'>, mappings: MacroReplayIdMappings): MacroReplayCreate {
+    const recordedId = action.payload.id;
+    delete action.payload.id;
+    return {
+        recordedId,
+        remember: (recorded, generated) => {
+            mappings.clipIds.set(recorded, generated);
+        },
+    };
+}
+
+function beginDuplicateClipCreate(
+    action: ActionOf<'duplicateClip' | 'duplicateClipToNextBar' | 'duplicateClipAt'>,
+    mappings: MacroReplayIdMappings
+): MacroReplayCreate {
+    action.payload.clipId = mappings.clipIds.get(action.payload.clipId) ?? action.payload.clipId;
+    const recordedId = action.payload.targetClipId;
+    delete action.payload.targetClipId;
+    return {
+        recordedId,
+        remember: (recorded, generated) => {
+            mappings.clipIds.set(recorded, generated);
+        },
+    };
+}
+
+function beginPatternInstanceCreate(
+    action: ActionOf<'createPatternInstance'>,
+    mappings: MacroReplayIdMappings
+): MacroReplayCreate {
+    action.payload.sourceClipId = mappings.clipIds.get(action.payload.sourceClipId) ?? action.payload.sourceClipId;
+    const recordedId = action.payload.targetClipId;
+    delete action.payload.targetClipId;
+    return {
+        recordedId,
+        remember: (recorded, generated) => {
+            mappings.clipIds.set(recorded, generated);
+        },
+    };
+}
+
+function beginSplitClipCreate(action: ActionOf<'splitClip'>, mappings: MacroReplayIdMappings): MacroReplayCreate {
+    action.payload.clipId = mappings.clipIds.get(action.payload.clipId) ?? action.payload.clipId;
+    const recordedId = action.payload.rightClipId;
+    delete action.payload.rightClipId;
+    return {
+        recordedId,
+        remember: (recorded, generated) => {
+            mappings.clipIds.set(recorded, generated);
+        },
+    };
+}
+
+function beginGlueClipsCreate(action: ActionOf<'glueClips'>, mappings: MacroReplayIdMappings): MacroReplayCreate {
+    action.payload.clipIds = action.payload.clipIds.map((clipId) => mappings.clipIds.get(clipId) ?? clipId);
+    const recordedId = action.payload.targetClipId;
+    delete action.payload.targetClipId;
+    return {
+        recordedId,
+        remember: (recorded, generated) => {
+            mappings.clipIds.set(recorded, generated);
+        },
+    };
+}
+
 /**
  * Prepares a replayed create: remaps the ids it names, takes its recorded id off the payload and
  * returns how to map that id onto the minted one. `null` means the action is not a create.
@@ -235,15 +300,15 @@ export const macroReplayCreateByActionType: {
     setMetronomeEnabled: notAGeneratedCreate,
     restoreLoopRegion: notAGeneratedCreate,
     restoreTimeSignatureChanges: notAGeneratedCreate,
-    addClip: notAGeneratedCreate,
+    addClip: beginAddClipCreate,
     moveClip: notAGeneratedCreate,
     restoreClipPlacement: notAGeneratedCreate,
-    duplicateClip: notAGeneratedCreate,
-    duplicateClipToNextBar: notAGeneratedCreate,
+    duplicateClip: beginDuplicateClipCreate,
+    duplicateClipToNextBar: beginDuplicateClipCreate,
     duplicateTrack: notAGeneratedCreate,
     removeClip: notAGeneratedCreate,
     renameClip: notAGeneratedCreate,
-    splitClip: notAGeneratedCreate,
+    splitClip: beginSplitClipCreate,
     restoreClipSplitState: notAGeneratedCreate,
     trimClipStart: notAGeneratedCreate,
     trimClipEnd: notAGeneratedCreate,
@@ -253,7 +318,7 @@ export const macroReplayCreateByActionType: {
     drawClip: notAGeneratedCreate,
     discardDrawnClip: notAGeneratedCreate,
     restoreDrawnClip: notAGeneratedCreate,
-    duplicateClipAt: notAGeneratedCreate,
+    duplicateClipAt: beginDuplicateClipCreate,
     moveClips: notAGeneratedCreate,
     restoreClipMoves: notAGeneratedCreate,
     addDevice: notAGeneratedCreate,
@@ -354,7 +419,7 @@ export const macroReplayCreateByActionType: {
     relinkClipAudioSources: notAGeneratedCreate,
     reverseClip: notAGeneratedCreate,
     restoreReversedClip: notAGeneratedCreate,
-    glueClips: notAGeneratedCreate,
+    glueClips: beginGlueClipsCreate,
     restoreClipGlueState: notAGeneratedCreate,
     setCompRegion: notAGeneratedCreate,
     removeCompRegion: notAGeneratedCreate,
@@ -508,7 +573,7 @@ export const macroReplayCreateByActionType: {
     renameScratchPadSection: notAGeneratedCreate,
     reorderScratchPadSection: notAGeneratedCreate,
     setScratchPadSectionColor: notAGeneratedCreate,
-    createPatternInstance: notAGeneratedCreate,
+    createPatternInstance: beginPatternInstanceCreate,
     detachPatternInstance: notAGeneratedCreate,
     restorePatternInstanceLink: notAGeneratedCreate,
     startMacroRecording: notAGeneratedCreate,
