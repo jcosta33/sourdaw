@@ -7838,7 +7838,7 @@ describe('pull-request delivery', () => {
         const liveWorkflow = parse(LIVE_WORKFLOW_SOURCE) as {
             jobs?: Record<string, { name?: unknown; needs?: unknown }>;
         };
-        expect(liveWorkflow.jobs?.gate?.needs).toEqual(['scope', 'validation', 'codeql']);
+        expect(liveWorkflow.jobs?.gate?.needs).toEqual(['scope', 'validation']);
         expect(liveWorkflow.jobs).not.toHaveProperty('e2e-build');
         const advisoryGateReadRefusal = new Error('the gate read must not run under advisory admission');
         const { port, calls } = fakePort({ gateRequiredCheckNames: advisoryGateReadRefusal });

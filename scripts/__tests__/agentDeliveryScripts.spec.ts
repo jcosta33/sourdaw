@@ -1130,7 +1130,7 @@ describe('package scripts and gitignore', () => {
             'only the gate job may emit the stable Gate summary check name'
         );
         expect(gate.if).toBe(REQUIRED_GATE_CONDITION);
-        expect(workflowArrayAt(gate, 'needs')).toEqual(['scope', 'validation', 'codeql']);
+        expect(workflowArrayAt(gate, 'needs')).toEqual(['scope', 'validation']);
         const gateStep = workflowStep(gate, 'Require selected checks to succeed');
         expect(gateStep.if).toBe(REQUIRED_GATE_CONDITION);
         expect(workflowRecordAt(gateStep, 'env')).toEqual({
@@ -1142,8 +1142,7 @@ describe('package scripts and gitignore', () => {
         expect(gateStep.run).toContain('.scope.result == "success"');
         expect(gateStep.run).toContain('.validation.result == "success"');
         expect(gateStep.run).not.toContain('affected');
-        expect(gateStep.run).toContain('.codeql.result == "success"');
-        expect(gateStep.run).toContain('.codeql.result == "skipped"');
+        expect(gateStep.run).not.toMatch(/codeql/i);
     });
 
     it('runs full CodeQL only in the nightly lane', () => {
@@ -1291,6 +1290,7 @@ describe('package scripts and gitignore', () => {
             'scripts/reviewDossierViews.ts',
             'scripts/reviewRiskPolicy.ts',
             'scripts/savedProjectStatePaths.ts',
+            'scripts/supersessionReceipt.ts',
             'scripts/trackerIssueReconciliation.ts',
             'scripts/wasm-artifacts.ts',
             'scripts/wasmToolchainPins.ts',
@@ -1482,6 +1482,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/reviewDossierViews.ts',
                     'scripts/reviewRiskPolicy.ts',
                     'scripts/savedProjectStatePaths.ts',
+                    'scripts/supersessionReceipt.ts',
                     'scripts/trackerIssueReconciliation.ts',
                     'scripts/wasm-artifacts.ts',
                     'scripts/wasmToolchainPins.ts',

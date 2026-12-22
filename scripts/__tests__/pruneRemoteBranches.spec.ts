@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { REQUIRED_REPOSITORY } from '../githubAppIdentity.ts';
+import { AUTHOR_BOT_NODE_ID, REQUIRED_REPOSITORY, REVIEWER_BOT_NODE_ID } from '../githubAppIdentity.ts';
 import { branchHoldsRevision, recordedRevisionsInTables, type RemoteBranch } from '../measurementRevisionHolders.ts';
 import {
     classifyRemoteBranch,
@@ -13,6 +13,7 @@ import {
 } from '../pruneRemoteBranches.ts';
 import {
     deleteRemoteBranch,
+    fetchRetainedPullHead,
     listLiveLedgerMeasurementBranches,
     parsePullRequestListing,
     queryBaseDependents,
@@ -20,6 +21,9 @@ import {
     type DeleteOutcome,
     type PullRequestListing,
 } from '../pruneRemoteBranchesGithub.ts';
+
+import type { SupersessionEvidencePort } from '../pruneSupersededBranches.ts';
+import type { IssueComment } from '../supersessionReceipt.ts';
 
 function branch(name: string, tip: string): RemoteBranch {
     return { name, tip };
@@ -214,6 +218,7 @@ type FakePortInput = {
     branchHoldsRevision?: (branch: RemoteBranch, revision: string) => boolean;
     openPullRequestHeads?: () => { heads: string[]; complete: boolean };
     liveLedgerMeasurementBranches?: () => string[];
+    supersession?: Partial<SupersessionEvidencePort>;
 };
 function toListing(value: FakePullRequestsResult | undefined): PullRequestListing {
     if (value === undefined) {
@@ -226,8 +231,10 @@ function fakePort(input: FakePortInput): {
     deleteCalls: string[];
     pullRequestBatchSizes: number[];
     branchTipCalls: string[];
+    deletedBranches: RemoteBranch[];
 } {
     const deleteCalls: string[] = [];
+    const deletedBranches: RemoteBranch[] = [];
     const pullRequestBatchSizes: number[] = [];
     const branchTipCalls: string[] = [];
     const defaultBranchTip = (name: string): string | undefined =>
@@ -247,9 +254,10 @@ function fakePort(input: FakePortInput): {
             branchTipCalls.push(name);
             return (input.branchTip ?? defaultBranchTip)(name);
         },
-        deleteBranch: ({ name }) => {
-            deleteCalls.push(name);
-            return input.deleteBranch === undefined ? 'deleted' : input.deleteBranch(name);
+        deleteBranch: (deleted) => {
+            deleteCalls.push(deleted.name);
+            deletedBranches.push(deleted);
+            return input.deleteBranch === undefined ? 'deleted' : input.deleteBranch(deleted.name);
         },
         recordedMeasurementRevisions: () => input.recordedMeasurementRevisions?.() ?? [],
         baseBranchTip: () =>
@@ -259,8 +267,15 @@ function fakePort(input: FakePortInput): {
         branchHoldsRevision: (branch, revision) => input.branchHoldsRevision?.(branch, revision) ?? false,
         openPullRequestHeads: () => input.openPullRequestHeads?.() ?? { heads: [], complete: true },
         liveLedgerMeasurementBranches: () => input.liveLedgerMeasurementBranches?.() ?? [],
+        supersession: {
+            comments: () => [],
+            reopenedAt: () => [],
+            replacement: (number) => ({ number, state: 'OPEN', baseRefName: 'main', mergedAt: null }),
+            retainedPullHead: () => undefined,
+            ...input.supersession,
+        },
     };
-    return { port, deleteCalls, pullRequestBatchSizes, branchTipCalls };
+    return { port, deleteCalls, pullRequestBatchSizes, branchTipCalls, deletedBranches };
 }
 function collectingLog(): { log: (message: string) => void; lines: string[] } {
     const lines: string[] = [];
@@ -446,6 +461,71 @@ describe('pruneRemoteBranches', () => {
         expect(pruneRemoteBranches(parsePruneRemoteBranchesArgs(['--apply', '--branch', 'target']), port, log)).toBe(0);
         expect(compared).toEqual(['target', 'survivor']);
         expect(deleteCalls).toEqual(['target']);
+    });
+
+    describe('measurement comparisons on a named run', () => {
+        const revision = '1111111111111111111111111111111111111111';
+
+        function pruneTarget(holds: (name: string) => boolean): { compared: string[]; deleteCalls: string[] } {
+            const compared: string[] = [];
+            const { port, deleteCalls } = fakePort({
+                branches: [
+                    branch('abandoned', 'tip-abandoned'),
+                    branch('target', 'tip-target'),
+                    branch('wip', 'tip-wip'),
+                ],
+                pullRequestsFor: () =>
+                    new Map([
+                        ['abandoned', [closedPr(1, 'tip-abandoned')]],
+                        ['target', [mergedPr(2, 'tip-target')]],
+                        ['wip', [openPr(3, 'tip-wip')]],
+                    ]),
+                recordedMeasurementRevisions: () => [revision],
+                branchHoldsRevision: (candidate) => {
+                    compared.push(candidate.name);
+                    return holds(candidate.name);
+                },
+            });
+            const { log } = collectingLog();
+
+            expect(
+                pruneRemoteBranches(parsePruneRemoteBranchesArgs(['--apply', '--branch', 'target']), port, log)
+            ).toBe(0);
+            return { compared, deleteCalls };
+        }
+
+        it('compares only the named branch when it does not hold the revision', () => {
+            const { compared, deleteCalls } = pruneTarget(() => false);
+
+            expect(compared).toEqual(['target']);
+            expect(deleteCalls).toEqual(['target']);
+        });
+
+        it('compares every branch once and keeps the named branch when it is the last holder', () => {
+            const { compared, deleteCalls } = pruneTarget((name) => name === 'target');
+
+            expect(compared).toEqual(['target', 'abandoned', 'wip']);
+            expect(deleteCalls).toEqual([]);
+        });
+
+        it('deletes the named branch when an unnamed unmerged branch also holds the revision', () => {
+            const { compared, deleteCalls } = pruneTarget((name) => name === 'target' || name === 'abandoned');
+
+            expect(compared).toEqual(['target', 'abandoned', 'wip']);
+            expect(deleteCalls).toEqual(['target']);
+        });
+
+        it('compares the remaining branches when the named branch cannot be compared', () => {
+            const { compared, deleteCalls } = pruneTarget((name) => {
+                if (name === 'target') {
+                    throw new Error('gh: Not Found (HTTP 404)');
+                }
+                return name === 'wip';
+            });
+
+            expect(compared).toEqual(['target', 'abandoned', 'wip']);
+            expect(deleteCalls).toEqual(['target']);
+        });
     });
 
     it('keeps a spent parent branch when a complete plan-time read finds an open base-dependent pull request', () => {
@@ -738,6 +818,12 @@ describe('pruneRemoteBranches', () => {
             branchHoldsRevision: () => false,
             openPullRequestHeads: () => expect.fail('no ledger-measurement branch is listed'),
             liveLedgerMeasurementBranches: () => expect.fail('no ledger-measurement branch is listed'),
+            supersession: {
+                comments: () => expect.fail('supersession is not consulted for an unlisted branch'),
+                reopenedAt: () => expect.fail('supersession is not consulted for an unlisted branch'),
+                replacement: () => expect.fail('supersession is not consulted for an unlisted branch'),
+                retainedPullHead: () => expect.fail('supersession is not consulted for an unlisted branch'),
+            },
         };
         const { log, lines } = collectingLog();
         const code = pruneRemoteBranches(dryArgs(), port, log);
@@ -1514,5 +1600,539 @@ describe('live ledger-measurement run listing', () => {
         expect(() => listLiveLedgerMeasurementBranches(() => JSON.stringify(pages), 'ledger-measurement.yml')).toThrow(
             message
         );
+    });
+});
+
+describe('fetchRetainedPullHead', () => {
+    const SHA = 'fd36ca3f44dc2642a6821adc08b8688eba53a739';
+
+    it('reads the retained final head over REST', () => {
+        const calls: string[][] = [];
+        const head = fetchRetainedPullHead(8050, (args) => {
+            calls.push(args);
+            return SHA;
+        });
+        expect(head).toBe(SHA);
+        expect(calls).toEqual([['api', `repos/${REQUIRED_REPOSITORY}/git/ref/pull/8050/head`, '--jq', '.object.sha']]);
+    });
+
+    it('answers undefined when GitHub has no such ref', () => {
+        const missing = (): string => {
+            throw new Error('gh: Not Found (HTTP 404)');
+        };
+        expect(fetchRetainedPullHead(8050, missing)).toBeUndefined();
+    });
+
+    it('rethrows any failure other than a 404 so the branch is kept as unproven', () => {
+        const down = (): string => {
+            throw new Error('gh: Bad Gateway (HTTP 502)');
+        };
+        expect(() => fetchRetainedPullHead(8050, down)).toThrow('HTTP 502');
+    });
+
+    it('refuses an answer that is not an object id', () => {
+        expect(() => fetchRetainedPullHead(8050, () => 'null')).toThrow('invalid retained head response for #8050');
+    });
+});
+
+describe('superseded branches', () => {
+    const TIP = 'fd36ca3f44dc2642a6821adc08b8688eba53a739';
+    const NAME = 'fix/8050/stale';
+    const MAIN = branch('main', 'tip-main');
+
+    function receiptComment(replacement = 8552, overrides: Partial<IssueComment> = {}): IssueComment {
+        return {
+            body: `Superseded by #${replacement}.`,
+            authorNodeId: AUTHOR_BOT_NODE_ID,
+            authorLogin: 'author[bot]',
+            authorType: 'Bot',
+            createdAt: '2026-08-15T00:00:00Z',
+            ...overrides,
+        };
+    }
+
+    function evidence(overrides: Partial<SupersessionEvidencePort> = {}): Partial<SupersessionEvidencePort> {
+        return {
+            comments: () => [receiptComment()],
+            reopenedAt: () => [],
+            replacement: (number) => ({
+                number,
+                state: 'MERGED',
+                baseRefName: 'main',
+                mergedAt: '2026-08-16T00:00:00Z',
+            }),
+            retainedPullHead: () => TIP,
+            ...overrides,
+        };
+    }
+
+    /** Evidence that would prove supersession, naming every read made of it. */
+    function recordingEvidence(reads: string[]): Partial<SupersessionEvidencePort> {
+        return evidence({
+            comments: () => {
+                reads.push('comments');
+                return [receiptComment()];
+            },
+            reopenedAt: () => {
+                reads.push('reopenedAt');
+                return [];
+            },
+            replacement: (number) => {
+                reads.push('replacement');
+                return { number, state: 'MERGED', baseRefName: 'main', mergedAt: '2026-08-16T00:00:00Z' };
+            },
+            retainedPullHead: () => {
+                reads.push('retainedPullHead');
+                return TIP;
+            },
+        });
+    }
+
+    function world(
+        supersession: Partial<SupersessionEvidencePort>,
+        extra: Partial<FakePortInput> = {},
+        pullRequests: BranchPullRequest[] = [closedPr(8050, TIP)]
+    ) {
+        return fakePort({
+            branches: [MAIN, branch(NAME, TIP)],
+            pullRequestsFor: (names) => new Map(names.map((name) => [name, name === NAME ? pullRequests : []])),
+            supersession,
+            ...extra,
+        });
+    }
+
+    function keptUnproven(lines: string[]): string[] {
+        return lines.filter((line) => line.startsWith(`kept ${NAME}: supersession unproven`));
+    }
+
+    it('plans the branch of a superseded pull request on a dry run without deleting it', () => {
+        const { port, deleteCalls } = world(evidence());
+        const { log, lines } = collectingLog();
+
+        expect(pruneRemoteBranches(dryArgs(), port, log)).toBe(0);
+        expect(deleteCalls).toEqual([]);
+        expect(lines).toContain('superseded: 1');
+        expect(lines).toContain(`superseded ${NAME} fd36ca3f4 #8050 by #8552`);
+        expect(lines).toContain('dry run: 1 branches would be deleted; pass --apply to delete');
+    });
+
+    it('deletes it on apply through the guarded delete with exactly the classified name and tip', () => {
+        const { port, deletedBranches } = world(evidence());
+        const { log, lines } = collectingLog();
+
+        expect(pruneRemoteBranches(applyArgs(), port, log)).toBe(0);
+        expect(deletedBranches).toEqual([{ name: NAME, tip: TIP }]);
+        expect(lines).toContain(`deleted ${NAME} (fd36ca3f4, #8050 superseded by #8552)`);
+        expect(lines).toContain('deleted 1, already gone 0, kept at re-check 0, remaining spent 0');
+    });
+
+    it.each<[string, Partial<SupersessionEvidencePort>]>([
+        ['no receipt', { comments: () => [] }],
+        ['the canonical text from a user account', { comments: () => [receiptComment(8552, { authorType: 'User' })] }],
+        [
+            'the canonical text from a bot with another node id',
+            { comments: () => [receiptComment(8552, { authorNodeId: REVIEWER_BOT_NODE_ID })] },
+        ],
+        ['text without the final period', { comments: () => [receiptComment(8552, { body: 'Superseded by #8552' })] }],
+        [
+            'text with a lowercase first letter',
+            { comments: () => [receiptComment(8552, { body: 'superseded by #8552.' })] },
+        ],
+        [
+            'text with trailing words',
+            { comments: () => [receiptComment(8552, { body: 'Superseded by #8552. thanks' })] },
+        ],
+        ['two canonical receipts', { comments: () => [receiptComment(8552), receiptComment(8553)] }],
+        [
+            'a replacement that is open',
+            { replacement: (number) => ({ number, state: 'OPEN', baseRefName: 'main', mergedAt: null }) },
+        ],
+        [
+            'a replacement that is open yet carries a merge time',
+            {
+                replacement: (number) => ({
+                    number,
+                    state: 'OPEN',
+                    baseRefName: 'main',
+                    mergedAt: '2026-08-16T00:00:00Z',
+                }),
+            },
+        ],
+        [
+            'a replacement closed unmerged',
+            { replacement: (number) => ({ number, state: 'CLOSED', baseRefName: 'main', mergedAt: null }) },
+        ],
+        [
+            'a replacement merged into another base',
+            {
+                replacement: (number) => ({
+                    number,
+                    state: 'MERGED',
+                    baseRefName: 'fix/parent',
+                    mergedAt: '2026-08-16T00:00:00Z',
+                }),
+            },
+        ],
+        ['a replacement that is the pull request itself', { comments: () => [receiptComment(8050)] }],
+        ['a reopen after the receipt', { reopenedAt: () => ['2026-08-15T00:00:01Z'] }],
+        ['an unreadable reopen time', { reopenedAt: () => [''] }],
+        ['no retained head', { retainedPullHead: () => undefined }],
+        ['a retained head at another commit', { retainedPullHead: () => 'a'.repeat(40) }],
+    ])('keeps the branch when the proof has %s', (_label, overrides) => {
+        const { port, deleteCalls } = world(evidence(overrides));
+        const { log, lines } = collectingLog();
+
+        expect(pruneRemoteBranches(applyArgs(), port, log)).toBe(0);
+        expect(deleteCalls).toEqual([]);
+        expect(lines).toContain('unmerged: 1');
+        expect(lines).toContain('superseded: 0');
+        expect(keptUnproven(lines)).toHaveLength(1);
+    });
+
+    it('reads no supersession evidence for an unmerged branch the run did not name', () => {
+        const otherTip = 'c'.repeat(40);
+        const asked: number[] = [];
+        const { port, deleteCalls } = fakePort({
+            branches: [MAIN, branch(NAME, TIP), branch('fix/other', otherTip)],
+            pullRequestsFor: () =>
+                new Map([
+                    [NAME, [closedPr(8050, TIP)]],
+                    ['fix/other', [closedPr(8051, otherTip)]],
+                ]),
+            supersession: evidence({
+                comments: (number) => {
+                    asked.push(number);
+                    return [receiptComment()];
+                },
+            }),
+        });
+        const { log } = collectingLog();
+
+        expect(pruneRemoteBranches(parsePruneRemoteBranchesArgs(['--apply', '--branch', NAME]), port, log)).toBe(0);
+        expect(deleteCalls).toEqual([NAME]);
+        expect(asked).toContain(8050);
+        expect(asked).not.toContain(8051);
+    });
+
+    it('keeps the branch and carries on when an evidence read throws', () => {
+        const { port, deleteCalls } = fakePort({
+            branches: [MAIN, branch(NAME, TIP), branch('fix/done', 'tip-done')],
+            pullRequestsFor: (names) =>
+                new Map(names.map((name) => [name, name === NAME ? [closedPr(8050, TIP)] : [mergedPr(7, 'tip-done')]])),
+            supersession: evidence({
+                comments: () => {
+                    throw new Error('rate limited');
+                },
+            }),
+        });
+        const { log, lines } = collectingLog();
+
+        expect(pruneRemoteBranches(applyArgs(), port, log)).toBe(0);
+        expect(deleteCalls).toEqual(['fix/done']);
+        expect(lines).toContain(`kept ${NAME}: supersession unproven (rate limited)`);
+    });
+
+    it('keeps the branch when only the retained-head read throws', () => {
+        const { port, deleteCalls } = world(
+            evidence({
+                retainedPullHead: () => {
+                    throw new Error('HTTP 502');
+                },
+            })
+        );
+        const { log, lines } = collectingLog();
+
+        expect(pruneRemoteBranches(applyArgs(), port, log)).toBe(0);
+        expect(deleteCalls).toEqual([]);
+        expect(lines).toContain(`kept ${NAME}: supersession unproven (HTTP 502)`);
+    });
+
+    it('does not ask for evidence of a closed pull request that is not on main or of two of them', () => {
+        const otherBase: BranchPullRequest = { number: 8050, state: 'CLOSED', headRefOid: TIP, baseRefName: 'fix/p' };
+        for (const pullRequests of [[otherBase], [closedPr(8050, TIP), closedPr(8051, TIP)]]) {
+            const reads: string[] = [];
+            const { port, deleteCalls } = world(recordingEvidence(reads), {}, pullRequests);
+            const { log, lines } = collectingLog();
+
+            expect(pruneRemoteBranches(applyArgs(), port, log)).toBe(0);
+            expect(reads).toEqual([]);
+            expect(deleteCalls).toEqual([]);
+            expect(lines).toContain('unmerged: 1');
+        }
+    });
+
+    it('lets a merged pull request win: the branch is spent and no receipt is read', () => {
+        const reads: string[] = [];
+        const { port, deletedBranches } = world(recordingEvidence(reads), {}, [
+            closedPr(8050, TIP),
+            mergedPr(9000, TIP),
+        ]);
+        const { log, lines } = collectingLog();
+
+        expect(pruneRemoteBranches(applyArgs(), port, log)).toBe(0);
+        expect(reads).toEqual([]);
+        expect(deletedBranches).toEqual([{ name: NAME, tip: TIP }]);
+        expect(lines).toContain(`deleted ${NAME} (fd36ca3f4, #9000 MERGED)`);
+    });
+
+    it('keeps it at re-check when the branch moved between plan and apply', () => {
+        let reads = 0;
+        const { port, deleteCalls } = world(evidence(), {
+            branchTip: () => (reads++ === 0 ? 'b'.repeat(40) : TIP),
+        });
+        const { log, lines } = collectingLog();
+
+        expect(pruneRemoteBranches(applyArgs(), port, log)).toBe(0);
+        expect(deleteCalls).toEqual([]);
+        expect(lines).toContain(`kept ${NAME}: moved at re-check`);
+    });
+
+    it('keeps it at re-check when the evidence no longer holds at the same tip', () => {
+        let reads = 0;
+        const { port, deleteCalls } = world(evidence({ retainedPullHead: () => (reads++ === 0 ? TIP : undefined) }));
+        const { log, lines } = collectingLog();
+
+        expect(pruneRemoteBranches(applyArgs(), port, log)).toBe(0);
+        expect(deleteCalls).toEqual([]);
+        expect(lines).toContain(`kept ${NAME}: unmerged at re-check`);
+    });
+
+    it('keeps it at re-check when the receipt that proved it at plan time is gone', () => {
+        let reads = 0;
+        const { port, deleteCalls } = world(evidence({ comments: () => (reads++ === 0 ? [receiptComment()] : []) }));
+        const { log, lines } = collectingLog();
+
+        expect(pruneRemoteBranches(applyArgs(), port, log)).toBe(0);
+        expect(deleteCalls).toEqual([]);
+        expect(lines).toContain(`kept ${NAME}: unmerged at re-check`);
+    });
+
+    it('still proves and deletes the branch when an author-bot lookalike sits beside the one canonical receipt', () => {
+        // A lookalike must not be counted, or it would read as a second receipt and keep the branch.
+        const lookalike = receiptComment(8552, { body: 'Superseded by #8552' });
+        const { port, deletedBranches } = world(evidence({ comments: () => [receiptComment(), lookalike] }));
+        const { log } = collectingLog();
+
+        expect(pruneRemoteBranches(applyArgs(), port, log)).toBe(0);
+        expect(deletedBranches).toEqual([{ name: NAME, tip: TIP }]);
+    });
+
+    it('keeps it when an open pull request is based on it, at plan time and at re-check', () => {
+        const planned = world(evidence(), {
+            baseDependentsFor: (names) => new Map(names.map((name) => [name, [openPr(9, 'child')]])),
+        });
+        const { log, lines } = collectingLog();
+        expect(pruneRemoteBranches(applyArgs(), planned.port, log)).toBe(0);
+        expect(planned.deleteCalls).toEqual([]);
+        expect(lines).toContain(`kept ${NAME}: open base-dependent pull request #9`);
+
+        let reads = 0;
+        const rechecked = world(evidence(), {
+            baseDependentsFor: (names) => {
+                const children = reads === 0 ? [] : [openPr(10, 'child')];
+                reads += 1;
+                return new Map(names.map((name) => [name, children]));
+            },
+        });
+        const second = collectingLog();
+        expect(pruneRemoteBranches(applyArgs(), rechecked.port, second.log)).toBe(0);
+        expect(rechecked.deleteCalls).toEqual([]);
+        expect(second.lines).toContain(`kept ${NAME}: open base-dependent pull request #10 at re-check`);
+    });
+
+    it('keeps the last remote holder of a recorded measurement revision even though it is only superseded', () => {
+        // The Gate resolves a recorded revision by SHA; deleting its last holder breaks main for everyone.
+        const revision = '1111111111111111111111111111111111111111';
+        const { port, deleteCalls } = world(evidence(), {
+            recordedMeasurementRevisions: () => [revision],
+            branchHoldsRevision: (candidate, held) => candidate.name === NAME && held === revision,
+        });
+        const { log, lines } = collectingLog();
+
+        expect(pruneRemoteBranches(applyArgs(), port, log)).toBe(0);
+        expect(deleteCalls).toEqual([]);
+        expect(lines).toContain(`kept ${NAME}: last remote holder of recorded measurement revision ${revision}`);
+    });
+
+    describe('when two closed branches are the only holders of a recorded revision', () => {
+        const revision = '1111111111111111111111111111111111111111';
+        const otherTip = 'c'.repeat(40);
+
+        function holderWorld(remote: RemoteBranch[], overrides: Partial<FakePortInput> = {}) {
+            return fakePort({
+                branches: remote,
+                pullRequestsFor: () =>
+                    new Map([
+                        [NAME, [closedPr(8050, TIP)]],
+                        ['fix/other', [closedPr(8051, otherTip)]],
+                    ]),
+                recordedMeasurementRevisions: () => [revision],
+                branchHoldsRevision: (candidate) => candidate.name !== 'main',
+                supersession: evidence({ retainedPullHead: (number) => (number === 8050 ? TIP : otherTip) }),
+                ...overrides,
+            });
+        }
+
+        function remoteHolders(): RemoteBranch[] {
+            return [MAIN, branch(NAME, TIP), branch('fix/other', otherTip)];
+        }
+
+        const namedArgs = parsePruneRemoteBranchesArgs(['--apply', '--branch', NAME]);
+
+        it('keeps both when each is named by its own run', () => {
+            const remote = remoteHolders();
+            function runNamed(name: string, beforeDelete: () => void): void {
+                const { port } = holderWorld(remote, {
+                    deleteBranch: (deleted) => {
+                        beforeDelete();
+                        remote.splice(
+                            remote.findIndex((candidate) => candidate.name === deleted),
+                            1
+                        );
+                        return 'deleted';
+                    },
+                });
+                pruneRemoteBranches(
+                    parsePruneRemoteBranchesArgs(['--apply', '--branch', name]),
+                    port,
+                    collectingLog().log
+                );
+            }
+
+            // The nested start is the overlap a regressed guard loses to; a kept branch never starts it.
+            runNamed(NAME, () => runNamed('fix/other', () => undefined));
+            runNamed('fix/other', () => undefined);
+
+            expect(remote.map((candidate) => candidate.name)).toEqual(['main', NAME, 'fix/other']);
+        });
+
+        it('keeps the named branch when the unnamed holder is proven superseded', () => {
+            const { port, deleteCalls } = holderWorld(remoteHolders());
+            const { log, lines } = collectingLog();
+
+            expect(pruneRemoteBranches(namedArgs, port, log)).toBe(0);
+            expect(deleteCalls).toEqual([]);
+            expect(lines).toContain(`kept ${NAME}: last remote holder of recorded measurement revision ${revision}`);
+        });
+
+        it('deletes the named branch when the unnamed holder closed without a receipt', () => {
+            const { port, deleteCalls } = holderWorld(remoteHolders(), {
+                supersession: evidence({ comments: (number) => (number === 8050 ? [receiptComment()] : []) }),
+            });
+
+            expect(pruneRemoteBranches(namedArgs, port, collectingLog().log)).toBe(0);
+            expect(deleteCalls).toEqual([NAME]);
+        });
+
+        it('does not count a branch already kept for one revision as a survivor for the next', () => {
+            const secondRevision = '2222222222222222222222222222222222222222';
+            const tipA = 'a'.repeat(40);
+            const tipB = 'b'.repeat(40);
+            const tips = new Map([
+                [8050, tipA],
+                [8051, tipB],
+                [8053, otherTip],
+            ]);
+            const remote = [MAIN, branch('fix/a', tipA), branch('fix/b', tipB), branch('fix/c', otherTip)];
+            const { port, deleteCalls } = holderWorld(remote, {
+                pullRequestsFor: () =>
+                    new Map([
+                        ['fix/a', [closedPr(8050, tipA)]],
+                        ['fix/b', [closedPr(8051, tipB)]],
+                        ['fix/c', [closedPr(8053, otherTip)]],
+                    ]),
+                recordedMeasurementRevisions: () => [revision, secondRevision],
+                branchHoldsRevision: (candidate, held) =>
+                    candidate.name === 'fix/a' || candidate.name === (held === revision ? 'fix/b' : 'fix/c'),
+                supersession: evidence({ retainedPullHead: (number) => tips.get(number) }),
+            });
+            const args = parsePruneRemoteBranchesArgs(['--apply', '--branch', 'fix/a', '--branch', 'fix/c']);
+
+            expect(pruneRemoteBranches(args, port, collectingLog().log)).toBe(0);
+            expect(deleteCalls).toEqual([]);
+        });
+
+        it('reads the evidence of a named unproven holder once', () => {
+            const asked: number[] = [];
+            const { port } = holderWorld(remoteHolders(), {
+                supersession: evidence({
+                    comments: (number) => {
+                        asked.push(number);
+                        return number === 8050 ? [receiptComment()] : [];
+                    },
+                }),
+            });
+            const args = parsePruneRemoteBranchesArgs(['--branch', NAME, '--branch', 'fix/other']);
+
+            expect(pruneRemoteBranches(args, port, collectingLog().log)).toBe(0);
+            expect(asked.filter((number) => number === 8051)).toHaveLength(1);
+        });
+
+        it('deletes the named branch when an open pull request is based on the unnamed superseded holder', () => {
+            const { port, deleteCalls } = holderWorld(remoteHolders(), {
+                baseDependentsFor: () => new Map([['fix/other', [openPr(9, 'tip-child')]]]),
+            });
+
+            expect(pruneRemoteBranches(namedArgs, port, collectingLog().log)).toBe(0);
+            expect(deleteCalls).toEqual([NAME]);
+        });
+
+        it('refuses the run when only the unnamed branch cannot be compared', () => {
+            const { port, deleteCalls } = holderWorld(remoteHolders(), {
+                branchHoldsRevision: (candidate) => {
+                    if (candidate.name === 'fix/other') {
+                        throw new Error('gh: Server Error (HTTP 502)');
+                    }
+                    return candidate.name === NAME;
+                },
+            });
+
+            expect(() => pruneRemoteBranches(namedArgs, port, collectingLog().log)).toThrow('HTTP 502');
+            expect(deleteCalls).toEqual([]);
+        });
+    });
+
+    describe('with two superseded branches', () => {
+        const tipA = 'a'.repeat(40);
+        const tipB = 'b'.repeat(40);
+        function twoBranches() {
+            return fakePort({
+                branches: [MAIN, branch('fix/a', tipA), branch('fix/b', tipB)],
+                pullRequestsFor: (names) =>
+                    new Map(
+                        names.map((name) => {
+                            const listing: BranchPullRequest[] = [];
+                            if (name === 'fix/a') {
+                                listing.push(closedPr(8050, tipA));
+                            }
+                            if (name === 'fix/b') {
+                                listing.push(closedPr(8051, tipB));
+                            }
+                            return [name, listing];
+                        })
+                    ),
+                supersession: evidence({ retainedPullHead: (number) => (number === 8050 ? tipA : tipB) }),
+            });
+        }
+
+        it('narrows the plan and the deletion to the selected branch', () => {
+            const { port, deleteCalls } = twoBranches();
+            const { log, lines } = collectingLog();
+
+            expect(pruneRemoteBranches(parsePruneRemoteBranchesArgs(['--apply', '--branch', 'fix/a']), port, log)).toBe(
+                0
+            );
+            expect(deleteCalls).toEqual(['fix/a']);
+            expect(lines.some((line) => line.startsWith('superseded fix/b'))).toBe(false);
+        });
+
+        it('attempts only as many as the limit, in name order, and reports the remainder', () => {
+            const { port, deleteCalls } = twoBranches();
+            const { log, lines } = collectingLog();
+
+            expect(pruneRemoteBranches(applyArgs(1), port, log)).toBe(0);
+            expect(deleteCalls).toEqual(['fix/a']);
+            expect(lines).toContain('deleted 1, already gone 0, kept at re-check 0, remaining spent 1');
+        });
     });
 });

@@ -4,7 +4,12 @@ import { blankRanges } from '../blankRanges';
 import { bindDecibelFiguresToReferences, type PromptReferenceSpan } from './bindDecibelFiguresToReferences';
 import { findPromptNumbers } from './findPromptNumbers';
 import { type AnchorTargetRules, getAnchorReferences } from './getAnchorReferences';
+import { PROMPT_CLAUSE_CONNECTOR_SOURCE } from './getPromptClauses';
+import { isFigureFirstPercentMember } from './isFigureFirstPercentMember';
 import { type ActionPromptScope } from './promptScope';
+
+/** The separators, and the connector word the clause splitter cuts at, that end a clause's text. */
+const TRAILING_SEPARATORS = new RegExp(String.raw`(?:[\s,;]+${PROMPT_CLAUSE_CONNECTOR_SOURCE})?[\s,;]*$`, 'iu');
 
 /**
  * The figures a scope gives the call's own track. In a scope that took in continuation clauses each
@@ -17,7 +22,8 @@ import { type ActionPromptScope } from './promptScope';
 function getAnchorNumbers<Figure extends { index: number }>(
     actionScope: ActionPromptScope,
     anchored: { anchorId: string; references: readonly PromptReferenceSpan[] },
-    numbers: readonly Figure[]
+    numbers: readonly Figure[],
+    context: ProjectContext
 ): readonly Figure[] {
     if (actionScope.continuationStarts === undefined) {
         return (
@@ -36,7 +42,29 @@ function getAnchorNumbers<Figure extends { index: number }>(
     if (anchorClauses.length !== 1 || anchorClause === undefined) {
         return [];
     }
+    // A figure-first member ("60% on Drums") states its figure ahead of its track, so only its own figure binds.
+    if (readsAsFigureFirstClause(actionScope, anchorClause, context)) {
+        return numbers.filter((number) => number.index >= anchorClause.start && number.index < anchorClause.end);
+    }
     return numbers.filter((number) => number.index < anchorClause.end);
+}
+
+function readsAsFigureFirstClause(
+    actionScope: ActionPromptScope,
+    clause: { start: number; end: number },
+    context: ProjectContext
+): boolean {
+    // The clause runs from its own start to the next one's, so it carries the separators and the connector
+    // word ("and", "then") that cut the next clause off around it.
+    const text = actionScope.text.slice(clause.start, clause.end);
+    const leading = /^[\s,;]*/u.exec(text)?.[0].length ?? 0;
+    const trailing = TRAILING_SEPARATORS.exec(text)?.[0].length ?? 0;
+    const start = clause.start + leading;
+    const end = clause.end - trailing;
+    return isFigureFirstPercentMember(
+        { masked: actionScope.masked.slice(start, end), text: actionScope.text.slice(start, end) },
+        context
+    );
 }
 
 /**
@@ -56,7 +84,7 @@ export function getAnchorValueScope(
         return actionScope;
     }
     const numbers = findPromptNumbers(actionScope.masked);
-    const anchorNumbers = getAnchorNumbers(actionScope, anchored, numbers);
+    const anchorNumbers = getAnchorNumbers(actionScope, anchored, numbers, context);
     if (anchorNumbers.length === 0) {
         return actionScope;
     }
