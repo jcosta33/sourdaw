@@ -40,10 +40,14 @@ describe('IrBrowser', () => {
         const onIrLoaded = vi.fn();
         const file = makeFile('hall.wav');
         render(<IrBrowser onFileDrop={onFileDrop} onIrLoaded={onIrLoaded} />);
+        expect(screen.getByText(/preview only/i)).toBeVisible();
+        expect(screen.getByText(/does not affect/i)).toBeVisible();
         fireEvent.drop(getDropZone(), { dataTransfer: { files: [file] } });
         await waitFor(() => expect(onIrLoaded).toHaveBeenCalledWith(data, 1, 44_100));
         expect(onFileDrop).toHaveBeenCalledWith(file);
         expect(screen.getByText('hall.wav')).toBeTruthy();
+        expect(screen.getByText(/preview only/i)).toBeVisible();
+        expect(screen.getByText(/does not affect/i)).toBeVisible();
     });
 
     it('opens the file input from the chooser button and previews the selected file', async () => {
@@ -52,6 +56,8 @@ describe('IrBrowser', () => {
         const onIrLoaded = vi.fn();
         const file = makeFile('keyboard.wav');
         const { container } = render(<IrBrowser onFileDrop={onFileDrop} onIrLoaded={onIrLoaded} />);
+        expect(screen.getByText(/preview only/i)).toBeVisible();
+        expect(screen.getByText(/does not affect/i)).toBeVisible();
         const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
         const openPicker = vi.spyOn(input, 'click');
 
@@ -65,6 +71,8 @@ describe('IrBrowser', () => {
         await waitFor(() => expect(onIrLoaded).toHaveBeenCalledWith(data, 1, 48_000));
         expect(onFileDrop).toHaveBeenCalledWith(file);
         expect(screen.getByText('keyboard.wav')).toBeVisible();
+        expect(screen.getByText(/preview only/i)).toBeVisible();
+        expect(screen.getByText(/does not affect/i)).toBeVisible();
     });
 
     it('logs a decode failure without reporting an IR load', async () => {
