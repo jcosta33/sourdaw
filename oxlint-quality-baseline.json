@@ -9741,11 +9741,6 @@
             "count": 1
         }
     },
-    "src/modules/AudioRendering/repositories/audioEncoders/__tests__/createDeliveryPcmSource.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 2
-        }
-    },
     "src/modules/AudioRendering/repositories/audioEncoders/applyExportNormalization.ts": {
         "eslint/complexity": {
             "count": 1

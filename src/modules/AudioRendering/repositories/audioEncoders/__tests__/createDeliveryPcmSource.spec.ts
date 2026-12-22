@@ -57,6 +57,26 @@ function referenceSample(input: {
     return Math.fround(sum);
 }
 
+/** Whole output power of a one second 96000 -> 44100 tone, relative to the input tone, away from the edges. */
+function downsampledGainDb(hz: number): number {
+    // Cosine phase: a sine at exactly the output Nyquist samples to silence and would prove nothing.
+    const input = Float32Array.from(
+        { length: 96000 },
+        (_, frame) => 0.5 * Math.cos((2 * Math.PI * hz * frame) / 96000)
+    );
+    const converted = createDeliveryPcmSource({ source: source(96000, [input]), sampleRate: 44100, channels: 1 });
+    let power = 0;
+    let count = 0;
+    for (let start = 256; start < converted.length - 256; start += 4096) {
+        const length = Math.min(4096, converted.length - 256 - start);
+        for (const sample of readExportPcmBlock({ source: converted, start, length })[0]!) {
+            power += sample * sample;
+            count++;
+        }
+    }
+    return 10 * Math.log10(power / count / (0.5 ** 2 / 2));
+}
+
 describe('delivery PCM source', () => {
     it.each([
         [48000, 44100],
@@ -237,33 +257,11 @@ describe('delivery PCM source', () => {
             expect(10 * Math.log10(squaredError / squaredSignal)).toBeLessThan(-60);
         }
     );
-    it('keeps the passband within0.1dB and rejects aliases by60dB away from transition', () => {
-        for (const hz of [1000, 10000, 17640, 30000]) {
-            const input = Float32Array.from(
-                { length: 96000 },
-                (_, frame) => 0.5 * Math.sin((2 * Math.PI * hz * frame) / 96000)
-            );
-            const converted = createDeliveryPcmSource({
-                source: source(96000, [input]),
-                sampleRate: 44100,
-                channels: 1,
-            });
-            let power = 0;
-            let count = 0;
-            for (let start = 256; start < converted.length - 256; start += 4096) {
-                const n = Math.min(4096, converted.length - 256 - start);
-                for (const sample of readExportPcmBlock({ source: converted, start, length: n })[0]!) {
-                    power += sample * sample;
-                    count++;
-                }
-            }
-            const gainDb = 10 * Math.log10(power / count / (0.5 ** 2 / 2));
-            if (hz < 20000) {
-                expect(Math.abs(gainDb)).toBeLessThanOrEqual(0.1);
-            } else {
-                expect(gainDb).toBeLessThanOrEqual(-60);
-            }
-        }
+    it.each([1000, 10000, 17640, 20000])('keeps the passband within 0.1 dB at %i Hz for 96000 -> 44100', (hz) => {
+        expect(Math.abs(downsampledGainDb(hz))).toBeLessThanOrEqual(0.1);
+    });
+    it.each([22050, 22250, 24000, 30000])('rejects the %i Hz alias by 90 dB for 96000 -> 44100', (hz) => {
+        expect(downsampledGainDb(hz)).toBeLessThanOrEqual(-90);
     });
     it('uses zero padded edges and refuses unbounded converted read requests', () => {
         const original = source(48000, [new Float32Array([1, 0, 0])]);
