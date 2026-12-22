@@ -96,6 +96,16 @@ function packWavBlock(
     return bytes;
 }
 
+function joinChunks(chunks: readonly Uint8Array[], totalLength: number): ArrayBuffer {
+    const result = new Uint8Array(totalLength);
+    let offset = 0;
+    for (const bytes of chunks) {
+        result.set(bytes, offset);
+        offset += bytes.length;
+    }
+    return result.buffer;
+}
+
 export function audioBufferToWav(
     buffer: ExportAudioSource,
     bitDepth: 16 | 24 | 32,
@@ -156,13 +166,7 @@ export async function audioBufferToWav(
     }
     onProgress?.(1);
     if (!writer) {
-        const result = new Uint8Array(layout.totalLength);
-        let offset = 0;
-        for (const bytes of chunks) {
-            result.set(bytes, offset);
-            offset += bytes.length;
-        }
-        return result.buffer;
+        return joinChunks(chunks, layout.totalLength);
     }
     return undefined;
 }
