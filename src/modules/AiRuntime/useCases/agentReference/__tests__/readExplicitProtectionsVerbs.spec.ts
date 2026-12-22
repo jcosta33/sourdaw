@@ -70,12 +70,11 @@ const NOTHING = {
     protectedControls: [],
 };
 
-describe('readExplicitProtections over protect, maintain, hold and preserve', () => {
+describe('readExplicitProtections over protect, maintain and preserve', () => {
     it.each([
         ['keep Vocals unchanged and lower Guitar', [vocals.id]],
         ['protect the Vocals while you lower Guitar', [vocals.id]],
         ['maintain Bass as it was and lower Guitar', [bass.id]],
-        ['hold Drums unchanged and lower Guitar', [drums.id]],
         ['please preserve the Keys and lower Guitar', [keys.id]],
     ])('"%s" protects exactly the object the verb names', (prompt, protectedTrackIds) => {
         const reading = readExplicitProtections(prompt, context);
@@ -89,7 +88,6 @@ describe('readExplicitProtections over protect, maintain, hold and preserve', ()
         ['lower Guitar while protecting the Vocals', [vocals.id]],
         ['lower Guitar while preserving the Keys', [keys.id]],
         ['lower Guitar, maintaining Bass unchanged', [bass.id]],
-        ['lower Guitar, holding Drums as it was', [drums.id]],
     ])('"%s" reads the gerund as its verb', (prompt, protectedTrackIds) => {
         const reading = readExplicitProtections(prompt, context);
 
@@ -99,7 +97,6 @@ describe('readExplicitProtections over protect, maintain, hold and preserve', ()
     });
 
     it.each([
-        ['hold Drums locked and lower Guitar', [drums.id]],
         ['maintain Keys and Bass as they were', [keys.id, bass.id]],
         ['protect Vocals and Drums', [vocals.id, drums.id]],
         ['protect the Vocals, lower Guitar', [vocals.id]],
@@ -279,19 +276,19 @@ describe('readExplicitProtections over protect, maintain, hold and preserve', ()
     });
 
     it('refuses a held word closing a protection main would drop silently', () => {
-        const reading = readExplicitProtections('hold the delay fixed and lower Guitar', context);
+        const reading = readExplicitProtections('maintain the delay fixed and lower Guitar', context);
 
         expect(reading.protectedTrackIds).toEqual([]);
-        expect(reading.unreadHeldClauses).toEqual(['hold the delay fixed']);
+        expect(reading.unreadHeldClauses).toEqual(['maintain the delay fixed']);
     });
 
-    it('reads "hold ... locked to the grid" exactly as "keep ... locked to the grid"', () => {
-        const held = readExplicitProtections('hold the snare locked to the grid', context);
+    it('reads "maintain ... locked to the grid" exactly as "keep ... locked to the grid"', () => {
+        const maintained = readExplicitProtections('maintain the snare locked to the grid', context);
         const kept = readExplicitProtections('keep the snare locked to the grid', context);
 
-        expect(held.unreadHeldClauses).toEqual(['hold the snare locked']);
+        expect(maintained.unreadHeldClauses).toEqual(['maintain the snare locked']);
         expect(kept.unreadHeldClauses).toEqual(['keep the snare locked']);
-        expect({ ...held, unreadHeldClauses: [] }).toEqual({ ...kept, unreadHeldClauses: [] });
+        expect({ ...maintained, unreadHeldClauses: [] }).toEqual({ ...kept, unreadHeldClauses: [] });
     });
 
     it('protects only the control a self-closing protection names', () => {
@@ -340,14 +337,16 @@ describe('readExplicitProtections over protect, maintain, hold and preserve', ()
         'turn the Guitar down 3 dB and hold',
         'keep the hold unchanged',
         'leave the hold alone',
-    ])('"%s" reads hold as a setting name, protecting and refusing nothing', (prompt) => {
+        'set the gate hold value to fixed',
+        'set the gate hold setting back as it was',
+        'set gate hold 20 ms fixed',
+    ])('"%s" names a hold setting and protects and refuses nothing', (prompt) => {
         expect(readExplicitProtections(prompt, context)).toEqual(NOTHING);
     });
 
     it.each([
         ['keep the Vocals and the hold unchanged', [vocals.id]],
-        ['in the chorus hold the Vocals locked', [vocals.id]],
-        ['hold the Vocals fixed and lower Guitar', [vocals.id]],
+        ['keep the Vocals and the gate hold setting unchanged', [vocals.id]],
     ])('"%s" still protects the named track', (prompt, protectedTrackIds) => {
         const reading = readExplicitProtections(prompt, context);
 
@@ -371,10 +370,10 @@ describe('readExplicitProtections over protect, maintain, hold and preserve', ()
         expect(reading.unresolved).toEqual(['Ghost']);
     });
 
-    it('refuses a held state it cannot read after hold', () => {
-        const reading = readExplicitProtections('hold the Overall Level locked and lower Guitar', context);
+    it('refuses a held state it cannot read after maintain', () => {
+        const reading = readExplicitProtections('maintain the Overall Level locked and lower Guitar', context);
 
         expect(reading.protectedTrackIds).toEqual([]);
-        expect(reading.unreadHeldClauses).toEqual(['hold the Overall Level locked']);
+        expect(reading.unreadHeldClauses).toEqual(['maintain the Overall Level locked']);
     });
 });

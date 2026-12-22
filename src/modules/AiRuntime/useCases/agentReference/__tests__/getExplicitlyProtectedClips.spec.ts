@@ -110,14 +110,7 @@ describe('getExplicitlyProtectedClips', () => {
             ]);
         });
 
-        it('reads hold as it reads keep when no closing word follows', () => {
-            const held = getExplicitClipProtection('hold the note for two bars', context);
-
-            expect(held).toEqual(getExplicitClipProtection('keep the note for two bars', context));
-            expect(held.clips).toEqual([]);
-        });
-
-        it('reads hold before "time" as a setting name that leaves the reading complete', () => {
+        it('reads a request naming a hold time after "and" as complete with no clips', () => {
             expect(getExplicitClipProtection('set the gate attack and hold time to 5 ms', context)).toEqual({
                 clips: [],
                 complete: true,

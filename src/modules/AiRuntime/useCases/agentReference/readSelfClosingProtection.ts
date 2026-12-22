@@ -2,8 +2,8 @@ import { CONNECTIVE_WORDS } from './protectionObjectForms';
 
 /**
  * The protection verbs that protect their object without a closing word ("protect the Vocals", "preserve the Keys and
- * lower Guitar"). The other protection verbs name an object that may be a plain noun ("hold the note", "maintain the
- * groove", "keep the hold time"), so they protect only once a closing word follows.
+ * lower Guitar"). The other protection verbs name an object that may be a plain noun ("maintain the groove", "keep
+ * the hold time"), so they protect only once a closing word follows.
  */
 const SELF_CLOSING_PROTECTION_VERB = String.raw`(?:protect|protecting|preserve|preserving)`;
 

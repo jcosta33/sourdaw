@@ -5982,6 +5982,7 @@ describe('bridgeGroundedLlmToolCalls', () => {
         'leave the hold alone and turn the Guitar down 3 dB',
         'set the gate hold to fixed and turn the Guitar down 3 dB',
         'turn the Guitar down 3 dB and hold',
+        'set the gate hold value to fixed and turn the Guitar down 3 dB',
     ])('grounds a compiled batch beside a hold setting: %s', (prompt) => {
         const compiled = compileArbitraryCommandList({
             context: projectContext,

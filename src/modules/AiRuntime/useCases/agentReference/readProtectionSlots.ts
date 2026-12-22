@@ -9,15 +9,11 @@ import { refinementProtectionForms } from './refinementProtectionForms';
 
 /** Where an explicit protection clause sits in a request: the references it protects and how it was closed. */
 
-/** The words after the verb that close a protection, the refinement grammar's own plus the ones it shares. */
-export const CLOSER_WORDS = String.raw`alone|intact|be|as\s+they\s+are|${refinementProtectionForms.closingPhrase}|${refinementProtectionForms.heldStatePhrase}|should\s+not\s+change`;
 /**
- * `hold` also names a gate or delay setting. It is that noun, not a verb, after a determiner or possessive, or
- * when no object follows it.
+ * The one definition of a protection verb, shared with the clip reader so the two cannot drift apart. `hold` is
+ * left out because it also names a gate, delay or arpeggiator setting.
  */
-const HOLD_VERB = String.raw`(?<!\b(?:the|a|an|its|their|my|your|our)\s+)hold(?!\s+(?:to|at|back|by|of|time|is|was|and|or|then|${CLOSER_WORDS})\b|\s*(?:$|[,.;:!?)\]}…–—-]))`;
-/** The one definition of a protection verb, shared with the clip reader so the two cannot drift apart. */
-export const PROTECTION_VERB = String.raw`(?:leave|leaving|keep|keeping|preserve|preserving|retain|retaining|protect|protecting|maintain|maintaining|${HOLD_VERB}|holding)`;
+export const PROTECTION_VERB = String.raw`(?:leave|leaving|keep|keeping|preserve|preserving|retain|retaining|protect|protecting|maintain|maintaining)`;
 /**
  * The words that end a protection clause where an instruction opens (a bare `and` before one closes the slot). The
  * list is kept narrow on purpose: a word such as `return`, `loop` or `record` can be a noun member of a protection
@@ -94,6 +90,8 @@ const joiningAndPattern = /\band\s+$/iu;
 const conjunctionPattern = /\b(?:then|but|so|because)\b/giu;
 const hardBoundaryPattern = /[;:\n]|[.!?](?=\s|$)/gu;
 
+/** The words after the verb that close a protection, the refinement grammar's own plus the ones it shares. */
+export const CLOSER_WORDS = String.raw`alone|intact|be|as\s+they\s+are|${refinementProtectionForms.closingPhrase}|${refinementProtectionForms.heldStatePhrase}|should\s+not\s+change`;
 const closerPattern = new RegExp(String.raw`\b(?:${CLOSER_WORDS})\b`, 'giu');
 /** A closer, a list joiner, and the start of an object, each read at the start of the text after an instruction verb. */
 const closerAtStartPattern = new RegExp(String.raw`^(?:${CLOSER_WORDS})\b`, 'iu');
