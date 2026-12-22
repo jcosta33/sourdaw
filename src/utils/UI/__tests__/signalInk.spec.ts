@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { colorToRgba, liftSignalColor, mixOklab, parseCssColor, type Rgba } from '../signalInk';
+import { colorToRgba, liftSignalColor, mixOklab, parseCssColor, scaleChroma, type Rgba } from '../signalInk';
 
 function expectRgba(actual: Rgba | null, expected: Rgba): void {
     expect(actual).not.toBeNull();
@@ -66,6 +66,16 @@ describe('mixOklab', () => {
     });
 });
 
+describe('scaleChroma', () => {
+    it('drains a colour to its own grey at zero and leaves it alone at one', () => {
+        const [red, green, blue] = scaleChroma([0.2, 0.4, 0.6, 1], 0);
+
+        expect(green).toBeCloseTo(red, 3);
+        expect(blue).toBeCloseTo(red, 3);
+        expectRgba(scaleChroma([0.2, 0.4, 0.6, 1], 1), [0.2, 0.4, 0.6, 1]);
+    });
+});
+
 describe('liftSignalColor', () => {
     it('lifts a dark palette colour to lightness 0.6, scaling chroma with it and keeping the hue', () => {
         const [lightness, chroma, hue] = liftedParts('oklch(0.40 0.08 250)');
@@ -79,12 +89,25 @@ describe('liftSignalColor', () => {
         expect(liftedParts('oklch(0.30 0.15 30)')[1]).toBeCloseTo(0.19, 4);
     });
 
-    it('leaves a colour that is already light enough where it is', () => {
-        const [lightness, chroma, hue] = liftedParts('oklch(0.80 0.10 120)');
+    it('leaves a colour already inside the range where it is', () => {
+        const [lightness, chroma, hue] = liftedParts('oklch(0.66 0.10 120)');
 
-        expect(lightness).toBeCloseTo(0.8, 3);
+        expect(lightness).toBeCloseTo(0.66, 3);
         expect(chroma).toBeCloseTo(0.1, 3);
         expect(hue).toBeCloseTo(120, 0);
+    });
+
+    it('lowers white to the upper limit as a neutral', () => {
+        expect(liftedParts('#ffffff').slice(0, 2)).toEqual([0.72, 0]);
+    });
+
+    it('lowers yellow to the upper limit, scaling its chroma and keeping its hue', () => {
+        const [lightness, chroma, hue] = liftedParts('#ffff00');
+
+        // Yellow is oklch(0.968 0.211 109.77).
+        expect(lightness).toBeCloseTo(0.72, 3);
+        expect(chroma).toBeCloseTo(0.211 * (0.72 / 0.968), 3);
+        expect(hue).toBeCloseTo(109.77, 0);
     });
 
     it('lifts black to a neutral', () => {

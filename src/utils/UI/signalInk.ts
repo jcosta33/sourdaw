@@ -7,6 +7,8 @@ type Oklab = { lightness: number; a: number; b: number };
 
 const UNPARSABLE_CHANNEL = 0.4;
 const SIGNAL_MIN_LIGHTNESS = 0.6;
+// Names must stay readable on the body a clip mixes from this colour.
+const SIGNAL_MAX_LIGHTNESS = 0.72;
 const SIGNAL_MAX_CHROMA = 0.19;
 
 const OKLCH_PATTERN = /oklch\(\s*([\d.]+%?)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+%?))?\s*\)/;
@@ -104,10 +106,16 @@ export function mixOklab(a: Rgba, weightOfA: number, b: Rgba): Rgba {
     );
 }
 
+/** The colour with its chroma multiplied by `factor`; lightness and hue are kept. */
+export function scaleChroma(color: Rgba, factor: number): Rgba {
+    const { lightness, a, b } = rgbaToOklab(color);
+    return oklabToRgba({ lightness, a: a * factor, b: b * factor }, color[3]);
+}
+
 /**
- * Raises a track colour until it reads as a signal on a near-black or pale ground, keeping its hue.
- * The stock palette is too dark to survive being mixed into the background. Unparsable input is
- * returned unchanged.
+ * Brings a track colour into the lightness range where it reads as a signal on a near-black or
+ * pale ground, keeping its hue. The stock palette is too dark to survive being mixed into the
+ * background. Unparsable input is returned unchanged.
  */
 export function liftSignalColor(color: string): string {
     const parsed = parseCssColor(color);
@@ -115,7 +123,7 @@ export function liftSignalColor(color: string): string {
         return color;
     }
     const { lightness, a, b } = rgbaToOklab(parsed);
-    const lifted = Math.max(lightness, SIGNAL_MIN_LIGHTNESS);
+    const lifted = Math.min(Math.max(lightness, SIGNAL_MIN_LIGHTNESS), SIGNAL_MAX_LIGHTNESS);
     const chroma = Math.hypot(a, b);
     const scale = lightness > 0 ? lifted / lightness : 1;
     const liftedChroma = Math.min(chroma * scale, SIGNAL_MAX_CHROMA);
