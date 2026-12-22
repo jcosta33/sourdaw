@@ -286,6 +286,19 @@
     --text-label: 0.75rem;
     --text-value: 0.75rem;
     --text-body: 0.75rem;
+
+    /* Screens that stay dark in both themes */
+    --color-screen: #040303;
+    --color-screen-grid: rgba(255, 238, 214, 0.07);
+    --color-screen-grid-strong: rgba(255, 238, 214, 0.14);
+    --color-screen-label: #a39e98;
+    --color-screen-trace: #7fa6c9;
+    --color-screen-trace-wave: #7fbf93;
+    --color-screen-trace-stereo: #b0a2cc;
+    --color-screen-meter-safe: #5f9c74;
+    --color-screen-meter-hot: #cda75a;
+    --color-screen-meter-clip: #c4574a;
+    --color-screen-lit: #f4c480;
 }
 
 :root {
