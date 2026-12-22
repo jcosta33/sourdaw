@@ -973,6 +973,24 @@ describe('applyImportedProjectData round-trip hydration', () => {
         expect(midiStore.value?.notesByClipId['clip-midi']).toEqual([note]);
     });
 
+    it('imports a note without a bend or pressure as one, apart from stored zeros and set values', async () => {
+        const base = { startBeat: 0, duration: 1, velocity: 100 };
+        const project = makeProject();
+        project.midi.notesByClipId['clip-midi'] = [
+            { ...base, id: 'absent', pitch: 60 },
+            { ...base, id: 'zero', pitch: 62, pressure: 0, pitchBend: 0 },
+            { ...base, id: 'bent', pitch: 64, pressure: 80, pitchBend: -2048, pitchBendRangeSemitones: 12 },
+        ];
+
+        await expect(applyImportedProjectData({ data: project })).resolves.toBe(true);
+
+        const notes = midiStore.value?.notesByClipId['clip-midi'];
+        expect(notes?.[0]).not.toHaveProperty('pitchBend');
+        expect(notes?.[0]).not.toHaveProperty('pressure');
+        expect(notes?.[1]).toMatchObject({ pitchBend: 0, pressure: 0 });
+        expect(notes?.[2]).toMatchObject({ pitchBend: -2048, pressure: 80, pitchBendRangeSemitones: 12 });
+    });
+
     it('exports and reimports recorded loop passes so a selected later pass plays only its own notes', async () => {
         const note = { duration: 1, velocity: 100 };
         const project = makeProject();
@@ -1637,8 +1655,6 @@ describe('applyImportedProjectData round-trip hydration', () => {
                 duration: 1,
                 velocity: 100,
                 probability: 100,
-                pressure: 0,
-                pitchBend: 0,
             },
         ]);
         expect(arrangementStore.value?.arrangements.map(({ id, name }) => ({ id, name }))).toEqual([

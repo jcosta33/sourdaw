@@ -135,7 +135,7 @@ test.describe('Export stems mode', () => {
         await openBakery(page);
 
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
-        const unavailable = dialog.getByRole('status');
+        const unavailable = dialog.getByRole('status').filter({ hasText: 'Save File picker' });
         const exportMixdown = dialog.getByRole('button', { name: 'Export mixdown', exact: true });
         // toBeInViewport accepts a zero-height element; assert its rendered box as well.
         const expectNoticeVisible = async (): Promise<void> => {

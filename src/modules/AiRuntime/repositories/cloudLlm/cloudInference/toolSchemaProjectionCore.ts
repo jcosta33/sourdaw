@@ -201,6 +201,21 @@ function walkObjectMembers(
     };
 }
 
+/** Anthropic strict mode answers `anyOf` beside `type` with a 400, so a non-object node types each branch instead. */
+function moveTypeIntoAnyOfBranches(node: Record<string, unknown>): Record<string, unknown> {
+    const { type, anyOf, ...rest } = node;
+    if (isObjectSchemaNode(node) || type === undefined || !Array.isArray(anyOf)) {
+        return node;
+    }
+    const branches = anyOf.map((branch: unknown) => {
+        if (!isRecord(branch) || branch.type !== undefined) {
+            return branch;
+        }
+        return { type, ...branch };
+    });
+    return { ...rest, anyOf: branches };
+}
+
 /**
  * Projects one JSON-schema node into the bound-free, `additionalProperties: false`
  * shape a strict hosted tool call requires. Reads every field off `node` and
@@ -267,5 +282,5 @@ export function walkSchemaNode(
         projected.additionalProperties = false;
     }
 
-    return withBoundsDescription(node, projected);
+    return withBoundsDescription(node, moveTypeIntoAnyOfBranches(projected));
 }

@@ -259,15 +259,15 @@ jobs:
         run: pnpm deps:validate
 
   unit:
-    name: Unit suite ${{ matrix.shard }}/6
+    name: Unit suite ${{ matrix.shard }}/8
     needs: decide
     if: needs.decide.outputs.web == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -280,9 +280,8 @@ jobs:
 
       # The guard storage specs refuse cleanup while any same-UID process is
       # uninspectable, and the hosted runner account holds such processes. The
-      # shards therefore run in the same fresh unprivileged account as the
-      # required unit suite in validation.yml, which runs the three guard specs
-      # first and alone; keep the two jobs' steps identical.
+      # shards therefore run in a fresh unprivileged account, which runs the
+      # three guard specs first and alone.
       - name: Prepare unit tool directory
         id: unit_tools
         run: |
@@ -321,7 +320,7 @@ jobs:
         id: run_shard
         env:
           VITEST_MAX_WORKERS: 2
-        run: node scripts/runIsolatedUnitShard.ts shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/6
+        run: node scripts/runIsolatedUnitShard.ts coverage-shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/8
 
       - name: Report shard failure
         if: ${{ !cancelled() && steps.run_shard.outcome == 'failure' }}
@@ -331,6 +330,65 @@ jobs:
           printf '::warning title=Unit suite shard failed::Shard %s failed; inspect the Run shard log.\n' "$SHARD"
           printf '### Unit suite shard %s failed\n\n' "$SHARD" >> "$GITHUB_STEP_SUMMARY"
           printf 'Inspect the `Run shard` step log for raw failure output.\n' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload unit coverage shard
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unit-coverage-shard-${{ github.run_attempt }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/unit-coverage-shard/
+          if-no-files-found: error
+          retention-days: 7
+
+  unit-coverage:
+    name: Nightly unit coverage
+    needs: [decide, unit]
+    if: (needs.decide.outputs.web == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: ./.github/actions/setup-pnpm
+        with:
+          package_json_file: package.json
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Download unit coverage shards
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: unit-coverage-shard-${{ github.run_attempt }}-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/unit-coverage-input/
+
+      - name: Enforce Nightly coverage
+        id: enforce
+        env:
+          COVERAGE_MODE: main
+          COVERAGE_SHARDS: ${{ runner.temp }}/unit-coverage-input/
+          COVERAGE_REPORT: ${{ runner.temp }}/unit-coverage-report/
+        run: node scripts/unitCoverageGate.ts
+
+      - name: Upload unit coverage report
+        if: ${{ !cancelled() && steps.enforce.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-unit-coverage-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/unit-coverage-report/
+          if-no-files-found: error
+          retention-days: 7
 
   build:
     name: Production build
@@ -1474,6 +1532,7 @@ jobs:
       - lint
       - boundaries
       - unit
+      - unit-coverage
       - build
       - rust
       - e2e
@@ -1706,6 +1765,7 @@ jobs:
         lint,
         boundaries,
         unit,
+        unit-coverage,
         build,
         rust,
         collab-server,

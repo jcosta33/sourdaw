@@ -19,7 +19,7 @@ Desktop application shell: main process lifecycle, preload security bridge, IPC 
 
 ## Verification
 
-PR CI owns broader unit and crate suites. Locally run only the exact changed spec or filtered Rust test.
+Nightly owns the complete unit suite and its coverage; PR CI owns the broader crate suites. Locally run only the exact changed spec or filtered Rust test.
 
 ```bash
 pnpm guard --profile focused -- pnpm test:run <changed-spec>

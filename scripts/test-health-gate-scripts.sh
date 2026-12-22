@@ -408,7 +408,6 @@ const prMergeControl = stepNamed(prSecrets, 'Validate PR merge diff secret scann
 const prMergeControlRun = prMergeControl?.run ?? '';
 const TOKEN_PATTERN = /GITHUB_TOKEN|GH_TOKEN|github\.token|\$\{\{\s*secrets\./iu;
 const secrets = nightly.jobs?.secrets;
-const unit = validationWorkflow.jobs?.unit;
 const nightlyUnit = nightly.jobs?.unit;
 const nightlyE2e = nightly.jobs?.e2e;
 const nightlySecrets = nightly.jobs?.secrets;
@@ -428,11 +427,10 @@ const secretScanRun = secretScan?.run ?? '';
 const secretScanUses = secretScan?.uses ?? '';
 const secretsEnv = secrets?.env ?? {};
 const secretScanEnvJson = JSON.stringify([secretsEnv, positiveControl?.env ?? {}, secretScan?.env ?? {}]);
-const unitRunStep = stepNamed(unit, 'Run shard');
-const unitFailureWarning = stepNamed(unit, 'Report shard failure');
+const unitRunStep = stepNamed(nightlyUnit, 'Run shard');
+const unitFailureWarning = stepNamed(nightlyUnit, 'Report shard failure');
 const e2eFailureWarning = stepNamed(nightlyE2e, 'Report shard failure');
-const unitRun = unitRunStep?.run ?? '';
-const nightlyUnitRun = 'node scripts/runIsolatedUnitShard.ts shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/6';
+const nightlyUnitRun = 'node scripts/runIsolatedUnitShard.ts coverage-shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/8';
 const nightlyReportCheckout = stepNamed(nightlyReport, 'Checkout');
 const nightlyReportStep = stepNamed(nightlyReport, 'Open or update the nightly failure issue');
 const nightlyReportRun = nightlyReportStep?.run ?? '';
@@ -448,8 +446,6 @@ const expectedValidationJobs = [
     'static',
     'lint',
     'boundaries',
-    'unit',
-    'unit-coverage',
     'tooling-unit',
     'build',
     'rust',
@@ -1013,14 +1009,15 @@ expect(
 );
 expect(!secretScanEnvJson.includes('GITHUB_TOKEN') && !secretScanEnvJson.includes('GITLEAKS_LICENSE'), 'secret scan must not require token or license secrets');
 expect(
-    unitRun === 'node scripts/runIsolatedUnitShard.ts coverage-shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/8',
-    'unit shard must delegate its exact matrix shard through the isolated account context'
+    unitRunStep?.run === nightlyUnitRun,
+    'nightly unit shard must delegate its exact matrix shard through the isolated account context'
 );
 // Exercise the producer rather than searching source: helper metadata must never
 // reach the zero-test wrapper, and pnpm must receive the explicit run subcommand.
 const { runUnitPhase } = await import(`${process.env.REPO_ROOT}/scripts/runIsolatedUnitShard.ts`);
 const shardContext = {
-    workspace: process.env.REPO_ROOT, uid: 20000, gid: 20000, runnerUid: 1001,
+    workspace: process.env.REPO_ROOT, sourceWorkspace: process.env.REPO_ROOT, sourceHead: 'a'.repeat(40),
+    uid: 20000, gid: 20000, runnerUid: 1001,
     account: 'sdaw-unit-20000', home: '/unit-shard-contract/home',
     store: '/unit-shard-contract/store', temp: '/unit-shard-contract/tmp',
     node: '/tools/node', pnpm: '/tools/pnpm',
@@ -1040,10 +1037,21 @@ const wholeGuardSpecs = [
     'scripts/__tests__/resourceGuard.spec.ts',
     'scripts/__tests__/resourceGuardShowOutput.spec.ts',
 ];
-for (const shard of ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']) {
+const coverageArgs = [
+    '--coverage',
+    '--coverage.provider=istanbul',
+    '--coverage.reporter=json',
+    `--coverage.reportsDirectory=${shardContext.temp}/unit-coverage-shard`,
+];
+const shardCoverageEnvironment = {
+    ...shardEnvironment,
+    SOURDAW_PR_UNIT_COVERAGE_SHARD: '1',
+    SOURDAW_PR_UNIT_COVERAGE_SOURCE_HEAD: shardContext.sourceHead,
+};
+for (const shard of ['1/8', '2/8', '3/8', '4/8', '5/8', '6/8', '7/8', '8/8']) {
     const commands = [];
     const commandOptions = [];
-    const result = runUnitPhase(shardContext, 'shard', shard, {
+    const result = runUnitPhase(shardContext, 'coverage-shard', shard, {
         env: shardEnvironment, platform: 'linux', uid: 20000,
         read: () => shardStatus, canonical: (path) => path,
         metadata: () => ({ directory: true, uid: 20000, gid: 20000, mode: 0o700 }),
@@ -1056,7 +1064,11 @@ for (const shard of ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']) {
     expect(
         JSON.stringify(commands) === JSON.stringify([
             ...wholeGuardSpecs.map((spec) => [shardContext.pnpm, ['run', 'test:run', spec]]),
-            [shardContext.pnpm, ['run', 'test:run', `--shard=${shard}`, ...wholeGuardSpecs.map((spec) => `--exclude=${spec}`)]],
+            [shardContext.pnpm, [
+                'run', 'test:run', `--shard=${shard}`,
+                ...wholeGuardSpecs.map((spec) => `--exclude=${spec}`),
+                ...coverageArgs,
+            ]],
         ]),
         `isolated unit shard ${shard} must run all three whole guard specs sequentially before the precise excluded shard through explicit pnpm run`
     );
@@ -1064,13 +1076,13 @@ for (const shard of ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']) {
         ...wholeGuardSpecs.map(() => ({
             cwd: shardContext.workspace, env: { ...shardEnvironment, VITEST_MAX_WORKERS: '1' }, inheritOutput: true,
         })),
-        { cwd: shardContext.workspace, env: shardEnvironment, inheritOutput: true },
+        { cwd: shardContext.workspace, env: shardCoverageEnvironment, inheritOutput: true },
     ]), `isolated unit shard ${shard} must preserve its private store and account with one worker for all three guard commands then two workers`);
     expect(result === 7, `isolated unit shard ${shard} must propagate pnpm failure`);
     for (const [index, spec] of wholeGuardSpecs.entries()) {
         for (const guardStatus of [7, null]) {
             const aborted = [];
-            const failure = runUnitPhase(shardContext, 'shard', shard, {
+            const failure = runUnitPhase(shardContext, 'coverage-shard', shard, {
                 env: shardEnvironment, platform: 'linux', uid: 20000,
                 read: () => shardStatus, canonical: (path) => path,
                 metadata: () => ({ directory: true, uid: 20000, gid: 20000, mode: 0o700 }),
@@ -1089,26 +1101,18 @@ for (const shard of ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']) {
 }
 expect(
     stepNamed(nightlyUnit, 'Run shard')?.run === nightlyUnitRun,
-    'nightly unit shard must delegate its exact matrix shard through the same isolated account as the required unit suite'
+    'nightly unit shard must delegate its exact matrix shard through the isolated account'
 );
 expect(
     stepNamed(nightlyE2e, 'Run shard')?.run === 'pnpm test:e2e --shard=${{ matrix.shard }}/12 --reporter=blob',
     'nightly end-to-end shard must keep its twelve-way split and blob reporter so the merged report observes every shard'
 );
 const shardFailureCondition = "${{ !cancelled() && steps.run_shard.outcome == 'failure' }}";
-expect(
-    unit?.['continue-on-error'] === undefined,
-    'unit suite must not use job-level continue-on-error'
-);
 expect(unitRunStep?.id === 'run_shard', 'unit Run shard step must keep its stable id');
-// Both suites reach Gate, so a softened step would report a failing suite
-// as a passing required check.
-// `continue-on-error` on any event, not merely on the pull-request events it
-// used to carry, is what must stay absent.
-expect(
-    unitRunStep?.['continue-on-error'] === undefined,
-    'unit Run shard must fail its job on every event so a failing shard fails the required Gate'
-);
+// The nightly unit shards gate the web deploy and nightly report, so their
+// steps must stay blocking.
+expect(nightlyUnit?.['continue-on-error'] === undefined,
+    'nightly unit suite must not use job-level continue-on-error');
 expect(
     stepNamed(nightlyUnit, 'Run shard')?.['continue-on-error'] === undefined,
     'nightly unit Run shard must stay blocking'
@@ -1326,9 +1330,15 @@ expect(
         gateNeeds.every((need, index) => need === expectedGateNeeds[index]),
     `Gate needs must stay exactly: ${expectedGateNeeds.join(', ')}`
 );
-// `unit` reaches the required Gate through the validation lane it lives in, and
-// its shards fail their job, so a failing unit suite fails `Gate`.
-expect(expectedValidationJobs.includes('unit'), 'unit suite must stay inside the validation lane the required Gate depends on');
+// Pull requests no longer run the application unit matrix or its coverage job;
+// Nightly owns both. The validation Gate's exact key-set comparison refuses
+// either name if they return.
+expect(!Object.hasOwn(validationWorkflow.jobs ?? {}, 'unit'),
+    'validation.yml must not run the removed application unit matrix');
+expect(!Object.hasOwn(validationWorkflow.jobs ?? {}, 'unit-coverage'),
+    'validation.yml must not run the removed PR unit coverage job');
+expect(!expectedValidationJobs.includes('unit') && !expectedValidationJobs.includes('unit-coverage'),
+    'the required validation list must not contain the removed PR unit jobs');
 expect(!gateNeeds.some((need) => /e2e|affected|browser/u.test(need)), 'no end-to-end job may decide Gate');
 expect(
     gateRun.includes('.scope.result == "success"') &&
@@ -1361,6 +1371,10 @@ delete missingScope.scope;
 expect(gateStatus(JSON.stringify(missingScope)) !== 0, 'a missing scope result must fail Gate');
 const extraNeed = { ...JSON.parse(requiredResults()), affected: { result: 'success' } };
 expect(gateStatus(JSON.stringify(extraNeed)) !== 0, 'an unexpected extra need must fail Gate');
+for (const removed of ['unit', 'unit-coverage']) {
+    expect(gateStatus(JSON.stringify({ ...JSON.parse(requiredResults()), [removed]: { result: 'success' } })) !== 0,
+        `an unexpected validation ${removed} result must fail Gate`);
+}
 // Pull-request CI runs no Playwright test; only the nightly does.
 for (const [file, candidate] of [['health-gates.yml', workflow], ['validation.yml', validationWorkflow]]) {
     for (const [jobId, job] of Object.entries(candidate.jobs ?? {})) {
@@ -1417,6 +1431,7 @@ const expectedDeployWebNeeds = [
     'lint',
     'boundaries',
     'unit',
+    'unit-coverage',
     'build',
     'rust',
     'e2e',
@@ -1563,16 +1578,16 @@ expect(
     }) === 0,
     'the daily web deploy must proceed when every validation leg succeeded on main'
 );
-// `unit` is a fast leg and `e2e` the slow half of the nightly train. Probing
+// `unit-coverage` is a fast leg and `e2e` the slow half of the nightly train. Probing
 // one of each proves the guard reads its whole needs map rather than a
 // favoured entry.
 for (const result of ['failure', 'cancelled', 'skipped']) {
     expect(
         workflowShellStatus(deployWebGuardRun, {
-            RESULTS: deployWebResults('success', { unit: result }),
+            RESULTS: deployWebResults('success', { 'unit-coverage': result }),
             TRAIN_REF: 'refs/heads/main',
         }) !== 0,
-        `the daily web deploy must refuse to promote a revision whose unit leg was ${result}`
+        `the daily web deploy must refuse to promote a revision whose unit-coverage leg was ${result}`
     );
 }
 for (const result of ['failure', 'cancelled', 'skipped']) {

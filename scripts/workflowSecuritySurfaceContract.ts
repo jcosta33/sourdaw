@@ -62,6 +62,7 @@ export const CREDENTIALLESS_CHECKOUTS: JobPins<readonly string[]> = {
     'ledger-measurement.yml': { measure: ['Checkout the measured main'] },
     'nightly.yml': {
         unit: ['Checkout'],
+        'unit-coverage': ['Checkout'],
         'native-linux': ['Checkout'],
         'native-windows-crate': ['Checkout'],
         secrets: ['Checkout trusted scanner', 'Checkout scan target'],
@@ -70,7 +71,6 @@ export const CREDENTIALLESS_CHECKOUTS: JobPins<readonly string[]> = {
     },
     'quantum-measurements.yml': { measure: ['Checkout source head'] },
     'validation.yml': {
-        unit: ['Checkout'],
         'native-macos': ['Checkout'],
         'native-linux': ['Checkout'],
         'native-windows-crate': ['Checkout'],
@@ -92,10 +92,9 @@ export const REQUIRED_CHECK_OWNER = { workflow: 'health-gates.yml', job: 'gate' 
 export const JOB_NAME_EXPRESSION_PINS: JobPins<string> = {
     'desktop-package-smoke.yml': { packages: 'Desktop packages (${{ matrix.label }})' },
     'nightly.yml': {
-        unit: 'Unit suite ${{ matrix.shard }}/6',
+        unit: 'Unit suite ${{ matrix.shard }}/8',
         e2e: 'End-to-end ${{ matrix.shard }}/12',
     },
-    'validation.yml': { unit: 'Unit suite ${{ matrix.shard }}/8' },
 };
 
 type WorkflowRecord = Readonly<Record<string, unknown>>;

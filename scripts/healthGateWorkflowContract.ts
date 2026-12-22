@@ -52,12 +52,10 @@ export const WORKFLOW_SNAPSHOT_PATH = 'scripts/__tests__/fixtures/health-gate-wo
 
 export const WORKFLOW_FILE_INVENTORY_KEY = 'workflowFileInventory';
 
-const PR_UNIT_SHARDS = Array.from({ length: unitCoverageShardCount }, (_, index) => index + 1);
-const NIGHTLY_UNIT_SHARDS = [1, 2, 3, 4, 5, 6] as const;
+const NIGHTLY_UNIT_SHARDS = Array.from({ length: unitCoverageShardCount }, (_, index) => index + 1);
 export const E2E_SHARDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 
 export const SHARD_MATRIX_JOBS: ReadonlyArray<readonly [string, string, readonly number[]]> = [
-    ['validation.yml', 'unit', PR_UNIT_SHARDS],
     ['nightly.yml', 'unit', NIGHTLY_UNIT_SHARDS],
     ['nightly.yml', 'e2e', E2E_SHARDS],
 ];
@@ -75,8 +73,8 @@ const SHARDED_BROWSER_STEPS = [
     'Report shard failure',
     'Upload blob report',
 ] as const;
-// The required and nightly unit shards both run in a fresh unprivileged account,
-// which installs the pinned Chromium the real-render specs launch.
+// The nightly unit shards run in a fresh unprivileged account, which installs
+// the pinned Chromium the real-render specs launch.
 const ISOLATED_UNIT_STEPS = [
     'Checkout',
     'Prepare unit tool directory',
@@ -263,13 +261,6 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         static: [...SETUP_NODE, ...VALIDATION_STATIC_SUITE_STEPS],
         lint: [...SETUP_NODE, 'Lint'],
         boundaries: [...SETUP_NODE, 'Validate the dependency graph'],
-        unit: [...ISOLATED_UNIT_STEPS, 'Upload unit coverage shard'],
-        'unit-coverage': [
-            ...SETUP_NODE,
-            'Download unit coverage shards',
-            'Enforce PR coverage',
-            'Upload unit coverage report',
-        ],
         'tooling-unit': [...SETUP_NODE, 'Run script suite'],
         build: [...SETUP_NODE, 'Build'],
         rust: [
@@ -315,7 +306,13 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         static: [...SETUP_PNPM_NODE, ...NIGHTLY_STATIC_SUITE_STEPS],
         lint: [...SETUP_PNPM_NODE, 'Lint'],
         boundaries: [...SETUP_PNPM_NODE, 'Validate the dependency graph'],
-        unit: ISOLATED_UNIT_STEPS,
+        unit: [...ISOLATED_UNIT_STEPS, 'Upload unit coverage shard'],
+        'unit-coverage': [
+            ...SETUP_NODE,
+            'Download unit coverage shards',
+            'Enforce Nightly coverage',
+            'Upload unit coverage report',
+        ],
         build: [...SETUP_PNPM_NODE, 'Build'],
         rust: [
             'Checkout',
@@ -477,13 +474,6 @@ export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
         'Retry changed-paths filter after a transient API failure',
         "steps.filter.outcome == 'failure'"
     ),
-    pin('validation.yml', 'unit', 'Report shard failure', SHARD_FAIL),
-    pin(
-        'validation.yml',
-        'unit-coverage',
-        'Upload unit coverage report',
-        "${{ !cancelled() && steps.enforce.outcome != 'skipped' }}"
-    ),
     ...[
         'App types',
         'Test types',
@@ -495,6 +485,12 @@ export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
         'Device write boundary census',
     ].map((step) => pin('validation.yml', 'static', step, PRODUCT_SCOPE)),
     pin('nightly.yml', 'unit', 'Report shard failure', SHARD_FAIL),
+    pin(
+        'nightly.yml',
+        'unit-coverage',
+        'Upload unit coverage report',
+        "${{ !cancelled() && steps.enforce.outcome != 'skipped' }}"
+    ),
     ...DESKTOP_MEASURE_CONDITIONAL_STEPS.map(([step, condition]) =>
         pin('nightly.yml', 'desktop-measure', step, condition)
     ),
