@@ -33,8 +33,10 @@ import {
 } from './externalPluginActivationTasks';
 import { externalPluginRestoreFailures } from './externalPluginRestoreFailures';
 import { externalPluginServiceMessages } from './externalPluginServiceMessages';
+import { failureText } from './failureText';
 import {
     loadedExternalInstancePluginIds,
+    loadedExternalInstancePluginNames,
     loadedExternalInstancePortableIds,
     loadedExternalInstances,
 } from './loadedExternalInstances';
@@ -198,7 +200,8 @@ async function restoreCarriedState(
     try {
         await restorePluginState(instanceId, carried.stateChunk);
     } catch (error) {
-        rejection = String(error);
+        rejection = failureText(error);
+        logger.warn(`External plugin ${pluginId} instance ${instanceId} could not restore carried state.`, error);
     }
     if (rejection === null) {
         if (!isCurrentActivation()) {
@@ -240,10 +243,11 @@ function waitForPendingUnload(pendingUnload: Promise<void>): Promise<PendingUnlo
 }
 
 /** What the slot of a loaded instance shows, from its restore outcome and its engine attachment now. */
-function loadedInstanceSlot(instanceId: string, pluginId: string): ExternalPluginActivationStatus {
+function loadedInstanceSlot(instanceId: string): ExternalPluginActivationStatus {
     const outcome = externalPluginActivationOutcomes.get(instanceId);
     if (outcome?.status === 'failed' && outcome.stage === 'restore' && externalPluginRestoreFailures.has(instanceId)) {
-        return { status: 'error', message: activationFailureMessage(pluginId, outcome.reason) };
+        const pluginName = loadedExternalInstancePluginNames.get(instanceId);
+        return { status: 'error', message: activationFailureMessage(pluginName, outcome.reason) };
     }
     if (externalPluginParameterStore.value?.byInstanceId[instanceId]?.engineAttached === false) {
         return { status: 'active', message: NO_ENGINE_MESSAGE };
@@ -257,11 +261,11 @@ function loadedInstanceSlot(instanceId: string, pluginId: string): ExternalPlugi
  * loaded and live, and a later activation of a loaded instance answers without writing its slot,
  * so the slot shows the instance as it now stands, unless another writer replaced the error since.
  */
-function reviveSlotAfterRejectedUnload(instanceId: string, pluginId: string, timeoutReason: string): void {
+function reviveSlotAfterRejectedUnload(instanceId: string, timeoutReason: string): void {
     if (activationSlot(instanceId)?.message !== timeoutReason || !loadedExternalInstances.has(instanceId)) {
         return;
     }
-    writeActivationSlot(instanceId, loadedInstanceSlot(instanceId, pluginId));
+    writeActivationSlot(instanceId, loadedInstanceSlot(instanceId));
 }
 
 /**
@@ -292,9 +296,9 @@ async function activateAfterPendingUnload(
         }
         return activateExternalPlugin(input);
     }
-    const reason = `${input.pluginId} is still unloading and did not finish; it was not reactivated.`;
+    const reason = `${input.pluginName ?? 'This plugin'} is still unloading and did not finish; it was not reactivated.`;
     setActivationStatus(input.instanceId, 'error', reason);
-    void pendingUnload.catch(() => reviveSlotAfterRejectedUnload(input.instanceId, input.pluginId, reason));
+    void pendingUnload.catch(() => reviveSlotAfterRejectedUnload(input.instanceId, reason));
     logger.warn(`Failed to reactivate external plugin ${input.pluginId} for instance ${input.instanceId}: ${reason}`);
     return { status: 'failed', stage: 'load', reason };
 }
@@ -315,12 +319,13 @@ function reportSavedRestoreFailure(
     instanceId: string,
     error: unknown
 ): ExternalPluginActivationResult {
-    const reason = String(error);
-    setActivationStatus(instanceId, 'error', activationFailureMessage(pluginId, reason));
+    const reason = failureText(error);
+    const pluginName = loadedExternalInstancePluginNames.get(instanceId);
+    setActivationStatus(instanceId, 'error', activationFailureMessage(pluginName, reason));
     // Rejected bytes must remain in the project. The runtime's defaults are
     // not authoritative until it accepts a restore.
     markExternalPluginRestoreFailure(instanceId);
-    logger.warn(`Failed to restore state for external plugin ${pluginId} instance ${instanceId}: ${reason}`);
+    logger.warn(`Failed to restore state for external plugin ${pluginId} instance ${instanceId}: ${reason}`, error);
     return { status: 'failed', stage: 'restore', reason };
 }
 
@@ -358,9 +363,19 @@ function retryLoadedRestore(
     return restoreTask;
 }
 
-function prepareActivationProjection({ pluginId, instanceId, onLatencyMs }: ActivateExternalPluginInput): void {
+function prepareActivationProjection({
+    pluginId,
+    pluginName,
+    instanceId,
+    onLatencyMs,
+}: ActivateExternalPluginInput): void {
     loadedExternalInstances.add(instanceId);
     loadedExternalInstancePluginIds.set(instanceId, pluginId);
+    if (pluginName === undefined) {
+        loadedExternalInstancePluginNames.delete(instanceId);
+    } else {
+        loadedExternalInstancePluginNames.set(instanceId, pluginName);
+    }
     loadedExternalInstancePortableIds.delete(instanceId);
     setActivationStatus(instanceId, 'loading');
 
@@ -408,7 +423,7 @@ function settleLoadFailure(
     { pluginId, instanceId, reloadIdentity }: ActivateExternalPluginInput,
     attempt: ActivationAttempt,
     error: unknown,
-    reason: string = String(error)
+    reason: string = failureText(error)
 ): ExternalPluginActivationResult {
     if (error === SUPERSEDED_HOSTED_ACTIVATION || (reloadIdentity && !reloadIdentity.isCurrent())) {
         discardOutgoingSlot(instanceId, attempt);
@@ -421,7 +436,7 @@ function settleLoadFailure(
         dropUnpublishedLoad(instanceId);
         setActivationStatus(instanceId, 'error', reason);
     }
-    logger.warn(`Failed to load external plugin ${pluginId} for instance ${instanceId}: ${reason}`);
+    logger.warn(`Failed to load external plugin ${pluginId} for instance ${instanceId}: ${reason}`, error);
     if (holdsInstance && attempt.epoch !== externalPluginActivationEpoch.current) {
         attempt.leftOnInstance = { left: 'unpublished-load', load: null };
         return SUPERSEDED_LOAD;
@@ -435,7 +450,8 @@ function settleRefusedDeviceLoad(
     load: DevicePluginLoad,
     error: unknown
 ): ExternalPluginActivationResult {
-    const reason = load.isScanned ? String(error) : pluginNotScannedMessage(input, String(error));
+    const nativeReason = failureText(error);
+    const reason = load.isScanned ? nativeReason : pluginNotScannedMessage(input, nativeReason);
     return settleLoadFailure(input, attempt, error, reason);
 }
 

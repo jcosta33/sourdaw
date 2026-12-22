@@ -790,6 +790,25 @@ describe('ExternalPluginParameterList', () => {
         expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
     });
 
+    it('shows why a plugin that is not among the scanned ones did not load', () => {
+        const message =
+            'Reverb (CLAP) is not among the scanned plugins. Its settings are kept in the project. ' +
+            'Install it and scan plugin folders. Plugin com.vendor.reverb is not in the plugin registry.';
+        seed([], { status: 'error', message, snapshot: false });
+        pluginScanStore.set(defaultPluginScanState);
+        render(<ExternalPluginParameterList device={device} />);
+
+        expect(screen.getByText(`This plugin failed to load: ${message}`)).toBeVisible();
+    });
+
+    it.each(['loading', 'active'] as const)('says an %s instance with no scanned plugin is not loaded', (status) => {
+        seed([], { status, snapshot: false });
+        pluginScanStore.set(defaultPluginScanState);
+        render(<ExternalPluginParameterList device={device} />);
+
+        expect(screen.getByText('This plugin is not loaded, so its parameters are not listed.')).toBeVisible();
+    });
+
     describe('following automation', () => {
         const seedAutomated = (): void => {
             seed([parameter({ id: 7, name: 'Decay', value: 0.25 }), parameter({ id: 8, name: 'Mix', value: 0.25 })]);

@@ -207,7 +207,7 @@ describe('activating a plugin by its portable id', () => {
             .mockRejectedValueOnce(new Error('second refusal'));
         const message =
             'Big Reverb (CLAP) is not among the scanned plugins. Its settings are kept in the project. ' +
-            'Install it and scan plugin folders. Error: second refusal';
+            'Install it and scan plugin folders. second refusal';
 
         await expect(activate()).resolves.toEqual({ status: 'failed', stage: 'load', reason: message });
 
@@ -226,7 +226,7 @@ describe('activating a plugin by its portable id', () => {
         expect(loadIds()).toEqual([SAVED_ID]);
         expect(slotMessage()).toBe(
             'Big Reverb is not among the scanned plugins. Its settings are kept in the project. ' +
-                'Install it and scan plugin folders. Error: not in registry'
+                'Install it and scan plugin folders. not in registry'
         );
     });
 
@@ -237,7 +237,7 @@ describe('activating a plugin by its portable id', () => {
         await activate();
 
         expect(loadIds()).toEqual(['path-hash-new']);
-        expect(slotMessage()).toBe('Error: quarantined');
+        expect(slotMessage()).toBe('quarantined');
     });
 
     it('does not try the descriptor id once the activation is no longer current', async () => {

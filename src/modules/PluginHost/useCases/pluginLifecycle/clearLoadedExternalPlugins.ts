@@ -20,6 +20,7 @@ import { externalPluginServiceMessages } from './externalPluginServiceMessages';
 import { externalPluginStateCaptureAuthority } from './externalPluginStateCaptureAuthority';
 import {
     loadedExternalInstancePluginIds,
+    loadedExternalInstancePluginNames,
     loadedExternalInstancePortableIds,
     loadedExternalInstances,
 } from './loadedExternalInstances';
@@ -38,6 +39,7 @@ export function clearLoadedExternalPlugins(): void {
     externalPluginStateCaptureAuthority.invalidateAll();
     loadedExternalInstances.clear();
     loadedExternalInstancePluginIds.clear();
+    loadedExternalInstancePluginNames.clear();
     loadedExternalInstancePortableIds.clear();
     externalLatencyReporters.clear();
     externalPluginActivationEpoch.current += 1;

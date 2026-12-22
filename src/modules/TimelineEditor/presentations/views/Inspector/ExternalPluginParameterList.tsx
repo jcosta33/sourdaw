@@ -385,7 +385,7 @@ export const ExternalPluginParameterList = ({ device }: ExternalPluginParameterL
     if (status.kind !== 'list' || !instanceId || !snapshot) {
         return (
             <div className="px-1" role="status">
-                <MetaText>{status.kind === 'list' ? '' : status.message}</MetaText>
+                <MetaText className="break-words">{status.kind === 'list' ? '' : status.message}</MetaText>
             </div>
         );
     }

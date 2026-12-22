@@ -21,6 +21,7 @@ import { externalPluginServiceMessages } from './externalPluginServiceMessages';
 import { externalPluginStateCaptureAuthority } from './externalPluginStateCaptureAuthority';
 import {
     loadedExternalInstancePluginIds,
+    loadedExternalInstancePluginNames,
     loadedExternalInstancePortableIds,
     loadedExternalInstances,
 } from './loadedExternalInstances';
@@ -30,6 +31,7 @@ export function forgetPluginInstance(instanceId: string): void {
     externalPluginStateCaptureAuthority.invalidate(instanceId);
     loadedExternalInstances.delete(instanceId);
     loadedExternalInstancePluginIds.delete(instanceId);
+    loadedExternalInstancePluginNames.delete(instanceId);
     loadedExternalInstancePortableIds.delete(instanceId);
     externalLatencyReporters.delete(instanceId);
     externalPluginActivationTasks.delete(instanceId);

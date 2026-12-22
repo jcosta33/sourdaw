@@ -81,7 +81,7 @@ const DEVICE_ID = 'device-pending-restore';
 const SAVE_INSTANCE_ID = 'instance-pending-restore-save';
 const EXPORT_INSTANCE_ID = 'instance-pending-restore-export';
 const REVOKED_INSTANCE_ID = 'instance-final-native-revocation';
-const RESTORE_ERROR = 'Error: state chunk rejected during retry';
+const RESTORE_ERROR = 'state chunk rejected during retry';
 
 const bytesOf = (value: string): Uint8Array => new TextEncoder().encode(value);
 
@@ -251,7 +251,7 @@ async function beginPendingRetry(
     await expect(activateInstance(instanceId, originalChunk)).resolves.toEqual({
         status: 'failed',
         stage: 'load',
-        reason: 'Error: transient load failure',
+        reason: 'transient load failure',
     });
     expect(contracts.hasUnresolvedExternalPluginRestoreFailure(instanceId)).toBe(false);
 

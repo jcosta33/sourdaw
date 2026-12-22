@@ -452,7 +452,7 @@ describe('activateExternalPlugin', () => {
         await vi.waitFor(() =>
             expect(externalPluginActivationStore.value?.byInstanceId['inst-1']).toEqual({
                 status: 'error',
-                message: 'Error: unsupported plugin format',
+                message: 'unsupported plugin format',
             })
         );
     });
@@ -478,11 +478,11 @@ describe('activateExternalPlugin', () => {
             activateExternalPlugin({ pluginId: 'p', instanceId: 'inst-sibling' }),
         ]);
 
-        expect(refused).toEqual({ status: 'failed', stage: 'load', reason: `Error: ${refusal}` });
+        expect(refused).toEqual({ status: 'failed', stage: 'load', reason: refusal });
         expect(sibling).toEqual({ status: 'active' });
         expect(externalPluginActivationStore.value?.byInstanceId[malformedInstanceId]).toEqual({
             status: 'error',
-            message: `Error: ${refusal}`,
+            message: refusal,
         });
         expect(externalPluginActivationStore.value?.byInstanceId['inst-sibling']).toEqual({ status: 'active' });
         expect(loadedExternalInstances.has(malformedInstanceId)).toBe(false);
@@ -498,7 +498,7 @@ describe('activateExternalPlugin', () => {
                 instanceId: 'inst-1',
                 stateChunk: SAVED_CHUNK,
             })
-        ).resolves.toEqual({ status: 'failed', stage: 'restore', reason: 'Error: state chunk rejected' });
+        ).resolves.toEqual({ status: 'failed', stage: 'restore', reason: 'state chunk rejected' });
         await expect(
             activateExternalPlugin({
                 pluginId: 'p',
@@ -523,7 +523,7 @@ describe('activateExternalPlugin', () => {
 
         expect(externalPluginActivationStore.value?.byInstanceId['inst-1']).toEqual({
             status: 'error',
-            message: 'compressor stopped responding; it is silent until it answers again or is reloaded.',
+            message: 'This plugin stopped responding; it is silent until it answers again or is reloaded.',
         });
     });
 
@@ -601,7 +601,7 @@ describe('activateExternalPlugin', () => {
                 instanceId: 'inst-1',
                 stateChunk: SAVED_CHUNK,
             })
-        ).resolves.toEqual({ status: 'failed', stage: 'restore', reason: 'Error: state chunk rejected' });
+        ).resolves.toEqual({ status: 'failed', stage: 'restore', reason: 'state chunk rejected' });
 
         expect(hasUnresolvedExternalPluginRestoreFailure('inst-1')).toBe(true);
     });
@@ -703,7 +703,7 @@ describe('activateExternalPlugin', () => {
                 instanceId: 'inst-1',
                 stateChunk: SAVED_CHUNK,
             })
-        ).resolves.toEqual({ status: 'failed', stage: 'restore', reason: 'Error: state chunk rejected' });
+        ).resolves.toEqual({ status: 'failed', stage: 'restore', reason: 'state chunk rejected' });
         expect(hasUnresolvedExternalPluginRestoreFailure('inst-1')).toBe(true);
 
         // The deliberate replacement path cleared the marker after its push to
@@ -719,7 +719,7 @@ describe('activateExternalPlugin', () => {
                 instanceId: 'inst-1',
                 stateChunk: SAVED_CHUNK,
             })
-        ).resolves.toEqual({ status: 'failed', stage: 'restore', reason: 'Error: replacement rejected again' });
+        ).resolves.toEqual({ status: 'failed', stage: 'restore', reason: 'replacement rejected again' });
         expect(hasUnresolvedExternalPluginRestoreFailure('inst-1')).toBe(true);
     });
 

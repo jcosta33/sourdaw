@@ -1655,10 +1655,15 @@ describe('live plugin state across an app-initiated teardown', () => {
             const removal = unloadPluginCarryingLiveState(INSTANCE_ID);
             await vi.waitFor(() => expect(mocks.unloadPlugin).toHaveBeenCalledWith(INSTANCE_ID));
             vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-            const reactivation = activate(SAVED_CHUNK);
+            const reactivation = activateExternalPlugin({
+                pluginId: PLUGIN_ID,
+                pluginName: 'Poly Synth',
+                instanceId: INSTANCE_ID,
+                stateChunk: SAVED_CHUNK,
+            });
             await vi.advanceTimersByTimeAsync(15_000);
 
-            const reason = `${PLUGIN_ID} is still unloading and did not finish; it was not reactivated.`;
+            const reason = 'Poly Synth is still unloading and did not finish; it was not reactivated.';
             await expect(reactivation).resolves.toEqual({ status: 'failed', stage: 'load', reason });
             expect(externalPluginActivationStore.value?.byInstanceId[INSTANCE_ID]).toEqual({
                 status: 'error',
@@ -1709,7 +1714,7 @@ describe('live plugin state across an app-initiated teardown', () => {
         });
 
         describe('after a reactivation timed out on an unload that then rejected', () => {
-            const TIMEOUT_REASON = `${PLUGIN_ID} is still unloading and did not finish; it was not reactivated.`;
+            const TIMEOUT_REASON = 'This plugin is still unloading and did not finish; it was not reactivated.';
 
             function slot() {
                 return externalPluginActivationStore.value?.byInstanceId[INSTANCE_ID];
@@ -1799,7 +1804,7 @@ describe('live plugin state across an app-initiated teardown', () => {
 
                 await timeOutThenRejectUnload(() => failUnresponsiveExternalPlugins(new Set([INSTANCE_ID]), new Map()));
 
-                expect(slot()).toEqual({ status: 'error', message: pluginUnresponsiveMessage(PLUGIN_ID) });
+                expect(slot()).toEqual({ status: 'error', message: pluginUnresponsiveMessage(undefined) });
             });
         });
 

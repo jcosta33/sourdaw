@@ -218,7 +218,7 @@ describe('external plugin tail store', () => {
         expect(retiredOutcome).toEqual({
             status: 'failed',
             stage: 'load',
-            reason: 'Error: retired load failed',
+            reason: 'retired load failed',
         });
         expect(tailOf('inst-1')).toBe(240_000);
         expect(successorStatus).toEqual({ status: 'loading' });

@@ -101,16 +101,15 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
             )
             .map((device) => device.id)
     );
-    // An activation can succeed and still be degraded: a plugin loaded before
-    // the native engine started is 'active' and processes no audio, and it
-    // records why on the entry. The rack discriminates on 'error' alone, so
-    // without this the degraded plugin renders as a healthy one.
-    const degradedExternalDeviceMessages = new Map<string, string>(
+    // What the slot says about its activation: why a load or restore failed, or
+    // why a loaded plugin is degraded. A plugin loaded before the native engine
+    // started is 'active' and processes no audio, and records why on the entry.
+    const externalDeviceActivationMessages = new Map<string, string>(
         track.devices.flatMap((device): Array<[string, string]> => {
             const activation = device.externalInstanceId
                 ? activationState.byInstanceId[device.externalInstanceId]
                 : undefined;
-            if (!activation || activation.status === 'error' || !activation.message) {
+            if (!activation?.message) {
                 return [];
             }
             return [[device.id, activation.message]];
@@ -348,10 +347,10 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                             key={device.id}
                             data-testid={`device-card-${device.id}`}
                             title={
-                                editorFailureMessages.get(device.id) ?? degradedExternalDeviceMessages.get(device.id)
+                                editorFailureMessages.get(device.id) ?? externalDeviceActivationMessages.get(device.id)
                             }
                             className={cn(
-                                'flex items-center justify-between cursor-grab active:cursor-grabbing',
+                                'flex min-w-0 items-center justify-between cursor-grab active:cursor-grabbing',
                                 device.bypassed || unavailableExternalDeviceIds.has(device.id) ? 'opacity-50' : ''
                             )}
                             onClick={(event) => {
@@ -391,7 +390,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                 }
                             }}
                         >
-                            <Row gap={1.5} className="pr-2">
+                            <Row gap={1.5} className="min-w-0 pr-2">
                                 <span
                                     className="text-[10px] text-muted-foreground/50 select-none shrink-0"
                                     aria-hidden="true"
@@ -407,12 +406,13 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                     {unavailableExternalDeviceIds.has(device.id) ? (
                                         <span className="block text-[9px] text-muted-foreground">Unavailable</span>
                                     ) : null}
-                                    {degradedExternalDeviceMessages.has(device.id) ? (
+                                    {externalDeviceActivationMessages.has(device.id) ? (
                                         <span
-                                            className="block text-[length:var(--text-nano)] leading-tight text-[var(--color-state-warning)]"
-                                            data-testid={`device-degraded-${device.id}`}
+                                            id={`device-activation-message-${device.id}`}
+                                            className="block break-words text-[length:var(--text-nano)] leading-tight text-[var(--color-state-warning)]"
+                                            data-testid={`device-activation-message-${device.id}`}
                                         >
-                                            {degradedExternalDeviceMessages.get(device.id)}
+                                            {externalDeviceActivationMessages.get(device.id)}
                                         </span>
                                     ) : null}
                                 </div>
@@ -454,6 +454,11 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                                 size="icon-xs"
                                                 className="h-6 w-6"
                                                 aria-label={`Retry ${device.name}`}
+                                                aria-describedby={
+                                                    externalDeviceActivationMessages.has(device.id)
+                                                        ? `device-activation-message-${device.id}`
+                                                        : undefined
+                                                }
                                                 onClick={(event) => {
                                                     event.stopPropagation();
                                                     projectTrackToLiveStrip({
