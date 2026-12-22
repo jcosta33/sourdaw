@@ -244,21 +244,15 @@ describe('a vibe run whose request excludes a role family', () => {
     it.each([
         { label: 'declares a target the application did not read', scope: { targetIds: [CRUSH_ID] } },
         { label: 'declares protection the request never asked for', scope: { protectedTargetIds: ['track-keys'] } },
-    ])(
-        'refuses a proposal that $label',
-        async ({ scope }) => {
-            scriptVibeBriefRoute({ descriptors: ['warm'], ...scope });
-            await sendVibeMessage("make the mix warmer, but don't touch the drums", (prompt) =>
-                sendChatMessage(prompt)
-            );
+    ])('refuses a proposal that $label', async ({ scope }) => {
+        scriptVibeBriefRoute({ descriptors: ['warm'], ...scope });
+        await sendVibeMessage("make the mix warmer, but don't touch the drums", (prompt) => sendChatMessage(prompt));
 
-            expect(proposedVibeCards()).toEqual([]);
-            expect(chatStore.value?.messages.at(-1)?.error).toBe(
-                'Provider attempted to enlarge or omit the application-owned scope.'
-            );
-        },
-        RUN_TIMEOUT_MS
-    );
+        expect(proposedVibeCards()).toEqual([]);
+        expect(chatStore.value?.messages.at(-1)?.error).toBe(
+            'Provider attempted to enlarge or omit the application-owned scope.'
+        );
+    });
 
     it.each([
         { label: 'declares the drum tracks protected', protectedTargetIds: DRUM_IDS },

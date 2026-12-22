@@ -434,6 +434,51 @@ describe('grounding a batch whose proposal declares no protection', () => {
         });
     });
 
+    it('accepts no level change when the request lowers everything but leaves the protected track alone', () => {
+        const prompt = 'turn everything down 2 dB but leave the Bass alone';
+        const gain = 10 ** (-2 / 20);
+
+        const grounded = groundCompiledCommandBatch({
+            toolCalls: ['track-vocals', BASS.id].map((trackId) => ({
+                name: 'setTrackGain',
+                arguments: { trackId, gain },
+            })),
+            context: projectContext(),
+            prompt,
+            projectRevision: undefined,
+            compilerEvidence: undefined,
+            workflowCapabilityId: undefined,
+            selectedCompilations: [],
+            transformCommands: [],
+            transformTargetIds: [],
+            creativeAuthority: undefined,
+            providerProposal: {
+                semantic: { classification: 'simple', uncertainty: [] },
+                objective: prompt,
+                constraints: [],
+                scope: {
+                    targetIds: ['track-vocals', BASS.id],
+                    targetRanges: [],
+                    protectedTargetIds: [],
+                    protectedRanges: [],
+                },
+                capabilityIds: [],
+                assetIds: [],
+                alternatives: [],
+                validationStrategy: [],
+                stoppingConditions: [],
+            },
+        });
+
+        // Grounding refuses both level calls, before the protection check is reached.
+        const refusals = Array<string>(2).fill('setTrackGain: Provider action is not grounded in the user request');
+        expect(grounded).toMatchObject({
+            status: 'rejected',
+            rejectionReason: `Provider action rejected: ${refusals.join('; ')}`,
+        });
+        expect(grounded).not.toHaveProperty('actions');
+    });
+
     it('refuses a command on a device of the protected track', () => {
         const prompt = 'bypass the Limiter on Bass, do not touch the bass';
 
