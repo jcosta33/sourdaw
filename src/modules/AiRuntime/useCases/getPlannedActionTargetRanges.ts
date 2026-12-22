@@ -38,17 +38,18 @@ function measureCompilableAction(action: AppAction, actions: readonly AppAction[
  * The beat spans this action batch compiles to. The scope the application verifies a proposal
  * against and the scope the command batch carries have to name the same ranges, so both read them
  * off the commands through the batch compiler's own derivation instead of restating them.
+ *
+ * `onlyActionIndex` reads the spans of that one action, still measured as part of the batch.
  */
-export function getPlannedActionTargetRanges(actions: readonly AppAction[]): AgentRunScope['targetRanges'] {
-    return getVersionedCommandTargetRanges(
-        actions.flatMap((action, actionIndex) => measureCompilableAction(action, actions, actionIndex))
-    );
-}
-
-/** The spans one action of the batch compiles to, measured as part of that batch. */
-export function getPlannedActionTargetRange(
+export function getPlannedActionTargetRanges(
     actions: readonly AppAction[],
-    actionIndex: number
+    onlyActionIndex?: number
 ): AgentRunScope['targetRanges'] {
-    return getVersionedCommandTargetRanges(measureCompilableAction(actions[actionIndex]!, actions, actionIndex));
+    return getVersionedCommandTargetRanges(
+        actions.flatMap((action, actionIndex) =>
+            onlyActionIndex === undefined || onlyActionIndex === actionIndex
+                ? measureCompilableAction(action, actions, actionIndex)
+                : []
+        )
+    );
 }

@@ -1,13 +1,11 @@
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type AgentRunScope } from '../models/AgentRun';
-import { type PlaceInTime, placeInTimeByActionType } from '../models/PlaceInTimeByActionType';
 import { type ProjectContext } from '../models/ProjectContext';
-import { isRuntimeActionType } from '../models/RuntimeAction';
 
-import { findRangePhrases } from './agentReference/groundingStrategies/findRangePhrases';
-import { getPlannedActionTargetRange, getPlannedActionTargetRanges } from './getPlannedActionTargetRanges';
-import { readArrangementRange } from './readArrangementRange';
+import { coversArrangement } from './coversArrangement';
+import { getPlannedActionTargetRanges } from './getPlannedActionTargetRanges';
+import { readPlaceInTime } from './readPlaceInTime';
 
 type Ranges = AgentRunScope['targetRanges'];
 type Range = Ranges[number];
@@ -40,26 +38,6 @@ export function areStatedRangesAdmissible(judgement: StatedRangeJudgement): bool
     return placements.every((placement) => isWithin(placement, statedRanges));
 }
 
-/**
- * The beats the request names that a batch of whole-object commands cannot honour: every range the request states
- * short of the whole song, and none as soon as one command has a place or is compared some other way.
- */
-export function findRangesNoCommandCanHonour(
-    actions: readonly AppAction[],
-    prompt: string,
-    context: ProjectContext
-): Ranges {
-    if (!actions.every((action) => readPlaceInTime(action) === 'whole-object')) {
-        return [];
-    }
-    return findRangePhrases(prompt, context).flatMap((phrase) => {
-        if ('refusal' in phrase || coversArrangement([phrase], context)) {
-            return [];
-        }
-        return [{ startBeat: phrase.startBeat, endBeat: phrase.endBeat }];
-    });
-}
-
 function isWithin(placement: Placement, statedRanges: Ranges): boolean {
     if (placement === 'unreadable') {
         return false;
@@ -82,15 +60,6 @@ function describeRangeSet(ranges: Ranges): string {
 
 function isSameRangeSet(left: Ranges, right: Ranges): boolean {
     return describeRangeSet(left) === describeRangeSet(right);
-}
-
-function coversArrangement(statedRanges: Ranges, context: Pick<ProjectContext, 'tracks'>): boolean {
-    const arrangementEnd = readArrangementRange(context)?.endBeat ?? 0;
-    return statedRanges.some((range) => range.startBeat <= 0 && range.endBeat >= arrangementEnd);
-}
-
-function readPlaceInTime(action: AppAction): PlaceInTime {
-    return isRuntimeActionType(action.type) ? placeInTimeByActionType[action.type] : 'unread';
 }
 
 function placeAction(judgement: StatedRangeJudgement, actionIndex: number): Placement {
@@ -116,7 +85,7 @@ function placeAction(judgement: StatedRangeJudgement, actionIndex: number): Plac
 }
 
 function placeCompiledBeats(actions: readonly AppAction[], actionIndex: number): Placement {
-    const ranges = getPlannedActionTargetRange(actions, actionIndex);
+    const ranges = getPlannedActionTargetRanges(actions, actionIndex);
     return ranges.length === 0 ? 'unreadable' : ranges;
 }
 
