@@ -1,6 +1,7 @@
 /**
  * The measurements behind `change` and `step` expectations. Power is summed over all channels, so
- * content that lives only in the side signal counts. A constant offset does not count as sound.
+ * content that lives only in the side signal counts. Level is taken about each measured range's own
+ * mean, so a constant offset does not count as sound and nothing carries from one range into the next.
  */
 
 import { beatRangeSeconds, captureTimeline } from './beatWindow';
@@ -16,15 +17,12 @@ const LEVEL_FRAME_SECONDS = 0.02;
 const CENTROID_HOP = FRAME_SIZE / 2;
 /** A two-level fit and a line are only told apart with at least this many frames. */
 const MIN_SERIES_FRAMES = 4;
-const DC_CUTOFF_HZ = 5;
 /** Mean power of -100 dBFS: a window below it is silent. */
 const SILENT_POWER = 1e-10;
 /** Centroid frames more than 40 dB below the loudest of a step region are left out of its series. */
 const QUIET_FRAME_POWER_RATIO = 1e-4;
 
 type Capture = { channels: Channels; length: number; sampleRate: number };
-/** `channels` are free of DC offset, for level and silence; `raw` are the captured samples. */
-type Prepared = Capture & { raw: Channels };
 type Seconds = { from: number; to: number };
 type Samples = { start: number; end: number };
 type Measured<Value> = ({ ok: true } & Value) | { ok: false; reason: string };
@@ -44,27 +42,7 @@ export type AutomationResult =
           lineError: number;
       };
 
-/**
- * A one-pole high-pass that starts as if the first sample had always been there, so a constant gives
- * zero from sample 0. Non-finite samples are skipped, so one cannot spread into the rest.
- */
-function withoutDc(channel: Float32Array, sampleRate: number): Float32Array {
-    const coefficient = 1 / (1 + (2 * Math.PI * DC_CUTOFF_HZ) / sampleRate);
-    const filtered = new Float32Array(channel.length);
-    let previous = channel.find((value) => Number.isFinite(value)) ?? 0;
-    let output = 0;
-    for (const [index, input] of channel.entries()) {
-        if (!Number.isFinite(input)) {
-            continue;
-        }
-        output = coefficient * (output + input - previous);
-        previous = input;
-        filtered[index] = output;
-    }
-    return filtered;
-}
-
-function samplesOf(capture: Prepared, window: Seconds): Measured<Samples> {
+function samplesOf(capture: Capture, window: Seconds): Measured<Samples> {
     const start = Math.round(window.from * capture.sampleRate);
     const end = Math.round(window.to * capture.sampleRate);
     if (start < 0 || end > capture.length) {
@@ -76,7 +54,7 @@ function samplesOf(capture: Prepared, window: Seconds): Measured<Samples> {
     if (end - start < FRAME_SIZE) {
         return { ok: false, reason: `is shorter than one ${FRAME_SIZE}-sample analysis frame` };
     }
-    for (const channel of capture.raw) {
+    for (const channel of capture.channels) {
         if (!channel.subarray(start, end).every(Number.isFinite)) {
             return { ok: false, reason: 'holds non-finite samples' };
         }
@@ -84,15 +62,24 @@ function samplesOf(capture: Prepared, window: Seconds): Measured<Samples> {
     return { ok: true, start, end };
 }
 
-/** Mean power per sample frame, summed over the channels. */
-function meanPower(channels: Channels, { start, end }: Samples): number {
-    let total = 0;
-    for (const channel of channels) {
-        for (let index = start; index < end; index++) {
-            total += channel[index]! * channel[index]!;
-        }
+/** The mean square of one channel's samples around their own mean over the range. */
+function channelPower(channel: Float32Array, { start, end }: Samples): number {
+    const samples = channel.subarray(start, end);
+    let sum = 0;
+    for (const value of samples) {
+        sum += value;
     }
-    return total / (end - start);
+    const mean = sum / samples.length;
+    let squares = 0;
+    for (const value of samples) {
+        squares += (value - mean) ** 2;
+    }
+    return squares / samples.length;
+}
+
+/** Power about the range's own mean, summed over the channels. */
+function acPower(channels: Channels, range: Samples): number {
+    return channels.reduce((total, channel) => total + channelPower(channel, range), 0);
 }
 
 /** The frames of a range on the hop grid, plus one ending at its end if the grid stops short of it. */
@@ -113,14 +100,14 @@ function frameStarts({ start, end }: Samples): number[] {
  * spectral power it was weighted by. A centroid below about 100 Hz is unreliable at any sample rate,
  * more so above 48 kHz, where the bins are wider.
  */
-function spectrumOf(capture: Prepared, range: Samples): { centroidHz: number; power: number } {
+function spectrumOf(capture: Capture, range: Samples): { centroidHz: number; power: number } {
     const window = hannWindow();
     const real = new Float64Array(FRAME_SIZE);
     const imag = new Float64Array(FRAME_SIZE);
     let weighted = 0;
     let total = 0;
     for (const from of frameStarts(range)) {
-        for (const channel of capture.raw) {
+        for (const channel of capture.channels) {
             for (let n = 0; n < FRAME_SIZE; n++) {
                 real[n] = channel[from + n]! * window[n]!;
                 imag[n] = 0;
@@ -138,12 +125,12 @@ function spectrumOf(capture: Prepared, range: Samples): { centroidHz: number; po
 }
 
 /** A window's value in the metric's own unit: dBFS, or log2 of the centroid in Hz. */
-function windowValue(capture: Prepared, window: Seconds, metric: AutomationMetric): Measured<{ value: number }> {
+function windowValue(capture: Capture, window: Seconds, metric: AutomationMetric): Measured<{ value: number }> {
     const samples = samplesOf(capture, window);
     if (!samples.ok) {
         return samples;
     }
-    const power = meanPower(capture.channels, samples);
+    const power = acPower(capture.channels, samples);
     if (!(power >= SILENT_POWER)) {
         return { ok: false, reason: 'is silent (mean power below -100 dBFS), so the change is undefined' };
     }
@@ -160,7 +147,7 @@ function windowValue(capture: Prepared, window: Seconds, metric: AutomationMetri
 type Named = { name: string; window: Seconds };
 
 function compareWindows(
-    capture: Prepared,
+    capture: Capture,
     before: Named,
     after: Named,
     metric: AutomationMetric
@@ -193,14 +180,14 @@ function levelSeries(capture: Capture, region: Samples): Point[] {
     const points: Point[] = [];
     for (let start = region.start; start + size <= region.end; start += size) {
         const frame = { start, end: start + size };
-        const db = 10 * Math.log10(meanPower(capture.channels, frame));
+        const db = 10 * Math.log10(acPower(capture.channels, frame));
         points.push({ seconds: middleSeconds(capture, frame), value: Math.max(STEP_LEVEL_FLOOR_DB, db) });
     }
     return points;
 }
 
 /** Faint noise in the gaps of a gated part has its own centroid, so quiet frames are left out. */
-function centroidSeries(capture: Prepared, region: Samples): Point[] {
+function centroidSeries(capture: Capture, region: Samples): Point[] {
     const frames: Array<{ seconds: number; centroidHz: number; power: number }> = [];
     for (let start = region.start; start + FRAME_SIZE <= region.end; start += CENTROID_HOP) {
         const frame = { start, end: start + FRAME_SIZE };
@@ -252,7 +239,7 @@ function lineError(points: readonly Point[]): number {
 
 type StepExpectation = Extract<ScenarioExpectation, { kind: 'step' }>;
 
-function measureStep(capture: Prepared, expectation: StepExpectation, region: Seconds): AutomationResult {
+function measureStep(capture: Capture, expectation: StepExpectation, region: Seconds): AutomationResult {
     const samples = samplesOf(capture, region);
     if (!samples.ok) {
         return { kind: 'unavailable', reason: `the step region ${samples.reason}` };
@@ -298,7 +285,7 @@ function measureStep(capture: Prepared, expectation: StepExpectation, region: Se
 
 type AutomationExpectation = Extract<ScenarioExpectation, { kind: 'change' | 'step' }>;
 
-function measureOne(capture: Prepared, scenario: Scenario, expectation: AutomationExpectation): AutomationResult {
+function measureOne(capture: Capture, scenario: Scenario, expectation: AutomationExpectation): AutomationResult {
     const timeline = captureTimeline(scenario.steps, expectation.capture);
     const seconds = (range: readonly [number, number]) => beatRangeSeconds(range, scenario.fixture.template, timeline);
     if (expectation.kind === 'step') {
@@ -340,14 +327,9 @@ export function measureAutomation(
     if (expectations.length === 0) {
         return {};
     }
-    const prepared = {
-        ...capture,
-        raw: capture.channels,
-        channels: capture.channels.map((channel) => withoutDc(channel, capture.sampleRate)),
-    };
     const results: Record<string, AutomationResult> = {};
     for (const expectation of expectations) {
-        results[expectation.id] = measureOne(prepared, scenario, expectation);
+        results[expectation.id] = measureOne(capture, scenario, expectation);
     }
     return results;
 }

@@ -474,7 +474,7 @@ describe('a constant offset is not sound', () => {
     });
 
     it('places a quiet step on an offset far louder than it', () => {
-        // 2.5 cycles fill a level frame, so on unfiltered samples the offset swings each frame by more than the step.
+        // 2.5 cycles fill a level frame, so with the offset counted each frame swings by more than the step.
         const quiet = shaped(sine(4, 125, 0.01), stepGain(2));
         const signal = Float32Array.from(quiet, (value) => value + 0.2);
 
@@ -655,6 +655,132 @@ describe('gated material', () => {
     });
 });
 
+describe('level falling from loud to quiet', () => {
+    const level = { ...CHANGE, metric: 'levelDb' };
+    /** Full level up to beat 2.8, then `gain`. */
+    const dropTo = (gain: number) => (seconds: number) => (seconds < 2 ? 1 : gain);
+    const onOffset = (signal: Float32Array, offset: number) => Float32Array.from(signal, (value) => value + offset);
+    const low = (frequency: number, gain: number) => shaped(sine(4, frequency, 0.5), dropTo(gain));
+    const down = { ...STEP, metric: 'levelDb', expected: -6.02, tolerance: 1, maxOffsetMs: 70 };
+    const halving = (seconds: number) => (seconds < 2 ? 2 : 1);
+
+    it.each([40, 60])('refuses a %i Hz tone followed by digital silence as silent', (frequency) => {
+        const result = judge([low(frequency, 0)], { ...level, expected: -36, tolerance: 2 });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('the after window is silent');
+    });
+
+    const drops = [0, 0.3].flatMap((offset) =>
+        [40, 60, 110].flatMap((frequency) => [-40, -60].map((drop) => ({ offset, frequency, drop })))
+    );
+
+    it.each(drops)(
+        'measures a $drop dB drop on a $frequency Hz tone with offset $offset, and not one 3 dB off',
+        ({ offset, frequency, drop }) => {
+            const signal = onOffset(low(frequency, 10 ** (drop / 20)), offset);
+
+            const right = judge([signal], { ...level, expected: drop, tolerance: 1 });
+            const wrong = judge([signal], { ...level, expected: drop + 3, tolerance: 1 });
+
+            expect(right.message).toContain(`change ${drop}.00 dB`);
+            expect(right.status).toBe('pass');
+            expect(wrong.status).toBe('fail');
+        }
+    );
+
+    it.each([0, 0.3])('places a -40 dB step on a 40 Hz tone with offset %d', (offset) => {
+        const signal = onOffset(low(40, 0.01), offset);
+
+        const result = judge([signal], { ...down, expected: -40, maxOffsetMs: 30 });
+
+        expect(result.status).toBe('pass');
+    });
+
+    it('reads noise below -100 dBFS after a loud 40 Hz tone as silent for the centroid', () => {
+        const floor = noise(4, 1e-5, 9);
+        const signal = Float32Array.from(sine(4, 40, 0.5), (value, index) =>
+            index < secondsToSample(2) ? value : floor[index]!
+        );
+
+        const result = judge([signal], { ...CHANGE, metric: 'centroidOctaves', expected: 0, tolerance: 1000 });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('the after window is silent');
+    });
+
+    it.each(['levelDb', 'centroidOctaves'])('reads pure DC after a tone as silent for %s', (metric) => {
+        const signal = onOffset(shaped(tone(), dropTo(0)), 0.2);
+
+        const result = judge([signal], { ...CHANGE, metric, expected: 0, tolerance: 1000 });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('the after window is silent');
+    });
+
+    it('reads a window below -100 dBFS after a tone as silent', () => {
+        const result = judge([shaped(tone(), dropTo(4e-6))], { ...level, expected: 0, tolerance: 1000 });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('the after window is silent');
+    });
+
+    it('still measures a window at -83 dBFS after a tone', () => {
+        const result = judge([shaped(tone(), dropTo(4e-4))], { ...level, expected: -67.96, tolerance: 0.1 });
+
+        expect(result.status).toBe('pass');
+    });
+
+    it('fails a downward step 200 ms late on its offset', () => {
+        const signal = shaped(tone(), (seconds) => (seconds < 2.2 ? 2 : 1));
+
+        const result = judge([signal], { ...down, tolerance: 2, maxOffsetMs: 30 });
+
+        expect(result.message).toContain('offset +200');
+        expect(result.message).toContain('failed: offset');
+    });
+
+    it('fails a falling linear ramp as a ramp', () => {
+        const signal = shaped(tone(), (seconds) => 3 - rampGain(seconds));
+
+        const result = judge([signal], { ...down, tolerance: 6, maxOffsetMs: 200 });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('failed: ramp');
+    });
+
+    it('passes a downward step under 16th-note gating with 20 dB gaps', () => {
+        const signal = shaped(tone(), (seconds) => shallowGate(seconds) * halving(seconds));
+
+        const result = judge([signal], down);
+
+        expect(result.status).toBe('pass');
+    });
+
+    /** 40% of each 125 ms sounding, halved from beat 2.8. */
+    const fortyDutyDown = (gap: number) =>
+        shaped(tone(), (seconds) => (seconds % 0.125 < 0.05 ? 1 : gap) * halving(seconds));
+
+    it('passes a downward step under a 40% duty gate with 20 dB gaps', () => {
+        const result = judge([fortyDutyDown(0.1)], down);
+
+        expect(result.status).toBe('pass');
+    });
+
+    it('names neither a change nor a ramp failure for a downward 40% duty step with silent gaps', () => {
+        const result = judge([fortyDutyDown(0)], down);
+
+        expect(result.message).toContain('levelDb change -');
+        expect(result.message).not.toMatch(/failed: .*(change|ramp)/u);
+    });
+
+    it('measures that downward 40% duty signal with silent gaps as a change', () => {
+        const result = judge([fortyDutyDown(0)], { ...level, expected: -6.02, tolerance: 0.1 });
+
+        expect(result.status).toBe('pass');
+    });
+});
+
 describe('a step window starting a rounding error before its loop', () => {
     it('is measured from sample 0', () => {
         const steps = [
@@ -740,6 +866,16 @@ describe('step on rhythmic material', () => {
         const result = judge([shaped(groove(), stepGain(AT_SECONDS))], step);
 
         expect(result.status).toBe('pass');
+    });
+
+    // The kick after a downward step is louder than the tail before it, so the best split lands past it.
+    it('places the same step downward late, and fails on its offset alone', () => {
+        const signal = shaped(groove(), (seconds) => (seconds < AT_SECONDS ? 2 : 1));
+
+        const result = judge([signal], { ...step, expected: -6.02 });
+
+        expect(result.message).toContain('offset +171 ms');
+        expect(result.message).toMatch(/failed: offset$/u);
     });
 
     it('fails the same rhythm without the step', () => {
