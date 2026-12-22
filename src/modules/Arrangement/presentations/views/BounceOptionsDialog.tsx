@@ -56,7 +56,7 @@ export const BounceOptionsDialog = ({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-md p-0 overflow-hidden border-none bg-surface-dialog shadow-2xl">
+            <DialogContent className="max-w-md p-0 overflow-hidden border-none bg-surface-dialog">
                 <DialogHeader className="p-6 pb-0">
                     <DialogTitle className="text-xl font-bold tracking-tight text-foreground/95">
                         Bounce {track.name}
