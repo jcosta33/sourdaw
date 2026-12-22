@@ -430,6 +430,23 @@ describe('scheduleMidiNotes — Toaster pads under solo', () => {
         expect(postedPads()).toEqual([0, 1, 2]);
     });
 
+    it('posts every pad of a Solo Safe kit folder while an unrelated track is soloed', async () => {
+        const tracks = session([]).map((track) => (track.id === 'toaster' ? { ...track, soloSafe: true } : track));
+        const unrelated = midiTrack({
+            id: 'synth',
+            soloed: true,
+            disabled: false,
+            soloSafe: false,
+            outputId: 'master',
+            sends: [],
+        });
+        publish([...tracks, unrelated]);
+
+        await scheduleWindow(0, new Set());
+
+        expect(postedPads()).toEqual([0, 1, 2]);
+    });
+
     it('posts the other pads again once the solo clears during playback', async () => {
         const scheduled = new Set<string>();
         publish(session(['pad-a']));
