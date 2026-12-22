@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess, type ChildProcessByStdio } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, join, relative } from 'node:path';
 import { createInterface } from 'node:readline';
 import { type Readable } from 'node:stream';
 
@@ -32,13 +32,17 @@ function startRunner(directory: string, mode: 'slow' | 'fast' | 'unconfirmed'): 
     return whenReady(child);
 }
 
-/** The `listen:run` command of package.json, split, with the runner script replaced by the fixture. */
-function listenRunOverFixture(): { command: string; args: string[] } {
+function declaredListenRun(): string {
     const manifest: unknown = JSON.parse(readFileSync(join(REPOSITORY_ROOT, 'package.json'), 'utf8'));
     if (!declaresListenRun(manifest)) {
         throw new Error('package.json declares no listen:run command');
     }
-    const words = manifest.scripts['listen:run'].split(' ');
+    return manifest.scripts['listen:run'];
+}
+
+/** The `listen:run` command of package.json, split, with the runner script replaced by the fixture. */
+function listenRunOverFixture(): { command: string; args: string[] } {
+    const words = declaredListenRun().split(' ');
     expect(words.at(-1)).toBe('scripts/listenRun.ts');
     const [command = '', ...args] = words.slice(0, -1);
     return { command, args: [...args, FIXTURE] };
@@ -57,8 +61,8 @@ function declaresListenRun(manifest: unknown): manifest is { scripts: { 'listen:
 }
 
 /**
- * Starts the fixture through the launcher `pnpm listen:run` uses, found as pnpm finds it, as the
- * leader of its own process group.
+ * Starts the fixture with the command package.json declares for `listen:run`, without pnpm around
+ * it, as the leader of its own process group.
  */
 function startDeclaredRunner(directory: string, onSpawned: (leader: number) => void): Promise<Runner> {
     const { command, args } = listenRunOverFixture();
@@ -201,7 +205,7 @@ describe('a live run killed the way the resource guard kills it (#8651)', () => 
         });
     });
 
-    it('finishes the emergency cleanup under the listen:run launcher when a second SIGTERM arrives', async () => {
+    it('finishes the emergency cleanup under the command listen:run declares when a second SIGTERM arrives', async () => {
         const runner = await startDeclaredRunner(state.directory, (leader) => {
             state.group = leader;
         });
@@ -234,5 +238,43 @@ describe('a live run killed the way the resource guard kills it (#8651)', () => 
         });
         const written: unknown = JSON.parse(readFileSync(join(state.directory, 'run.json'), 'utf8'));
         expect(written).toMatchObject({ exitCode: 2, outputHeld: true, appTree: { confirmed: false } });
+    });
+});
+
+/** A guard line that puts pnpm back between the guard and the runner. */
+const GUARDED_PNPM_RUN = /(?:pnpm guard|resourceGuard\.ts)\b.*\s--\s+pnpm\s+(?:run\s+)?listen:run\b/u;
+const LISTENING_SKILL = join(REPOSITORY_ROOT, '.agents', 'skills', 'listening-tests', 'SKILL.md');
+
+function linesOf(path: string): string[] {
+    return readFileSync(path, 'utf8').split('\n');
+}
+
+/** Every file that may tell a reader how to run the listening runner under the guard. */
+function guardedRunSources(): string[] {
+    const scripts = join(REPOSITORY_ROOT, 'scripts');
+    const entryPoints = readdirSync(scripts)
+        .filter((name) => name.startsWith('listen') && name.endsWith('.ts'))
+        .map((name) => join(scripts, name));
+    const runner = readdirSync(join(scripts, 'listening'), { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => join(entry.parentPath, entry.name));
+    return [LISTENING_SKILL, join(REPOSITORY_ROOT, 'docs', '06-testing.md'), ...entryPoints, ...runner];
+}
+
+describe('the documented guarded listening run (#8651)', () => {
+    it('guards the command listen:run declares, with no pnpm between the guard and the runner', () => {
+        const guarded = linesOf(LISTENING_SKILL).filter(
+            (line) => line.startsWith('pnpm guard') && /listen:run\b|scripts\/listenRun\.ts/u.test(line)
+        );
+        expect(guarded).toHaveLength(1);
+        const expected = `${declaredListenRun()} `;
+        expect(guarded[0]?.split(' -- ')[1]?.slice(0, expected.length)).toBe(expected);
+
+        const throughPnpm = guardedRunSources().flatMap((path) =>
+            linesOf(path)
+                .filter((line) => GUARDED_PNPM_RUN.test(line))
+                .map((line) => `${relative(REPOSITORY_ROOT, path)}: ${line}`)
+        );
+        expect(throughPnpm).toEqual([]);
     });
 });
