@@ -24,9 +24,29 @@ const YEAST_RACK_OPERATIONS: ReadonlySet<string> = new Set([
     'setYeastProcessorParam',
 ] satisfies AppActionType[]);
 
+// Command declares these under a dimension broader than what they do: the material already there plays
+// where and when it did. `reorderTrack` is not one, since a Toaster's child tracks take their pads by order.
+const MATERIAL_IN_PLACE_OPERATIONS: ReadonlySet<string> = new Set([
+    'addMarker',
+    'addSection',
+    'addTrack',
+    'createBus',
+    'normalizeClip',
+    'removeMarker',
+    'removeSection',
+    'renameClip',
+    'renameSection',
+    'renameTrack',
+    'setClipFade',
+    'setClipGain',
+] satisfies AppActionType[]);
+
 function keepsOperationPerformance(operation: string): boolean {
     if (YEAST_RACK_OPERATIONS.has(operation)) {
         return false;
+    }
+    if (MATERIAL_IN_PLACE_OPERATIONS.has(operation)) {
+        return true;
     }
     const effect = getExecutableAppActionEffect(operation);
     if (effect === null) {

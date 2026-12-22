@@ -890,20 +890,27 @@ describe('analysis.measure of a proposal preview', () => {
     it.each([
         {
             edit: 'a level cut on the frames that count in the baseline',
-            action: {
-                type: 'setDeviceParameter',
-                payload: { deviceId: DRUMS_GAIN_ID, paramId: 'gain-level', value: -3 },
-            },
+            actions: [
+                { type: 'setDeviceParameter', payload: { deviceId: DRUMS_GAIN_ID, paramId: 'gain-level', value: -3 } },
+            ],
+            observed: 41.18,
+        },
+        {
+            edit: 'a level cut beside a new bus on the frames that count in the baseline',
+            actions: [
+                { type: 'setDeviceParameter', payload: { deviceId: DRUMS_GAIN_ID, paramId: 'gain-level', value: -3 } },
+                { type: 'createBus', payload: { name: 'Parallel' } },
+            ],
             observed: 41.18,
         },
         {
             edit: 'a moved clip on its own frames',
-            action: { type: 'moveClip', payload: { clipId: 'drums-clip', trackId: 'drums', startBeat: 1 } },
+            actions: [{ type: 'moveClip', payload: { clipId: 'drums-clip', trackId: 'drums', startBeat: 1 } }],
             observed: 40.62,
         },
-    ] satisfies { edit: string; action: AppAction; observed: number }[])(
+    ] satisfies { edit: string; actions: AppAction[]; observed: number }[])(
         'reads the dynamic range of $edit',
-        async ({ action, observed }) => {
+        async ({ actions, observed }) => {
             const clip = {
                 id: 'drums-clip',
                 trackId: 'drums',
@@ -941,8 +948,8 @@ describe('analysis.measure of a proposal preview', () => {
             });
             const revision = captureProjectRevision();
             const compiled = compileAgentActionExecution({
-                actions: [action],
-                actionLabels: [action.type],
+                actions,
+                actionLabels: actions.map((action) => action.type),
                 context: getProjectContext(),
                 intent: PROMPT,
                 projectRevision: revision,

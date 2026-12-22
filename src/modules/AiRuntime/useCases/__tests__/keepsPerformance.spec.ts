@@ -8,8 +8,27 @@ describe('whether a batch keeps the performance', () => {
         ['a new send', ['addSend']],
         ['a fader move', ['setTrackGain']],
         ['an automation write', ['automateTrackGainRange']],
+        ['an insert beside a track rename', ['addDevice', 'renameTrack']],
+        ['an insert beside a new bus', ['addDevice', 'createBus']],
     ])('holds for %s', (_label, operations) => {
         expect(keepsPerformance(operations)).toBe(true);
+    });
+
+    it.each([
+        'addMarker',
+        'addSection',
+        'addTrack',
+        'createBus',
+        'normalizeClip',
+        'removeMarker',
+        'removeSection',
+        'renameClip',
+        'renameSection',
+        'renameTrack',
+        'setClipFade',
+        'setClipGain',
+    ])('holds for %s, which leaves the material in place', (operation) => {
+        expect(keepsPerformance([operation])).toBe(true);
     });
 
     it.each([
@@ -21,6 +40,13 @@ describe('whether a batch keeps the performance', () => {
         ['an arpeggiator added to a Yeast rack', ['addYeastProcessor']],
         ['an operation with no declared effect', ['warpTheTape']],
         ['an insert beside a clip move', ['addDevice', 'moveClip']],
+        ['a start trim', ['trimClipStart']],
+        ['a content slip', ['slipClipContent']],
+        ['a clip duplicate', ['duplicateClip']],
+        ['a clip split', ['splitClip']],
+        ['a stretch', ['setClipStretchRatio']],
+        ['a track removal', ['removeTrack']],
+        ['a track reorder', ['reorderTrack']],
     ])('does not hold for %s', (_label, operations) => {
         expect(keepsPerformance(operations)).toBe(false);
     });
