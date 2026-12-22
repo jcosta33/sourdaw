@@ -81,7 +81,6 @@ function Slider({
                     className={cn(
                         'absolute data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full',
                         '[background:linear-gradient(180deg,var(--color-control-fill-cyan-top)_0%,var(--color-control-fill-cyan-bottom)_100%)]',
-                        'shadow-[0_0_10px_rgba(127,184,196,0.12)]',
                         rangeClassName
                     )}
                 />
@@ -138,19 +137,13 @@ function SliderThumbNode({
             aria-label={ariaLabel}
             aria-labelledby={ariaLabelledBy}
             className={cn(
-                'block size-4 shrink-0 rounded-[4px] border cursor-pointer outline-none transition-[color,box-shadow,filter,transform] hover:ring-2 hover:ring-accent-cyan/25 hover:brightness-105 focus-visible:ring-4 focus-visible:ring-accent-cyan/35 disabled:pointer-events-none disabled:opacity-50',
+                'daw-cap relative block size-4 shrink-0 rounded-[4px] cursor-pointer outline-none transition-[color,box-shadow] focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
+                // The centre line marks the value along the axis the thumb travels.
+                "after:pointer-events-none after:absolute after:bg-cap-pointer after:content-['']",
+                'data-[orientation=horizontal]:after:inset-y-[3px] data-[orientation=horizontal]:after:left-1/2 data-[orientation=horizontal]:after:w-px data-[orientation=horizontal]:after:-translate-x-1/2',
+                'data-[orientation=vertical]:after:inset-x-[3px] data-[orientation=vertical]:after:top-1/2 data-[orientation=vertical]:after:h-px data-[orientation=vertical]:after:-translate-y-1/2',
                 thumbClassName
             )}
-            style={{
-                background: 'linear-gradient(180deg, #575757 0%, #404040 22%, #343434 52%, #2a2a2a 76%, #1f1f1f 100%)',
-                borderColor: 'rgba(255,255,255,0.05)',
-                borderTopColor: 'rgba(255,255,255,0.12)',
-                borderLeftColor: 'rgba(255,255,255,0.06)',
-                borderBottomColor: 'rgba(0,0,0,0.4)',
-                borderRightColor: 'rgba(0,0,0,0.2)',
-                boxShadow:
-                    '0 2px 4px rgba(0,0,0,0.68), inset 0 1px 0 rgba(255,255,255,0.11), inset 0 -1px 0 rgba(0,0,0,0.28)',
-            }}
             onPointerDown={(event) => {
                 if (event.metaKey || event.ctrlKey) {
                     event.preventDefault();
@@ -168,7 +161,7 @@ function SliderThumbNode({
             {isEditing ? (
                 <input
                     autoFocus
-                    className="daw-floating-surface absolute -top-6 left-1/2 z-50 w-12 -translate-x-1/2 rounded px-1 py-0.5 text-center text-[10px] text-foreground outline-none ring-1 ring-accent-cyan/35"
+                    className="daw-floating-surface absolute -top-6 left-1/2 z-50 w-12 -translate-x-1/2 rounded px-1 py-0.5 text-center text-[11px] leading-[15px] text-foreground outline-none ring-1 ring-ring"
                     value={editVal}
                     onChange={(changeEvent) => setEditVal(changeEvent.target.value)}
                     onBlur={() => setIsEditing(false)}

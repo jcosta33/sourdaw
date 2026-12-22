@@ -68,16 +68,18 @@ export const BipolarSlider = ({
         <div className={cn('flex flex-col gap-1 w-full', className)}>
             {label ? (
                 <Row justify="between" className="px-1">
-                    <span className="text-[10px] text-muted-foreground">{label}</span>
+                    <span className="text-[11px] leading-[15px] text-muted-foreground">{label}</span>
                     {showValue ? (
-                        <span className="text-[10px] font-mono text-muted-foreground">{formatValue(value)}</span>
+                        <span className="text-[11px] leading-[15px] font-mono text-muted-foreground">
+                            {formatValue(value)}
+                        </span>
                     ) : null}
                 </Row>
             ) : null}
             <Row className="relative h-6 px-1 pt-2 pb-1" onPointerDownCapture={handleResetPointerDown}>
                 {/* Center tick */}
                 <div
-                    className="absolute top-1 bottom-1 w-[2px] bg-white/10 z-0 transform -translate-x-1/2 pointer-events-none"
+                    className="absolute top-1 bottom-1 w-[2px] bg-border-active z-0 transform -translate-x-1/2 pointer-events-none"
                     style={{ left: `${normalizedDefault}%` }}
                 />
 
@@ -93,7 +95,9 @@ export const BipolarSlider = ({
             </Row>
             {!label && showValue ? (
                 <Row align="stretch" justify="center">
-                    <span className="text-[9px] font-mono text-muted-foreground">{formatValue(value)}</span>
+                    <span className="text-[11px] leading-[13.5px] font-mono text-muted-foreground">
+                        {formatValue(value)}
+                    </span>
                 </Row>
             ) : null}
         </div>
