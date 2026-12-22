@@ -61,6 +61,7 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
+import { advertisedAnswerSchema } from './answerWireFixture';
 import {
     isRecord,
     readCreativeInterpretationCatalog,
@@ -71,6 +72,7 @@ import {
     literalMetricIntakeTurn,
     metricGoalAudioBuffer,
     provideMetricGoalWindowBuffers,
+    readMetricPublication,
 } from './metricGoalWorkflowFixture';
 import { decodeReceiptContext, readReceiptSummary } from './receiptContextFixture';
 
@@ -94,6 +96,7 @@ const VOCAL_ID = 'vocal';
 const DRUMS_ID = 'track-drums';
 const KEYS_ID = 'track-keys';
 const CHORUS_ID = 'section-chorus';
+const GUITAR_ID = 'track-guitar';
 
 const runtimeMocks = vi.hoisted(() => ({ backend: { value: 'cloud' } }));
 
@@ -225,6 +228,86 @@ const decline: ScriptedPlanningTurn = () => [
 ];
 
 const BRIEF_ROUTE = [briefIntake, compileBrief(VIBE_UPDATE, []), proposeCompiled()];
+
+/** A processing edit of one published track, claiming the published goal nothing measures. */
+function directEditIntake(trackId: string): ScriptedPlanningTurn {
+    return ({ userMessage, schemas }) => {
+        const catalog = readCreativeInterpretationCatalog(userMessage, schemas);
+        const base = selectCreativeInterpretationCall({
+            catalog,
+            modeId: 'edit',
+            targetObjectIds: [trackId],
+            dimensions: ['processing'],
+        });
+        const [targetCandidateId] = base.arguments.targetCandidateIds as string[];
+        const deviceSlot = catalog.creationSlots.find(
+            (slot) => slot.objectType === 'device' && slot.parentCandidateId === targetCandidateId
+        );
+        const unsupported = readMetricPublication({ function: advertisedAnswerSchema(schemas) }).find(
+            (row) => row.kind === 'unsupported'
+        );
+        if (deviceSlot === undefined || unsupported === undefined) {
+            throw new TypeError('Expected a published device slot and unsupported objective.');
+        }
+        return [
+            {
+                ...base,
+                id: 'edit-intake',
+                arguments: {
+                    ...base.arguments,
+                    creationSlotIds: [deviceSlot.candidateId],
+                    answer: null,
+                    metricIntent: {
+                        kind: 'perceptual',
+                        uncertainty: 'none',
+                        objectives: [
+                            {
+                                objectiveId: unsupported.id,
+                                scopeCandidateId: null,
+                                referenceScopeCandidateId: null,
+                                rangeCandidateId: null,
+                            },
+                        ],
+                    },
+                },
+            },
+        ];
+    };
+}
+
+const discoverAddDevice: ScriptedPlanningTurn = () => [
+    {
+        id: 'discover-add-device',
+        name: 'agent.catalog.discover',
+        arguments: { category: 'command', names: ['addDevice'] },
+    },
+];
+
+/** A perceptual proposal waits for one measurement; a failed one leaves its card with Confirm blocked. */
+const failedMeasurement: ScriptedPlanningTurn = () => [
+    {
+        id: 'missing-section-measure',
+        name: 'analysis.measure',
+        arguments: { scope: { kind: 'master' }, range: { sectionId: 'missing-section' } },
+    },
+];
+
+function proposeAddDevice(trackId: string): ScriptedPlanningTurn {
+    return () => [
+        {
+            id: 'edit-proposal',
+            name: 'command.batch.propose',
+            arguments: {
+                commands: [{ name: 'addDevice', arguments: { trackId, deviceType: 'builtin-eq' } }],
+                plan: {
+                    ...BRIEF_PLAN,
+                    objective: 'Warm the track with an EQ.',
+                    scope: { ...BRIEF_PLAN.scope, targetIds: [trackId] },
+                },
+            },
+        },
+    ];
+}
 
 function readReceipt(userMessage: string, callId: string): Record<string, unknown> {
     const receipt = decodeReceiptContext(readReceiptSummary(userMessage).value).find(
@@ -457,6 +540,59 @@ describe('writing the production brief from a whole-project request (AC-001 of #
         expect(confirmation.actionLabels[0]).toContain('Chorus goal: Open up a little');
         expect(confirmation.actionLabels[0]).toContain('Role: Keys is the keys');
         expect(readBrief()).toEqual(before);
+    });
+
+    describe('a whole-mix request with another track selected', () => {
+        const WHOLE_MIX_PROMPT = 'Make the whole mix warmer';
+
+        beforeEach(() => {
+            landProjectEdit(() => {
+                trackStore.set({
+                    tracks: [
+                        createTrack(VOCAL_ID, 'Vocal'),
+                        createTrack(DRUMS_ID, 'Drums'),
+                        createTrack(KEYS_ID, 'Keys'),
+                        createTrack(GUITAR_ID, 'Guitar'),
+                    ],
+                    selectedTrackId: GUITAR_ID,
+                    ghostClips: [],
+                });
+            });
+        });
+
+        it('reaches the brief card when the provider picks the brief', async () => {
+            const requests = scriptPlanningTurns(BRIEF_ROUTE);
+
+            await sendChatMessage(WHOLE_MIX_PROMPT);
+
+            expect(getPendingProposal().confirmation.actions.map((action) => action.type)).toEqual([
+                'setProductionBrief',
+            ]);
+            const selector = requests[0]?.schemas.find(
+                (schema) => schema.function.name === 'selectCreativeInterpretation'
+            );
+            expect(selector?.function.description).toContain(
+                'When the whole request wants a character for the whole mix or project (for example a warmer mix), or describes'
+            );
+        });
+
+        it('admits a direct edit of a track other than the selected one and shows its card', async () => {
+            scriptPlanningTurns([
+                directEditIntake(KEYS_ID),
+                discoverAddDevice,
+                proposeAddDevice(KEYS_ID),
+                failedMeasurement,
+            ]);
+
+            await sendChatMessage(WHOLE_MIX_PROMPT);
+
+            expect(getPendingProposal().confirmation.actions).toEqual([
+                expect.objectContaining({
+                    type: 'addDevice',
+                    payload: expect.objectContaining({ trackId: KEYS_ID, deviceType: 'builtin-eq' }),
+                }),
+            ]);
+        });
     });
 
     it('writes the next revision on Confirm with locks and decisions unchanged, and undo restores it', async () => {

@@ -143,6 +143,7 @@ vi.mock('#/modules/Preferences/stores', () => ({
     },
 }));
 vi.mock('#/modules/Command/useCases', () => ({
+    isAppActionConflictError: vi.fn(() => false),
     describeAppActionRefusal: vi.fn(),
     isAppActionAdmissionRefusal: vi.fn(),
     executeAppAction: vi.fn(),
