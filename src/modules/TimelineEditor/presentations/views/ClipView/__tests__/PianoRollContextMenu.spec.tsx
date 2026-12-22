@@ -288,11 +288,14 @@ describe('PianoRollContextMenu', () => {
                         occurrenceIndex: 0,
                         displayedStartBeat: 0.5,
                         displayedDuration: 1,
+                        soundingEndBeat: 16,
+                        showsNoteStart: true,
                     },
                 ],
             ]),
             coveredWindows: [{ startBeat: 0, endBeat: 4 }],
             insertOwnerAtBeat: () => null,
+            takeRowRoomBeats: () => Infinity,
         };
         renderWithTooltip(
             <PianoRollContextMenu
@@ -349,15 +352,36 @@ describe('PianoRollContextMenu', () => {
                                 occurrenceIndex: 0,
                                 displayedStartBeat: 1,
                                 displayedDuration: 1,
+                                soundingEndBeat: 16,
+                                showsNoteStart: true,
                             },
                         ],
                     ]),
                     baseOwnersByViewId: new Map([
-                        [first.id, { row: base, displayedStartBeat: 0, displayedDuration: 1 }],
-                        [second.id, { row: base, displayedStartBeat: 2, displayedDuration: 1 }],
+                        [
+                            first.id,
+                            {
+                                row: base,
+                                displayedStartBeat: 0,
+                                displayedDuration: 1,
+                                soundingEndBeat: 16,
+                                showsNoteStart: true,
+                            },
+                        ],
+                        [
+                            second.id,
+                            {
+                                row: base,
+                                displayedStartBeat: 2,
+                                displayedDuration: 1,
+                                soundingEndBeat: 16,
+                                showsNoteStart: true,
+                            },
+                        ],
                     ]),
                     coveredWindows: [{ startBeat: 1, endBeat: 2 }],
                     insertOwnerAtBeat: () => null,
+                    takeRowRoomBeats: () => Infinity,
                 }}
             />
         );
@@ -416,12 +440,15 @@ describe('PianoRollContextMenu', () => {
                                 occurrenceIndex: 0,
                                 displayedStartBeat: 1,
                                 displayedDuration: 1,
+                                soundingEndBeat: 16,
+                                showsNoteStart: true,
                             },
                         ],
                     ]),
                     baseOwnersByViewId: new Map(),
                     coveredWindows: [{ startBeat: 0, endBeat: 4 }],
                     insertOwnerAtBeat: () => null,
+                    takeRowRoomBeats: () => Infinity,
                 }}
             />
         );
@@ -455,6 +482,7 @@ describe('PianoRollContextMenu', () => {
                     ownersByViewId: new Map(),
                     baseOwnersByViewId: new Map(),
                     coveredWindows: [{ startBeat: 3, endBeat: 5 }],
+                    takeRowRoomBeats: () => Infinity,
                     insertOwnerAtBeat: () => ({
                         laneId: 'lane',
                         takeId: 'take',
@@ -501,17 +529,26 @@ describe('PianoRollContextMenu', () => {
                                 occurrenceIndex: 0,
                                 displayedStartBeat: 1,
                                 displayedDuration: 1,
+                                soundingEndBeat: 16,
+                                showsNoteStart: true,
                             },
                         ],
                     ]),
                     baseOwnersByViewId: new Map([
                         [
                             base.id,
-                            { row: { ...base, id: 'base-original' }, displayedStartBeat: 2, displayedDuration: 1 },
+                            {
+                                row: { ...base, id: 'base-original' },
+                                displayedStartBeat: 2,
+                                displayedDuration: 1,
+                                soundingEndBeat: 16,
+                                showsNoteStart: true,
+                            },
                         ],
                     ]),
                     coveredWindows: [{ startBeat: 1, endBeat: 2 }],
                     insertOwnerAtBeat: () => null,
+                    takeRowRoomBeats: () => Infinity,
                 }}
             />
         );
@@ -720,7 +757,7 @@ describe('PianoRollContextMenu', () => {
         renderWithTooltip(<PianoRollContextMenu {...defaultProps} selectedNoteIds={new Set(['n1', 'n2'])} />);
         fireEvent.click(screen.getByText('↑ Up'));
 
-        expect(strumNotes).toHaveBeenCalledWith('clip-1', ['n1', 'n2'], 0.04, 'up', expect.any(Number));
+        expect(strumNotes).toHaveBeenCalledWith('clip-1', ['n1', 'n2'], 0.04, 'up', undefined);
         expect(pushUndoEntry).toHaveBeenCalledWith('Strum up', expect.any(Function), expect.any(Function));
 
         const [, undo, redo] = vi.mocked(pushUndoEntry).mock.calls[0]!;
@@ -728,8 +765,7 @@ describe('PianoRollContextMenu', () => {
         expect(restoreStrumOriginals).toHaveBeenCalledWith('clip-1', new Map([['n1', 0]]));
         redo();
         expect(strumNotes).toHaveBeenCalledTimes(2);
-        // Redo replays the transform by re-invoking it, so it has to land on the
-        // offsets it is replaying rather than on a fresh random draw.
+        // Redo replays the transform by re-invoking it with the same arguments.
         const [applyCall, redoCall] = vi.mocked(strumNotes).mock.calls;
         expect(redoCall).toEqual(applyCall);
     });
