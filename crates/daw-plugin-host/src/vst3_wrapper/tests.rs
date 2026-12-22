@@ -14,7 +14,8 @@ use super::*;
 use crate::allocation_counter::allocation_count;
 use crate::runtime::HostedRuntime;
 use crate::traits::{
-    take_pending_process_refusal_signal, PluginHostRequest, PROCESS_REFUSAL_HINT_TEST_LOCK,
+    service_change_hint_test_guard, take_pending_process_refusal_signal, PluginHostRequest,
+    PROCESS_REFUSAL_HINT_TEST_LOCK,
 };
 use crate::vst3_bus_layout::permitted_programme_row;
 use crate::vst3_host::tuid_from_guid;
@@ -3298,6 +3299,7 @@ fn an_empty_blob_is_refused_rather_than_read_as_two_empty_chunks() {
 /// for an offline print.
 #[test]
 fn a_restart_after_a_recovered_refusal_is_not_out_of_service_before_its_first_block() {
+    let _service = service_change_hint_test_guard();
     let state = FakeState::new();
     state
         .refuses_processing_start
@@ -3342,6 +3344,7 @@ fn a_restart_after_a_recovered_refusal_is_not_out_of_service_before_its_first_bl
 /// refusal of the next start is news again.
 #[test]
 fn a_refusal_after_a_check_during_the_stop_is_published_again() {
+    let _service = service_change_hint_test_guard();
     let state = FakeState::new();
     state
         .refuses_processing_start
@@ -4173,6 +4176,7 @@ fn an_undescribed_or_unknown_type_secondary_bus_fails_closed_on_deactivation() {
 /// null bus.
 #[test]
 fn a_previously_activated_bus_that_becomes_aux_after_io_changed_must_deactivate() {
+    let _service = service_change_hint_test_guard();
     use crate::traits::{AudioPortConnection, AudioPortDirection, AudioPortLayoutUnavailable};
     let state = FakeState::with_buses(
         vec![FakeBus::main(SpeakerArr::kStereo)],
@@ -4357,6 +4361,7 @@ fn a_secondary_bus_failing_both_bus_info_and_arrangement_fails_closed_on_deactiv
 /// deactivation and refuse if `activateBus(..., 0)` fails.
 #[test]
 fn a_zero_channel_default_active_bus_that_widens_to_aux_on_io_changed_must_deactivate() {
+    let _service = service_change_hint_test_guard();
     let state = FakeState::with_buses(
         vec![FakeBus::main(SpeakerArr::kStereo)],
         vec![
@@ -4428,6 +4433,7 @@ fn a_zero_channel_default_active_bus_that_widens_to_aux_on_io_changed_must_deact
 /// still-active bus to `kAux` (`flags = 0`) still requires deactivation.
 #[test]
 fn a_default_active_bus_skipped_by_an_earlier_restart_error_still_requires_deactivation() {
+    let _service = service_change_hint_test_guard();
     // Subcase 1: `UnfeedableMainBus` on input aborts before `activate_audio_buses` runs.
     let unfeedable_case = FakeState::with_buses(
         vec![FakeBus::main(SpeakerArr::kStereo)],

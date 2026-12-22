@@ -358,6 +358,7 @@ type Block<'a> = (&'a [HostMidiEvent], &'a [HostParameterUpdate]);
 /// Offer each block while the plugin refuses to start, then answer what the
 /// first block it is handed carries.
 fn served_after_refused_blocks(refused: &[Block]) -> Vec<(ParamID, int32, f64)> {
+    let _service = service_change_hint_test_guard();
     let state = mapped_instrument();
     state
         .refuses_processing_start
@@ -518,6 +519,7 @@ fn an_editor_edit_during_a_failed_process_call_wins_over_that_blocks_write() {
 
 #[test]
 fn a_mapped_controller_on_a_block_refused_for_its_layout_lands_once_the_layout_routes() {
+    let _service = service_change_hint_test_guard();
     let _guard = PROCESS_REFUSAL_HINT_TEST_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());

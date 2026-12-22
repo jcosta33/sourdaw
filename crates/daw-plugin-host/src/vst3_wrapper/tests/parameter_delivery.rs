@@ -381,6 +381,7 @@ fn a_re_read_alone_leaves_a_bus_change_waiting() {
 
 #[test]
 fn a_pending_re_read_runs_when_the_reactivation_beside_it_fails() {
+    let _service = service_change_hint_test_guard();
     let _hint = refusal_hint_guard();
     let state = FakeState::new();
     let mut wrapper = running(&state);

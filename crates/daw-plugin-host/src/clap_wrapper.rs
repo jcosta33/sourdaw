@@ -7095,6 +7095,7 @@ mod tests {
     #[test]
     fn a_refused_start_that_later_succeeds_is_published_back_in_service_once() {
         let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
+        let _service = service_change_hint_test_guard();
         reset_processing_counters();
         STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
         // SAFETY: `clap_plugin` is raw pointers and `Option` fn pointers, for which
@@ -7137,6 +7138,7 @@ mod tests {
     #[test]
     fn a_second_refusal_after_a_recovery_is_published_once_more() {
         let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
+        let _service = service_change_hint_test_guard();
         reset_processing_counters();
         STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
         // SAFETY: as above.
@@ -7193,6 +7195,7 @@ mod tests {
     #[test]
     fn a_stop_after_a_refusal_publishes_the_recovery() {
         let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
+        let _service = service_change_hint_test_guard();
         reset_processing_counters();
         STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
         // SAFETY: as above.
@@ -7239,6 +7242,7 @@ mod tests {
     #[test]
     fn a_restart_after_a_recovered_refusal_is_not_out_of_service_before_its_first_block() {
         let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
+        let _service = service_change_hint_test_guard();
         reset_processing_counters();
         STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
         // SAFETY: as above.
@@ -7286,6 +7290,7 @@ mod tests {
     #[test]
     fn a_refusal_after_a_check_during_the_stop_is_published_again() {
         let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
+        let _service = service_change_hint_test_guard();
         reset_processing_counters();
         STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
         // SAFETY: as above.
@@ -7327,6 +7332,7 @@ mod tests {
     #[test]
     fn a_requested_stop_after_a_refused_start_is_not_out_of_service() {
         let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
+        let _service = service_change_hint_test_guard();
         reset_processing_counters();
         STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
         // SAFETY: as above.
@@ -7359,6 +7365,7 @@ mod tests {
     #[test]
     fn a_plugin_refusing_to_start_processing_raises_the_service_hint_and_is_published_once() {
         let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
+        let _service = service_change_hint_test_guard();
         reset_processing_counters();
         // SAFETY: `clap_plugin` is raw pointers and `Option` fn pointers, for which
         // all-zero bytes are null and `None`.
@@ -10110,10 +10117,12 @@ mod tests {
         std::mem::take(&mut *received_parameter_log())
     }
 
-    fn held_write_test_guard() -> std::sync::MutexGuard<'static, ()> {
-        EMIT_TEST_LOCK
+    /// The held-write stubs' lock, then the service hint a refused start raises.
+    fn held_write_test_guard() -> [std::sync::MutexGuard<'static, ()>; 2] {
+        let emit = EMIT_TEST_LOCK
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        [emit, service_change_hint_test_guard()]
     }
 
     unsafe extern "C" fn stub_start_processing_once_accepted(_plugin: *const clap_plugin) -> bool {
@@ -10301,6 +10310,9 @@ mod tests {
     #[test]
     fn refused_blocks_past_one_blocks_capacity_keep_the_newest_value_of_each_held_parameter() {
         let _guard = held_write_test_guard();
+        let _hint = PROCESS_REFUSAL_HINT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         stage_emitted_events(Vec::new());
         let mut wrapper = start_refusing_recording_wrapper();
         let first: Vec<HostParameterUpdate> = (0..40).map(|id| write(id, 0, 0.1)).collect();
@@ -10429,7 +10441,8 @@ mod tests {
     // state". A host that discards the answer plays those buffers.
 
     use crate::traits::{
-        take_pending_process_refusal_signal, ServiceChange, PROCESS_REFUSAL_HINT_TEST_LOCK,
+        service_change_hint_test_guard, take_pending_process_refusal_signal, ServiceChange,
+        PROCESS_REFUSAL_HINT_TEST_LOCK,
     };
     use clap_sys::process::{
         CLAP_PROCESS_CONTINUE, CLAP_PROCESS_CONTINUE_IF_NOT_QUIET, CLAP_PROCESS_SLEEP,
@@ -11268,6 +11281,10 @@ mod tests {
 
     fn events_received_with_note_ports(dialects: &[u32]) -> Vec<(u16, u32, i32)> {
         let _guard = dialect_guard();
+        // A port that takes no MIDI raises the refusal hint.
+        let _hint = PROCESS_REFUSAL_HINT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut wrapper = load_with_note_ports(dialects);
         process_events(&mut wrapper, &keys_around_channel_messages(), &[]);
         PORT_EVENTS.lock().unwrap().clone()
