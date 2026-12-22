@@ -931,6 +931,34 @@ describe('mix prompt workflow', () => {
         expect(receipt?.content).toContain('Protected unchanged: "Drum Bus" (track-drum-bus)');
     });
 
+    it('applies nothing to the Drum Bus when a whole-mix level request leaves it alone', async () => {
+        const loweredGain = 10 ** (-2 / 20);
+        setProviderPlan(
+            ['track-lead-vocal', 'track-drum-bus'].map((trackId) => ({
+                name: 'setTrackGain',
+                arguments: { trackId, gain: loweredGain },
+            })),
+            []
+        );
+        const drumBusBefore = structuredClone(getTrack('track-drum-bus'));
+
+        await sendChatMessage('turn everything down 2 dB but leave the Drum Bus alone');
+        const confirmationId = getConfirmationId();
+        const offeredActions = getPendingActionConfirmation(confirmationId)?.actions ?? [];
+        expect(JSON.stringify(offeredActions)).not.toContain('track-drum-bus');
+        if (confirmationId !== '') {
+            await confirmPendingChatActions({ confirmationId });
+        }
+
+        expect(getTrack('track-drum-bus')).toEqual(drumBusBefore);
+        expect(runtimeMocks.gains.get('track-drum-bus')).toBe(1);
+        // Grounding refuses every level call here, before the protection check is reached.
+        const refusals = Array<string>(2).fill('setTrackGain: Provider action is not grounded in the user request');
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(
+            `Command not executed: Provider action rejected: ${refusals.join('; ')}`
+        );
+    });
+
     it('rejects provider enlargement that targets the protected Drum Bus', async () => {
         setProviderPlan([
             ...providerPlan.map((call) => ({ name: call.name, arguments: { ...call.arguments } })),
