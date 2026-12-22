@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useEffect, useRef } from 'react';
 
 import { Row, Stack } from '#/components/layout';
 
@@ -24,42 +24,57 @@ const summarize = ({ files, singleFile }: LoweredFilesNoticeProps): string | nul
     return `${files.length} files were turned down so their peaks don't clip.`;
 };
 
-export const LoweredFilesNotice = ({ files, singleFile }: LoweredFilesNoticeProps): ReactElement => (
-    <Stack
-        gap={1.5}
-        shrink={false}
-        className={
-            files.length === 0
-                ? 'sr-only'
-                : 'rounded-lg border border-[var(--color-state-warning)]/40 bg-[var(--color-state-warning)]/10 px-3 py-2 text-xs'
+export const LoweredFilesNotice = ({ files, singleFile }: LoweredFilesNoticeProps): ReactElement => {
+    const noticeRef = useRef<HTMLDivElement>(null);
+
+    // The notice sits below the fold of the dialog body; a new list is brought into view once.
+    useEffect(() => {
+        if (files.length > 0) {
+            noticeRef.current?.scrollIntoView({ block: 'nearest' });
         }
-    >
+    }, [files]);
+
+    return (
         <Stack
-            role="status"
-            aria-live="polite"
-            aria-atomic="true"
-            data-testid="export-lowered-summary"
-            className="font-medium text-[var(--color-state-warning)]"
+            ref={noticeRef}
+            gap={1.5}
+            shrink={false}
+            className={
+                files.length === 0
+                    ? 'sr-only'
+                    : 'rounded-lg border border-[var(--color-state-warning)]/40 bg-[var(--color-state-warning)]/10 px-3 py-2 text-xs'
+            }
         >
-            {summarize({ files, singleFile })}
+            <Stack
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+                data-testid="export-lowered-summary"
+                className="font-medium text-[var(--color-state-warning)]"
+            >
+                {summarize({ files, singleFile })}
+            </Stack>
+            {files.length > 0 ? (
+                <>
+                    {singleFile ? null : (
+                        // Chromium puts a scroller with nothing focusable inside into the tab order, so no tabIndex.
+                        <ul
+                            aria-label="Files turned down"
+                            className="max-h-32 overflow-y-auto px-1.5 py-1 text-foreground"
+                        >
+                            {files.map((file) => (
+                                <Row as="li" key={file.fileName} justify="between" gap={3}>
+                                    <span className="min-w-0 break-all">{file.fileName}</span>
+                                    <span className="shrink-0 font-mono">{formatLoweredAmount(file.gain)}</span>
+                                </Row>
+                            ))}
+                        </ul>
+                    )}
+                    <p className="text-muted-foreground">
+                        To keep the original level, export a 32-bit WAV with loudness set to As mixed.
+                    </p>
+                </>
+            ) : null}
         </Stack>
-        {files.length > 0 ? (
-            <>
-                {singleFile ? null : (
-                    // Chromium puts a scroller with nothing focusable inside into the tab order, so no tabIndex.
-                    <ul aria-label="Files turned down" className="max-h-32 overflow-y-auto text-foreground">
-                        {files.map((file) => (
-                            <Row as="li" key={file.fileName} justify="between" gap={3}>
-                                <span className="min-w-0 break-all">{file.fileName}</span>
-                                <span className="shrink-0 font-mono">{formatLoweredAmount(file.gain)}</span>
-                            </Row>
-                        ))}
-                    </ul>
-                )}
-                <p className="text-muted-foreground">
-                    To keep the original level, export a 32-bit WAV with loudness set to As mixed.
-                </p>
-            </>
-        ) : null}
-    </Stack>
-);
+    );
+};

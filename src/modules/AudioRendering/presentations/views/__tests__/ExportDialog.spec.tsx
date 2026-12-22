@@ -4,7 +4,7 @@ import { type ReactNode } from 'react';
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { asBaseAudioContext, createMockAudioContext, MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
@@ -3935,6 +3935,23 @@ describe('ExportDialog', () => {
         const HINT = 'To keep the original level, export a 32-bit WAV with loudness set to As mixed.';
         const gainFor = (decibels: number): number => 10 ** (-decibels / 20);
         const summary = (): HTMLElement => screen.getByTestId('export-lowered-summary');
+
+        // jsdom has no scrollIntoView of its own.
+        const originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+        const scrollIntoView = vi.fn<HTMLElement['scrollIntoView']>();
+        beforeEach(() => {
+            Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+                configurable: true,
+                value: scrollIntoView,
+            });
+        });
+        afterEach(() => {
+            if (originalScrollIntoView) {
+                Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScrollIntoView);
+            } else {
+                Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+            }
+        });
         const listedFiles = (): (string | null)[] =>
             within(screen.getByRole('list', { name: 'Files turned down' }))
                 .getAllByRole('listitem')
@@ -4094,6 +4111,30 @@ describe('ExportDialog', () => {
                 vi.clearAllTimers();
                 vi.useRealTimers();
             }
+        });
+
+        it('scrolls the notice into view once when a file was lowered, leaving focus where it was', async () => {
+            mocks.resolveOverGain.mockReturnValueOnce(gainFor(4.8));
+            const view = render(<ExportDialog open onClose={vi.fn()} />);
+            const focused = screen.getByRole('checkbox', { name: /auto-detect/i });
+            focused.focus();
+            expect(scrollIntoView).not.toHaveBeenCalled();
+
+            fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+            await completed();
+            view.rerender(<ExportDialog open onClose={vi.fn()} />);
+
+            expect(scrollIntoView).toHaveBeenCalledTimes(1);
+            expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+            expect(scrollIntoView.mock.contexts[0]).toBe(summary().parentElement);
+            expect(document.activeElement).toBe(focused);
+        });
+
+        it('does not scroll when nothing was lowered', async () => {
+            startMixdown();
+            await completed();
+
+            expect(scrollIntoView).not.toHaveBeenCalled();
         });
 
         it('shows nothing when the export is cancelled after a file was lowered', async () => {
