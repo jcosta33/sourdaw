@@ -217,6 +217,190 @@ function visibleSourceWindow(
     };
 }
 
+type WaveformSource = NonNullable<ClipRenderModel['audioProgramme']>[number];
+type AnchoredSegment = ReturnType<typeof projectAudioLoopPassAnchoredSegments>[number];
+
+type OccurrenceContext = {
+    source: WaveformSource;
+    loopLengthBeats: number;
+    firstIteration: number;
+    lastIteration: number;
+    visibleStartBeat: number;
+    visibleEndBeat: number;
+    model: TimelineRenderModel;
+    timeline: SourceTimeline;
+    sampleRate: number;
+    bufferLength: number;
+    maxBins: number;
+};
+
+function buildWarpedSegmentOccurrence({
+    segment,
+    iterationIndex,
+    iterationStartBeat,
+    warpMap,
+    context,
+}: {
+    segment: AnchoredSegment;
+    iterationIndex: number;
+    iterationStartBeat: number;
+    warpMap: WarpMap;
+    context: OccurrenceContext;
+}): AudioWaveformOccurrence | null {
+    const { visibleStartBeat, visibleEndBeat, model, timeline, sampleRate, bufferLength, maxBins } = context;
+    const segmentStartBeat = iterationStartBeat + segment.startOffsetBeats;
+    const segmentEndBeat = iterationStartBeat + segment.endOffsetBeats;
+    const visStartBeat = Math.max(segmentStartBeat, visibleStartBeat);
+    const visEndBeat = Math.min(segmentEndBeat, visibleEndBeat);
+    if (visEndBeat <= visStartBeat) {
+        return null;
+    }
+    const sourceLimitSeconds = bufferLength / sampleRate;
+    const rawSourceStart = sourceAtTimelineBeat(warpMap, segment.anchorBeat, segment.anchorSourceSeconds, visStartBeat);
+    const rawSourceEnd = sourceAtTimelineBeat(warpMap, segment.anchorBeat, segment.anchorSourceSeconds, visEndBeat);
+    const sourceStartSeconds = Math.max(0, Math.min(sourceLimitSeconds, rawSourceStart));
+    const sourceEndSeconds = Math.max(0, Math.min(sourceLimitSeconds, rawSourceEnd));
+    if (sourceEndSeconds <= sourceStartSeconds) {
+        return null;
+    }
+    const audibleStartBeat = Math.max(
+        visStartBeat,
+        timelineBeatAtSource(warpMap, segment.anchorBeat, segment.anchorSourceSeconds, sourceStartSeconds)
+    );
+    const audibleEndBeat = Math.min(
+        visEndBeat,
+        timelineBeatAtSource(warpMap, segment.anchorBeat, segment.anchorSourceSeconds, sourceEndSeconds)
+    );
+    if (audibleEndBeat <= audibleStartBeat) {
+        return null;
+    }
+    const startSample = Math.max(0, Math.floor(sourceStartSeconds * sampleRate));
+    const endSample = Math.min(bufferLength, Math.ceil(sourceEndSeconds * sampleRate));
+    if (endSample <= startSample) {
+        return null;
+    }
+    const numBins = Math.min(maxBins, Math.floor((audibleEndBeat - audibleStartBeat) * model.pixelsPerBeat));
+    if (numBins <= 0) {
+        return null;
+    }
+    return {
+        iteration: iterationIndex,
+        span: {
+            startSample,
+            endSample,
+            leadingSilenceBeats: audibleStartBeat - segmentStartBeat,
+            audibleTimelineBeats: audibleEndBeat - audibleStartBeat,
+            sourceStartSeconds,
+            sourceEndSeconds,
+            soundStartSongSeconds: timeline.secondsAtBeat(audibleStartBeat),
+            audibleStartBeat,
+            stretchRatio: 1,
+        },
+        numBins,
+        warp: {
+            map: warpMap,
+            anchorBeat: segment.anchorBeat,
+            anchorSourceSeconds: segment.anchorSourceSeconds,
+        },
+    };
+}
+
+function appendWarpedOccurrences(
+    occurrences: AudioWaveformOccurrence[],
+    warpMap: WarpMap,
+    context: OccurrenceContext
+): void {
+    const { source, loopLengthBeats, firstIteration, lastIteration, model, timeline } = context;
+    for (let iteration = firstIteration; iteration < lastIteration; iteration++) {
+        const iterationStartBeat = source.startBeat + iteration * loopLengthBeats;
+        const iterationEndBeat = Math.min(source.endBeat, iterationStartBeat + loopLengthBeats);
+        const segments = projectAudioLoopPassAnchoredSegments({
+            clip: source,
+            loopLengthBeats,
+            iterationStartBeat,
+            iterationEndBeat,
+            stretchRatio: 1,
+            tempoAtClipStart: source.clipStartTempo ?? model.tempo,
+            secondsAtBeat: timeline.secondsAtBeat,
+        });
+        for (const segment of segments) {
+            const occurrence = buildWarpedSegmentOccurrence({
+                segment,
+                iterationIndex: occurrences.length,
+                iterationStartBeat,
+                warpMap,
+                context,
+            });
+            if (occurrence) {
+                occurrences.push(occurrence);
+            }
+        }
+    }
+}
+
+function appendUnwarpedOccurrences(
+    occurrences: AudioWaveformOccurrence[],
+    ratio: number,
+    context: OccurrenceContext
+): void {
+    const {
+        source,
+        loopLengthBeats,
+        firstIteration,
+        lastIteration,
+        visibleStartBeat,
+        visibleEndBeat,
+        model,
+        timeline,
+        sampleRate,
+        bufferLength,
+        maxBins,
+    } = context;
+    for (let iteration = firstIteration; iteration < lastIteration; iteration++) {
+        const iterationStartBeat = source.startBeat + iteration * loopLengthBeats;
+        const iterationEndBeat = Math.min(source.endBeat, iterationStartBeat + loopLengthBeats);
+        const segments = projectAudioLoopPassSegments({
+            clip: source,
+            loopLengthBeats,
+            iterationStartBeat,
+            iterationEndBeat,
+            stretchRatio: ratio,
+            tempoAtClipStart: source.clipStartTempo ?? model.tempo,
+            secondsAtBeat: timeline.secondsAtBeat,
+        });
+        for (const segment of segments) {
+            const segmentStartBeat = iterationStartBeat + segment.startOffsetBeats;
+            const segmentEndBeat = iterationStartBeat + segment.endOffsetBeats;
+            const span = computeAudioWaveformDrawSpan({
+                offsetBeats: source.audioOffsetBeats ?? 0,
+                offsetSeconds: segment.sourceStartSeconds,
+                stretchRatio: ratio,
+                clipBeats: segmentEndBeat - segmentStartBeat,
+                secondsPerBeat: 60 / (source.clipStartTempo ?? model.tempo),
+                sampleRate,
+                clipStartBeat: segmentStartBeat,
+                timeline,
+                bufferLengthSamples: bufferLength,
+            });
+            const visibleSpan = visibleSourceWindow(
+                span,
+                timeline,
+                segmentEndBeat,
+                visibleStartBeat,
+                visibleEndBeat,
+                sampleRate
+            );
+            if (!visibleSpan) {
+                continue;
+            }
+            const numBins = Math.min(maxBins, Math.floor(visibleSpan.audibleTimelineBeats * model.pixelsPerBeat));
+            if (numBins > 0) {
+                occurrences.push({ iteration: occurrences.length, span: visibleSpan, numBins });
+            }
+        }
+    }
+}
+
 /** One bounded uniform PCM peak window per visible actual loop occurrence. */
 export function getAudioWaveformOccurrences({
     clip,
@@ -255,147 +439,32 @@ export function getAudioWaveformOccurrences({
             configuredLoopLengthBeats: source.loopLength,
             loopEnabled: source.loopEnabled ?? false,
         });
-        const ratio =
-            source.stretchMode && source.stretchMode !== 'off' ? boundStretchRatio(source.stretchRatio ?? 1) : 1;
-        const warpMap = resolveWarpMap(source.warp, model.tempo);
         const firstIteration = Math.max(0, Math.floor((visibleStartBeat - source.startBeat) / loop.loopLengthBeats));
         const lastIteration = Math.min(
             loop.iterationCount,
             Math.ceil((visibleEndBeat - source.startBeat) / loop.loopLengthBeats)
         );
+        const context: OccurrenceContext = {
+            source,
+            loopLengthBeats: loop.loopLengthBeats,
+            firstIteration,
+            lastIteration,
+            visibleStartBeat,
+            visibleEndBeat,
+            model,
+            timeline,
+            sampleRate,
+            bufferLength,
+            maxBins,
+        };
+        const warpMap = resolveWarpMap(source.warp, model.tempo);
         if (warpMap !== null) {
-            const sourceLimitSeconds = bufferLength / sampleRate;
-            for (let iteration = firstIteration; iteration < lastIteration; iteration++) {
-                const iterationStartBeat = source.startBeat + iteration * loop.loopLengthBeats;
-                const iterationEndBeat = Math.min(source.endBeat, iterationStartBeat + loop.loopLengthBeats);
-                const segments = projectAudioLoopPassAnchoredSegments({
-                    clip: source,
-                    loopLengthBeats: loop.loopLengthBeats,
-                    iterationStartBeat,
-                    iterationEndBeat,
-                    stretchRatio: 1,
-                    tempoAtClipStart: source.clipStartTempo ?? model.tempo,
-                    secondsAtBeat: timeline.secondsAtBeat,
-                });
-                for (const segment of segments) {
-                    const segmentStartBeat = iterationStartBeat + segment.startOffsetBeats;
-                    const segmentEndBeat = iterationStartBeat + segment.endOffsetBeats;
-                    const visStartBeat = Math.max(segmentStartBeat, visibleStartBeat);
-                    const visEndBeat = Math.min(segmentEndBeat, visibleEndBeat);
-                    if (visEndBeat <= visStartBeat) {
-                        continue;
-                    }
-                    const rawSourceStart = sourceAtTimelineBeat(
-                        warpMap,
-                        segment.anchorBeat,
-                        segment.anchorSourceSeconds,
-                        visStartBeat
-                    );
-                    const rawSourceEnd = sourceAtTimelineBeat(
-                        warpMap,
-                        segment.anchorBeat,
-                        segment.anchorSourceSeconds,
-                        visEndBeat
-                    );
-                    const sourceStartSeconds = Math.max(0, Math.min(sourceLimitSeconds, rawSourceStart));
-                    const sourceEndSeconds = Math.max(0, Math.min(sourceLimitSeconds, rawSourceEnd));
-                    if (sourceEndSeconds <= sourceStartSeconds) {
-                        continue;
-                    }
-                    const audibleStartBeat = Math.max(
-                        visStartBeat,
-                        timelineBeatAtSource(
-                            warpMap,
-                            segment.anchorBeat,
-                            segment.anchorSourceSeconds,
-                            sourceStartSeconds
-                        )
-                    );
-                    const audibleEndBeat = Math.min(
-                        visEndBeat,
-                        timelineBeatAtSource(warpMap, segment.anchorBeat, segment.anchorSourceSeconds, sourceEndSeconds)
-                    );
-                    if (audibleEndBeat <= audibleStartBeat) {
-                        continue;
-                    }
-                    const startSample = Math.max(0, Math.floor(sourceStartSeconds * sampleRate));
-                    const endSample = Math.min(bufferLength, Math.ceil(sourceEndSeconds * sampleRate));
-                    if (endSample <= startSample) {
-                        continue;
-                    }
-                    const numBins = Math.min(
-                        maxBins,
-                        Math.floor((audibleEndBeat - audibleStartBeat) * model.pixelsPerBeat)
-                    );
-                    if (numBins > 0) {
-                        occurrences.push({
-                            iteration: occurrences.length,
-                            span: {
-                                startSample,
-                                endSample,
-                                leadingSilenceBeats: audibleStartBeat - segmentStartBeat,
-                                audibleTimelineBeats: audibleEndBeat - audibleStartBeat,
-                                sourceStartSeconds,
-                                sourceEndSeconds,
-                                soundStartSongSeconds: timeline.secondsAtBeat(audibleStartBeat),
-                                audibleStartBeat,
-                                stretchRatio: 1,
-                            },
-                            numBins,
-                            warp: {
-                                map: warpMap,
-                                anchorBeat: segment.anchorBeat,
-                                anchorSourceSeconds: segment.anchorSourceSeconds,
-                            },
-                        });
-                    }
-                }
-            }
+            appendWarpedOccurrences(occurrences, warpMap, context);
             continue;
         }
-        for (let iteration = firstIteration; iteration < lastIteration; iteration++) {
-            const iterationStartBeat = source.startBeat + iteration * loop.loopLengthBeats;
-            const iterationEndBeat = Math.min(source.endBeat, iterationStartBeat + loop.loopLengthBeats);
-            const segments = projectAudioLoopPassSegments({
-                clip: source,
-                loopLengthBeats: loop.loopLengthBeats,
-                iterationStartBeat,
-                iterationEndBeat,
-                stretchRatio: ratio,
-                tempoAtClipStart: source.clipStartTempo ?? model.tempo,
-                secondsAtBeat: timeline.secondsAtBeat,
-            });
-            for (const segment of segments) {
-                const segmentStartBeat = iterationStartBeat + segment.startOffsetBeats;
-                const segmentEndBeat = iterationStartBeat + segment.endOffsetBeats;
-                const span = computeAudioWaveformDrawSpan({
-                    offsetBeats: source.audioOffsetBeats ?? 0,
-                    offsetSeconds: segment.sourceStartSeconds,
-                    stretchRatio: ratio,
-                    clipBeats: segmentEndBeat - segmentStartBeat,
-                    secondsPerBeat: 60 / (source.clipStartTempo ?? model.tempo),
-                    sampleRate,
-                    clipStartBeat: segmentStartBeat,
-                    timeline,
-                    bufferLengthSamples: bufferLength,
-                });
-                const visibleSpan = visibleSourceWindow(
-                    span,
-                    timeline,
-                    segmentEndBeat,
-                    visibleStartBeat,
-                    visibleEndBeat,
-                    sampleRate
-                );
-                if (!visibleSpan) {
-                    continue;
-                }
-                const numBins = Math.min(maxBins, Math.floor(visibleSpan.audibleTimelineBeats * model.pixelsPerBeat));
-                if (numBins > 0) {
-                    occurrences.push({ iteration: occurrences.length, span: visibleSpan, numBins });
-                }
-            }
-        }
+        const ratio =
+            source.stretchMode && source.stretchMode !== 'off' ? boundStretchRatio(source.stretchRatio ?? 1) : 1;
+        appendUnwarpedOccurrences(occurrences, ratio, context);
     }
 
     layoutCache.set(clip, {
