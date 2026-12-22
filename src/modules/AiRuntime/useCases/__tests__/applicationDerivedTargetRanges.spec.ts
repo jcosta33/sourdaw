@@ -756,6 +756,60 @@ describe('application-derived plan target ranges', () => {
             expect(bassMuted()).toBe(true);
         });
 
+        it.each([
+            { prompt: 'mute Bass in the Chorus', stated: 'the whole song', targetRanges: span(0, 32) },
+            { prompt: 'mute Bass in bar 3', stated: 'the whole song', targetRanges: span(0, 32) },
+            { prompt: 'mute Bass in bar 3', stated: 'an empty list', targetRanges: [] },
+            { prompt: 'mute Bass in bar 3', stated: 'no list', targetRanges: undefined },
+        ])('refuses "$prompt" while the model states $stated', async ({ prompt, targetRanges }) => {
+            const before = readProject();
+
+            await askAndConfirm(prompt, { calls: [MUTE], targetIds: ['track-bass'], targetRanges });
+
+            expect(lastReply()).toMatchObject({ content: SCOPE_REFUSAL_REPLY, error: SCOPE_REFUSAL });
+            expect(proposedRanges()).toEqual([]);
+            expect(readProject()).toEqual(before);
+        });
+
+        it.each([
+            { stated: 'an empty list', targetRanges: [] },
+            { stated: 'no list', targetRanges: undefined },
+            { stated: 'one of them', targetRanges: span(16, 24) },
+        ])('refuses a mute for one of two sections named Chorus while the model states $stated', async (row) => {
+            markerStore.set({
+                ...markerStore.value!,
+                sections: [
+                    { id: 'section-chorus', name: 'Chorus', startBeat: 16, endBeat: 24, color: '#000000' },
+                    { id: 'section-chorus-2', name: 'Chorus', startBeat: 24, endBeat: 32, color: '#000000' },
+                ],
+            });
+            const before = readProject();
+
+            await askAndConfirm('mute Bass in the Chorus', {
+                calls: [MUTE],
+                targetIds: ['track-bass'],
+                targetRanges: row.targetRanges,
+            });
+
+            expect(lastReply()?.error).toBe(
+                'Provider action rejected: "the Chorus" matches 2 sections equally: "Chorus" (beats 16–24), "Chorus" (beats 24–32).'
+            );
+            expect(proposedRanges()).toEqual([]);
+            expect(readProject()).toEqual(before);
+            expect(bassMuted()).toBe(false);
+        });
+
+        it('reads no place in a section name the request states without "in" or "during"', async () => {
+            await askAndConfirm('rename Bass to Chorus Bass', {
+                calls: [call('renameTrack', { trackId: 'track-bass', name: 'Chorus Bass' })],
+                targetIds: ['track-bass'],
+                targetRanges: [],
+            });
+
+            expect(lastReply()?.error).toBeUndefined();
+            expect(trackStore.value?.tracks[0]?.name).toBe('Chorus Bass');
+        });
+
         it('dips the Chorus and mutes a track beside it', async () => {
             await askAndConfirm(`${DIP_PROMPT} and mute Bass`, {
                 calls: [dip('Chorus'), MUTE],

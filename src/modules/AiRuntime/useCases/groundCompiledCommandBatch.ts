@@ -267,9 +267,20 @@ function recordPerceptualConstraints(
     return { ...facts, perceptualConstraints: reading };
 }
 
+/** What the request names that no command of the batch can honour. Only plain commands stand on the request text. */
+function readUnhonouredPlaces(
+    input: GroundCompiledCommandBatchInput,
+    actions: IntentResult['actions']
+): ReturnType<typeof findRangesNoCommandCanHonour> {
+    if (!isOrdinaryBatch(input)) {
+        return { ranges: [], refusal: null };
+    }
+    return findRangesNoCommandCanHonour(actions, input.prompt, input.context);
+}
+
 /**
  * The scope the chat compares with the compiled batch. The model's own scope comes back where its ranges must be
- * compared, and carries the request's ranges where no command of the batch can honour them.
+ * compared, and carries the request's ranges, whatever the model stated, where no command of the batch can honour them.
  */
 function chooseProposalScope(
     scope: AgentRunScope,
@@ -277,15 +288,14 @@ function chooseProposalScope(
     bridged: Bridged,
     actions: IntentResult['actions']
 ): AgentRunScope {
-    const ordinary = isOrdinaryBatch(input);
-    if (ordinary && scope.targetRanges.length === 0) {
-        const unhonoured = findRangesNoCommandCanHonour(actions, input.prompt, input.context);
-        if (unhonoured.length > 0) {
-            return { ...scope, targetRanges: unhonoured };
-        }
+    const unhonoured = readUnhonouredPlaces(input, actions).ranges;
+    if (unhonoured.length > 0) {
+        return { ...scope, targetRanges: unhonoured };
     }
     const requestTied =
-        ordinary && (bridged.batchLocalActionIdentities?.length ?? 0) === 0 && bridged.refinement === undefined;
+        isOrdinaryBatch(input) &&
+        (bridged.batchLocalActionIdentities?.length ?? 0) === 0 &&
+        bridged.refinement === undefined;
     const statedRanges = scope.targetRanges;
     if (!areStatedRangesAdmissible({ actions, statedRanges, requestTied, context: input.context })) {
         return scope;
@@ -574,6 +584,11 @@ export function groundCompiledCommandBatch(input: GroundCompiledCommandBatchInpu
     if (excludedEdit !== null) {
         logger.warn('[AI] Rejected LLM action batch because it edits a dimension the request excludes');
         return { status: 'rejected', rejectionReason: `Provider action rejected: ${excludedEdit.reason}` };
+    }
+    const { refusal } = readUnhonouredPlaces(input, guarded.actions);
+    if (refusal !== null) {
+        logger.warn('[AI] Rejected LLM action batch because the project cannot settle the place the request names');
+        return { status: 'rejected', rejectionReason: `Provider action rejected: ${refusal}` };
     }
     return { status: 'grounded', ...composeGroundedFields(input, bridged, guarded, constraints) };
 }
