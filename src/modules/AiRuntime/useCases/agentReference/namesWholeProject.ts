@@ -20,15 +20,20 @@ const WHOLE_CHANGE = new RegExp(
     `^(?:(?:${OPENING}) )*make ${WHOLE} (?:(?:sound|feel) )?(?:(?:${DEGREE}) )*${CHANGE}`,
     'u'
 );
-/** All that may follow: further changes, degrees, joiners, courtesy and the filler for a masked name. */
-const NOTHING_ELSE = new RegExp(`^(?:(?:${CHANGE}|${DEGREE}|and|but|please|thanks|thank you|ǂ+)(?: |$))*$`, 'u');
+/** A limit on the change: "don't make it louder", "without making it too muddy". */
+const LIMIT = `(?:(?:don t|do not|dont|never) make it|without making it) (?:(?:sound|feel) )?(?:(?:any|too|${DEGREE}) )*${CHANGE}`;
+/** All that may follow: further changes, limits, degrees, joiners, courtesy and the filler for a masked name. */
+const NOTHING_ELSE = new RegExp(
+    `^(?:(?:${LIMIT}|${CHANGE}|${DEGREE}|and|but|please|thanks|thank you|ǂ+)(?: |$))*$`,
+    'u'
+);
 
 /**
  * Whether the request asks to change the whole mix, song or project. One certain form counts: the
- * request opens with "make", the whole project and how it changes, and says nothing else after that.
- * Every other wording stays on the selection. The caller masks what must not count first: quoted text
- * and project names, leaving a visible filler, then created objects and protection clauses, leaving
- * blanks.
+ * request opens with "make", the whole project and how it changes, and says nothing else after that
+ * beyond what `NOTHING_ELSE` allows, a "don't make it <change>" limit among it. Every other wording
+ * stays on the selection. The caller masks what must not count first: quoted text and project names,
+ * leaving a visible filler, then created objects and protection clauses, leaving blanks.
  */
 export function namesWholeProject(text: string): boolean {
     const clauses = text.split(CLAUSE_BOUNDARY).map((clause) => normalizeAgentReferenceText(clause));
