@@ -220,15 +220,23 @@ export function sameWaveformDrawing(previous: WaveformDrawing | null, current: W
     );
 }
 
-function paintWaveformPeaks(
-    ctx: CanvasRenderingContext2D,
-    peaks: Float32Array | null,
-    binRange: { first: number; last: number },
-    midY: number,
-    beatWidth: number,
-    warpMap?: WarpMap | null,
-    sourceSeconds?: number
-): void {
+function paintWaveformPeaks({
+    ctx,
+    peaks,
+    binRange,
+    midY,
+    beatWidth,
+    warpMap,
+    sourceSeconds,
+}: {
+    ctx: CanvasRenderingContext2D;
+    peaks: Float32Array | null;
+    binRange: { first: number; last: number };
+    midY: number;
+    beatWidth: number;
+    warpMap?: WarpMap | null;
+    sourceSeconds?: number;
+}): void {
     if (!peaks || binRange.first > binRange.last || !peaks.some((v) => v > 0)) {
         return;
     }
@@ -335,7 +343,7 @@ export function paintWaveformCanvas({
     ctx.lineTo(width, midY);
     ctx.stroke();
 
-    paintWaveformPeaks(ctx, peaks, binRange, midY, beatWidth, warpMap, sourceSeconds);
+    paintWaveformPeaks({ ctx, peaks, binRange, midY, beatWidth, warpMap, sourceSeconds });
     paintDimmedSpans(ctx, windows, { width, height });
     paintBeatGrid(ctx, { width, height, beatWidth });
     paintWarpMarkers(ctx, markers, { width, height, beatWidth });

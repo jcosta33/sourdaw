@@ -32,9 +32,10 @@ const drawCurrentWaveform = (options: DrawWaveformOptions): void => {
     const sourceDurationSeconds = buffer?.duration ?? 0;
     const warpMap = hasBuffer && sourceDurationSeconds > 0 ? resolveWarpMap(warpState, projectBaseTempo) : null;
     const baseWidth = container.clientWidth * zoom;
-    const width = warpMap
-        ? Math.max(baseWidth, Math.ceil(warpedBeatAtSource(warpMap, sourceDurationSeconds) * beatWidth))
-        : baseWidth;
+    let width = baseWidth;
+    if (warpMap) {
+        width = Math.max(baseWidth, Math.ceil(warpedBeatAtSource(warpMap, sourceDurationSeconds) * beatWidth));
+    }
     const height = container.clientHeight;
     const peaks = getCachedAudioBufferWaveformPeaks({ bufferId, numBins: Math.floor(width) });
     drawWaveform({
