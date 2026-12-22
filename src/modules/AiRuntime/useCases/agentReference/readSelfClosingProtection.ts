@@ -12,11 +12,12 @@ const selfClosingVerbPattern = new RegExp(String.raw`^${SELF_CLOSING_PROTECTION_
  * The words that end the object of a self-closing protection because they open a clause of their own (`while`,
  * `whilst` and `when`, `as` before a subject pronoun as in "as you lower Guitar", `by` before an -ing word as in "by
  * lowering Guitar") or state a relation, a place or a stretch (`between`, `among`, `across`, `in`). `as well as` is no
- * such word: it joins members of the object. `of` and `on` are none either: they name a control's owner. A word a
- * hyphen joins to another is part of that compound and ends nothing ("fade-in").
+ * such word: it joins members of the object. `of` and `on` are none either: they name a control's owner. A place word a
+ * hyphen joins to another word is part of that compound and ends nothing ("fade-in"), except "in-between", which is a
+ * place word itself.
  */
 const OBJECT_END_WORD =
-    /(?<![-\u2010\u2011])\b(?:while|whilst|when|as\s+(?:you|we|I)|by\s+\w+ing|between|among|across|in)\b(?![-\u2010\u2011])/iu;
+    /\b(?:while|whilst|when|as\s+(?:you|we|I)|by\s+\w+ing|(?<![\p{L}\p{N}][-\u2010\u2011])(?:in[-\u2010\u2011]between|between|among|across|in)(?![-\u2010\u2011][\p{L}\p{N}]))\b/iu;
 
 /** Whether the verb that opens a protection protects its object with no closing word after it. */
 function isSelfClosingVerb(verb: string): boolean {

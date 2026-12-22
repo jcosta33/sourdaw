@@ -190,6 +190,7 @@ describe('readExplicitProtections over protect, maintain, hold and preserve', ()
         'preserve the balance among Guitar, Drums and Bass',
         'preserve the balance across Guitar and Bass',
         'preserve the energy in Drums and Bass',
+        'preserve the balance in-between Guitar and Bass',
     ])('"%s" states a relation or place, which names nothing to protect', (prompt) => {
         expect(readExplicitProtections(prompt, context)).toEqual(NOTHING);
     });
@@ -198,7 +199,13 @@ describe('readExplicitProtections over protect, maintain, hold and preserve', ()
         'protect the Vocals in the chorus',
         'protect the Vocals between bars 4 and 8',
         'protect the Vocals across the song',
-    ])('"%s" ends the object before a place or stretch', (prompt) => {
+        'protect the Vocals in-between the verses',
+        'protect the Vocals -in the chorus- and mute Guitar',
+        'protect the Vocals -while you mute Guitar',
+        'protect the Vocals--while you mute Guitar',
+        'protect the Vocals-while you mute Guitar',
+        'protect the Vocals by fading-out Guitar',
+    ])('"%s" ends the object before a place, a stretch or a clause of its own', (prompt) => {
         const reading = readExplicitProtections(prompt, context);
 
         expect(reading.protectedTrackIds).toEqual([vocals.id]);
