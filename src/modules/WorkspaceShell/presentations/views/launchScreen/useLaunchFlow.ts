@@ -174,9 +174,7 @@ const createLaunchDropHandler = ({
                 asksFirst ? { files, onReplacementApproved: showLoading } : { files }
             );
             if (result.status === 'kept-open') {
-                if (!asksFirst) {
-                    setView('home');
-                }
+                setView('home');
                 return;
             }
             if (result.status === 'unsupported') {
