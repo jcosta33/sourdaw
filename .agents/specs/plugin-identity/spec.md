@@ -39,7 +39,9 @@ Verify with: `manual` — grep `src/styles/main.css` for each premium device's n
 Every premium accent must be unique, and any two must be at least 0.045 apart in OKLab in
 both themes. Identity must never rest on hue alone: each device's drawing differs too. These
 pairs do not yet meet the limit: Gluten and Crumbs, which share lavender, in both themes; and
-Toaster and Crust in the light theme.
+Toaster and Crust in the light theme. These distances were measured on the accents in
+`src/modules/ContentBrowser/presentations/components/Sidebar/InstrumentCard.tsx`; other places
+in the code use a different accent for some devices.
 
 Verify with: `manual` — compute the OKLab distance of every pair of premium accents in both themes
 
@@ -89,7 +91,8 @@ Verify with: `manual` — confirm Fermenter is sage (not mint), Dutch Oven is am
 
 - `src/styles/main.css` (per-device faceplate, window, and tab utilities)
 - `src/styles/tokens.css` (accent tokens)
-- the premium browser items and their drawings
+- `src/modules/ContentBrowser/presentations/components/Sidebar/InstrumentCard.tsx` (the premium
+  browser items' accents and their drawings)
 
 ## Dropped from sources
 

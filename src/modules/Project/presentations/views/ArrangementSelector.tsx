@@ -212,7 +212,7 @@ export const ArrangementSelector = (): ReactElement | null => {
                                             ref={inputRef}
                                             type="text"
                                             size="micro"
-                                            className="mx-2 my-1 h-5 min-w-0 flex-1 border-primary/50 bg-background/50 px-1"
+                                            className="mx-2 my-1 h-5 min-w-0 flex-1 border-lit/50 bg-background/50 px-1"
                                             value={editName}
                                             onChange={(event) => setEditName(event.target.value)}
                                             onKeyDown={(event) => {
@@ -243,7 +243,7 @@ export const ArrangementSelector = (): ReactElement | null => {
                                                 className={cn(
                                                     'flex-1 cursor-pointer rounded-sm px-2 py-1',
                                                     isActive
-                                                        ? 'bg-primary/10 text-primary font-medium'
+                                                        ? 'bg-lit/10 text-lit font-medium'
                                                         : 'hover:bg-accent/50 text-foreground transition-colors'
                                                 )}
                                                 onClick={() => handleSwitch(arr.id, arr.name)}

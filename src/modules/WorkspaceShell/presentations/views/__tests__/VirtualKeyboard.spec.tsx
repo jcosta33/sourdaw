@@ -861,8 +861,8 @@ describe('VirtualKeyboard', () => {
                 return open ? (
                     <FloatingDevicePanel
                         label="Sampler"
-                        labelColor="text-primary"
-                        borderColor="border-primary"
+                        labelColor="text-lit"
+                        borderColor="border-lit"
                         geometry={geometry}
                         setGeometry={setGeometry}
                         otherSurfaceOwnsEscape={() => false}

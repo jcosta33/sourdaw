@@ -64,7 +64,7 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
             return (
                 <Stack gap={1.5} className="min-w-32">
                     <Row justify="between">
-                        <span className="text-[9px] font-bold text-primary animate-pulse uppercase tracking-wider">
+                        <span className="text-[9px] font-bold text-lit animate-pulse uppercase tracking-wider">
                             Freezing...
                         </span>
                         <span className="text-[10px] text-muted-foreground tabular-nums">
@@ -74,7 +74,7 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                     <DawMeterBar
                         value={(track.freezeState.renderProgress ?? 0) * 100}
                         size="sm"
-                        fillClassName="bg-primary"
+                        fillClassName="bg-lit"
                     />
                     <Button
                         variant="ghost"

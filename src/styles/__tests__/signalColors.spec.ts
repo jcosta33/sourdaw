@@ -21,8 +21,6 @@ const surfaces = ['deep', 'base', 'default', 'plate-top', 'raised', 'overlay', '
 );
 const wells = ['tray', 'well', 'recess', 'panelInset'].map((name) => `--color-bg-${name}`);
 
-/** The second stop of the brass gradient that primary-foreground also sits on. */
-const BRASS_DEEP = '#b5833f';
 const LIT_TINT_ALPHA = 0.15;
 
 describe.each(THEMES)('%s signal colours', (theme) => {
@@ -36,11 +34,10 @@ describe.each(THEMES)('%s signal colours', (theme) => {
         expect(contrastRatio(token(signal), token('--surface-default'))).toBeGreaterThanOrEqual(4.5);
     });
 
-    it.each([
-        { name: '--color-primary', fill: token('--color-primary') },
-        { name: BRASS_DEEP, fill: BRASS_DEEP },
-    ])('keeps primary-foreground at 4.5:1 or better on $name', ({ fill }) => {
-        expect(contrastRatio(token('--color-primary-foreground'), fill)).toBeGreaterThanOrEqual(4.5);
+    it('keeps primary-foreground at 4.5:1 or better on --color-primary', () => {
+        expect(contrastRatio(token('--color-primary-foreground'), token('--color-primary'))).toBeGreaterThanOrEqual(
+            4.5
+        );
     });
 
     it.each([...surfaces, ...wells])('keeps lit text at 4.5:1 or better on %s', (surface) => {

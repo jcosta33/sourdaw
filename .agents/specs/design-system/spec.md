@@ -58,7 +58,8 @@ Verify with: `manual` — toggle each transport/track state and confirm it match
 
 ### AC-005 — Signal and state contrast meets WCAG AA
 
-Each signal and state color must meet a 4.5:1 contrast ratio against the default surface.
+Each signal and state color must meet a 4.5:1 contrast ratio against the default surface. Bypass
+is exempt: it uses the disabled text color to read as off.
 
 Verify with: `manual` — run a contrast checker on every signal/state token against `--surface-default`
 
@@ -203,7 +204,8 @@ Verify with: `manual` — inspect the stylesheet and confirm both `@utility` rec
 ### AC-022 — Border-tier and signal/state values come from the tokens
 
 `src/styles/tokens.css` must be the only source of the border-tier and signal/state color
-values. Tests hold their contrast and distance.
+values. Tests hold contrast and distance for the signal and state colors. The border tiers have no
+contrast or distance test.
 
 Verify with: `manual` — confirm the border-tier and signal/state colors resolve from `tokens.css` and that the token tests pass
 

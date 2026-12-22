@@ -1,13 +1,53 @@
 import { describe, expect, it } from 'vitest';
 
 import { stylesheetRules } from '../testing/mainStylesheetRules';
-import { contrastRatio, darkDeclarations, lightDeclarations, readThemeToken, THEMES } from '../testing/themeTokens';
+import { gradientSurfaceNames, surfaceBackdrops } from '../testing/surfaceBackdrops';
+import {
+    colorDistance,
+    contrastRatio,
+    darkDeclarations,
+    lightDeclarations,
+    mix,
+    readThemeToken,
+    THEMES,
+} from '../testing/themeTokens';
 
 const surfaces = ['deep', 'base', 'default', 'plate-top', 'raised', 'overlay', 'dialog'].map(
     (name) => `--surface-${name}`
 );
 const wells = ['tray', 'well', 'recess', 'panelInset'].map((name) => `--color-bg-${name}`);
 const textLevels = ['primary', 'secondary', 'tertiary'].map((name) => `--color-text-${name}`);
+
+// A scrollbar thumb carries no text, and the card header's gradient is a one-pixel rule.
+const gradientsWithoutText = ['daw-scrollbar-thumb', 'daw-analysis-card-header'];
+const textBearingGradientSurfaces = gradientSurfaceNames.filter((name) => !gradientsWithoutText.includes(name));
+
+describe('gradient surfaces', () => {
+    it('reads the shared surfaces that draw a gradient', () => {
+        expect(textBearingGradientSurfaces).toEqual(
+            expect.arrayContaining([
+                'daw-panel-surface',
+                'daw-inset-surface',
+                'daw-floating-surface',
+                'daw-header-band',
+                'daw-control-strip',
+                'daw-empty-state-surface',
+            ])
+        );
+    });
+
+    it.each(THEMES.flatMap((theme) => textBearingGradientSurfaces.map((surface) => ({ theme, surface }))))(
+        'keeps every text level at 4.5:1 or better on the $theme $surface backdrop',
+        ({ theme, surface }) => {
+            for (const backdrop of surfaceBackdrops(theme, surface)) {
+                for (const text of textLevels) {
+                    const ratio = contrastRatio(readThemeToken(theme, text), backdrop);
+                    expect(ratio, `${text} on ${backdrop}`).toBeGreaterThanOrEqual(4.5);
+                }
+            }
+        }
+    );
+});
 
 const declarationsFor = (selector: string): ReadonlyMap<string, string> => {
     const rule = stylesheetRules().find(
@@ -40,6 +80,12 @@ describe.each(THEMES)('%s surface contrast', (theme) => {
     it.each(textLevels)('keeps %s at 4.5:1 or better on the hover fill', (text) => {
         const fill = readThemeToken(theme, '--color-accent');
         expect(contrastRatio(readThemeToken(theme, text), fill)).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it('keeps the piano roll veil over skipped notes apart from the grid background', () => {
+        const grid = readThemeToken(theme, '--color-bg-overlay');
+        const veiled = mix(readThemeToken(theme, '--color-bg-tray'), grid, 0.55);
+        expect(colorDistance(veiled, grid)).toBeGreaterThanOrEqual(3);
     });
 });
 
