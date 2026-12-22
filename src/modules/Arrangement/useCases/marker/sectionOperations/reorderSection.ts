@@ -1,5 +1,32 @@
 import { markerStore } from '../../../stores/markerStore';
 
+type SectionSpan = { startBeat: number; endBeat: number };
+
+export function computeReorderedSectionPair(
+    current: SectionSpan,
+    neighbor: SectionSpan,
+    direction: 'left' | 'right'
+): { current: SectionSpan; neighbor: SectionSpan } {
+    const currentDuration = current.endBeat - current.startBeat;
+    const neighborDuration = neighbor.endBeat - neighbor.startBeat;
+
+    if (direction === 'left') {
+        const newCurrentStart = neighbor.startBeat;
+        const newNeighborStart = newCurrentStart + currentDuration;
+        return {
+            current: { startBeat: newCurrentStart, endBeat: newCurrentStart + currentDuration },
+            neighbor: { startBeat: newNeighborStart, endBeat: newNeighborStart + neighborDuration },
+        };
+    }
+
+    const newNeighborStart = current.startBeat;
+    const newCurrentStart = newNeighborStart + neighborDuration;
+    return {
+        current: { startBeat: newCurrentStart, endBeat: newCurrentStart + currentDuration },
+        neighbor: { startBeat: newNeighborStart, endBeat: newNeighborStart + neighborDuration },
+    };
+}
+
 export function reorderSection(sectionId: string, direction: 'left' | 'right'): void {
     const state = markerStore.value;
     if (!state) {
@@ -17,20 +44,9 @@ export function reorderSection(sectionId: string, direction: 'left' | 'right'): 
 
     const current = sections[index]!;
     const neighbor = sections[targetIndex]!;
-    const currentDuration = current.endBeat - current.startBeat;
-    const neighborDuration = neighbor.endBeat - neighbor.startBeat;
-
-    if (direction === 'left') {
-        const newCurrentStart = neighbor.startBeat;
-        const newNeighborStart = newCurrentStart + currentDuration;
-        sections[targetIndex] = { ...current, startBeat: newCurrentStart, endBeat: newCurrentStart + currentDuration };
-        sections[index] = { ...neighbor, startBeat: newNeighborStart, endBeat: newNeighborStart + neighborDuration };
-    } else {
-        const newNeighborStart = current.startBeat;
-        const newCurrentStart = newNeighborStart + neighborDuration;
-        sections[index] = { ...neighbor, startBeat: newNeighborStart, endBeat: newNeighborStart + neighborDuration };
-        sections[targetIndex] = { ...current, startBeat: newCurrentStart, endBeat: newCurrentStart + currentDuration };
-    }
+    const reordered = computeReorderedSectionPair(current, neighbor, direction);
+    sections[targetIndex] = { ...current, ...reordered.current };
+    sections[index] = { ...neighbor, ...reordered.neighbor };
 
     markerStore.set({ ...state, sections });
 }

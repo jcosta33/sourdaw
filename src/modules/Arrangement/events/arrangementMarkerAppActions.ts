@@ -35,8 +35,8 @@ export type ArrangementMarkerAppAction =
     | { type: 'removeSection'; payload: { sectionId: string } }
     | { type: 'renameSection'; payload: { sectionId: string; name: string } }
     | { type: 'renameMarker'; payload: { markerId: string; name: string } }
-    | { type: 'moveMarker'; payload: { markerId: string; beat: number } }
-    | { type: 'moveSection'; payload: { sectionId: string; startBeat: number } }
+    | { type: 'moveMarker'; payload: { markerId: string; beat: number; expectedBeat?: number } }
+    | { type: 'moveSection'; payload: { sectionId: string; startBeat: number; expectedStartBeat?: number } }
     | { type: 'resizeSection'; payload: { sectionId: string; startBeat: number; endBeat: number } }
     | { type: 'setSectionColor'; payload: { sectionId: string; color: string } }
     | { type: 'reorderSection'; payload: { sectionId: string; direction: 'left' | 'right' } }
@@ -46,7 +46,16 @@ export type ArrangementMarkerAppAction =
            *  list still allows, its position. Recorded as its own undo entry when
            *  reverted from Action History; never invoked directly. */
           type: 'restoreSectionBeats';
-          payload: { sections: Array<{ sectionId: string; startBeat: number; endBeat: number; index: number }> };
+          payload: {
+              sections: Array<{
+                  sectionId: string;
+                  startBeat: number;
+                  endBeat: number;
+                  index: number;
+                  expectedStartBeat?: number;
+                  expectedEndBeat?: number;
+              }>;
+          };
       };
 
 declare module '#/utils/handlerContract' {

@@ -4,15 +4,18 @@ vi.mock('../../../useCases/marker/markerOperations/renameMarker', () => ({
     renameMarker: vi.fn(),
 }));
 
-vi.mock('../../../useCases/marker/markerOperations/moveMarker', () => ({
+vi.mock('../../../useCases/marker/markerOperations/moveMarker', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../useCases/marker/markerOperations/moveMarker')>()),
     moveMarker: vi.fn(),
 }));
 
-vi.mock('../../../useCases/marker/sectionOperations/moveSection', () => ({
+vi.mock('../../../useCases/marker/sectionOperations/moveSection', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../useCases/marker/sectionOperations/moveSection')>()),
     moveSection: vi.fn(),
 }));
 
-vi.mock('../../../useCases/marker/sectionOperations/resizeSection', () => ({
+vi.mock('../../../useCases/marker/sectionOperations/resizeSection', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../useCases/marker/sectionOperations/resizeSection')>()),
     resizeSection: vi.fn(),
 }));
 
@@ -20,7 +23,8 @@ vi.mock('../../../useCases/marker/sectionOperations/setSectionColor', () => ({
     setSectionColor: vi.fn(),
 }));
 
-vi.mock('../../../useCases/marker/sectionOperations/reorderSection', () => ({
+vi.mock('../../../useCases/marker/sectionOperations/reorderSection', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../useCases/marker/sectionOperations/reorderSection')>()),
     reorderSection: vi.fn(),
 }));
 
@@ -78,40 +82,88 @@ describe('handleRenameMarker', () => {
 });
 
 describe('handleMoveMarker', () => {
+    it('declares canReportConflict', () => {
+        expect(handleMoveMarker.canReportConflict).toBe(true);
+    });
+
     it('executes the move', async () => {
         await handleMoveMarker.execute({ type: 'moveMarker', payload: { markerId: 'm1', beat: 15 } });
         expect(moveMarker).toHaveBeenCalledWith('m1', 15);
     });
 
-    it('inverts onto the captured prior beat', () => {
+    it('refuses with conflict when expectedBeat diverges from the live marker', async () => {
+        mockedGetMarkerState.mockReturnValue({
+            markers: [{ id: 'm1', beat: 12, name: 'Intro', color: '#f00' }],
+            sections: [],
+        });
+        const result = await handleMoveMarker.execute({
+            type: 'moveMarker',
+            payload: { markerId: 'm1', beat: 10, expectedBeat: 15 },
+        });
+        expect(result).toEqual({ status: 'conflict' });
+        expect(moveMarker).not.toHaveBeenCalled();
+    });
+
+    it('inverts onto the captured prior beat with expectedBeat guards for undo and redo', () => {
         mockedGetMarkerState.mockReturnValue({
             markers: [{ id: 'm1', beat: 10, name: 'Intro', color: '#f00' }],
             sections: [],
         });
-        const { inverseAction } = handleMoveMarker.describe({
+        const { inverseAction, redoAction } = handleMoveMarker.describe({
             type: 'moveMarker',
             payload: { markerId: 'm1', beat: 15 },
         });
-        expect(inverseAction).toEqual({ type: 'moveMarker', payload: { markerId: 'm1', beat: 10 } });
+        expect(inverseAction).toEqual({
+            type: 'moveMarker',
+            payload: { markerId: 'm1', beat: 10, expectedBeat: 15 },
+        });
+        expect(redoAction).toEqual({
+            type: 'moveMarker',
+            payload: { markerId: 'm1', beat: 15, expectedBeat: 10 },
+        });
     });
 });
 
 describe('handleMoveSection', () => {
+    it('declares canReportConflict', () => {
+        expect(handleMoveSection.canReportConflict).toBe(true);
+    });
+
     it('executes the move', async () => {
         await handleMoveSection.execute({ type: 'moveSection', payload: { sectionId: 's1', startBeat: 4 } });
         expect(moveSection).toHaveBeenCalledWith('s1', 4);
     });
 
-    it('inverts onto the captured prior start, which restores the whole section (duration is kept)', () => {
+    it('refuses with conflict when expectedStartBeat diverges from the live section', async () => {
+        mockedGetMarkerState.mockReturnValue({
+            markers: [],
+            sections: [{ id: 's1', startBeat: 12, endBeat: 28, name: 'Verse', color: '#111' }],
+        });
+        const result = await handleMoveSection.execute({
+            type: 'moveSection',
+            payload: { sectionId: 's1', startBeat: 0, expectedStartBeat: 4 },
+        });
+        expect(result).toEqual({ status: 'conflict' });
+        expect(moveSection).not.toHaveBeenCalled();
+    });
+
+    it('inverts onto the captured prior start with expectedStartBeat guards (duration is kept)', () => {
         mockedGetMarkerState.mockReturnValue({
             markers: [],
             sections: [{ id: 's1', startBeat: 0, endBeat: 16, name: 'Verse', color: '#111' }],
         });
-        const { inverseAction } = handleMoveSection.describe({
+        const { inverseAction, redoAction } = handleMoveSection.describe({
             type: 'moveSection',
             payload: { sectionId: 's1', startBeat: 4 },
         });
-        expect(inverseAction).toEqual({ type: 'moveSection', payload: { sectionId: 's1', startBeat: 0 } });
+        expect(inverseAction).toEqual({
+            type: 'moveSection',
+            payload: { sectionId: 's1', startBeat: 0, expectedStartBeat: 4 },
+        });
+        expect(redoAction).toEqual({
+            type: 'moveSection',
+            payload: { sectionId: 's1', startBeat: 4, expectedStartBeat: 0 },
+        });
     });
 });
 
@@ -124,7 +176,7 @@ describe('handleResizeSection', () => {
         expect(resizeSection).toHaveBeenCalledWith('s1', 2, 20);
     });
 
-    it('inverts onto an exact restore of the prior range at its list position', () => {
+    it('inverts onto an exact restore of the prior range with expected beat guards for undo and redo', () => {
         mockedGetMarkerState.mockReturnValue({
             markers: [],
             sections: [
@@ -132,13 +184,39 @@ describe('handleResizeSection', () => {
                 { id: 's1', startBeat: 8.5, endBeat: 16.25, name: 'Verse', color: '#111' },
             ],
         });
-        const { inverseAction } = handleResizeSection.describe({
+        const { inverseAction, redoAction } = handleResizeSection.describe({
             type: 'resizeSection',
             payload: { sectionId: 's1', startBeat: 10, endBeat: 20 },
         });
         expect(inverseAction).toEqual({
             type: 'restoreSectionBeats',
-            payload: { sections: [{ sectionId: 's1', startBeat: 8.5, endBeat: 16.25, index: 1 }] },
+            payload: {
+                sections: [
+                    {
+                        sectionId: 's1',
+                        startBeat: 8.5,
+                        endBeat: 16.25,
+                        index: 1,
+                        expectedStartBeat: 10,
+                        expectedEndBeat: 20,
+                    },
+                ],
+            },
+        });
+        expect(redoAction).toEqual({
+            type: 'restoreSectionBeats',
+            payload: {
+                sections: [
+                    {
+                        sectionId: 's1',
+                        startBeat: 10,
+                        endBeat: 20,
+                        index: 1,
+                        expectedStartBeat: 8.5,
+                        expectedEndBeat: 16.25,
+                    },
+                ],
+            },
         });
     });
 });
@@ -156,15 +234,86 @@ describe('handleRestoreSectionBeats', () => {
             },
         });
 
-    it('inverts onto the current spans and list positions, in payload order', () => {
+    it('declares canReportConflict', () => {
+        expect(handleRestoreSectionBeats.canReportConflict).toBe(true);
+    });
+
+    it('refuses with conflict when any expected section span diverges', async () => {
         mockedGetMarkerState.mockReturnValue({ markers: [], sections: liveSections });
 
-        expect(describeRestore(['s2', 's1']).inverseAction).toEqual({
+        const result = await handleRestoreSectionBeats.execute({
             type: 'restoreSectionBeats',
             payload: {
                 sections: [
-                    { sectionId: 's2', startBeat: 8.5, endBeat: 16.25, index: 1 },
-                    { sectionId: 's1', startBeat: 0, endBeat: 8, index: 0 },
+                    {
+                        sectionId: 's1',
+                        startBeat: 0,
+                        endBeat: 8,
+                        index: 0,
+                        expectedStartBeat: 0,
+                        expectedEndBeat: 8,
+                    },
+                    {
+                        sectionId: 's2',
+                        startBeat: 16,
+                        endBeat: 24,
+                        index: 1,
+                        expectedStartBeat: 8.5,
+                        expectedEndBeat: 20,
+                    },
+                ],
+            },
+        });
+        expect(result).toEqual({ status: 'conflict' });
+    });
+
+    it('inverts onto the current spans and list positions with expected guards, in payload order', () => {
+        mockedGetMarkerState.mockReturnValue({ markers: [], sections: liveSections });
+
+        const { inverseAction, redoAction } = describeRestore(['s2', 's1']);
+        expect(inverseAction).toEqual({
+            type: 'restoreSectionBeats',
+            payload: {
+                sections: [
+                    {
+                        sectionId: 's2',
+                        startBeat: 8.5,
+                        endBeat: 16.25,
+                        index: 1,
+                        expectedStartBeat: 40,
+                        expectedEndBeat: 48,
+                    },
+                    {
+                        sectionId: 's1',
+                        startBeat: 0,
+                        endBeat: 8,
+                        index: 0,
+                        expectedStartBeat: 40,
+                        expectedEndBeat: 48,
+                    },
+                ],
+            },
+        });
+        expect(redoAction).toEqual({
+            type: 'restoreSectionBeats',
+            payload: {
+                sections: [
+                    {
+                        sectionId: 's2',
+                        startBeat: 40,
+                        endBeat: 48,
+                        index: 0,
+                        expectedStartBeat: 8.5,
+                        expectedEndBeat: 16.25,
+                    },
+                    {
+                        sectionId: 's1',
+                        startBeat: 40,
+                        endBeat: 48,
+                        index: 1,
+                        expectedStartBeat: 0,
+                        expectedEndBeat: 8,
+                    },
                 ],
             },
         });
@@ -175,7 +324,18 @@ describe('handleRestoreSectionBeats', () => {
 
         expect(describeRestore(['gone', 's2']).inverseAction).toEqual({
             type: 'restoreSectionBeats',
-            payload: { sections: [{ sectionId: 's2', startBeat: 8.5, endBeat: 16.25, index: 1 }] },
+            payload: {
+                sections: [
+                    {
+                        sectionId: 's2',
+                        startBeat: 8.5,
+                        endBeat: 16.25,
+                        index: 1,
+                        expectedStartBeat: 40,
+                        expectedEndBeat: 48,
+                    },
+                ],
+            },
         });
     });
 
@@ -221,7 +381,7 @@ describe('handleReorderSection', () => {
 
     it('inverts a contiguous swap onto both sections’ exact pre-reorder beats', () => {
         mockedGetMarkerState.mockReturnValue({ markers: [], sections: contiguousSections });
-        const { inverseAction } = handleReorderSection.describe({
+        const { inverseAction, redoAction } = handleReorderSection.describe({
             type: 'reorderSection',
             payload: { sectionId: 's1', direction: 'right' },
         });
@@ -229,8 +389,45 @@ describe('handleReorderSection', () => {
             type: 'restoreSectionBeats',
             payload: {
                 sections: [
-                    { sectionId: 's1', startBeat: 0, endBeat: 16, index: 0 },
-                    { sectionId: 's2', startBeat: 16, endBeat: 32, index: 1 },
+                    {
+                        sectionId: 's1',
+                        startBeat: 0,
+                        endBeat: 16,
+                        index: 0,
+                        expectedStartBeat: 16,
+                        expectedEndBeat: 32,
+                    },
+                    {
+                        sectionId: 's2',
+                        startBeat: 16,
+                        endBeat: 32,
+                        index: 1,
+                        expectedStartBeat: 0,
+                        expectedEndBeat: 16,
+                    },
+                ],
+            },
+        });
+        expect(redoAction).toEqual({
+            type: 'restoreSectionBeats',
+            payload: {
+                sections: [
+                    {
+                        sectionId: 's1',
+                        startBeat: 16,
+                        endBeat: 32,
+                        index: 1,
+                        expectedStartBeat: 0,
+                        expectedEndBeat: 16,
+                    },
+                    {
+                        sectionId: 's2',
+                        startBeat: 0,
+                        endBeat: 16,
+                        index: 0,
+                        expectedStartBeat: 16,
+                        expectedEndBeat: 32,
+                    },
                 ],
             },
         });
@@ -252,8 +449,22 @@ describe('handleReorderSection', () => {
             type: 'restoreSectionBeats',
             payload: {
                 sections: [
-                    { sectionId: 's1', startBeat: 0, endBeat: 16, index: 0 },
-                    { sectionId: 's2', startBeat: 24, endBeat: 40, index: 1 },
+                    {
+                        sectionId: 's1',
+                        startBeat: 0,
+                        endBeat: 16,
+                        index: 0,
+                        expectedStartBeat: 16,
+                        expectedEndBeat: 32,
+                    },
+                    {
+                        sectionId: 's2',
+                        startBeat: 24,
+                        endBeat: 40,
+                        index: 1,
+                        expectedStartBeat: 0,
+                        expectedEndBeat: 16,
+                    },
                 ],
             },
         });
@@ -275,8 +486,22 @@ describe('handleReorderSection', () => {
             type: 'restoreSectionBeats',
             payload: {
                 sections: [
-                    { sectionId: 's1', startBeat: 0.1, endBeat: 16.3, index: 0 },
-                    { sectionId: 's2', startBeat: 16.3, endBeat: 32.5, index: 1 },
+                    {
+                        sectionId: 's1',
+                        startBeat: 0.1,
+                        endBeat: 16.3,
+                        index: 0,
+                        expectedStartBeat: 0.1 + (32.5 - 16.3),
+                        expectedEndBeat: 0.1 + (32.5 - 16.3) + (16.3 - 0.1),
+                    },
+                    {
+                        sectionId: 's2',
+                        startBeat: 16.3,
+                        endBeat: 32.5,
+                        index: 1,
+                        expectedStartBeat: 0.1,
+                        expectedEndBeat: 0.1 + (32.5 - 16.3),
+                    },
                 ],
             },
         });
@@ -292,8 +517,22 @@ describe('handleReorderSection', () => {
             type: 'restoreSectionBeats',
             payload: {
                 sections: [
-                    { sectionId: 's2', startBeat: 16, endBeat: 32, index: 1 },
-                    { sectionId: 's1', startBeat: 0, endBeat: 16, index: 0 },
+                    {
+                        sectionId: 's2',
+                        startBeat: 16,
+                        endBeat: 32,
+                        index: 1,
+                        expectedStartBeat: 0,
+                        expectedEndBeat: 16,
+                    },
+                    {
+                        sectionId: 's1',
+                        startBeat: 0,
+                        endBeat: 16,
+                        index: 0,
+                        expectedStartBeat: 16,
+                        expectedEndBeat: 32,
+                    },
                 ],
             },
         });

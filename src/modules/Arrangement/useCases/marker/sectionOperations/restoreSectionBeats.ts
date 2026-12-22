@@ -17,16 +17,15 @@ type SectionBeats = { sectionId: string; startBeat: number; endBeat: number; ind
  * a refused slot never evicts a section that stays and one slot never carries
  * two restorations.
  */
-export function restoreSectionBeats(restorations: ReadonlyArray<SectionBeats>): void {
-    const state = markerStore.value;
-    if (!state) {
-        return;
-    }
+export function applyRestoredSectionBeats(
+    sections: readonly ArrangementSection[],
+    restorations: ReadonlyArray<SectionBeats>
+): ArrangementSection[] | null {
     const namedSectionIds = new Set(restorations.map((restoration) => restoration.sectionId));
     const restorationBySectionId = new Map(
         restorations.map((restoration) => [restoration.sectionId, restoration] as const)
     );
-    const liveIndexBySectionId = new Map(state.sections.map((section, index) => [section.id, index] as const));
+    const liveIndexBySectionId = new Map(sections.map((section, index) => [section.id, index] as const));
 
     // One inverse records distinct slots; a duplicate (never produced today)
     // pins the later claimant to its live slot so the slot stays single-claimed.
@@ -52,7 +51,7 @@ export function restoreSectionBeats(restorations: ReadonlyArray<SectionBeats>): 
         if (restoration === undefined || pinnedToLiveSlot.has(sectionId)) {
             return false;
         }
-        const occupant = state.sections[restoration.index];
+        const occupant = sections[restoration.index];
         if (occupant === undefined || occupant.id === sectionId || !namedSectionIds.has(occupant.id)) {
             return false;
         }
@@ -66,14 +65,23 @@ export function restoreSectionBeats(restorations: ReadonlyArray<SectionBeats>): 
             continue;
         }
         const slot = vacatesLiveSlot(restoration.sectionId, new Set()) ? restoration.index : liveIndex;
-        const live = state.sections[liveIndex]!;
+        const live = sections[liveIndex]!;
         restoredBySlot.set(slot, { ...live, startBeat: restoration.startBeat, endBeat: restoration.endBeat });
     }
     if (restoredBySlot.size === 0) {
+        return null;
+    }
+    return sections.map((section, index) => restoredBySlot.get(index) ?? section);
+}
+
+export function restoreSectionBeats(restorations: ReadonlyArray<SectionBeats>): void {
+    const state = markerStore.value;
+    if (!state) {
         return;
     }
-    markerStore.set({
-        ...state,
-        sections: state.sections.map((section, index) => restoredBySlot.get(index) ?? section),
-    });
+    const sections = applyRestoredSectionBeats(state.sections, restorations);
+    if (!sections) {
+        return;
+    }
+    markerStore.set({ ...state, sections });
 }
