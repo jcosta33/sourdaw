@@ -103,6 +103,17 @@ describe('ControlGallery', () => {
         expect(screen.getByText(/RECORDING/)).toBeInTheDocument();
     });
 
+    it('shows solo, mute, record and monitor latches lit side by side', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+        const latches = within(screen.getByRole('group', { name: 'Lit latches' })).getAllByRole('button');
+
+        expect(latches.map((latch) => latch.textContent)).toEqual(['S', 'M', 'R', 'O']);
+        for (const latch of latches) {
+            expect(latch).toHaveAttribute('data-active', 'true');
+            expect(latch).toHaveClass('daw-key-on');
+        }
+    });
+
     it('keeps interactions local and exposes visible state changes', () => {
         render(<ControlGallery tokenCss={tokenSource} />);
         const toggle = screen.getByRole('button', { name: 'Gallery bypass' });

@@ -50,6 +50,12 @@ const BUTTON_VARIANTS = [
 ] as const;
 const BUTTON_SIZES = ['xs', 'sm', 'default', 'lg'] as const;
 const LATCH_VARIANTS = ['lit', 'solo', 'mute', 'record', 'play', 'primary'] as const;
+const LIT_LATCHES = [
+    { variant: 'solo', label: 'S', name: 'Latched solo' },
+    { variant: 'mute', label: 'M', name: 'Latched mute' },
+    { variant: 'record', label: 'R', name: 'Latched record' },
+    { variant: 'play', label: 'O', name: 'Latched monitor' },
+] as const;
 const CHIP_SHAPES = ['pill', 'soft'] as const;
 
 type DesignToken = { name: string; darkValue: string | undefined; lightValue: string | undefined };
@@ -211,6 +217,14 @@ function ButtonGallery(): ReactElement {
 function LatchGallery(): ReactElement {
     return (
         <GallerySection title="Latch button">
+            {/* The four meanings lit side by side, with the labels the app gives them, to compare their colours. */}
+            <div role="group" aria-label="Lit latches" className="flex items-center gap-2">
+                {LIT_LATCHES.map(({ variant, label, name }) => (
+                    <LatchButton key={variant} variant={variant} size="icon-sm" active aria-pressed aria-label={name}>
+                        {label}
+                    </LatchButton>
+                ))}
+            </div>
             {LATCH_VARIANTS.map((variant) => (
                 <div key={variant} className="flex items-center gap-2">
                     <LatchButton variant={variant}>{variant}</LatchButton>
