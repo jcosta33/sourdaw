@@ -218,6 +218,10 @@ function regionCutWindow(playback: ClipPlaybackProjection, sampleRate: number): 
     }
     const parentFrames = secondsToFrames(playback.playDuration, sampleRate);
     const toFrame = Math.min(parentFrames, secondsToFrames(playback.cutAfterSec, sampleRate));
+    // The engine refuses an empty window and declines the whole render; a playback this short has no frames to cut.
+    if (toFrame === 0) {
+        return {};
+    }
     return {
         window: {
             fromFrame: 0,

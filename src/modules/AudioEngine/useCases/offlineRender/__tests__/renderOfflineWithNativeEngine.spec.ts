@@ -1597,6 +1597,7 @@ describe('renderOfflineWithNativeEngine — audio clips end at the region end', 
     afterEach(() => {
         audioBufferCache.remove(BUFFER_ID);
         vi.unstubAllGlobals();
+        vi.mocked(getCompensationDelay).mockReturnValue(0);
     });
 
     /** The [start, length] of every clip sent for one audio clip over beats 2-4 (1 s to 2 s at 120 BPM), rendered over 8 s. */
@@ -1607,14 +1608,20 @@ describe('renderOfflineWithNativeEngine — audio clips end at the region end', 
 
     async function scheduledPlaybacks(
         regionEndSeconds: number,
-        beats: { startBeat: number; endBeat: number; fadeInBeats: number; fadeOutBeats: number } = {
+        clipFields: Pick<Clip, 'startBeat' | 'endBeat' | 'fadeInBeats' | 'fadeOutBeats'> & Partial<Clip> = {
             startBeat: 2,
             endBeat: 4,
             fadeInBeats: 0,
             fadeOutBeats: 0,
+        },
+        timeline: Pick<NativeOfflineRenderInput, 'sampleRate' | 'defaultTempo' | 'projectPpqEndpoints'> = {
+            sampleRate: 48_000,
+            defaultTempo: 120,
+            projectPpqEndpoints: halfSecondPerBeat,
         }
     ) {
-        const { transport, commands } = capturingTransport(FRAMES, { acceptsSamples: true });
+        const frameCount = timeline.sampleRate * 8;
+        const { transport, commands } = capturingTransport(frameCount, { acceptsSamples: true });
         const audio = createTrack({
             id: 'audio-1',
             name: 'Vocals',
@@ -1625,7 +1632,7 @@ describe('renderOfflineWithNativeEngine — audio clips end at the region end', 
                     name: 'clip-audio',
                     type: 'audio',
                     audioBufferId: BUFFER_ID,
-                    ...beats,
+                    ...clipFields,
                     gain: 1,
                     color: '#00ff00',
                     locked: false,
@@ -1635,14 +1642,12 @@ describe('renderOfflineWithNativeEngine — audio clips end at the region end', 
         });
         const result = await renderOfflineWithNativeEngine({
             transport,
-            sampleRate: 48_000,
-            frameCount: FRAMES,
-            durationSeconds: FRAMES / 48_000,
+            ...timeline,
+            frameCount,
+            durationSeconds: frameCount / timeline.sampleRate,
             regionEndSeconds,
             masterGainValue: 1,
-            defaultTempo: 120,
             changes: [],
-            projectPpqEndpoints: halfSecondPerBeat,
             resolveTempoAtBeat: ({ defaultTempo }) => defaultTempo,
             renderableTracks: [audio],
             scheduledTracks: [audio],
@@ -1696,5 +1701,59 @@ describe('renderOfflineWithNativeEngine — audio clips end at the region end', 
 
     it('sends no clip that starts at or after the region end', async () => {
         expect(await scheduledClips(1)).toEqual([]);
+    });
+
+    it('windows only the pass a region end cuts in a looped clip', async () => {
+        const playbacks = await scheduledPlaybacks(1.25, {
+            startBeat: 0,
+            endBeat: 4,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            loopEnabled: true,
+            loopLength: 1,
+        });
+
+        expect(playbacks.map((playback) => playback.startTime)).toEqual([0, 0.5, 1]);
+        expect(playbacks.map((playback) => playback.window)).toEqual([
+            undefined,
+            undefined,
+            { fromFrame: 0, toFrame: 12_000, atFrame: 48_000, sampleRate: 48_000, closingFadeFrames: 144 },
+        ]);
+    });
+
+    it('sends no window for a playback under half a frame at the region end', async () => {
+        vi.mocked(getCompensationDelay).mockReturnValue(0.25);
+        const wholeFrameBeats: NativeOfflineRenderInput['projectPpqEndpoints'] = ({ startPpq, endPpq, sampleRate }) => {
+            const startSamples = Math.round(startPpq * 0.625 * sampleRate);
+            const endSamples = Math.round(endPpq * 0.625 * sampleRate);
+            return {
+                startSamples,
+                endSamples,
+                durationSamples: endSamples - startSamples,
+                startSeconds: startSamples / sampleRate,
+                endSeconds: endSamples / sampleRate,
+                durationSeconds: (endSamples - startSamples) / sampleRate,
+            };
+        };
+
+        // The loop's second playback is what a negative source start leaves of its segment: under half a frame,
+        // beginning 60 us before the delayed region end.
+        const playbacks = await scheduledPlaybacks(
+            2.81255717,
+            {
+                startBeat: 3,
+                endBeat: 7.5,
+                fadeInBeats: 0,
+                fadeOutBeats: 0,
+                loopEnabled: true,
+                loopLength: 1.5,
+                loopOriginBeat: 2.55,
+            },
+            { sampleRate: 22_050, defaultTempo: 96, projectPpqEndpoints: wholeFrameBeats }
+        );
+
+        const slivers = playbacks.filter((playback) => playback.durationSeconds * 22_050 < 0.5);
+        expect(slivers).not.toEqual([]);
+        expect(playbacks.filter((playback) => playback.window?.toFrame === 0)).toEqual([]);
     });
 });
