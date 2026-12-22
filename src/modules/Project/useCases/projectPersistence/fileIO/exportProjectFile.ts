@@ -86,6 +86,24 @@ function reportRefusal(reason: ExportRefusal): 'refused' {
     return 'refused';
 }
 
+/** Why the open stores are not the project that was asked for, read right before the snapshot. */
+function refusalBeforeSnapshot(selection: OpenSelection): ExportRefusal | null {
+    // A load that failed halfway leaves emptied stores under the old name.
+    // Checked first, because a failed replacement can leave `loading` set.
+    if (projectLoadFailureStore.value !== null) {
+        return 'load-failed';
+    }
+    // A switch replaces the documents before it hydrates the stores, so a
+    // snapshot taken in between could hold an emptied project.
+    if (projectStore.value?.loading) {
+        return 'not-ready';
+    }
+    if (!isStillOpen(selection)) {
+        return 'project-changed';
+    }
+    return null;
+}
+
 /**
  * Pack the audio and original media of a snapshot. Edits, saves and synced
  * changes made meanwhile neither stop it nor reach it; opening another project
@@ -195,18 +213,9 @@ export async function exportProjectFile(): Promise<ExportProjectFileOutcome> {
         const pluginEditsAtCapture = pluginStateEditCount.read();
         const everyPluginCaptured = await captureEveryPluginState();
 
-        // A load that failed halfway leaves emptied stores under the old name.
-        // Checked first, because a failed replacement can leave `loading` set.
-        if (projectLoadFailureStore.value !== null) {
-            return reportRefusal('load-failed');
-        }
-        // A switch replaces the documents before it hydrates the stores, so a
-        // snapshot taken in between could hold an emptied project.
-        if (projectStore.value?.loading) {
-            return reportRefusal('not-ready');
-        }
-        if (!isStillOpen(selection)) {
-            return reportRefusal('project-changed');
+        const refusal = refusalBeforeSnapshot(selection);
+        if (refusal) {
+            return reportRefusal(refusal);
         }
         const capture = captureProjectSnapshot();
         if (capture.status === 'refused') {
