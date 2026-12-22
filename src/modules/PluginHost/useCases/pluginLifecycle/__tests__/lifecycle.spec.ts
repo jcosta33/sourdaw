@@ -39,6 +39,8 @@ async function flushLifecycleTurns(): Promise<void> {
     }
 }
 
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
+
 vi.mock('../../../repositories/pluginBridge/loadPlugin', () => ({
     loadPlugin: mocks.loadPluginRepo,
 }));

@@ -249,6 +249,11 @@ async function transact<TRefusal extends BranchStateRefusal>(
     return outcome.status === 'lock-unavailable' ? { status: 'refused', reason: 'lock-unavailable' } : outcome.value;
 }
 
+/** A live collaboration session other than this instance's own holds the list. */
+function isForeignSession(session: BranchStateEnvelope['session']): boolean {
+    return session !== null && session.owner !== ownSession?.owner;
+}
+
 function decideCommit(
     envelope: BranchStateEnvelope,
     expectedRevision: number,
@@ -265,19 +270,14 @@ function decideCommit(
         return { kind: 'refuse', reason: 'conflict' };
     }
 
-    const session = envelope.session;
-    if (session === null) {
-        return { kind: 'write', next: advance(envelope, { current: next, session: null }) };
-    }
-    if (session.owner === ownSession?.owner) {
-        return { kind: 'write', next: advance(envelope, { current: next, session }) };
-    }
-
     // Another instance's collaboration session owns the envelope. A live
     // session keeps ownership until it ends; an abandoned session's backup is
     // restored at boot once its lifetime lock is free, never overwritten by a
     // local commit.
-    return { kind: 'refuse', reason: 'session-active' };
+    if (isForeignSession(envelope.session)) {
+        return { kind: 'refuse', reason: 'session-active' };
+    }
+    return { kind: 'write', next: advance(envelope, { current: next, session: envelope.session }) };
 }
 
 /**
@@ -828,6 +828,20 @@ export const branchStateAuthority = {
             () => undefined,
             () => undefined
         );
+    },
+
+    /**
+     * Whether an ordinary commit is refused because a reset is pending or another
+     * instance's session holds the list. An unreadable list counts, since no
+     * commit can be made against it either.
+     */
+    isListOwnedElsewhere(): boolean {
+        const observed = observeEnvelope();
+        if (observed.status === 'storage-unavailable') {
+            return true;
+        }
+        const envelope = observed.envelope;
+        return envelope !== null && (envelope.reset !== null || isForeignSession(envelope.session));
     },
 
     /**
