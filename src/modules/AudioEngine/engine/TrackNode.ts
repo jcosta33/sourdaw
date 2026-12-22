@@ -195,6 +195,7 @@ type PendingDeviceLoad = {
     parameterIds: readonly string[];
     parameterWrites: PendingParameterWrite[];
     parameterReceipts: Map<string, DeviceParameterWriteReceipt>;
+    receiptsDrained: boolean;
     loadPromise?: Promise<unknown>;
     placeholder?: BuiltinDeviceNode;
     readinessToken: DeviceReadinessToken;
@@ -897,6 +898,7 @@ export class TrackNode {
     }
 
     private drainPendingPromotionReceipts(deviceId: string, pendingLoad: PendingDeviceLoad): boolean {
+        pendingLoad.receiptsDrained = true;
         if (pendingLoad.parameterReceipts.size === 0) {
             return true;
         }
@@ -1060,6 +1062,7 @@ export class TrackNode {
         pendingLoad.resolved = true;
         this._failedDeviceLoads.delete(deviceId);
         discardPendingParameterWrites(pendingLoad.parameterWrites);
+        pendingLoad.parameterReceipts.clear();
         this.deps.readinessDiagnostics.markNodeReady({ token: pendingLoad.readinessToken });
         this._pendingGraphReadinessTokens.add(pendingLoad.readinessToken);
         this.scheduleRebuildChain();
@@ -1367,6 +1370,7 @@ export class TrackNode {
                     parameterIds: Object.freeze([...parameterIds]),
                     parameterWrites: [],
                     parameterReceipts: new Map(),
+                    receiptsDrained: false,
                     readinessToken,
                     resolved: false,
                 };
@@ -1648,6 +1652,7 @@ export class TrackNode {
         if (pendingLoad && !pendingLoad.resolved && dn === pendingLoad.placeholder) {
             // The generic placeholder already retains one receipt per actual queued write.
             if (
+                !pendingLoad.receiptsDrained &&
                 !pendingLoad.parameterWrites.some((write) => 'name' in write && write.name === paramId) &&
                 receipt.pending()
             ) {

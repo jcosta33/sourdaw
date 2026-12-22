@@ -1801,7 +1801,7 @@ describe('TrackNode — metering, devices, sends, and teardown', () => {
             expect(loadedA.dispose).toHaveBeenCalledTimes(1);
         });
 
-        it('does not stamp an unapplied write reentered by setBypass on a descriptor-owned placeholder', () => {
+        it('does not stamp or leak pending ownership for an unapplied write reentered by setBypass on a descriptor-owned placeholder', () => {
             const queued: Array<[string, number]> = [];
             const deferred = installDeferredWasmDevice({
                 controller: {
@@ -1818,7 +1818,6 @@ describe('TrackNode — metering, devices, sends, and teardown', () => {
             const track = new TrackNode('t1', makeDeps(ctx));
             track.addDevice('wasm-1', 'levain');
             const initial = captureDeviceParameterRuntimeWriteAuthority('t1', 'wasm-1', 'gain');
-            const newer = captureDeviceParameterRuntimeWriteAuthority('t1', 'wasm-1', 'gain');
             const sequenceKey = JSON.stringify(['t1', 'wasm-1', 'gain']);
             withDeviceParameterRuntimeWriteOwner('t1', 'wasm-1', 'gain', initial.owner, () =>
                 track.updateParam('wasm-1', 'gain', 0.25)
@@ -1828,10 +1827,17 @@ describe('TrackNode — metering, devices, sends, and teardown', () => {
             const loaded = createLoadedDevice();
             let sequenceBeforeReentry: number | undefined;
             let sequenceAfterReentry: number | undefined;
+            let newer: ReturnType<typeof captureDeviceParameterRuntimeWriteAuthority> | undefined;
+            let otherParam: ReturnType<typeof captureDeviceParameterRuntimeWriteAuthority> | undefined;
             loaded.controller.setBypass.mockImplementation(() => {
                 sequenceBeforeReentry = deviceParameterRuntimeWriteSequences.get(sequenceKey);
+                newer = captureDeviceParameterRuntimeWriteAuthority('t1', 'wasm-1', 'gain');
+                otherParam = captureDeviceParameterRuntimeWriteAuthority('t1', 'wasm-1', 'tone');
                 withDeviceParameterRuntimeWriteOwner('t1', 'wasm-1', 'gain', newer.owner, () =>
                     track.updateParam('wasm-1', 'gain', 0.8)
+                );
+                withDeviceParameterRuntimeWriteOwner('t1', 'wasm-1', 'tone', otherParam.owner, () =>
+                    track.updateParam('wasm-1', 'tone', 0.4)
                 );
                 sequenceAfterReentry = deviceParameterRuntimeWriteSequences.get(sequenceKey);
             });
@@ -1842,7 +1848,32 @@ describe('TrackNode — metering, devices, sends, and teardown', () => {
             expect(loaded.controller.setParam.mock.calls).toEqual([['gain', 0.25]]);
             expect(sequenceAfterReentry).toBe(sequenceBeforeReentry);
             expect(deviceParameterRuntimeWriteSequences.get(sequenceKey)).toBe(sequenceBeforeReentry);
-            expect(newer.isCurrent()).toBe(false);
+            expect(newer?.isCurrent()).toBe(false);
+            expect(otherParam?.isCurrent()).toBe(false);
+            expect(initial.canCommit()).toBe(true);
+        });
+
+        it('does not remove or destroy finalDn twice when onDeviceLoaded removes it and then throws', () => {
+            const deferred = installDeferredWasmDevice({ requiresContent: false });
+            const onDeviceRemoved = vi.fn();
+            const track = new TrackNode(
+                't1',
+                makeDeps(ctx, {
+                    onDeviceRemoved,
+                    onDeviceLoaded: () => {
+                        track.removeDevice('wasm-1');
+                        throw new Error('onDeviceLoaded failed after remove');
+                    },
+                })
+            );
+            track.addDevice('wasm-1', 'levain');
+            const loaded = createLoadedDevice();
+
+            expect(() => deferred.resolve(loaded.device)).toThrow('onDeviceLoaded failed after remove');
+            expect(onDeviceRemoved).toHaveBeenCalledTimes(1);
+            expect(loaded.controller.destroy).toHaveBeenCalledTimes(1);
+            expect(loaded.dispose).not.toHaveBeenCalled();
+            expect(track.strip.deviceNodes).toEqual([]);
         });
 
         it('retains cancellable pending ownership without displacing a current effective producer', () => {
