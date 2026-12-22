@@ -27,7 +27,6 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { type runTransientOnsetWorker } from '../../../repositories/transientOnsetWorkerClient';
 import { defaultElasticAudioState, elasticAudioStore } from '../../../stores/elasticAudio';
 import { detectTransientsFromCommand } from '../../../useCases/elasticAudio/detectTransientsFromCommand';
 import { setElasticSensitivityRootIdentityCapture } from '../../../useCases/elasticAudio/elasticSensitivityDependencies';
@@ -35,10 +34,31 @@ import { setElasticRootIdentityProvider } from '../../../useCases/elasticAudio/s
 import { setElasticSensitivity } from '../../../useCases/elasticAudio/setElasticSensitivity';
 import { ElasticEditorPanel } from '../ElasticEditorPanel';
 
-type Worker = typeof runTransientOnsetWorker;
+const NO_HITS = { status: 'complete', hits: [] };
+/** An analysis the test answers itself, or leaves for an abort to end. */
+const HELD = Symbol('held');
 
-const worker = vi.hoisted(() => vi.fn<(input: Parameters<Worker>[0]) => ReturnType<Worker>>());
-vi.mock('../../../repositories/transientOnsetWorkerClient', () => ({ runTransientOnsetWorker: worker }));
+let answers: unknown[] = [];
+let analyses: OnsetWorker[] = [];
+
+class OnsetWorker {
+    onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
+    onerror: (() => void) | null = null;
+    onmessageerror: (() => void) | null = null;
+    terminate = (): void => undefined;
+
+    postMessage(): void {
+        analyses.push(this);
+        const answer = answers.length > 0 ? answers.shift() : NO_HITS;
+        if (answer !== HELD) {
+            queueMicrotask(() => this.reply(answer));
+        }
+    }
+
+    reply(data: unknown): void {
+        this.onmessage?.(new MessageEvent('message', { data }));
+    }
+}
 
 type Clip = ReturnType<typeof createTrack>['clips'][number];
 
@@ -60,19 +80,10 @@ const CLIP: Clip = {
 
 let notices: NotifyPayload[] = [];
 
-/** A worker run that ends only when it is aborted or the test finishes it. */
-function holdWorker() {
-    const held = Promise.withResolvers<Awaited<ReturnType<Worker>>>();
-    worker.mockImplementationOnce(({ signal }) => {
-        signal?.addEventListener('abort', () => held.resolve({ status: 'failed', code: 'cancelled' }));
-        return held.promise;
-    });
-    return held;
-}
-
-async function startSensitivityRun(): Promise<{ run: Promise<void> }> {
+async function startHeldSensitivityRun(): Promise<{ run: Promise<void> }> {
+    answers = [HELD];
     const run = setElasticSensitivity(0.8);
-    await vi.waitFor(() => expect(worker).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(analyses).toHaveLength(1));
     return { run };
 }
 
@@ -98,7 +109,9 @@ describe('Detect runs the user has moved past', () => {
         setElasticRootIdentityProvider(captureProjectRootIdentity);
         setElasticSensitivityRootIdentityCapture(captureProjectRootIdentity);
         projectStore.set({ ...defaultProjectStoreState, initialized: true, loading: false });
-        worker.mockReset().mockResolvedValue({ status: 'complete', hits: [] });
+        answers = [];
+        analyses = [];
+        vi.stubGlobal('Worker', OnsetWorker);
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
         const track = createTrack({ id: 'audio-track', name: 'Audio', kind: 'audio', withoutDefaultDevice: true });
@@ -120,6 +133,7 @@ describe('Detect runs the user has moved past', () => {
     afterEach(() => {
         cleanup();
         vi.restoreAllMocks();
+        vi.unstubAllGlobals();
         resetPreferences();
         clearHandlerRegistry();
         setElasticRootIdentityProvider(null);
@@ -133,9 +147,8 @@ describe('Detect runs the user has moved past', () => {
     });
 
     it('says nothing when the pane closes during a sensitivity run', async () => {
-        holdWorker();
         const pane = render(<ElasticEditorPanel />);
-        const { run } = await startSensitivityRun();
+        const { run } = await startHeldSensitivityRun();
 
         pane.unmount();
         await run;
@@ -145,8 +158,7 @@ describe('Detect runs the user has moved past', () => {
     });
 
     it('adds nothing when a newer Detect takes over a sensitivity run', async () => {
-        holdWorker();
-        const { run } = await startSensitivityRun();
+        const { run } = await startHeldSensitivityRun();
 
         await detectTransientsFromCommand('clip-1');
         await run;
@@ -156,11 +168,10 @@ describe('Detect runs the user has moved past', () => {
     });
 
     it('says nothing when the tempo changes during a sensitivity run', async () => {
-        const held = holdWorker();
-        const { run } = await startSensitivityRun();
+        const { run } = await startHeldSensitivityRun();
 
         transportStore.set({ ...defaultTransportState, tempo: 90 });
-        held.resolve({ status: 'complete', hits: [] });
+        analyses[0]?.reply(NO_HITS);
         await run;
 
         expect(notices).toEqual([]);
@@ -168,7 +179,7 @@ describe('Detect runs the user has moved past', () => {
     });
 
     it('still reports an analysis that fails during a sensitivity run', async () => {
-        worker.mockResolvedValue({ status: 'failed', code: 'analysis-failed' });
+        answers = [{ status: 'failed', code: 'analysis-failed' }];
 
         await setElasticSensitivity(0.8);
 
