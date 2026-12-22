@@ -137,8 +137,9 @@ function strumTakeNotes(
                 return [];
             }
             const action = (startBeat: number) => rowAction(owner, { ...owner.row, startBeat });
-            // A take repeat is told apart by where it ends.
-            return [{ owner, action, span: owner.soundingEndBeat }];
+            // One repeat of one performance, whose notes may still be cut at different beats.
+            const span = JSON.stringify([owner.laneId, owner.takeId, owner.sourceClipId, owner.occurrenceIndex]);
+            return [{ owner, action, span }];
         }),
         ...uniqueBaseOwners(projection, selectedNoteIds).flatMap((selected) => {
             const owner = baseStarts.get(selected.row.id);

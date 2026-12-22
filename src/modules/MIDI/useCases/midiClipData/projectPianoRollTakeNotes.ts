@@ -83,7 +83,10 @@ export type FrozenPianoRollNoteOwner = {
     readonly occurrenceIndex: number;
     readonly displayedStartBeat: number;
     readonly displayedDuration: number;
-    /** Where the take repeat holding this view stops sounding, in displayed clip beats. */
+    /**
+     * Where this view's strike is cut, by its take repeat ending or its row leaving the source read, in
+     * displayed clip beats. Views of one repeat differ when some are folded in from earlier material.
+     */
     readonly soundingEndBeat: number;
     /** False when the view shows only the continuation of a row that started earlier. */
     readonly showsNoteStart: boolean;
@@ -330,8 +333,6 @@ function appendProjectedNotes(
     const { source } = region;
     const segmentsByRowId = new Map<string, number>();
     const repeat = frozenMidiTakeRepeat(source, region.fragment, occurrenceIndex);
-    const readEndBeat = (source.readEndBeat ?? Infinity) + (repeat.passHeadBeat - source.sourceEntryBeat);
-    const soundingEndBeat = Math.min(repeat.endBeat, readEndBeat) - clip.startBeat + (clip.midiOffsetBeats ?? 0);
     for (const note of projected.notes) {
         const original = source.rows.notes.value.find((row) => row.id === note.id);
         if (!original) {
@@ -347,6 +348,12 @@ function appendProjectedNotes(
         // A looping repeat folds earlier material forward by whole strides, so those views show a start too.
         const leadBeats = note.startBeat - (repeat.passHeadBeat + original.startBeat - source.sourceEntryBeat);
         const foldedBeats = repeat.loops ? Math.round(leadBeats / repeat.strideBeats) * repeat.strideBeats : 0;
+        // The read cuts the row in source beats and the repeat cuts the view in timeline beats: a room from
+        // each needs no anchor, which a folded view does not share with its repeat.
+        const roomBeats = Math.min(
+            (source.readEndBeat ?? Infinity) - original.startBeat,
+            repeat.endBeat - note.startBeat
+        );
         const { recordedOwnBendBeat: _recordedOwnBendBeat, ...displayedNote } = note;
         const display: MidiNote = { ...displayedNote, id, startBeat: displayedStartBeat };
         notes.push(display);
@@ -359,7 +366,7 @@ function appendProjectedNotes(
             occurrenceIndex,
             displayedStartBeat,
             displayedDuration: note.duration,
-            soundingEndBeat,
+            soundingEndBeat: displayedStartBeat + roomBeats,
             showsNoteStart: Math.abs(leadBeats - foldedBeats) <= SAME_BEAT_TOLERANCE,
         });
     }

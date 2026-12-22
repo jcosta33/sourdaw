@@ -1270,6 +1270,67 @@ describe('selected piano roll Command callbacks', () => {
         expect(takeStarts(0)[0]).toBe(8.96);
     });
 
+    /**
+     * The source that Delete Time over [2,4) of a looped clip [0,8] at content offset 3, then a trim back to
+     * [0,4] and a comp over it, leaves: reading starts at beat 3, so earlier rows are folded in by one loop.
+     */
+    function projectTrimmedLoopTake(readEndBeat: number, notes: ReturnType<typeof chordRows>) {
+        const lane = takeLaneStore.value?.lanes[0];
+        const take = lane?.takes.find((candidate) => candidate.id === 'selected');
+        if (!lane || !take?.midiSource) {
+            throw new Error('Expected selected MIDI take');
+        }
+        const midiSource = {
+            ...take.midiSource,
+            sourceEntryBeat: 3,
+            sourceEndBeat: 7,
+            phaseHeadBeat: 0,
+            passLengthBeats: 4,
+            readEndBeat,
+            occurrenceOriginDepthBeats: 0,
+            rows: { ...take.midiSource.rows, notes: { present: true as const, value: notes } },
+        };
+        takeLaneStore.set({
+            lanes: [
+                {
+                    ...lane,
+                    activeCompRegions: [{ startBeat: 0, endBeat: 4, takeId: 'selected' }],
+                    takes: [
+                        {
+                            ...take,
+                            clipId: 'clip',
+                            startBeat: 0,
+                            endBeat: 4,
+                            recordingPassIndex: undefined,
+                            midiSource,
+                        },
+                    ],
+                },
+            ],
+        });
+        flushAutomergeStorageWrites();
+        return projectPianoRollTakeNotes(
+            { id: 'clip', startBeat: 0, endBeat: 4, loopEnabled: true, loopLength: 4, midiOffsetBeats: 3 },
+            'track',
+            takeLaneStore.value
+        );
+    }
+
+    it.each([
+        ['both rows folded in from before the read', 5, 2, [2, 2.04]],
+        ['one row folded in and one read in place', 6.5, 6, [2, 6.04]],
+    ])('strums a trimmed take chord forward with %s', async (_name, readEndBeat, highStartBeat, expected) => {
+        const [low, high] = chordRows(['x', 'y'], [60, 64], 2);
+        const projection = projectTrimmedLoopTake(readEndBeat, [low!, { ...high!, startBeat: highStartBeat }]);
+        expect(projection.notes.map((note) => note.startBeat)).toEqual([6, 6]);
+        renderTakeMenu(projection, new Set(projection.notes.map((note) => note.id)), 1);
+
+        fireEvent.click(screen.getByText('↑ Up'));
+
+        await expectTakeStarts(0, expected);
+        expect(takeStarts(0)[0]).toBe(2);
+    });
+
     it('does not strum notes of two takes as one chord across their region boundary', async () => {
         const lane = takeLaneStore.value?.lanes[0];
         if (!lane) {
