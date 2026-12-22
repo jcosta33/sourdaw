@@ -15,14 +15,20 @@ export function pluginNotScannedMessage(
     if (isPluginUnresponsiveFailure(nativeReason)) {
         return nativeReason;
     }
-    const format = parsePortablePluginId(portableId)?.format;
-    const name = pluginName ?? 'This plugin';
-    // With no portable id the plugin may be scanned at another place, so only the old place is known to lack it.
-    const sentence =
-        format === undefined
-            ? `${name} was not found where this project last used it. Its settings are kept in the project. ` +
-              'Put it back there and scan plugin folders.'
-            : `${name} (${format.toUpperCase()}) is not among the scanned plugins. Its settings are kept in the project. ` +
-              'Install it and scan plugin folders.';
+    const sentence = missingPluginSentence(pluginName ?? 'This plugin', parsePortablePluginId(portableId)?.format);
     return isUnrecordedPluginFailure(nativeReason) ? sentence : `${sentence} ${nativeReason}`;
+}
+
+function missingPluginSentence(name: string, format: string | undefined): string {
+    // With no portable id the plugin may be scanned at another place, so only the old place is known to lack it.
+    if (format === undefined) {
+        return (
+            `${name} was not found where this project last used it. Its settings are kept in the project. ` +
+            'Put it back there and scan plugin folders.'
+        );
+    }
+    return (
+        `${name} (${format.toUpperCase()}) is not among the scanned plugins. Its settings are kept in the project. ` +
+        'Install it and scan plugin folders.'
+    );
 }
