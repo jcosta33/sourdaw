@@ -169,6 +169,31 @@ describe('private project directory binding cache', () => {
         expect(await cold.loadProjectDirectoryRoot('P')).toBe(first);
     });
 
+    it('removes one Recent folder link, keeps the others and can put it back', async () => {
+        const root = new SelectedDirectory('A');
+        const binding = (await import('../projectDirectoryBinding')).projectDirectoryBinding;
+        await binding.bindProjectDirectoryRoot('P', root, 'saved-P');
+
+        const restore = await binding.removeRecentProjectDirectoryBinding('saved-P');
+
+        expect(await binding.loadProjectDirectoryBinding('recent:saved-P')).toBeNull();
+        expect((await binding.loadProjectDirectoryBinding('last'))?.root).toBe(root);
+        await restore();
+        expect((await binding.loadProjectDirectoryBinding('recent:saved-P'))?.root).toBe(root);
+    });
+
+    it('does not put a removed Recent folder link over a newer one', async () => {
+        const newer = new SelectedDirectory('B');
+        const binding = (await import('../projectDirectoryBinding')).projectDirectoryBinding;
+        await binding.bindProjectDirectoryRoot('P', new SelectedDirectory('A'), 'saved-P');
+        const restore = await binding.removeRecentProjectDirectoryBinding('saved-P');
+        await binding.bindProjectDirectoryRoot('P', newer, 'saved-P');
+
+        await restore();
+
+        expect((await binding.loadProjectDirectoryBinding('recent:saved-P'))?.root).toBe(newer);
+    });
+
     it('seeds the live cache from a remembered durable root', async () => {
         const selected = new SelectedDirectory('remembered');
         const binding = (await import('../projectDirectoryBinding')).projectDirectoryBinding;

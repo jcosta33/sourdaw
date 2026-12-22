@@ -70,7 +70,17 @@ type InstalledSessionOwner = {
     cleanupProjectionBridge: (() => void) | null;
     unsubscribeAssetAliases: (() => void) | null;
     resolvingAssetAliasKeys: Set<string>;
-    synchronizeAssetOwner: ((nextOwnerId: string) => ReturnType<AssetTransfer['prepareDurableOwnerRebind']>) | null;
+    /** Peers disconnected for having a separately created project open. */
+    refusedPeerIds: Set<PeerId>;
+    /** Set while a joiner is still receiving the host's project. */
+    receiver: SessionReceiver | null;
+};
+
+/** Takes a joiner's document traffic until the open project is the shared one. */
+export type SessionReceiver = {
+    receive: (input: { peerId: PeerId; message: PeerMessage }) => void;
+    hostConnected: (peerId: PeerId) => void;
+    hostLost: () => void;
 };
 
 let installedSessionOwner: InstalledSessionOwner | null = null;
@@ -174,8 +184,11 @@ const sessionState: {
      * the store's error text.
      */
     sessionEndedByHostDeparture: boolean;
-    synchronizeAssetOwner: ((nextOwnerId: string) => ReturnType<AssetTransfer['prepareDurableOwnerRebind']>) | null;
-    assetOwnershipTask: Promise<void>;
+    /**
+     * Set when this join replaced the open project with the host's, so leaving
+     * keeps that one open. Records whether the replaced project was saved.
+     */
+    openedSharedProject: { ownProjectSaved: boolean } | null;
 } = {
     peerManager: null,
     automergeSync: null,
@@ -190,8 +203,7 @@ const sessionState: {
     lastProjectedBranchesJson: null,
     projectingBranchesJson: [],
     sessionEndedByHostDeparture: false,
-    synchronizeAssetOwner: null,
-    assetOwnershipTask: Promise.resolve(),
+    openedSharedProject: null,
 };
 
 /** Shown to a joiner once the host has really gone — see the cleanup timer. */
@@ -541,6 +553,37 @@ function reportSyncChannelQuarantine(owner: InstalledSessionOwner, quarantinedPe
     }
 }
 
+const HOST_UNRELATED_PROJECT_MESSAGE =
+    'Could not join: the host has a different project open. Your project was not changed.';
+
+/**
+ * Disconnect a peer whose project was refused. The message is set after the
+ * removal so nothing on that path can erase it.
+ */
+function disconnectUnrelatedPeer(owner: InstalledSessionOwner, peerId: PeerId): void {
+    if (owner.refusedPeerIds.has(peerId)) {
+        return;
+    }
+    owner.refusedPeerIds.add(peerId);
+
+    const state = collaborationStore.value;
+    const peer = state?.peers.find((param) => param.id === peerId);
+    const refusedHost = state?.isHost === false && peer?.isHost === true;
+    const name = sanitizePeerName(peer?.name ?? 'a peer');
+
+    removePeer(owner, peerId);
+
+    if (refusedHost) {
+        collaborationStore.update((current) =>
+            current ? { ...current, connectionStatus: 'disconnected', error: HOST_UNRELATED_PROJECT_MESSAGE } : current
+        );
+        return;
+    }
+    setCollaborationError(
+        `Disconnected ${name}: they have a different project open, so their changes were not added. Your project was not changed.`
+    );
+}
+
 /**
  * Build the hooks AutomergeSync uses to (1) keep branch metadata
  * host-authoritative and (2) surface persistence failures.
@@ -606,12 +649,11 @@ function buildAutomergeSyncHooks(owner: InstalledSessionOwner): AutomergeSyncHoo
                 setCollaborationError('Failed to save received changes locally.');
             }
         },
-        prepareSyncPersistence: ({ docId, projectId, senderIsHost }) => {
+        // Present so a received root is persisted at exactly the revision it
+        // was accepted at, and never for a session that has been superseded.
+        prepareSyncPersistence: () => {
             if (!canSessionOwnerWrite(owner)) {
                 return Promise.reject(new Error('Collaboration session was superseded'));
-            }
-            if (senderIsHost && docId === DOC_PREFIX_ROOT && projectId) {
-                return owner.synchronizeAssetOwner?.(projectId);
             }
             return undefined;
         },
@@ -620,11 +662,12 @@ function buildAutomergeSyncHooks(owner: InstalledSessionOwner): AutomergeSyncHoo
                 setCollaborationError('Could not update ownership of shared audio. Restarting safely retries it.');
             }
         },
-        onSendError: () => {
+        onSendError: ({ peerId }) => {
             // The peer is still connected but has not received these changes.
             // Saying so is the whole point: the alternative is a session that
             // looks healthy while the other side silently falls behind.
-            if (canSessionOwnerWrite(owner)) {
+            // A send cut off by refusing a peer must not replace that message.
+            if (canSessionOwnerWrite(owner) && !owner.refusedPeerIds.has(peerId)) {
                 setCollaborationError('Could not send project changes to a peer — they may be out of date.');
             }
         },
@@ -638,6 +681,11 @@ function buildAutomergeSyncHooks(owner: InstalledSessionOwner): AutomergeSyncHoo
         onSyncQuarantineLifted: ({ peerId }) => {
             if (canSessionOwnerWrite(owner)) {
                 setPeerSyncQuarantined(peerId, false);
+            }
+        },
+        onUnrelatedProject: ({ peerId }) => {
+            if (canSessionOwnerWrite(owner)) {
+                disconnectUnrelatedPeer(owner, peerId);
             }
         },
     };
@@ -699,15 +747,8 @@ function getLocalPeerInfo(): CollaborationPeer {
     };
 }
 
-type InitializeSessionRuntimeOptions = {
-    handoffSourceOwnerIds?: readonly string[];
-    rebindToSynchronizedOwner?: boolean;
-};
-
-async function initializeSessionRuntime(
-    assetOwnerId: string,
-    options: InitializeSessionRuntimeOptions = {}
-): Promise<PeerConnectionManager> {
+/** Install the session owner and its transport: all a joiner needs to receive. */
+function installSessionOwner(): { owner: InstalledSessionOwner; peerManager: PeerConnectionManager } {
     const owner: InstalledSessionOwner = {
         retired: false,
         peerManager: null,
@@ -716,118 +757,114 @@ async function initializeSessionRuntime(
         cleanupProjectionBridge: null,
         unsubscribeAssetAliases: null,
         resolvingAssetAliasKeys: new Set(),
-        synchronizeAssetOwner: null,
+        refusedPeerIds: new Set(),
+        receiver: null,
     };
     installedSessionOwner = owner;
 
-    try {
-        const peerManager = new PeerConnectionManager({
-            onMessage: (input) => {
-                if (canSessionOwnerWrite(owner)) {
-                    handlePeerMessage(owner, input);
-                }
-            },
-            onConnected: (peerId) => {
-                if (canSessionOwnerWrite(owner)) {
-                    handlePeerConnected(owner, peerId);
-                }
-            },
-            onDisconnected: (peerId) => {
-                if (canSessionOwnerWrite(owner)) {
-                    handlePeerDisconnected(owner, peerId);
-                }
-            },
-            onSendError: ({ error }) => {
-                logger.warn('[Collaboration] Failed to broadcast to a peer:', error);
-                if (canSessionOwnerWrite(owner)) {
-                    setCollaborationError('Could not send project changes to a peer — they may be out of date.');
-                }
-            },
-        });
-        owner.peerManager = peerManager;
-        sessionState.peerManager = peerManager;
-
-        const automergeSync = new AutomergeSync(peerManager, buildAutomergeSyncHooks(owner));
-        owner.automergeSync = automergeSync;
-        sessionState.automergeSync = automergeSync;
-        automergeSync.start();
-        const cleanupProjectionBridge = setupProjectionBridge();
-        owner.cleanupProjectionBridge = cleanupProjectionBridge;
-        sessionState.cleanupProjectionBridge = cleanupProjectionBridge;
-
-        const assetTransfer = new AssetTransfer(
-            peerManager,
-            {
-                onAssetAvailable: (hash) => {
-                    if (canSessionOwnerWrite(owner)) {
-                        void resolveAssetForClips(owner, hash);
-                    }
-                },
-                onProgress: (_hash, _received, _total) => {
-                    // Could update a UI progress indicator.
-                },
-                // Transfer failure leaves the session connected. Only the producer
-                // knows whether a scheduler retry remains within this session's budget.
-                onTransferFailed: (hash, reason, disposition) => {
-                    logger.warn(`[Collaboration] Asset transfer failed for ${hash}: ${reason}`);
-                    if (canSessionOwnerWrite(owner)) {
-                        const retryMessage =
-                            disposition === 'abandoned'
-                                ? 'This session will not automatically request this asset again.'
-                                : 'Playing over the affected clips asks again after the retry cooldown.';
-                        setCollaborationError(
-                            `Could not receive shared audio from a peer — ${reason}. ${retryMessage}`
-                        );
-                    }
-                },
-            },
-            assetOwnerId,
-            undefined,
-            {
-                durableStagingReady: options.rebindToSynchronizedOwner !== true,
-                handoffSourceOwnerIds: options.handoffSourceOwnerIds,
+    const peerManager = new PeerConnectionManager({
+        onMessage: (input) => {
+            if (canSessionOwnerWrite(owner)) {
+                handlePeerMessage(owner, input);
             }
-        );
-        owner.assetTransfer = assetTransfer;
-        sessionState.assetTransfer = assetTransfer;
-        owner.unsubscribeAssetAliases = observeActiveAssetAliases(owner);
+        },
+        onConnected: (peerId) => {
+            if (canSessionOwnerWrite(owner)) {
+                handlePeerConnected(owner, peerId);
+            }
+        },
+        onDisconnected: (peerId) => {
+            if (canSessionOwnerWrite(owner)) {
+                handlePeerDisconnected(owner, peerId);
+            }
+        },
+        onSendError: ({ peerId, error }) => {
+            logger.warn('[Collaboration] Failed to broadcast to a peer:', error);
+            if (canSessionOwnerWrite(owner) && !owner.refusedPeerIds.has(peerId)) {
+                setCollaborationError('Could not send project changes to a peer — they may be out of date.');
+            }
+        },
+    });
+    owner.peerManager = peerManager;
+    sessionState.peerManager = peerManager;
+    return { owner, peerManager };
+}
 
-        const queueAssetOwnershipTask = <Result>(task: () => Promise<Result>): Promise<Result> => {
-            const result = sessionState.assetOwnershipTask.then(() => {
-                if (!canSessionOwnerWrite(owner) || owner.assetTransfer !== assetTransfer) {
-                    throw new Error('Collaboration session was superseded');
+/** Start everything that reads or writes the open project. */
+function startSessionSubsystems(owner: InstalledSessionOwner, assetOwnerId: string): AutomergeSync {
+    const peerManager = owner.peerManager;
+    if (!canSessionOwnerWrite(owner) || !peerManager) {
+        throw new Error('Collaboration session was superseded');
+    }
+    const automergeSync = new AutomergeSync(peerManager, buildAutomergeSyncHooks(owner));
+    owner.automergeSync = automergeSync;
+    sessionState.automergeSync = automergeSync;
+    automergeSync.start();
+    const cleanupProjectionBridge = setupProjectionBridge();
+    owner.cleanupProjectionBridge = cleanupProjectionBridge;
+    sessionState.cleanupProjectionBridge = cleanupProjectionBridge;
+
+    const assetTransfer = new AssetTransfer(
+        peerManager,
+        {
+            onAssetAvailable: (hash) => {
+                if (canSessionOwnerWrite(owner)) {
+                    void resolveAssetForClips(owner, hash);
                 }
-                return task();
-            });
-            sessionState.assetOwnershipTask = result.then(
-                () => undefined,
-                () => undefined
-            );
-            return result;
-        };
-        if (options.rebindToSynchronizedOwner) {
-            owner.synchronizeAssetOwner = (nextOwnerId) =>
-                queueAssetOwnershipTask(async () => {
-                    const prepared = await assetTransfer.prepareDurableOwnerRebind(nextOwnerId);
-                    if (prepared.status === 'failed') {
-                        throw new Error(`Durable asset owner handoff preparation failed: ${prepared.reason}`);
-                    }
-                    return prepared;
-                });
-            sessionState.synchronizeAssetOwner = owner.synchronizeAssetOwner;
-        }
+            },
+            onProgress: (_hash, _received, _total) => {
+                // Could update a UI progress indicator.
+            },
+            // Transfer failure leaves the session connected. Only the producer
+            // knows whether a scheduler retry remains within this session's budget.
+            onTransferFailed: (hash, reason, disposition) => {
+                logger.warn(`[Collaboration] Asset transfer failed for ${hash}: ${reason}`);
+                if (canSessionOwnerWrite(owner)) {
+                    const retryMessage =
+                        disposition === 'abandoned'
+                            ? 'This session will not automatically request this asset again.'
+                            : 'Playing over the affected clips asks again after the retry cooldown.';
+                    setCollaborationError(`Could not receive shared audio from a peer — ${reason}. ${retryMessage}`);
+                }
+            },
+        },
+        assetOwnerId
+    );
+    owner.assetTransfer = assetTransfer;
+    sessionState.assetTransfer = assetTransfer;
+    owner.unsubscribeAssetAliases = observeActiveAssetAliases(owner);
+    return automergeSync;
+}
 
+/** Tear down a setup that failed, reporting a cleanup failure with its cause. */
+async function abandonSessionSetup(owner: InstalledSessionOwner | null, error: unknown): Promise<never> {
+    cleanupSubsystems(owner);
+    try {
+        await settleRetainedSessionTeardown();
+    } catch (cleanupError) {
+        throw new AggregateError([error, cleanupError], 'Collaboration setup and durable cleanup both failed', {
+            cause: cleanupError,
+        });
+    }
+    throw error;
+}
+
+async function initializeSessionRuntime(assetOwnerId: string): Promise<PeerConnectionManager> {
+    try {
+        const { owner, peerManager } = installSessionOwner();
+        startSessionSubsystems(owner, assetOwnerId);
         return peerManager;
     } catch (error) {
-        cleanupSubsystems(owner);
-        try {
-            await settleRetainedSessionTeardown();
-        } catch (cleanupError) {
-            throw new AggregateError([error, cleanupError], 'Collaboration setup and durable cleanup both failed', {
-                cause: cleanupError,
-            });
-        }
-        throw error;
+        return abandonSessionSetup(installedSessionOwner, error);
+    }
+}
+
+/** A joiner's runtime before go-live: nothing in it can read the open project. */
+async function initializeReceivingRuntime(): Promise<PeerConnectionManager> {
+    try {
+        return installSessionOwner().peerManager;
+    } catch (error) {
+        return abandonSessionSetup(installedSessionOwner, error);
     }
 }
 
@@ -845,7 +882,8 @@ function cleanupSubsystems(
         return true;
     }
     retireSessionOwner(targetOwner);
-    sessionState.synchronizeAssetOwner = null;
+    targetOwner.receiver = null;
+    sessionState.openedSharedProject = null;
     sessionState.pendingInviteId = null;
     sessionState.sessionSecret = null;
     sessionState.sessionEndedByHostDeparture = false;
@@ -965,7 +1003,9 @@ function settleRetainedSessionTeardown(): Promise<void> {
             }
         }
 
-        if (failures.length === 0) {
+        // A joiner that never went live accepted nothing into the open project,
+        // so there is nothing of this session's to persist.
+        if (failures.length === 0 && retained.automergeSync !== null) {
             const root = getCrdtDoc<Record<string, unknown>>(DOC_PREFIX_ROOT);
             if (!root) {
                 recordFailure(new Error('Current project root is unavailable for collaboration teardown'));
@@ -1208,6 +1248,10 @@ function stopPlayheadBroadcast(): void {
 type HandlePeerMessageInput = { peerId: PeerId; message: PeerMessage };
 function handlePeerMessage(owner: InstalledSessionOwner, { peerId, message }: HandlePeerMessageInput): void {
     if (message.type === 'crdt-sync') {
+        if (owner.receiver) {
+            owner.receiver.receive({ peerId, message });
+            return;
+        }
         // Route by docId to the appropriate subsystem
         if (message.docId === DOC_ID_ASSET) {
             void owner.assetTransfer?.handleMessage(peerId, message);
@@ -1252,7 +1296,11 @@ function handlePeerMessage(owner: InstalledSessionOwner, { peerId, message }: Ha
         // party. Without this a hostile joiner could eject any other peer by
         // id (closing the underlying connection).
         if (message.peerId === peerId) {
+            const hostLeft = collaborationStore.value?.peers.some((param) => param.id === peerId && param.isHost);
             removePeer(owner, message.peerId);
+            if (hostLeft) {
+                owner.receiver?.hostLost();
+            }
         }
     }
 }
@@ -1265,7 +1313,10 @@ function handlePeerConnected(owner: InstalledSessionOwner, peerId: PeerId): void
         peerCleanupTimers.delete(peerId);
     }
 
-    owner.automergeSync?.addPeer(peerId);
+    // While receiving, `addPeer` would reset the SyncState that go-live adopts.
+    if (!owner.receiver) {
+        owner.automergeSync?.addPeer(peerId);
+    }
 
     void owner.peerManager
         ?.sendCrdtSync({
@@ -1301,6 +1352,11 @@ function handlePeerConnected(owner: InstalledSessionOwner, peerId: PeerId): void
     // made the permission machinery look meaningful while never denying
     // anyone — deleted per ADR 0016 ruling 4.
     updatePeerConnectionState(peerId, true);
+
+    if (owner.receiver) {
+        owner.receiver.hostConnected(peerId);
+        return;
+    }
 
     // A reconnect must undo the session-ended state, not just paint over it:
     // the error tells the user the session is finished, and the joiner's
@@ -1368,13 +1424,18 @@ function handlePeerDisconnected(owner: InstalledSessionOwner, peerId: PeerId): v
             current !== null && !current.isHost && current.peers.some((param) => param.id === peerId && param.isHost);
         removePeer(owner, peerId);
         if (hostDeparted) {
+            if (owner.receiver) {
+                owner.receiver.hostLost();
+                return;
+            }
             endSessionAfterHostDeparture();
         }
     }, PEER_CLEANUP_DELAY_MS);
     peerCleanupTimers.set(peerId, timer);
 
     const state = collaborationStore.value;
-    if (!state) {
+    // A joiner still receiving stays `connecting` until it goes live or gives up.
+    if (!state || owner.receiver) {
         return;
     }
 
@@ -1563,6 +1624,9 @@ export const sessionRuntimePrimitives = {
     state: sessionState,
     presenceListeners,
     initialize: initializeSessionRuntime,
+    initializeReceiving: initializeReceivingRuntime,
+    startSubsystems: startSessionSubsystems,
+    handlePeerMessage,
     captureOwner: captureInstalledSessionOwner,
     isInstalled: isInstalledSessionOwner,
     canWrite: canSessionOwnerWrite,
@@ -1579,5 +1643,4 @@ export const sessionRuntimePrimitives = {
     pickPeerColor,
     compressInvite,
     decompressInvite,
-    flushAssetOwnership: () => sessionState.assetOwnershipTask,
 };

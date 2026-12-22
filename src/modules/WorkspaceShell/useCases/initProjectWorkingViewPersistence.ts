@@ -1,5 +1,6 @@
 import { timelineViewStore } from '#/modules/Arrangement/stores';
 import { resetTimelineWorkingView, restoreTimelineWorkingView } from '#/modules/Arrangement/useCases';
+import { collaborationStore } from '#/modules/Collaboration/stores';
 import { getSettledProjectId, projectStore } from '#/modules/Project/stores';
 
 import {
@@ -69,13 +70,13 @@ export function initProjectWorkingViewPersistence(): () => void {
         writeTimer = setTimeout(flushActiveProject, WRITE_DEBOUNCE_MS);
     };
 
-    const resetSessionView = (): void => {
+    const resetSessionView = (collaborationPanelOpen: boolean): void => {
         resetTimelineWorkingView();
         updateWorkspaceState({
             ...createDefaultProjectWorkingView().workspace,
             commandPaletteOpen: false,
             undoHistoryOpen: false,
-            collaborationPanelOpen: false,
+            collaborationPanelOpen,
             branchManagerOpen: false,
             chatPanelOpen: false,
             scratchPadCollapsed: false,
@@ -101,14 +102,19 @@ export function initProjectWorkingViewPersistence(): () => void {
         flushActiveProject();
         activeProjectId = null;
         durableView = null;
-        resetSessionView();
+        // An ordinary project open leaves the session first, so a session still
+        // enabled here means the join made this switch and the panel reports it.
+        const collaborationPanelOpen =
+            collaborationStore.value?.isEnabled === true && workspaceStore.value?.collaborationPanelOpen === true;
+        resetSessionView(collaborationPanelOpen);
 
         if (disposed || project?.loading !== false || !settledProjectId) {
             return;
         }
 
         const restored = readProjectWorkingView(settledProjectId) ?? createDefaultProjectWorkingView();
-        updateWorkspaceState(restored.workspace);
+        // A project with no saved view restores the full default layout.
+        updateWorkspaceState({ ...restored.workspace, collaborationPanelOpen });
         restoreTimelineWorkingView(restored.timeline, { deferViewportClamp: true });
         activeProjectId = settledProjectId;
         durableView = captureCurrentView();

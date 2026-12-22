@@ -60,6 +60,12 @@ export type PresenceDelta = Pick<PresenceData, 'peerId' | 'name' | 'color'> &
     Partial<Omit<PresenceData, 'peerId' | 'name' | 'color'>>;
 
 /**
+ * How a joiner treats its own open project, carried on its answer. A host
+ * refuses a lower value: that joiner would merge its project into the host's.
+ */
+export const JOIN_VERSION = 2;
+
+/**
  * Messages sent over the signaling channel (manual exchange or WebSocket).
  * These are used to establish WebRTC connections, not for project data.
  */
@@ -78,7 +84,15 @@ export type SignalingMessage =
            */
           sessionSecret: string;
       }
-    | { type: 'answer'; peerId: PeerId; name: string; sdp: string; pendingPeerId: PeerId };
+    | {
+          type: 'answer';
+          peerId: PeerId;
+          name: string;
+          sdp: string;
+          pendingPeerId: PeerId;
+          /** Absent from an app older than {@link JOIN_VERSION}. */
+          joinVersion?: number;
+      };
 
 /**
  * Messages sent over WebRTC data channels after connection is established.

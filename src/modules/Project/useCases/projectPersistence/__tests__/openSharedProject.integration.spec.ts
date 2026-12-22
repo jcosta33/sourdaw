@@ -1,0 +1,791 @@
+/**
+ * Joining a session with an unrelated project open (#9081): the open project is saved and left,
+ * the shared one opens, and nothing the joiner had is overwritten.
+ *
+ * Project, CrdtDocument, Command, Arrangement and Transport run for real over fake IndexedDB.
+ * The folder links are held in memory, because directory handles cannot be cloned into it.
+ */
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+    installNativePreparationWorker,
+    settleNativePreparationWorkers,
+} from '#/helpers/__tests__/nativePreparationWorker';
+import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
+
+type FolderLink = { projectId: string; recentKey: string; root: { name: string } };
+
+const mocks = vi.hoisted(() => ({
+    notifyUser: vi.fn<(message: string, level: string) => void>(),
+    confirmUser: vi.fn<() => Promise<boolean>>(),
+    leaveCollaborationSession: vi.fn<() => Promise<void>>(),
+    openProjectDirectory: vi.fn(),
+    failWriteOf: null as ((key: string) => boolean) | null,
+    beforeWrite: null as ((key: string) => void) | null,
+    beforeFolderClear: null as (() => Promise<void>) | null,
+    links: new Map<string, FolderLink>(),
+}));
+
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
+vi.mock('#/utils/Notification/confirmUser', () => ({ confirmUser: mocks.confirmUser }));
+vi.mock('../../../repositories/project/writeNamedProjectJsonByKey', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../../repositories/project/writeNamedProjectJsonByKey')>();
+    return {
+        writeNamedProjectJsonByKey: (key: string, json: string) => {
+            mocks.beforeWrite?.(key);
+            if (mocks.failWriteOf?.(key)) {
+                return Promise.reject(new Error('Project storage is full'));
+            }
+            return actual.writeNamedProjectJsonByKey(key, json);
+        },
+    };
+});
+vi.mock('../../../repositories/project/projectDirectory', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../../repositories/project/projectDirectory')>();
+    return { projectDirectory: { ...actual.projectDirectory, write: () => Promise.resolve() } };
+});
+vi.mock('../../../repositories/project/projectDirectoryBinding', () => ({
+    projectDirectoryBinding: {
+        beginProjectDirectorySelection: () => Promise.reject(new DOMException('No picker', 'AbortError')),
+        cachedProjectDirectoryRoot: (projectId: string) => mocks.links.get(projectId)?.root ?? null,
+        rememberProjectDirectoryRoot: () => undefined,
+        loadProjectDirectoryRoot: (projectId: string) => Promise.resolve(mocks.links.get(projectId)?.root ?? null),
+        loadProjectDirectoryBinding: (key: string) => Promise.resolve(mocks.links.get(key) ?? null),
+        bindProjectDirectoryRoot: (projectId: string, root: { name: string }, recentKey: string) => {
+            const link = { projectId, recentKey, root };
+            mocks.links.set(projectId, link);
+            mocks.links.set(`recent:${recentKey}`, link);
+            mocks.links.set('last', link);
+            return Promise.resolve();
+        },
+        clearLastProjectDirectoryBinding: async (projectId?: string) => {
+            await mocks.beforeFolderClear?.();
+            mocks.links.delete('last');
+            if (projectId) {
+                mocks.links.delete(projectId);
+            }
+        },
+        removeRecentProjectDirectoryBinding: (recentKey: string) => {
+            const key = `recent:${recentKey}`;
+            const previous = mocks.links.get(key);
+            mocks.links.delete(key);
+            return Promise.resolve(() => {
+                if (previous && !mocks.links.has(key)) {
+                    mocks.links.set(key, previous);
+                }
+                return Promise.resolve();
+            });
+        },
+        openProjectDirectory: mocks.openProjectDirectory,
+    },
+}));
+
+const HOST_CREATED_AT = 1_700_000_000_000;
+const OWN_CREATED_AT = 1_700_000_000_500;
+
+async function boot() {
+    const [
+        { fillCommandRegisteredPorts },
+        { fillCrdtDocumentRegisteredPorts },
+        project,
+        projectStores,
+        crdt,
+        crdtStores,
+        command,
+        arrangement,
+        arrangementStores,
+        transport,
+        transportStores,
+        collaboration,
+        collaborationPorts,
+        audio,
+        automerge,
+        storage,
+    ] = await Promise.all([
+        import('#/app/__tests__/fillCommandRegisteredPorts'),
+        import('#/app/__tests__/fillCrdtDocumentRegisteredPorts'),
+        import('#/modules/Project/useCases'),
+        import('#/modules/Project/stores'),
+        import('#/modules/CrdtDocument/useCases'),
+        import('#/modules/CrdtDocument/stores'),
+        import('#/modules/Command/useCases'),
+        import('#/modules/Arrangement/useCases'),
+        import('#/modules/Arrangement/stores'),
+        import('#/modules/Transport/useCases'),
+        import('#/modules/Transport/stores'),
+        import('#/modules/Collaboration/useCases'),
+        import('#/modules/Collaboration/ports'),
+        import('#/modules/AudioEngine/useCases'),
+        import('@automerge/automerge'),
+        import('#/infra/store/storage/createAutomergeStorage'),
+    ]);
+    const [
+        { projectOriginalMediaPort },
+        { openSharedProject },
+        { resetModuleStoresToDefault },
+        { createFreshProjectMetadata },
+        { readNamedProjectJson },
+        { writeNamedProjectJsonByKey },
+        { stopActiveAutoSave },
+    ] = await Promise.all([
+        import('../../../ports/projectOriginalMediaPort'),
+        import('../openSharedProject'),
+        import('../helpers/resetModuleStoresToDefault'),
+        import('../../createFreshProjectMetadata'),
+        import('../../../repositories/project/readNamedProjectJson'),
+        import('../../../repositories/project/writeNamedProjectJsonByKey'),
+        import('../helpers/stopActiveAutoSave'),
+    ]);
+    fillCommandRegisteredPorts();
+    fillCrdtDocumentRegisteredPorts();
+    projectOriginalMediaPort.configure({
+        capture: collaboration.captureProjectOriginalMedia,
+        restore: collaboration.restoreProjectOriginalMedia,
+        activate: collaboration.activateProjectOriginalMedia,
+    });
+    const { registerDeviceEnginePorts } = await import('#/app/registerDeviceEnginePorts');
+    registerDeviceEnginePorts();
+    arrangement.setArrangementEventBus({ emit: () => Promise.resolve() });
+    const { getProductionCommandHandlerMaps } = await import('#/app/getProductionCommandHandlerMaps');
+    command.registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
+    command.setActionHistoryMetadataPort({
+        record: crdt.recordActionHistoryEntry,
+        recordBatch: crdt.recordActionHistoryEntries,
+        markReverted: crdt.markActionHistoryEntryReverted,
+        clear: crdt.clearActionHistory,
+    });
+    crdt.sessionUndoWitnessStampPort.setProvider(command.stampSessionUndoWitness);
+    const stopHistoryMirror = crdtStores.actionHistoryStore.subscribe((state) =>
+        command.syncActionReplayMetadata(state?.entries ?? [])
+    );
+    crdt.registerCrdtStorageRuntime();
+    const { registerProjectSlotProjections } = await import('#/app/registerProjectSlotProjections');
+    registerProjectSlotProjections();
+    const { registerProjectLifecycle } = await import('#/app/registerProjectLifecycle');
+    registerProjectLifecycle();
+    const { registerSupportingServicePorts } = await import('#/app/registerSupportingServicePorts');
+    registerSupportingServicePorts();
+    collaborationPorts.configureCollaborationAssetOwner({ captureOwnerId: project.getDurableProjectOwnerId });
+    audio.configureDurableAudioBufferOwnership(project.collectDurableOwnedAudioBufferIds);
+    project.setProjectIdentityTransitionDependencies({
+        leaveCollaborationSession: mocks.leaveCollaborationSession,
+    });
+
+    return {
+        project,
+        projectStores,
+        crdt,
+        command,
+        arrangement,
+        arrangementStores,
+        transport,
+        transportStores,
+        automerge,
+        storage,
+        openSharedProject,
+        resetModuleStoresToDefault,
+        createFreshProjectMetadata,
+        readNamedProjectJson,
+        writeNamedProjectJsonByKey,
+        async dispose() {
+            stopActiveAutoSave();
+            await transport.stopPlayback();
+            stopHistoryMirror();
+        },
+    };
+}
+
+type Runtime = Awaited<ReturnType<typeof boot>>;
+
+let runtime: Runtime;
+
+async function createProject(name: string, createdAt: number): Promise<string> {
+    runtime.crdt.resetCrdtProjectAuthority(name);
+    runtime.resetModuleStoresToDefault();
+    runtime.command.clearUndoHistory();
+    const metadata = runtime.createFreshProjectMetadata({ name, loading: false, initialized: true });
+    runtime.projectStores.projectStore.set({ ...metadata, createdAt, updatedAt: createdAt });
+    await runtime.command.executeAppAction({ type: 'addTrack', payload: { name: `${name} track`, kind: 'midi' } });
+    runtime.storage.flushAutomergeStorageWrites();
+    if (!metadata.projectId) {
+        throw new Error('Expected a project id');
+    }
+    return metadata.projectId;
+}
+
+async function addHostNote(): Promise<void> {
+    const track = runtime.arrangementStores.trackStore.value!.tracks.find((entry) => entry.name === 'Host track')!;
+    await runtime.command.executeAppAction({
+        type: 'addClip',
+        payload: { id: 'host-clip', trackId: track.id, startBeat: 0, endBeat: 4, name: 'Host clip', type: 'midi' },
+    });
+    await runtime.command.executeAppAction({
+        type: 'addNotes',
+        payload: {
+            clipId: 'host-clip',
+            notes: [{ id: 'host-note', pitch: 60, startBeat: 0, duration: 1, velocity: 90 }],
+        },
+    });
+}
+
+/** A clip whose audio this machine does not hold. */
+async function addHostAudioClip(): Promise<void> {
+    await runtime.command.executeAppAction({ type: 'addTrack', payload: { name: 'Host audio', kind: 'audio' } });
+    const track = runtime.arrangementStores.trackStore.value!.tracks.find((entry) => entry.name === 'Host audio')!;
+    await runtime.command.executeAppAction({
+        type: 'addClip',
+        payload: {
+            trackId: track.id,
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Host take',
+            type: 'audio',
+            audioBufferId: 'not-yet-arrived',
+        },
+    });
+}
+
+type CreateHostThenOwnInput = {
+    ownCreatedAt?: number;
+    seedHost?: () => Promise<void>;
+    /** Leave a saved version under the host's key, as an earlier copy of the project would. */
+    saveHost?: boolean;
+};
+
+/** Build the host's document, then leave the joiner's own project open. */
+async function createHostThenOwn(input: CreateHostThenOwnInput = {}) {
+    const hostId = await createProject('Host', HOST_CREATED_AT);
+    await input.seedHost?.();
+    runtime.storage.flushAutomergeStorageWrites();
+    if (input.saveHost) {
+        expect(await runtime.project.saveProject()).toBe(true);
+    }
+    const root = runtime.crdt.getCrdtDoc(runtime.crdt.DOC_PREFIX_ROOT);
+    if (!root) {
+        throw new Error('Expected the host document');
+    }
+    const document = runtime.automerge.save(root);
+    const ownCreatedAt = input.ownCreatedAt ?? OWN_CREATED_AT;
+    const ownId = await createProject('Own', ownCreatedAt);
+    return {
+        hostId,
+        ownId,
+        document,
+        hostKey: runtime.project.getProjectSnapshotKey(HOST_CREATED_AT),
+        ownKey: runtime.project.getProjectSnapshotKey(ownCreatedAt),
+    };
+}
+
+function join(document: Uint8Array, shouldContinue: () => boolean = () => true) {
+    return runtime.openSharedProject({ document, shouldContinue });
+}
+
+function openName(): string | undefined {
+    return runtime.projectStores.projectStore.value?.name;
+}
+
+function trackNames(): string[] {
+    return (runtime.arrangementStores.trackStore.value?.tracks ?? []).map((track) => track.name);
+}
+
+async function savedProject(key: string) {
+    const json = await runtime.readNamedProjectJson(key);
+    if (json === null) {
+        return null;
+    }
+    const data = JSON.parse(json) as {
+        meta: { name: string };
+        arrangement: { tracks: { name: string; clips: unknown[] }[] };
+    };
+    return {
+        name: data.meta.name,
+        trackNames: data.arrangement.tracks.map((track) => track.name),
+        clipCount: data.arrangement.tracks.flatMap((track) => track.clips).length,
+    };
+}
+
+function recentKey(name: string): string {
+    const entry = runtime.project.getRecentProjects().find((recent) => recent.name === name);
+    if (!entry) {
+        throw new Error(`Expected a Recent entry named ${name}`);
+    }
+    return entry.key;
+}
+
+function recentNames(): string[] {
+    return runtime.project.getRecentProjects().map((recent) => recent.name);
+}
+
+function recordWrittenKeys(): string[] {
+    const keys: string[] = [];
+    mocks.beforeWrite = (key) => {
+        keys.push(key);
+    };
+    return keys;
+}
+
+function armOwnTrack(): void {
+    const state = runtime.arrangementStores.trackStore.value!;
+    runtime.arrangementStores.trackStore.set({
+        ...state,
+        tracks: state.tracks.map((track) => (track.name === 'Own track' ? { ...track, armed: true } : track)),
+    });
+}
+
+/** A MIDI take the transport is recording, open until something stops it. */
+function openMidiTake(): void {
+    armOwnTrack();
+    runtime.arrangement.startRecording(4);
+    const transport = runtime.transportStores.transportStore.value!;
+    runtime.transportStores.transportStore.set({ ...transport, isRecording: true });
+    runtime.storage.flushAutomergeStorageWrites();
+}
+
+type Disk = {
+    databases: {
+        name: string;
+        version: number;
+        stores: {
+            name: string;
+            keyPath: string | string[] | null;
+            autoIncrement: boolean;
+            indexes: { name: string; keyPath: string | string[]; unique: boolean; multiEntry: boolean }[];
+            records: { key: IDBValidKey; value: unknown }[];
+        }[];
+    }[];
+    local: [string, string][];
+    links: [string, FolderLink][];
+};
+
+function settle<T>(request: IDBRequest<T>): Promise<T> {
+    return new Promise((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error ?? new Error('IndexedDB request failed'));
+    });
+}
+
+/** What a process that stopped now would leave behind. */
+async function captureDisk(): Promise<Disk> {
+    const databases: Disk['databases'] = [];
+    for (const info of await indexedDB.databases()) {
+        const database = await settle(indexedDB.open(info.name!));
+        const stores: Disk['databases'][number]['stores'] = [];
+        for (const name of Array.from(database.objectStoreNames)) {
+            const store = database.transaction(name, 'readonly').objectStore(name);
+            const [keys, values] = await Promise.all([settle(store.getAllKeys()), settle(store.getAll())]);
+            const indexes = Array.from(store.indexNames, (indexName) => {
+                const { keyPath, unique, multiEntry } = database
+                    .transaction(name, 'readonly')
+                    .objectStore(name)
+                    .index(indexName);
+                return { name: indexName, keyPath, unique, multiEntry };
+            });
+            stores.push({
+                name,
+                keyPath: store.keyPath,
+                autoIncrement: store.autoIncrement,
+                indexes,
+                records: keys.map((key, index) => ({ key, value: values[index] })),
+            });
+        }
+        databases.push({ name: database.name, version: database.version, stores });
+        database.close();
+    }
+    const local = Array.from({ length: localStorage.length }, (_, index): [string, string] => {
+        const key = localStorage.key(index)!;
+        return [key, localStorage.getItem(key)!];
+    });
+    return { databases, local, links: [...mocks.links] };
+}
+
+async function restoreDisk(disk: Disk): Promise<void> {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    for (const source of disk.databases) {
+        const request = indexedDB.open(source.name, source.version);
+        request.onupgradeneeded = () => {
+            for (const stored of source.stores) {
+                const created = request.result.createObjectStore(stored.name, {
+                    keyPath: stored.keyPath,
+                    autoIncrement: stored.autoIncrement,
+                });
+                for (const { name, keyPath, unique, multiEntry } of stored.indexes) {
+                    created.createIndex(name, keyPath, { unique, multiEntry });
+                }
+            }
+        };
+        const database = await settle(request);
+        for (const stored of source.stores) {
+            const transaction = database.transaction(stored.name, 'readwrite');
+            const store = transaction.objectStore(stored.name);
+            for (const record of stored.records) {
+                if (stored.keyPath === null) {
+                    store.put(record.value, record.key);
+                } else {
+                    store.put(record.value);
+                }
+            }
+            await new Promise<void>((resolve, reject) => {
+                transaction.oncomplete = () => resolve();
+                transaction.onabort = () => reject(transaction.error ?? new Error('Disk restore failed'));
+            });
+        }
+        database.close();
+    }
+    localStorage.clear();
+    for (const [key, value] of disk.local) {
+        localStorage.setItem(key, value);
+    }
+    mocks.links.clear();
+    for (const [key, link] of disk.links) {
+        mocks.links.set(key, link);
+    }
+}
+
+/** Restart the app over what was on disk and run the start-up load. */
+async function startUpFrom(disk: Disk): Promise<{ name: string | undefined; tracks: string[] }> {
+    await runtime.dispose();
+    vi.resetModules();
+    await restoreDisk(disk);
+    runtime = await boot();
+    expect(await runtime.project.loadProject()).toBe(true);
+    return { name: openName(), tracks: trackNames() };
+}
+
+describe('openSharedProject', { timeout: 60_000 }, () => {
+    beforeEach(async () => {
+        vi.resetModules();
+        vi.clearAllMocks();
+        mocks.failWriteOf = null;
+        mocks.beforeWrite = null;
+        mocks.beforeFolderClear = null;
+        mocks.links.clear();
+        mocks.confirmUser.mockResolvedValue(false);
+        mocks.leaveCollaborationSession.mockResolvedValue(undefined);
+        mocks.openProjectDirectory.mockResolvedValue({});
+        localStorage.clear();
+        sessionStorage.clear();
+        vi.stubGlobal('indexedDB', new IDBFactory());
+        vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+        vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
+        Object.defineProperty(window, 'showDirectoryPicker', {
+            configurable: true,
+            value: () => Promise.reject(new DOMException('No picker', 'AbortError')),
+        });
+        Object.defineProperty(Blob.prototype, 'arrayBuffer', {
+            configurable: true,
+            writable: true,
+            value(this: Blob) {
+                return new Promise<ArrayBuffer>((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(reader.result as ArrayBuffer);
+                    reader.onerror = () => reject(reader.error ?? new Error('Blob read failed'));
+                    reader.readAsArrayBuffer(this);
+                });
+            },
+        });
+        installNativePreparationWorker();
+        runtime = await boot();
+    }, 60_000);
+
+    afterEach(async () => {
+        await runtime.dispose();
+        await settleNativePreparationWorkers();
+        vi.unstubAllGlobals();
+        Reflect.deleteProperty(window, 'showDirectoryPicker');
+    });
+
+    it("opens the shared project and keeps the joiner's own saved in Recent, even when not marked unsaved", async () => {
+        const { document, ownKey } = await createHostThenOwn();
+        const store = runtime.projectStores.projectStore;
+        store.set({ ...store.value!, dirty: false });
+
+        expect(await join(document)).toBe('opened');
+
+        expect(openName()).toBe('Host');
+        expect(trackNames()).toContain('Host track');
+        expect(trackNames()).not.toContain('Own track');
+        expect(recentKey('Own')).toBe(ownKey);
+        expect(await runtime.project.loadRecentProject(ownKey)).toBe('committed');
+        expect(trackNames()).toContain('Own track');
+    });
+
+    it('keeps the session for its own switch and leaves it for an ordinary one', async () => {
+        const { document, ownKey } = await createHostThenOwn();
+
+        expect(await join(document)).toBe('opened');
+        expect(mocks.leaveCollaborationSession).not.toHaveBeenCalled();
+
+        expect(await runtime.project.loadRecentProject(ownKey)).toBe('committed');
+        expect(mocks.leaveCollaborationSession).toHaveBeenCalledOnce();
+    });
+
+    it('changes nothing when the joiner cancels after their project could not be saved', async () => {
+        const { document } = await createHostThenOwn();
+        mocks.failWriteOf = () => true;
+        const rootBefore = runtime.crdt.captureProjectRootIdentity();
+
+        expect(await join(document)).toBe('stayed');
+
+        expect(mocks.confirmUser).toHaveBeenCalledOnce();
+        expect(openName()).toBe('Own');
+        expect(trackNames()).toContain('Own track');
+        expect(runtime.crdt.captureProjectRootIdentity()).toBe(rootBefore);
+    });
+
+    it("opens the shared project when the save fails and the joiner chooses Don't Save", async () => {
+        const { document } = await createHostThenOwn();
+        mocks.failWriteOf = () => true;
+        mocks.confirmUser.mockResolvedValue(true);
+
+        expect(await join(document)).toBe('opened-without-saving');
+
+        expect(openName()).toBe('Host');
+        expect(trackNames()).toContain('Host track');
+    });
+
+    it('copies an own version under the same key, which survives the shared project being saved', async () => {
+        const { document, hostKey } = await createHostThenOwn({ ownCreatedAt: HOST_CREATED_AT });
+
+        expect(await join(document)).toBe('opened');
+
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Your own version of "Own" was kept as "Own (before joining)". Find it in Recent.',
+            'info'
+        );
+        expect(await runtime.project.saveProject()).toBe(true);
+        expect((await savedProject(hostKey))?.trackNames).toContain('Host track');
+        const copyKey = recentKey('Own (before joining)');
+        expect(copyKey).not.toBe(hostKey);
+        expect(await runtime.project.loadRecentProject(copyKey)).toBe('committed');
+        expect(openName()).toBe('Own (before joining)');
+        expect(trackNames()).toContain('Own track');
+    });
+
+    it('stops before the switch when the own version cannot be copied', async () => {
+        const { document, hostKey } = await createHostThenOwn({ ownCreatedAt: HOST_CREATED_AT });
+        mocks.failWriteOf = (key) => key !== hostKey;
+
+        expect(await join(document)).toBe('failed');
+
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Joining stopped: your own saved version could not be kept.',
+            'error'
+        );
+        expect(openName()).toBe('Own');
+        expect((await savedProject(hostKey))?.trackNames).toContain('Own track');
+    });
+
+    it('never writes over a stored version it cannot read', async () => {
+        const { document, hostKey } = await createHostThenOwn();
+        await runtime.writeNamedProjectJsonByKey(hostKey, 'not a project');
+        // Don't Save, so that a failed pre-save could not end the join before the copy step.
+        mocks.confirmUser.mockResolvedValue(true);
+
+        expect(await join(document)).toBe('failed');
+
+        expect(await runtime.readNamedProjectJson(hostKey)).toBe('not a project');
+        expect(openName()).toBe('Own');
+    });
+
+    it('removes the folder links of the shared project, so its Save reaches no old folder', async () => {
+        const { document, hostId, hostKey } = await createHostThenOwn();
+        const link = { projectId: hostId, recentKey: hostKey, root: { name: 'old-folder' } };
+        mocks.links.set(hostId, link);
+        mocks.links.set(`recent:${hostKey}`, link);
+
+        expect(await join(document)).toBe('opened');
+        expect(await runtime.project.saveProject()).toBe(true);
+
+        expect(mocks.links.has(hostId)).toBe(false);
+        expect(mocks.links.has(`recent:${hostKey}`)).toBe(false);
+        expect(mocks.openProjectDirectory).not.toHaveBeenCalled();
+    });
+
+    it("puts the open project's folder links back when the shared project does not open", async () => {
+        const { document, ownId, ownKey } = await createHostThenOwn({ ownCreatedAt: HOST_CREATED_AT });
+        const ownRoot = { name: 'own-folder' };
+        // The host's document carries the same id as the open project, as two copies of one project do.
+        const loaded = runtime.automerge.load<{ projectMeta: { projectId: string } }>(document);
+        const hostDocument = runtime.automerge.save(
+            runtime.automerge.change(loaded, (draft) => {
+                draft.projectMeta.projectId = ownId;
+            })
+        );
+        mocks.links.set(ownId, { projectId: ownId, recentKey: ownKey, root: ownRoot });
+        mocks.links.set(`recent:${ownKey}`, { projectId: ownId, recentKey: ownKey, root: ownRoot });
+        let wanted = true;
+        mocks.beforeFolderClear = () => {
+            wanted = false;
+            return Promise.resolve();
+        };
+        const writtenKeys = recordWrittenKeys();
+
+        expect(await join(hostDocument, () => wanted)).toBe('superseded');
+
+        expect(openName()).toBe('Own');
+        expect(mocks.links.get(ownId)?.root).toBe(ownRoot);
+        expect(mocks.links.get(`recent:${ownKey}`)?.root).toBe(ownRoot);
+        const copyKey = writtenKeys.find((key) => key !== ownKey)!;
+        expect(await runtime.readNamedProjectJson(copyKey)).toBeNull();
+        expect(recentNames()).not.toContain('Own (before joining)');
+        expect((await savedProject(ownKey))?.trackNames).toContain('Own track');
+    });
+
+    it('leaves no copy and says nothing when the stored version holds the same content', async () => {
+        const { document, hostKey, ownKey } = await createHostThenOwn({ seedHost: addHostNote, saveHost: true });
+        const writtenKeys = recordWrittenKeys();
+
+        expect(await join(document)).toBe('opened');
+
+        const copyKeys = writtenKeys.filter((key) => key !== ownKey && key !== hostKey);
+        expect(copyKeys).toHaveLength(1);
+        expect(await runtime.readNamedProjectJson(copyKeys[0]!)).toBeNull();
+        expect(recentNames()).not.toContain('Host (before joining)');
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('keeps the copy when one note differs from the shared project', async () => {
+        const { document, hostKey } = await createHostThenOwn({ seedHost: addHostNote, saveHost: true });
+        const stored = (await runtime.readNamedProjectJson(hostKey))!;
+        const changed = stored.replaceAll('"pitch":60', '"pitch":61');
+        expect(changed).not.toBe(stored);
+        await runtime.writeNamedProjectJsonByKey(hostKey, changed);
+
+        expect(await join(document)).toBe('opened');
+
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Your own version of "Host" was kept as "Host (before joining)". Find it in Recent.',
+            'info'
+        );
+        expect(await runtime.readNamedProjectJson(recentKey('Host (before joining)'))).toContain('"pitch":61');
+    });
+
+    it('still names the kept copy when the shared project fails to load after the switch', async () => {
+        const { document } = await createHostThenOwn({ ownCreatedAt: HOST_CREATED_AT });
+        vi.spyOn(runtime.crdt, 'compactProject').mockImplementationOnce(() =>
+            Promise.reject(new Error('Storage is full'))
+        );
+
+        expect(await join(document)).toBe('failed');
+
+        // The load's own surface tells the failure, so the one toast is about the copy.
+        expect(runtime.projectStores.projectLoadFailureStore.value).not.toBeNull();
+        expect(mocks.notifyUser).toHaveBeenCalledOnce();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Your own version of "Own" was kept as "Own (before joining)". Find it in Recent.',
+            'info'
+        );
+        expect((await savedProject(recentKey('Own (before joining)')))?.trackNames).toContain('Own track');
+    });
+
+    it('reports no missing audio for a shared project, whose audio is still on the way', async () => {
+        const { document } = await createHostThenOwn({ seedHost: addHostAudioClip });
+
+        expect(await join(document)).toBe('opened');
+
+        const clips = runtime.arrangementStores.trackStore.value!.tracks.flatMap((track) => track.clips);
+        expect(clips.map((clip) => clip.audioBufferId)).toContain('not-yet-arrived');
+        expect(runtime.projectStores.missingMediaStore.value?.items).toEqual([]);
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('still reports missing audio when the same document is opened from a folder', async () => {
+        const { document, hostId } = await createHostThenOwn({ seedHost: addHostAudioClip });
+        const { sdaw } = runtime.crdt.packageRootDocument(document);
+        const prepared = await runtime.crdt.prepareExternalProjectDocument(sdaw, hostId);
+
+        const loaded = await runtime.project.loadProject({
+            directory: {
+                projectId: hostId,
+                projectName: 'Host',
+                createdAt: HOST_CREATED_AT,
+                decodedAudioBuffers: {},
+                frozenAudioBuffers: {},
+                media: new Map(),
+                commitDocument: prepared.commit,
+            },
+            explicit: true,
+        });
+
+        expect(loaded).toBe(true);
+        expect(runtime.projectStores.missingMediaStore.value?.items).toMatchObject([{ bufferId: 'not-yet-arrived' }]);
+        expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('Missing audio buffers'), 'warning');
+    });
+
+    it('changes nothing when the join is withdrawn before the switch', async () => {
+        const { document, hostKey } = await createHostThenOwn();
+        const rootBefore = runtime.crdt.captureProjectRootIdentity();
+        let wanted = true;
+        mocks.beforeWrite = () => {
+            wanted = false;
+        };
+
+        expect(await join(document, () => wanted)).toBe('superseded');
+
+        expect(openName()).toBe('Own');
+        expect(runtime.crdt.captureProjectRootIdentity()).toBe(rootBefore);
+        expect(await runtime.readNamedProjectJson(hostKey)).toBeNull();
+        expect(mocks.confirmUser).not.toHaveBeenCalled();
+    });
+
+    it("keeps a take that is still recording in the joiner's own saved project", async () => {
+        const { document, ownKey } = await createHostThenOwn();
+        openMidiTake();
+
+        expect(await join(document)).toBe('opened');
+
+        expect(await savedProject(ownKey)).toMatchObject({ name: 'Own', clipCount: 1 });
+        expect(openName()).toBe('Host');
+    });
+
+    it('stays in the open project when a take finishes after the save', async () => {
+        const { document } = await createHostThenOwn();
+        mocks.beforeFolderClear = () => {
+            openMidiTake();
+            return Promise.resolve();
+        };
+
+        expect(await join(document)).toBe('stayed');
+
+        expect(openName()).toBe('Own');
+        expect(runtime.arrangementStores.trackStore.value?.tracks.flatMap((track) => track.clips)).toHaveLength(1);
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            expect.stringContaining('a recording finished while the shared project was opening'),
+            'warning'
+        );
+    });
+
+    it('shows one complete project after a stop at each point of the switch', async () => {
+        const { document } = await createHostThenOwn();
+        let afterSave: Disk | undefined;
+        let beforePersistence: Disk | undefined;
+        mocks.beforeFolderClear = async () => {
+            afterSave = await captureDisk();
+        };
+        const compactProject = runtime.crdt.compactProject;
+        vi.spyOn(runtime.crdt, 'compactProject').mockImplementationOnce(async () => {
+            beforePersistence = await captureDisk();
+            await compactProject();
+        });
+
+        expect(await join(document)).toBe('opened');
+        const afterPersistence = await captureDisk();
+        mocks.beforeFolderClear = null;
+
+        const first = await startUpFrom(afterSave!);
+        expect(first.name).toBe('Own');
+        expect(first.tracks).toContain('Own track');
+        expect(first.tracks).not.toContain('Host track');
+
+        const second = await startUpFrom(beforePersistence!);
+        expect(second.name).toBe('Own');
+        expect(second.tracks).toContain('Own track');
+        expect(second.tracks).not.toContain('Host track');
+
+        const third = await startUpFrom(afterPersistence);
+        expect(third.name).toBe('Host');
+        expect(third.tracks).toContain('Host track');
+        expect(third.tracks).not.toContain('Own track');
+    });
+});

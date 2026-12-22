@@ -26,6 +26,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     replaceCrdtDocInLineage: vi.fn(),
     hasCrdtDoc: vi.fn().mockReturnValue(false),
     getCrdtDocIds: vi.fn().mockReturnValue([]),
+    readDocumentOrigins: () => [],
     persistCrdtProject: vi.fn().mockResolvedValue(undefined),
     waitForCrdtDocumentTransition: vi.fn().mockReturnValue(null),
     sanitizeIncomingCrdtDocument: vi.fn((document) => document),

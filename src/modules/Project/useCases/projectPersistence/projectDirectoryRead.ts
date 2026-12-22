@@ -121,6 +121,8 @@ export type PreparedProjectDirectoryRead = {
         { sampleRate: number; numberOfChannels: number; channelData: string[]; freezeProjectId: number }
     >;
     media: ReadonlyMap<string, Uint8Array>;
+    /** Set for a shared project: its audio is still on the way, so none of it is missing yet. */
+    audioArrivesFromSession?: true;
     commitDocument: Awaited<ReturnType<typeof prepareExternalProjectDocument>>['commit'];
 };
 

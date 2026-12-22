@@ -1,10 +1,15 @@
+import { projectStore } from '#/modules/Project/stores';
+import { notifyUser } from '#/utils/Notification/notifyUser';
+
 import { type PeerMessage } from '../../models/CollaborationTypes';
 import { collaborationStore } from '../../stores/collaborationStore';
 
 import { joinAttemptAuthority } from './joinAttemptAuthority';
 import { sessionRuntimePrimitives as runtime } from './sessionManagement';
 
-export async function leaveSession(): Promise<void> {
+export async function leaveSession({
+    announceKeptProject = true,
+}: { announceKeptProject?: boolean } = {}): Promise<void> {
     return runtime.runLifecycle(async () => {
         const owner = runtime.captureOwner();
         const state = collaborationStore.value;
@@ -18,6 +23,8 @@ export async function leaveSession(): Promise<void> {
         const requestWitness = joinAttemptAuthority.capture();
         const peerManager = owner?.peerManager ?? null;
         const localPeerId = state?.localPeerId ?? '';
+        // Read before cleanup forgets it.
+        const openedShared = runtime.state.openedSharedProject;
         runtime.retire(owner);
         if (peerManager) {
             const leaveMessage: PeerMessage = {
@@ -54,6 +61,10 @@ export async function leaveSession(): Promise<void> {
             error: null,
             quarantinedPeerIds: [],
         });
+        if (openedShared && announceKeptProject) {
+            const left = `You left the session. "${projectStore.value?.name ?? ''}" is still open here.`;
+            notifyUser(openedShared.ownProjectSaved ? `${left} Your own project is in Recent.` : left, 'info');
+        }
         await runtime.settleRetainedTeardown();
     });
 }

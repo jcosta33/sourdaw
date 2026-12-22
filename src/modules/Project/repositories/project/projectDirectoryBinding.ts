@@ -142,6 +142,38 @@ async function clearLastProjectDirectoryBinding(projectId?: string): Promise<voi
     }
 }
 
+/**
+ * Drop one Recent entry's folder link, so choosing that entry reads the browser copy.
+ * The returned function puts the link back unless a newer one has taken its place.
+ */
+async function removeRecentProjectDirectoryBinding(recentKey: string): Promise<() => Promise<void>> {
+    const key = `recent:${recentKey}`;
+    const previous = await loadProjectDirectoryBinding(key);
+    if (!previous) {
+        return () => Promise.resolve();
+    }
+    async function writeLink(write: (store: IDBObjectStore) => void): Promise<void> {
+        const database = await openDatabase();
+        try {
+            await new Promise<void>((resolve, reject) => {
+                const transaction = database.transaction(STORE, 'readwrite');
+                write(transaction.objectStore(STORE));
+                transaction.oncomplete = () => resolve();
+                transaction.onabort = () =>
+                    reject(transaction.error ?? new Error('Recent project directory binding write failed'));
+            });
+        } finally {
+            database.close();
+        }
+    }
+    await writeLink((store) => store.delete(key));
+    return async () => {
+        if (!(await loadProjectDirectoryBinding(key))) {
+            await writeLink((store) => store.put(previous, key));
+        }
+    };
+}
+
 function cachedProjectDirectoryRoot(projectId: string): FileSystemDirectoryHandle | null {
     return invalidatedProjectIds.has(projectId) ? null : (cachedRoots.get(projectId) ?? null);
 }
@@ -225,6 +257,7 @@ export const projectDirectoryBinding = {
     loadProjectDirectoryRoot,
     loadProjectDirectoryBinding,
     clearLastProjectDirectoryBinding,
+    removeRecentProjectDirectoryBinding,
     cachedProjectDirectoryRoot,
     rememberProjectDirectoryRoot,
     bindProjectDirectoryRoot,

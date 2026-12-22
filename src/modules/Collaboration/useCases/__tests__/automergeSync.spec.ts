@@ -12,6 +12,7 @@ import {
     getHeads,
     getMissingDeps,
     load,
+    merge,
     receiveSyncMessage,
     save,
     type Doc,
@@ -89,6 +90,9 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     removeCrdtDoc: vi.fn(),
     hasCrdtDoc: vi.fn(),
     getCrdtDocIds: vi.fn().mockReturnValue([]),
+    // Every exchange here is between copies of one document.
+    // automergeSync.unrelatedProject.integration.spec.ts covers the refusal.
+    readDocumentOrigins: () => [],
     persistCrdtProject: crdt_mocks.persist_project,
     runCrdtPersistenceBarrier: vi.fn(
         async (
@@ -1556,11 +1560,9 @@ describe('AutomergeSync', () => {
         const sync = new AutomergeSync(makePeerManager(), {
             getProtectedProjectId: () => 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
         });
+        // A guest that replaces the metadata without any ID must not drop the host's.
         const guest = change(remoteSeed, (draft) => {
-            draft.projectMeta = {
-                projectId: 'bbbbbbbb-bbbb-8bbb-8bbb-bbbbbbbbbbbb',
-                name: 'Guest edit accepted',
-            };
+            draft.projectMeta = { name: 'Guest edit accepted' };
         });
 
         for (const message of createPeerSyncMessages({ remote: guest, local: live })) {
@@ -1572,6 +1574,77 @@ describe('AutomergeSync', () => {
             projectId: 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
             name: 'Guest edit accepted',
         });
+    });
+
+    it.each([
+        { outcome: 'wins', guestActor: 'ffffffffffffffff' },
+        { outcome: 'loses', guestActor: '1111111111111111' },
+    ])('refuses a guest root whose different project ID $outcome the merge', async ({ guestActor }) => {
+        const hostId = 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa';
+        const canonical = change(seedAmDoc(), (draft) => {
+            draft.projectMeta = { projectId: hostId, name: 'Host project' };
+        });
+        const hostDocument = change(clone(canonical, 'cccccccccccccccc'), (draft) => {
+            draft.projectMeta = { projectId: hostId, name: 'Host rename' };
+        });
+        let live: Doc<unknown> = hostDocument;
+        vi.mocked(getCrdtDoc).mockImplementation(() => live);
+        vi.mocked(replaceCrdtDocInLineage).mockImplementation(({ doc }) => {
+            live = doc;
+        });
+        const onUnrelatedProject = vi.fn();
+        const sync = new AutomergeSync(makePeerManager(), {
+            getProtectedProjectId: () => hostId,
+            onUnrelatedProject,
+        });
+        const guest = change(clone(canonical, guestActor), (draft) => {
+            draft.projectMeta = { projectId: 'bbbbbbbb-bbbb-8bbb-8bbb-bbbbbbbbbbbb', name: 'Another song' };
+        });
+        const hostHeads = getHeads(hostDocument);
+
+        for (const message of createPeerSyncMessages({ remote: guest, local: live })) {
+            sync.receiveSync({ peerId: 'guest-peer', docId: 'root', syncMessageBase64: message });
+        }
+        await sync.flushPersistence();
+
+        expect(onUnrelatedProject).toHaveBeenCalledExactlyOnceWith({ peerId: 'guest-peer' });
+        // The handshake carries no change and may republish an equal copy, so heads prove nothing entered.
+        expect(getHeads(live)).toEqual(hostHeads);
+        expect((live as Doc<SeededDoc>).projectMeta).toEqual({ projectId: hostId, name: 'Host rename' });
+    });
+
+    it('accepts a guest edit while the host already holds a conflicting project ID', async () => {
+        const hostId = 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa';
+        const canonical = change(seedAmDoc(), (draft) => {
+            draft.projectMeta = { projectId: hostId, name: 'Host project' };
+        });
+        const hostRename = change(clone(canonical, 'cccccccccccccccc'), (draft) => {
+            draft.projectMeta = { projectId: hostId, name: 'Host rename' };
+        });
+        const olderGuest = change(clone(canonical, '1111111111111111'), (draft) => {
+            draft.projectMeta = { projectId: 'bbbbbbbb-bbbb-8bbb-8bbb-bbbbbbbbbbbb', name: 'Another song' };
+        });
+        let live: Doc<unknown> = merge(hostRename, olderGuest);
+        vi.mocked(getCrdtDoc).mockImplementation(() => live);
+        vi.mocked(replaceCrdtDocInLineage).mockImplementation(({ doc }) => {
+            live = doc;
+        });
+        const onUnrelatedProject = vi.fn();
+        const sync = new AutomergeSync(makePeerManager(), {
+            getProtectedProjectId: () => hostId,
+            onUnrelatedProject,
+        });
+        const guest = change(clone(live, 'dddddddddddddddd'), (draft: { projectMeta?: Record<string, unknown> }) => {
+            draft.projectMeta!.name = 'Guest edit accepted';
+        });
+
+        for (const message of createPeerSyncMessages({ remote: guest, local: live })) {
+            sync.receiveSync({ peerId: 'guest-peer', docId: 'root', syncMessageBase64: message });
+        }
+        await sync.flushPersistence();
+
+        expect(onUnrelatedProject).not.toHaveBeenCalled();
+        expect((live as Doc<SeededDoc>).projectMeta).toMatchObject({ projectId: hostId, name: 'Guest edit accepted' });
     });
 
     it('removes a hostile migration-pending marker while preserving the canonical host identity', async () => {

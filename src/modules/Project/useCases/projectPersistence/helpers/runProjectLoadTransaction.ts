@@ -116,6 +116,8 @@ type RunProjectLoadTransactionInput = {
      * never leaks.
      */
     trackPrePrepareIntent?: boolean;
+    /** Only for the switch a collaboration join makes itself: every other switch ends the session. */
+    keepsCollaborationSession?: boolean;
 };
 
 type RunProjectLoadTransactionOutput = ProjectLoadTransaction;
@@ -124,7 +126,8 @@ async function prepareProjectTransition(
     transitionId: number,
     yieldToInFlight: boolean,
     ticket: ProjectTransitionTicketState,
-    revocation: AbortController
+    revocation: AbortController,
+    keepsCollaborationSession: boolean
 ): Promise<boolean> {
     if (ticket.abandoned) {
         releasePreparingCount(ticket);
@@ -151,7 +154,9 @@ async function prepareProjectTransition(
             settleEditReplacement(transitionId);
             return false;
         }
-        await readProjectIdentityTransitionDependencies().leaveCollaborationSession();
+        if (!keepsCollaborationSession) {
+            await readProjectIdentityTransitionDependencies().leaveCollaborationSession();
+        }
         if (ticket.abandoned || transitionId !== projectTransitionState.latestPrepared) {
             releasePreparingCount(ticket);
             settleEditReplacement(transitionId);
@@ -171,6 +176,7 @@ async function prepareProjectTransition(
 export function runProjectLoadTransaction({
     yieldToInFlight = false,
     trackPrePrepareIntent = false,
+    keepsCollaborationSession = false,
 }: RunProjectLoadTransactionInput = {}): RunProjectLoadTransactionOutput {
     const transitionId = ++nextProjectTransitionId;
     const revocation = new AbortController();
@@ -187,7 +193,13 @@ export function runProjectLoadTransaction({
 
     return {
         prepare: () => {
-            ticket.preparation ??= prepareProjectTransition(transitionId, yieldToInFlight, ticket, revocation);
+            ticket.preparation ??= prepareProjectTransition(
+                transitionId,
+                yieldToInFlight,
+                ticket,
+                revocation,
+                keepsCollaborationSession
+            );
             return ticket.preparation;
         },
         activate: () => {
