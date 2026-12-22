@@ -1229,6 +1229,7 @@ describe('selected piano roll Command callbacks', () => {
         fireEvent.click(screen.getByText('↑ Up'));
 
         await expectTakeStarts(0, [4, 5, 5.04]);
+        expect(takeStarts(0).slice(0, 2)).toEqual([4, 5]);
     });
 
     it('leaves a base note held through a covered window and keeps the gap chord on its onset', async () => {

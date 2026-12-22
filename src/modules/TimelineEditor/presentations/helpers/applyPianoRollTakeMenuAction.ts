@@ -118,14 +118,18 @@ function strumTakeNotes(
     const views = [
         ...uniqueOccurrences(projection, selectedNoteIds).flatMap((selected) => {
             const owner = takeStarts.get(originalKey(selected.owner));
-            return owner
-                ? [{ owner, action: (startBeat: number) => rowAction(owner, { ...owner.row, startBeat }) }]
-                : [];
+            if (!owner) {
+                return [];
+            }
+            return [{ owner, action: (startBeat: number) => rowAction(owner, { ...owner.row, startBeat }) }];
         }),
         ...uniqueBaseOwners(projection, selectedNoteIds).flatMap((selected) => {
             const owner = baseStarts.get(selected.row.id);
+            if (!owner) {
+                return [];
+            }
             const action = (startBeat: number) => baseRowAction(clipId, selected.row, { ...selected.row, startBeat });
-            return owner ? [{ owner, action }] : [];
+            return [{ owner, action }];
         }),
     ];
     const spans = Map.groupBy(views, (view) => view.owner.soundingEndBeat);
