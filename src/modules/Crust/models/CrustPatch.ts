@@ -127,16 +127,19 @@ export function applyCrustPresetMetadataToDeviceState<TValue>(
     if (prior && prior.version !== 1) {
         return { status: 'unsupported-version' };
     }
-    const nextData: { [key: string]: TValue | string } = { ...prior?.data };
+    const nextData: { [key: string]: TValue | string } = {};
+    if (prior) {
+        for (const [key, value] of Object.entries(prior.data)) {
+            if (key !== 'presetName' && key !== 'streamingPreset') {
+                nextData[key] = value;
+            }
+        }
+    }
     if (metadata.presetName !== null) {
         nextData.presetName = metadata.presetName;
-    } else {
-        delete nextData.presetName;
     }
     if (metadata.streamingPreset !== null) {
         nextData.streamingPreset = metadata.streamingPreset;
-    } else {
-        delete nextData.streamingPreset;
     }
     if (Object.keys(nextData).length === 0) {
         return { status: 'ok', deviceState: null };

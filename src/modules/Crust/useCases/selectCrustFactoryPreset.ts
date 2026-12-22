@@ -12,31 +12,52 @@ import { syncCrustPresetRuntime } from './crustParamBridge/syncCrustPresetRuntim
 import { getCrustFactoryPreset } from './crustPresets';
 import { readCrustFactoryPresetTarget } from './readCrustFactoryPresetTarget';
 
-export async function selectCrustFactoryPreset(deviceId: string, presetId: string): Promise<void> {
-    const preset = getCrustFactoryPreset(presetId);
-    if (!preset) {
+function reportPresetSelectionError(presetName: string, error: unknown): void {
+    logger.error(new Error('Crust factory preset selection failed', { cause: error }));
+    if (isAppActionCommittedError(error)) {
+        notifyUser(`${presetName} was saved, but Crust could not finish applying it.`, 'warning');
         return;
     }
+    notifyUser(`Could not load ${presetName}.`, 'error');
+}
+
+function readEditablePresetSelection(deviceId: string, presetName: string) {
     const owner = readCrustFactoryPresetTarget(deviceId);
     if (!owner) {
         notifyUser('Could not load the preset. The Crust device is no longer editable.', 'warning');
-        return;
+        return null;
     }
     if (owner.state.deviceState && owner.state.deviceState.version !== 1) {
         notifyUser('This Crust preset state was saved by a newer version and cannot be changed here.', 'warning');
-        return;
+        return null;
     }
-    const after = encodeCrustPresetParameters(preset.patch);
     const authority = captureDevicePatchCommitValidation({
         trackId: owner.trackId,
         deviceId,
         parameterIds: CRUST_PRESET_PARAMETER_ORDER,
         requireCurrentProjection: true,
     });
-    if (!after || !authority) {
-        notifyUser(`Could not load ${preset.name} on this Crust device.`, 'warning');
+    if (!authority) {
+        notifyUser(`Could not load ${presetName} on this Crust device.`, 'warning');
+        return null;
+    }
+    return { owner, authority };
+}
+
+export async function selectCrustFactoryPreset(deviceId: string, presetId: string): Promise<void> {
+    const preset = getCrustFactoryPreset(presetId);
+    if (!preset) {
         return;
     }
+    const selection = readEditablePresetSelection(deviceId, preset.name);
+    const after = encodeCrustPresetParameters(preset.patch);
+    if (!selection || !after) {
+        if (selection && !after) {
+            notifyUser(`Could not load ${preset.name} on this Crust device.`, 'warning');
+        }
+        return;
+    }
+    const { owner, authority } = selection;
     const { trackId, trackObjectId, deviceObjectId, deviceIds, state } = owner;
     const { isCurrent } = authority;
     const before = state.parameterValues;
@@ -93,11 +114,6 @@ export async function selectCrustFactoryPreset(deviceId: string, presetId: strin
             });
         }
     } catch (error) {
-        logger.error(new Error('Crust factory preset selection failed', { cause: error }));
-        if (isAppActionCommittedError(error)) {
-            notifyUser(`${preset.name} was saved, but Crust could not finish applying it.`, 'warning');
-            return;
-        }
-        notifyUser(`Could not load ${preset.name}.`, 'error');
+        reportPresetSelectionError(preset.name, error);
     }
 }

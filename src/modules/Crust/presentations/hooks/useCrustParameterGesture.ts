@@ -21,18 +21,16 @@ export function useCrustParameterGesture(deviceId: string) {
             acquire: () => controller.current?.start(key) ?? -1,
             isCurrent: (token: string | number) => controller.current?.isCurrent(key, token) ?? false,
         }),
-        change: (key: keyof CrustPatch, value: number, transient = false, recordingSample = true) =>
-            controller.current?.change(key, value, transient, recordingSample),
+        change: (key: keyof CrustPatch, value: number, options?: { transient?: boolean; recordingSample?: boolean }) =>
+            controller.current?.change(key, value, options?.transient ?? false, options?.recordingSample ?? true),
         capture: (key: keyof CrustPatch) => {
             const current = controller.current;
-            return (value: number, transient = false, recordingSample = true) => {
+            return (value: number) => {
                 if (!current) {
                     return;
                 }
-                if (!transient) {
-                    current.start(key);
-                }
-                void current.change(key, value, transient, recordingSample);
+                current.start(key);
+                void current.change(key, value, false, true);
             };
         },
         settle: (key: keyof CrustPatch) => controller.current?.settle(key),

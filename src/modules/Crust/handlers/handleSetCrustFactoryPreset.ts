@@ -106,6 +106,26 @@ function committedPresetMetadata(payload: Payload): Pick<CrustPatch, 'name' | 's
     return (selected && matches(selected) ? selected : CRUST_PRESETS.find(matches))?.patch ?? DEFAULT_CRUST_PATCH;
 }
 
+function ownerMatchesPayloadSource(owner: NonNullable<ReturnType<typeof readGuardedOwner>>, payload: Payload): boolean {
+    if (!valuesEqual(owner.state.parameterValues, payload.before)) {
+        return false;
+    }
+    if (payload.beforeMetadata !== undefined) {
+        return valuesEqual(crustPresetMetadataFromState(owner.state.deviceState ?? undefined), payload.beforeMetadata);
+    }
+    return true;
+}
+
+function resolveNextDeviceState(
+    deviceState: NonNullable<ReturnType<typeof readGuardedOwner>>['state']['deviceState'],
+    afterMetadata: Payload['afterMetadata']
+) {
+    if (afterMetadata === undefined) {
+        return { status: 'ok' as const, deviceState };
+    }
+    return applyCrustPresetMetadataToDeviceState(deviceState, afterMetadata);
+}
+
 function executePreset(action: CrustFactoryPresetAction): HandlerExecutionResult {
     const admission = admissions.get(action);
     admissions.delete(action);
@@ -117,25 +137,19 @@ function executePreset(action: CrustFactoryPresetAction): HandlerExecutionResult
         !owner ||
         !mutationOwner ||
         !validCrustFactoryPresetCapture(payload) ||
-        !valuesEqual(owner.state.parameterValues, payload.before) ||
-        (payload.beforeMetadata !== undefined &&
-            !valuesEqual(crustPresetMetadataFromState(owner.state.deviceState ?? undefined), payload.beforeMetadata))
+        !ownerMatchesPayloadSource(owner, payload)
     ) {
         return { status: 'conflict' };
     }
-    let nextDeviceState = owner.state.deviceState;
-    if (payload.afterMetadata !== undefined) {
-        const nextChunk = applyCrustPresetMetadataToDeviceState(owner.state.deviceState, payload.afterMetadata);
-        if (nextChunk.status === 'unsupported-version') {
-            return { status: 'conflict' };
-        }
-        nextDeviceState = nextChunk.deviceState;
+    const nextChunk = resolveNextDeviceState(owner.state.deviceState, payload.afterMetadata);
+    if (nextChunk.status === 'unsupported-version') {
+        return { status: 'conflict' };
     }
     const proof = admission.start();
     if (!proof) {
         return { status: 'conflict' };
     }
-    const next = { deviceState: nextDeviceState, parameterValues: payload.after };
+    const next = { deviceState: nextChunk.deviceState, parameterValues: payload.after };
     let validationTransferred = false;
     try {
         const isCurrent = stagePresetProjection(action, admission, mutationOwner);

@@ -69,58 +69,78 @@ function namesUniqueOwner(deviceIds: unknown, deviceId: string): boolean {
     );
 }
 
-export function validCrustFactoryPresetCapture(payload: unknown): payload is Payload {
-    if (!isRecord(payload)) {
-        return false;
-    }
-    const keys = Object.keys(payload);
+function parsePresetMetadataPair(
+    payload: Record<string, unknown>
+):
+    | { status: 'none' }
+    | { status: 'invalid' }
+    | { status: 'ok'; before: CrustFactoryPresetMetadata; after: CrustFactoryPresetMetadata } {
     const hasBeforeMeta = Object.hasOwn(payload, 'beforeMetadata');
     const hasAfterMeta = Object.hasOwn(payload, 'afterMetadata');
-    const metadataPresent = hasBeforeMeta && hasAfterMeta;
-    if (hasBeforeMeta !== hasAfterMeta) {
-        return false;
+    if (!hasBeforeMeta && !hasAfterMeta) {
+        return { status: 'none' };
     }
-    if (keys.length !== (metadataPresent ? 10 : 8)) {
-        return false;
+    if (!hasBeforeMeta || !hasAfterMeta) {
+        return { status: 'invalid' };
     }
-    let beforeMeta: CrustFactoryPresetMetadata | undefined;
-    let afterMeta: CrustFactoryPresetMetadata | undefined;
-    if (metadataPresent) {
-        const candidateBefore = payload.beforeMetadata;
-        const candidateAfter = payload.afterMetadata;
-        if (!isCrustFactoryPresetMetadata(candidateBefore) || !isCrustFactoryPresetMetadata(candidateAfter)) {
-            return false;
-        }
-        beforeMeta = candidateBefore;
-        afterMeta = candidateAfter;
+    const candidateBefore = payload.beforeMetadata;
+    const candidateAfter = payload.afterMetadata;
+    if (!isCrustFactoryPresetMetadata(candidateBefore) || !isCrustFactoryPresetMetadata(candidateAfter)) {
+        return { status: 'invalid' };
     }
+    return { status: 'ok', before: candidateBefore, after: candidateAfter };
+}
+
+function hasValidCaptureIdentity(payload: Record<string, unknown>): boolean {
     return (
         presentString(payload.deviceId) &&
         presentString(payload.trackId) &&
         presentString(payload.trackObjectId) &&
         presentString(payload.deviceObjectId) &&
         presentString(payload.presetId) &&
-        namesUniqueOwner(payload.deviceIds, payload.deviceId) &&
-        isPresetFootprint(payload.before) &&
-        isPresetFootprint(payload.after) &&
-        (matchesFactoryPreset(payload.presetId, payload.after, afterMeta) ||
-            matchesFactoryPreset(payload.presetId, payload.before, beforeMeta))
+        namesUniqueOwner(payload.deviceIds, payload.deviceId)
+    );
+}
+
+export function validCrustFactoryPresetCapture(payload: unknown): payload is Payload {
+    if (!isRecord(payload)) {
+        return false;
+    }
+    const metadata = parsePresetMetadataPair(payload);
+    if (metadata.status === 'invalid') {
+        return false;
+    }
+    const expectedKeys = metadata.status === 'ok' ? 10 : 8;
+    if (Object.keys(payload).length !== expectedKeys || !hasValidCaptureIdentity(payload)) {
+        return false;
+    }
+    if (!isPresetFootprint(payload.before) || !isPresetFootprint(payload.after)) {
+        return false;
+    }
+    const presetId = payload.presetId as string;
+    const beforeMeta = metadata.status === 'ok' ? metadata.before : undefined;
+    const afterMeta = metadata.status === 'ok' ? metadata.after : undefined;
+    return (
+        matchesFactoryPreset(presetId, payload.after, afterMeta) ||
+        matchesFactoryPreset(presetId, payload.before, beforeMeta)
     );
 }
 
 export function invertCrustFactoryPresetAction(action: CrustFactoryPresetAction): CrustFactoryPresetAction {
     const { before, after, beforeMetadata, afterMetadata } = action.payload;
-    const invertedPayload: Payload =
-        beforeMetadata !== undefined && afterMetadata !== undefined
-            ? {
-                  ...action.payload,
-                  before: after,
-                  after: before,
-                  beforeMetadata: afterMetadata,
-                  afterMetadata: beforeMetadata,
-              }
-            : { ...action.payload, before: after, after: before };
-    return { type: action.type, payload: invertedPayload };
+    if (beforeMetadata !== undefined && afterMetadata !== undefined) {
+        return {
+            type: action.type,
+            payload: {
+                ...action.payload,
+                before: after,
+                after: before,
+                beforeMetadata: afterMetadata,
+                afterMetadata: beforeMetadata,
+            },
+        };
+    }
+    return { type: action.type, payload: { ...action.payload, before: after, after: before } };
 }
 
 export function isCrustFactoryPresetSessionEntry(entry: HandlerSessionActionEntry): boolean {

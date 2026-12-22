@@ -222,7 +222,7 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
             if (transient === undefined) {
                 numeric.start(key);
             }
-            void numeric.change(key, value, transient ?? false, recordingSample);
+            void numeric.change(key, value, { transient: transient ?? false, recordingSample });
             return;
         }
         setCrustParamWithAudio(deviceId, key, value);
