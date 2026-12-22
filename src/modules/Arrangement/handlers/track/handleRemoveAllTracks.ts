@@ -89,7 +89,7 @@ export const handleRemoveAllTracks = createHandler<'removeAllTracks'>({
         if (!state || state.tracks.length === 0) {
             return { status: 'no-write' };
         }
-        // A redo replays this removal with the first run's restore snapshots.
+        // If a redo's fresh snapshots are not installed, Undo restores older ones.
         if (context?.undoEntryId !== undefined) {
             recordDiscardedPluginStates(context.undoEntryId, state.tracks);
         }
