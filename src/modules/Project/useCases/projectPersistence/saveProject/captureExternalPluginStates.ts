@@ -119,28 +119,17 @@ type CapturedRead = Extract<Awaited<ReturnType<typeof readExternalPluginStateFor
 type CapturePayload = Extract<Extract<AppAction, { type: 'setExternalPluginState' }>['payload'], { intent: 'capture' }>;
 
 /**
- * Whether there is nothing to commit: the project already stores this capture,
- * or the capture was accepted before and another chunk is stored now.
- * A stored state this peer has not recorded as accepted is recorded on the way.
+ * Whether there is nothing to commit. A chunk the project already stores is
+ * recorded as accepted here, whether or not its id still needs writing.
  */
 function acceptStoredCapture(read: CapturedRead, { instanceId, stateChunk, portableId }: DeviceWitness): boolean {
-    const alreadyAccepted = wasCaptureAccepted(instanceId, read.stateChunk, read.authorityToken);
     // An unchanged host state must not replace a newer chunk, whichever id is stored beside it.
-    if (alreadyAccepted && read.stateChunk !== stateChunk) {
-        return true;
-    }
-    // An older device with unchanged state still needs the id written beside it.
-    if (read.portableId !== undefined && read.portableId !== portableId) {
-        return false;
-    }
-    if (alreadyAccepted) {
-        return true;
-    }
     if (read.stateChunk !== stateChunk) {
-        return false;
+        return wasCaptureAccepted(instanceId, read.stateChunk, read.authorityToken);
     }
     recordAcceptedCapture(instanceId, read.stateChunk, read.authorityToken);
-    return true;
+    // An older device with unchanged state still needs the id written beside it.
+    return read.portableId === undefined || read.portableId === portableId;
 }
 
 /** One captured state as a Command, refused once the project, the device or the plugin runtime has moved on. */

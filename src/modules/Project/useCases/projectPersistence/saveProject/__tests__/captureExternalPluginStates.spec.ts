@@ -324,6 +324,121 @@ describe('captureExternalPluginStates', () => {
         });
     });
 
+    // What this session did before the save under test. "Accepted" is this copy's state 'local'.
+    const NEW = 'not accepted, no write yet';
+    const SEEN = 'accepted by reading it stored';
+    const WRITTEN = 'accepted by an accepted write';
+    const ID_REFUSED = 'accepted, its id-only write refused';
+    const STATE_REFUSED = 'not accepted, its state write refused';
+    // The stored state against what the host returns now.
+    const SAME = 'stored state equals the host';
+    const EDITED = 'the local host changed';
+    const PEER = 'a peer changed the stored state';
+    const NO_ID = 'id missing';
+    const OWN_ID = 'same id';
+    const OTHER_ID = 'another id';
+    const NOTHING = 'writes nothing';
+    const LOCAL = 'writes local';
+    const EDIT = 'writes the local edit';
+
+    const earlierSaves = {
+        [NEW]: null,
+        [SEEN]: { stored: 'local', portableId: PORTABLE_ID, status: 'committed' },
+        [WRITTEN]: { stored: 'before', portableId: PORTABLE_ID, status: 'committed' },
+        [ID_REFUSED]: { stored: 'local', portableId: undefined, status: 'rejected' },
+        [STATE_REFUSED]: { stored: 'before', portableId: PORTABLE_ID, status: 'rejected' },
+    };
+    const states = {
+        [SAME]: { stored: 'local', host: 'local' },
+        [EDITED]: { stored: 'local', host: 'local-edit' },
+        [PEER]: { stored: 'peer-state', host: 'local' },
+    };
+    const storedIds = { [NO_ID]: undefined, [OWN_ID]: PORTABLE_ID, [OTHER_ID]: 'clap:com.vendor.other-reverb' };
+    const writtenChunks = { [NOTHING]: [], [LOCAL]: ['local'], [EDIT]: ['local-edit'] };
+
+    it.each<[keyof typeof earlierSaves, keyof typeof states, keyof typeof storedIds, keyof typeof writtenChunks]>([
+        [NEW, SAME, NO_ID, LOCAL],
+        [NEW, SAME, OWN_ID, NOTHING],
+        [NEW, SAME, OTHER_ID, LOCAL],
+        [NEW, EDITED, NO_ID, EDIT],
+        [NEW, EDITED, OWN_ID, EDIT],
+        [NEW, EDITED, OTHER_ID, EDIT],
+        [NEW, PEER, NO_ID, LOCAL],
+        [NEW, PEER, OWN_ID, LOCAL],
+        [NEW, PEER, OTHER_ID, LOCAL],
+        [SEEN, SAME, NO_ID, LOCAL],
+        [SEEN, SAME, OWN_ID, NOTHING],
+        [SEEN, SAME, OTHER_ID, LOCAL],
+        [SEEN, EDITED, NO_ID, EDIT],
+        [SEEN, EDITED, OWN_ID, EDIT],
+        [SEEN, EDITED, OTHER_ID, EDIT],
+        [SEEN, PEER, NO_ID, NOTHING],
+        [SEEN, PEER, OWN_ID, NOTHING],
+        [SEEN, PEER, OTHER_ID, NOTHING],
+        [WRITTEN, SAME, NO_ID, LOCAL],
+        [WRITTEN, SAME, OWN_ID, NOTHING],
+        [WRITTEN, SAME, OTHER_ID, LOCAL],
+        [WRITTEN, EDITED, NO_ID, EDIT],
+        [WRITTEN, EDITED, OWN_ID, EDIT],
+        [WRITTEN, EDITED, OTHER_ID, EDIT],
+        [WRITTEN, PEER, NO_ID, NOTHING],
+        [WRITTEN, PEER, OWN_ID, NOTHING],
+        [WRITTEN, PEER, OTHER_ID, NOTHING],
+        [ID_REFUSED, SAME, NO_ID, LOCAL],
+        [ID_REFUSED, SAME, OWN_ID, NOTHING],
+        [ID_REFUSED, SAME, OTHER_ID, LOCAL],
+        [ID_REFUSED, EDITED, NO_ID, EDIT],
+        [ID_REFUSED, EDITED, OWN_ID, EDIT],
+        [ID_REFUSED, EDITED, OTHER_ID, EDIT],
+        [ID_REFUSED, PEER, NO_ID, NOTHING],
+        [ID_REFUSED, PEER, OWN_ID, NOTHING],
+        [ID_REFUSED, PEER, OTHER_ID, NOTHING],
+        [STATE_REFUSED, SAME, NO_ID, LOCAL],
+        [STATE_REFUSED, SAME, OWN_ID, NOTHING],
+        [STATE_REFUSED, SAME, OTHER_ID, LOCAL],
+        [STATE_REFUSED, EDITED, NO_ID, EDIT],
+        [STATE_REFUSED, EDITED, OWN_ID, EDIT],
+        [STATE_REFUSED, EDITED, OTHER_ID, EDIT],
+        [STATE_REFUSED, PEER, NO_ID, LOCAL],
+        [STATE_REFUSED, PEER, OWN_ID, LOCAL],
+        [STATE_REFUSED, PEER, OTHER_ID, LOCAL],
+    ])('%s; %s; %s: %s', async (history, state, storedId, outcome) => {
+        const earlier = earlierSaves[history];
+        const current = device();
+        setTrackDevices([current]);
+        if (earlier) {
+            current.externalStateChunk = earlier.stored;
+            current.externalPluginPortableId = earlier.portableId;
+            mocks.readExternalPluginStateForCapture.mockResolvedValue(capturedWithPortableId('local'));
+            mocks.executeAppActionBatch.mockResolvedValueOnce({ status: earlier.status });
+            await captureExternalPluginStates();
+            mocks.executeAppActionBatch.mockReset();
+            mocks.executeAppActionBatch.mockImplementation(executeCommitted);
+        }
+        const { stored, host } = states[state];
+        current.externalStateChunk = stored;
+        current.externalPluginPortableId = storedIds[storedId];
+        mocks.readExternalPluginStateForCapture.mockResolvedValue(capturedWithPortableId(host));
+
+        await captureExternalPluginStates();
+
+        expect(mocks.executeAppActionBatch.mock.calls.map(([actions]) => actions)).toEqual(
+            writtenChunks[outcome].map((stateChunk) => [
+                {
+                    type: 'setExternalPluginState',
+                    payload: {
+                        intent: 'capture',
+                        deviceId: 'd1',
+                        stateChunk,
+                        expectedInstanceId: 'inst-1',
+                        expectedStateChunk: stored,
+                        portableId: PORTABLE_ID,
+                    },
+                },
+            ])
+        );
+    });
+
     it.each(['committed', 'committed-with-warning', 'ambiguous'])(
         'accepts %s as published project truth',
         async (status) => {
