@@ -42,8 +42,14 @@ export function applySoloLogic({
         liveStripTrackIds,
     });
 
+    const nextSavedGains = new Map(result.savedGains);
     for (const action of result.actions) {
         if (!applyActions || (trackId && action.trackId !== trackId)) {
+            // A fader gain that was not written back is still owed.
+            const owedGain = savedGains.get(action.trackId);
+            if (action.type === 'setGain' && owedGain !== undefined) {
+                nextSavedGains.set(action.trackId, owedGain);
+            }
             continue;
         }
         if (action.type === 'setGain') {
@@ -69,5 +75,5 @@ export function applySoloLogic({
         }
     }
 
-    savedGains = new Map(result.savedGains);
+    savedGains = nextSavedGains;
 }

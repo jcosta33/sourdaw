@@ -209,6 +209,63 @@ describe('applySoloLogic', () => {
         expect(clearedResult.savedGains).toEqual(new Map());
     });
 
+    describe('PFL saved gains', () => {
+        const liveIds = new Set(['a', 'b', 'other']);
+        const session = ({ aSoloed = false, bSoloed = false, bSoloSafe = false }) => [
+            TrackDummy.create({ id: 'a', gain: 0.8, soloed: aSoloed, outputId: 'b' }),
+            TrackDummy.create({ id: 'b', kind: 'bus', gain: 0.3, soloed: bSoloed, soloSafe: bSoloSafe }),
+            TrackDummy.create({ id: 'other' }),
+        ];
+
+        it.each([
+            { name: 'on the path of the remaining solo', bSoloSafe: false },
+            { name: 'solo-safe', bSoloSafe: true },
+        ])('gives an unsoloed strip $name its fader gain back', ({ bSoloSafe }) => {
+            const first = applySoloLogic({
+                tracks: session({ aSoloed: true, bSoloSafe }),
+                soloMode: 'pfl',
+                savedGains: new Map(),
+                liveStripTrackIds: liveIds,
+            });
+            const second = applySoloLogic({
+                tracks: session({ aSoloed: true, bSoloed: true }),
+                soloMode: 'pfl',
+                savedGains: first.savedGains,
+                liveStripTrackIds: liveIds,
+            });
+            const third = applySoloLogic({
+                tracks: session({ aSoloed: true, bSoloSafe }),
+                soloMode: 'pfl',
+                savedGains: second.savedGains,
+                liveStripTrackIds: liveIds,
+            });
+
+            expect(third.actions.filter((action) => action.trackId === 'b')).toEqual([
+                { type: 'setGain', trackId: 'b', gain: 0.3 },
+                { type: 'setMute', trackId: 'b', muted: false },
+            ]);
+            expect(third.savedGains).toEqual(new Map([['a', 0.8]]));
+        });
+
+        it('gives the fader gain back when the mode turns to SIP and the solo is cleared', () => {
+            const soloed = applySoloLogic({
+                tracks: session({ aSoloed: true }),
+                soloMode: 'pfl',
+                savedGains: new Map(),
+                liveStripTrackIds: liveIds,
+            });
+            const cleared = applySoloLogic({
+                tracks: session({}),
+                soloMode: 'sip',
+                savedGains: soloed.savedGains,
+                liveStripTrackIds: liveIds,
+            });
+
+            expect(cleared.actions).toContainEqual({ type: 'setGain', trackId: 'a', gain: 0.8 });
+            expect(cleared.savedGains).toEqual(new Map());
+        });
+    });
+
     it('acts on an eligible Toaster folder while ignoring a soloed ordinary folder', () => {
         const tracks = [
             TrackDummy.create({ id: 'folder-1', kind: 'folder', muted: true, soloed: true }),

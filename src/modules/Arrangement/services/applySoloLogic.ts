@@ -84,17 +84,10 @@ function collectStripsPlayedThroughBySolos(
     return playedThrough;
 }
 
-function restoreSavedGain(
-    trackId: string,
-    soloMode: SoloMode,
-    savedGains: Map<string, number>,
-    actions: SoloLogicAction[]
-): void {
-    if (soloMode === 'pfl' && savedGains.has(trackId)) {
-        const savedGain = savedGains.get(trackId);
-        if (savedGain !== undefined) {
-            actions.push({ type: 'setGain', trackId, gain: savedGain });
-        }
+function restoreSavedGain(trackId: string, savedGains: Map<string, number>, actions: SoloLogicAction[]): void {
+    const savedGain = savedGains.get(trackId);
+    if (savedGain !== undefined) {
+        actions.push({ type: 'setGain', trackId, gain: savedGain });
         savedGains.delete(trackId);
     }
 }
@@ -123,15 +116,19 @@ export function applySoloLogic({
             continue;
         }
 
+        // Only a strip this plan holds at unity keeps its fader gain saved.
+        const heldAtUnity = soloMode === 'pfl' && track.soloed && !track.soloSafe && !track.disabled;
+        if (!heldAtUnity) {
+            restoreSavedGain(track.id, nextSavedGains, actions);
+        }
+
         if (track.disabled) {
-            restoreSavedGain(track.id, soloMode, nextSavedGains, actions);
             actions.push({ type: 'setMute', trackId: track.id, muted: true });
             soloGatedTrackIds.add(track.id);
             continue;
         }
 
         if (!anySoloed) {
-            restoreSavedGain(track.id, soloMode, nextSavedGains, actions);
             actions.push({ type: 'setMute', trackId: track.id, muted: track.muted });
             continue;
         }

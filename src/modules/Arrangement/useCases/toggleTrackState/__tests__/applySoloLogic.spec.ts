@@ -78,6 +78,30 @@ describe('applySoloLogic use case', () => {
         expect(mocks.setTrackGain).toHaveBeenNthCalledWith(2, 't1', 0.5);
     });
 
+    it('keeps a saved gain it was not asked to give back', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [TrackDummy.create({ id: 't1' }), TrackDummy.create({ id: 't2' })],
+            selectedTrackId: null,
+        });
+        const plan = (actions: ApplySoloLogicOutput['actions'], savedGains: [string, number][]) => ({
+            actions,
+            savedGains: new Map(savedGains),
+            soloGatedTrackIds: new Set<string>(),
+        });
+        mocks.calculateSoloLogic
+            .mockReturnValueOnce(plan([{ type: 'setGain', trackId: 't1', gain: 1 }], [['t1', 0.5]]))
+            .mockReturnValueOnce(plan([{ type: 'setGain', trackId: 't1', gain: 0.5 }], []))
+            .mockReturnValueOnce(plan([], []));
+
+        applySoloLogic({ resetSavedGains: true });
+        applySoloLogic({ trackId: 't2' });
+        applySoloLogic();
+
+        expect(mocks.calculateSoloLogic).toHaveBeenLastCalledWith(
+            expect.objectContaining({ savedGains: new Map([['t1', 0.5]]) })
+        );
+    });
+
     it('does not calculate or write when Arrangement state is unavailable', () => {
         mocks.getTrackStoreState.mockReturnValue(null);
 
