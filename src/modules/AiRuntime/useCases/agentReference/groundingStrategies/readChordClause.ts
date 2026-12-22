@@ -1,6 +1,7 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { blankRanges } from '../blankRanges';
 
+import { type ChordClauseReading, type ChordLengthReading } from './chordClauseReading';
 import { CHORD_POSITION_PREPOSITION } from './chordPositionPreposition';
 import { getChordVocabulary, NUMBER_WORDS, type Span, STRAY_QUANTITY } from './chordReaderParts';
 import { CHORD_WITHDRAWN_REASON } from './chordResidue';
@@ -17,30 +18,6 @@ import { readChordMeter } from './readChordMeter';
  * the clause states but no pitch class resolves, so it matches no value of a call and only counts the mention.
  */
 const UNRESOLVED_ROOT = -1;
-
-/** What a chord's length reads as: stated in beats, stated in a way no unit here resolves, or not stated. */
-export type ChordLengthReading = { stated: false } | { stated: true; beats: number | null };
-
-/**
- * What one chord clause of a request states. A part the clause states more than once with different
- * values, or in a form the reader cannot resolve, never reads as a value.
- */
-export type ChordClauseReading = {
-    /**
-     * Whether the request is read whole for this call: it holds exactly as many chord clauses as the
-     * batch holds chord calls, this clause is not negated or declined, and every word of it is read.
-     * Otherwise no value of the call holds.
-     */
-    readsWhole: boolean;
-    /** Why the request is refused for this call, in words the user can read; null leaves the generic reason. */
-    refusal: string | null;
-    beat: number | null;
-    roots: readonly number[];
-    qualities: readonly string[];
-    /** A bass or slash phrase names a second pitch the call cannot carry. */
-    namesBassNote: boolean;
-    length: ChordLengthReading;
-};
 
 /**
  * `prefix` is the masked text from the start of the clause's sentence up to the clause; `start` and

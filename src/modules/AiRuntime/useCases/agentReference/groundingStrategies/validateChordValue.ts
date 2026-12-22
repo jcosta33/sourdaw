@@ -1,7 +1,7 @@
+import { type ChordClauseReading } from './chordClauseReading';
 import { getValueMismatchReason } from './getValueMismatchReason';
 import { type ChordValueRule } from './isChordValueRule';
 import { type ActionPromptScope } from './promptScope';
-import { type ChordClauseReading } from './readChordClause';
 
 const BEAT_EPSILON = 1e-9;
 

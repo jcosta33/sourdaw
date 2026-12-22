@@ -5,6 +5,7 @@ import { getBulkDeviceInsertionTrackScope } from '../getBulkDeviceInsertionTrack
 import { getDeviceParameterPromptScope } from '../getDeviceParameterPromptScope';
 import { getMutedEmptyTrackDeletionScope } from '../getMutedEmptyTrackDeletionScope';
 
+import { type ChordClauseReading } from './chordClauseReading';
 import { CHORD_LIST_REASON, CHORD_WITHDRAWN_REASON, readChordTalkOutside } from './chordResidue';
 import {
     createGroundingAdmissionStrategyRegistry,
@@ -18,7 +19,7 @@ import { maskProjectReferences } from './maskProjectReferences';
 import { maskQuotedLabels } from './maskQuotedLabels';
 import { normalizePromptText } from './normalizePromptText';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
-import { type ChordClauseReading, readChordClause } from './readChordClause';
+import { readChordClause } from './readChordClause';
 import { type ChordListReading, readChordList } from './readChordList';
 import { splitChordClauses } from './splitChordClauses';
 

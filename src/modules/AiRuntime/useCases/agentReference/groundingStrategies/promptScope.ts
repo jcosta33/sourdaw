@@ -1,4 +1,4 @@
-import { type ChordClauseReading } from './readChordClause';
+import { type ChordClauseReading } from './chordClauseReading';
 import { type StatedQuantity } from './readStatedQuantities';
 
 export type PromptClause = {
