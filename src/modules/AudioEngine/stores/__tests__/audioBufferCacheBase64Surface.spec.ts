@@ -123,6 +123,8 @@ function buildInvocations(): Record<string, () => unknown> {
         readTransitionRevision: () => audioBufferCache.readTransitionRevision(),
         restoreUnpinned: () => audioBufferCache.restoreUnpinned(['pcm']),
         clear: () => audioBufferCache.clear(),
+        // Opening holds the audio; only the returned `exportBuffers` encodes it.
+        openExport: () => audioBufferCache.openExport(['pcm']).release(),
         cancelPendingImport: () => audioBufferCache.cancelPendingImport(),
         importBuffers: () => {
             const candidate = audioBufferCache.importBuffers({
