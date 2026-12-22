@@ -1629,11 +1629,10 @@ describe('playMacro', () => {
                     type: 'splitClip',
                     payload: { clipId: dup2Id, beat: 6 },
                 });
-                if (splitAction?.type === 'splitClip') {
-                    expect(splitAction.payload.resolvedBeat).toBeUndefined();
-                    expect(splitAction.payload.targetNoteIds).toBeUndefined();
-                }
-                const rightId = splitAction?.type === 'splitClip' ? splitAction.payload.rightClipId : undefined;
+                const splitPayload = splitAction?.type === 'splitClip' ? splitAction.payload : undefined;
+                expect(splitPayload?.resolvedBeat).toBeUndefined();
+                expect(splitPayload?.targetNoteIds).toBeUndefined();
+                const rightId = splitPayload?.rightClipId;
                 expect(rightId).toMatch(/^clip-command-/);
 
                 const glueAction = executeAppActionMock.mock.calls[3]?.[0];
