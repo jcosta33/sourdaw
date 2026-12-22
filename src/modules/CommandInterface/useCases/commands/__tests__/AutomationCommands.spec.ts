@@ -76,7 +76,7 @@ function findCommand(id: string): (typeof automationCommands)[number] {
 function runAction(id: string): void {
     const { action } = findCommand(id);
     if (typeof action !== 'function') {
-        throw new Error(`Expected a callable action for ${id}`);
+        throw new TypeError(`Expected a callable action for ${id}`);
     }
     action();
 }

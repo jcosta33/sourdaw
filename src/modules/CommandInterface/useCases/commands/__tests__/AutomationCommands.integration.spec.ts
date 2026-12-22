@@ -62,7 +62,7 @@ function readLane(id: string): AutomationLane {
 async function runCommand(id: string): Promise<void> {
     const action = automationCommands.find((entry) => entry.id === id)?.action;
     if (typeof action !== 'function') {
-        throw new Error(`Expected a callable action for ${id}`);
+        throw new TypeError(`Expected a callable action for ${id}`);
     }
     await new Promise<void>((resolve) => {
         action(resolve);
