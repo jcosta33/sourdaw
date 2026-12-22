@@ -20,6 +20,8 @@ export const VIBRATO_FADE_IN_SECONDS = 0.1;
 export const DEFAULT_VIBRATO_DELAY_SECONDS = 0.3;
 
 const GRID_STEP_SECONDS = 0.005;
+/** The shortest attack, decay and release the synth declares. */
+const MIN_STAGE_SECONDS = 0.001;
 /** Closer points than this are one point, so a stage edge absorbs the grid point beside it. */
 const SAME_POINT_SECONDS = 1e-9;
 
@@ -164,17 +166,21 @@ export function createBuiltinSynthVoiceFollower({
     }
 
     function latchStages(time: number, read: Read): void {
-        latched.attack ??= read('attack', startTime);
+        /** A stored 0 is below the declared range, and a stage of no length would have no points of its own. */
+        const readStageTime = (param: 'attack' | 'decay' | 'release', at: number): number =>
+            Math.max(MIN_STAGE_SECONDS, read(param, at));
+
+        latched.attack ??= readStageTime('attack', startTime);
         const attackEnd = startTime + velocityAttack(latched.attack);
         const filterAttackEnd = startTime + latched.attack;
         if (latched.amp === null && releaseStart > attackEnd && time >= attackEnd) {
-            latched.amp = { decay: read('decay', attackEnd), sustain: read('sustain', attackEnd) };
+            latched.amp = { decay: readStageTime('decay', attackEnd), sustain: read('sustain', attackEnd) };
         }
         if (latched.filterDecay === null && targets.has('filterFrequency') && time >= filterAttackEnd) {
-            latched.filterDecay = read('decay', filterAttackEnd);
+            latched.filterDecay = readStageTime('decay', filterAttackEnd);
         }
         if (latched.release === null && time >= releaseStart) {
-            latched.release = read('release', releaseStart);
+            latched.release = readStageTime('release', releaseStart);
             onReleaseLatched(releaseStart + latched.release);
         }
     }

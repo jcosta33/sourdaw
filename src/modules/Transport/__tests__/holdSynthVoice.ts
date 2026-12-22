@@ -1,5 +1,7 @@
 import { vi } from 'vitest';
 
+import { getSynthParamsFromDevices } from '#/modules/Synth/useCases';
+
 import { heldSynthVoicesByTrack, type HeldSynthVoice } from '../useCases/scheduling/heldSynthVoiceState';
 
 /**
@@ -8,8 +10,6 @@ import { heldSynthVoicesByTrack, type HeldSynthVoice } from '../useCases/schedul
  */
 export function holdSynthVoice() {
     const advance = vi.fn<HeldSynthVoice['advance']>(() => false);
-    // The settings only feed the value reader, which this advance never calls.
-    const params = {} as HeldSynthVoice['params'];
-    heldSynthVoicesByTrack.set('held-track', [{ deviceId: 'synth-1', params, advance }]);
+    heldSynthVoicesByTrack.set('held-track', [{ deviceId: 'synth-1', params: getSynthParamsFromDevices([]), advance }]);
     return advance;
 }

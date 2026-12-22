@@ -463,6 +463,37 @@ describe('scheduleAutomatedNote continuous parameters', () => {
     });
 });
 
+describe('scheduleAutomatedNote stored stage times of zero', () => {
+    // Attack and decay floored together shift the decay end by both: 0.5 ms of attack at this velocity, 1 ms of decay.
+    it.each([
+        { name: 'attack', params: { attack: 0 }, within: 0.001 },
+        { name: 'decay', params: { decay: 0 }, within: 0.001 },
+        { name: 'release', params: { release: 0 }, within: 0.001 },
+        { name: 'attack, decay and release', params: { attack: 0, decay: 0, release: 0 }, within: 0.0015 },
+    ])('keeps in time with the static voice with a stored $name of 0 under a gain lane', ({ params, within }) => {
+        const today = envelopeOf(playStatic(params));
+        const { graph, advance } = playAutomated({ followed: ['gain'], params });
+
+        renderAll(advance, () => 0.4);
+
+        const step = 0.000125;
+        const reach = Math.round(within / step);
+        // The level the static voice reads anywhere within `within` of each sample: no blip above it, no hole below.
+        for (let sample = 0; sample <= 4200; sample++) {
+            const sampled = Array.from({ length: 2 * reach + 1 }, (_unused, index) =>
+                levelAt(today, (sample - reach + index) * step)
+            );
+            // Its own points too: a stored 0 makes it jump off a level that no sample time reads.
+            const corners = today.events.filter((event) => Math.abs(event.time - sample * step) <= within + 1e-9);
+            const nearby = [...sampled, ...corners.map((event) => event.value)];
+            const level = levelAt(envelopeOf(graph), sample * step);
+            expect(level, `level at ${sample * step} s`).toBeGreaterThanOrEqual(Math.min(...nearby) - 1e-9);
+            expect(level, `level at ${sample * step} s`).toBeLessThanOrEqual(Math.max(...nearby) + 1e-9);
+        }
+        expect(levelAt(envelopeOf(graph), 0.2)).toBeCloseTo(0.2, 9);
+    });
+});
+
 /** Stage values that keep moving, so reading any of them late gives a different envelope. */
 const movingStages: ValueAt = (param, time) => {
     if (param === 'attack') {
