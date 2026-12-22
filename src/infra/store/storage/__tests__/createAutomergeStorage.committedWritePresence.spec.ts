@@ -135,7 +135,8 @@ describe('createAutomergeStorage committed-write presence refresh', () => {
         const storage = createAutomergeStorage<RowSlot>('root', 'slot', { fromCrdt: deduplicateRows });
 
         // Hydrate baseValue through the deduplicating fromCrdt sanitizer.
-        storage.hydrate();
+        expect(storage.hydrate).toBeDefined();
+        storage.hydrate?.();
         expect(storage.get()).toStrictEqual({
             rows: [
                 { id: 'a', name: 'a0' },
