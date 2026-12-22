@@ -1,4 +1,4 @@
-import { parsePortablePluginId } from '#/utils/parsePortablePluginId';
+import { readPortablePluginId } from '#/utils/readPortablePluginId';
 
 import { migrateStoredDeviceParameterValues } from '../../models/StoredDeviceParameterMigration';
 import { type Device, type Send, type TrackKind } from '../../models/Track';
@@ -76,10 +76,7 @@ function validateStoredDevice(value: unknown): Device | null {
     const deviceState = isStoredDeviceState(value.deviceState) ? value.deviceState : undefined;
 
     // Omitted rather than rejected when malformed, like the state above.
-    const externalPluginPortableId =
-        typeof value.externalPluginPortableId === 'string' && parsePortablePluginId(value.externalPluginPortableId)
-            ? value.externalPluginPortableId
-            : undefined;
+    const externalPluginPortableId = readPortablePluginId(value.externalPluginPortableId);
 
     return {
         id: value.id,

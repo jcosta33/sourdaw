@@ -37,6 +37,7 @@ describe('readPlannedDeviceOwnerSource', () => {
     it.each([
         ['keeps a string', 'clap:com.vendor.reverb', 'clap:com.vendor.reverb'],
         ['drops a non-string', 42, undefined],
+        ['drops a string that names no plugin', 'com.vendor.reverb', undefined],
     ])('%s portable id without rejecting the device', (_name, stored, expected) => {
         const original = source();
         Object.assign(original.devices[0]!, { externalPluginPortableId: stored });

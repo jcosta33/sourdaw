@@ -6,7 +6,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { type CrdtEntityIdentityByField } from '#/infra/store/storage/reconcileCrdtSlot';
 import { hasValidAudioSourceState } from '#/utils/audioSourceTime';
-import { parsePortablePluginId } from '#/utils/parsePortablePluginId';
+import { readPortablePluginId } from '#/utils/readPortablePluginId';
 import { valuesEqual } from '#/utils/structuralEquality';
 import { breakTrackParentCycles } from '#/utils/trackParentCycles';
 
@@ -406,8 +406,9 @@ function normalize_device(value: unknown): Device | null {
     if (typeof value.externalStateChunk === 'string') {
         device.externalStateChunk = value.externalStateChunk;
     }
-    if (typeof value.externalPluginPortableId === 'string' && parsePortablePluginId(value.externalPluginPortableId)) {
-        device.externalPluginPortableId = value.externalPluginPortableId;
+    const portablePluginId = readPortablePluginId(value.externalPluginPortableId);
+    if (portablePluginId !== undefined) {
+        device.externalPluginPortableId = portablePluginId;
     }
     const device_state = normalize_device_state(value.deviceState);
     if (device_state) {

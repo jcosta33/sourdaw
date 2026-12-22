@@ -118,6 +118,25 @@ type CapturedRead = Extract<Awaited<ReturnType<typeof readExternalPluginStateFor
 
 type CapturePayload = Extract<Extract<AppAction, { type: 'setExternalPluginState' }>['payload'], { intent: 'capture' }>;
 
+/**
+ * Whether the project already stores this capture, so there is nothing to commit.
+ * A stored state this peer has not recorded as accepted is recorded on the way.
+ */
+function acceptStoredCapture(read: CapturedRead, { instanceId, stateChunk, portableId }: DeviceWitness): boolean {
+    // An older device with unchanged state still needs the id written beside it.
+    if (read.portableId !== undefined && read.portableId !== portableId) {
+        return false;
+    }
+    if (wasCaptureAccepted(instanceId, read.stateChunk, read.authorityToken)) {
+        return true;
+    }
+    if (read.stateChunk !== stateChunk) {
+        return false;
+    }
+    recordAcceptedCapture(instanceId, read.stateChunk, read.authorityToken);
+    return true;
+}
+
 /** One captured state as a Command, refused once the project, the device or the plugin runtime has moved on. */
 function commitCapturedState(
     read: CapturedRead,
@@ -212,15 +231,8 @@ export async function captureExternalPluginStates(): Promise<ExternalPluginCaptu
                 continue;
             }
 
-            // An older device with unchanged state still needs the id written beside it.
-            if (read.portableId === undefined || read.portableId === witness.portableId) {
-                if (wasCaptureAccepted(instanceId, read.stateChunk, read.authorityToken)) {
-                    continue;
-                }
-                if (read.stateChunk === witness.stateChunk) {
-                    recordAcceptedCapture(instanceId, read.stateChunk, read.authorityToken);
-                    continue;
-                }
+            if (acceptStoredCapture(read, witness)) {
+                continue;
             }
 
             const result = await commitCapturedState(read, witness, originalRevision, mutationIsAuthorized);
