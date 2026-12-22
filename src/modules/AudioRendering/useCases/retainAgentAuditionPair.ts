@@ -119,7 +119,9 @@ function cutToShare(candidate: AuditionCandidate, share: number, readLoudness: R
         return null;
     }
     // The measured figures describe the whole range; the gains have to match what is heard.
-    const heard = (side: KeptRender): KeptRender => ({ ...side, excerptLoudness: readLoudness(side.buffer) });
+    function heard(side: KeptRender): KeptRender {
+        return { ...side, excerptLoudness: readLoudness(side.buffer) };
+    }
     const keptBaseline = heard(excerpt(baseline, first, frames));
     if (isOneRender(candidate)) {
         return { baseline: keptBaseline, preview: null };

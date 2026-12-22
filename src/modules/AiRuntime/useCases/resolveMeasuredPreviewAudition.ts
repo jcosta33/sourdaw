@@ -40,7 +40,7 @@ function hasExactGeometry(value: Record<string, unknown>, artifact: RetainedArti
         artifact.channelCount === artifact.buffer.numberOfChannels &&
         Number.isSafeInteger(artifact.firstFrame) &&
         artifact.firstFrame >= 0 &&
-        artifact.buffer.length >= 1 &&
+        artifact.buffer.length > 0 &&
         artifact.firstFrame + artifact.buffer.length <= artifact.frameCount &&
         Number.isFinite(artifact.sampleRate) &&
         artifact.sampleRate > 0 &&
