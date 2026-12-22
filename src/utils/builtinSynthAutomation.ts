@@ -47,7 +47,8 @@ export type BuiltinSynthAutomation = {
      * strictly overlaps its clip.
      */
     parametersDrivenDuring: (startBeat: number, endBeat: number) => ReadonlySet<string>;
-    valueAtBeat: (parameterId: string, beat: number) => number;
+    /** `heldValue` is what a sounding voice read last, for a beat ahead of every clip lane of the parameter. */
+    valueAtBeat: (parameterId: string, beat: number, heldValue?: number) => number;
 };
 
 /** `gain`, `pan` and `send:*` address the track strip, never a device on it. */
@@ -148,19 +149,25 @@ export function projectBuiltinSynthAutomation<Device extends BuiltinSynthAutomat
 
     /**
      * A lane of a clip covering the beat, else a track lane, else what the last clip to end left, as a
-     * clip lane's value stays on any other device; the stored value before any of them.
+     * clip lane's value stays on any other device; the stored value before any of them. A sounding voice
+     * that a loop wrap has taken back ahead of a clip lane keeps `heldValue` instead of the stored value.
      */
-    function valueAtBeat(parameterId: string, beat: number): number {
+    function valueAtBeat(parameterId: string, beat: number, heldValue?: number): number {
         let coveringValue: number | null = null;
         let trackValue: number | null = null;
         let ended: { endBeat: number; value: number } | null = null;
+        let clipLaneAhead = false;
         for (const lane of lanesByParameter.get(parameterId) ?? []) {
             if (lane.clipId === undefined) {
                 trackValue = readLane(lane, parameterId, beat) ?? trackValue;
                 continue;
             }
             const clip = clips.find((candidate) => candidate.id === lane.clipId);
-            if (!clip || beat < clip.startBeat) {
+            if (!clip) {
+                continue;
+            }
+            if (beat < clip.startBeat) {
+                clipLaneAhead ||= readLane(lane, parameterId, clip.startBeat) !== null;
                 continue;
             }
             if (beat <= clip.endBeat) {
@@ -172,7 +179,8 @@ export function projectBuiltinSynthAutomation<Device extends BuiltinSynthAutomat
                 ended = { endBeat: clip.endBeat, value };
             }
         }
-        return coveringValue ?? trackValue ?? ended?.value ?? baseValue(parameterId);
+        const kept = clipLaneAhead ? heldValue : undefined;
+        return coveringValue ?? trackValue ?? ended?.value ?? kept ?? baseValue(parameterId);
     }
 
     function drivesNote(lane: BuiltinSynthAutomationLane, startBeat: number, endBeat: number): boolean {

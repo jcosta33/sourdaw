@@ -98,10 +98,14 @@ export function createSynthAutomationWindow({
     function readerFor(
         trackId: string,
         projection: BuiltinSynthAutomation | null,
-        params: HeldSynthVoice['params']
+        params: HeldSynthVoice['params'],
+        lastRead: HeldSynthVoice['lastRead']
     ): ValueAt {
         if (!projection) {
-            return (param) => params[param];
+            return (param) => {
+                lastRead.set(param, params[param]);
+                return params[param];
+            };
         }
         const beatAtFrame = beatAtFrameOnTrack(trackId, clockTime());
         const { sampleRate } = getAudioContext();
@@ -113,7 +117,9 @@ export function createSynthAutomationWindow({
                 // before that beat. Reading half a sample later counts a point on the note's own beat.
                 read = { time, beat: Math.max(fromBeat, beatAtFrame(time * sampleRate + 0.5)) };
             }
-            return projection.valueAtBeat(param, read.beat);
+            const value = projection.valueAtBeat(param, read.beat, lastRead.get(param));
+            lastRead.set(param, value);
+            return value;
         };
     }
 
@@ -125,7 +131,7 @@ export function createSynthAutomationWindow({
             projection = projectionFor(track, device);
         }
         return held.advance({
-            valueAt: readerFor(trackId, projection, held.params),
+            valueAt: readerFor(trackId, projection, held.params, held.lastRead),
             untilTime: endTimeOnTrack(trackId),
         });
     }
@@ -159,14 +165,15 @@ export function createSynthAutomationWindow({
                 return null;
             }
             const { source, advance } = voice.scheduleAutomatedNote({ ...note, followedParams });
+            const lastRead: HeldSynthVoice['lastRead'] = new Map();
             const done = advance({
-                valueAt: readerFor(track.id, projection, note.params),
+                valueAt: readerFor(track.id, projection, note.params, lastRead),
                 // A groove can place the start past the window; the first point must be written all the same.
                 untilTime: Math.max(endTimeOnTrack(track.id), note.startTime + FIRST_POINT_REACH_SECONDS),
             });
             if (!done) {
                 const held = heldSynthVoicesByTrack.get(track.id) ?? [];
-                held.push({ deviceId: device.id, params: note.params, advance });
+                held.push({ deviceId: device.id, params: note.params, lastRead, advance });
                 heldSynthVoicesByTrack.set(track.id, held);
             }
             return source;

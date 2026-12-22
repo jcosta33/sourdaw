@@ -224,6 +224,37 @@ describe('projectBuiltinSynthAutomation after a clip lane has ended', () => {
     });
 });
 
+describe('projectBuiltinSynthAutomation with a value a sounding voice holds', () => {
+    // Stored 5000, held 700: each case names which of the two, or which lane, the voice reads.
+    const clips = [
+        { id: 'first', startBeat: 1, endBeat: 2 },
+        { id: 'second', startBeat: 4, endBeat: 8 },
+    ];
+    const first = lane('first-lane', CUTOFF, 100, { clipId: 'first' });
+    const second = lane('second-lane', CUTOFF, 200, { clipId: 'second' });
+
+    it('reads the held value ahead of the clip lane, and the stored value when none is held', () => {
+        const projection = project([second], { clips });
+
+        expect(projection?.valueAtBeat('filterCutoff', 2, 700)).toBe(700);
+        expect(projection?.valueAtBeat('filterCutoff', 2)).toBe(5000);
+    });
+
+    it.each([
+        ['a track lane applies', [second, lane('track', CUTOFF, 900)], 2, 900],
+        ['an earlier clip has ended', [first, second], 3, 100],
+        ['a clip lane covers the beat', [second], 6, 200],
+    ])('leaves the held value unread when %s', (_name, lanes, beat, expected) => {
+        expect(project(lanes, { clips })?.valueAtBeat('filterCutoff', beat, 700)).toBe(expected);
+    });
+
+    it('reads the stored value, not the held one, while the lane ahead is being recorded', () => {
+        const projection = project([second], { clips, isAutomationRecording: () => true });
+
+        expect(projection?.valueAtBeat('filterCutoff', 2, 700)).toBe(5000);
+    });
+});
+
 describe('projectBuiltinSynthAutomation parametersDrivenDuring', () => {
     // The fixture clip spans beats 4 to 8.
     const clipLane = lane('clip-lane', CUTOFF, 900, { clipId: 'clip' });

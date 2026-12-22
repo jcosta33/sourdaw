@@ -783,6 +783,98 @@ describe('scheduleMidiNotes with automation on the built-in synth', () => {
     );
 });
 
+describe('scheduleMidiNotes with a voice sounding across a loop wrap ahead of its clip lane', () => {
+    const storedCutoff = 5000;
+
+    /** A loop of beats 0 to 8 whose clip on 4 to 8 takes the cutoff from 1000 down to 200, held from beat 6. */
+    function setLoopedClipLane(): void {
+        const device = synthDevice({
+            parameterValues: { ...STORED, filterCutoff: storedCutoff, release: 3 },
+        });
+        setTrack(
+            midiTrack({ devices: [device], clips: [midiClip(), midiClip({ id: 'window', startBeat: 4, endBeat: 8 })] })
+        );
+        setLanes(
+            lane({
+                clipId: 'window',
+                points: [
+                    { beat: 4, value: 1000, curve: 'linear', tension: 0 },
+                    { beat: 6, value: 200, curve: 'linear', tension: 0 },
+                ],
+            })
+        );
+    }
+
+    /** The dying window from beat 6, then the incoming one: the seam falls at 1 s, when beat 0 sounds again. */
+    async function playAcrossSeam(): Promise<void> {
+        await play(6, 8, 6);
+        now = 0.9;
+        await play(0, 0.2, -0.2, true);
+    }
+
+    function expectCutoffHeld(voice: number, value: number): void {
+        const fromSeam = cutoffOf(voice).events.filter((event) => event.time >= 1 - 1e-9);
+        for (const event of fromSeam) {
+            expect(event.value, `voice ${voice} cutoff at ${event.time} s`).toBeCloseTo(value, 6);
+        }
+        expect(lastEvent(cutoffOf(voice)).value).toBeCloseTo(value, 6);
+    }
+
+    it("keeps the clip lane's last value on a tail that rings past the wrap", async () => {
+        setLoopedClipLane();
+        setNotes(note('tail', 6, 2));
+
+        await playAcrossSeam();
+        now = 1.1;
+        await play(0.2, 0.4, 0.2);
+
+        expectCutoffHeld(0, 200);
+    });
+
+    it('takes the clip lane again on a sustained note once the next pass reaches the clip', async () => {
+        setLoopedClipLane();
+        setNotes(note('sustained', 6, 10));
+        await playAcrossSeam();
+
+        // Beat 4 of the next pass sounds at 3 s, beat 5 at 3.5 s.
+        now = 1.1;
+        await play(0.2, 5, 0.2);
+
+        const beforeClip = cutoffOf().events.filter((event) => event.time >= 1 && event.time < 3 - 1e-9);
+        for (const event of beforeClip) {
+            expect(event.value, `cutoff at ${event.time} s`).toBeCloseTo(200, 6);
+        }
+        const last = lastEvent(cutoffOf());
+        expect(last.time).toBeGreaterThan(3.49);
+        expect(last.value).toBeCloseTo(1000 - 400 * (2 * (last.time - 1) - 4), 1);
+    });
+
+    it('returns a sounding note to the stored cutoff when the lane is deleted after the wrap', async () => {
+        setLoopedClipLane();
+        setNotes(note('tail', 6, 2));
+        await playAcrossSeam();
+
+        setLanes();
+        now = 1.1;
+        await play(0.2, 0.4, 0.2);
+
+        expect(lastEvent(cutoffOf()).value).toBe(storedCutoff);
+    });
+
+    it('holds each sounding voice on the value that voice read last', async () => {
+        setLoopedClipLane();
+        // The second note starts on the next pass, before the clip, so it has read only the stored cutoff.
+        setNotes(note('tail', 6, 2), note('next', 0, 8));
+
+        await playAcrossSeam();
+        now = 1.1;
+        await play(0.2, 0.4, 0.2);
+
+        expectCutoffHeld(0, 200);
+        expectCutoffHeld(1, storedCutoff);
+    });
+});
+
 describe('scheduleMidiNotes reading a lane step on a beat a note turns on', () => {
     /** One window over beats 0 to 8, long enough to write a note's whole envelope. */
     async function playAtTempo(tempo: number): Promise<void> {
