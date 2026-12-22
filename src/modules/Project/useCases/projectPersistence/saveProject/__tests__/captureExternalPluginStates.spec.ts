@@ -283,7 +283,48 @@ describe('captureExternalPluginStates', () => {
         expect(mocks.executeAppActionBatch).toHaveBeenCalledTimes(1);
     });
 
-    it.each(['committed', 'committed-with-warning', 'ambiguous'])(
+    it.each([
+        ['another portable id', 'clap:com.vendor.other-reverb'],
+        ['no portable id', undefined],
+    ])(
+        'keeps a peer chunk with %s when the local state is unchanged since it was accepted',
+        async (_case, peerPortableId) => {
+            const current = device({ externalStateChunk: 'local', externalPluginPortableId: PORTABLE_ID });
+            setTrackDevices([current]);
+            mocks.readExternalPluginStateForCapture.mockResolvedValue(capturedWithPortableId('local'));
+            await captureExternalPluginStates();
+
+            current.externalStateChunk = 'peer-state';
+            current.externalPluginPortableId = peerPortableId;
+            await captureExternalPluginStates();
+
+            expect(mocks.executeAppActionBatch).not.toHaveBeenCalled();
+        }
+    );
+
+    it('commits a changed local state with the loaded portable id over a peer chunk and id', async () => {
+        const current = device({ externalStateChunk: 'local', externalPluginPortableId: PORTABLE_ID });
+        setTrackDevices([current]);
+        mocks.readExternalPluginStateForCapture.mockResolvedValue(capturedWithPortableId('local'));
+        await captureExternalPluginStates();
+
+        current.externalStateChunk = 'peer-state';
+        current.externalPluginPortableId = 'clap:com.vendor.other-reverb';
+        mocks.readExternalPluginStateForCapture.mockResolvedValue(capturedWithPortableId('local-edit'));
+        await captureExternalPluginStates();
+
+        expect(mocks.executeAppActionBatch).toHaveBeenCalledTimes(1);
+        expect(dispatchedPayload()).toEqual({
+            intent: 'capture',
+            deviceId: 'd1',
+            stateChunk: 'local-edit',
+            expectedInstanceId: 'inst-1',
+            expectedStateChunk: 'peer-state',
+            portableId: PORTABLE_ID,
+        });
+    });
+
+    it.each(['committed','committed-with-warning', 'ambiguous'])(
         'accepts %s as published project truth',
         async (status) => {
             setTrackDevices([device()]);

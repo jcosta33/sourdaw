@@ -119,15 +119,21 @@ type CapturedRead = Extract<Awaited<ReturnType<typeof readExternalPluginStateFor
 type CapturePayload = Extract<Extract<AppAction, { type: 'setExternalPluginState' }>['payload'], { intent: 'capture' }>;
 
 /**
- * Whether the project already stores this capture, so there is nothing to commit.
+ * Whether there is nothing to commit: the project already stores this capture,
+ * or the capture was accepted before and another chunk is stored now.
  * A stored state this peer has not recorded as accepted is recorded on the way.
  */
 function acceptStoredCapture(read: CapturedRead, { instanceId, stateChunk, portableId }: DeviceWitness): boolean {
+    const alreadyAccepted = wasCaptureAccepted(instanceId, read.stateChunk, read.authorityToken);
+    // An unchanged host state must not replace a newer chunk, whichever id is stored beside it.
+    if (alreadyAccepted && read.stateChunk !== stateChunk) {
+        return true;
+    }
     // An older device with unchanged state still needs the id written beside it.
     if (read.portableId !== undefined && read.portableId !== portableId) {
         return false;
     }
-    if (wasCaptureAccepted(instanceId, read.stateChunk, read.authorityToken)) {
+    if (alreadyAccepted) {
         return true;
     }
     if (read.stateChunk !== stateChunk) {
