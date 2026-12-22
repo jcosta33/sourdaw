@@ -410,9 +410,10 @@ function rects_in(rects: DecodedRect[], ink: Rgba, alpha?: number): DecodedRect[
     );
 }
 
+/** The quads of the latest frame. Buffer 1 holds the text quads; every other one holds rects. */
 function decode_rects(handles: WebGpuMockHandles, canvas: HTMLCanvasElement): DecodedRect[] {
-    const rect_write = handles.writeBuffer.mock.calls.find(
-        (call: unknown[]) => (call[0] as { bufferIndex?: number } | undefined)?.bufferIndex === 0
+    const rect_write = handles.writeBuffer.mock.calls.findLast(
+        (call: unknown[]) => (call[0] as { bufferIndex?: number } | undefined)?.bufferIndex !== 1
     );
     if (!rect_write) {
         throw new Error('expected the frame to write the rect vertex buffer');
@@ -2603,4 +2604,102 @@ describe('createWebGpuRenderer frame composition', () => {
             expect(names).not.toContain('Take B');
         });
     });
+});
+
+/** A clip that starts on beat 0 and spans the 16 beats on screen. */
+const full_width_clip = (id: string, changes: Partial<ClipRenderModel> = {}): ClipRenderModel => ({
+    id,
+    startBeat: 0,
+    endBeat: 16,
+    name: id,
+    color: '#336699',
+    type: 'audio',
+    muted: false,
+    midiNotes: [],
+    audioBufferId: 'buf-1',
+    fadeInBeats: 0,
+    fadeOutBeats: 0,
+    ...changes,
+});
+
+const one_clip_track = (index: number, height: number, clip: ClipRenderModel): TrackRenderModel => ({
+    id: `row-${index}`,
+    name: `row-${index}`,
+    index,
+    kind: clip.type === 'midi' ? 'midi' : 'audio',
+    color: '#336699',
+    muted: false,
+    soloed: false,
+    height,
+    automationMode: 'read',
+    clips: [clip],
+});
+
+/** Every buffer has a non-silent peak in every bin asked for. */
+function load_audible_audio(): void {
+    mocks.getCachedAudioBuffer.mockReturnValue(create_test_audio_buffer(48_000, 480_000));
+    mocks.getCachedAudioBufferWaveformPeaks.mockImplementation(({ numBins }) => new Float32Array(numBins).fill(0.6));
+}
+
+const set_device_pixel_ratio = (value: number): void => {
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value });
+};
+
+describe('createWebGpuRenderer frames that outgrow the first vertex buffer', () => {
+    beforeEach(load_audible_audio);
+
+    it.each([
+        { rows: 24, height: 40, width: 1728, dpr: 1 },
+        { rows: 20, height: 64, width: 2560, dpr: 1 },
+        { rows: 20, height: 64, width: 2560, dpr: 2 },
+    ])(
+        'keeps every clip whole across $rows rows of loaded audio $width px wide at dpr $dpr',
+        async ({ rows, height, width, dpr }) => {
+            set_device_pixel_ratio(dpr);
+            const inline_row = rows - 2;
+            const faded_row = rows - 1;
+            const tracks = Array.from({ length: rows }, (_, row) => {
+                if (row === inline_row) {
+                    return one_clip_track(
+                        row,
+                        height,
+                        full_width_clip('inline', {
+                            type: 'midi',
+                            color: '#446688',
+                            audioBufferId: undefined,
+                            isInlineEditing: true,
+                            midiNotes: [
+                                { id: 'a', pitch: 60, startBeat: 0, duration: 1 },
+                                { id: 'b', pitch: 62, startBeat: 2, duration: 1 },
+                            ],
+                        })
+                    );
+                }
+                const fade = row === faded_row ? { fadeInBeats: 2 } : {};
+                return one_clip_track(row, height, full_width_clip(`clip-${row}`, fade));
+            });
+            const canvas = document.createElement('canvas');
+            canvas.width = width * dpr;
+            canvas.height = rows * height * dpr;
+            const handles = install_webgpu_mocks(canvas);
+            const renderer = await createWebGpuRenderer(canvas);
+            if (!renderer) {
+                throw new Error('expected WebGPU renderer');
+            }
+
+            renderer.render({ ...create_test_model(), tracks, pixelsPerBeat: width / 16 });
+
+            const rects = decode_rects(handles, canvas);
+            const in_row = (row: number, color: string) =>
+                rects_in(rects, content_ink(color), 1).filter(
+                    (rect) => rect.y1 >= row * height * dpr && rect.y2 <= (row + 1) * height * dpr
+                );
+            // One waveform quad per peak bin, at most 2000 bins to a clip.
+            const waveform_quads = Math.min(width, 2000) - 4;
+            expect(in_row(0, '#336699').length).toBeGreaterThan(waveform_quads);
+            expect(in_row(faded_row, '#336699').length).toBeGreaterThan(waveform_quads);
+            expect(in_row(inline_row, '#446688').filter((rect) => rect.upright)).toHaveLength(2);
+            expect(in_row(faded_row, '#336699').filter((rect) => !rect.upright)).toHaveLength(1);
+        }
+    );
 });
