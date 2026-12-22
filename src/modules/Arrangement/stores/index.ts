@@ -13,6 +13,7 @@ export { readMusicalRangeInputs } from './readMusicalRangeInputs';
 export { scratchPadStore } from './scratchPadStore';
 export type { ScratchPadStoreState } from './scratchPadStore';
 
+export { getHeldClips } from './getHeldClips';
 export { isValidTakePlacement } from './isValidTakePlacement';
 export { isValidTakeRange } from './isValidTakeRange';
 export { takeLaneStore } from './takeLaneStore';

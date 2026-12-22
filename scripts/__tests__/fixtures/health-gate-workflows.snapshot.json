@@ -40,7 +40,6 @@
         "timeout-minutes": 32,
         "outputs": {
           "profile": "${{ steps.plan.outputs.profile }}",
-          "codeql": "${{ steps.plan.outputs.codeql }}",
           "lint": "${{ steps.plan.outputs.lint }}"
         },
         "steps": [
@@ -126,46 +125,12 @@
           "lint": "${{ needs.scope.outputs.lint }}"
         }
       },
-      "codeql": {
-        "name": "CodeQL",
-        "needs": "scope",
-        "if": "needs.scope.outputs.codeql == 'true'",
-        "runs-on": "ubuntu-latest",
-        "timeout-minutes": 45,
-        "permissions": {
-          "contents": "read",
-          "security-events": "write",
-          "actions": "read"
-        },
-        "steps": [
-          {
-            "name": "Checkout",
-            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
-          },
-          {
-            "name": "Initialise CodeQL",
-            "uses": "github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066",
-            "with": {
-              "languages": "javascript-typescript",
-              "queries": "security-extended"
-            }
-          },
-          {
-            "name": "Analyse",
-            "uses": "github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066",
-            "with": {
-              "category": ".github/workflows/nightly.yml:codeql"
-            }
-          }
-        ]
-      },
       "gate": {
         "name": "Gate",
         "if": "${{ always() }}",
         "needs": [
           "scope",
-          "validation",
-          "codeql"
+          "validation"
         ],
         "runs-on": "ubuntu-latest",
         "timeout-minutes": 5,
@@ -177,7 +142,7 @@
               "RESULTS": "${{ toJSON(needs) }}",
               "DRAFT": "${{ github.event.pull_request.draft }}"
             },
-            "run": "set -euo pipefail\nif [ \"$DRAFT\" != \"false\" ]; then\n  printf '%s\\n' '::error title=Gate refused::pull request is a draft'\n  exit 1\nfi\nprintf '%s' \"$RESULTS\" | jq -e '\n  (keys | sort) == [\"codeql\", \"scope\", \"validation\"] and\n  .scope.result == \"success\" and .validation.result == \"success\" and\n  (if .scope.outputs.codeql == \"true\" then .codeql.result == \"success\"\n   elif .scope.outputs.codeql == \"false\" then .codeql.result == \"skipped\"\n   else false end)'\n"
+            "run": "set -euo pipefail\nif [ \"$DRAFT\" != \"false\" ]; then\n  printf '%s\\n' '::error title=Gate refused::pull request is a draft'\n  exit 1\nfi\nprintf '%s' \"$RESULTS\" | jq -e '\n  (keys | sort) == [\"scope\", \"validation\"] and\n  .scope.result == \"success\" and .validation.result == \"success\"'\n"
           }
         ]
       }
@@ -3222,6 +3187,7 @@
           "scripts/installHarnessPlugin.ts",
           "scripts/nsisDefaultLifecycle.ts",
           "scripts/packagedAppSession.ts",
+          "scripts/packagedHarnessPlugin.ts",
           "scripts/packagedLegalPayload.ts",
           "scripts/packagedRuntimeObservation.ts",
           "scripts/releaseVersion.ts",

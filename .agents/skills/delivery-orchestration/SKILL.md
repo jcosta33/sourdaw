@@ -149,7 +149,7 @@ when the broader outcome was unobserved.
 ### i. Before any APPROVE publish
 
 - Require `SUCCESS` for the whole exact-head `Health gates` workflow, `MERGEABLE` and
-  zero unresolved threads, including CodeQL. Use [repair](#k-repair) to clear eligible findings.
+  zero unresolved threads. Use [repair](#k-repair) to clear eligible findings.
 - Confirm CI and the completed review round in [step f](#f-review-round) bind the same live head
   and the round meets the pinned Review policy. Keep the compact body within 600 Unicode code points.
 

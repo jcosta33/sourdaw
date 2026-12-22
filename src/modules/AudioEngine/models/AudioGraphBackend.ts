@@ -395,11 +395,11 @@ export type AudioGraphClipPlayback = Readonly<{
     passScope?: AudioGraphClipPassScope;
     /**
      * The stretch of this playback that sounds, and where. Absent means the
-     * whole playback, which is what every producer but the loop seam split
-     * sends. A windowed playback states the parent's own fields unchanged, so
-     * the engine reads its fades, source and gain at the window's position
-     * inside the parent. Only the native engine plays one; the Web Audio
-     * carrier refuses it.
+     * whole playback, which is what every producer sends but the loop seam
+     * split and the desktop export at a region end. A windowed playback states
+     * the parent's own fields unchanged, so the engine reads its fades, source
+     * and gain at the window's position inside the parent. Only the native
+     * engine plays one; the Web Audio carrier refuses it.
      */
     window?: AudioGraphClipWindow;
 }>;
@@ -415,6 +415,12 @@ export type AudioGraphClipWindow = Readonly<{
     atFrame: number;
     /** The engine rate the frames are counted at; the engine refuses any other. */
     sampleRate: number;
+    /**
+     * Frames at the window's end over which its level also ramps linearly to
+     * zero, on top of the parent's fades; held to the window's length. Absent
+     * means none, which is what a loop seam cut sends.
+     */
+    closingFadeFrames?: number;
 }>;
 
 /**

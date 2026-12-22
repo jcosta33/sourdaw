@@ -46,6 +46,25 @@ describe('projectAudioClipFadeSchedule', () => {
         });
     });
 
+    it('sets the drawn release no earlier than the attack ends when both fades fill half the clip', () => {
+        const segment = { ...first, soundStartTime: 274 / 48_000, audibleStartTime: 274 / 48_000 };
+        const clip = { ...segment, playDuration: 4_862 / 48_000 };
+        const endTime = clip.soundStartTime + clip.playDuration;
+
+        const { events } = projectAudioClipFadeSchedule({
+            ...programme,
+            first: clip,
+            last: clip,
+            fadeInEndTime: endTime,
+            fadeOut: { endTime, duration: clip.playDuration },
+        });
+
+        const [, attackEnd, releaseStart] = events;
+        expect(attackEnd!.kind).toBe('linear');
+        expect(releaseStart!.kind).toBe('set');
+        expect(releaseStart!.time).toBeGreaterThanOrEqual(attackEnd!.time);
+    });
+
     it('keeps the plateau after an elapsed drawn attack without preroll', () => {
         const result = projectAudioClipFadeSchedule({ ...programme, now: 5.5, fadeInEndTime: 5 });
         expect(result.initialGain).toBe(0.25);

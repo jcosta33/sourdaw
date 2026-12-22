@@ -7,8 +7,20 @@ import { type LoudnessReading, type WavLoudnessReport } from '../models/ExportLo
 type WavShape = WavLoudnessReport['wav'];
 type AudioShape = Omit<WavShape, 'frames' | 'bytes' | 'md5'>;
 type Digest = { update: (bytes: Uint8Array) => void; digest: () => Uint8Array };
-type WavFormat = { shape: AudioShape; fmtSize: number; headerLength: number };
-type HeaderState = { bytes: Uint8Array; used: number; length: number };
+/** Byte-incremental walk of the RIFF chunks that precede the `data` body. */
+type ChunkWalk = {
+    /** The one fixed-size record being collected: RIFF header, chunk header, `fmt ` or `fact` body. */
+    scratch: Uint8Array;
+    collecting: 'riff' | 'chunk' | 'fmt' | 'fact';
+    needed: number;
+    used: number;
+    /** Bytes of an unread chunk, pad included, still to pass over. */
+    skipping: number;
+    position: number;
+    riffSize: number;
+    shape?: AudioShape;
+    factFrames?: number;
+};
 const text = (bytes: Uint8Array, start: number, end: number) => String.fromCharCode(...bytes.subarray(start, end));
 const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 const available = (value: number, unit: 'LUFS' | 'dBTP'): LoudnessReading => ({ value, unit });
@@ -42,46 +54,24 @@ function validateEncoding(fmtSize: number, encoding: number, depth: number): voi
     }
 }
 
-function parseFormat(header: Uint8Array): WavFormat {
-    if (text(header, 0, 4) !== 'RIFF' || text(header, 8, 16) !== 'WAVEfmt ') {
-        throw new Error('Malformed WAV report input.');
-    }
-    const view = new DataView(header.buffer);
-    const fmtSize = view.getUint32(16, true);
-    const encoding = view.getUint16(20, true);
-    const count = view.getUint16(22, true);
-    const sampleRate = readSampleRate(view.getUint32(24, true));
-    const bitDepth = readBitDepth(view.getUint16(34, true));
+function parseFormat(body: Uint8Array, fmtSize: number): AudioShape {
+    const view = new DataView(body.buffer);
+    const encoding = view.getUint16(0, true);
+    const count = view.getUint16(2, true);
+    const sampleRate = readSampleRate(view.getUint32(4, true));
+    const bitDepth = readBitDepth(view.getUint16(14, true));
     validateEncoding(fmtSize, encoding, bitDepth);
     if (
         (count !== 1 && count !== 2) ||
-        view.getUint16(32, true) !== (count * bitDepth) / 8 ||
-        view.getUint32(28, true) !== (sampleRate * count * bitDepth) / 8
+        view.getUint16(12, true) !== (count * bitDepth) / 8 ||
+        view.getUint32(8, true) !== (sampleRate * count * bitDepth) / 8
     ) {
         throw new Error('Unsupported WAV report shape.');
     }
-    return {
-        shape: { encoding: encoding === 1 ? 'PCM' : 'IEEE_FLOAT', channels: count, sampleRate, bitDepth },
-        fmtSize,
-        headerLength: 28 + fmtSize,
-    };
-}
-
-function readDataLength(header: Uint8Array, format: WavFormat): number {
-    const view = new DataView(header.buffer);
-    if (format.fmtSize === 18 && view.getUint16(36, true) !== 0) {
+    if (fmtSize === 18 && view.getUint16(16, true) !== 0) {
         throw new Error('Malformed WAV extension.');
     }
-    const chunkOffset = 20 + format.fmtSize;
-    if (text(header, chunkOffset, chunkOffset + 4) !== 'data') {
-        throw new Error('Missing WAV data chunk.');
-    }
-    const length = view.getUint32(chunkOffset + 4, true);
-    const frameBytes = (format.shape.channels * format.shape.bitDepth) / 8;
-    if (view.getUint32(4, true) !== format.headerLength + length - 8 || length % frameBytes !== 0) {
-        throw new Error('Invalid WAV data length.');
-    }
-    return length;
+    return { encoding: encoding === 1 ? 'PCM' : 'IEEE_FLOAT', channels: count, sampleRate, bitDepth };
 }
 
 function createAudioState(shape: AudioShape, dataLength: number, relativeGatePower?: number) {
@@ -120,20 +110,87 @@ function createAudioState(shape: AudioShape, dataLength: number, relativeGatePow
 
 type AudioState = ReturnType<typeof createAudioState>;
 
-function readHeaderByte(header: HeaderState, byte: number, relativeGatePower?: number): AudioState | undefined {
-    if (header.used >= header.bytes.length) {
-        throw new Error('Malformed WAV header.');
+function collect(walk: ChunkWalk, record: ChunkWalk['collecting'], length: number): void {
+    walk.collecting = record;
+    walk.needed = length;
+}
+
+function readRiffHeader(walk: ChunkWalk): void {
+    if (text(walk.scratch, 0, 4) !== 'RIFF' || text(walk.scratch, 8, 12) !== 'WAVE') {
+        throw new Error('Malformed WAV report input.');
     }
-    header.bytes[header.used++] = byte;
-    if (header.used !== 44 && !(header.length === 46 && header.used === 46)) {
+    walk.riffSize = new DataView(walk.scratch.buffer).getUint32(4, true);
+    collect(walk, 'chunk', 8);
+}
+
+/** Checks the sizes the `data` chunk header commits the whole file to. */
+function startData(walk: ChunkWalk, dataLength: number, relativeGatePower?: number): AudioState {
+    const { shape } = walk;
+    if (!shape) {
+        throw new Error('Missing WAV fmt chunk.');
+    }
+    const frameBytes = (shape.channels * shape.bitDepth) / 8;
+    const fileLength = walk.position + dataLength + (dataLength % 2);
+    if (walk.riffSize !== fileLength - 8 || dataLength % frameBytes !== 0) {
+        throw new Error('Invalid WAV data length.');
+    }
+    if (walk.factFrames !== undefined && walk.factFrames !== dataLength / frameBytes) {
+        throw new Error('WAV fact chunk disagrees with its data.');
+    }
+    return createAudioState(shape, dataLength, relativeGatePower);
+}
+
+function readChunkHeader(walk: ChunkWalk, relativeGatePower?: number): AudioState | undefined {
+    const id = text(walk.scratch, 0, 4);
+    const size = new DataView(walk.scratch.buffer).getUint32(4, true);
+    if (id === 'data') {
+        return startData(walk, size, relativeGatePower);
+    }
+    if (id === 'fmt ') {
+        if (walk.shape) {
+            throw new Error('Duplicate WAV fmt chunk.');
+        }
+        if (size !== 16 && size !== 18) {
+            throw new Error('Unsupported WAV report shape.');
+        }
+        collect(walk, 'fmt', size);
+    } else if (id === 'fact') {
+        if (size !== 4 || walk.factFrames !== undefined) {
+            throw new Error('Malformed WAV fact chunk.');
+        }
+        collect(walk, 'fact', size);
+    } else {
+        walk.skipping = size + (size % 2);
+    }
+    return undefined;
+}
+
+function readHeaderByte(walk: ChunkWalk, byte: number, relativeGatePower?: number): AudioState | undefined {
+    walk.position++;
+    if (walk.skipping > 0) {
+        walk.skipping--;
         return undefined;
     }
-    const format = parseFormat(header.bytes);
-    header.length = format.headerLength;
-    if (header.used < header.length) {
+    walk.scratch[walk.used++] = byte;
+    if (walk.used < walk.needed) {
         return undefined;
     }
-    return createAudioState(format.shape, readDataLength(header.bytes, format), relativeGatePower);
+    walk.used = 0;
+    switch (walk.collecting) {
+        case 'riff':
+            readRiffHeader(walk);
+            return undefined;
+        case 'chunk':
+            return readChunkHeader(walk, relativeGatePower);
+        case 'fmt':
+            walk.shape = parseFormat(walk.scratch, walk.needed);
+            break;
+        case 'fact':
+            walk.factFrames = new DataView(walk.scratch.buffer).getUint32(0, true);
+            break;
+    }
+    collect(walk, 'chunk', 8);
+    return undefined;
 }
 
 function flushAudio(audio: AudioState): void {
@@ -160,7 +217,11 @@ function decodeSample(audio: AudioState): number {
 
 function readDataByte(audio: AudioState, byte: number): void {
     if (++audio.dataBytes > audio.dataLength) {
-        throw new Error('WAV carries trailing bytes.');
+        // Only the pad byte of an odd-sized body may follow it.
+        if (audio.dataBytes > audio.dataLength + (audio.dataLength % 2)) {
+            throw new Error('WAV carries trailing bytes.');
+        }
+        return;
     }
     audio.sample[audio.sampleUsed++] = byte;
     if (audio.sampleUsed < audio.shape.bitDepth / 8) {
@@ -233,7 +294,15 @@ function finishAudio(audio: AudioState, byteCount: number, md5: Digest) {
 
 /** Consumes exact emitted RIFF bytes synchronously, before its caller acknowledges a writer block. */
 export function createWavLoudnessReportAnalyzer(md5: Digest, relativeGatePower?: number) {
-    const header: HeaderState = { bytes: new Uint8Array(46), used: 0, length: 0 };
+    const walk: ChunkWalk = {
+        scratch: new Uint8Array(18),
+        collecting: 'riff',
+        needed: 12,
+        used: 0,
+        skipping: 0,
+        position: 0,
+        riffSize: 0,
+    };
     let audio: AudioState | undefined;
     let byteCount = 0;
     return {
@@ -247,18 +316,12 @@ export function createWavLoudnessReportAnalyzer(md5: Digest, relativeGatePower?:
                 if (audio) {
                     readDataByte(audio, byte);
                 } else {
-                    audio = readHeaderByte(header, byte, relativeGatePower);
+                    audio = readHeaderByte(walk, byte, relativeGatePower);
                 }
             }
         },
         finish() {
-            if (
-                !audio ||
-                byteCount !== header.length + audio.dataLength ||
-                audio.dataBytes !== audio.dataLength ||
-                audio.sampleUsed ||
-                audio.channelIndex
-            ) {
+            if (!audio || byteCount !== walk.riffSize + 8 || audio.sampleUsed || audio.channelIndex) {
                 throw new Error('Incomplete WAV report input.');
             }
             return finishAudio(audio, byteCount, md5);

@@ -130,6 +130,7 @@ async function scheduleTrackFanIn(
         trackPanNode: {} as StereoPannerNode,
         destination: {} as AudioNode,
         durationSeconds: 1,
+        regionEndSeconds: 1,
         defaultTempo: 120,
         changes: [],
         includeAutomation: false,

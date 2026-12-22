@@ -22,7 +22,7 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 - **Non-destructive transient metadata**: Transient markers and warp points are metadata projections on audio clips; original PCM audio in `audioBufferCache` is never mutated.
 - **Locked marker protection**: Locked warp markers cannot be moved or auto-quantized by marker edits.
 - **The onset detector is shared**: `#/utils/transientOnsetDetection` is the one detector the onset worker, marker detection and Arrangement's transient quantize all run, so a marker the editor shows and a cut the quantize makes come from the same analysis.
-- **Sensitivity re-detection**: Changing sensitivity writes the canonical user preference and re-runs transient detection for the displayed audio clip after a 150 ms debounce. An explicitly open clip takes precedence over selection. A pending gesture cannot mutate a changed clip, source, or project root; selecting a clip alone does not detect.
+- **Sensitivity re-detection**: Changing sensitivity writes the canonical user preference and re-runs transient detection for the displayed audio clip after a 150 ms debounce. The open clip takes precedence over selection, and an open editor moves to the primary selected clip whenever that changes (`initElasticEditorSelectionFollow`), so an explicit open of another clip lasts until the next change and clearing the selection moves nothing. A pending gesture cannot mutate a changed clip, source, or project root; selecting a clip alone does not detect.
 
 ## Verification
 

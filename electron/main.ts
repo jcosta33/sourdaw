@@ -69,6 +69,7 @@ import { createNativeMenuActionDispatcher } from './nativeMenuActionDispatcher.j
 import { createNativeMenuProjectStateController } from './nativeMenuProjectState.js';
 import { PACKAGED_RUNTIME_MARKER } from './packagedRuntimeVersion.js';
 import { createPluginCommandAdmission } from './pluginCommandAdmission.js';
+import { pluginEditorEmbeddingRefusal } from './pluginEditorEmbedding.js';
 import { createEditorWindow } from './pluginEditorWindow.js';
 import { registerPluginWindowHost, type EditorWindow, type PluginWindowHost } from './pluginGui.js';
 import { createPowerSaveController } from './powerSave.js';
@@ -807,6 +808,8 @@ const startNativeSurface = (): void => {
     if (nativeHost !== undefined) {
         pluginWindowHost = registerPluginWindowHost(nativeHost, {
             createWindow: createEditorWindow,
+            editorEmbeddingRefusal: () =>
+                pluginEditorEmbeddingRefusal(process.platform, app.commandLine.getSwitchValue('ozone-platform')),
             getParentWindow: () => (mainWindow !== undefined && !mainWindow.isDestroyed() ? mainWindow : undefined),
             getScaleFactor: editorWindowScaleFactor,
             // A display added, removed, or rescaled changes the density under

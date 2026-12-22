@@ -2,7 +2,9 @@
 // Re-exports only from files within this folder. See docs/architecture/03-typescript-module.md §3.3.
 
 // ── Arpeggiator ───────────────────────────────────────────────────────────────
-export { arpeggiate } from './arpeggiator';
+export { matchesArpeggioProjection } from './matchesArpeggioProjection';
+export { projectArpeggio } from './projectArpeggio';
+export { readArpeggioSettings } from './readArpeggioSettings';
 
 export { stampChord } from './chordStamps/stampChord';
 export { removeNotesByIds } from './chordStamps/removeNotesByIds';
@@ -93,6 +95,7 @@ export { resolveGrooveExtractionTemplateId } from './grooveTemplates/resolveGroo
 export { getGrooveTemplate } from './grooveTemplates/getGrooveTemplate';
 export { getSupportedGrooveSubdivisions } from './grooveTemplates/getSupportedGrooveSubdivisions';
 export { getStraightGrooveTemplateId } from './grooveTemplates/getStraightGrooveTemplateId';
+export { listApplicableGrooveTemplates } from './grooveTemplates/listApplicableGrooveTemplates';
 export { hydrateGrooveTemplates } from './grooveTemplates/hydrateGrooveTemplates';
 export { previewGrooveTemplate } from './grooveTemplates/previewGrooveTemplate';
 export { prepareGrooveExtraction } from './grooveTemplates/prepareGrooveExtraction';

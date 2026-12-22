@@ -99,6 +99,21 @@ export const TimelineSurface = (): ReactElement => {
 
     const closeContextMenu = () => setContextMenu(null);
 
+    // The band's start is a beat and a content y, so it stays on them while the view moves.
+    const rubberBandStyle = (() => {
+        if (!rubberBand) {
+            return null;
+        }
+        const startX = rubberBand.start.beat * currentViewStore.pixelsPerBeat - currentViewStore.scrollX;
+        const startY = rubberBand.start.contentY - currentViewStore.scrollY;
+        return {
+            left: Math.min(startX, rubberBand.end.x),
+            top: Math.min(startY, rubberBand.end.y),
+            width: Math.abs(rubberBand.end.x - startX),
+            height: Math.abs(rubberBand.end.y - startY),
+        };
+    })();
+
     const marqueeStyle = (() => {
         if (!marqueeSelection || !currentViewStore || !currentTrackStore) {
             return null;
@@ -483,15 +498,10 @@ export const TimelineSurface = (): ReactElement => {
                 />
             </Suspense>
 
-            {rubberBand ? (
+            {rubberBandStyle ? (
                 <div
                     className="absolute border border-[var(--color-accent-cyan)]/60 bg-[var(--color-accent-cyan)]/10 pointer-events-none z-10"
-                    style={{
-                        left: Math.min(rubberBand.startX, rubberBand.endX),
-                        top: Math.min(rubberBand.startY, rubberBand.endY),
-                        width: Math.abs(rubberBand.endX - rubberBand.startX),
-                        height: Math.abs(rubberBand.endY - rubberBand.startY),
-                    }}
+                    style={rubberBandStyle}
                 />
             ) : null}
 
