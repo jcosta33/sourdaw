@@ -2,6 +2,7 @@ import { type ProjectContext } from '../../models/ProjectContext';
 
 import { exceptedRestClauses } from './addExceptedRestProtection';
 import { blankRanges } from './blankRanges';
+import { denotesTrackOrContent } from './denotesTrackOrContent';
 import { getPromptClauses } from './groundingStrategies/getPromptClauses';
 import { isTrackKindNoun } from './groundingStrategies/isTrackKindNoun';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
@@ -10,7 +11,7 @@ import { protectionObjectForms, type Token } from './protectionObjectForms';
 import { readCollectiveProtectionMember, type CollectiveTrackIds } from './readCollectiveProtectionMember';
 import { protectionMemberRanges } from './readProtectionMemberEnd';
 import { MEMBER_SEPARATOR, protectionSlots, type Range, type Slot } from './readProtectionSlots';
-import { denotesTrackOrContent, readRequestTargetTrackIds } from './readRequestTargetTrackIds';
+import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
 import { RESERVED_SELECTION } from './readSelectionPhrases';
 
 /**

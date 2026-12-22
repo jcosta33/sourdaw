@@ -2,6 +2,7 @@ import { type ProjectContext } from '../../models/ProjectContext';
 import { findIntroducedObjectRanges } from '../../transformers/promptParser/hasHighLevelCreationEvidence';
 
 import { CREATED_OBJECT_NOUN } from './batchLocalBindingProducers';
+import { denotesTrackOrContent } from './denotesTrackOrContent';
 import { type Range } from './readProtectionSlots';
 
 /** A reference a comparison measures against ("brighter than the Snare"), which the request does not edit. */
@@ -33,15 +34,6 @@ function readEditedObjectIds(
             !namesNoEditTarget(reference, unquoted, createdObjects)
     );
     return new Set(edited.flatMap((reference) => Array.from(reference.denotes)));
-}
-
-/** Whether the ids name the track itself, or a clip or device on it. */
-export function denotesTrackOrContent(track: ProjectContext['tracks'][number], ids: ReadonlySet<string>): boolean {
-    return (
-        ids.has(track.id) ||
-        track.clips.some((clip) => ids.has(clip.id)) ||
-        track.devices.some((device) => ids.has(device.id))
-    );
 }
 
 /**
