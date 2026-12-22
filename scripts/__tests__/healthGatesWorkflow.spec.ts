@@ -165,6 +165,22 @@ const NATIVE_LINUX_GUEST_STEPS = [
     'Enable KVM for the sequencer guest',
     NATIVE_LINUX_GUEST_TEST_STEP,
 ];
+const NATIVE_CRATE_LINT_RUN = 'cargo clippy --package sourdaw-native --all-targets --features napi-addon';
+const WINDOWS_AUDIO_CRATE_LINT_RUN =
+    'cargo clippy --package daw-engine --package daw-plugin-host --package sourdaw-harness-fx --all-targets --all-features';
+const WINDOWS_PLUGIN_HOST_TEST_RUN = 'cargo test --locked --package daw-plugin-host --all-features';
+const HOSTED_INSTALLER_SYSTEMD_STEP = 'Hosted installer systemd proof';
+const HOSTED_INSTALLER_SYSTEMD_RUN = 'pnpm test:run scripts/__tests__/hostedAptInstall.spec.ts --maxWorkers=2';
+const SIZE_BASELINE_PREFLIGHT_STEP = 'Fetch origin/main for the size baseline';
+const SIZE_BASELINE_STEP = 'Size baseline only shrinks';
+const SIZE_BASELINE_RUN = 'node scripts/checkSizeBaselineShrinks.ts';
+const SIZE_BASELINE_PREFLIGHT_RUN = [
+    'set -euo pipefail',
+    'git fetch --no-tags --no-recurse-submodules origin +refs/heads/main:refs/remotes/origin/main',
+    "git rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}' >/dev/null",
+    'git merge-base HEAD refs/remotes/origin/main >/dev/null',
+    '',
+].join('\n');
 const CARGO_INDEX_KEY =
     "cargo-index-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}";
 const CARGO_INDEX_RESTORE = 'cargo-index-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-\n';
@@ -298,6 +314,8 @@ const NIGHTLY_REPORT_NEEDS = [
     'native-macos',
     'native-parity',
     'native-windows',
+    'native-linux',
+    'native-windows-crate',
     'desktop-measure',
     'e2e',
     'e2e-report',
@@ -2530,6 +2548,148 @@ function assertCampaignFixtureCommand(job: UnknownRecord): void {
         "pnpm test:run scripts/__tests__/agentCampaignHarness.spec.ts -t 'records each fixture as the tree actually holds it' --maxWorkers=2"
     ) {
         throw new Error('campaign fixture freshness must run its exact validation case');
+    }
+}
+
+function assertNightlyParityGaps(set: WorkflowSet): void {
+    const nightlyJobs = recordAt(set.nightly, 'jobs');
+    const validationJobs = recordAt(set.validation, 'jobs');
+    for (const jobId of ['native-linux', 'native-windows-crate']) {
+        if (nightlyJobs[jobId] === undefined) {
+            throw new Error(`nightly.yml must define ${jobId}`);
+        }
+        if (JSON.stringify(nightlyJobs[jobId]) !== JSON.stringify(validationJobs[jobId])) {
+            throw new Error(`nightly.yml job ${jobId} must equal validation.yml job ${jobId}`);
+        }
+    }
+    const jobIds = Object.keys(nightlyJobs);
+    if (!(
+        jobIds.indexOf('native-windows') < jobIds.indexOf('native-linux') &&
+        jobIds.indexOf('native-linux') < jobIds.indexOf('native-windows-crate') &&
+        jobIds.indexOf('native-windows-crate') < jobIds.indexOf('desktop-measure')
+    )) {
+        throw new Error('nightly.yml must place the native-crate jobs after native-windows and before desktop-measure');
+    }
+
+    const macos = jobAt(set.nightly, 'native-macos');
+    const macosLint = stepNamed(macos, 'Lint the native crate');
+    if (
+        macosLint.run !== NATIVE_CRATE_LINT_RUN ||
+        macosLint.run !== stepNamed(jobAt(set.validation, 'native-macos'), 'Lint the native crate').run
+    ) {
+        throw new Error('nightly native-macos must run the PR native-crate clippy command');
+    }
+    if (macosLint.env !== undefined || macosLint.if !== undefined || macosLint['continue-on-error'] !== undefined) {
+        throw new Error('nightly native-macos clippy must stay unconditional without the PR cache env');
+    }
+    const macosSteps = arrayAt(macos, 'steps').map((step) => asRecord(step, 'step').name);
+    if (!(
+        macosSteps.indexOf('Test the audio crates') < macosSteps.indexOf('Lint the native crate') &&
+        macosSteps.indexOf('Lint the native crate') < macosSteps.indexOf('Test the native crate')
+    )) {
+        throw new Error(
+            'nightly native-macos must lint the native crate after testing the audio crates and before testing the native crate'
+        );
+    }
+
+    const windows = jobAt(set.nightly, 'native-windows');
+    const windowsValidation = jobAt(set.validation, 'native-windows');
+    const windowsLint = stepNamed(windows, 'Lint the Windows audio crates');
+    const pluginHostTest = stepNamed(windows, 'Test the plugin host crate');
+    if (
+        windowsLint.run !== WINDOWS_AUDIO_CRATE_LINT_RUN ||
+        windowsLint.run !== stepNamed(windowsValidation, 'Lint the Windows audio crates').run
+    ) {
+        throw new Error('nightly native-windows must run the PR Windows audio-crate clippy command');
+    }
+    if (
+        pluginHostTest.run !== WINDOWS_PLUGIN_HOST_TEST_RUN ||
+        pluginHostTest.run !== stepNamed(windowsValidation, 'Test the plugin host crate').run
+    ) {
+        throw new Error('nightly native-windows must run the PR plugin-host test command');
+    }
+    for (const step of [windowsLint, pluginHostTest]) {
+        if (step.env !== undefined || step.if !== undefined || step['continue-on-error'] !== undefined) {
+            throw new Error(
+                `nightly native-windows step ${String(step.name)} must stay unconditional without the PR cache env`
+            );
+        }
+    }
+    const windowsSteps = arrayAt(windows, 'steps').map((step) => asRecord(step, 'step').name);
+    if (!(
+        windowsSteps.indexOf('Cache cargo build') < windowsSteps.indexOf('Lint the Windows audio crates') &&
+        windowsSteps.indexOf('Lint the Windows audio crates') < windowsSteps.indexOf('Test the audio crates') &&
+        windowsSteps.indexOf('Test the audio crates') < windowsSteps.indexOf('Test the plugin host crate')
+    )) {
+        throw new Error(
+            'nightly native-windows must lint after Cache cargo build and test the plugin host after the audio crates'
+        );
+    }
+    if (
+        JSON.stringify(windows).includes('cargo-index') ||
+        JSON.stringify([windowsLint, pluginHostTest]).includes('steps.rust-cache') ||
+        JSON.stringify([windowsLint, pluginHostTest]).includes('steps.cargo-index')
+    ) {
+        throw new Error(
+            'nightly native-windows must not copy the PR-only cargo-index cache layer or its env expressions'
+        );
+    }
+
+    const staticJob = jobAt(set.nightly, 'static');
+    const staticSteps = jobSteps('nightly.yml', 'static', staticJob);
+    const staticNames = staticSteps.map((step) => step.name);
+    const artifact = staticNames.indexOf('Artifact freshness');
+    if (
+        artifact < 0 ||
+        staticNames[artifact + 1] !== HOSTED_INSTALLER_SYSTEMD_STEP ||
+        staticNames[artifact + 2] !== SIZE_BASELINE_PREFLIGHT_STEP ||
+        staticNames[artifact + 3] !== SIZE_BASELINE_STEP
+    ) {
+        throw new Error(
+            'nightly static must run the hosted installer systemd proof, then fetch origin/main, then check the size baseline'
+        );
+    }
+    const systemd = stepNamed(staticJob, HOSTED_INSTALLER_SYSTEMD_STEP);
+    const validationSystemd = stepNamed(jobAt(set.validation, 'static'), HOSTED_INSTALLER_SYSTEMD_STEP);
+    if (systemd.run !== HOSTED_INSTALLER_SYSTEMD_RUN || systemd.run !== validationSystemd.run) {
+        throw new Error('nightly static must run the PR hosted installer systemd proof command');
+    }
+    if (JSON.stringify(systemd.env) !== JSON.stringify(validationSystemd.env)) {
+        throw new Error('nightly static must run the hosted installer systemd proof with the PR systemd env');
+    }
+    const preflight = stepNamed(staticJob, SIZE_BASELINE_PREFLIGHT_STEP);
+    const size = stepNamed(staticJob, SIZE_BASELINE_STEP);
+    if (preflight.run !== SIZE_BASELINE_PREFLIGHT_RUN) {
+        throw new Error(
+            'nightly static must fetch origin/main and verify its merge base with HEAD before the size baseline'
+        );
+    }
+    if (
+        size.run !== SIZE_BASELINE_RUN ||
+        size.run !== stepNamed(jobAt(set.validation, 'static'), SIZE_BASELINE_STEP).run
+    ) {
+        throw new Error('nightly static must run the PR size baseline command');
+    }
+    for (const step of [systemd, preflight, size]) {
+        if (step.if !== undefined || step['continue-on-error'] !== undefined) {
+            throw new Error(`nightly static step ${String(step.name)} must stay unconditional and blocking`);
+        }
+    }
+    if (recordAt(stepNamed(staticJob, 'Checkout'), 'with')['fetch-depth'] !== 0) {
+        throw new Error('nightly static Checkout must keep fetch-depth: 0 for the size baseline merge base');
+    }
+
+    const reportNeeds = arrayAt(jobAt(set.nightly, 'nightly-report'), 'needs');
+    const nativeWindows = reportNeeds.indexOf('native-windows');
+    if (
+        reportNeeds[nativeWindows + 1] !== 'native-linux' ||
+        reportNeeds[nativeWindows + 2] !== 'native-windows-crate'
+    ) {
+        throw new Error('nightly-report must need native-linux and native-windows-crate directly after native-windows');
+    }
+    const deployNeeds = arrayAt(jobAt(set.nightly, 'deploy-web'), 'needs');
+    if (deployNeeds.includes('native-linux') || deployNeeds.includes('native-windows-crate')) {
+        throw new Error('deploy-web must not need the desktop native-crate legs');
     }
 }
 
@@ -4949,6 +5109,306 @@ describe('health gates workflow contract', () => {
         const softened = cloneWorkflows('softened hosted installer proof');
         stepNamed(jobAt(softened.validation, 'static'), 'Hosted installer systemd proof')['continue-on-error'] = true;
         expect(() => assertNoContinueOnError(softened)).toThrow();
+    });
+
+    it('closes the non-diff-specific Nightly parity gaps against PR validation', () => {
+        expect(() => assertNightlyParityGaps(workflowSet())).not.toThrow();
+    });
+
+    it.each([
+        [
+            'missing native-linux job',
+            (candidate: WorkflowSet) => {
+                delete recordAt(candidate.nightly, 'jobs')['native-linux'];
+            },
+        ],
+        [
+            'renamed native-linux checkpoint step',
+            (candidate: WorkflowSet) => {
+                stepNamed(jobAt(candidate.nightly, 'native-linux'), 'Checkout').name = 'Checkout the crate';
+            },
+        ],
+        [
+            'conditioned native-linux job',
+            (candidate: WorkflowSet) => {
+                delete jobAt(candidate.nightly, 'native-linux').if;
+            },
+        ],
+        [
+            'replaced native-linux clippy command',
+            (candidate: WorkflowSet) => {
+                stepNamed(jobAt(candidate.nightly, 'native-linux'), 'Lint the native crate').run = 'cargo check';
+            },
+        ],
+        [
+            'missing native macOS clippy step',
+            (candidate: WorkflowSet) => {
+                removeStepNamed(jobAt(candidate.nightly, 'native-macos'), 'Lint the native crate');
+            },
+        ],
+        [
+            'replaced native macOS clippy command',
+            (candidate: WorkflowSet) => {
+                stepNamed(jobAt(candidate.nightly, 'native-macos'), 'Lint the native crate').run = 'cargo check';
+            },
+        ],
+        [
+            'conditioned native macOS clippy step',
+            (candidate: WorkflowSet) => {
+                stepNamed(jobAt(candidate.nightly, 'native-macos'), 'Lint the native crate').if = 'false';
+            },
+        ],
+        [
+            'cache-bound native macOS clippy env',
+            (candidate: WorkflowSet) => {
+                stepNamed(jobAt(candidate.nightly, 'native-macos'), 'Lint the native crate').env = {
+                    CARGO_NET_OFFLINE: "${{ steps.rust-cache.outputs.cache-hit == 'true' && 'true' || 'false' }}",
+                };
+            },
+        ],
+        [
+            'missing Windows audio clippy step',
+            (candidate: WorkflowSet) => {
+                removeStepNamed(jobAt(candidate.nightly, 'native-windows'), 'Lint the Windows audio crates');
+            },
+        ],
+        [
+            'replaced Windows audio clippy command',
+            (candidate: WorkflowSet) => {
+                stepNamed(jobAt(candidate.nightly, 'native-windows'), 'Lint the Windows audio crates').run =
+                    'cargo check';
+            },
+        ],
+        [
+            'missing Windows plugin-host test step',
+            (candidate: WorkflowSet) => {
+                removeStepNamed(jobAt(candidate.nightly, 'native-windows'), 'Test the plugin host crate');
+            },
+        ],
+        [
+            'replaced Windows plugin-host test command',
+            (candidate: WorkflowSet) => {
+                stepNamed(jobAt(candidate.nightly, 'native-windows'), 'Test the plugin host crate').run = 'cargo test';
+            },
+        ],
+        [
+            'conditioned Windows plugin-host test step',
+            (candidate: WorkflowSet) => {
+                stepNamed(jobAt(candidate.nightly, 'native-windows'), 'Test the plugin host crate').if = 'false';
+            },
+        ],
+        [
+            'copied PR-only cargo-index cache into native-windows',
+            (candidate: WorkflowSet) => {
+                arrayAt(jobAt(candidate.nightly, 'native-windows'), 'steps').splice(3, 0, {
+                    name: 'Cache the cargo registry index',
+                    id: 'cargo-index',
+                    uses: 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9',
+                    with: {},
+                });
+            },
+        ],
+        [
+            'missing hosted installer systemd step',
+            (candidate: WorkflowSet) => {
+                removeStepNamed(jobAt(candidate.nightly, 'static'), HOSTED_INSTALLER_SYSTEMD_STEP);
+            },
+        ],
+        [
+            'replaced hosted installer systemd command',
+            (candidate: WorkflowSet) => {
+                stepNamed(jobAt(candidate.nightly, 'static'), HOSTED_INSTALLER_SYSTEMD_STEP).run = 'true';
+            },
+        ],
+        [
+            'missing hosted installer systemd env',
+            (candidate: WorkflowSet) => {
+                delete stepNamed(jobAt(candidate.nightly, 'static'), HOSTED_INSTALLER_SYSTEMD_STEP).env;
+            },
+        ],
+        [
+            'wrong hosted installer systemd env',
+            (candidate: WorkflowSet) => {
+                recordAt(
+                    stepNamed(jobAt(candidate.nightly, 'static'), HOSTED_INSTALLER_SYSTEMD_STEP),
+                    'env'
+                ).SOURDAW_SYSTEMD_TESTS = '0';
+            },
+        ],
+        [
+            'conditioned hosted installer systemd step',
+            (candidate: WorkflowSet) => {
+                stepNamed(jobAt(candidate.nightly, 'static'), HOSTED_INSTALLER_SYSTEMD_STEP).if = 'false';
+            },
+        ],
+        [
+            'softened hosted installer systemd step',
+            (candidate: WorkflowSet) => {
+                stepNamed(jobAt(candidate.nightly, 'static'), HOSTED_INSTALLER_SYSTEMD_STEP)['continue-on-error'] =
+                    true;
+            },
+        ],
+        [
+            'missing origin/main preflight step',
+            (candidate: WorkflowSet) => {
+                removeStepNamed(jobAt(candidate.nightly, 'static'), SIZE_BASELINE_PREFLIGHT_STEP);
+            },
+        ],
+        [
+            'weakened origin/main preflight',
+            (candidate: WorkflowSet) => {
+                stepNamed(jobAt(candidate.nightly, 'static'), SIZE_BASELINE_PREFLIGHT_STEP).run =
+                    'git fetch origin refs/heads/main:refs/remotes/origin/main';
+            },
+        ],
+        [
+            'conditioned origin/main preflight step',
+            (candidate: WorkflowSet) => {
+                stepNamed(jobAt(candidate.nightly, 'static'), SIZE_BASELINE_PREFLIGHT_STEP).if = 'false';
+            },
+        ],
+        [
+            'missing size baseline step',
+            (candidate: WorkflowSet) => {
+                removeStepNamed(jobAt(candidate.nightly, 'static'), SIZE_BASELINE_STEP);
+            },
+        ],
+        [
+            'replaced size baseline command',
+            (candidate: WorkflowSet) => {
+                stepNamed(jobAt(candidate.nightly, 'static'), SIZE_BASELINE_STEP).run = 'true';
+            },
+        ],
+        [
+            'conditioned size baseline step',
+            (candidate: WorkflowSet) => {
+                stepNamed(jobAt(candidate.nightly, 'static'), SIZE_BASELINE_STEP).if = 'false';
+            },
+        ],
+        [
+            'swapped preflight and size baseline',
+            (candidate: WorkflowSet) => {
+                const steps = arrayAt(jobAt(candidate.nightly, 'static'), 'steps');
+                const index = steps.findIndex((step) => asRecord(step, 'step').name === SIZE_BASELINE_PREFLIGHT_STEP);
+                const [preflight] = steps.splice(index, 1);
+                steps.splice(index + 1, 0, preflight);
+            },
+        ],
+        [
+            'shrunk static checkout history',
+            (candidate: WorkflowSet) => {
+                recordAt(stepNamed(jobAt(candidate.nightly, 'static'), 'Checkout'), 'with')['fetch-depth'] = 1;
+            },
+        ],
+        [
+            'dropped nightly-report native-linux need',
+            (candidate: WorkflowSet) => {
+                const needs = arrayAt(jobAt(candidate.nightly, 'nightly-report'), 'needs');
+                needs.splice(needs.indexOf('native-linux'), 1);
+            },
+        ],
+        [
+            'dropped nightly-report native-windows-crate need',
+            (candidate: WorkflowSet) => {
+                const needs = arrayAt(jobAt(candidate.nightly, 'nightly-report'), 'needs');
+                needs.splice(needs.indexOf('native-windows-crate'), 1);
+            },
+        ],
+        [
+            'added native-linux to deploy-web needs',
+            (candidate: WorkflowSet) => {
+                arrayAt(jobAt(candidate.nightly, 'deploy-web'), 'needs').push('native-linux');
+            },
+        ],
+        [
+            'added native-windows-crate to deploy-web needs',
+            (candidate: WorkflowSet) => {
+                arrayAt(jobAt(candidate.nightly, 'deploy-web'), 'needs').push('native-windows-crate');
+            },
+        ],
+    ])('refuses a Nightly parity gap: %s', (_label, mutate) => {
+        const candidate = cloneWorkflows('nightly parity mutation');
+        mutate(candidate);
+        expect(() => assertNightlyParityGaps(candidate)).toThrow();
+    });
+
+    it('fails closed when the Nightly origin/main preflight cannot fetch, resolve or merge the baseline', () => {
+        const directory = mkdtempSync(join(tmpdir(), 'sourdaw-nightly-size-preflight-'));
+        try {
+            const preflightRun = stringAt(stepNamed(jobAt(nightly, 'static'), SIZE_BASELINE_PREFLIGHT_STEP), 'run');
+            const gitEnv = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+            const commit = (cwd: string, message: string) =>
+                fixtureGit(cwd, [
+                    '-c',
+                    'user.name=Fixture',
+                    '-c',
+                    'user.email=fixture@example.invalid',
+                    '-c',
+                    'commit.gpgsign=false',
+                    'commit',
+                    '--allow-empty',
+                    '-m',
+                    message,
+                ]);
+            // A quick-failing bash can exit so fast that the bounded wrapper's
+            // group cleanup races it; macOS briefly answers EPERM for the now-empty
+            // group. A short background member keeps that cleanup deterministic
+            // without changing the preflight's status or output.
+            const preflight = (cwd: string, extraEnv: NodeJS.ProcessEnv = {}) =>
+                spawnSync('bash', ['-c', `sleep 0.5 &\n${preflightRun}`], {
+                    cwd,
+                    encoding: 'utf8',
+                    env: { ...process.env, ...gitEnv, ...extraEnv },
+                });
+
+            const origin = join(directory, 'origin');
+            mkdirSync(origin);
+            fixtureGit(origin, ['init', '--initial-branch=main']);
+            commit(origin, 'origin main');
+            const mainSha = fixtureGit(origin, ['rev-parse', 'HEAD']);
+
+            const work = join(directory, 'work');
+            fixtureGit(directory, ['clone', '--quiet', origin, work]);
+            commit(origin, 'origin main advances');
+            const advancedMainSha = fixtureGit(origin, ['rev-parse', 'HEAD']);
+            expect(advancedMainSha).not.toBe(mainSha);
+            const fetched = preflight(work);
+            expect(fetched.status, fetched.stderr).toBe(0);
+            expect(fixtureGit(work, ['rev-parse', 'refs/remotes/origin/main'])).toBe(advancedMainSha);
+
+            fixtureGit(work, ['checkout', '--orphan', 'unrelated']);
+            commit(work, 'unrelated');
+            const noMergeBase = preflight(work);
+            expect(noMergeBase.status).not.toBe(0);
+
+            const emptyOrigin = join(directory, 'empty-origin');
+            mkdirSync(emptyOrigin);
+            fixtureGit(emptyOrigin, ['init', '--bare']);
+            const noOriginMain = join(directory, 'no-origin-main');
+            mkdirSync(noOriginMain);
+            fixtureGit(noOriginMain, ['init', '--initial-branch=main']);
+            commit(noOriginMain, 'candidate');
+            fixtureGit(noOriginMain, ['remote', 'add', 'origin', emptyOrigin]);
+            const failedFetch = preflight(noOriginMain);
+            expect(failedFetch.status).not.toBe(0);
+
+            const bin = join(directory, 'bin');
+            mkdirSync(bin);
+            const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+            writeFileSync(
+                join(bin, 'git'),
+                ['#!/bin/sh', 'if [ "$1" = fetch ]; then exit 0; fi', `exec "${realGit}" "$@"`, ''].join('\n'),
+                { mode: 0o755 }
+            );
+            const unresolved = join(directory, 'unresolved');
+            mkdirSync(unresolved);
+            fixtureGit(unresolved, ['init', '--initial-branch=main']);
+            commit(unresolved, 'candidate');
+            const missingRef = preflight(unresolved, { PATH: `${bin}:${process.env.PATH ?? ''}` });
+            expect(missingRef.status).not.toBe(0);
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
     });
 
     // The listing names whatever outlives the static job's steps (#7656). It

@@ -1187,3 +1187,18 @@ SOURDAW_EXPORT_CONFORMANCE=1 node scripts/resourceGuard.ts --profile focused -- 
 
 They prove dither, sample-rate conversion, Vorbis and MP3 alignment, exact length and gapless
 loops, loudness normalisation on the written file, and headers, channel layout and length.
+
+### Nightly parity with PR validation
+
+Nightly carries the non-diff-specific proofs that pull-request validation also runs, with the
+same commands: the complete `native-linux` and `native-windows-crate` jobs, the macOS
+native-crate clippy step, the Windows audio-crate clippy and plugin-host test steps, the
+Hosted installer systemd proof, and `scripts/checkSizeBaselineShrinks.ts` against an
+`origin/main` merge base fetched by its own fail-closed preflight. The two new native legs join
+`nightly-report` needs but never `deploy-web` needs, because they validate the desktop shell
+rather than the web artifact.
+
+The pull-request-only checks stay PR-only because they judge the pull request's base, head or
+payload: `dependency-review`, the PR diff secret scan (`pr-secrets`), native transport mutation
+sensitivity, and the PR scope/decide/validation-gate path. Moving them to Nightly would judge
+the wrong revision or payload.

@@ -62,6 +62,8 @@ export const CREDENTIALLESS_CHECKOUTS: JobPins<readonly string[]> = {
     'ledger-measurement.yml': { measure: ['Checkout the measured main'] },
     'nightly.yml': {
         unit: ['Checkout'],
+        'native-linux': ['Checkout'],
+        'native-windows-crate': ['Checkout'],
         secrets: ['Checkout trusted scanner', 'Checkout scan target'],
         'deploy-web': ['Checkout the validated revision'],
         'nightly-report': ['Checkout'],
