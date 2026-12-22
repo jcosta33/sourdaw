@@ -1,7 +1,8 @@
 /**
  * The measurements behind `change` and `step` expectations. Power is summed over all channels, so
- * content that lives only in the side signal counts. Level is taken about each measured range's own
- * mean, so a constant offset does not count as sound and nothing carries from one range into the next.
+ * content that lives only in the side signal counts. Level is taken about a mean, so a constant offset
+ * does not count as sound: each measured window uses its own, so nothing carries from one window into
+ * the next, and the level frames of a step series share their whole region's.
  */
 
 import { beatRangeSeconds, captureTimeline } from './beatWindow';
@@ -62,24 +63,27 @@ function samplesOf(capture: Capture, window: Seconds): Measured<Samples> {
     return { ok: true, start, end };
 }
 
-/** The mean square of one channel's samples around their own mean over the range. */
-function channelPower(channel: Float32Array, { start, end }: Samples): number {
-    const samples = channel.subarray(start, end);
-    let sum = 0;
-    for (const value of samples) {
-        sum += value;
-    }
-    const mean = sum / samples.length;
-    let squares = 0;
-    for (const value of samples) {
-        squares += (value - mean) ** 2;
-    }
-    return squares / samples.length;
+/** Each channel's mean over the range. */
+function channelMeans(channels: Channels, { start, end }: Samples): number[] {
+    return channels.map((channel) => {
+        let sum = 0;
+        for (const value of channel.subarray(start, end)) {
+            sum += value;
+        }
+        return sum / (end - start);
+    });
 }
 
-/** Power about the range's own mean, summed over the channels. */
-function acPower(channels: Channels, range: Samples): number {
-    return channels.reduce((total, channel) => total + channelPower(channel, range), 0);
+/** The range's mean square about `means`, one per channel, summed over the channels. */
+function powerAbout(means: readonly number[], channels: Channels, { start, end }: Samples): number {
+    let total = 0;
+    for (const [index, channel] of channels.entries()) {
+        const mean = means[index]!;
+        for (const value of channel.subarray(start, end)) {
+            total += (value - mean) ** 2;
+        }
+    }
+    return total / (end - start);
 }
 
 /** The frames of a range on the hop grid, plus one ending at its end if the grid stops short of it. */
@@ -130,7 +134,7 @@ function windowValue(capture: Capture, window: Seconds, metric: AutomationMetric
     if (!samples.ok) {
         return samples;
     }
-    const power = acPower(capture.channels, samples);
+    const power = powerAbout(channelMeans(capture.channels, samples), capture.channels, samples);
     if (!(power >= SILENT_POWER)) {
         return { ok: false, reason: 'is silent (mean power below -100 dBFS), so the change is undefined' };
     }
@@ -177,10 +181,12 @@ function middleSeconds(capture: Capture, { start, end }: Samples): number {
 
 function levelSeries(capture: Capture, region: Samples): Point[] {
     const size = Math.round(LEVEL_FRAME_SECONDS * capture.sampleRate);
+    // A frame holds only part of a low tone's cycle, so its own mean would be mostly signal.
+    const means = channelMeans(capture.channels, region);
     const points: Point[] = [];
     for (let start = region.start; start + size <= region.end; start += size) {
         const frame = { start, end: start + size };
-        const db = 10 * Math.log10(acPower(capture.channels, frame));
+        const db = 10 * Math.log10(powerAbout(means, capture.channels, frame));
         points.push({ seconds: middleSeconds(capture, frame), value: Math.max(STEP_LEVEL_FLOOR_DB, db) });
     }
     return points;

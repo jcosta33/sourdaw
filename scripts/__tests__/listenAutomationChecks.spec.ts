@@ -400,6 +400,30 @@ describe('one hit on the predicted beat', () => {
         expect(result.message).toMatch(/failed: outer-half change \(\+9\.\d\d dB\)/u);
     });
 
+    const halving = { ...STEP, metric: 'levelDb', expected: -6.02, tolerance: 1, maxOffsetMs: 30 };
+    /** The tone at half level from beat 2.8 for `length` seconds, and back at full level after it. */
+    const dipped = (length: number) => shaped(tone(), (seconds) => (seconds >= 2 && seconds < 2 + length ? 0.5 : 1));
+
+    it('passes a lasting drop to half level as a step down', () => {
+        const result = judge([dipped(2)], halving);
+
+        expect(result.status).toBe('pass');
+    });
+
+    it('does not pass a 200 ms dip that recovers as a step down', () => {
+        const result = judge([dipped(0.2)], halving);
+
+        expect(result.status).toBe('fail');
+    });
+
+    // The dip fills enough of the after side to pass as its change; only the second half of that side shows it.
+    it('does not pass a 930 ms dip that recovers, on the outer halves alone', () => {
+        const result = judge([dipped(0.93)], halving);
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toMatch(/failed: outer-half change \(-4\.\d\d dB\) \[[^\]]*\]$/u);
+    });
+
     it('cannot judge a step whose outer halves are shorter than one analysis frame', () => {
         const result = judge([shaped(tone(), stepGain(2))], {
             ...STEP,
@@ -776,6 +800,80 @@ describe('level falling from loud to quiet', () => {
 
     it('measures that downward 40% duty signal with silent gaps as a change', () => {
         const result = judge([fortyDutyDown(0)], { ...level, expected: -6.02, tolerance: 0.1 });
+
+        expect(result.status).toBe('pass');
+    });
+});
+
+/** A level frame holds about half a cycle of these tones, so its own mean would be mostly signal. */
+describe('step on a very low tone', () => {
+    const level = { ...STEP, metric: 'levelDb', tolerance: 0.5, maxOffsetMs: 30 };
+    type LowStep = { frequency: number; change: number; phase: number; offset?: number };
+
+    function lowTone({ frequency, phase, offset = 0 }: LowStep, decibelsAt: (seconds: number) => number) {
+        return Float32Array.from({ length: secondsToSample(4) }, (_, index) => {
+            const gain = 10 ** (decibelsAt(index / SAMPLE_RATE) / 20);
+            return offset + 0.25 * Math.sin((2 * Math.PI * frequency * index) / SAMPLE_RATE + phase) * gain;
+        });
+    }
+
+    it.each<LowStep>([
+        { frequency: 26.7, change: 3, phase: 0 },
+        { frequency: 26.7, change: 3, phase: 1.89 },
+        { frequency: 26.7, change: -3, phase: 1.26 },
+        { frequency: 26.7, change: 6, phase: 0 },
+        { frequency: 26.7, change: -6, phase: 0.63 },
+        { frequency: 27.5, change: 3, phase: 0.63 },
+        { frequency: 27.5, change: -3, phase: 0.63 },
+        { frequency: 27.5, change: 6, phase: 0.63 },
+        { frequency: 27.5, change: -6, phase: 2.52 },
+        { frequency: 27.5, change: -6, phase: 2.52, offset: 0.3 },
+        { frequency: 30, change: 3, phase: 0.63 },
+        { frequency: 30, change: 3, phase: 2.52 },
+        { frequency: 30, change: -3, phase: 0.63 },
+        { frequency: 30, change: -3, phase: 1.89 },
+        { frequency: 30, change: -3, phase: 2.52 },
+    ])('passes only the on-time step: %o', (signal) => {
+        const { change } = signal;
+        const size = Math.abs(change);
+        const stepAt = (at: number) => (seconds: number) => (seconds < at === change > 0 ? -size : 0);
+        /** Linear in dB over the middle second of the region, between the same two levels. */
+        const ramp = (seconds: number) => {
+            const along = Math.min(1, Math.max(0, seconds - 1.5));
+            return -size * (change > 0 ? 1 - along : along);
+        };
+
+        const onTime = judge([lowTone(signal, stepAt(2))], { ...level, expected: change });
+        const late = judge([lowTone(signal, stepAt(2.05))], { ...level, expected: change });
+        const ramped = judge([lowTone(signal, ramp)], {
+            ...level,
+            expected: change,
+            tolerance: 1,
+            maxOffsetMs: 200,
+        });
+
+        expect(onTime.status).toBe('pass');
+        expect(late.status).toBe('fail');
+        expect(ramped.status).toBe('fail');
+    });
+});
+
+describe('a constant offset that moves between the windows', () => {
+    it('leaves the level change at 0, as each window is taken about its own mean', () => {
+        // Five seconds, so a mean over the whole capture would lie nearer one window's offset than the other's.
+        const signal = Float32Array.from(
+            sine(5, 440, 0.25),
+            (value, index) => value + (index < secondsToSample(2) ? 0 : 0.3)
+        );
+
+        const result = judge([signal], {
+            ...CHANGE,
+            metric: 'levelDb',
+            before: [0, 2.1],
+            after: [3.5, 5.6],
+            expected: 0,
+            tolerance: 0.01,
+        });
 
         expect(result.status).toBe('pass');
     });
