@@ -9,15 +9,19 @@ import { pluginEditorEmbeddingRefusal } from '../../electron/pluginEditorEmbeddi
 import {
     acceptsConnection,
     automaticLaunchOptions,
+    describeEnvironmentBlock,
     fallbackLaunchOptions,
     findDisplayWithoutServer,
     NO_X_SERVER_REFUSAL,
+    readAppImageEnvironment,
     SMOKE_ARGUMENT,
+    verifyAppImageMount,
     verifyRestartedOnX11,
+    verifySessionSurvivedRestart,
     verifyStayedOnWayland,
     type AutomaticLaunchObservation,
 } from '../linuxAppImageSmoke';
-import { verifyEditorRefusal } from '../packagedHarnessPlugin';
+import { confirmsHarnessEmbedding, verifyEditorRefusal } from '../packagedHarnessPlugin';
 
 const compositor = { WAYLAND_DISPLAY: 'sourdaw-smoke', XDG_RUNTIME_DIR: '/tmp/sd-wl-abc' };
 const environment = 'XDG_SESSION_TYPE=wayland\0WAYLAND_DISPLAY=sourdaw-smoke\0XDG_RUNTIME_DIR=/tmp/sd-wl-abc\0';
@@ -52,10 +56,16 @@ async function restarted(): Promise<AutomaticLaunchObservation> {
     return {
         launch,
         spawned: { pid: 4321, args: spawnedArgs },
-        browser: { pid: 4321, commandLine: `${argv.join('\0')}\0`, environment },
+        browser: { pid: 4321, commandLine: `${argv.join('\0')}\0` },
         output: log,
     };
 }
+
+/** The bytes `crates/sourdaw-harness-tone/src/report.rs` writes for each entry. */
+const harnessLines = (pid: number, entries: readonly string[]): string =>
+    entries.map((entry) => `\n[harness-tone] process ${String(pid)} has ${entry}\n`).join('');
+
+const sessionEntries = ['WAYLAND_DISPLAY=sourdaw-smoke', 'XDG_SESSION_TYPE=wayland', 'XDG_RUNTIME_DIR=/tmp/sd-wl-abc'];
 
 describe('the automatic launch', () => {
     it('passes no platform flag, only the Wayland session and the argument that must survive', () => {
@@ -118,17 +128,6 @@ describe('the automatic launch', () => {
             }),
             'did not survive',
         ],
-        [
-            'a lost Wayland socket name',
-            (seen: AutomaticLaunchObservation) => ({
-                ...seen,
-                browser: {
-                    ...seen.browser,
-                    environment: environment.replace('WAYLAND_DISPLAY=sourdaw-smoke\0', ''),
-                },
-            }),
-            'WAYLAND_DISPLAY=sourdaw-smoke',
-        ],
         ['no restart line', (seen: AutomaticLaunchObservation) => ({ ...seen, output: 'ready\n' }), 'no restart line'],
         [
             'a platform flag from the smoke itself',
@@ -142,6 +141,78 @@ describe('the automatic launch', () => {
         const observed = await restarted();
 
         expect(() => verifyRestartedOnX11(broken(observed))).toThrow(reason);
+    });
+});
+
+describe('the session after the restart', () => {
+    const verify = (output: string): void => verifySessionSurvivedRestart(launch, 4321, output);
+
+    it('accepts every launch variable as the harness in the browser process reads it', () => {
+        const output = `booting\n${harnessLines(4321, ['DISPLAY=:99', ...sessionEntries])}`;
+
+        expect(() => verify(output)).not.toThrow();
+    });
+
+    it('rejects a lost Wayland socket name, even when another process still has it', () => {
+        const output = `${harnessLines(4321, sessionEntries.slice(1))}${harnessLines(99, sessionEntries)}`;
+
+        expect(() => verify(output)).toThrow('running without WAYLAND_DISPLAY=sourdaw-smoke');
+    });
+
+    it.each([
+        ['only another process reported', harnessLines(43210, sessionEntries)],
+        ['the harness reported nothing', 'booting\nready\n'],
+    ])('names the variables it cannot confirm when %s', (_name, output) => {
+        expect(() => verify(output)).toThrow(
+            'the harness printed nothing for process 4321, so XDG_SESSION_TYPE, WAYLAND_DISPLAY, XDG_RUNTIME_DIR cannot be confirmed'
+        );
+    });
+
+    it('still hears the editor embed after the environment lines', () => {
+        const output = `${harnessLines(4321, sessionEntries)}\n[harness-tone] editor embedded in parent 0x2e00004\n`;
+
+        expect(confirmsHarnessEmbedding(output)).toBe(true);
+        expect(() => verify(output)).not.toThrow();
+    });
+
+    it('does not take the environment lines for an embedded editor', () => {
+        expect(confirmsHarnessEmbedding(harnessLines(4321, sessionEntries))).toBe(false);
+    });
+});
+
+describe('the mounted AppImage', () => {
+    const appImage = '/tmp/sourdaw package/Sourdaw-0.1.0.AppImage';
+    const appDir = '/tmp/.mount_SourdaAbC123';
+
+    it('accepts the mount a real run shows, with APPDIR and APPIMAGE from the browser process', () => {
+        const output = `${harnessLines(99, ['APPDIR=/tmp/squashfs-root', 'APPIMAGE=/tmp/other.AppImage'])}${harnessLines(
+            4321,
+            [`APPDIR=${appDir}`, `APPIMAGE=${appImage}`]
+        )}`;
+        const observed = {
+            executable: `${appDir}/sourdaw`,
+            filesystem: 'fuse.Sourdaw-0.1.0.AppImage',
+            ...readAppImageEnvironment(4321, output),
+        };
+
+        expect(verifyAppImageMount(appImage, observed)).toBe('fuse.Sourdaw-0.1.0.AppImage');
+    });
+
+    it('rejects a browser process whose harness reported no APPDIR', () => {
+        const output = harnessLines(99, [`APPDIR=${appDir}`]);
+
+        expect(() => readAppImageEnvironment(4321, output)).toThrow('browser APPDIR');
+    });
+});
+
+describe('describeEnvironmentBlock', () => {
+    it('counts the bytes and those not zero, and shows none of them', () => {
+        expect(describeEnvironmentBlock(Buffer.from('A=secret\0\0\0'))).toBe(
+            'restarted process /proc environ: 11 bytes, 8 not zero'
+        );
+        expect(describeEnvironmentBlock(Buffer.alloc(2310))).toBe(
+            'restarted process /proc environ: 2310 bytes, 0 not zero'
+        );
     });
 });
 

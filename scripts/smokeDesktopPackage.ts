@@ -31,8 +31,9 @@ import {
     readBrowserProcess,
     readMountedAppImage,
     STARTUP_TIMEOUT_MS,
+    verifyAutomaticStartup,
     verifyFallbackLaunch,
-    verifyRestartedOnX11,
+    verifySessionSurvivedRestart,
 } from './linuxAppImageSmoke.ts';
 import { startNestedWaylandCompositor } from './nestedWaylandCompositor.ts';
 import {
@@ -93,7 +94,7 @@ type DirectAppImageEvidence = DirectAppImageMountEvidence & {
 type DirectLaunch = {
     launchOptions: PackagedLaunchOptions;
     checkStartup: (app: PackagedApp) => Promise<void>;
-    observeMount: (page: Page) => Promise<DirectAppImageMountEvidence>;
+    observeMount: (app: PackagedApp) => Promise<DirectAppImageMountEvidence>;
 };
 
 const INSTALL_TIMEOUT_MS = 300_000;
@@ -259,7 +260,7 @@ async function verifyInstalledApp(
         if (process.platform === 'linux') {
             await verifyNativePluginEditor(app.page, pluginId, app.output);
         }
-        mount = await direct?.observeMount(app.page);
+        mount = await direct?.observeMount(app);
     } finally {
         try {
             if (direct === undefined) {
@@ -293,17 +294,12 @@ async function verifyDirectAppImage(
             verifyInstalledApp(copy, scratch, pluginPath, diagnostics, {
                 launchOptions,
                 checkStartup: (app) =>
-                    step('verify the app restarted itself on X11', async () =>
-                        verifyRestartedOnX11({
-                            launch: launchOptions,
-                            spawned: app.spawned,
-                            browser: await readBrowserProcess(app.page),
-                            output: app.output(),
-                        })
-                    ),
-                observeMount: (page) =>
-                    step('verify the live AppImage FUSE mount and runtime files', async () => {
-                        const { filesystem, executable } = await readMountedAppImage(page, copy);
+                    step('verify the app restarted itself on X11', () => verifyAutomaticStartup(app, launchOptions)),
+                observeMount: (app) =>
+                    step('verify the restarted session, the live AppImage FUSE mount and runtime files', async () => {
+                        const { pid } = await readBrowserProcess(app.page);
+                        verifySessionSurvivedRestart(launchOptions, pid, app.output());
+                        const { filesystem, executable } = await readMountedAppImage(pid, app.output(), copy);
                         const runtimeProvenance = await readPackagedRuntimeProvenance(executable, FORMATS.appimage);
                         return { filesystem, runtimeProvenance };
                     }),

@@ -24,7 +24,11 @@ import {
     type PackagedApp,
     type PackagedLaunchOptions,
 } from './packagedAppSession.ts';
-import { verifyNativePluginEditorRefused, verifyNativePluginScan } from './packagedHarnessPlugin.ts';
+import {
+    harnessEnvironment,
+    verifyNativePluginEditorRefused,
+    verifyNativePluginScan,
+} from './packagedHarnessPlugin.ts';
 
 export const STARTUP_TIMEOUT_MS = 45_000;
 /** Read by nothing: it only has to survive the restart, spaces and non-ASCII included. */
@@ -53,6 +57,7 @@ export async function readBrowserProcess(page: Page): Promise<BrowserProcess> {
         return {
             pid,
             commandLine: await readFile(`/proc/${pid}/cmdline`, 'utf8'),
+            // Only true of a process that did not restart: Chromium zeroes this block in a restarted one.
             environment: await readFile(`/proc/${pid}/environ`, 'utf8'),
         };
     } finally {
@@ -87,11 +92,11 @@ const holdsArgument = (commandLine: string, argument: string): boolean => {
 export type AutomaticLaunchObservation = {
     readonly launch: PackagedLaunchOptions;
     readonly spawned: PackagedApp['spawned'];
-    readonly browser: BrowserProcess;
+    readonly browser: Pick<BrowserProcess, 'pid' | 'commandLine'>;
     readonly output: string;
 };
 
-/** That the launched process replaced itself with an X11 one, keeping its id, arguments and session. */
+/** That the launched process replaced itself with an X11 one, keeping its id and arguments. */
 export function verifyRestartedOnX11({ launch, spawned, browser, output }: AutomaticLaunchObservation): void {
     const failure = (reason: string): string =>
         `the app did not restart on X11 as it should: ${reason}\n--- packaged app output ---\n${output.trim()}`;
@@ -116,11 +121,35 @@ export function verifyRestartedOnX11({ launch, spawned, browser, output }: Autom
             failure(`the argument ${JSON.stringify(argument)} did not survive: ${JSON.stringify(browser.commandLine)}`)
         );
     }
-    verifyLaunchReachedBrowser({ env: launch.env }, browser);
     assert(
         output.split('\n').some((line) => line.includes(RESTART_LINE) && line.includes('--ozone-platform=wayland')),
         failure('the output has no restart line naming --ozone-platform=wayland')
     );
+}
+
+/** The size of a `/proc` environment block and how much of it survives, without any of its contents. */
+export function describeEnvironmentBlock(block: Buffer): string {
+    const kept = block.filter((byte) => byte !== 0).length;
+    return `restarted process /proc environ: ${String(block.length)} bytes, ${String(kept)} not zero`;
+}
+
+export async function verifyAutomaticStartup(app: PackagedApp, launch: PackagedLaunchOptions): Promise<void> {
+    const browser = await readBrowserProcess(app.page);
+    process.stdout.write(`${describeEnvironmentBlock(await readFile(`/proc/${browser.pid}/environ`))}\n`);
+    verifyRestartedOnX11({ launch, spawned: app.spawned, browser, output: app.output() });
+}
+
+/**
+ * That the restarted process kept the session it was launched with. `/proc` no
+ * longer shows it, so the harness loaded into that process reports it.
+ */
+export function verifySessionSurvivedRestart(launch: PackagedLaunchOptions, pid: number, output: string): void {
+    const entries = harnessEnvironment(output, pid);
+    assert(
+        entries.length > 0,
+        `the harness printed nothing for process ${String(pid)}, so ${Object.keys(launch.env ?? {}).join(', ')} cannot be confirmed`
+    );
+    verifyLaunchReachedBrowser({ env: launch.env }, { commandLine: '', environment: entries.join('\0') });
 }
 
 /** That a launch with no reachable X server kept the platform Chromium chose. */
@@ -203,17 +232,27 @@ export function verifyAppImageMount(expectedAppImage: string, observed: AppImage
     return observed.filesystem;
 }
 
+/** APPDIR and APPIMAGE as the harness loaded into process `pid` read them. */
+export function readAppImageEnvironment(pid: number, output: string): Pick<AppImageMount, 'appDir' | 'appImage'> {
+    const entries = harnessEnvironment(output, pid);
+    const valueOf = (name: string): string | undefined =>
+        entries.find((entry) => entry.startsWith(`${name}=`))?.slice(name.length + 1);
+    const appDir = valueOf('APPDIR');
+    assert(
+        appDir !== undefined && isAbsolute(appDir),
+        `browser APPDIR must identify an absolute mount root, as the harness reports it for process ${String(pid)}`
+    );
+    return { appDir, appImage: valueOf('APPIMAGE') };
+}
+
 /** The executable the running browser was started from, and the filesystem it is mounted on. */
 export async function readMountedAppImage(
-    page: Page,
+    pid: number,
+    output: string,
     artifact: string
 ): Promise<{ filesystem: string; executable: string }> {
-    const { pid, environment: rawEnvironment } = await readBrowserProcess(page);
     const executable = await readlink(`/proc/${pid}/exe`);
-    const environment = rawEnvironment.split('\0');
-    const appDir = environment.find((entry) => entry.startsWith('APPDIR='))?.slice('APPDIR='.length);
-    const appImage = environment.find((entry) => entry.startsWith('APPIMAGE='))?.slice('APPIMAGE='.length);
-    assert(appDir !== undefined && isAbsolute(appDir), 'browser APPDIR must identify an absolute mount root');
+    const { appDir, appImage } = readAppImageEnvironment(pid, output);
     const filesystem = execFileSync(
         'findmnt',
         ['--task', String(pid), '--noheadings', '--raw', '--output', 'FSTYPE', '--mountpoint', appDir],

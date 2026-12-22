@@ -85,6 +85,18 @@ function invokeNative(page: Page, command: string, args: string[]): Promise<unkn
     );
 }
 
+/**
+ * The `NAME=value` entries the harness printed from inside process `pid`, in the
+ * lines `crates/sourdaw-harness-tone/src/report.rs` writes.
+ */
+export function harnessEnvironment(output: string, pid: number): string[] {
+    const prefix = `[harness-tone] process ${String(pid)} has `;
+    return output
+        .split('\n')
+        .filter((line) => line.startsWith(prefix))
+        .map((line) => line.slice(prefix.length));
+}
+
 /** Whether the harness reported that the X server holds its window inside the host's. */
 export function confirmsHarnessEmbedding(output: string): boolean {
     return /^\[harness-tone\] editor embedded in parent 0x[0-9a-f]+$/mu.test(output);
