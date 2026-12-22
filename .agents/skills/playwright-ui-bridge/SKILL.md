@@ -122,7 +122,7 @@ An element's inline `style.height` is its requested CSS size; its bounding recta
 
 **Why:** a request can be honored in CSS while flex shrinks the allocated box, so asserting one value hides the other.
 
-**Enforced by:** review only (probe: `review-stances/rendered-ui-layout.md`).
+**Enforced by:** review only.
 
 ## References
 

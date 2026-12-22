@@ -55,7 +55,7 @@ Use design tokens and project-standard primitives from `src/components/ui/`, tun
 
 **Why:** fragmented styling is unmaintainable at DAW density.
 
-**Enforced by:** review only (contrast probe 6: `review-stances/rendered-ui-layout.md`).
+**Enforced by:** review only.
 
 ### 6. No happy-path-only coding
 
@@ -91,4 +91,3 @@ A dispatch a person triggered — a click, a key, a drop, a menu choice — goes
 - [docs/architecture/03-typescript-module.md](../../../docs/architecture/03-typescript-module.md) — presentation layer placement.
 - `.dependency-cruiser.cjs` — `components-no-*`, `presentation-no-*`, `react-only-in-presentation`.
 - `scripts/boundaries/dependency-cruiser.reachability.cjs` — `components-no-usecase-transitively`.
-- Review probes for dock allocation, status strips and footer disclosure: `../review-stances/rendered-ui-layout.md`.

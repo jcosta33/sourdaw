@@ -37,7 +37,7 @@ Where an `AudioParam` can drive the value, use it. Never simulate sample-accurat
 
 **Why:** `AudioParam` is scheduled on the audio thread with sample accuracy; main-thread timers cannot be.
 
-**Enforced by:** review only (probes 5 to 7: `review-stances/audio-timing-format-laws.md`).
+**Enforced by:** review only.
 
 ### 4. Parameter changes are not topology changes
 
@@ -103,7 +103,7 @@ Recording artifacts need identity independent of wall-clock time: generate one c
 
 **Why:** a pre-copy cursor check can admit mixed PCM, and a signed or low-word rollover can make a full ring turn look empty. Clearing the stop deadline on the producer acknowledgment allows a stalled final drain to retain the input session indefinitely.
 
-**Enforced by:** `src/modules/AudioEngine/worklets/__tests__/recordingProcessor.spec.ts` (signed and unsigned boundary publication); the worker copy, stop fence, and artifact identity are review only (probes 11 to 13: `review-stances/input-monitoring-ownership.md`).
+**Enforced by:** `src/modules/AudioEngine/worklets/__tests__/recordingProcessor.spec.ts` (signed and unsigned boundary publication); the worker copy, stop fence, and artifact identity are review only.
 
 ### 10. wasm-bindgen DSP uses a pointer and frame-count ABI
 
@@ -117,8 +117,7 @@ For wasm-bindgen DSP, slice arguments allocate and copy in generated glue even w
 
 When publishing derived PCM to shared storage, bind its identity to the project owner, full source
 references, and effective edit inputs. Equivalent replay must derive the same identity. A different
-owner or edit must not overwrite an earlier render needed by Undo or a saved project. See the
-[bounce identity probe](../review-stances/asset-cache-publication.md) for executable evidence.
+owner or edit must not overwrite an earlier render needed by Undo or a saved project.
 
 **Why:** cache and durable storage outlive individual project and history transitions.
 
@@ -134,4 +133,3 @@ Native plugin host isolation beyond the shared RT rules — see `plugin-hosting`
 - [docs/architecture/01-system.md](../../../docs/architecture/01-system.md) — channels and engine/executor model.
 - [src/modules/AudioEngine/AGENTS.md](../../../src/modules/AudioEngine/AGENTS.md) — WASM pipeline and worklet wiring.
 - `.dependency-cruiser.cjs` — `worklets-*`, `presentation-no-engine-runtime-imports`, `react-only-in-presentation`.
-- Review probes for recording rings, stop fence, and artifact identity: `../review-stances/input-monitoring-ownership.md` (probes 11 to 13).

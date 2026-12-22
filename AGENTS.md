@@ -132,8 +132,9 @@ Every changed head requires fresh CI and review.
 
 After ten `REQUEST_CHANGES` rounds, explain why and ask whether to continue or consolidate
 and supersede after replacement merges. The warning is advisory. Repair and confirmation
-remain available. For defects reaching `main`, identify what verification missed and add
-the regression lesson to each relevant domain guide.
+remain available. For defects reaching `main`, identify what verification missed and prevent recurrence with an
+executable test, boundary check or lint rule; update a skill only when a general rule is
+missing, never with per-incident logs or PR ID lists.
 
 ## Delivery
 

@@ -32,7 +32,7 @@ A position inside an audio file is physical: `audioOffsetSeconds` is the canonic
 
 **Why:** a tempo change must not move which sample of a recording the clip plays; readers that disagree inspect different samples than playback.
 
-**Enforced by:** `keeps canonical clip zero authoritative over legacy clip beats` and `prefers canonical zero over a nonzero legacy offset` (`src/utils/__tests__/audioSourceTime.spec.ts`); probes in [audio-source-time](../review-stances/audio-source-time.md).
+**Enforced by:** `keeps canonical clip zero authoritative over legacy clip beats` and `prefers canonical zero over a nonzero legacy offset` (`src/utils/__tests__/audioSourceTime.spec.ts`).
 
 ### 3. Beats become seconds only through the tempo-map integrator
 
@@ -56,7 +56,7 @@ Use `secondsBetweenBeats` (`TempoMap.ts`), or `readSecondsAtBeat` from `src/modu
 
 **Why:** a local-tempo inverse oscillates across a short tempo excursion and lands on a different sample than the forward map.
 
-**Enforced by:** `inverts exact tempo-boundary samples without changing boundary ownership` and `inverts ramp start, interior, and end coordinates within one sample` (`TempoMap.spec.ts`); the excursion probe in [audio-source-time](../review-stances/audio-source-time.md).
+**Enforced by:** `inverts exact tempo-boundary samples without changing boundary ownership` and `inverts ramp start, interior, and end coordinates within one sample` (`TempoMap.spec.ts`).
 
 ### 6. Two changes on one beat: arrive at the first, govern from the last
 
@@ -127,4 +127,3 @@ Import divides `tick / ticksPerBeat` for any division and rejects SMPTE timing a
 - [src/modules/Transport/AGENTS.md](../../../src/modules/Transport/AGENTS.md) — tempo-map invariants, Insert and Delete Time, stored-controller placement.
 - [crates/daw-engine/AGENTS.md](../../../crates/daw-engine/AGENTS.md) — frame-accurate placement and the transport maps.
 - [native-audio-engine](../native-audio-engine/SKILL.md) — rule 7, time as absolute frames.
-- [audio-source-time](../review-stances/audio-source-time.md) and [moving-coordinate-inverses](../review-stances/moving-coordinate-inverses.md) — standing probes for source clocks and restored coordinates.

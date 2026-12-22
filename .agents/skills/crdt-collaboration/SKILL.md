@@ -111,10 +111,9 @@ Automerge guarantees convergence of concurrent edits. It does not guarantee sens
 
 **Why:** capturing from the live pre-batch state restores the wrong value on grouped undo and redo.
 
-**Enforced by:** review only. See the [grouped replay test rule](../test-design/SKILL.md#12-prefix-dependent-inverses-need-real-grouped-replay) and the probe in [replay authority](../review-stances/replay-authority.md).
+**Enforced by:** review only. See the [grouped replay test rule](../test-design/SKILL.md#12-prefix-dependent-inverses-need-real-grouped-replay).
 
 ## References
 
-- Review probes for this area: `../review-stances/project-integrity.md`, `../review-stances/replay-authority.md`, `../review-stances/session-lifecycle.md` and `../review-stances/collaboration-teardown.md`.
 - [docs/architecture/06-crdt-collaboration.md](../../../docs/architecture/06-crdt-collaboration.md) — full write-path and transport architecture.
 - [docs/architecture/01-system.md](../../../docs/architecture/01-system.md) — truth/projection state model.

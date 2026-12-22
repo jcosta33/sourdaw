@@ -114,4 +114,3 @@ When an action captures project state for grouped undo, its owning domain suppli
 - [docs/architecture/01-system.md](../../../docs/architecture/01-system.md) — canonical state-category taxonomy (§6).
 - [docs/architecture/03-typescript-module.md](../../../docs/architecture/03-typescript-module.md) — stores as contract surfaces.
 - [docs/04-events.md](../../../docs/04-events.md) — event contracts vs commands.
-- Review probes for this area: `../review-stances/command-entry-and-state-oracles.md` (command entry) and `../review-stances/replay-authority.md` (identity-scoped replay, grouped inverses) and `../review-stances/asset-cache-publication.md` (durable ownership, async cache admission, prepared settlement).
