@@ -212,8 +212,9 @@ function storePair(pairId: string, incoming: readonly AgentMeasurementArtifact[]
 /**
  * Keeps at most one baseline and preview pair for one target, the only audio anything plays back.
  * The candidates are the ranges that pair could be played over, and `pairsSharing` is how many
- * targets must fit the byte limit together. A measurement that stops before it reports never calls
- * this, so the store stays as it found it.
+ * targets must fit the byte limit together. A measurement unit or planner preview that stops before
+ * it reports never calls this; a goal preview of several tracks runs one unit per track, so the
+ * tracks already finished keep their pairs when a later one stops.
  */
 export function retainAgentAuditionPair(input: {
     candidates: readonly AuditionCandidate[];

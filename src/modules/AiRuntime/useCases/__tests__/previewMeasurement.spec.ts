@@ -877,9 +877,9 @@ describe('receipt-backed retained audition through the admitted prompt caller', 
     });
 });
 
-const NO_LONGER_KEPT = {
+const NO_AUDIO_KEPT = {
     status: 'unavailable',
-    reason: 'The audio for this comparison is no longer kept. You can still confirm, or ask for the change again to hear it.',
+    reason: 'No audio is kept for this comparison. You can still confirm, or ask for the change again to hear it.',
 };
 
 /** A 1 kHz sine holding `verse` for four seconds, then `chorus` for the last two. */
@@ -1055,7 +1055,7 @@ describe('what a measured comparison can still play', () => {
 
         cutKeptRender(whole.preview.buffer, 72_000, 48_000);
 
-        expect(resolveMeasuredPreviewAudition(input)).toEqual(NO_LONGER_KEPT);
+        expect(resolveMeasuredPreviewAudition(input)).toEqual(NO_AUDIO_KEPT);
     });
 
     it('plays two whole renders of different lengths', async () => {
@@ -1088,7 +1088,7 @@ describe('what a measured comparison can still play', () => {
 
         clearAgentMeasurementArtifacts();
 
-        expect(resolveMeasuredPreviewAudition(input)).toEqual(NO_LONGER_KEPT);
+        expect(resolveMeasuredPreviewAudition(input)).toEqual(NO_AUDIO_KEPT);
     });
 
     it('keeps a pending card’s pair through a measurement of the project', async () => {

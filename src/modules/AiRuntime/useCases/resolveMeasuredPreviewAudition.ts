@@ -35,6 +35,15 @@ function renderAddress(value: unknown, route: string): { render: Record<string, 
 }
 
 /** The artifact describes the measured render; its buffer is that whole render or an excerpt inside it. */
+function isKeptPartOfRender(artifact: RetainedArtifact): boolean {
+    return (
+        Number.isSafeInteger(artifact.firstFrame) &&
+        artifact.firstFrame >= 0 &&
+        artifact.buffer.length > 0 &&
+        artifact.firstFrame + artifact.buffer.length <= artifact.frameCount
+    );
+}
+
 function hasExactGeometry(value: Record<string, unknown>, artifact: RetainedArtifact): boolean {
     return (
         value.sampleRate === artifact.sampleRate &&
@@ -43,10 +52,7 @@ function hasExactGeometry(value: Record<string, unknown>, artifact: RetainedArti
         value.durationSeconds === artifact.durationSeconds &&
         artifact.sampleRate === artifact.buffer.sampleRate &&
         artifact.channelCount === artifact.buffer.numberOfChannels &&
-        Number.isSafeInteger(artifact.firstFrame) &&
-        artifact.firstFrame >= 0 &&
-        artifact.buffer.length > 0 &&
-        artifact.firstFrame + artifact.buffer.length <= artifact.frameCount &&
+        isKeptPartOfRender(artifact) &&
         Number.isFinite(artifact.sampleRate) &&
         artifact.sampleRate > 0 &&
         Number.isSafeInteger(artifact.frameCount) &&
@@ -379,7 +385,7 @@ function resolveProof(proof: Proof, context: ProofContext) {
     });
 }
 
-/** Why no proof resolved: the target was never loud enough to match, or its audio is gone. */
+/** Why no proof resolved: the target was never loud enough to match, or no audio is kept for it. */
 function describeUnplayableTarget(proofs: readonly Proof[], context: ProofContext): string {
     const matchable = proofs.some((proof) => {
         if (proof.preview.batchContentHash !== context.hash) {
@@ -389,7 +395,7 @@ function describeUnplayableTarget(proofs: readonly Proof[], context: ProofContex
         return audition !== undefined && hasAuditionLoudness(audition);
     });
     if (matchable) {
-        return 'The audio for this comparison is no longer kept. You can still confirm, or ask for the change again to hear it.';
+        return 'No audio is kept for this comparison. You can still confirm, or ask for the change again to hear it.';
     }
     return NOTHING_TO_COMPARE;
 }
