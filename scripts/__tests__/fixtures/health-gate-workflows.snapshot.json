@@ -3252,7 +3252,7 @@
       "seed": {
         "if": "github.ref == 'refs/heads/main'",
         "runs-on": "ubuntu-latest",
-        "timeout-minutes": 20,
+        "timeout-minutes": 35,
         "steps": [
           {
             "name": "Checkout",
@@ -3268,17 +3268,17 @@
             "run": "set -euo pipefail\nsudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev python3-apt'\n"
           },
           {
-            "name": "Seed the generic guest kernel archive cache",
-            "uses": "./.github/actions/guest-kernel-archives",
-            "with": {
-              "seed-cache": "true"
-            }
-          },
-          {
             "name": "Seed the guest tools archive cache",
             "uses": "./.github/actions/guest-kernel-archives",
             "with": {
               "set": "tools",
+              "seed-cache": "true"
+            }
+          },
+          {
+            "name": "Seed the generic guest kernel archive cache",
+            "uses": "./.github/actions/guest-kernel-archives",
+            "with": {
               "seed-cache": "true"
             }
           }

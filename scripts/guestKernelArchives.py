@@ -14,6 +14,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -158,10 +159,16 @@ def tool_archives(simulation, cache, records, sources, native):
 def resolve_tools():
     _, cache, records, sources, arch = apt_metadata()
     # APT alone decides what installing the tools would add.
-    simulation = subprocess.run(
-        ["apt-get", "--simulate", *TOOL_INSTALL[1:], *GUEST_TOOLS],
-        check=True, capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"},
-    )
+    try:
+        simulation = subprocess.run(
+            ["apt-get", "--simulate", *TOOL_INSTALL[1:], *GUEST_TOOLS],
+            check=True, capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"},
+        )
+    except subprocess.CalledProcessError as error:
+        # APT names the cause on either stream, and the exit handler keeps only the status.
+        print(error.stdout, end="", flush=True)
+        print(error.stderr, end="", file=sys.stderr, flush=True)
+        raise
     return tool_archives(simulation.stdout, cache, records, sources, arch)
 
 
@@ -232,14 +239,18 @@ def new_download_directory(cache_path):
 
 
 def download(archives, cache_path):
-    """Each source writes into its own new directory beside `cache_path`; returns the one that filled."""
+    """Each source writes into its own new directory beside `cache_path`.
+
+    Returns the one that filled and the source that filled it.
+    """
     # `apt-get download` runs as root, so what a failed one leaves may not be ours to delete.
     directory = new_download_directory(cache_path)
+    mirror = "the APT mirror"
     if not archives:
-        return directory
+        return directory, mirror
     try:
         download_from_mirror(archives, directory)
-        return directory
+        return directory, mirror
     except subprocess.CalledProcessError as error:
         mirror_failure = MIRROR_FAILURES.get(error.returncode)
         if mirror_failure is None:
@@ -248,7 +259,7 @@ def download(archives, cache_path):
     directory = new_download_directory(cache_path)
     try:
         download_from_ubuntu(archives, directory)
-        return directory
+        return directory, f"{UBUNTU_ARCHIVE} after the APT mirror failed: {mirror_failure}"
     except subprocess.CalledProcessError as error:
         archive_failure = f"curl exited {error.returncode}"
     except subprocess.TimeoutExpired:
@@ -265,9 +276,14 @@ def acquire(archives, cache_path, seed, cache_hit):
         return cache_path
 
     print("No verified guest archive cache, downloading the APT candidates", flush=True)
-    directory = download(archives, cache_path)
+    directory, source = download(archives, cache_path)
     if not verified_archives(directory, archives):
-        raise ValueError("The downloaded guest archives failed Ubuntu APT integrity verification")
+        expected = {archive["file"] for archive in archives}
+        unexpected = sorted(path.name for path in directory.iterdir() if path.name not in expected)
+        raise ValueError(
+            f"The guest archives from {source} failed Ubuntu APT integrity verification; "
+            f"not matching: {', '.join(missing_files(directory, archives) + unexpected)}"
+        )
     if seed:
         # Only verified archives ever sit at the path the workflow saves.
         return directory.rename(cache_path)

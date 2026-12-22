@@ -6713,6 +6713,15 @@ describe('health gates workflow contract', () => {
             with: { set: 'tools', 'seed-cache': 'true' },
         });
 
+        // Two sets, each with a cold download's full time, and the small one
+        // first so a slow kernel download cannot cost the tools their seed.
+        expect(seed['timeout-minutes']).toBe(35);
+        const seedSteps = arrayAt(seed, 'steps').map((step) => asRecord(step, 'seed step').name);
+        expect(seedSteps.slice(-2)).toEqual([
+            'Seed the guest tools archive cache',
+            'Seed the generic guest kernel archive cache',
+        ]);
+
         // The simulated tool list depends on what is already installed, so the
         // seed prepares its runner with the consumers' exact command or never hits.
         const preparation = stepNamed(seed, 'Install ALSA development headers').run;

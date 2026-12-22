@@ -218,8 +218,8 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         seed: [
             'Checkout',
             'Install ALSA development headers',
-            'Seed the generic guest kernel archive cache',
             'Seed the guest tools archive cache',
+            'Seed the generic guest kernel archive cache',
         ],
     },
     'quantum-measurements.yml': {

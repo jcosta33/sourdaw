@@ -4,6 +4,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -224,9 +225,13 @@ class GuestKernelArchiveTest(unittest.TestCase):
             target.write_bytes(b"x" * len(CONTENTS[filename]))
 
         run, calls = sources(apt=fail(124), curl=tampered)
-        with self.assertRaisesRegex(ValueError, "integrity verification"):
+        with self.assertRaisesRegex(ValueError, "integrity verification") as failure:
             self.acquire(run)
         self.assertEqual(len(calls), 1 + len(ARCHIVES))
+        message = str(failure.exception)
+        self.assertIn("from http://archive.ubuntu.com/ubuntu/", message)
+        self.assertIn("after the APT mirror failed: timed out after 4m", message)
+        self.assertIn(f"not matching: {ARCHIVES[0]['file']}, {ARCHIVES[1]['file']}", message)
 
     def test_both_sources_failing_names_each_reason_and_the_missing_files(self):
         def second_file_stalls(filename, target):
@@ -258,13 +263,30 @@ class GuestKernelArchiveTest(unittest.TestCase):
         self.assertEqual(list(directory.iterdir()), [])
         download.assert_not_called()
 
-    def test_unverified_download_fails(self):
-        def download(command, *, check):
-            write_archives(apt_directory(command), image=b"x" * len(IMAGE))
+    def test_wrong_bytes_from_the_mirror_name_it_and_the_file(self):
+        def download(command):
+            directory = apt_directory(command)
+            (directory / ARCHIVES[0]["file"]).write_bytes(b"x" * len(IMAGE))
+            (directory / ARCHIVES[1]["file"]).write_bytes(MODULES)
 
-        with patch.object(subprocess, "run", side_effect=download):
-            with self.assertRaisesRegex(ValueError, "integrity verification"):
-                guestKernelArchives.acquire(ARCHIVES, self.cache, seed=False, cache_hit=False)
+        run, _ = sources(apt=download)
+        with self.assertRaisesRegex(ValueError, "integrity verification") as failure:
+            self.acquire(run)
+        message = str(failure.exception)
+        self.assertIn("from the APT mirror", message)
+        self.assertIn(f"not matching: {ARCHIVES[0]['file']}", message)
+        self.assertNotIn(ARCHIVES[1]["file"], message)
+
+    def test_unexpected_extra_file_is_named(self):
+        def download(command):
+            directory = apt_directory(command)
+            for item in ARCHIVES:
+                (directory / item["file"]).write_bytes(CONTENTS[item["filename"]])
+            (directory / "extra.deb").write_bytes(b"extra")
+
+        run, _ = sources(apt=download)
+        with self.assertRaisesRegex(ValueError, "not matching: extra.deb"):
+            self.acquire(run)
 
     def test_incomplete_extra_or_symlink_archives_are_rejected(self):
         self.cache.mkdir()
@@ -344,8 +366,53 @@ class GuestKernelArchiveTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "APT cache has no libfdt1:amd64=9.9"):
             guestKernelArchives.tool_archives(line, tool_cache(), Records(), TRUSTED_SOURCES, "amd64")
 
-    def test_tools_are_simulated_from_one_list(self):
-        self.assertEqual(guestKernelArchives.GUEST_TOOLS, ("qemu-system-x86", "virtme-ng", "busybox-static"))
+    def test_tools_resolve_to_what_apt_simulates_installing(self):
+        metadata = (None, tool_cache(), Records(), TRUSTED_SOURCES, "amd64")
+        simulated = SimpleNamespace(stdout=SIMULATION)
+        with patch.dict(os.environ, {"LC_ALL": "de_DE.UTF-8"}):
+            with patch.object(guestKernelArchives, "apt_metadata", return_value=metadata):
+                with patch.object(subprocess, "run", return_value=simulated) as apt:
+                    archives = guestKernelArchives.resolve_tools()
+        apt.assert_called_once()
+        self.assertEqual(apt.call_args.args[0], [
+            "apt-get", "--simulate", "install", "-y", "--no-install-recommends",
+            "qemu-system-x86", "virtme-ng", "busybox-static",
+        ])
+        self.assertEqual(apt.call_args.kwargs["env"]["LC_ALL"], "C")
+        self.assertEqual([item["spec"] for item in archives], [
+            "busybox-static:amd64=1:1.36.1-6ubuntu3.1",
+            "libfdt1:amd64=1.7.0-2ubuntu0.1",
+            "qemu-system-data:amd64=1:8.2.2+ds-0ubuntu1.7",
+        ])
+
+    def test_failed_simulation_shows_what_apt_printed_and_keeps_its_status(self):
+        """Runs the script itself, with stand-ins for python-apt and apt-get."""
+        (self.root / "apt_pkg.py").write_text(
+            "from types import SimpleNamespace\n"
+            "init = lambda: None\n"
+            "Cache = PackageRecords = lambda argument: None\n"
+            "SourceList = lambda: SimpleNamespace(read_main_list=lambda: None)\n"
+            "config = SimpleNamespace(find=lambda key: 'amd64')\n"
+        )
+        apt_get = self.root / "apt-get"
+        apt_get.write_text(
+            "#!/bin/sh\n"
+            "echo 'The following packages have unmet dependencies:'\n"
+            "echo 'E: Unable to correct problems' >&2\n"
+            "exit 100\n"
+        )
+        apt_get.chmod(0o755)
+        script = Path(guestKernelArchives.__file__)
+        run = subprocess.run(
+            [sys.executable, "-B", str(script), "resolve", "--set", "tools"],
+            capture_output=True, text=True, check=False,
+            env={**os.environ, "PYTHONPATH": str(self.root), "RUNNER_TEMP": str(self.root),
+                 "PATH": f"{self.root}{os.pathsep}{os.environ['PATH']}"},
+        )
+        log = run.stdout + run.stderr
+        self.assertIn("The following packages have unmet dependencies:", log)
+        self.assertIn("E: Unable to correct problems", log)
+        self.assertEqual(run.returncode, 100)
 
     def install(self, directory, archives):
         """Runs the install operation as the hosted installer does, without runner variables."""

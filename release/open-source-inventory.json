@@ -2330,6 +2330,11 @@
         },
         {
             "surface": "project-source",
+            "file": "scripts/guestKernelArchives.py",
+            "value": "http://archive.ubuntu.com/ubuntu/"
+        },
+        {
+            "surface": "project-source",
             "file": "scripts/assert-deployment-isolation.sh",
             "value": "https://$alias/"
         },
