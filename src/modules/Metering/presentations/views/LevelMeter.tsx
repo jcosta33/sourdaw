@@ -6,7 +6,8 @@ import { getTrackPeakLevel, getMasterPeakLevel, VUMeter } from '#/modules/AudioE
 import { METER_FLOOR_DB } from '#/utils/audioLevelLaw';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 import { cn } from '#/utils/Styles/cn';
-import { resolveToken } from '#/utils/UI/resolveToken';
+
+import { screenColor } from '../renderers/screenPalette';
 
 type LevelMeterProps = {
     trackId: string | null;
@@ -58,15 +59,14 @@ export const LevelMeter = ({ trackId, height = 'h-full', width = 'w-2' }: LevelM
         let w = container.clientWidth;
         let h = container.clientHeight;
 
-        const safe = resolveToken('--color-meter-safe', '#00CC44');
-        const hot = resolveToken('--color-meter-hot', '#CCCC00');
-        const clip = resolveToken('--color-meter-clip', '#FF3300');
-
         // §184.x — rebuild the meter gradient only when dimensions change,
         // not on every rAF tick. The stops are derived from fixed dB
-        // thresholds and a fixed color palette.
+        // thresholds and the screen palette.
         let meterGradient: CanvasGradient | null = null;
         const rebuildGradient = (): void => {
+            const safe = screenColor.meterSafe();
+            const hot = screenColor.meterHot();
+            const clip = screenColor.meterClip();
             meterGradient = ctx.createLinearGradient(0, h, 0, 0);
             meterGradient.addColorStop(0, safe);
             meterGradient.addColorStop(Math.min(1, dbToPercent(-12) / 100), safe);
@@ -92,12 +92,12 @@ export const LevelMeter = ({ trackId, height = 'h-full', width = 'w-2' }: LevelM
 
         const getMeterColor = (db: number): string => {
             if (db > -3) {
-                return clip;
+                return screenColor.meterClip();
             }
             if (db > -12) {
-                return hot;
+                return screenColor.meterHot();
             }
-            return safe;
+            return screenColor.meterSafe();
         };
 
         vuMeterRef.current.reset();
@@ -169,7 +169,7 @@ export const LevelMeter = ({ trackId, height = 'h-full', width = 'w-2' }: LevelM
 
             if (h > 0 && w > 0) {
                 // Deep black background
-                ctx.fillStyle = '#050508';
+                ctx.fillStyle = screenColor.bed();
                 ctx.fillRect(0, 0, w, h);
 
                 // §184.x — use cached gradient (rebuilt only on resize).
@@ -186,19 +186,16 @@ export const LevelMeter = ({ trackId, height = 'h-full', width = 'w-2' }: LevelM
 
                 // Segmented LED look — dark gaps every 2px
                 ctx.globalAlpha = 1.0;
-                ctx.fillStyle = '#050508';
+                ctx.fillStyle = screenColor.bed();
                 for (let sy = 0; sy < h; sy += 4) {
                     ctx.fillRect(0, sy, w, 1);
                 }
 
-                // Peak hold indicator with glow
+                // Peak hold indicator
                 if (holdPct > 0) {
                     const holdY = Math.max(0, h - (h * holdPct) / 100 - 1.5);
                     ctx.fillStyle = getMeterColor(holdDb);
-                    ctx.shadowColor = getMeterColor(holdDb);
-                    ctx.shadowBlur = 6;
                     ctx.fillRect(0, holdY, w, 1.5);
-                    ctx.shadowBlur = 0;
                 }
             }
         };
@@ -226,12 +223,11 @@ export const LevelMeter = ({ trackId, height = 'h-full', width = 'w-2' }: LevelM
             aria-valuenow={MIN_DB}
             aria-valuetext="unavailable"
         >
-            <Stack justify="between" shrink={false} className="py-0.5 pr-px">
+            <Stack justify="between" shrink={false} className="py-0.5 pr-px min-h-0 overflow-hidden">
                 {DB_MARKS.map((db) => (
                     <span
                         key={db}
-                        className="text-[6px] leading-none text-muted-foreground/50 text-right tabular-nums block"
-                        style={{ marginTop: db === 0 ? 0 : undefined }}
+                        className="text-[11px] leading-none text-muted-foreground text-right tabular-nums block"
                     >
                         {db}
                     </span>

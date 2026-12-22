@@ -104,6 +104,34 @@ describe('LevelMeter', () => {
         expect(peakHoldCalls).toContainEqual([0, 0, 8, 1.5]);
     });
 
+    it('never writes shadowBlur while drawing the peak hold', () => {
+        const canvasContext = document.createElement('canvas').getContext('2d')!;
+        const fillRectSpy = vi.spyOn(canvasContext, 'fillRect');
+        const shadowBlurWrites: unknown[] = [];
+        const originalShadowBlur = Object.getOwnPropertyDescriptor(canvasContext, 'shadowBlur');
+        Object.defineProperty(canvasContext, 'shadowBlur', {
+            configurable: true,
+            get: () => 0,
+            set: (value: unknown) => {
+                shadowBlurWrites.push(value);
+            },
+        });
+
+        try {
+            // A full-scale reading parks the peak hold line on screen.
+            mocks.getMasterPeakLevel.mockReturnValue(1);
+            renderWithTooltip(<LevelMeter trackId={null} />);
+            mocks.scheduledTick!(0, 16);
+        } finally {
+            if (originalShadowBlur) {
+                Object.defineProperty(canvasContext, 'shadowBlur', originalShadowBlur);
+            }
+        }
+
+        expect(fillRectSpy.mock.calls).toContainEqual([0, 0, 8, 1.5]);
+        expect(shadowBlurWrites).toEqual([]);
+    });
+
     // A blown-up native output reads as +Infinity. It is a measurement the meter
     // must draw as a full-scale clip, then recover from: Infinity carried into
     // the VU ballistics becomes NaN, and carried into the peak hold it never
