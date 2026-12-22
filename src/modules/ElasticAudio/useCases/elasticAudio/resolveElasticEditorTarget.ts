@@ -10,7 +10,7 @@ export function resolveElasticEditorTarget<TClip extends Clip>(
     for (const track of arrangement?.tracks ?? []) {
         const clip = track.clips.find((candidate) => candidate.id === clipId);
         if (clip) {
-            return { clipId, trackId: track.id, trackName: track.name, clip };
+            return { clipId: clip.id, trackId: track.id, trackName: track.name, clip };
         }
     }
     return { clipId, trackId: null, trackName: null, clip: null };

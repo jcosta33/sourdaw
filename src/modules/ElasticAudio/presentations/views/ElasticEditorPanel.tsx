@@ -118,7 +118,6 @@ export const ElasticEditorPanel = (): ReactElement => {
     const { clipId, trackName, clip } = resolveElasticEditorTarget(elasticState, clipSelection, trackState);
     const snapValue = timelineEditing.snapValue;
     const transientSensitivity = preferences.elasticTransientSensitivity;
-    const isAudioClip = clip !== null && clip.type === 'audio';
 
     const tempo = useStore(transportStore, defaultTransportState).tempo;
     const tempoMapState = useStore(tempoMapStore, DEFAULT_TEMPO_MAP_STATE);
@@ -219,7 +218,7 @@ export const ElasticEditorPanel = (): ReactElement => {
         };
     }, [clipId, zoom, warpState, beatWidth, viewScrollLeft, clip, tempo, tempoMapChanges, sourceFrameKey]);
 
-    if (clipId === null || trackName === null || !isAudioClip) {
+    if (clip === null || clip.type !== 'audio') {
         return (
             <Row justify="center" className="h-full p-6 text-center">
                 <div>
