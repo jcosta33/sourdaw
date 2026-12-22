@@ -282,15 +282,18 @@ async function openPage({ locks = createControlledLockManager().locks }: PageOpt
         },
         async storedRecords(): Promise<[string, number[]][]> {
             const opened = await database();
-            return new Promise((resolve, reject) => {
+            const stored = await new Promise<{ keys: IDBValidKey[]; bytes: Uint8Array[] }>((resolve, reject) => {
                 const transaction = opened.transaction(STORE_NAME, 'readonly');
                 const keys = transaction.objectStore(STORE_NAME).getAllKeys();
                 const values = transaction.objectStore(STORE_NAME).getAll();
-                transaction.oncomplete = () => {
-                    const bytes = values.result as Uint8Array[];
-                    resolve(keys.result.map((key, index) => [String(key), Array.from(bytes[index] ?? [])]));
-                };
+                transaction.oncomplete = () => resolve({ keys: keys.result, bytes: values.result as Uint8Array[] });
                 transaction.onerror = () => reject(transaction.error ?? new Error('IDB read failed'));
+            });
+            return stored.keys.map((key, index) => {
+                if (typeof key !== 'string') {
+                    throw new TypeError(`Expected a string record key at index ${index}`);
+                }
+                return [key, Array.from(stored.bytes[index] ?? [])];
             });
         },
         async commitBranchList(next: ReturnType<typeof branchState>): Promise<void> {
