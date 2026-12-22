@@ -1,29 +1,80 @@
 import { type RuntimeActionType } from './RuntimeAction';
 
 /**
+ * The song beats a clip or note edit changes, which `placeClipAction` reads.
+ *
+ * - `note-spans`: each note it adds, from its start to its end; a looping clip repeats it over the clip span.
+ * - `clip-span`: edits one clip, over the span that clip holds.
+ * - `new-clip`: writes a clip, over the span it states.
+ * - `removed-clip`: removes a clip, over its span; with ripple editing on, later clips shift too.
+ * - `trimmed-clip`: from the edge it moves to where that edge lands.
+ * - `copied-clip`: from the copy's start over the length of its source.
+ * - `moved-clip`: the spans the clips leave and the spans they land on.
+ */
+type ClipPlaceInTime =
+    'note-spans' | 'clip-span' | 'new-clip' | 'removed-clip' | 'trimmed-clip' | 'copied-clip' | 'moved-clip';
+
+/**
  * Where an action of each type acts in time, which decides how the beat ranges a plan states are held to
  * it. Every runtime action type answers, so a new action does not compile until it does.
  *
  * - `request-range`: a `range` argument, which grounding holds to the request.
  * - `request-beats`: beat arguments that grounding holds to the request.
- * - `own-beats`: beat arguments that are absolute positions.
- * - `note-starts`: the start beat of each note it adds.
- * - `clip-span`: edits one clip, over the span that clip holds.
- * - `moved-clip`: puts clips somewhere else; its place is where they land.
+ * - `own-beats`: beat arguments that are absolute positions and bound everything it changes.
  * - `whole-object`: acts on an object as a whole and has no place in time.
  * - `unread`: the application cannot tell where it acts.
+ * - the clip and note kinds of {@link ClipPlaceInTime}.
  */
-export type PlaceInTime =
-    | 'request-range'
-    | 'request-beats'
-    | 'own-beats'
-    | 'note-starts'
-    | 'clip-span'
-    | 'moved-clip'
-    | 'whole-object'
-    | 'unread';
+export type PlaceInTime = 'request-range' | 'request-beats' | 'own-beats' | 'whole-object' | 'unread' | ClipPlaceInTime;
 
 export const placeInTimeByActionType: { readonly [Type in RuntimeActionType]: PlaceInTime } = {
+    // Clip and note edits.
+    addClip: 'new-clip',
+    moveClip: 'moved-clip',
+    duplicateClip: 'unread',
+    duplicateClipToNextBar: 'unread',
+    removeClip: 'removed-clip',
+    renameClip: 'clip-span',
+    splitClip: 'unread',
+    trimClipStart: 'trimmed-clip',
+    trimClipEnd: 'trimmed-clip',
+    slipClipContent: 'clip-span',
+    drawClip: 'new-clip',
+    duplicateClipAt: 'copied-clip',
+    moveClips: 'moved-clip',
+    quantizeNotes: 'clip-span',
+    editMidiNotes: 'clip-span',
+    removeShortMidiOverlaps: 'clip-span',
+    copyMidiArticulations: 'unread',
+    quantizeNoteLengths: 'clip-span',
+    transposeNotes: 'clip-span',
+    humanizeNotes: 'unread',
+    invertNotes: 'clip-span',
+    retrogradeNotes: 'clip-span',
+    scaleVelocities: 'unread',
+    scaleAllVelocities: 'clip-span',
+    setAllVelocities: 'clip-span',
+    setClipFade: 'clip-span',
+    normalizeClip: 'clip-span',
+    reverseClip: 'unread',
+    glueClips: 'unread',
+    nudgeClip: 'moved-clip',
+    crossfadeClips: 'unread',
+    setClipGain: 'clip-span',
+    setClipColor: 'clip-span',
+    lockClip: 'clip-span',
+    setClipLoop: 'clip-span',
+    setClipLoopLength: 'clip-span',
+    applyGroove: 'clip-span',
+    setClipStretchMode: 'clip-span',
+    setClipStretchRatio: 'unread',
+    fitClipToBeats: 'unread',
+    muteClip: 'clip-span',
+    stripSilence: 'clip-span',
+    arpeggiate: 'clip-span',
+    addNotes: 'note-spans',
+
+    // Everything else.
     importStemSet: 'unread',
     addTrack: 'whole-object',
     removeTrack: 'whole-object',
@@ -47,20 +98,7 @@ export const placeInTimeByActionType: { readonly [Type in RuntimeActionType]: Pl
     setLoopRegion: 'own-beats',
     setLoopEnabled: 'whole-object',
     setMetronomeEnabled: 'whole-object',
-    addClip: 'own-beats',
-    moveClip: 'moved-clip',
-    duplicateClip: 'unread',
-    duplicateClipToNextBar: 'unread',
     duplicateTrack: 'whole-object',
-    removeClip: 'clip-span',
-    renameClip: 'clip-span',
-    splitClip: 'own-beats',
-    trimClipStart: 'own-beats',
-    trimClipEnd: 'own-beats',
-    slipClipContent: 'clip-span',
-    drawClip: 'own-beats',
-    duplicateClipAt: 'own-beats',
-    moveClips: 'moved-clip',
     addDevice: 'whole-object',
     bypassDevice: 'whole-object',
     removeDevice: 'whole-object',
@@ -90,34 +128,13 @@ export const placeInTimeByActionType: { readonly [Type in RuntimeActionType]: Pl
     automateParameterRange: 'request-range',
     setAutomationLaneEnabled: 'whole-object',
     addAutomationPoint: 'own-beats',
-    quantizeNotes: 'clip-span',
-    editMidiNotes: 'clip-span',
-    removeShortMidiOverlaps: 'clip-span',
     createDrumPreviewBranches: 'unread',
-    copyMidiArticulations: 'unread',
-    quantizeNoteLengths: 'clip-span',
-    transposeNotes: 'clip-span',
-    humanizeNotes: 'unread',
-    invertNotes: 'clip-span',
-    retrogradeNotes: 'clip-span',
-    scaleVelocities: 'unread',
-    scaleAllVelocities: 'clip-span',
-    setAllVelocities: 'clip-span',
     setTrackGain: 'whole-object',
     setTrackPan: 'whole-object',
     setTrackColor: 'whole-object',
-    setClipFade: 'clip-span',
-    normalizeClip: 'clip-span',
-    reverseClip: 'unread',
-    glueClips: 'unread',
-    nudgeClip: 'moved-clip',
-    crossfadeClips: 'unread',
-    setClipGain: 'clip-span',
-    setClipColor: 'clip-span',
-    lockClip: 'clip-span',
     seekPlayhead: 'own-beats',
-    setPunchIn: 'own-beats',
-    setPunchOut: 'own-beats',
+    setPunchIn: 'unread',
+    setPunchOut: 'unread',
     setPunchEnabled: 'whole-object',
     toggleCountIn: 'unread',
     setCountInBars: 'unread',
@@ -147,13 +164,7 @@ export const placeInTimeByActionType: { readonly [Type in RuntimeActionType]: Pl
     thinAutomation: 'unread',
     quantizeAutomation: 'unread',
     savePreset: 'unread',
-    setClipLoop: 'clip-span',
-    setClipLoopLength: 'clip-span',
     extractGroove: 'whole-object',
-    applyGroove: 'clip-span',
-    setClipStretchMode: 'clip-span',
-    setClipStretchRatio: 'unread',
-    fitClipToBeats: 'unread',
     analyzeMix: 'unread',
     enableMpe: 'unread',
     disableMpe: 'unread',
@@ -162,16 +173,13 @@ export const placeInTimeByActionType: { readonly [Type in RuntimeActionType]: Pl
     joinCollabSession: 'unread',
     leaveCollabSession: 'unread',
     scanPlugins: 'unread',
-    muteClip: 'clip-span',
     clearSolos: 'whole-object',
     setTrackNotes: 'whole-object',
     deleteTime: 'unread',
     insertTime: 'unread',
     duplicateTimeRange: 'unread',
-    stripSilence: 'clip-span',
     detectTempo: 'unread',
     detectKey: 'unread',
-    arpeggiate: 'clip-span',
     addSidechainRoute: 'whole-object',
     removeSidechainRoute: 'whole-object',
     saveTrackTemplate: 'unread',
@@ -181,7 +189,6 @@ export const placeInTimeByActionType: { readonly [Type in RuntimeActionType]: Pl
     assignToVca: 'whole-object',
     removeFromVca: 'whole-object',
     setVcaGain: 'whole-object',
-    addNotes: 'note-starts',
     addChordEvent: 'request-beats',
     toggleChordTrack: 'unread',
     clearChordTrack: 'unread',

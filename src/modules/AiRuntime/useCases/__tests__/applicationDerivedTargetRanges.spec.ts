@@ -6,7 +6,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { markerStore, trackStore, type Clip, type Track } from '#/modules/Arrangement/stores';
+import { markerStore, timelineEditingStore, trackStore, type Clip, type Track } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { getAutomationHandlers } from '#/modules/Automation/useCases';
@@ -520,7 +520,14 @@ describe('application-derived plan target ranges', () => {
 
     it.each([
         { stated: 'its exact range', beats: [4], targetRanges: at(4) },
-        { stated: 'a range of its own for each note', beats: [0, 4], targetRanges: at(0, 4) },
+        {
+            stated: 'a range of its own for each note',
+            beats: [0, 4],
+            targetRanges: [
+                { startBeat: 0, endBeat: 1 },
+                { startBeat: 4, endBeat: 5 },
+            ],
+        },
     ])('writes notes when the model states $stated', async ({ beats, targetRanges }) => {
         await ask(NOTES_PROMPT, { calls: [notes('clip-verse', ...beats)], targetIds: ['clip-verse'], targetRanges });
 
@@ -531,7 +538,7 @@ describe('application-derived plan target ranges', () => {
         await ask('add notes to the Hook clip in bars 5 to 6', {
             calls: [notes('clip-hook', 0)],
             targetIds: ['clip-hook'],
-            targetRanges: [{ startBeat: 0, endBeat: 8 }],
+            targetRanges: [{ startBeat: 16, endBeat: 24 }],
         });
 
         expect(writtenNoteBeats('clip-hook')).toEqual([0]);
@@ -553,7 +560,11 @@ describe('application-derived plan target ranges', () => {
     const mixedCalls = [notes('clip-verse', 4), marker(16)];
 
     it("accepts stated ranges that leave the other command's range out while every note is covered", async () => {
-        await ask(mixedPrompt, { calls: mixedCalls, targetIds: ['clip-verse'], targetRanges: at(4) });
+        await ask(mixedPrompt, {
+            calls: mixedCalls,
+            targetIds: ['clip-verse'],
+            targetRanges: [{ startBeat: 4, endBeat: 5 }],
+        });
 
         expect(proposedRanges()).toEqual([at(4, 16)]);
     });
@@ -875,6 +886,123 @@ describe('application-derived plan target ranges', () => {
 
             expect(dipSpan()).toEqual([16, 32]);
             expect(bassMuted()).toBe(true);
+        });
+
+        it('refuses a marker the stated range leaves out beside a track the batch creates', async () => {
+            const before = readProject();
+
+            await askAndConfirm('add a midi track named Blues Comp and add a marker at beat 16 named Chorus', {
+                calls: [call('addTrack', { name: 'Blues Comp', kind: 'midi', binding: 'comp' }), marker(16)],
+                targetRanges: span(0, 8),
+            });
+
+            expect(lastReply()).toMatchObject({ content: SCOPE_REFUSAL_REPLY, error: SCOPE_REFUSAL });
+            expect(readProject()).toEqual(before);
+        });
+    });
+
+    describe('clip and note edits held to every song beat they change', () => {
+        beforeEach(seedSong);
+
+        afterEach(() => {
+            timelineEditingStore.set({ ...timelineEditingStore.value!, rippleEditing: false });
+        });
+
+        const removeVerse = call('removeClip', { clipId: 'clip-verse' });
+        // Everything the application derives for the removal: the clip, its track and its notes.
+        const REMOVAL_IDS = ['track-bass', 'clip-verse', 'note-1', 'note-2'];
+        // A ripple also shifts the later clip on that track.
+        const RIPPLE_REMOVAL_IDS = [...REMOVAL_IDS, 'clip-hook'];
+
+        it.each([
+            {
+                reach: 'a note whose song beat only the clip-relative range holds',
+                prompt: 'add notes to the Hook clip in bars 5 to 6',
+                plan: { calls: [notes('clip-hook', 0)], targetIds: ['clip-hook'], targetRanges: span(0, 8) },
+                ripple: false,
+            },
+            {
+                reach: 'a clip that lies outside the stated bars',
+                prompt: 'add notes to the Hook clip in bars 1 to 2',
+                plan: { calls: [notes('clip-hook', 0)], targetIds: ['clip-hook'], targetRanges: span(0, 8) },
+                ripple: false,
+            },
+            {
+                reach: 'a trim that cuts beats past the stated range',
+                prompt: 'trim clip end on Verse to beat 8',
+                plan: { calls: [trimEnd(8)], targetIds: ['clip-verse'], targetRanges: span(4, 12) },
+                ripple: false,
+            },
+            {
+                reach: 'a removal that ripples later clips',
+                prompt: 'delete clip Verse',
+                plan: { calls: [removeVerse], targetIds: RIPPLE_REMOVAL_IDS, targetRanges: span(0, 16) },
+                ripple: true,
+            },
+        ])('refuses $reach', async ({ prompt, plan, ripple }) => {
+            timelineEditingStore.set({ ...timelineEditingStore.value!, rippleEditing: ripple });
+            const before = readProject();
+
+            await askAndConfirm(prompt, plan);
+
+            expect(lastReply()).toMatchObject({ content: SCOPE_REFUSAL_REPLY, error: SCOPE_REFUSAL });
+            expect(proposedRanges()).toEqual([]);
+            expect(readProject()).toEqual(before);
+        });
+
+        it.each([
+            {
+                edit: 'a trim whose removed beats the range holds',
+                prompt: 'trim clip end on Verse to beat 8',
+                only: trimEnd(8),
+                targetIds: ['clip-verse'],
+                clips: [
+                    [0, 8],
+                    [16, 32],
+                ],
+            },
+        ])('applies $edit', async ({ prompt, only, targetIds, clips }) => {
+            await askAndConfirm(prompt, { calls: [only], targetIds, targetRanges: span(0, 16) });
+
+            expect(lastReply()?.error).toBeUndefined();
+            expect(clipsOf('Bass')).toEqual(clips);
+        });
+
+        it('offers a card for a removal without ripple over the clip span', async () => {
+            await ask('delete clip Verse', { calls: [removeVerse], targetIds: REMOVAL_IDS, targetRanges: span(0, 16) });
+
+            expect(lastReply()?.error).toBeUndefined();
+            expect(proposedRanges()).toHaveLength(1);
+        });
+
+        it('offers a card for a removal that ripples later clips while no range is stated', async () => {
+            timelineEditingStore.set({ ...timelineEditingStore.value!, rippleEditing: true });
+
+            await ask('delete clip Verse', { calls: [removeVerse], targetIds: RIPPLE_REMOVAL_IDS });
+
+            expect(lastReply()?.error).toBeUndefined();
+            expect(proposedRanges()).toHaveLength(1);
+        });
+
+        it('adds notes to a clip the same batch creates while its song range is stated', async () => {
+            await askAndConfirm(`${NEW_CLIP_PROMPT} and add notes to it`, {
+                calls: [
+                    call('addTrack', { name: 'Blues Comp', kind: 'midi', binding: 'comp' }),
+                    call('addClip', {
+                        trackId: '$comp',
+                        startBeat: 16,
+                        endBeat: 32,
+                        name: 'Twelve Bar',
+                        binding: 'bar',
+                    }),
+                    notes('$bar', 0),
+                ],
+                targetRanges: span(16, 32),
+            });
+
+            expect(lastReply()?.error).toBeUndefined();
+            const added = trackStore.value?.tracks.find((track) => track.name === 'Blues Comp')?.clips[0];
+            expect(writtenNoteBeats(added?.id ?? '')).toEqual([0]);
         });
     });
 });

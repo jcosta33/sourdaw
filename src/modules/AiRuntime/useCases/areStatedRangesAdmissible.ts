@@ -5,11 +5,10 @@ import { type ProjectContext } from '../models/ProjectContext';
 
 import { coversArrangement } from './coversArrangement';
 import { getPlannedActionTargetRanges } from './getPlannedActionTargetRanges';
+import { placeClipAction } from './placeClipAction';
 import { readPlaceInTime } from './readPlaceInTime';
 
 type Ranges = AgentRunScope['targetRanges'];
-type Range = Ranges[number];
-type ClipId = string;
 
 type StatedRangeJudgement = {
     actions: readonly AppAction[];
@@ -70,12 +69,14 @@ function placeAction(judgement: StatedRangeJudgement, action: AppAction, actionI
             return judgement.requestTied ? 'tied' : placeCompiledBeats(judgement.actions, actionIndex);
         case 'own-beats':
             return placeCompiledBeats(judgement.actions, actionIndex);
-        case 'note-starts':
-            return placeNoteStarts(action);
+        case 'note-spans':
         case 'clip-span':
-            return placeClipSpan(judgement, action, actionIndex);
+        case 'new-clip':
+        case 'removed-clip':
+        case 'trimmed-clip':
+        case 'copied-clip':
         case 'moved-clip':
-            return placeMovedClips(judgement, action, actionIndex);
+            return placeClipAction(judgement.actions, actionIndex, judgement.context.tracks);
         case 'whole-object':
             return 'timeless';
         case 'unread':
@@ -86,82 +87,4 @@ function placeAction(judgement: StatedRangeJudgement, action: AppAction, actionI
 function placeCompiledBeats(actions: readonly AppAction[], actionIndex: number): Placement {
     const ranges = getPlannedActionTargetRanges(actions, actionIndex);
     return ranges.length === 0 ? 'unreadable' : ranges;
-}
-
-/** Note beats are the ones the command states. */
-function placeNoteStarts(action: AppAction): Placement {
-    if (action.type !== 'addNotes') {
-        return 'unreadable';
-    }
-    return action.payload.notes.map((note) => ({ startBeat: note.startBeat, endBeat: note.startBeat }));
-}
-
-function readClipId(action: AppAction): ClipId | null {
-    if ('payload' in action && typeof action.payload === 'object' && 'clipId' in action.payload) {
-        return typeof action.payload.clipId === 'string' ? action.payload.clipId : null;
-    }
-    return null;
-}
-
-/** Whether an action may leave the clip somewhere other than where the project holds it now. */
-function mayRelocate(action: AppAction, clipId: ClipId): boolean {
-    if (action.type === 'moveClips') {
-        return action.payload.moves.some((move) => move.clipId === clipId);
-    }
-    const placeInTime = readPlaceInTime(action);
-    return (
-        readClipId(action) === clipId &&
-        (placeInTime === 'moved-clip' || placeInTime === 'own-beats' || placeInTime === 'unread')
-    );
-}
-
-/**
- * The span a clip holds before the batch. Null when the project does not hold the clip, or an earlier
- * action of the batch may have relocated it.
- */
-function readClipSpan(judgement: StatedRangeJudgement, actionIndex: number, clipId: ClipId): Range | null {
-    if (judgement.actions.slice(0, actionIndex).some((earlier) => mayRelocate(earlier, clipId))) {
-        return null;
-    }
-    const clip = judgement.context.tracks.flatMap((track) => track.clips).find((candidate) => candidate.id === clipId);
-    return clip === undefined ? null : { startBeat: clip.startBeat, endBeat: clip.endBeat };
-}
-
-function placeClipSpan(judgement: StatedRangeJudgement, action: AppAction, actionIndex: number): Placement {
-    const clipId = readClipId(action);
-    const span = clipId === null ? null : readClipSpan(judgement, actionIndex, clipId);
-    return span === null ? 'unreadable' : [span];
-}
-
-function readMoves(action: AppAction): ReadonlyArray<{ clipId: ClipId; toStartBeat: (from: number) => number }> | null {
-    if (action.type === 'nudgeClip') {
-        const { clipId, beats } = action.payload;
-        return [{ clipId, toStartBeat: (from) => Math.max(0, from + beats) }];
-    }
-    if (action.type === 'moveClip') {
-        const { clipId, startBeat } = action.payload;
-        return [{ clipId, toStartBeat: () => startBeat }];
-    }
-    // A ripple also shifts neighbouring clips, which the moves do not name.
-    if (action.type === 'moveClips' && !action.payload.ripple) {
-        return action.payload.moves.map(({ clipId, startBeat }) => ({ clipId, toStartBeat: () => startBeat }));
-    }
-    return null;
-}
-
-function placeMovedClips(judgement: StatedRangeJudgement, action: AppAction, actionIndex: number): Placement {
-    const moves = readMoves(action);
-    if (moves === null) {
-        return 'unreadable';
-    }
-    const landings: Ranges = [];
-    for (const { clipId, toStartBeat } of moves) {
-        const span = readClipSpan(judgement, actionIndex, clipId);
-        if (span === null) {
-            return 'unreadable';
-        }
-        const startBeat = toStartBeat(span.startBeat);
-        landings.push({ startBeat, endBeat: startBeat + span.endBeat - span.startBeat });
-    }
-    return landings;
 }
