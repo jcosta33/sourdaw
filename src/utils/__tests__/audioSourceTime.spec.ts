@@ -11,6 +11,7 @@ import {
     captureAudioSourceState,
     resolveAudioTakeSource,
     projectAudioLoopPassAnchoredSegments,
+    audioSourceSnapshotAtBeat,
 } from '../audioSourceTime';
 import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '../clipLoopOrigin';
 
@@ -601,7 +602,7 @@ describe('loop passes on grids that do not divide exactly in floating point', ()
         expect(badPasses).toEqual([]);
     });
 
-    it('reads each pass from zero when the clip starts one float step before a seam', () => {
+    it('reads each pass within rounding of zero, never before it, when the clip starts one float step before a seam', () => {
         const loopLengthBeats = 1 / 3;
         const startBeat = Array.from({ length: 6 }, () => loopLengthBeats).reduce((sum, beats) => sum + beats);
         const grid = { startBeat, loopLengthBeats };
@@ -617,10 +618,37 @@ describe('loop passes on grids that do not divide exactly in floating point', ()
         const badPasses = passNumbers.filter((pass) => {
             const window = passWindow(grid, pass);
             const [only, ...rest] = projectAudioLoopPassSegments({ ...passInput(grid, window), clip });
-            return !(only !== undefined && rest.length === 0 && only.sourceStartSeconds === 0);
+            return !(
+                only !== undefined &&
+                rest.length === 0 &&
+                only.sourceStartSeconds >= 0 &&
+                near(only.sourceStartSeconds, 0)
+            );
         });
 
         expect(badPasses).toEqual([]);
+    });
+
+    it('reads the same source entry from a region rebased one float step after a seam', () => {
+        const snapshot = {
+            startBeat: 0,
+            audioOffsetSeconds: 1,
+            audioLoopStartSeconds: 1,
+            audioLoopPassEntrySeconds: 1,
+            audioLoopPassOriginBeat: 0,
+            loopOriginBeat: 0,
+            loopLength: 1 / 3,
+        };
+        const rebaseBeat = 2.3333333333333335;
+        const rebased = audioSourceSnapshotAtBeat(snapshot, rebaseBeat, 1, true, secondsAtBeat);
+        if (!rebased) {
+            throw new Error('Expected a rebased source');
+        }
+        const region = { ...rebased, startBeat: rebaseBeat };
+        const fromOriginal = audioSourceSnapshotAtBeat(snapshot, 2.416666666666667, 1, true, secondsAtBeat);
+        const fromRegion = audioSourceSnapshotAtBeat(region, 2.416666666666667, 1, true, secondsAtBeat);
+
+        expect(fromRegion?.audioOffsetSeconds).toBe(fromOriginal?.audioOffsetSeconds);
     });
 
     it.each([

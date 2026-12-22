@@ -630,8 +630,7 @@ export function projectAudioLoopPassAnchoredSegments({
             isHead ? source.audioLoopPassEntrySeconds : source.audioLoopStartSeconds
         );
         const beatAnchor = isFirstVisiblePart ? clip.startBeat : partStart;
-        const startsOnAnchor = Math.abs(cursor - beatAnchor) <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE;
-        const readBeat = startsOnAnchor ? beatAnchor : cursor;
+        const readBeat = Math.max(cursor, partStart);
         segments.push({
             startOffsetBeats: cursor - iterationStartBeat,
             endOffsetBeats: endBeat - iterationStartBeat,
