@@ -1,14 +1,9 @@
-import { logger } from '#/infra/logger/appLogger';
-import { notifyUser } from '#/utils/Notification/notifyUser';
-
-import { projectDirectoryBinding } from '../../../repositories/project/projectDirectoryBinding';
+import { forgetPreviousProjectFolder } from '../helpers/forgetPreviousProjectFolder';
 import { isHydratableProjectData } from '../helpers/isHydratableProjectData';
 import { normalizeLegacyProjectData } from '../helpers/normalizeLegacyProjectData';
 import { replaceProjectData } from '../helpers/replaceProjectData';
 import { type OutgoingProjectDisposition } from '../helpers/resetCrdtProjectWithTransportStopped';
 import { type ProjectLoadTransaction, runProjectLoadTransaction } from '../helpers/runProjectLoadTransaction';
-
-const { clearLastProjectDirectoryBinding } = projectDirectoryBinding;
 
 type ApplyImportedProjectDataInput = {
     data: unknown;
@@ -46,11 +41,9 @@ export async function applyImportedProjectData({
     if (result.status !== 'committed') {
         return false;
     }
-    try {
-        await clearLastProjectDirectoryBinding(normalizedData.meta.projectId);
-    } catch (error) {
-        logger.warn('Previous project folder binding could not be cleared:', error);
-        notifyUser('Project imported, but this browser could not update its startup folder.', 'warning');
-    }
+    await forgetPreviousProjectFolder(
+        normalizedData.meta.projectId,
+        'Project imported, but this browser could not update its startup folder.'
+    );
     return true;
 }
