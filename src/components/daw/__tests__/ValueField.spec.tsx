@@ -732,6 +732,6 @@ describe('ValueField', () => {
     it('applies focus-visible ring styles on spinbutton', () => {
         render(<ValueField value={50} onChange={vi.fn()} />);
         const spinbutton = screen.getByRole('spinbutton');
-        expect(spinbutton).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-border-focus');
+        expect(spinbutton).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-ring');
     });
 });

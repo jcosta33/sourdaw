@@ -33,7 +33,7 @@ describe('Button', () => {
         expect(button).toHaveAttribute('data-variant', 'bare');
         expect(button).toHaveAttribute('data-size', 'bare');
         expect(button.className).toContain('text-[7px]');
-        expect(button.className).not.toContain('daw-panel-surface');
+        expect(button.className).not.toContain('daw-key');
     });
 
     it('should forward an explicit menuitem role', () => {
@@ -68,7 +68,7 @@ describe('Button', () => {
         expect(button).toHaveAttribute('data-variant', 'primary');
         expect(button).toHaveClass('bg-primary');
         expect(button).toHaveClass('text-primary-foreground');
-        expect(button.className).not.toContain('daw-panel-surface');
+        expect(button).not.toHaveClass('daw-key');
         expect(button.className).not.toContain('text-white');
         expect(button).toHaveClass('disabled:bg-surface-inset');
         expect(button).toHaveClass('disabled:text-text-secondary');
@@ -84,7 +84,7 @@ describe('Button', () => {
 
         const button = screen.getByRole('button', { name: 'Press' });
         expect(button).toHaveClass('text-text-secondary');
-        expect(button).toHaveClass('active:daw-inset-surface');
+        expect(button).toHaveClass('active:daw-key-on');
         expect(button).toHaveClass('active:text-text-primary');
     });
 

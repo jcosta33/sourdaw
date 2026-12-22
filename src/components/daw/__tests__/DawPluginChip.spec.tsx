@@ -32,7 +32,7 @@ describe('DawPluginChip', () => {
         render(<DawPluginChip active>Enabled</DawPluginChip>);
 
         const chip = screen.getByRole('button', { name: 'Enabled' });
-        expect(chip).toHaveClass('bg-surface-raised/60', 'text-text-primary');
+        expect(chip).toHaveClass('daw-key-on', 'text-text-primary');
         expect(chip.className).not.toContain('text-white');
     });
 
