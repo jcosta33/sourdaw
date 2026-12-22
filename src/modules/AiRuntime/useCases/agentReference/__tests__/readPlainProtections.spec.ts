@@ -1,0 +1,156 @@
+import { describe, expect, it } from 'vitest';
+
+import { getCanonicalTrackRole } from '#/modules/Project/useCases';
+
+import { type ProjectContext, type ProjectContextTrack } from '../../../models/ProjectContext';
+import { readExplicitProtections } from '../readExplicitProtections';
+
+function createTrack(id: string, name: string): ProjectContextTrack {
+    return {
+        id,
+        name,
+        kind: 'audio',
+        canonicalRole: getCanonicalTrackRole({ track: { id, name, kind: 'audio', clips: [], devices: [] } }),
+        muted: false,
+        soloed: false,
+        soloSafe: false,
+        armed: false,
+        frozen: false,
+        gain: 0.8,
+        pan: 0,
+        automationMode: 'read',
+        outputId: 'master',
+        clipCount: 0,
+        deviceCount: 0,
+        clips: [],
+        devices: [],
+        sends: [],
+    };
+}
+
+function buildProject(tracks: ProjectContextTrack[]): ProjectContext {
+    return {
+        tempo: 120,
+        timeSignature: [4, 4],
+        isPlaying: false,
+        isRecording: false,
+        isLooping: false,
+        loopStart: 0,
+        loopEnd: 16,
+        punchInEnabled: false,
+        punchInBeat: 0,
+        punchOutBeat: 16,
+        metronomeEnabled: false,
+        metronomeVolume: 0.5,
+        masterGain: 0.8,
+        tracks,
+        markers: [],
+        sections: [],
+        selectedTrackId: null,
+        selectedClipId: null,
+        selectedClipIds: [],
+        activeView: 'mix',
+        playheadPosition: 0,
+    };
+}
+
+const riff = {
+    id: 'clip-riff',
+    name: 'Riff',
+    type: 'audio' as const,
+    startBeat: 0,
+    endBeat: 8,
+    gain: 1,
+    locked: false,
+    noteCount: 0,
+};
+const guitar = createTrack('track-guitar', 'Guitar');
+const vocals = { ...createTrack('track-vocals', 'Vocals'), clipCount: 1, clips: [riff] };
+const drums = createTrack('track-drums', 'Drums');
+const bass = createTrack('track-bass', 'Bass');
+const keys = createTrack('track-keys', 'Keys');
+const context = buildProject([guitar, vocals, drums, bass, keys]);
+
+describe('the plain list protect or preserve names', () => {
+    it.each([
+        ['lower Guitar 2 dB and protect the Vocals', [vocals.id]],
+        ['preserve the Keys and mute Guitar', [keys.id]],
+        ['lower Guitar 2 dB, preserving the Vocals', [vocals.id]],
+        ['lower Guitar 2 dB while protecting the Vocals', [vocals.id]],
+        ['protect Vocals, Bass and Keys, then lower Guitar 2 dB', [vocals.id, bass.id, keys.id]],
+        ['protect the Vocals, Bass, and Keys and lower Guitar 2 dB', [vocals.id, bass.id, keys.id]],
+        ['protect the Vocals. Lower Guitar 2 dB', [vocals.id]],
+        ['protect the Vocals; lower Guitar 2 dB', [vocals.id]],
+        ['- lower Guitar 2 dB\n- protect the Vocals\n- mute Bass', [vocals.id]],
+        ['can you protect the Vocals and lower Guitar 2 dB', [vocals.id]],
+        ['protect the Vocals and mute "Guitar"', [vocals.id]],
+        ['protect the Vocals but lower Guitar 2 dB', [vocals.id]],
+        ['protect the Vocals and take Guitar down 2 dB', [vocals.id]],
+        ['protect the Vocals and keep the Drums unchanged, lower Guitar 2 dB', [drums.id, vocals.id]],
+        ['protect the Vocals, preserve the Keys and lower Guitar 2 dB', [vocals.id, keys.id]],
+        ['protect the Vocals while you lower Guitar', [vocals.id]],
+        ['protect the Vocals and Bass, while lowering Guitar 2 dB', [vocals.id, bass.id]],
+    ])('"%s" protects exactly the listed tracks by name', (prompt, trackIds) => {
+        const reading = readExplicitProtections(prompt, context);
+
+        expect(reading.protectedTrackIds.toSorted()).toEqual(trackIds.toSorted());
+        expect(reading.namedTrackIds.toSorted()).toEqual(trackIds.toSorted());
+        expect(reading.protectedControls).toEqual([]);
+        expect(reading.unresolved).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+    });
+
+    it.each([
+        'add a limiter to protect the Drums',
+        'protect the Riff clip and lower Guitar 2 dB',
+        'protect the second track and lower Guitar 2 dB',
+        'protect this track and lower Guitar 2 dB',
+        'protect the Vocals and on Guitar, add a limiter',
+        'protect the Vocals locked to the grid, lower Guitar 2 dB',
+        'lower Guitar 2 dB and protect the Vocals to be safe',
+        'protect the Vocals please and lower Guitar 2 dB',
+        'lower Guitar 2 dB, preserving the Guitar and Vocals balance',
+        'mute Bass, preserving the balance of Guitar and Bass',
+        'protect the Vocals level and lower Guitar 2 dB',
+        'protect the Vocals during the chorus and lower Guitar 2 dB',
+        'protect the Vocals and Guitar down 2 dB',
+        'protect the loud Vocals locked to the grid, lower Guitar 2 dB',
+    ])('"%s" adds no protection and refuses nothing', (prompt) => {
+        const reading = readExplicitProtections(prompt, context);
+
+        expect(reading.protectedTrackIds).toEqual([]);
+        expect(reading.protectedControls).toEqual([]);
+        expect(reading.unresolved).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+    });
+
+    it('adds nothing for a list "unchanged" closes, beside the protection a closing word states', () => {
+        const reading = readExplicitProtections('keep the Drums and protect the Vocals unchanged', context);
+
+        expect(reading.protectedTrackIds).toEqual([drums.id]);
+    });
+
+    it('leaves a control protection after another instruction as it reads', () => {
+        const reading = readExplicitProtections(
+            'protect the headroom and on Guitar, add a limiter, keep its pan unchanged',
+            context
+        );
+
+        expect(reading.protectedTrackIds).toEqual([]);
+        expect(reading.protectedControls).toEqual([{ trackId: guitar.id, actionTypes: ['setTrackPan'] }]);
+    });
+
+    it('protects every track a shared name denotes, outside the consumed clauses when owners must be unique', () => {
+        const prompt = 'protect the Lead and lower Guitar 2 dB';
+        const shared = buildProject([guitar, createTrack('track-lead-a', 'Lead'), createTrack('track-lead-b', 'Lead')]);
+        const clause = { start: 0, end: 'protect the Lead'.length };
+
+        const reading = readExplicitProtections(prompt, shared);
+        const unique = readExplicitProtections(prompt, shared, { requireUniqueTrackOwners: true });
+
+        expect(reading.protectedTrackIds.toSorted()).toEqual(['track-lead-a', 'track-lead-b']);
+        expect(unique.protectedTrackIds.toSorted()).toEqual(['track-lead-a', 'track-lead-b']);
+        expect(reading.resolvedTrackClauses).toContainEqual(clause);
+        expect(unique.resolvedTrackClauses).not.toContainEqual(clause);
+    });
+});

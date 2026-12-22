@@ -10,9 +10,10 @@ import { LIVE_CAPTURE_LOCK } from './lockFile';
 
 /**
  * What a run must undo, written before it moves the default output to BlackHole and cleared
- * only after a restore that read back ok. A run the resource guard SIGKILLs skips every
- * cleanup, so this file is its report (#8651): the output stays held on BlackHole, silent,
- * and the next run restores it only after proving the old app tree gone.
+ * only after a restore that read back ok, or when recovery finds the output already moved.
+ * A SIGKILL from the resource guard can cut the cleanup off and leave the output held on
+ * BlackHole, silent, with this file as the report (#8651); the next run restores it only after
+ * proving the old app tree gone.
  */
 export const LIVE_CAPTURE_RESTORE = join(dirname(LIVE_CAPTURE_LOCK), '.live-capture.restore.json');
 

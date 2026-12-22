@@ -13,6 +13,7 @@ import {
 import { type AutomationLaneValue } from '../clip/readClipScopedAutomationLanes';
 import { relocateAudioSourceTimeFields } from '../clip/relocateAudioSourceTimeFields';
 import { consumedStretchFactor } from '../clipEditing/consumedStretchFactor';
+import { cutEdgeFadeEntry } from '../clipEditing/cutEdgeFadeEntry';
 import { prepareAudioClipCutFields } from '../clipEditing/prepareAudioClipCutFields';
 import { prepareClipSplitSatellites } from '../clipEditing/splitClipSatellites';
 import { captureTakeReKeyTransitions } from '../comping/captureTakeReKeyTransitions';
@@ -182,7 +183,7 @@ function splitInsertedAudioClip(input: {
         ...clip,
         endBeat: operation.atBeat,
         name: `${clip.name} (L)`,
-        fadeOutBeats: 0,
+        ...cutEdgeFadeEntry({ start: false, end: true }),
         ...loopOriginEntry(anchoredLoopOrigin),
         ...leftSource,
     };
@@ -192,7 +193,7 @@ function splitInsertedAudioClip(input: {
         startBeat: operation.atBeat + operation.durationBeats,
         endBeat: clip.endBeat + operation.durationBeats,
         name: `${clip.name} (R)`,
-        fadeInBeats: 0,
+        ...cutEdgeFadeEntry({ start: true, end: false }),
         audioOffsetBeats: contentSplitBeats,
         ...loopOriginEntry(anchoredLoopOrigin === undefined ? undefined : anchoredLoopOrigin + operation.durationBeats),
         ...rightSource,
