@@ -35,6 +35,15 @@ function readEditedObjectIds(
     return new Set(edited.flatMap((reference) => Array.from(reference.denotes)));
 }
 
+/** Whether the ids name the track itself, or a clip or device on it. */
+export function denotesTrackOrContent(track: ProjectContext['tracks'][number], ids: ReadonlySet<string>): boolean {
+    return (
+        ids.has(track.id) ||
+        track.clips.some((clip) => ids.has(clip.id)) ||
+        track.devices.some((device) => ids.has(device.id))
+    );
+}
+
 /**
  * The tracks the request names as its own edit targets: `named` by their own names, which is what "it" can
  * point at, and `edited` also by the name of a clip or device they own, which the rest of the mix leaves out.
@@ -47,11 +56,6 @@ export function readRequestTargetTrackIds(
 ): { named: Set<string>; edited: Set<string> } {
     const ids = readEditedObjectIds(references, slots, unquoted);
     const named = context.tracks.filter((track) => ids.has(track.id));
-    const edited = context.tracks.filter(
-        (track) =>
-            ids.has(track.id) ||
-            track.clips.some((clip) => ids.has(clip.id)) ||
-            track.devices.some((device) => ids.has(device.id))
-    );
+    const edited = context.tracks.filter((track) => denotesTrackOrContent(track, ids));
     return { named: new Set(named.map((track) => track.id)), edited: new Set(edited.map((track) => track.id)) };
 }

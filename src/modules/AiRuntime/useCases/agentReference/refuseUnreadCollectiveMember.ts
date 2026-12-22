@@ -16,9 +16,6 @@ const COLLECTIVE_MARKERS: ReadonlySet<string> = new Set([
     'else',
     'rest',
     'other',
-    'others',
-    'remaining',
-    'remainder',
     'everything',
     'anything',
     'everyone',
@@ -32,17 +29,14 @@ const COLLECTIVE_MARKERS: ReadonlySet<string> = new Set([
 ]);
 
 const TRACK_NOUNS: ReadonlySet<string> = new Set([
-    ...[...TRACK_KIND_NOUNS, 'instrument', 'thing'].flatMap((noun) => [
-        noun,
-        `${noun}${noun.endsWith('s') ? 'es' : 's'}`,
-    ]),
+    ...[...TRACK_KIND_NOUNS, 'thing'].flatMap((noun) => [noun, `${noun}${noun.endsWith('s') ? 'es' : 's'}`]),
     'stuff',
 ]);
 /** The mixer controls of a track itself; a send, a device or automation is something else's. */
 const TRACK_CONTROLS: readonly string[] = [...LEVEL_CONTROL_WORDS, 'pan', 'mute', 'solo'];
 /** Every word, beside the markers, that a member about tracks and the mix alone is written with. */
 const MIX_WORDS: ReadonlySet<string> = new Set([
-    ...['and', 'the', 'my', 'our', 'your', 'it', 'all', 'any', 'each', 'of', 's'],
+    ...['and', 'the', 'my', 'our', 'your', 'it', 'all', 'any', 'each', 's'],
     ...KEPT_INTENSIFIERS,
     ...TRACK_NOUNS,
     ...TRACK_CONTROLS.flatMap((control) => [control, `${control}s`]),
@@ -52,7 +46,7 @@ function isProjectName(token: Token): boolean {
     return token.text.includes(PROJECT_REFERENCE_MASK_GLYPH);
 }
 
-/** Whether a project name is written as a track's, by a track noun after it ("the rest of the Bass track"). */
+/** Whether a project name is written as a track's, by a track noun after it ("the other Bass track"). */
 function namesTrackByNoun(tokens: readonly Token[], index: number): boolean {
     const after = tokens.slice(index).find((token) => !isProjectName(token));
     return after !== undefined && TRACK_NOUNS.has(after.lower);
@@ -79,8 +73,9 @@ const POSSESSIVE_PRONOUNS: ReadonlySet<string> = new Set(['everyone', 'everybody
 /**
  * A narrow backstop behind the closed lists: a member of a closed preservation clause (a protection verb or
  * a stay clause that a closing word closes) that reads as protecting nothing yet names its objects
- * collectively is reported unresolved. A protection naming its objects collectively must never be dropped:
- * it either protects what the closed lists read or refuses. It never fires in a prohibition or a carve-out,
+ * collectively is reported unresolved, as "keep the other stuff unchanged" is. Plain wordings for the other
+ * tracks that no closed form reads ("keep all of the others unchanged", "keep the remaining unchanged") are
+ * left as ordinary words, so a request that states one runs. It never fires in a prohibition or a carve-out,
  * and where the rest of the mix is inert (a refinement's text, `rest` null) it leaves the reading as it is.
  * Returns the member it was given, or the unresolved reading that replaces it, naming it in the `original` words.
  */

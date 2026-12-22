@@ -144,6 +144,25 @@ describe('a protection of the rest of the mix', () => {
         });
     });
 
+    it('protects the rest when a lane shares its name with a control the change states', () => {
+        const lane = {
+            id: 'lane-volume',
+            trackId: bass.id,
+            parameterId: 'gain',
+            name: 'Volume',
+            enabled: true,
+            minValue: 0,
+            maxValue: 1,
+            points: [],
+        };
+        const prompt = 'turn the Vocals volume down 3 dB, keep everything else unchanged';
+
+        expect(readCore(prompt, { ...context, automationLanes: [lane] })).toEqual({
+            ...NOTHING,
+            protectedTrackIds: REST_IDS,
+        });
+    });
+
     it.each([
         'keep everything else unchanged except Bass',
         'keep everything else unchanged except the Bass',
@@ -435,21 +454,32 @@ describe('a collective protection the closed forms do not read', () => {
     it.each([
         ['leave it all else alone', 'it all else'],
         ['keep them both unchanged', 'them both'],
-        ["keep the others' faders unchanged", 'the others faders'],
         ["keep everyone else's levels as they are", 'everyone else levels'],
-        ['keep all of the others unchanged', 'all of the others'],
-        ['keep the rest of them unchanged', 'the rest of them'],
-        ['keep any others unchanged', 'any others'],
-        ['keep all others unchanged', 'all others'],
-        ['keep the remaining unchanged', 'the remaining'],
-        ['keep the remainder unchanged', 'the remainder'],
-        ['keep the remaining channels unchanged', 'the remaining channels'],
         ['keep the other buses unchanged', 'the other buses'],
         ['keep the other stuff unchanged', 'the other stuff'],
         ['keep the other faders unchanged', 'the other faders'],
-        ['keep the rest of the Bass track unchanged', 'the rest of the Bass track'],
     ])('reports "%s" unresolved', (protection, phrase) => {
         expect(readCore(`${CUT}${protection}`)).toEqual({ ...NOTHING, unresolved: [phrase] });
+    });
+
+    // Plain wordings for the other tracks that main runs: no closed form reads them and none refuses them (#8573).
+    it.each([
+        'keep the other instruments unchanged',
+        'leave the other instruments alone',
+        'keep all of the other tracks unchanged',
+        'keep all of the other tracks exactly as they are',
+        'keep all others unchanged',
+        'keep any others unchanged',
+        'keep all of the others unchanged',
+        'keep the remaining channels unchanged',
+        'keep the remaining unchanged',
+        'keep the remainder unchanged',
+        "keep the others' faders unchanged",
+        'keep the rest of them unchanged',
+        'keep the rest of the Bass track unchanged',
+    ])('reads nothing from the plain wording "%s", as before', (protection) => {
+        expect(readCore(`${CUT}${protection}`)).toEqual(NOTHING);
+        expect(readCore(`${CUT}${protection}`, bassSelected)).toEqual(NOTHING);
     });
 
     // Ordinary requests with a collective word and no closed protection read exactly as they do on main (#8573).

@@ -10,7 +10,7 @@ import { protectionObjectForms, type Token } from './protectionObjectForms';
 import { readCollectiveProtectionMember, type CollectiveTrackIds } from './readCollectiveProtectionMember';
 import { protectionMemberRanges } from './readProtectionMemberEnd';
 import { MEMBER_SEPARATOR, protectionSlots, type Range, type Slot } from './readProtectionSlots';
-import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
+import { denotesTrackOrContent, readRequestTargetTrackIds } from './readRequestTargetTrackIds';
 import { RESERVED_SELECTION } from './readSelectionPhrases';
 
 /**
@@ -84,8 +84,8 @@ function statesUnnamedKind(tokens: readonly Token[]): boolean {
 }
 
 /**
- * Whether one instruction clause of the request, with its names written as mask glyphs, has a target it
- * does not name.
+ * Whether one instruction clause of the request, with the names of tracks and their content written as mask
+ * glyphs, has a target it does not name.
  */
 function lacksOwnTarget(instruction: string, clause: Range): boolean {
     const text = instruction.slice(clause.start, clause.end);
@@ -122,8 +122,13 @@ function pointsAtUnnamedTarget(
         ...slots.flatMap((slot) => readWholeProtectionRanges(masked, slot)),
         ...exceptedRestClauses.read(masked),
     ];
-    // A quoted name is blank in `masked`, so every name is written back as glyphs.
-    const instruction = blankRanges(blankRanges(masked, references), protections, ' ');
+    // A lane, marker, section or adjustment layer is nothing on a track, so its name is blanked. A quoted name
+    // is already blank in `masked`, so each name of a track or its content is written back as glyphs.
+    const trackNames = references.filter((reference) =>
+        context.tracks.some((track) => denotesTrackOrContent(track, reference.denotes))
+    );
+    const unnamed = blankRanges(masked, references, ' ');
+    const instruction = blankRanges(blankRanges(unnamed, trackNames), protections, ' ');
     if (readInstructionClauses(instruction).some((clause) => lacksOwnTarget(instruction, clause))) {
         return true;
     }

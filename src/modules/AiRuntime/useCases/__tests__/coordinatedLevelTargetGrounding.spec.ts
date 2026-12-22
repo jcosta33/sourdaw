@@ -3326,6 +3326,66 @@ describe('a compiled list reaching tracks the request does not name (#8573)', ()
     });
 });
 
+// Neither is a track or anything on one, so the clause that names it has no target of its own.
+describe('a clause naming only a lane or a marker protects nothing collectively (#8573)', () => {
+    const rest = 'keep everything else unchanged';
+    const vocalsCut = gainCall(vocals.id, { deltaDb: -3 });
+
+    it('grounds the Vocals cut and the disabling of a lane on the Bass', () => {
+        const prompt = `turn Vocals down 3 dB and disable automation lane Sweep, ${rest}`;
+        const context: ProjectContext = {
+            ...projectContext,
+            automationLanes: [
+                {
+                    id: 'lane-sweep',
+                    trackId: bass.id,
+                    parameterId: 'gain',
+                    name: 'Sweep',
+                    enabled: true,
+                    minValue: 0,
+                    maxValue: 1,
+                    points: [{ beat: 0, value: 0.8, curve: 'linear' }],
+                },
+            ],
+        };
+
+        const result = groundGainList(prompt, [vocals], context, false, {
+            toolCalls: [
+                vocalsCut,
+                { name: 'setAutomationLaneEnabled', arguments: { laneId: 'lane-sweep', enabled: false } },
+            ],
+        });
+
+        expect(result).toMatchObject({
+            status: 'grounded',
+            actions: [
+                groundedGainAction(vocals, { deltaDb: -3 }),
+                { type: 'setAutomationLaneEnabled', payload: { laneId: 'lane-sweep', enabled: false } },
+            ],
+        });
+    });
+
+    it('reads no protection and grounds the Vocals cut beside the removal of a marker', () => {
+        const prompt = `turn Vocals down 3 dB and remove marker Chorus at beat 16, ${rest}`;
+        const context = { ...projectContext, markers: [{ id: 'marker-chorus', name: 'Chorus', beat: 16 }] };
+
+        const result = bridgeGroundedLlmToolCalls({
+            calls: [vocalsCut, { name: 'removeMarker', arguments: { beat: 16, name: 'Chorus' } }],
+            prompt,
+            context,
+            markerSignatures: [{ markerId: 'marker-chorus', beat: 16, name: 'Chorus' }],
+            sectionSignatures: [],
+        });
+
+        expect(readExplicitProtections(prompt, context).protectedTrackIds).toEqual([]);
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([
+            gainAction(vocals.id, { deltaDb: -3 }),
+            { type: 'removeMarker', payload: { markerId: 'marker-chorus' } },
+        ]);
+    });
+});
+
 describe('a request that names no target track reads as before (#8573)', () => {
     const bassSelected = { ...projectContext, selectedTrackId: bass.id };
 
