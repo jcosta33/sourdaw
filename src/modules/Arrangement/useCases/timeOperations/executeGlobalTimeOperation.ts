@@ -9,6 +9,7 @@ import { setTrackState } from '../../repositories/track/setTrackState';
 import { type ClipSatelliteMigration, type ClipSatelliteTransition } from '../../stores/clipSatelliteState';
 import { markerStore, type MarkerStoreState } from '../../stores/markerStore';
 import { removeClipSatelliteData } from '../clip/removeClipSatelliteData';
+import { cutEdgeFadeEntry } from '../clipEditing/cutEdgeFadeEntry';
 import { prepareAudioClipCutFields } from '../clipEditing/prepareAudioClipCutFields';
 import { applyTakeReKeyTransitions } from '../comping/applyTakeReKeyTransitions';
 import { captureRetiredTakeLanes } from '../comping/captureRetiredTakeLanes';
@@ -978,6 +979,7 @@ function prepareDeletedTracks(
                         ...clip,
                         endBeat: operation.startBeat,
                         name: `${clip.name} (L)`,
+                        ...cutEdgeFadeEntry({ start: false, end: true }),
                         ...loopingMidiLengthEntry(clip),
                         ...leftSource,
                     },
@@ -1018,7 +1020,13 @@ function prepareDeletedTracks(
                     return null;
                 }
                 trackChanged = true;
-                clips.push({ ...clip, endBeat: operation.startBeat, ...loopingMidiLengthEntry(clip), ...source });
+                clips.push({
+                    ...clip,
+                    endBeat: operation.startBeat,
+                    ...cutEdgeFadeEntry({ start: false, end: true }),
+                    ...loopingMidiLengthEntry(clip),
+                    ...source,
+                });
                 if (continuesLoopingMidiPhase(clip)) {
                     // A looping clip keeps its whole loop: the discard copy
                     // takes the rows only to be removed, leaving the source's.
