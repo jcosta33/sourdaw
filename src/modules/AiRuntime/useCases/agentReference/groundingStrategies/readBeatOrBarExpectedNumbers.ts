@@ -1,11 +1,11 @@
 import { getBarAtBeat, getBarStartBeat } from '#/modules/Transport/useCases';
 
-import { type ProjectContext } from '../../../models/ProjectContext';
+import { type ProjectContext, type ProjectContextClip } from '../../../models/ProjectContext';
 
 import { type PromptNumber } from './classifyPromptDecibelFigures';
 import { parsePromptNumberValue } from './parsePromptNumberValue';
 import { readBarPositionBeat } from './readBarPositionBeat';
-import { readChordMeter } from './readChordMeter';
+import { type ChordMeter, readChordMeter } from './readChordMeter';
 
 const POSITION_EPSILON = 1e-9;
 
@@ -29,6 +29,144 @@ type ReadBeatOrBarExpectedNumbersInput = {
     groundedArguments: Readonly<Record<string, unknown>>;
     context: ProjectContext;
 };
+
+function readBeatOrBarPosition(
+    number: PromptNumber,
+    rawValue: number,
+    prefix: string,
+    suffix: string,
+    context: ProjectContext
+): number[] | null {
+    if (BAR_SINGULAR_PREFIX_PATTERN.test(prefix)) {
+        if (ANY_UNIT_SUFFIX_PATTERN.test(suffix)) {
+            return null;
+        }
+        if (/^[+-]/u.test(number.raw) || !Number.isInteger(rawValue) || rawValue < 1) {
+            return null;
+        }
+        const beat = readBarPositionBeat(rawValue, context);
+        return beat === null ? null : [beat];
+    }
+    if (BAR_PLURAL_PREFIX_PATTERN.test(prefix) || POSITION_DISALLOWED_SUFFIX_PATTERN.test(suffix)) {
+        return null;
+    }
+    return [rawValue];
+}
+
+function readSignedDeltaValue(number: PromptNumber, rawValue: number, maskedScope: string): number | null {
+    const hasExplicitSign = /^[+-]/u.test(number.raw);
+    const hasBackward = BACKWARD_DIRECTION_PATTERN.test(maskedScope);
+    const hasForward = FORWARD_DIRECTION_PATTERN.test(maskedScope);
+    if (hasBackward && hasForward) {
+        return null;
+    }
+    if (hasExplicitSign && ((hasBackward && rawValue > 0) || (hasForward && rawValue < 0))) {
+        return null;
+    }
+    return !hasExplicitSign && hasBackward ? -Math.abs(rawValue) : rawValue;
+}
+
+function findClipById(context: ProjectContext, clipId: unknown): ProjectContextClip | undefined {
+    if (typeof clipId !== 'string') {
+        return undefined;
+    }
+    return context.tracks.flatMap((track) => track.clips).find((candidate) => candidate.id === clipId);
+}
+
+function readIntegerBarDelta(
+    signedValue: number,
+    clip: ProjectContextClip | undefined,
+    meter: ChordMeter
+): number[] | null {
+    if (signedValue === 0) {
+        return [0];
+    }
+    if (clip === undefined) {
+        if (meter.changes.length > 0) {
+            return null;
+        }
+        return [signedValue * meter.numerator * (4 / meter.denominator)];
+    }
+    const { bar } = getBarAtBeat(clip.startBeat);
+    const currentBarStart = getBarStartBeat(bar);
+    const targetBarStart = getBarStartBeat(bar + signedValue);
+    if (currentBarStart === null || targetBarStart === null) {
+        return null;
+    }
+    const activeSegmentStart =
+        meter.changes
+            .filter((change) => change.beat <= clip.startBeat + POSITION_EPSILON)
+            .toSorted((left, right) => left.beat - right.beat)
+            .at(-1)?.beat ?? 0;
+    if (activeSegmentStart > currentBarStart + POSITION_EPSILON) {
+        return signedValue < 0 ? null : [targetBarStart - activeSegmentStart];
+    }
+    return [targetBarStart - currentBarStart];
+}
+
+function readFractionalBarDelta(
+    signedValue: number,
+    clip: ProjectContextClip | undefined,
+    meter: ChordMeter
+): number[] | null {
+    if (clip === undefined && meter.changes.length > 0) {
+        return null;
+    }
+    const anchorBeat = clip?.startBeat ?? 0;
+    const inForce = meter.changes
+        .filter((change) =>
+            signedValue < 0 ? change.beat < anchorBeat - POSITION_EPSILON : change.beat <= anchorBeat + POSITION_EPSILON
+        )
+        .toSorted((left, right) => left.beat - right.beat)
+        .at(-1) ?? { numerator: meter.numerator, denominator: meter.denominator };
+    const deltaBeats = signedValue * inForce.numerator * (4 / inForce.denominator);
+    if (anchorBeat + deltaBeats < -POSITION_EPSILON) {
+        return null;
+    }
+    const spanStart = Math.min(anchorBeat, anchorBeat + deltaBeats);
+    const spanEnd = Math.max(anchorBeat, anchorBeat + deltaBeats);
+    const crossesChange = meter.changes.some(
+        (change) => change.beat > spanStart + POSITION_EPSILON && change.beat < spanEnd - POSITION_EPSILON
+    );
+    return crossesChange ? null : [deltaBeats];
+}
+
+function readBarDelta(
+    signedValue: number,
+    groundedArguments: Readonly<Record<string, unknown>>,
+    context: ProjectContext
+): number[] | null {
+    const meter = readChordMeter(context);
+    if (meter === null) {
+        return null;
+    }
+    const clip = findClipById(context, groundedArguments.clipId);
+    return Number.isInteger(signedValue)
+        ? readIntegerBarDelta(signedValue, clip, meter)
+        : readFractionalBarDelta(signedValue, clip, meter);
+}
+
+function readBeatOrBarDelta(
+    number: PromptNumber,
+    rawValue: number,
+    maskedScope: string,
+    prefix: string,
+    suffix: string,
+    groundedArguments: Readonly<Record<string, unknown>>,
+    context: ProjectContext
+): number[] | null {
+    if (POSITION_PREFIX_PATTERN.test(prefix)) {
+        return null;
+    }
+    const signedValue = readSignedDeltaValue(number, rawValue, maskedScope);
+    if (signedValue === null) {
+        return null;
+    }
+    if (BAR_SUFFIX_PATTERN.test(suffix)) {
+        return readBarDelta(signedValue, groundedArguments, context);
+    }
+    return NON_BEAT_UNIT_SUFFIX_PATTERN.test(suffix) ? null : [signedValue];
+}
 
 /**
  * Resolves a single beat-or-bar position or delta figure in a prompt scope to its expected beat value.
@@ -61,108 +199,7 @@ export function readBeatOrBarExpectedNumbers({
     const suffix = maskedScope.slice(number.end);
 
     if (unit === 'beat-or-bar-position') {
-        if (BAR_SINGULAR_PREFIX_PATTERN.test(prefix)) {
-            if (ANY_UNIT_SUFFIX_PATTERN.test(suffix)) {
-                return null;
-            }
-            if (/^[+-]/u.test(number.raw) || !Number.isInteger(rawValue) || rawValue < 1) {
-                return null;
-            }
-            const beat = readBarPositionBeat(rawValue, context);
-            return beat === null ? null : [beat];
-        }
-        if (BAR_PLURAL_PREFIX_PATTERN.test(prefix) || POSITION_DISALLOWED_SUFFIX_PATTERN.test(suffix)) {
-            return null;
-        }
-        return [rawValue];
+        return readBeatOrBarPosition(number, rawValue, prefix, suffix, context);
     }
-
-    if (POSITION_PREFIX_PATTERN.test(prefix)) {
-        return null;
-    }
-
-    const hasExplicitSign = /^[+-]/u.test(number.raw);
-    const hasBackward = BACKWARD_DIRECTION_PATTERN.test(maskedScope);
-    const hasForward = FORWARD_DIRECTION_PATTERN.test(maskedScope);
-    if (hasBackward && hasForward) {
-        return null;
-    }
-    if (hasExplicitSign && ((hasBackward && rawValue > 0) || (hasForward && rawValue < 0))) {
-        return null;
-    }
-    const signedValue = !hasExplicitSign && hasBackward ? -Math.abs(rawValue) : rawValue;
-
-    if (BAR_SUFFIX_PATTERN.test(suffix)) {
-        const meter = readChordMeter(context);
-        if (meter === null) {
-            return null;
-        }
-
-        const clipId = groundedArguments.clipId;
-        const clip =
-            typeof clipId === 'string'
-                ? context.tracks.flatMap((track) => track.clips).find((candidate) => candidate.id === clipId)
-                : undefined;
-
-        if (Number.isInteger(signedValue)) {
-            if (signedValue === 0) {
-                return [0];
-            }
-            if (clip !== undefined) {
-                const { bar } = getBarAtBeat(clip.startBeat);
-                const currentBarStart = getBarStartBeat(bar);
-                const targetBarStart = getBarStartBeat(bar + signedValue);
-                if (currentBarStart === null || targetBarStart === null) {
-                    return null;
-                }
-                const activeSegmentStart =
-                    meter.changes
-                        .filter((change) => change.beat <= clip.startBeat + POSITION_EPSILON)
-                        .toSorted((left, right) => left.beat - right.beat)
-                        .at(-1)?.beat ?? 0;
-                if (activeSegmentStart > currentBarStart + POSITION_EPSILON) {
-                    if (signedValue < 0) {
-                        return null;
-                    }
-                    return [targetBarStart - activeSegmentStart];
-                }
-                return [targetBarStart - currentBarStart];
-            }
-            if (meter.changes.length > 0) {
-                return null;
-            }
-            return [signedValue * meter.numerator * (4 / meter.denominator)];
-        }
-
-        if (clip === undefined && meter.changes.length > 0) {
-            return null;
-        }
-        const anchorBeat = clip?.startBeat ?? 0;
-        const inForce = meter.changes
-            .filter((change) =>
-                signedValue < 0
-                    ? change.beat < anchorBeat - POSITION_EPSILON
-                    : change.beat <= anchorBeat + POSITION_EPSILON
-            )
-            .toSorted((left, right) => left.beat - right.beat)
-            .at(-1) ?? { numerator: meter.numerator, denominator: meter.denominator };
-        const deltaBeats = signedValue * inForce.numerator * (4 / inForce.denominator);
-        if (anchorBeat + deltaBeats < -POSITION_EPSILON) {
-            return null;
-        }
-        const spanStart = Math.min(anchorBeat, anchorBeat + deltaBeats);
-        const spanEnd = Math.max(anchorBeat, anchorBeat + deltaBeats);
-        const crossesChange = meter.changes.some(
-            (change) => change.beat > spanStart + POSITION_EPSILON && change.beat < spanEnd - POSITION_EPSILON
-        );
-        if (crossesChange) {
-            return null;
-        }
-        return [deltaBeats];
-    }
-
-    if (NON_BEAT_UNIT_SUFFIX_PATTERN.test(suffix)) {
-        return null;
-    }
-    return [signedValue];
+    return readBeatOrBarDelta(number, rawValue, maskedScope, prefix, suffix, groundedArguments, context);
 }
