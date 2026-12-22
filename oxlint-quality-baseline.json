@@ -12704,11 +12704,6 @@
             "count": 1
         }
     },
-    "src/modules/ElasticAudio/useCases/elasticAudio/__tests__/detectTransientsForClip.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 5
-        }
-    },
     "src/modules/ElasticAudio/useCases/elasticAudio/__tests__/markElasticDetectionComplete.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
