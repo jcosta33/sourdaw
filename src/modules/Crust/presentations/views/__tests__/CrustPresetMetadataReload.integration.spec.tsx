@@ -621,4 +621,30 @@ describe('Crust preset name and loudness target persistence across reload', () =
         });
         expect(notifications).toEqual([]);
     });
+
+    it('does not apply device a ceiling when CrustPanel rerenders to device b while target write is queued', async () => {
+        const view = render(<CrustPanel deviceId="a" />);
+
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const blocker = transactSnapshot(async () => {
+            entered.resolve();
+            await release.promise;
+        });
+        await entered.promise;
+
+        openTargetMenu();
+        fireEvent.click(screen.getByRole('option', { name: /Amazon Music/ }));
+
+        view.rerender(<CrustPanel deviceId="b" />);
+
+        release.resolve();
+        await blocker;
+
+        await waitFor(() => {
+            expect(getDevice('a').deviceState?.data.streamingPreset).toBe('amazon');
+        });
+        expect(getDevice('b').parameterValues.ceiling).toBe(-1);
+        expect(getDevice('b').deviceState?.data.streamingPreset).toBeUndefined();
+    });
 });

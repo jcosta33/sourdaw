@@ -1,4 +1,5 @@
-import { executeUserAppAction } from '#/modules/Command/useCases';
+import { logger } from '#/infra/logger/appLogger';
+import { executeUserAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { canonicalJson } from '#/utils/canonicalDigest';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -47,43 +48,53 @@ export function setCrustStreamingPreset(deviceId: string, presetId: string): Pro
             const projectIdentity = captureProjectIdentity();
             const capturedDeviceState = canonicalJson(prior ?? null);
             let committed = false;
-            await executeUserAppAction(
-                {
-                    type: 'setDeviceState',
-                    payload: {
-                        deviceId,
-                        state: { version: 1, data: { ...prior?.data, streamingPreset: presetId } },
+            try {
+                await executeUserAppAction(
+                    {
+                        type: 'setDeviceState',
+                        payload: {
+                            deviceId,
+                            state: { version: 1, data: { ...prior?.data, streamingPreset: presetId } },
+                        },
                     },
-                },
-                {
-                    skipMacroRecording: true,
-                    onCommitted: () => {
-                        committed = true;
-                    },
-                    shouldExecute: () => {
-                        if (latestChoiceByDevice.get(deviceId) !== choice) {
+                    {
+                        skipMacroRecording: true,
+                        onCommitted: () => {
+                            committed = true;
+                        },
+                        shouldExecute: () => {
+                            if (latestChoiceByDevice.get(deviceId) !== choice) {
+                                return false;
+                            }
+                            const current = readCrustFactoryPresetTarget(deviceId);
+                            if (
+                                captureProjectIdentity() === projectIdentity &&
+                                current !== null &&
+                                current.trackId === owner.trackId &&
+                                current.trackObjectId === owner.trackObjectId &&
+                                current.deviceObjectId === owner.deviceObjectId &&
+                                valuesEqual(current.deviceIds, owner.deviceIds) &&
+                                canonicalJson(current.state.deviceState ?? null) === capturedDeviceState
+                            ) {
+                                return true;
+                            }
+                            notifyUser(
+                                'This Crust device changed before the loudness target could be saved. Try again.',
+                                'warning'
+                            );
                             return false;
-                        }
-                        const current = readCrustFactoryPresetTarget(deviceId);
-                        if (
-                            captureProjectIdentity() === projectIdentity &&
-                            current !== null &&
-                            current.trackId === owner.trackId &&
-                            current.trackObjectId === owner.trackObjectId &&
-                            current.deviceObjectId === owner.deviceObjectId &&
-                            valuesEqual(current.deviceIds, owner.deviceIds) &&
-                            canonicalJson(current.state.deviceState ?? null) === capturedDeviceState
-                        ) {
-                            return true;
-                        }
-                        notifyUser(
-                            'This Crust device changed before the loudness target could be saved. Try again.',
-                            'warning'
-                        );
-                        return false;
-                    },
+                        },
+                    }
+                );
+            } catch (error) {
+                logger.error(new Error('Crust loudness target update failed', { cause: error }));
+                if (isAppActionCommittedError(error)) {
+                    notifyUser('The loudness target was saved, but Crust could not finish applying it.', 'warning');
+                    return false;
                 }
-            );
+                notifyUser('Could not save the loudness target.', 'error');
+                return false;
+            }
             return committed && latestChoiceByDevice.get(deviceId) === choice;
         } finally {
             if (pendingByDevice.get(deviceId) === task) {

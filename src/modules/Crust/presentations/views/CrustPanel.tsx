@@ -302,9 +302,13 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                                         className="crust-window w-full rounded-md"
                                         onPress={() => {
                                             setOpenMenu(null);
+                                            const writeCeiling =
+                                                preset.id !== 'custom'
+                                                    ? numeric.capture(CRUST_PARAM_IDS.ceiling)
+                                                    : null;
                                             void setCrustStreamingPreset(deviceId, preset.id).then((accepted) => {
-                                                if (accepted && preset.id !== 'custom') {
-                                                    handleSetParam(CRUST_PARAM_IDS.ceiling, preset.tpCeiling);
+                                                if (accepted && writeCeiling) {
+                                                    writeCeiling(preset.tpCeiling);
                                                 }
                                             });
                                         }}
