@@ -1,12 +1,12 @@
 import { type AgentObjectiveMetricEntry, type AgentObjectiveMetricId } from '../models/AgentObjectiveAnalysisTypes';
 import { buildAgentObjectiveMeasurements } from '../services/agentObjectiveAnalysis/buildAgentObjectiveMeasurements';
+import { measureDynamicRange } from '../services/agentObjectiveAnalysis/measureDynamicRange';
 import {
     prepareAgentObjectiveBuffer,
     prepareAgentObjectiveProgramme,
 } from '../services/agentObjectiveAnalysis/prepareAgentObjectiveBuffer';
 
 import { readAgentObjectiveOnsetTimes } from './readAgentObjectiveOnsetTimes';
-import { measureDynamicRange } from './referenceMixComparison/analyzeMix/measureProgramAudio';
 
 /**
  * The buffer half of an objective analysis: decoded audio in, the full metric

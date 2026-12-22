@@ -8,13 +8,13 @@ import * as windowedLoudness from '#/utils/audioMetering/measureMaxWindowedLoudn
 import * as truePeak from '#/utils/audioMetering/measureTruePeak';
 
 import { type AgentObjectiveMetricEntry } from '../../models/AgentObjectiveAnalysisTypes';
+import * as programme from '../../services/agentObjectiveAnalysis/measureDynamicRange';
 import * as spectrum from '../../services/agentObjectiveAnalysis/measureRenderSpectrum';
 import * as stereo from '../../services/agentObjectiveAnalysis/measureRenderStereo';
 import * as onsets from '../detectOnsets';
 import { getAgentMeasurementMetricIds } from '../getAgentMeasurementMetricIds';
 import { measureAgentObjectiveBuffer } from '../measureAgentObjectiveBuffer';
 import { measureAgentScopeRender } from '../measureAgentScopeRender';
-import * as programme from '../referenceMixComparison/analyzeMix/measureProgramAudio';
 
 const SAMPLE_RATE = 48_000;
 const TONE_FRAMES = 96_000;
@@ -197,9 +197,10 @@ describe('measureAgentScopeRender', () => {
 
         // A steady sine at -80 dBFS: its frame peak sits 3 dB above its frame RMS.
         expect(scalar(measureAgentObjectiveBuffer(buffer).measurements.dynamicRangeEstimate)).toBeCloseTo(3, 0);
-        expect(
-            scalar(measureAgentScopeRender(buffer, ['dynamicRangeEstimate']).dynamicRangeEstimate)
-        ).toBeCloseTo(3, 0);
+        expect(scalar(measureAgentScopeRender(buffer, ['dynamicRangeEstimate']).dynamicRangeEstimate)).toBeCloseTo(
+            3,
+            0
+        );
     });
 
     it('keeps silence unavailable at every requested metric', () => {

@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import { alternatingPlateaus, compress, PHRASE_SAMPLE_RATE, phrasesWithGaps } from '#/helpers/__tests__/phraseSignals';
 
-import { measureDynamicRange, measureProgramAudio, type ProgramAudioSource } from '../measureProgramAudio';
+import {
+    measureDynamicRange,
+    type ProgramAudioSource,
+} from '../../../../services/agentObjectiveAnalysis/measureDynamicRange';
+import { measureProgramAudio } from '../measureProgramAudio';
 
 function source(...channels: Float32Array[]): ProgramAudioSource {
     return {
