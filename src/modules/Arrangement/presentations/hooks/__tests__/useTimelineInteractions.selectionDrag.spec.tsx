@@ -1986,17 +1986,21 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
         });
 
         it.each([
-            { name: 'the middle button', button: 1 },
-            { name: 'the right button', button: 2 },
-        ])('keeps the drag going when $name is pressed and released during it', ({ button }) => {
+            { name: 'the middle button', button: 1, when: 'during the drag', moves: [300] },
+            { name: 'the right button', button: 2, when: 'during the drag', moves: [300] },
+            { name: 'the middle button', button: 1, when: 'before the first move', moves: [] },
+            { name: 'the right button', button: 2, when: 'before the first move', moves: [] },
+        ])('keeps the drag going when $name is pressed and released $when', ({ button, moves }) => {
             setupLanes('marquee');
             const { result } = renderInteractions();
             mouseDown(result, 100, 20);
-            mouseMove(result, 300, 20);
+            for (const x of moves) {
+                mouseMove(result, x, 20);
+            }
 
             act(() => {
-                result.current.handleMouseDown(buttonEvent(button, 300, 20));
-                result.current.handleMouseUp(buttonEvent(button, 300, 20));
+                result.current.handleMouseDown(buttonEvent(button, 100, 20));
+                result.current.handleMouseUp(buttonEvent(button, 100, 20));
             });
 
             expect(range()).toEqual(earlierRange);
@@ -2006,12 +2010,17 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
             expect(range()).toEqual({ startBeat: 1, endBeat: 5, trackIds: ['t1'] });
         });
 
-        it('opens no menu for a right-button context menu during a drag', () => {
+        it.each([
+            { when: 'during a drag', moves: [300] },
+            { when: 'on a press that has not moved', moves: [] },
+        ])('opens no menu for a right-button context menu $when and keeps the gesture', ({ moves }) => {
             setupLanes('marquee');
             const { result } = renderInteractions();
             mouseDown(result, 100, 20);
-            mouseMove(result, 300, 20);
-            const event = buttonEvent(2, 300, 20);
+            for (const x of moves) {
+                mouseMove(result, x, 20);
+            }
+            const event = buttonEvent(2, 100, 20);
 
             act(() => {
                 result.current.handleContextMenu(event);
@@ -2019,13 +2028,20 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
 
             expect(event.preventDefault).toHaveBeenCalled();
             expect(result.current.contextMenu).toBeNull();
-            expect(result.current.rubberBand).not.toBeNull();
+            mouseMove(result, 500, 20);
+            mouseUp(result, 500, 20);
+            expect(range()).toEqual({ startBeat: 1, endBeat: 5, trackIds: ['t1'] });
         });
 
         it.each([
-            { name: 'with no gesture held', pressFirst: false },
-            { name: 'after the Ctrl+click press that raised it', pressFirst: true },
-        ])('opens the menu for a primary-button context menu $name', ({ pressFirst }) => {
+            { name: 'a right-button context menu with no gesture held', button: 2, pressFirst: false },
+            { name: 'a primary-button context menu with no gesture held', button: 0, pressFirst: false },
+            {
+                name: 'a primary-button context menu after the Ctrl+click press that raised it',
+                button: 0,
+                pressFirst: true,
+            },
+        ])('opens the menu for $name', ({ button, pressFirst }) => {
             setupLanes('select');
             const { result } = renderInteractions();
             if (pressFirst) {
@@ -2033,7 +2049,7 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
             }
 
             act(() => {
-                result.current.handleContextMenu(buttonEvent(0, 100, 20));
+                result.current.handleContextMenu(buttonEvent(button, 100, 20));
             });
 
             expect(result.current.contextMenu).toMatchObject({ kind: 'empty' });
