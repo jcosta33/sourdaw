@@ -30,44 +30,44 @@ export function expandArpeggioPitches(notes: readonly MidiNote[], octaves: numbe
     return expandedPitches;
 }
 
+function shufflePitches(pitches: readonly number[], seed: number | undefined): number[] {
+    // Use a seeded PRNG so the shuffle is reproducible (undo/redo,
+    // tests) instead of the non-capturable Math.random().
+    const rng = createSeededRandom(seed ?? generateSeed());
+    const sequence = [...pitches];
+    for (let index = sequence.length - 1; index > 0; index--) {
+        const jIndex = Math.floor(rng() * (index + 1));
+        const current = sequence[index];
+        const picked = sequence[jIndex];
+        if (current !== undefined && picked !== undefined) {
+            sequence[index] = picked;
+            sequence[jIndex] = current;
+        }
+    }
+    return sequence;
+}
+
+const CYCLE_ORDERS: Record<ArpPattern, (pitches: readonly number[], seed: number | undefined) => number[]> = {
+    up: (pitches) => [...pitches],
+    down: (pitches) => [...pitches].reverse(),
+    updown: (pitches) => {
+        const inner = pitches.length > 2 ? pitches.slice(1, -1).reverse() : [];
+        return [...pitches, ...inner];
+    },
+    downup: (pitches) => {
+        const rev = [...pitches].reverse();
+        const inner = rev.length > 2 ? rev.slice(1, -1).reverse() : [];
+        return [...rev, ...inner];
+    },
+    random: shufflePitches,
+};
+
 export function orderArpeggioCycle(
     pattern: ArpPattern,
     pitches: readonly number[],
     seed: number | undefined
 ): number[] {
-    switch (pattern) {
-        case 'up': {
-            return [...pitches];
-        }
-        case 'down': {
-            return [...pitches].reverse();
-        }
-        case 'updown': {
-            const inner = pitches.length > 2 ? pitches.slice(1, -1).reverse() : [];
-            return [...pitches, ...inner];
-        }
-        case 'downup': {
-            const rev = [...pitches].reverse();
-            const inner = rev.length > 2 ? rev.slice(1, -1).reverse() : [];
-            return [...rev, ...inner];
-        }
-        case 'random': {
-            // Use a seeded PRNG so the shuffle is reproducible (undo/redo,
-            // tests) instead of the non-capturable Math.random().
-            const rng = createSeededRandom(seed ?? generateSeed());
-            const sequence = [...pitches];
-            for (let index = sequence.length - 1; index > 0; index--) {
-                const jIndex = Math.floor(rng() * (index + 1));
-                const current = sequence[index];
-                const picked = sequence[jIndex];
-                if (current !== undefined && picked !== undefined) {
-                    sequence[index] = picked;
-                    sequence[jIndex] = current;
-                }
-            }
-            return sequence;
-        }
-    }
+    return CYCLE_ORDERS[pattern](pitches, seed);
 }
 
 export function listArpeggioStepBeats(notes: readonly MidiNote[], rate: ArpRate): number[] {

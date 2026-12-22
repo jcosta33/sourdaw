@@ -21,7 +21,12 @@ function clip(locked = false): Clip {
         endBeat: 4,
         name: 'Held',
         type: 'midi',
+        fadeInBeats: 0,
+        fadeOutBeats: 0,
+        gain: 1,
+        color: '#fff',
         locked,
+        muted: false,
     };
 }
 
