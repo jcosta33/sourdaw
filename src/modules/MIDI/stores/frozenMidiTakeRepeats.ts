@@ -32,7 +32,10 @@ export type FrozenMidiTakeRepeat = {
     readonly strideBeats: number;
     /** Whether the fragment loops, so the repeat folds the material before its read into its tail as live does. */
     readonly loops: boolean;
-    /** True for the last repeat, which reads to the fragment end; readers ask this instead of comparing beats. */
+    /**
+     * True for the last repeat, which reads to the fragment end or ends a rounding remainder short of it;
+     * readers ask this instead of comparing beats.
+     */
     readonly endsFragment: boolean;
 };
 

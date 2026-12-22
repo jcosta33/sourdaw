@@ -1,8 +1,9 @@
 export const MIN_CLIP_LOOP_LENGTH_BEATS = 1 / 480;
 export const MAX_CLIP_LOOP_ITERATIONS = 4096;
 
-// A clip's length is a difference of two rounded timeline beats, whose error grows with position and stays below
-// this up to beat 30,000 (over four hours at 120 BPM). A longer remainder is a pass, and MIDI plays and flattens it as one.
+// A clip's length is a difference of two rounded timeline beats: its error grows with position and stays below this up to
+// beat 30,000 (over four hours at 120 BPM). It does not cover a loop length that is itself such a difference, whose error
+// repeats every pass. A longer remainder is a pass, and MIDI plays and flattens it as one.
 const CLIP_LENGTH_ROUNDING_BEATS = 4e-11;
 
 // A remainder that is rounding is not a pass, so the last pass is always index count - 1.

@@ -126,8 +126,8 @@ function resolveFrozenWindowGeometry(input: MaterializeFrozenMidiTakeRowsInput):
         };
     }
     const fragmentStartInSource = frozenMidiTakeSourceBeat(source, fragmentStartBeat);
-    // Drop zero-/float-overshoot trailing repeats (matches `countPasses` in `listClipControllerPasses`),
-    // while keeping Pass 0 and tracking dropped trailing repeats to refuse if they emit controls pre-flatten.
+    // Drop trailing repeats no longer than SAME_BEAT_TOLERANCE, while keeping Pass 0 and tracking the dropped
+    // ones to refuse if they emit controls pre-flatten.
     const allRepeats = frozenMidiTakeRepeats(
         source,
         { startBeat: fragmentStartBeat, endBeat: fragmentEndBeat, loopEnabled, loopLength },
