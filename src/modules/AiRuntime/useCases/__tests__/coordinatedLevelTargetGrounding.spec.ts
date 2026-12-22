@@ -2795,16 +2795,6 @@ describe('a protection of the rest of the mix, a plural pronoun or the selected 
         }
     );
 
-    it('refuses a Bass change that the rest kept unchanged leaves no room for', () => {
-        const result = bridge(
-            [gainCall(vocals.id, { deltaDb: -3 }), gainCall(bass.id, { deltaDb: -3 })],
-            'turn the Vocals down 3 dB and keep everything else unchanged'
-        );
-
-        expect(result.actions).toEqual([]);
-        expect(result.rejections).not.toEqual([]);
-    });
-
     it('keeps the stated change when only the target changes beside the rest kept unchanged', () => {
         const result = bridge(
             [gainCall(vocals.id, { deltaDb: -3 })],
@@ -2936,6 +2926,121 @@ describe('a protection of the rest of the mix, a plural pronoun or the selected 
 
         expect(result.rejections).toEqual([]);
         expect(result.actions).toEqual([gainAction(vocals.id, { deltaDb: -3 }), gainAction(bass.id, { deltaDb: -3 })]);
+    });
+});
+
+describe('a selection phrase beside a named track leaves the selected track out of the rest (#8573)', () => {
+    const snare = createTrack({ id: 'track-snare', name: 'Snare' });
+    const mix = { ...projectContext, tracks: [drums, bass, vocals, snare, master], selectedTrackId: bass.id };
+    const protectedNames = (prompt: string) =>
+        getApplicationProtectedObjects({ prompt, context: mix, actions: [] }).map((object) => object.name);
+    const bassCut = gainCall(bass.id, { deltaDb: -2 });
+    const vocalsCut = gainCall(vocals.id, { deltaDb: -3 });
+    const rest = 'keep everything else unchanged';
+
+    it.each([
+        {
+            prompt: `turn down the selected track 2 dB to match the Snare, ${rest}`,
+            calls: [bassCut],
+            actions: [gainAction(bass.id, { deltaDb: -2 })],
+            names: ['Drums', 'Vocals', 'Master'],
+        },
+        {
+            prompt: `turn the Vocals down 3 dB and pan the selected track 25% left, ${rest}`,
+            calls: [vocalsCut, { name: 'setTrackPan', arguments: { trackId: bass.id, pan: -25 } }],
+            actions: [
+                gainAction(vocals.id, { deltaDb: -3 }),
+                { type: 'setTrackPan', payload: { trackId: bass.id, pan: -25 } },
+            ],
+            names: ['Drums', 'Snare', 'Master'],
+        },
+    ])('grounds "$prompt" and protects the unnamed tracks', ({ prompt, calls, actions, names }) => {
+        const result = bridge(calls, prompt, mix);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual(actions);
+        expect(protectedNames(prompt)).toEqual(names);
+    });
+
+    // Main refuses this call as ungrounded too; the protection must not be what refuses it.
+    it('leaves the track "it" points at out of the rest', () => {
+        const prompt = `turn it down 2 dB to match the Snare, ${rest}`;
+
+        const result = bridge([bassCut], prompt, mix);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: 'setTrackGain', reason: NOT_GROUNDED }]);
+        expect(protectedNames(prompt)).toEqual(['Drums', 'Vocals', 'Master']);
+    });
+
+    it('keeps the selected Bass protected beside the Vocals cut and refuses an added Bass call as ungrounded', () => {
+        const prompt = `turn the Vocals down 3 dB, ${rest}`;
+
+        const result = bridge([vocalsCut, gainCall(bass.id, { deltaDb: -3 })], prompt, mix);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([
+            { index: 0, name: 'setTrackGain', reason: NOT_GROUNDED },
+            { index: 1, name: 'setTrackGain', reason: NOT_GROUNDED },
+        ]);
+        expect(protectedNames(prompt)).toEqual(['Drums', 'Bass', 'Snare', 'Master']);
+    });
+
+    // A selection phrase in a protection clause, its closing words included, points at nothing to change.
+    it.each([
+        'turn the Vocals down 3 dB and keep the rest as it is',
+        'turn the Vocals down 3 dB. The rest stays as it is',
+        'turn the Vocals down 3 dB, keep it simple and keep everything else unchanged',
+    ])('keeps the selected Bass protected in "%s"', (prompt) => {
+        expect(protectedNames(prompt)).toContain('Bass');
+    });
+
+    it('keeps the selected track protected when the protection itself names it', () => {
+        expect(protectedNames('turn the Vocals down 3 dB and keep the selected track unchanged')).toEqual(['Bass']);
+    });
+
+    it('protects nothing when the selection is all the request names', () => {
+        const prompt = `make it louder, ${rest}`;
+
+        const result = bridge([gainCall(bass.id, { deltaDb: 2 })], prompt, mix);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([
+            { index: 0, name: 'setTrackGain', reason: 'Target trackId is not grounded in the user request' },
+        ]);
+        expect(protectedNames(prompt)).toEqual([]);
+    });
+
+    describe('beside a figure-first percent list', () => {
+        const prompt = `set the volume to 75% on Vocals and 60% on Drums, ${rest}`;
+        const vocalsLevel = gainCall(vocals.id, { gain: 0.75 });
+        const drumsLevel = gainCall(drums.id, { gain: 0.6 });
+
+        it('refuses both levels and protects the unnamed tracks', () => {
+            const result = bridge([vocalsLevel, drumsLevel], prompt, mix);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toEqual([
+                { index: 0, name: 'setTrackGain', reason: NOT_GROUNDED },
+                { index: 1, name: 'setTrackGain', reason: NOT_GROUNDED },
+            ]);
+            expect(protectedNames(prompt)).toEqual(['Bass', 'Snare', 'Master']);
+        });
+
+        // Parity with main, a known defect: a lone call for the first member applies one level of two.
+        it('applies the Vocals level when it is the only call', () => {
+            const result = bridge([vocalsLevel], prompt, mix);
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([gainAction(vocals.id, { gain: 0.75 })]);
+        });
+
+        it('refuses the Drums level when it is the only call', () => {
+            const result = bridge([drumsLevel], prompt, mix);
+
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).not.toEqual([]);
+        });
     });
 });
 

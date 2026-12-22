@@ -4,6 +4,7 @@ import { exceptedRestClauses } from './addExceptedRestProtection';
 import { protectionMemberRanges } from './readProtectionMemberEnd';
 import { protectionSlots, type Range, type Slot } from './readProtectionSlots';
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
+import { RESERVED_SELECTION } from './readSelectionPhrases';
 
 /**
  * How collective members are read, or null where they read as ordinary words. `restTrackIds` is every track
@@ -36,9 +37,31 @@ function readProtectionClauseRanges(masked: string, slots: readonly Slot[]): Ran
     return [...slots.flatMap((slot) => readStatedRanges(masked, slot)), ...exceptedRestClauses.read(masked)];
 }
 
+/** A protection with its opening and closing words, where a selection phrase ("as it is") points at nothing. */
+function readWholeProtectionRanges(masked: string, slot: Slot): Range[] {
+    if (slot.lead !== null) {
+        return [slot.clause];
+    }
+    const closer = slot.closerRange === null ? [] : [slot.closerRange];
+    return [...readStatedRanges(masked, slot), ...closer];
+}
+
+/** The selected track, when a selection phrase outside every protection asks for it to change. */
+function readPointedTrackId(masked: string, slots: readonly Slot[], context: ProjectContext): string | null {
+    const protections = [
+        ...slots.flatMap((slot) => readWholeProtectionRanges(masked, slot)),
+        ...exceptedRestClauses.read(masked),
+    ];
+    const pointed = Array.from(masked.matchAll(RESERVED_SELECTION)).some(
+        ({ index }) => !protections.some(({ start, end }) => index >= start && index < end)
+    );
+    return pointed ? context.selectedTrackId : null;
+}
+
 /**
  * The one gate for every collective reading: a request that names no track to change outside its protection
- * clauses reads as it would without them, since nothing says what "else" or "them" leaves out.
+ * clauses reads as it would without them, since nothing says what "else" or "them" leaves out. Once it
+ * names one, the selected track it also points at is left out of the rest of the mix too.
  */
 export function readCollectiveReading(input: {
     references: Parameters<typeof readRequestTargetTrackIds>[0];
@@ -56,5 +79,6 @@ export function readCollectiveReading(input: {
     if (input.readsRestOfMix === false) {
         return { restTrackIds: null };
     }
-    return { restTrackIds: context.tracks.map((track) => track.id) };
+    const pointedTrackId = readPointedTrackId(masked, slots, context);
+    return { restTrackIds: context.tracks.map((track) => track.id).filter((id) => id !== pointedTrackId) };
 }
