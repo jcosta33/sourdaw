@@ -27,6 +27,7 @@ import { trackStore } from '../../stores/trackStore';
 import { buildTimelineRenderModel } from '../../useCases/buildTimelineRenderModel';
 import { getTimelineSurfaceMinimumHeight } from '../../useCases/getTimelineSurfaceMinimumHeight';
 import { resolvePlayheadFollowScroll } from '../../useCases/resolvePlayheadFollowScroll';
+import { useThemeRevision } from '../hooks/useThemeRevision';
 import { useTimelineInteractions } from '../hooks/useTimelineInteractions';
 import { createTimelineRenderer } from '../renderers/createTimelineRenderer';
 
@@ -43,6 +44,8 @@ export const TimelineSurface = (): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const rendererRef = useRef<TimelineRenderer | null>(null);
+    const markDirtyRef = useRef<(() => void) | null>(null);
+    const themeRevision = useThemeRevision();
     const clipSelection = useStore(clipSelectionStore, defaultClipSelectionState);
     const marqueeSelection = clipSelection.marqueeSelection;
     const timelineView = useStoreSelector(timelineViewStore, (view) => view);
@@ -272,6 +275,7 @@ export const TimelineSurface = (): ReactElement => {
         const markDirty = () => {
             dirty = true;
         };
+        markDirtyRef.current = markDirty;
 
         const unsubTransport = transportStore.subscribe(markDirty);
         const unsubView = timelineViewStore.subscribe(markDirty);
@@ -405,6 +409,11 @@ export const TimelineSurface = (): ReactElement => {
         };
     }, []);
 
+    // A stopped timeline repaints only when marked dirty, and no store changes with the theme.
+    useEffect(() => {
+        markDirtyRef.current?.();
+    }, [themeRevision]);
+
     return (
         <div
             ref={containerRef}
@@ -427,12 +436,12 @@ export const TimelineSurface = (): ReactElement => {
                     align="center"
                     justify="center"
                     gap={2}
-                    className="absolute inset-0 z-10 bg-primary/10 border-2 border-dashed border-primary pointer-events-none"
+                    className="absolute inset-0 z-10 bg-lit/10 border-2 border-dashed border-lit pointer-events-none"
                     role="status"
                     aria-live="polite"
                 >
-                    <span className="text-sm font-medium text-primary">Drop audio or MIDI files here</span>
-                    <span className="text-xs text-primary/60">WAV, MP3, FLAC, AIFF, OGG, MIDI</span>
+                    <span className="text-sm font-medium text-lit">Drop audio or MIDI files here</span>
+                    <span className="text-xs text-text-secondary">WAV, MP3, FLAC, AIFF, OGG, MIDI</span>
                 </Stack>
             ) : null}
             {isImporting ? (
@@ -445,7 +454,7 @@ export const TimelineSurface = (): ReactElement => {
                     <Row gap={2} className="daw-floating-surface rounded-md px-4 py-2">
                         {/* Decorative spinner: only animate when the user has not
                             requested reduced motion (prefers-reduced-motion). */}
-                        <div className="size-4 motion-safe:animate-spin rounded-full border-2 border-primary border-t-transparent" />
+                        <div className="size-4 motion-safe:animate-spin rounded-full border-2 border-lit border-t-transparent" />
                         <span className="text-sm font-medium text-foreground">Importing audio…</span>
                     </Row>
                 </Row>
@@ -500,14 +509,14 @@ export const TimelineSurface = (): ReactElement => {
 
             {rubberBandStyle ? (
                 <div
-                    className="absolute border border-[var(--color-accent-cyan)]/60 bg-[var(--color-accent-cyan)]/10 pointer-events-none z-10"
+                    className="absolute border border-solid border-state-selection bg-state-selection/10 pointer-events-none z-10"
                     style={rubberBandStyle}
                 />
             ) : null}
 
             {marqueeStyle ? (
                 <div
-                    className="absolute border border-primary/60 bg-primary/10 pointer-events-none z-10"
+                    className="absolute border border-dashed border-lit bg-lit/10 pointer-events-none z-10"
                     style={marqueeStyle}
                 />
             ) : null}

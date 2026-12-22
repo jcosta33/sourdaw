@@ -512,6 +512,32 @@ describe('TimelineSurface', () => {
             act(() => setTrackHeight(previousMode));
         }
     });
+
+    it('repaints a paused timeline when the document theme changes', async () => {
+        const root = document.documentElement;
+        try {
+            scheduler.loop = null;
+            zoomHandlers.transportStoreRef.current?.set({ isPlaying: false });
+            renderWithTooltip(<TimelineSurface />);
+            await waitFor(() => expect(scheduler.loop).not.toBeNull());
+            const renderer = await vi.mocked(createTimelineRenderer).mock.results.at(-1)!.value;
+            act(() => scheduler.loop!());
+            vi.mocked(renderer.render).mockClear();
+            act(() => scheduler.loop!());
+            expect(renderer.render).not.toHaveBeenCalled();
+
+            act(() => {
+                root.classList.add('light');
+            });
+
+            await waitFor(() => {
+                act(() => scheduler.loop!());
+                expect(renderer.render).toHaveBeenCalled();
+            });
+        } finally {
+            root.classList.remove('light');
+        }
+    });
 });
 
 const makeClip = (overrides: Partial<Clip> = {}): Clip => ({

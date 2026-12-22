@@ -9,6 +9,8 @@ import { DawSwatchButton } from '#/components/daw/DawSwatchButton';
 import { Row, Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { cn } from '#/utils/Styles/cn';
+import { SIGNAL_LEFT_LINE_CLASS, SIGNAL_TINT_CLASS, signalColorStyle } from '#/utils/UI/signalTintStyle';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { MARKER_COLOR_PRESETS as MARKER_COLORS } from '../../models/ColorPalette';
@@ -224,6 +226,7 @@ export const MarkerLane = ({ pixelsPerBeat, scrollX }: MarkerLaneProps): ReactEl
                         className="absolute top-0 bottom-0 group"
                         key={marker.id}
                         style={{
+                            ...signalColorStyle(marker.color),
                             left: Math.max(0, left),
                             opacity: isDragging ? 0.7 : 1,
                             transition: isDragging ? 'none' : 'left 0.1s ease-out',
@@ -236,16 +239,20 @@ export const MarkerLane = ({ pixelsPerBeat, scrollX }: MarkerLaneProps): ReactEl
                         }}
                     >
                         <Stack
-                            className="h-full w-[2px] cursor-ew-resize hover:w-[4px] hover:-ml-[1px] transition-all"
-                            style={{ backgroundColor: marker.color }}
+                            className={cn(
+                                'h-full w-[2px] cursor-ew-resize hover:w-[4px] hover:-ml-[1px] transition-all',
+                                SIGNAL_LEFT_LINE_CLASS
+                            )}
                             onMouseDown={(event) => handleMarkerDragStartStable(event, marker)}
                         >
                             {null}
                         </Stack>
                         <Row
                             gap={1}
-                            className="rounded-sm px-1.5 py-0.5 cursor-grab active:cursor-grabbing hover:bg-white/10"
-                            style={{ backgroundColor: `${marker.color}33`, color: marker.color }}
+                            className={cn(
+                                'rounded-micro px-1.5 py-0.5 cursor-grab active:cursor-grabbing hover:brightness-110',
+                                SIGNAL_TINT_CLASS
+                            )}
                             onMouseDown={(event) => handleMarkerDragStartStable(event, marker)}
                         >
                             <Flag className="size-2.5" />
@@ -253,7 +260,7 @@ export const MarkerLane = ({ pixelsPerBeat, scrollX }: MarkerLaneProps): ReactEl
                                 <DawCompactInput
                                     ref={inputRef}
                                     size="micro"
-                                    className="h-3 min-w-[60px] border-0 bg-transparent px-0 text-[9px] font-medium text-current shadow-none focus-visible:ring-0"
+                                    className="h-4 min-w-[60px] border-0 bg-transparent px-0 text-[11px] leading-[14px] font-medium text-current shadow-none focus-visible:ring-0"
                                     value={editing.name}
                                     onChange={(event) => setEditing({ ...editing, name: event.target.value })}
                                     onBlur={commitRename}
@@ -268,7 +275,9 @@ export const MarkerLane = ({ pixelsPerBeat, scrollX }: MarkerLaneProps): ReactEl
                                     }}
                                 />
                             ) : (
-                                <span className="text-[9px] font-medium truncate max-w-[120px]">{marker.name}</span>
+                                <span className="text-[11px] leading-[14px] font-medium truncate max-w-[120px]">
+                                    {marker.name}
+                                </span>
                             )}
                         </Row>
                     </Row>

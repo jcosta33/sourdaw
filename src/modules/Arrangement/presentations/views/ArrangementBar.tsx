@@ -9,6 +9,7 @@ import { Row } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { cn } from '#/utils/Styles/cn';
+import { SIGNAL_TINT_CLASS, SIGNAL_TOP_LINE_CLASS, signalColorStyle } from '#/utils/UI/signalTintStyle';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { SECTION_COLORS } from '../../models/ColorPalette';
@@ -345,13 +346,14 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX }: ArrangementBarProps):
                     <Row
                         key={section.id}
                         className={cn(
-                            'absolute top-0.5 bottom-0.5 rounded-sm overflow-hidden',
-                            'border border-white/10'
+                            'absolute top-0.5 bottom-0.5 rounded-micro overflow-hidden',
+                            SIGNAL_TINT_CLASS,
+                            SIGNAL_TOP_LINE_CLASS
                         )}
                         style={{
+                            ...signalColorStyle(color),
                             left: Math.max(0, left),
                             width: left < 0 ? width + left : width,
-                            backgroundColor: color,
                             cursor: getCursorForSection(section),
                             opacity: isDragging ? 0.7 : 1,
                             transition: isDragging ? 'none' : undefined,
@@ -368,14 +370,14 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX }: ArrangementBarProps):
                     >
                         {/* Left resize handle visual */}
                         <div
-                            className="absolute left-0 top-0 bottom-0 w-[3px] hover:bg-white/20 transition-colors"
+                            className="absolute left-0 top-0 bottom-0 w-[3px] hover:bg-text-primary/20 transition-colors"
                             style={{ cursor: 'col-resize' }}
                         />
                         {isEditing ? (
                             <DawCompactInput
                                 ref={inputRef}
                                 size="micro"
-                                className="h-full w-full border-0 bg-transparent px-1.5 text-[10px] font-medium text-white shadow-none focus-visible:ring-0"
+                                className="h-full w-full border-0 bg-transparent px-1.5 text-[11px] font-medium text-current shadow-none focus-visible:ring-0"
                                 value={editing.name}
                                 onChange={(event) => setEditing({ ...editing, name: event.target.value })}
                                 onBlur={commitRename}
@@ -390,13 +392,13 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX }: ArrangementBarProps):
                                 }}
                             />
                         ) : (
-                            <span className="text-[10px] text-white/90 font-medium px-1.5 truncate">
+                            <span className="text-[11px] leading-[17px] font-medium px-1.5 truncate">
                                 {section.name}
                             </span>
                         )}
                         {/* Right resize handle visual */}
                         <div
-                            className="absolute right-0 top-0 bottom-0 w-[3px] hover:bg-white/20 transition-colors"
+                            className="absolute right-0 top-0 bottom-0 w-[3px] hover:bg-text-primary/20 transition-colors"
                             style={{ cursor: 'col-resize' }}
                         />
                     </Row>
@@ -404,7 +406,9 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX }: ArrangementBarProps):
             })}
             {sections.length === 0 ? (
                 <Row justify="center" className="h-full">
-                    <DawInlineHint>Right-click to add arrangement sections</DawInlineHint>
+                    <DawInlineHint className="py-0 text-[11px] leading-4 text-text-tertiary">
+                        Right-click to add arrangement sections
+                    </DawInlineHint>
                 </Row>
             ) : null}
             {contextMenu.kind !== 'none' ? (

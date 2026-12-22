@@ -285,7 +285,8 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
         render(<TimelineMinimap height={28} />);
 
         expect(labelFillStyles).toEqual(['#123456', '#123456']);
-        expect(measuredLabelFonts).toEqual(['9px sans-serif', '9px sans-serif']);
+        const labelFont = '450 11px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
+        expect(measuredLabelFonts).toEqual([labelFont, labelFont]);
     });
 
     it('repaints section labels on a document theme change without resizing', async () => {
@@ -358,7 +359,8 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
         render(<TimelineMinimap height={28} />);
 
         expect(context.fillText).not.toHaveBeenCalled();
-        expect(context.moveTo).toHaveBeenCalledTimes(49);
+        // Two boundaries per section; the view frame is the one strokeRect below.
+        expect(context.moveTo).toHaveBeenCalledTimes(48);
         expect(context.strokeRect).toHaveBeenCalledTimes(1);
     });
 

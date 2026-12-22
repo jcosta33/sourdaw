@@ -1,9 +1,10 @@
-import { render, fireEvent, act } from '@testing-library/react';
+import { render, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { playheadPositionRef } from '#/modules/Transport/stores';
 import { disableLooping, seekPlayhead, setLoopRegion } from '#/modules/Transport/useCases';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { cancelActiveTimelineGesture } from '../../../useCases/timelineInteractions/cancelActiveTimelineGesture';
 import { BeatRulerBar } from '../BeatRulerBar';
@@ -234,5 +235,38 @@ describe('BeatRulerBar', () => {
 
         unmount();
         expect(animationScheduler.unregister).toHaveBeenCalled();
+    });
+
+    it('draws the loop as a lit top line with end handles, and repaints it when the theme changes', async () => {
+        snapshots.transport = { ...snapshots.transport, isLooping: true, loopStart: 4, loopEnd: 8 };
+        const root = document.documentElement;
+        root.style.setProperty('--color-lit', '#abcdef');
+        resetResolvedTokenCache();
+        const context = document.createElement('canvas').getContext('2d')!;
+        const fills: { rectangle: number[]; style: unknown }[] = [];
+        const fillSpy = vi.spyOn(context, 'fillRect').mockImplementation((...rectangle) => {
+            fills.push({ rectangle, style: context.fillStyle });
+        });
+
+        try {
+            render(<BeatRulerBar />);
+            for (const rectangle of [
+                [48, 0, 48, 2],
+                [48, 0, 2, 18],
+                [94, 0, 2, 18],
+            ]) {
+                expect(fills).toContainEqual({ rectangle, style: '#abcdef' });
+            }
+
+            fills.length = 0;
+            act(() => {
+                root.style.setProperty('--color-lit', '#123456');
+            });
+            await waitFor(() => expect(fills).toContainEqual({ rectangle: [48, 0, 48, 2], style: '#123456' }));
+        } finally {
+            fillSpy.mockRestore();
+            root.style.removeProperty('--color-lit');
+            resetResolvedTokenCache();
+        }
     });
 });

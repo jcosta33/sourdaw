@@ -302,7 +302,10 @@ describe('the mounted ruler follows committed meter-map history', () => {
         expect(inserted.raw.tracks.tracks[0]?.clips[0]?.startBeat).toBe(10);
         expect(inserted.projected.tracks?.tracks[0]?.clips[0]?.startBeat).toBe(10);
         await expectFreshBar(cursor, 3, 12);
-        expect(paints.at(-1)?.rectangles).toContainEqual({ x: 48, width: 24, style: 'rgba(255, 255, 255, 0.025)' });
+        // The bar the insert opens: its number, and a full-height line at each end of the inserted span.
+        expect(paints.at(-1)?.labels).toContainEqual({ text: '2', x: 51, y: 11 });
+        expect(paints.at(-1)?.lines).toContainEqual({ x: 48, y: 0, endX: 48, endY: 18 });
+        expect(paints.at(-1)?.lines).toContainEqual({ x: 72, y: 0, endX: 72, endY: 18 });
         const undoCursor = paints.length;
         await act(async () => {
             await undo();
@@ -369,7 +372,7 @@ describe('the mounted ruler follows committed meter-map history', () => {
         expect(paints.at(-1)?.lines).toContainEqual({ x: 160, y: 11, endX: 160, endY: 18 });
     });
 
-    it('keeps the wide hint and left-clipped bar shading in CSS coordinates', async () => {
+    it('draws left-clipped bar lines in CSS coordinates and no hint text', async () => {
         timelineViewStore.set({ scrollX: 66, scrollY: 0, pixelsPerBeat: 12, autoScrollEnabled: true });
         timeSignatureMapStore.set({
             changes: [
@@ -379,11 +382,8 @@ describe('the mounted ruler follows committed meter-map history', () => {
         });
         mountRuler();
         await expectFreshBar(0, 3, 10);
-        expect(paints.at(-1)?.rectangles).toContainEqual({ x: -18, width: 24, style: 'rgba(255, 255, 255, 0.025)' });
-        expect(paints.at(-1)?.labels).toContainEqual({
-            text: 'Drag to set loop region · Click to move playhead',
-            x: 210,
-            y: 14,
-        });
+        expect(paints.at(-1)?.lines).toContainEqual({ x: -18, y: 0, endX: -18, endY: 18 });
+        expect(paints.at(-1)?.lines).toContainEqual({ x: 6, y: 0, endX: 6, endY: 18 });
+        expect(paints.at(-1)?.labels.some(({ text }) => text.startsWith('Drag'))).toBe(false);
     });
 });

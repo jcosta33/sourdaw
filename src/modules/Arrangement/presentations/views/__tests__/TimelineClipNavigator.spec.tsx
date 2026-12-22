@@ -162,10 +162,13 @@ describe('TimelineClipNavigator', () => {
         expect(activeOption(listbox)).toHaveAccessibleName(/Fill, Drums, MIDI clip, start beat 8, end beat 10/);
         expect(clipSelectionStore.value?.selectedClipIds).toEqual([]);
         expect(within(listbox).getByRole('option', { name: /Fill/ })).toHaveAttribute('aria-selected', 'false');
+        expect(within(listbox).getByText(/Fill/)).not.toHaveClass('text-lit');
 
         fireEvent.keyDown(listbox, { key: ' ' });
         expect(clipSelectionStore.value?.selectedClipIds).toEqual(['fill']);
         expect(within(listbox).getByRole('option', { name: /Fill/ })).toHaveAttribute('aria-selected', 'true');
+        // Selection is visible on its own, beside the tinted ground of the active row.
+        expect(within(listbox).getByText(/Fill/)).toHaveClass('text-lit');
         expect(screen.getByRole('status')).toHaveTextContent(/Selected Fill, Drums.*start beat 8, end beat 10/);
 
         fireEvent.keyDown(listbox, { key: 'Home' });

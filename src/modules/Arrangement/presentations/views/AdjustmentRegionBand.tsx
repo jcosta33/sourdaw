@@ -6,6 +6,8 @@ import type {
 } from 'react';
 
 import { Button } from '#/components/ui/button';
+import { cn } from '#/utils/Styles/cn';
+import { SIGNAL_TINT_CLASS } from '#/utils/UI/signalTintStyle';
 
 import { MIN_REGION_BEATS, type RegionEdge } from './adjustmentLayerKeyboard';
 
@@ -46,7 +48,7 @@ export const AdjustmentRegionBand = ({
     const rangeLabel = `${liveRegion.startBeat.toFixed(2)} to ${liveRegion.endBeat.toFixed(2)}`;
     const { borderColor, ...cellStyle } = style;
     return (
-        <div role="gridcell" className="absolute top-0 bottom-0 rounded-sm" style={cellStyle}>
+        <div role="gridcell" className={cn('absolute top-0 bottom-0 rounded-sm', SIGNAL_TINT_CLASS)} style={cellStyle}>
             {/* The band body, edges and fades each open the region's menu and inspector. The cell is handler-free
                 so a click on it focuses the layer row, and so owns no border box that those elements do not cover. */}
             <Button
@@ -71,7 +73,7 @@ export const AdjustmentRegionBand = ({
                 aria-valuemin={0}
                 aria-valuemax={liveRegion.endBeat - MIN_REGION_BEATS}
                 aria-valuetext={`Beat ${liveRegion.startBeat.toFixed(2)}`}
-                className="absolute left-0 top-0 bottom-0 w-1 cursor-ew-resize bg-white/40 outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
+                className="absolute left-0 top-0 bottom-0 w-1 cursor-ew-resize bg-text-primary/40 outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
                 onContextMenu={onContextMenu}
                 onDoubleClick={onDoubleClick}
                 onMouseDown={(e) => onDragStart(e, 'resizeStart')}
@@ -85,7 +87,7 @@ export const AdjustmentRegionBand = ({
                 aria-valuenow={liveRegion.endBeat}
                 aria-valuemin={liveRegion.startBeat + MIN_REGION_BEATS}
                 aria-valuetext={`Beat ${liveRegion.endBeat.toFixed(2)}`}
-                className="absolute right-0 top-0 bottom-0 w-1 cursor-ew-resize bg-white/40 outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
+                className="absolute right-0 top-0 bottom-0 w-1 cursor-ew-resize bg-text-primary/40 outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
                 onContextMenu={onContextMenu}
                 onDoubleClick={onDoubleClick}
                 onMouseDown={(e) => onDragStart(e, 'resizeEnd')}
@@ -151,7 +153,7 @@ const FadeTriangles = ({
                     preserveAspectRatio="none"
                     aria-hidden="true"
                 >
-                    <polygon points={`0,20 ${fadeInPx},20 ${fadeInPx},0`} fill="rgba(255,255,255,0.18)" />
+                    <polygon points={`0,20 ${fadeInPx},20 ${fadeInPx},0`} className="fill-text-primary/20" />
                 </svg>
             ) : null}
             {fadeOutPx > 0 ? (
@@ -164,7 +166,7 @@ const FadeTriangles = ({
                     preserveAspectRatio="none"
                     aria-hidden="true"
                 >
-                    <polygon points={`0,20 ${fadeOutPx},20 0,0`} fill="rgba(255,255,255,0.18)" />
+                    <polygon points={`0,20 ${fadeOutPx},20 0,0`} className="fill-text-primary/20" />
                 </svg>
             ) : null}
             <div
@@ -172,7 +174,7 @@ const FadeTriangles = ({
                 aria-label="Fade in"
                 aria-valuenow={liveFade.fadeInBeats}
                 tabIndex={-1}
-                className="absolute top-0 cursor-col-resize bg-white/80"
+                className="absolute top-0 cursor-col-resize bg-text-primary/80"
                 style={{
                     left: Math.max(0, fadeInPx - FADE_HANDLE_SIZE / 2),
                     width: FADE_HANDLE_SIZE,
@@ -188,7 +190,7 @@ const FadeTriangles = ({
                 aria-label="Fade out"
                 aria-valuenow={liveFade.fadeOutBeats}
                 tabIndex={-1}
-                className="absolute top-0 cursor-col-resize bg-white/80"
+                className="absolute top-0 cursor-col-resize bg-text-primary/80"
                 style={{
                     right: Math.max(0, fadeOutPx - FADE_HANDLE_SIZE / 2),
                     width: FADE_HANDLE_SIZE,

@@ -10,51 +10,66 @@ import {
     getTimelineRulerGrid,
 } from '#/modules/Transport/useCases';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
+import { resolveToken } from '#/utils/UI/resolveToken';
+import { UNSTYLED_TOKEN_COLOR } from '#/utils/UI/unstyledTokenColor';
 
 import { timelineViewStore, type TimelineViewState } from '../../stores/timelineViewStore';
 import { registerTimelineGestureCanceler } from '../../useCases/timelineInteractions/registerTimelineGestureCanceler';
+import { useThemeRevision } from '../hooks/useThemeRevision';
 
 import { TimelineChromeSurface } from './TimelineChromeSurface';
 
 export const BEAT_RULER_HEIGHT = 18;
 const EMPTY_METER_MAP = { changes: [] };
 
+type RulerInk = {
+    top: string;
+    bottom: string;
+    barLine: string;
+    beatLine: string;
+    strongLabel: string;
+    label: string;
+    lit: string;
+    seam: string;
+};
+
+const readRulerInk = (): RulerInk => ({
+    top: resolveToken('--surface-base', UNSTYLED_TOKEN_COLOR),
+    bottom: resolveToken('--color-bg-recess', UNSTYLED_TOKEN_COLOR),
+    barLine: resolveToken('--color-timeline-grid-bar', UNSTYLED_TOKEN_COLOR),
+    beatLine: resolveToken('--color-timeline-grid-beat', UNSTYLED_TOKEN_COLOR),
+    strongLabel: resolveToken('--color-text-secondary', UNSTYLED_TOKEN_COLOR),
+    label: resolveToken('--color-text-tertiary', UNSTYLED_TOKEN_COLOR),
+    lit: resolveToken('--color-lit', UNSTYLED_TOKEN_COLOR),
+    seam: resolveToken('--color-border-soft', UNSTYLED_TOKEN_COLOR),
+});
+
+function drawLine(ctx: CanvasRenderingContext2D, x: number, fromY: number, toY: number, color: string): void {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x, fromY);
+    ctx.lineTo(x, toY);
+    ctx.stroke();
+}
+
 function drawTimelineGrid(
     ctx: CanvasRenderingContext2D,
     grid: ReturnType<typeof getTimelineRulerGrid>,
     viewportStartBeat: number,
-    pixelsPerBeat: number
+    pixelsPerBeat: number,
+    ink: RulerInk
 ): void {
     const h = BEAT_RULER_HEIGHT;
-    ctx.font = '500 9px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
+    ctx.font = '400 11px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
     for (const piece of grid) {
         const bar = piece.bar - 1;
         const barX = (piece.startBeat - viewportStartBeat) * pixelsPerBeat;
         const barPixels = piece.nominalBeats * pixelsPerBeat;
         const labelEvery = barPixels < 40 ? Math.ceil(40 / barPixels) : 1;
-        if (bar % 2 === 1) {
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.025)';
-            ctx.fillRect(barX, 0, (piece.endBeat - piece.startBeat) * pixelsPerBeat, h);
-        }
-        const is4BarBoundary = bar % 4 === 0;
-        const is8BarBoundary = bar % 8 === 0;
-        let lineAlpha = '0.12';
-        let labelAlpha = '0.35';
-        if (is8BarBoundary) {
-            lineAlpha = '0.35';
-            labelAlpha = '0.7';
-        } else if (is4BarBoundary) {
-            lineAlpha = '0.25';
-            labelAlpha = '0.55';
-        }
-        ctx.strokeStyle = `rgba(255, 255, 255, ${lineAlpha})`;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(barX, 0);
-        ctx.lineTo(barX, h);
-        ctx.stroke();
+        drawLine(ctx, barX, 0, h, ink.barLine);
         if (bar % labelEvery === 0 && bar >= 0) {
-            ctx.fillStyle = `rgba(224, 224, 224, ${labelAlpha})`;
+            ctx.fillStyle = bar % 4 === 0 ? ink.strongLabel : ink.label;
             ctx.fillText(String(piece.bar), barX + 3, 11);
         }
         if (barPixels <= 25) {
@@ -64,12 +79,7 @@ function drawTimelineGrid(
             const beatX = (tick.beat - viewportStartBeat) * pixelsPerBeat;
             const isHalf = tick.index === Math.floor(piece.numerator / 2);
             const tickH = isHalf ? 7 : 4;
-            ctx.strokeStyle = isHalf ? 'rgba(255, 255, 255, 0.12)' : 'rgba(255, 255, 255, 0.07)';
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(beatX, h - tickH);
-            ctx.lineTo(beatX, h);
-            ctx.stroke();
+            drawLine(ctx, beatX, h - tickH, h, isHalf ? ink.barLine : ink.beatLine);
         }
     }
 }
@@ -83,17 +93,13 @@ export const BeatRulerBar = (): React.ReactElement => {
     /** Active scrub drag (R-B6): normal drag scrubs the playhead without setting a loop. */
     const scrubDragRef = useRef<boolean>(false);
     /**
-     * §182.1 — per-canvas cache of last-seen dimensions + the background
-     * gradient for that height, so the rAF draw loop doesn't
-     * re-instantiate the same LinearGradient every frame and doesn't
-     * reset the canvas backing store + DPR scale when nothing changed.
+     * §182.1 — per-canvas cache of last-seen dimensions, so the rAF draw loop
+     * doesn't reset the canvas backing store + DPR scale when nothing changed.
      */
-    const canvasCacheRef = useRef<{
-        cssWidth: number;
-        cssHeight: number;
-        dpr: number;
-        bgGradient: CanvasGradient;
-    } | null>(null);
+    const canvasCacheRef = useRef<{ cssWidth: number; cssHeight: number; dpr: number } | null>(null);
+    /** The background gradient and the two token colours it was built from. */
+    const gradientCacheRef = useRef<{ top: string; bottom: string; gradient: CanvasGradient } | null>(null);
+    const themeRevision = useThemeRevision();
 
     const defaultTimelineView: TimelineViewState = {
         scrollX: 0,
@@ -123,25 +129,27 @@ export const BeatRulerBar = (): React.ReactElement => {
         const w = canvas.offsetWidth;
         const h = BEAT_RULER_HEIGHT;
 
-        // §182.1 — only resize the backing store + recompute the DPR
-        // scale + rebuild the background gradient when the dimensions
-        // actually change. Per-frame this is a cache hit.
+        // §182.1 — only resize the backing store and recompute the DPR scale
+        // when the dimensions actually change. Per-frame this is a cache hit.
         const cache = canvasCacheRef.current;
-        let bgGrad: CanvasGradient;
         if (!cache || cache.cssWidth !== w || cache.cssHeight !== h || cache.dpr !== dpr) {
             canvas.width = w * dpr;
             canvas.height = h * dpr;
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-            bgGrad.addColorStop(0, '#151518');
-            bgGrad.addColorStop(1, '#111114');
-            canvasCacheRef.current = { cssWidth: w, cssHeight: h, dpr, bgGradient: bgGrad };
-        } else {
-            bgGrad = cache.bgGradient;
+            canvasCacheRef.current = { cssWidth: w, cssHeight: h, dpr };
         }
 
-        // Background — subtle gradient for depth
-        ctx.fillStyle = bgGrad;
+        const ink = readRulerInk();
+        let background = gradientCacheRef.current;
+        if (!background || background.top !== ink.top || background.bottom !== ink.bottom) {
+            const gradient = ctx.createLinearGradient(0, 0, 0, h);
+            gradient.addColorStop(0, ink.top);
+            gradient.addColorStop(1, ink.bottom);
+            background = { top: ink.top, bottom: ink.bottom, gradient };
+            gradientCacheRef.current = background;
+        }
+
+        ctx.fillStyle = background.gradient;
         ctx.fillRect(0, 0, w, h);
 
         // Loop region — during drag, use ephemeral preview ref to avoid flooding transportStore
@@ -151,10 +159,8 @@ export const BeatRulerBar = (): React.ReactElement => {
         if (effectiveIsLooping && effectiveLoopEnd > effectiveLoopStart) {
             const lx = effectiveLoopStart * pixelsPerBeat - scrollX;
             const lw = (effectiveLoopEnd - effectiveLoopStart) * pixelsPerBeat;
-            ctx.fillStyle = 'rgba(74, 144, 217, 0.15)';
-            ctx.fillRect(lx, 0, lw, h);
-            // Loop region handles — accent blue
-            ctx.fillStyle = 'rgba(74, 144, 217, 0.65)';
+            ctx.fillStyle = ink.lit;
+            ctx.fillRect(lx, 0, lw, 2);
             ctx.fillRect(lx, 0, 2, h);
             ctx.fillRect(lx + lw - 2, 0, 2, h);
         }
@@ -168,41 +174,28 @@ export const BeatRulerBar = (): React.ReactElement => {
             defaultNumerator: transport.timeSignatureNumerator,
             defaultDenominator: transport.timeSignatureDenominator,
         });
-        drawTimelineGrid(ctx, grid, viewportStartBeat, pixelsPerBeat);
+        drawTimelineGrid(ctx, grid, viewportStartBeat, pixelsPerBeat, ink);
 
         // Playhead marker — clean triangular indicator
         const phX = (playhead - viewportStartBeat) * pixelsPerBeat;
         if (phX >= 0 && phX <= w) {
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+            ctx.fillStyle = ink.lit;
             ctx.beginPath();
             ctx.moveTo(phX - 4, 0);
             ctx.lineTo(phX + 4, 0);
             ctx.lineTo(phX, 7);
             ctx.closePath();
             ctx.fill();
-
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(phX, 7);
-            ctx.lineTo(phX, h);
-            ctx.stroke();
+            drawLine(ctx, phX, 7, h, ink.lit);
         }
 
         // Bottom border — crisp separator
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+        ctx.strokeStyle = ink.seam;
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(0, h - 0.5);
         ctx.lineTo(w, h - 0.5);
         ctx.stroke();
-
-        // Hint text on first load (only if no loop region)
-        if (!effectiveIsLooping && w > 200) {
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
-            ctx.font = '8px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
-            ctx.fillText('Drag to set loop region · Click to move playhead', w / 2 - 90, h - 4);
-        }
     };
 
     // Continuous playhead redraw via rAF — reads from the non-reactive ref
@@ -226,6 +219,13 @@ export const BeatRulerBar = (): React.ReactElement => {
             drawRuler(el);
         }
     };
+
+    // A stopped ruler has no frame loop, so a theme change repaints it here.
+    useEffect(() => {
+        if (canvasRef.current) {
+            drawRuler(canvasRef.current);
+        }
+    }, [themeRevision]);
 
     // Redraw on discrete state change (non-playhead)
     if (canvasRef.current) {

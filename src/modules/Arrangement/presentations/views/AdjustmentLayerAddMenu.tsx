@@ -139,7 +139,7 @@ export const AdjustmentLayerAddMenu = ({ onCreate }: AdjustmentLayerAddMenuProps
                 variant="bare"
                 size="bare"
                 type="button"
-                className="flex items-center gap-1 rounded-sm px-1.5 py-0.5 hover:bg-white/10"
+                className="flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-text-secondary hover:bg-surface-raised hover:text-text-primary"
                 ref={addMenuTriggerRef}
                 onMouseDown={(event) => {
                     if (addMenuAnchor) {
