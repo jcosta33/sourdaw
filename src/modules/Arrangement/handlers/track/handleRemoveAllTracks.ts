@@ -85,6 +85,10 @@ function restoreSurvivorRoutingOnce(
 
 export const handleRemoveAllTracks = createHandler<'removeAllTracks'>({
     execute: (action, context) => {
+        // A replay that removed nothing would return the entry to `past` with the first removal's snapshot.
+        if (context?.replaysRecordedHistory === true && getRemovableTracks().length === 0) {
+            return { status: 'conflict' };
+        }
         const state = getTrackStoreState();
         if (!state || state.tracks.length === 0) {
             return { status: 'no-write' };
@@ -186,7 +190,8 @@ export const handleRemoveAllTracks = createHandler<'removeAllTracks'>({
             redoAction: alpha,
         };
     },
-    isNoop: () => getRemovableTracks().length === 0,
+    // A replay must reach `execute`, which refuses it; a no-op would count it as applied.
+    isNoop: (_action, context) => context?.replaysRecordedHistory !== true && getRemovableTracks().length === 0,
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
     undoable: true,

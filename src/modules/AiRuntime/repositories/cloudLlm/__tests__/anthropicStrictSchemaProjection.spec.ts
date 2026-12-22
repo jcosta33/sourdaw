@@ -286,6 +286,61 @@ describe('projectAnthropicStrictToolSchema', () => {
         }
     );
 
+    it('moves a type beside oneOf into the branches that state none, leaving the description on the parent', () => {
+        const schema = tool({
+            type: 'object',
+            properties: {
+                mode: {
+                    type: 'string',
+                    description: 'How to apply it.',
+                    oneOf: [{ const: 'replace', description: 'Replace it.' }, { const: 'merge' }],
+                },
+            },
+            required: ['mode'],
+        });
+
+        const projected = projectAnthropicStrictToolSchema(schema);
+
+        expect(projected.function.parameters.properties.mode).toEqual({
+            description: 'How to apply it.',
+            anyOf: [
+                { type: 'string', const: 'replace', description: 'Replace it.' },
+                { type: 'string', const: 'merge' },
+            ],
+        });
+    });
+
+    it('keeps the type a branch already states when a type sits beside anyOf', () => {
+        const schema = tool({
+            type: 'object',
+            properties: { value: { type: 'number', anyOf: [{ type: 'integer' }, { const: 0.5 }] } },
+            required: ['value'],
+        });
+
+        const projected = projectAnthropicStrictToolSchema(schema);
+
+        expect(projected.function.parameters.properties.value).toEqual({
+            anyOf: [{ type: 'integer' }, { type: 'number', const: 0.5 }],
+        });
+    });
+
+    it('keeps the type, properties and closed shape of an object node that carries anyOf', () => {
+        const schema = tool({
+            type: 'object',
+            properties: { id: { type: 'string' } },
+            required: [],
+            anyOf: [{ required: ['id'] }],
+        });
+
+        const projected = projectAnthropicStrictToolSchema(schema);
+
+        expect(projected.function.parameters).toMatchObject({
+            type: 'object',
+            properties: { id: { type: 'string' } },
+            additionalProperties: false,
+        });
+    });
+
     it('projects the full production planning catalog without throwing or leaving a bound keyword', () => {
         const catalog = getPlanningProviderToolSchemas();
         expect(catalog.length).toBeGreaterThan(0);

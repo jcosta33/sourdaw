@@ -47,7 +47,7 @@ skips `Gate` can pass a red head (a `pull_request_review` trigger did, in produc
   The assertion requires successful scope and validation; cancelled or unexpectedly skipped checks fail. Do not add a
   trigger to this file, and do not rename `gate`. A later event in the same concurrency group
   cancels the in-progress run, and that cancelled `Gate` fails; a new push is that event.
-- `.github/workflows/validation.yml` runs types, lint, boundaries, unit matrix, build, Rust,
+- `.github/workflows/validation.yml` runs types, lint, boundaries, build, Rust,
   native checks, release inventory, PR diff secret scanning and dependency review
   for every non-draft pull request. It runs no macOS native addon parity proof: that belongs to
   Nightly's `native-parity` job, which builds the addon, requires the artifact the parity specs
@@ -58,7 +58,8 @@ skips `Gate` can pass a red head (a `pull_request_review` trigger did, in produc
   security-extended job is the only CodeQL producer, so findings for pull-request changes are detected
   after merge. Full-history secret scanning remains in the nightly.
 - `.github/workflows/nightly.yml` owns the schedule and dispatch events: the full train and the
-  nightly failure report. It owns the full end-to-end train and the Browser AI WebGPU hardware
+  nightly failure report. It owns the complete unit suite, its coverage collection and aggregate
+  (required by `deploy-web` and `nightly-report`), the full end-to-end train and the Browser AI WebGPU hardware
   proof, which gate the production deploy, and the macOS native addon parity proof
   (`native-parity` builds the addon, requires the artifact the parity specs probe for, and runs
   those specs), which the nightly failure report observes without blocking deploy. It is the only
@@ -314,7 +315,7 @@ must change, then rewrite and verify the manifest. PR CI checks committed WASM f
 
 - **Agent evidence manifest**: `evidence/agent-campaign/manifest.json` pins the SHA-256 of every
   fixture its suites read, and `scripts/__tests__/agentCampaignHarness.spec.ts` fails in the
-  pull request's unit validation when a pinned file changes. `pnpm evidence:gate --manifest evidence/agent-campaign/manifest.json`
+  pull request's static validation when a pinned file changes. `pnpm evidence:gate --manifest evidence/agent-campaign/manifest.json`
   lists stale digests; regenerate with
   `pnpm evidence:gate --manifest evidence/agent-campaign/manifest.json --write` and commit the
   rewrite.
