@@ -260,11 +260,14 @@ describe('LUFSMeter — canvas painting', () => {
         expect(targetOp).toMatchObject({ kind: 'stroke', y: 34.5 });
     });
 
-    it('paints the dB scale labels after the target line so the line never crosses them', () => {
+    it('clears the target line from behind the dB scale labels', () => {
         const { ops } = drawFrame();
         const targetIndex = ops.findIndex((op) => op.kind === 'stroke' && op.dash.length === 2);
         const labelIndex = ops.findIndex((op) => op.kind === 'fillText' && op.text === '-12');
+        // Default width 48: the 20px backing rect ends 2px short of the right edge, where labels are right-aligned.
+        const maskIndex = ops.findIndex((op) => op.kind === 'fillRect' && op.x === 48 - 2 - 20 && op.width === 20);
         expect(labelIndex).toBeGreaterThan(-1);
-        expect(labelIndex).toBeGreaterThan(targetIndex);
+        expect(maskIndex).toBeGreaterThan(targetIndex);
+        expect(maskIndex).toBeLessThan(labelIndex);
     });
 });

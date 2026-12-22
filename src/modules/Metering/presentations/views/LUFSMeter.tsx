@@ -37,6 +37,8 @@ const MIN_LABEL_GAP_PX = 13;
 const SCALE_LABEL_OFFSET_PX = 1;
 /** Font size of SCREEN_LABEL_FONT, used as the label's height. */
 const SCALE_LABEL_HEIGHT_PX = 11;
+/** Width of the bed-coloured patch behind a scale label, wide enough for "-60". */
+const SCALE_LABEL_WIDTH_PX = 20;
 const BAR_WIDTH_PX = 10;
 const MOMENTARY_BAR_X_PX = 2;
 const SHORT_TERM_BAR_X_PX = 14;
@@ -270,14 +272,18 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
 
             // Scale labels after the target line so its dashes never cross a label
             ctx.font = SCREEN_LABEL_FONT;
-            ctx.fillStyle = screenColor.label();
             ctx.textAlign = 'right';
             ctx.textBaseline = 'top';
+            const labelX = drawWidth - 2;
             for (let db = maxLUFS; db >= minLUFS; db -= GRID_STEP_DB) {
                 const labelY = Math.round(lufsToY(db)) + SCALE_LABEL_OFFSET_PX;
                 const labelFits = labelY + SCALE_LABEL_HEIGHT_PX <= plotHeight;
                 if (db % labelStepDb === 0 && labelFits) {
-                    ctx.fillText(`${db}`, drawWidth - 2, labelY);
+                    // fillText does not clear, so a bed patch hides the target dashes behind the glyphs.
+                    ctx.fillStyle = screenColor.bed();
+                    ctx.fillRect(labelX - SCALE_LABEL_WIDTH_PX, labelY, SCALE_LABEL_WIDTH_PX, SCALE_LABEL_HEIGHT_PX);
+                    ctx.fillStyle = screenColor.label();
+                    ctx.fillText(`${db}`, labelX, labelY);
                 }
             }
 
