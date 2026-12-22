@@ -121,6 +121,17 @@ export type ProjectSnapshotCapture =
     | { status: 'captured'; snapshot: ProjectSnapshot }
     | { status: 'refused'; reason: 'needs-repair' | 'not-ready' | 'changed' };
 
+/** The live stores a snapshot cannot be built without, as read together. */
+type ProjectSources = {
+    tracks: TrackStoreState;
+    transport: NonNullable<typeof transportStore.value>;
+    automation: NonNullable<typeof automationStore.value>;
+    midi: NonNullable<typeof midiStore.value>;
+    project: NonNullable<typeof projectStore.value>;
+    projectId: ProjectData['meta']['projectId'];
+    arrState: ArrangementStoreState;
+};
+
 /** The arrangement list as the file holds it. Save has already synced the active
  * entry into the document; anyone else gets it read from the live stores here,
  * without writing the project. */
@@ -131,9 +142,12 @@ function readArrangements(
     if (preparedRevision !== undefined) {
         return state.arrangements;
     }
-    return state.arrangements.map((arrangement) =>
-        arrangement.id === state.activeArrangementId ? takeSnapshot(arrangement.id, arrangement.name) : arrangement
-    );
+    return state.arrangements.map((arrangement) => {
+        if (arrangement.id === state.activeArrangementId) {
+            return takeSnapshot(arrangement.id, arrangement.name);
+        }
+        return arrangement;
+    });
 }
 
 function snapshotUpdatedAt(preparedRevision: string | undefined, updatedAt: number): number {
@@ -153,48 +167,12 @@ function serializeProjectRouting(): Pick<ProjectData, 'version' | 'sidechainRout
     };
 }
 
-/**
- * Read the live module stores into the canonical {@link ProjectData} shape —
- * the single source of truth for the `.sourdaw` export *and* the per-project
- * flat-JSON save snapshot the recent-projects read path consumes, and exactly
- * the shape `hydrateModuleStoresFromProjectData` consumes.
- *
- * Synchronous on purpose: every section is read in one turn, so no edit can
- * land between two of them.
- */
-export function captureProjectSnapshot(preparedRevision?: string): ProjectSnapshotCapture {
-    if (agentProjectRepairStateStore.value !== null) {
-        return { status: 'refused', reason: 'needs-repair' };
-    }
-    flushAutomergeStorageWrites();
-    const snapshotRevision = captureProjectRevision();
-    if (preparedRevision !== undefined && snapshotRevision !== preparedRevision) {
-        return { status: 'refused', reason: 'changed' };
-    }
-
-    const tracks = trackStore.value;
-    const transport = transportStore.value;
-    const automation = automationStore.value;
-    const midi = midiStore.value;
-    const project = projectStore.value;
-    const arrState = arrangementStore.value;
-
-    if (
-        !tracks ||
-        !transport ||
-        !automation ||
-        !midi ||
-        !project ||
-        !arrState ||
-        project.identityMigrationPending ||
-        !isCanonicalProjectId(project.projectId)
-    ) {
-        return { status: 'refused', reason: 'not-ready' };
-    }
-    const arrangements = readArrangements(arrState, preparedRevision);
-
-    // Collect all audioBufferIds referenced by the project (current track state
-    // and every arrangement, including non-active ones).
+/** Collect all audioBufferIds referenced by the project (current track state
+ * and every arrangement, including non-active ones). */
+function collectReferencedBufferIds(
+    tracks: TrackStoreState,
+    arrangements: ArrangementStoreState['arrangements']
+): Pick<ProjectSnapshot, 'audioBufferIds' | 'freezeOnlyBufferIds'> {
     const allBufferIds = new Set<string>();
     const frozenBufferIds = new Set<string>();
     const ordinaryBufferIds = new Set<string>();
@@ -218,12 +196,22 @@ export function captureProjectSnapshot(preparedRevision?: string): ProjectSnapsh
             ordinaryBufferIds.add(id);
         }
     }
-    // Every Yeast device's rack, from the live arrangement AND every stored
-    // arrangement — a device in a non-active arrangement owns its rack too.
-    // Rack state is per device instance (issue #2422), so writing only the
-    // active device's rack would silently drop every other rack from the
-    // file. The section is omitted when no rack holds a processor, matching
-    // the pre-split file's omit-when-empty behaviour.
+    return {
+        audioBufferIds: [...allBufferIds],
+        freezeOnlyBufferIds: Array.from(frozenBufferIds).filter((id) => !ordinaryBufferIds.has(id)),
+    };
+}
+
+/** Every Yeast device's rack, from the live arrangement AND every stored
+ * arrangement — a device in a non-active arrangement owns its rack too.
+ * Rack state is per device instance (issue #2422), so writing only the
+ * active device's rack would silently drop every other rack from the
+ * file. The section is omitted when no rack holds a processor, matching
+ * the pre-split file's omit-when-empty behaviour. */
+function readYeastRacks(
+    tracks: TrackStoreState,
+    arrangements: ArrangementStoreState['arrangements']
+): ProjectData['yeast'] {
     const yeastDeviceIds = new Set<string>();
     for (const device of collectYeastDeviceIds(tracks.tracks)) {
         yeastDeviceIds.add(device);
@@ -239,59 +227,175 @@ export function captureProjectSnapshot(preparedRevision?: string): ProjectSnapsh
             processors: structuredClone(rackProcessorReader.read('buildProjectData').readProcessors(deviceId)),
         };
     }
-    let yeast: ProjectData['yeast'];
     if (Object.values(racks.racks).some((rack) => rack.processors.length > 0)) {
-        yeast = racks;
+        return racks;
     }
+    return undefined;
+}
 
-    let cvGateState: ProjectData['cvGate'];
+function readCvGate(): ProjectData['cvGate'] {
     const liveCvGate = cvGateProjection.read('buildProjectData').readCvGate();
     if (liveCvGate) {
-        cvGateState = structuredClone(liveCvGate);
+        return structuredClone(liveCvGate);
     }
+    return undefined;
+}
 
-    // The CRDT slot's durable projection verbatim: `toCrdt` keeps exactly
-    // these two fields, so the named-project JSON carries the same truth the
-    // document does and the three JSON-rebuild routes lose nothing (#4600).
+/** The CRDT slot's durable projection verbatim: `toCrdt` keeps exactly
+ * these two fields, so the named-project JSON carries the same truth the
+ * document does and the three JSON-rebuild routes lose nothing (#4600). */
+function readMidiLearn(): ProjectData['midiLearn'] {
     const liveMidiLearn = midiLearnProjection.read('buildProjectData').readMidiLearn();
-    const midiLearn: ProjectData['midiLearn'] | undefined = liveMidiLearn
-        ? {
-              mappingsSchemaVersion: liveMidiLearn.mappingsSchemaVersion,
-              mappings: structuredClone(liveMidiLearn.mappings),
-          }
-        : undefined;
+    if (!liveMidiLearn) {
+        return undefined;
+    }
+    return {
+        mappingsSchemaVersion: liveMidiLearn.mappingsSchemaVersion,
+        mappings: structuredClone(liveMidiLearn.mappings),
+    };
+}
 
+function serializeMeta(
+    { project, projectId }: ProjectSources,
+    preparedRevision: string | undefined
+): ProjectData['meta'] {
+    return {
+        projectId,
+        name: project.name,
+        createdAt: project.createdAt,
+        updatedAt: snapshotUpdatedAt(preparedRevision, project.updatedAt),
+        keyRoot: project.keyRoot,
+        scaleName: project.scaleName,
+        tuning: project.tuning,
+        productionBrief: structuredClone(project.productionBrief),
+    };
+}
+
+function serializeTransport(transport: ProjectSources['transport']): ProjectData['transport'] {
+    return {
+        tempo: transport.tempo,
+        timeSignatureNumerator: transport.timeSignatureNumerator,
+        timeSignatureDenominator: transport.timeSignatureDenominator,
+        loopStart: transport.loopStart,
+        loopEnd: transport.loopEnd,
+        isLooping: transport.isLooping,
+        metronomeEnabled: transport.metronomeEnabled,
+        metronomeVolume: transport.metronomeVolume,
+        punchInEnabled: transport.punchInEnabled,
+        punchInBeat: transport.punchInBeat,
+        punchOutBeat: transport.punchOutBeat,
+        countInEnabled: transport.countInEnabled,
+        countInBars: transport.countInBars,
+        preRollEnabled: transport.preRollEnabled,
+        preRollBars: transport.preRollBars,
+        masterGain: transport.masterGain,
+    };
+}
+
+/** A VCA master is a gain the mixer applies but no track carries: tracks
+ * persist only their `vcaGroupId`, so without the group rows themselves
+ * every member comes back at `deriveVcaMultiplier`'s unity fallback and
+ * the submix reopens louder than it was saved — in playback and in the
+ * bounce alike. */
+function readGainSections(): Pick<ProjectData, 'vcaGroups' | 'gainEnvelopes'> {
+    return {
+        vcaGroups: structuredClone(vcaGroupStore.value?.groups ?? []),
+        gainEnvelopes: Object.values(gainEnvelopeStore.value?.envelopes ?? {}).map((envelope) =>
+            structuredClone(envelope)
+        ),
+    };
+}
+
+function readWarpAndModulation(): Pick<ProjectData, 'warpStates' | 'modulation'> {
+    return {
+        warpStates: Object.entries(warpStateStore.value?.states ?? {}).map(([clipId, state]) =>
+            structuredClone({ clipId, ...state })
+        ),
+        modulation: { modulators: structuredClone(modulationStore.value?.modulators ?? []) },
+    };
+}
+
+function serializeMusicSections(midi: ProjectSources['midi']): Pick<ProjectData, 'midi' | 'chordTrack' | 'grooves'> {
+    return {
+        midi: serializeProjectMidi(midi),
+        chordTrack: structuredClone(chordTrackStore.value ?? defaultChordTrackState),
+        grooves: serializeProjectGrooves(grooveTemplateStore.value ?? defaultGrooveTemplateState),
+    };
+}
+
+function readTimelineSections(): Pick<ProjectData, 'tempoMap' | 'timeSignatureMap' | 'markers'> {
+    return {
+        tempoMap: tempoMapStore.value ?? undefined,
+        timeSignatureMap: timeSignatureMapStore.value ?? undefined,
+        markers: (markerStore.value?.markers || []).map((message) => ({
+            id: message.id,
+            beat: message.beat,
+            name: message.name || (message as { label?: string }).label || 'Untitled',
+            color: message.color,
+        })),
+    };
+}
+
+function serializeStoredArrangement(snapshot: ArrangementStoreState['arrangements'][number]) {
+    const snapshotMidi: Parameters<typeof serializeProjectMidi>[0] = {
+        notesByClipId: snapshot.midi.notesByClipId,
+        ccByClipId: snapshot.midi.ccByClipId,
+        pitchBendByClipId: snapshot.midi.pitchBendByClipId,
+    };
+    // Per-arrangement stamp, so every arrangement keeps its own
+    // coordinate format the way the top-level midi block does.
+    if (snapshot.midi.noteCoordinateFormat !== undefined) {
+        snapshotMidi.noteCoordinateFormat = snapshot.midi.noteCoordinateFormat;
+    }
+    return {
+        ...snapshot,
+        tracks: {
+            ...snapshot.tracks,
+            tracks: serializeArrangementTracks(snapshot.tracks.tracks, snapshot.midi.notesByClipId),
+        },
+        midi: serializeProjectMidi(snapshotMidi),
+    };
+}
+
+/** `null` when there is no live project to read, or its identity is not settled. */
+function readProjectSources(): ProjectSources | null {
+    const tracks = trackStore.value;
+    const transport = transportStore.value;
+    const automation = automationStore.value;
+    const midi = midiStore.value;
+    const project = projectStore.value;
+    const arrState = arrangementStore.value;
+
+    if (
+        !tracks ||
+        !transport ||
+        !automation ||
+        !midi ||
+        !project ||
+        !arrState ||
+        project.identityMigrationPending ||
+        !isCanonicalProjectId(project.projectId)
+    ) {
+        return null;
+    }
+    return { tracks, transport, automation, midi, project, projectId: project.projectId, arrState };
+}
+
+function serializeProjectData(
+    sources: ProjectSources,
+    arrangements: ArrangementStoreState['arrangements'],
+    preparedRevision: string | undefined
+): ProjectData {
+    const { tracks, automation, midi, arrState } = sources;
+    const yeast = readYeastRacks(tracks, arrangements);
+    const cvGate = readCvGate();
+    const midiLearn = readMidiLearn();
     const { version, ...routing } = serializeProjectRouting();
-    const data: ProjectData = {
+
+    return {
         version,
-        meta: {
-            projectId: project.projectId,
-            name: project.name,
-            createdAt: project.createdAt,
-            updatedAt: snapshotUpdatedAt(preparedRevision, project.updatedAt),
-            keyRoot: project.keyRoot,
-            scaleName: project.scaleName,
-            tuning: project.tuning,
-            productionBrief: structuredClone(project.productionBrief),
-        },
-        transport: {
-            tempo: transport.tempo,
-            timeSignatureNumerator: transport.timeSignatureNumerator,
-            timeSignatureDenominator: transport.timeSignatureDenominator,
-            loopStart: transport.loopStart,
-            loopEnd: transport.loopEnd,
-            isLooping: transport.isLooping,
-            metronomeEnabled: transport.metronomeEnabled,
-            metronomeVolume: transport.metronomeVolume,
-            punchInEnabled: transport.punchInEnabled,
-            punchInBeat: transport.punchInBeat,
-            punchOutBeat: transport.punchOutBeat,
-            countInEnabled: transport.countInEnabled,
-            countInBars: transport.countInBars,
-            preRollEnabled: transport.preRollEnabled,
-            preRollBars: transport.preRollBars,
-            masterGain: transport.masterGain,
-        },
+        meta: serializeMeta(sources, preparedRevision),
+        transport: serializeTransport(sources.transport),
         arrangement: {
             // Map runtime arrangement clips (audioBufferId/audioOffsetBeats) onto
             // the serialized clip shape (bufferId/sampleStartBeat) and fold each
@@ -308,69 +412,50 @@ export function captureProjectSnapshot(preparedRevision?: string): ProjectSnapsh
             master: { gain: 0.8, pan: 0 },
             buses: [],
         },
-        // A VCA master is a gain the mixer applies but no track carries: tracks
-        // persist only their `vcaGroupId`, so without the group rows themselves
-        // every member comes back at `deriveVcaMultiplier`'s unity fallback and
-        // the submix reopens louder than it was saved — in playback and in the
-        // bounce alike.
-        vcaGroups: structuredClone(vcaGroupStore.value?.groups ?? []),
-        gainEnvelopes: Object.values(gainEnvelopeStore.value?.envelopes ?? {}).map((envelope) =>
-            structuredClone(envelope)
-        ),
-        warpStates: Object.entries(warpStateStore.value?.states ?? {}).map(([clipId, state]) =>
-            structuredClone({ clipId, ...state })
-        ),
-        modulation: { modulators: structuredClone(modulationStore.value?.modulators ?? []) },
-        cvGate: cvGateState,
-        midi: serializeProjectMidi(midi),
-        chordTrack: structuredClone(chordTrackStore.value ?? defaultChordTrackState),
-        grooves: serializeProjectGrooves(grooveTemplateStore.value ?? defaultGrooveTemplateState),
+        ...readGainSections(),
+        ...readWarpAndModulation(),
+        cvGate,
+        ...serializeMusicSections(midi),
         yeast,
-        tempoMap: tempoMapStore.value ?? undefined,
-        timeSignatureMap: timeSignatureMapStore.value ?? undefined,
-        markers: (markerStore.value?.markers || []).map((message) => ({
-            id: message.id,
-            beat: message.beat,
-            name: message.name || (message as { label?: string }).label || 'Untitled',
-            color: message.color,
-        })),
+        ...readTimelineSections(),
         midiLearn,
         takeLanes: takeLaneStore.value ?? undefined,
         ...routing,
-        arrangements: arrangements.map((snapshot) => {
-            const snapshotMidi: Parameters<typeof serializeProjectMidi>[0] = {
-                notesByClipId: snapshot.midi.notesByClipId,
-                ccByClipId: snapshot.midi.ccByClipId,
-                pitchBendByClipId: snapshot.midi.pitchBendByClipId,
-            };
-            // Per-arrangement stamp, so every arrangement keeps its own
-            // coordinate format the way the top-level midi block does.
-            if (snapshot.midi.noteCoordinateFormat !== undefined) {
-                snapshotMidi.noteCoordinateFormat = snapshot.midi.noteCoordinateFormat;
-            }
-            return {
-                ...snapshot,
-                tracks: {
-                    ...snapshot.tracks,
-                    tracks: serializeArrangementTracks(snapshot.tracks.tracks, snapshot.midi.notesByClipId),
-                },
-                midi: serializeProjectMidi(snapshotMidi),
-            };
-        }),
+        arrangements: arrangements.map(serializeStoredArrangement),
         activeArrangementId: arrState.activeArrangementId,
         // Held open so packed audio lands here in the file's key order.
         audioBuffers: undefined,
         adjustmentLayers: { layers: adjustmentLayerStore.value?.layers ?? [] },
         history: { checkpoints: [] },
     };
+}
 
-    return {
-        status: 'captured',
-        snapshot: {
-            data,
-            snapshotRevision,
-            audioBufferIds: [...allBufferIds],
-            freezeOnlyBufferIds: [...frozenBufferIds].filter((id) => !ordinaryBufferIds.has(id)),
-        },
-    };
+/**
+ * Read the live module stores into the canonical {@link ProjectData} shape —
+ * the single source of truth for the `.sourdaw` export *and* the per-project
+ * flat-JSON save snapshot the recent-projects read path consumes, and exactly
+ * the shape `hydrateModuleStoresFromProjectData` consumes.
+ *
+ * Synchronous on purpose: every section is read in one turn, so no edit can
+ * land between two of them.
+ */
+export function captureProjectSnapshot(preparedRevision?: string): ProjectSnapshotCapture {
+    if (agentProjectRepairStateStore.value !== null) {
+        return { status: 'refused', reason: 'needs-repair' };
+    }
+    flushAutomergeStorageWrites();
+    const snapshotRevision = captureProjectRevision();
+    if (preparedRevision !== undefined && snapshotRevision !== preparedRevision) {
+        return { status: 'refused', reason: 'changed' };
+    }
+
+    const sources = readProjectSources();
+    if (!sources) {
+        return { status: 'refused', reason: 'not-ready' };
+    }
+    const arrangements = readArrangements(sources.arrState, preparedRevision);
+    const bufferIds = collectReferencedBufferIds(sources.tracks, arrangements);
+    const data = serializeProjectData(sources, arrangements, preparedRevision);
+
+    return { status: 'captured', snapshot: { data, snapshotRevision, ...bufferIds } };
 }
