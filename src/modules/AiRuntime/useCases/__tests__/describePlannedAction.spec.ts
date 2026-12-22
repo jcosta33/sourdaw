@@ -53,6 +53,8 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     clampDeviceParamWrite: vi.fn(),
     takeLaneStore: { value: null, subscribe: () => () => undefined },
     activeRecordingRef: { current: [] },
+    isValidTakePlacement: vi.fn(),
+    isValidTakeRange: vi.fn(),
 }));
 
 import { describeAction } from '#/modules/Command/useCases';
