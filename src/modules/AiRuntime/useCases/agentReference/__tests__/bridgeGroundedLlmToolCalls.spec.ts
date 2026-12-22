@@ -10798,6 +10798,46 @@ describe('clip protection reading beside a verb only the track reader knows', ()
         { prompt: 'protect the Riff clip and lower Guitar 2 dB', context: riffOnGuitar },
         { prompt: 'lower Guitar 2 dB, preserve clip Lead, please', context: riffOnGuitar },
     ];
+    const drums = createTrack({ id: 'track-drums', name: 'Drums' });
+    const bass = createTrack({ id: 'track-bass', name: 'Bass' });
+    const besideDrums = { ...riffOnGuitar, tracks: [...riffOnGuitar.tracks, drums, bass] };
+    const bodyWithException = 'protect the Drums and Bass and maintain the Vocals unchanged except the gain';
+    const heldRefusals = [
+        {
+            prompt: 'protect the loud Vocals locked to the grid, lower Guitar 2 dB',
+            clause: 'protect the loud Vocals locked',
+        },
+        {
+            prompt: 'protect the Vocals and the loud Bass locked to the grid, lower Guitar 2 dB',
+            clause: 'protect the Vocals and the loud Bass locked',
+        },
+        {
+            prompt: 'protect the Vocals and have the Bass locked, lower Guitar 2 dB',
+            clause: 'protect the Vocals and have the Bass locked',
+        },
+        {
+            prompt: 'keep the Drums and protect the Vocals locked to the grid, lower Guitar 2 dB',
+            clause: 'keep the Drums and protect the Vocals locked',
+        },
+    ];
+    const gainRunsBesideDrums = [
+        'lower Guitar 2 dB, keep the Drums and protect the Vocals unchanged',
+        'turn the Guitar down 2 dB to maintain safe headroom',
+        'turn the Guitar down 2 dB to maintain locked timing',
+        'turn the Guitar down 2 dB and protect safe headroom',
+        'protect the Vocals and lower Guitar 2 dB just to be safe',
+        'protect the Vocals locked to the grid, lower Guitar 2 dB',
+        'lower Guitar 2 dB and protect the Vocals to be safe',
+        'lower Guitar 2 dB and protect the Vocals for safe headroom',
+        'protect the Vocals and put the Bass back as it was, lower Guitar 2 dB',
+    ].map((prompt) => ({ prompt, context: besideDrums }));
+    const refusedGainRuns = [
+        { prompt: 'turn the Drums down 2 dB, keep the Drums and protect the Vocals unchanged', track: drums },
+        { prompt: 'turn the Vocals down 2 dB, keep the Drums and protect the Vocals unchanged', track: vocals },
+        { prompt: 'turn the Guitar down 2 dB to preserve safe headroom', track: guitar },
+        { prompt: `lower Bass 2 dB, ${bodyWithException}`, track: bass },
+        { prompt: 'protect the Vocals locked to the grid, lower Vocals 2 dB', track: vocals },
+    ];
     const renamePrompts = [
         'rename clip Riff to Hook and protect the Vocals',
         'rename clip Riff to Hook and protect the groove',
@@ -10821,19 +10861,44 @@ describe('clip protection reading beside a verb only the track reader knows', ()
             context,
         });
 
-    it.each(gainRuns)('lowers Guitar by a direct call: $prompt', ({ prompt, context }) => {
+    it.each(refusedGainRuns)('refuses to lower $track.name by either route: $prompt', ({ prompt, track }) => {
+        const direct = bridge(lower(track.id), prompt, besideDrums);
+        const compiled = lowerCompiled(prompt, track, besideDrums);
+
+        expect(direct.actions).toEqual([]);
+        expect(direct.rejections).not.toEqual([]);
+        expect(compiled.actions).toEqual([]);
+        expect(compiled.rejections).not.toEqual([]);
+    });
+
+    it.each(heldRefusals)('asks which tracks the held protection keeps: $prompt', ({ prompt, clause }) => {
+        const direct = bridge(lower(guitar.id), prompt, besideDrums);
+        const compiled = lowerCompiled(prompt, guitar, besideDrums);
+
+        for (const result of [direct, compiled]) {
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map((entry) => entry.reason).join(' ')).toContain(
+                `Could not tell which tracks the protection "${clause}"`
+            );
+        }
+    });
+
+    it.each([...gainRuns, ...gainRunsBesideDrums])('lowers Guitar by a direct call: $prompt', ({ prompt, context }) => {
         const result = bridge(lower(guitar.id), prompt, context);
 
         expect(result.rejections).toEqual([]);
         expect(result.actions).toEqual(lowerGuitar);
     });
 
-    it.each(gainRuns)('lowers Guitar by a compiled batch: $prompt', ({ prompt, context }) => {
-        const result = lowerCompiled(prompt, guitar, context);
+    it.each([...gainRuns, ...gainRunsBesideDrums])(
+        'lowers Guitar by a compiled batch: $prompt',
+        ({ prompt, context }) => {
+            const result = lowerCompiled(prompt, guitar, context);
 
-        expect(result.rejections).toEqual([]);
-        expect(result.actions).toEqual(lowerGuitar);
-    });
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual(lowerGuitar);
+        }
+    );
 
     it.each(besideVocals)('refuses to lower the protected Vocals: %s', (prompt) => {
         const direct = bridge(lower(vocals.id), prompt, riffOnGuitar);

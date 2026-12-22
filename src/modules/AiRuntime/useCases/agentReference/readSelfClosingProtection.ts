@@ -13,7 +13,7 @@ const CLAUSE_OPENING = String.raw`(?<=(?:^|[.!?;:,\n([{—&]|(?<=\s)[-–]|(?<![
 
 /**
  * The protection verbs that protect their object without a closing word where they open a clause ("protect the Vocals",
- * "preserve the Keys and lower Guitar"). The other protection verbs name an object that may be a plain noun ("maintain
+ * "preserve the Keys and lower Guitar"). The other protection verbs name an object that may be a plain noun ("keep
  * the groove", "keep the hold time"), so they protect only once a closing word follows.
  */
 const SELF_CLOSING_PROTECTION_VERB = String.raw`(?:protect|protecting|preserve|preserving)`;
@@ -40,6 +40,14 @@ const OBJECT_END_WORD =
 function closesItself(masked: string, verbStart: number): boolean {
     clauseOpeningSelfClosingPattern.lastIndex = verbStart;
     return clauseOpeningSelfClosingPattern.test(masked);
+}
+
+const clauseOpeningProtectPattern = new RegExp(CLAUSE_OPENING_PROTECT, 'iuy');
+
+/** Whether `protect` opens a clause at `verbStart`. */
+function opensProtect(masked: string, verbStart: number): boolean {
+    clauseOpeningProtectPattern.lastIndex = verbStart;
+    return clauseOpeningProtectPattern.test(masked);
 }
 
 /** A mark that sets what follows apart from the object: a spaced hyphen or en dash, an em dash, an opening bracket. */
@@ -86,5 +94,6 @@ function findSelfClosingObjectEnd(
 
 export const selfClosingProtection = {
     closesItself,
+    opensProtect,
     findObjectEnd: findSelfClosingObjectEnd,
 } as const;

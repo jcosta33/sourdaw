@@ -2,6 +2,7 @@ import { namesObject } from './namesProtectionObject';
 import { protectionObjectForms } from './protectionObjectForms';
 import { CAUSATIVE_VERB, heldCloserConsumption } from './readHeldCloserConsumption';
 import { INSTRUCTION_VERB_WORDS, PROTECTION_VERB, protectionSlots, STAY_VERB, type Range } from './readProtectionSlots';
+import { courtesyWords, selfClosingProtection } from './readSelfClosingProtection';
 import { refinementProtectionForms } from './refinementProtectionForms';
 
 /**
@@ -141,6 +142,33 @@ function holdsOpeningActionVerb(masked: string, offset: number, end: number): bo
     );
 }
 
+/** The joiners and courtesy words a list member may open with ("and then please ..."). */
+const MEMBER_LEAD_IN = new RegExp(
+    String.raw`^(?:[\s,]*(?:and|or|then|${courtesyWords})(?![\p{L}\p{N}']))*[\s,]*`,
+    'iu'
+);
+
+/**
+ * Whether a list member opens an instruction of its own: past joiners and courtesy words it starts on an action verb
+ * that is no control noun, takes an object, and is not causative ("have the Bass locked" asks to hold Bass).
+ */
+function opensOwnAction(masked: string, member: Range): boolean {
+    const leadIn = MEMBER_LEAD_IN.exec(masked.slice(member.start, member.end))?.[0].length ?? 0;
+    const at = member.start + leadIn;
+    const verb = Array.from(masked.slice(at, member.end).matchAll(ACTION_VERB)).find((match) => match.index === 0);
+    return (
+        verb !== undefined &&
+        !protectionObjectForms.isControl(verb[0].toLowerCase()) &&
+        !CAUSATIVE_VERB.test(verb[0]) &&
+        protectionSlots.opensInstructionWithObject(masked, at, at + verb[0].length)
+    );
+}
+
+/** Whether the text holds a held-state word. */
+function holdsHeldWord(text: string): boolean {
+    return text.search(HELD_WORD) !== -1;
+}
+
 /** A comma, semicolon or sentence end, which ends the object a causative verb takes. */
 const OBJECT_END = /[,;]|[.!?](?=\s|$)/u;
 /** A semicolon or sentence end, which ends the object of a protection or stay verb; its commas separate members. */
@@ -218,9 +246,14 @@ function sentenceStart(masked: string, index: number): number {
  * phrase after the verb or follows a lead (`leavesNamedObjectUnread`). The noun after it is read from the original prompt, since masking blanks a project name ("a phase-locked
  * Chorus") and a name is as much a noun as any other word.
  */
-function findClauseStart(prompt: string, masked: string, word: Range): number | undefined {
+function findClauseStart(
+    prompt: string,
+    masked: string,
+    word: Range,
+    protectStretches: readonly Range[]
+): number | undefined {
     const wordStart = word.start;
-    const verb = findProtectionVerb(masked, wordStart);
+    const verb = findProtectionVerb(masked, wordStart, protectStretches);
     if (verb === undefined) {
         return undefined;
     }
@@ -274,11 +307,29 @@ function leavesNamedObjectUnread(masked: string, verbEnd: number, wordStart: num
     return !opensFirstNounPhrase && !LEAD_BEFORE.test(before.slice(0, article.index));
 }
 
-/** The nearest protection or stay verb before a held word in its sentence. */
-function findProtectionVerb(masked: string, wordStart: number): Range | undefined {
+/**
+ * Whether the verb can head the clause of a held word after it. Every verb can but `protect`, which needs no closing
+ * word: it claims the word only in one of the stretches its caller gives, the one starting at its end, and past a
+ * project object. A later "to be safe", a quality such as "safe headroom" and a word beside a track it already
+ * protects are left to the verbs before it.
+ */
+function claimsHeldWord(masked: string, verb: Range, wordStart: number, protectStretches: readonly Range[]): boolean {
+    if (!selfClosingProtection.opensProtect(masked, verb.start)) {
+        return true;
+    }
+    return (
+        protectStretches.some((stretch) => stretch.start === verb.end && wordStart < stretch.end) &&
+        namesObject(masked, verb.end, wordStart)
+    );
+}
+
+/** The nearest protection or stay verb before a held word in its sentence that can head its clause. */
+function findProtectionVerb(masked: string, wordStart: number, protectStretches: readonly Range[]): Range | undefined {
     const from = sentenceStart(masked, wordStart);
-    const verb = Array.from(masked.slice(from, wordStart).matchAll(VERB_OR_STAY)).at(-1);
-    return verb === undefined ? undefined : { start: from + verb.index, end: from + verb.index + verb[0].length };
+    return Array.from(masked.slice(from, wordStart).matchAll(VERB_OR_STAY), (match) => ({
+        start: from + match.index,
+        end: from + match.index + match[0].length,
+    })).findLast((verb) => claimsHeldWord(masked, verb, wordStart, protectStretches));
 }
 
 /**
@@ -288,19 +339,21 @@ function findProtectionVerb(masked: string, wordStart: number): Range | undefine
  * reader itself read as a slot's closer or stripped as a member's closer; `masked` has names and quotations blanked.
  * `withheld` holds the closers the reader recognised but withheld because a member naming a track read nothing: each
  * is reported from its protection or stay verb through the word, and no exemption applies to it, since its
- * protection names a project track.
+ * protection names a project track. `protectStretches` holds the stretches in which a `protect` can still claim a word.
  */
-function readUnreadHeldClauses(
-    prompt: string,
-    masked: string,
-    consumed: readonly Range[],
-    withheld: readonly Range[] = []
-): string[] {
+function readUnreadHeldClauses(input: {
+    prompt: string;
+    masked: string;
+    consumed: readonly Range[];
+    withheld: readonly Range[];
+    protectStretches: readonly Range[];
+}): string[] {
+    const { prompt, masked, consumed, withheld, protectStretches } = input;
     const clauses: string[] = [];
     for (const held of masked.matchAll(HELD_WORD)) {
         const word = widenOverCompound(masked, { start: held.index, end: held.index + held[0].length });
         if (withheld.some((range) => overlaps(range, word))) {
-            const verb = findProtectionVerb(masked, word.start);
+            const verb = findProtectionVerb(masked, word.start, protectStretches);
             const start = verb === undefined ? sentenceStart(masked, word.start) : readQuoteStart(masked, verb);
             clauses.push(prompt.slice(start, word.end).trim());
             continue;
@@ -313,7 +366,7 @@ function readUnreadHeldClauses(
         ) {
             continue;
         }
-        const clauseStart = findClauseStart(prompt, masked, word);
+        const clauseStart = findClauseStart(prompt, masked, word, protectStretches);
         if (clauseStart !== undefined) {
             clauses.push(prompt.slice(clauseStart, word.end).trim());
         }
@@ -356,6 +409,8 @@ function describeUnreadHeldRemedy(): string {
 
 export const unreadHeldClauses = {
     read: readUnreadHeldClauses,
+    holdsHeldWord,
+    opensOwnAction,
     describeRefusal: describeUnreadHeldRefusal,
     describeRemedy: describeUnreadHeldRemedy,
 } as const;

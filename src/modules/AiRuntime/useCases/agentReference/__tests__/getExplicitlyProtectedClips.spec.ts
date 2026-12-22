@@ -110,7 +110,7 @@ describe('getExplicitlyProtectedClips', () => {
         it.each([
             'rename Verse while protecting Lead',
             'rename Verse and protect the mix',
-            'rename Verse and maintain the swing',
+            'rename Verse and protect the swing',
             'mute Guitar, preserve Lead, please',
             'protect Lead and rename Verse',
         ])('reads "%s" as complete with no clips', (prompt) => {
@@ -141,7 +141,7 @@ describe('getExplicitlyProtectedClips', () => {
 
         it.each([
             "don't touch Alpha, protect Beta",
-            "don't touch Alpha and maintain Beta unchanged",
+            "don't touch Alpha and protect Beta unchanged",
             'without touching Alpha, protect Beta',
         ])('reads a verb only the track reader knows as part of the prohibited list in "%s"', (prompt) => {
             expect(getExplicitClipProtection(prompt, alphaBeta)).toEqual({

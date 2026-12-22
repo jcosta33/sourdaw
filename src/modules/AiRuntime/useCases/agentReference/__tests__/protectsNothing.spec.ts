@@ -12,6 +12,7 @@ const membersStart = masked.indexOf(members);
 
 function slot(overrides: Partial<Slot> = {}): Slot {
     return {
+        readBy: 'track',
         lead: 'verb',
         start: membersStart,
         end: masked.length,

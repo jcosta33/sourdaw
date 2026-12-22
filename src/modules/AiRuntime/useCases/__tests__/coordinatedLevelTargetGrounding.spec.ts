@@ -1845,12 +1845,12 @@ describe('an explicit protection naming a reference that binds to nothing refuse
             expect(withBass.rejections).not.toEqual([]);
         });
 
-        describe('the verbs protect, maintain and preserve (#8631)', () => {
+        describe('the verbs protect and preserve (#8631)', () => {
             const stated = 'turn the Drums down 3 dB and turn the Kick down 2 dB';
             const drumsCall = gainCall(drums.id, { deltaDb: -3 });
             const kickCall = gainCall(kick.id, { deltaDb: -2 });
 
-            it.each(['maintain the Kick as it was', 'protect the Kick', 'preserve the Kick'])(
+            it.each(['protect the Kick as it was', 'protect the Kick', 'preserve the Kick'])(
                 'keeps the Kick call, which the request words itself, out of the batch in "%s"',
                 (closing) => {
                     const prompt = `${stated} and ${closing}`;
