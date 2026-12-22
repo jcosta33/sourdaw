@@ -69,11 +69,12 @@ describe('audio kept available while an export reads it', () => {
 
     function seedStored(id: string, sample: number, lastAccessed: number, freezeProjectId?: number): void {
         controls.committed.set(id, record(sample, lastAccessed));
-        controls.committedMeta.set(id, {
-            lastAccessed,
-            sizeInBytes: 4,
-            ...(freezeProjectId === undefined ? {} : { freezeProjectId }),
-        });
+        const metadata = { lastAccessed, sizeInBytes: 4 };
+        if (freezeProjectId === undefined) {
+            controls.committedMeta.set(id, metadata);
+        } else {
+            controls.committedMeta.set(id, { ...metadata, freezeProjectId });
+        }
     }
 
     function expectStorageLockFree(): Promise<unknown> {

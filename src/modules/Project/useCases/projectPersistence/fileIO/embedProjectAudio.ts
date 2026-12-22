@@ -7,11 +7,13 @@ export function embedProjectAudio(
     snapshot: ProjectSnapshot,
     packed: Record<string, ProjectExportedAudioBuffer>
 ): { data: ProjectData; missingBufferCount: number } {
-    const audioBuffers = { ...packed };
-    for (const id of snapshot.freezeOnlyBufferIds) {
-        const buffer = audioBuffers[id];
-        if (buffer) {
+    const freezeOnly = new Set(snapshot.freezeOnlyBufferIds);
+    const audioBuffers: Record<string, ProjectExportedAudioBuffer> = {};
+    for (const [id, buffer] of Object.entries(packed)) {
+        if (freezeOnly.has(id)) {
             audioBuffers[id] = { ...buffer, freezeProjectId: snapshot.data.meta.createdAt };
+        } else {
+            audioBuffers[id] = buffer;
         }
     }
     const missingBufferCount = snapshot.audioBufferIds.filter((id) => !(id in audioBuffers)).length;
