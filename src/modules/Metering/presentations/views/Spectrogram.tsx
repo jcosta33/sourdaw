@@ -2,7 +2,8 @@
  * Spectrogram (Waterfall) component.
  * Time×frequency heat map using Canvas2D.
  * Scrolls horizontally over time, displaying FFT magnitude as
- * color intensity from dark blue → cyan → yellow → white.
+ * colour intensity along the dark-screen palette, from the screen bed up to
+ * the lit colour.
  *
  * The frequency axis is logarithmic, which is what audio analysers use: pitch
  * tracks the ratio of frequencies, not their difference, so a log axis gives
@@ -13,6 +14,8 @@ import { type ReactElement, useRef, useEffect } from 'react';
 
 import { DawMeterFrame } from '#/components/daw/DawMeterFrame';
 import { getMasterAnalyser, getTrackAnalyser } from '#/modules/AudioEngine/useCases';
+
+import { screenColor } from '../renderers/screenPalette';
 
 type SpectrogramProps = {
     trackId?: string;
@@ -59,6 +62,67 @@ const buildLogBinRanges = ({ height, binCount, sampleRate }: BuildLogBinRangesIn
     return ranges;
 };
 
+const COLOR_LUT_SIZE = 256;
+
+type Rgb = { r: number; g: number; b: number };
+
+type RampStop = { position: number; color: Rgb };
+
+/** Parses `#rrggbb` or `#rgb`. Screen tokens are hex; anything else is a broken token and fails loudly. */
+const parseHexColor = (hex: string): Rgb => {
+    const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
+    if (!match) {
+        throw new Error(`Spectrogram palette expects #rgb or #rrggbb, got "${hex}"`);
+    }
+    const digits = match[1]!.length === 3 ? [...match[1]!].map((digit) => digit + digit).join('') : match[1]!;
+    return {
+        r: parseInt(digits.slice(0, 2), 16),
+        g: parseInt(digits.slice(2, 4), 16),
+        b: parseInt(digits.slice(4, 6), 16),
+    };
+};
+
+const mixRgb = (from: Rgb, to: Rgb, amount: number): Rgb => ({
+    r: Math.round(from.r + (to.r - from.r) * amount),
+    g: Math.round(from.g + (to.g - from.g) * amount),
+    b: Math.round(from.b + (to.b - from.b) * amount),
+});
+
+/**
+ * Builds the 256-entry RGB byte LUT from the screen palette: bed at 0, a
+ * bed/trace midpoint at 0.3, trace at 0.5, then the meter safe, hot and lit
+ * colours. Each entry interpolates linearly between its two neighbouring stops.
+ */
+const buildSpectrogramLut = (): Uint8ClampedArray => {
+    const bed = parseHexColor(screenColor.bed());
+    const trace = parseHexColor(screenColor.trace());
+    const stops: RampStop[] = [
+        { position: 0, color: bed },
+        { position: 0.3, color: mixRgb(bed, trace, 0.5) },
+        { position: 0.5, color: trace },
+        { position: 0.68, color: parseHexColor(screenColor.meterSafe()) },
+        { position: 0.84, color: parseHexColor(screenColor.meterHot()) },
+        { position: 1, color: parseHexColor(screenColor.lit()) },
+    ];
+
+    const lut = new Uint8ClampedArray(COLOR_LUT_SIZE * 3);
+    let segment = 0;
+    for (let index = 0; index < COLOR_LUT_SIZE; index++) {
+        const time = index / (COLOR_LUT_SIZE - 1);
+        while (segment < stops.length - 2 && time > stops[segment + 1]!.position) {
+            segment++;
+        }
+        const from = stops[segment]!;
+        const to = stops[segment + 1]!;
+        const amount = (time - from.position) / (to.position - from.position);
+        const color = mixRgb(from.color, to.color, amount);
+        lut[index * 3] = color.r;
+        lut[index * 3 + 1] = color.g;
+        lut[index * 3 + 2] = color.b;
+    }
+    return lut;
+};
+
 export const Spectrogram = ({ trackId, width = 300, height = 100 }: SpectrogramProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const columnRef = useRef(0);
@@ -73,48 +137,8 @@ export const Spectrogram = ({ trackId, width = 300, height = 100 }: SpectrogramP
             return () => {};
         }
 
-        // Pre-build color LUT (256 entries) — rich blue→cyan→green→yellow→red.
-        // Stored as raw RGB bytes so a column can be written straight into an
-        // ImageData buffer.
-        const colorLUT = new Uint8ClampedArray(256 * 3);
-        for (let index = 0; index < 256; index++) {
-            const time = index / 255;
-            let r: number, g: number, b: number;
-            if (time < 0.15) {
-                // Deep black → dark blue
-                const state = time / 0.15;
-                r = 0;
-                g = 0;
-                b = Math.round(state * 100);
-            } else if (time < 0.35) {
-                // Dark blue → vivid cyan
-                const state = (time - 0.15) / 0.2;
-                r = 0;
-                g = Math.round(state * 220);
-                b = Math.round(100 + state * 155);
-            } else if (time < 0.55) {
-                // Cyan → green
-                const state = (time - 0.35) / 0.2;
-                r = 0;
-                g = Math.round(220 + state * 35);
-                b = Math.round(255 * (1 - state));
-            } else if (time < 0.75) {
-                // Green → yellow
-                const state = (time - 0.55) / 0.2;
-                r = Math.round(state * 255);
-                g = Math.round(255 - state * 30);
-                b = 0;
-            } else {
-                // Yellow → hot red/white
-                const state = (time - 0.75) / 0.25;
-                r = 255;
-                g = Math.round(225 * (1 - state * 0.7));
-                b = Math.round(state * 80);
-            }
-            colorLUT[index * 3] = r;
-            colorLUT[index * 3 + 1] = g;
-            colorLUT[index * 3 + 2] = b;
-        }
+        // Built once per effect from the screen palette (see buildSpectrogramLut).
+        const colorLUT = buildSpectrogramLut();
 
         let rafId = 0;
         columnRef.current = 0;
@@ -126,8 +150,8 @@ export const Spectrogram = ({ trackId, width = 300, height = 100 }: SpectrogramP
         // One column of pixels, reused every frame.
         const column = ctx.createImageData(1, height);
 
-        // Clear — deep black
-        ctx.fillStyle = '#050508';
+        // Clear to the screen bed
+        ctx.fillStyle = screenColor.bed();
         ctx.fillRect(0, 0, width, height);
 
         const draw = (): void => {
@@ -168,13 +192,12 @@ export const Spectrogram = ({ trackId, width = 300, height = 100 }: SpectrogramP
             }
             ctx.putImageData(column, col, 0);
 
-            // Draw cursor line — subtle bright with glow
+            // Sweep cursor: a 1px lit line at reduced alpha
             const nextCol = (col + 1) % width;
-            ctx.shadowColor = 'rgba(255,255,255,0.5)';
-            ctx.shadowBlur = 4;
-            ctx.fillStyle = 'rgba(255,255,255,0.6)';
+            ctx.globalAlpha = 0.6;
+            ctx.fillStyle = screenColor.lit();
             ctx.fillRect(nextCol, 0, 1, height);
-            ctx.shadowBlur = 0;
+            ctx.globalAlpha = 1;
 
             columnRef.current++;
             rafId = requestAnimationFrame(draw);

@@ -25,11 +25,16 @@ type CanvasCallLog = {
     fillRect: number;
     putImageData: number;
     fillStyleWrites: number;
+    shadowBlurWrites: number;
 };
 
 let callLog: CanvasCallLog;
 /** Brightness painted into each pixel row by the most recent frame. */
 let rowBrightness: number[];
+/** Relative luminance (Rec. 709 weights) of each pixel row painted by the most recent frame. */
+let rowLuminance: number[];
+
+const luminance = (r: number, g: number, b: number): number => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
 const parseRgb = (style: string): number => {
     const match = /rgb\((\d+),\s*(\d+),\s*(\d+)\)/.exec(style);
@@ -55,12 +60,12 @@ const brightestRow = (): number => {
 
 const binForHz = (hz: number): number => Math.round(hz / HZ_PER_BIN);
 
-/** A spectrum that is silent everywhere except one loud bin. */
-const spectrumWithToneAt = (hz: number) => {
+/** A spectrum that is silent everywhere except one bin at `db`. */
+const spectrumWithToneAt = (hz: number, db = 0) => {
     const bin = binForHz(hz);
     return (target: Float32Array): void => {
         target.fill(-100);
-        target[bin] = 0;
+        target[bin] = db;
     };
 };
 
@@ -99,7 +104,14 @@ const createRecordingContext = () => {
             callLog.fillStyleWrites++;
         },
         shadowColor: '',
-        shadowBlur: 0,
+        _shadowBlur: 0,
+        get shadowBlur(): number {
+            return context._shadowBlur;
+        },
+        set shadowBlur(value: number) {
+            context._shadowBlur = value;
+            callLog.shadowBlurWrites++;
+        },
         fillRect: (_x: number, y: number, width: number, height: number) => {
             callLog.fillRect++;
             // The whole-canvas clear and the cursor line are not row paints.
@@ -116,7 +128,11 @@ const createRecordingContext = () => {
             callLog.putImageData++;
             for (let row = 0; row < image.height; row++) {
                 const base = row * image.width * 4;
-                rowBrightness[row] = image.data[base]! + image.data[base + 1]! + image.data[base + 2]!;
+                const r = image.data[base]!;
+                const g = image.data[base + 1]!;
+                const b = image.data[base + 2]!;
+                rowBrightness[row] = r + g + b;
+                rowLuminance[row] = luminance(r, g, b);
             }
         },
     };
@@ -128,8 +144,9 @@ describe('Spectrogram frequency axis', () => {
     let originalGetContext: typeof HTMLCanvasElement.prototype.getContext;
 
     beforeEach(() => {
-        callLog = { fillRect: 0, putImageData: 0, fillStyleWrites: 0 };
+        callLog = { fillRect: 0, putImageData: 0, fillStyleWrites: 0, shadowBlurWrites: 0 };
         rowBrightness = Array.from({ length: HEIGHT }, () => 0);
+        rowLuminance = Array.from({ length: HEIGHT }, () => 0);
         frameCallbacks = [];
         writeSpectrum = spectrumWithToneAt(1000);
         originalGetContext = HTMLCanvasElement.prototype.getContext;
@@ -149,10 +166,11 @@ describe('Spectrogram frequency axis', () => {
     });
 
     /** Renders exactly one frame at the given height. */
-    const paintOneFrame = (hz: number, height = HEIGHT): void => {
-        writeSpectrum = spectrumWithToneAt(hz);
-        callLog = { fillRect: 0, putImageData: 0, fillStyleWrites: 0 };
+    const paintOneFrame = (hz: number, height = HEIGHT, db = 0): void => {
+        writeSpectrum = spectrumWithToneAt(hz, db);
+        callLog = { fillRect: 0, putImageData: 0, fillStyleWrites: 0, shadowBlurWrites: 0 };
         rowBrightness = Array.from({ length: height }, () => 0);
+        rowLuminance = Array.from({ length: height }, () => 0);
         const { unmount } = render(<Spectrogram width={WIDTH} height={height} />);
         unmount();
     };
@@ -208,5 +226,21 @@ describe('Spectrogram frequency axis', () => {
         // The column is blitted once per frame.
         expect(shortDisplay.putImageData).toBe(1);
         expect(tallDisplay.putImageData).toBe(1);
+    });
+
+    it('should never write shadowBlur, so the sweep cursor draws without a glow', () => {
+        paintOneFrame(1000);
+
+        expect(callLog.shadowBlurWrites).toBe(0);
+    });
+
+    it('should paint a louder bin with higher luminance than a quiet one', () => {
+        paintOneFrame(1000, HEIGHT, -80);
+        const quietPeak = Math.max(...rowLuminance);
+
+        paintOneFrame(1000, HEIGHT, 0);
+        const loudPeak = Math.max(...rowLuminance);
+
+        expect(loudPeak).toBeGreaterThan(quietPeak);
     });
 });
