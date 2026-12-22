@@ -11,7 +11,7 @@ type DawMicroBadgeProps = HTMLAttributes<HTMLSpanElement> & {
 
 const TONE_CLASS_NAMES: Record<NonNullable<DawMicroBadgeProps['tone']>, string> = {
     muted: 'border-border/30 bg-surface-overlay/50 text-muted-foreground/65',
-    primary: 'border-primary/30 bg-primary/12 text-primary',
+    primary: 'border-lit/30 bg-lit/12 text-lit',
     cyan: 'border-[var(--color-accent-cyan)]/30 bg-[var(--color-accent-cyan)]/12 text-[var(--color-accent-cyan)]',
     peach: 'border-[var(--color-accent-peach)]/30 bg-[var(--color-accent-peach)]/12 text-[var(--color-accent-peach)]',
     success:
