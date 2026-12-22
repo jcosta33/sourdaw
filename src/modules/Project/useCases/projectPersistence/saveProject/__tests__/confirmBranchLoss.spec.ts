@@ -88,10 +88,7 @@ describe('confirmBranchLoss', () => {
 
         expect(confirmUser).toHaveBeenCalledExactlyOnceWith(
             expect.objectContaining({
-                message:
-                    '"Idea" will be deleted. ' +
-                    "This can't be undone. To keep it, cancel, switch to it and use Export Project File. " +
-                    unsavedWorkSentence,
+                message: `"Idea" will be deleted. This can't be undone. To keep it, cancel, switch to it and use Export Project File. ${unsavedWorkSentence}`,
             })
         );
     });

@@ -1,6 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
-import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -21,8 +20,8 @@ import {
     whenBranchStateSettled,
 } from '#/modules/CrdtDocument/useCases';
 
-import { confirmBranchLoss } from '../../saveProject/confirmBranchLoss';
-import { resetCrdtProjectWithTransportStopped } from '../resetCrdtProjectWithTransportStopped';
+import { resetCrdtProjectWithTransportStopped } from '../../../useCases/projectPersistence/helpers/resetCrdtProjectWithTransportStopped';
+import { confirmBranchLoss } from '../../../useCases/projectPersistence/saveProject/confirmBranchLoss';
 
 const mocks = vi.hoisted(() => ({
     confirmUser: vi.fn<(options: { message: string }) => Promise<boolean>>(),
@@ -133,7 +132,7 @@ describe('resetCrdtProjectWithTransportStopped with real branches', () => {
         initBranchState();
         await whenBranchStateSettled();
         await createCrdtProject('Night Session');
-        render(createElement(BranchManagerDialog, { onClose: () => undefined }));
+        render(<BranchManagerDialog onClose={() => undefined} />);
     });
 
     afterEach(() => {
