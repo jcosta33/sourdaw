@@ -13,6 +13,7 @@ import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Button } from '#/components/ui/button';
 import { Slider } from '#/components/ui/slider';
 
+import { surfaceBackdrops } from './surfaceBackdrops';
 import { contrastRatio, darkDeclarations, lightDeclarations, mix, readThemeToken, type Theme } from './themeTokens';
 
 function readStylesheet(name: string): string {
@@ -67,7 +68,20 @@ function gradientTokens(utility: string): string[] {
     return tokens;
 }
 
+// A shading gradient over one ground colour, which a caller's `bg-*` class replaces.
+const SHADED_GROUND = /background:\s*linear-gradient\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\),\s*var\(--[\w-]+\);/u;
+
 export function gradientSurfaces(theme: Theme, utility: string): Surface[] {
+    if (SHADED_GROUND.test(utilityBody(utility))) {
+        const [top, bottom] = surfaceBackdrops(theme, utility);
+        if (top === undefined || bottom === undefined) {
+            throw new Error(`${utility} has no composited top and bottom`);
+        }
+        return [
+            { name: `${utility} top`, color: top },
+            { name: `${utility} bottom`, color: bottom },
+        ];
+    }
     return gradientTokens(utility).map((token) => ({
         name: `${utility} ${token}`,
         color: readThemeToken(theme, token),

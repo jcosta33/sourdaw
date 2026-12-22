@@ -29,6 +29,15 @@ const surfaces = [
     ['daw-analysis-card', 'fixed'],
     // It draws a rule along its foot and no shadow, so a shadow class applies.
     ['daw-analysis-card-header', 'shadowOnly'],
+    // A key shades whatever ground it is given, so a caller's fill keeps the recess.
+    ['daw-key', 'recoloured'],
+    ['daw-key-hover', 'recoloured'],
+    ['daw-key-on', 'recoloured'],
+    ['daw-cap', 'recoloured'],
+    // Brass and the knob's cap are drawn as images, which a fill class does not cover.
+    ['daw-brass', 'shadowOnly'],
+    ['daw-brass-pressed', 'shadowOnly'],
+    ['daw-knob-cap', 'shadowOnly'],
 ] as const;
 
 type Winner = 'class' | 'surface';

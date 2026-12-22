@@ -318,8 +318,10 @@
 /* Each shadow goes through `--tw-shadow` and Tailwind's own composition, so a focus ring utility adds to
  * the recess instead of replacing it, whichever of the two rules comes last. */
 @utility daw-key {
-    background: linear-gradient(180deg, var(--color-key-top), var(--color-key-bottom));
+    background: linear-gradient(180deg, var(--color-key-shade), rgba(0, 0, 0, 0)), var(--color-key-bottom);
     border: 1px solid var(--color-shadow-edge);
+    border-top-color: var(--color-shadow-edge);
+    border-bottom-color: var(--color-shadow-edge);
     --tw-shadow: inset 0 1px 3px var(--color-recess-cut), 0 1px 0 var(--color-light-edge);
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
@@ -327,7 +329,9 @@
 }
 
 @utility daw-key-hover {
-    background: linear-gradient(180deg, var(--color-key-hover-top), var(--color-key-hover-bottom));
+    background: linear-gradient(180deg, var(--color-key-shade), rgba(0, 0, 0, 0)), var(--color-key-hover-bottom);
+    border-top-color: var(--color-shadow-edge);
+    border-bottom-color: var(--color-shadow-edge);
 }
 
 /* The label of a key that is on: its light, mixed toward the text colour far enough to stay readable.
@@ -350,6 +354,8 @@
         ),
         var(--color-key-pressed);
     border: 1px solid var(--color-shadow-edge);
+    border-top-color: var(--color-shadow-edge);
+    border-bottom-color: var(--color-shadow-edge);
     --tw-shadow:
         inset 0 -1px 0 var(--key-light, var(--color-lit)), inset 0 1px 3px var(--color-recess-cut),
         0 1px 0 var(--color-light-edge);
@@ -393,6 +399,8 @@
 @utility daw-cap {
     background: linear-gradient(180deg, var(--color-cap-low), var(--color-cap-mid) 45%, var(--color-cap-high));
     border: 1px solid var(--color-shadow-edge);
+    border-top-color: var(--color-shadow-edge);
+    border-bottom-color: var(--color-shadow-edge);
     --tw-shadow: inset 0 1px 3px var(--color-recess-cut), 0 1px 0 var(--color-light-edge);
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
