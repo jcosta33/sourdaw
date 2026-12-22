@@ -323,12 +323,24 @@ describe('AdjustmentLayerStrip', () => {
         expect(button.querySelector('svg')).toHaveClass('lucide-power-off');
     });
 
-    it('holds the row controls to the 110px the region bands start after', () => {
+    it('keeps the plain power icon on an enabled layer', () => {
+        mocks.layers = [layerWithRegion()];
+        renderStrip();
+
+        const icon = screen.getByRole('button', { name: 'Disable layer' }).querySelector('svg');
+        expect(icon).toHaveClass('lucide-power');
+        expect(icon).not.toHaveClass('lucide-power-off');
+    });
+
+    it('ends the row controls where a band clamped at the left begins', () => {
         mocks.layers = [layerWithRegion()];
         renderStrip();
 
         const controls = screen.getByRole('button', { name: 'Remove layer' }).closest('[role="gridcell"]');
-        expect(controls).toHaveClass('w-[110px]');
+        // The region starts at beat 2, 40px in, which is under the controls.
+        const band = screen.getByRole('button', { name: /^Adjustment region/ }).closest('[role="gridcell"]');
+        expect(controls).toHaveStyle({ width: '110px' });
+        expect(band).toHaveStyle({ left: '110px' });
     });
 
     it('removes a layer from the row remove button', () => {

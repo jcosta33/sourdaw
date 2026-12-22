@@ -257,7 +257,7 @@ export const MarkerLane = ({ pixelsPerBeat, scrollX }: MarkerLaneProps): ReactEl
                                 <DawCompactInput
                                     ref={inputRef}
                                     size="micro"
-                                    className="h-3.5 min-w-[60px] border-0 bg-transparent px-0 text-[11px] leading-[14px] font-medium text-current shadow-none focus-visible:ring-0"
+                                    className="h-3.5 min-w-[60px] border-0 bg-transparent px-0 py-0 text-[11px] leading-[14px] font-medium text-current shadow-none focus-visible:ring-0"
                                     value={editing.name}
                                     onChange={(event) => setEditing({ ...editing, name: event.target.value })}
                                     onBlur={commitRename}

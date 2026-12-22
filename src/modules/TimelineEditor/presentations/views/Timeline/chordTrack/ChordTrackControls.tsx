@@ -35,7 +35,7 @@ const ChordPowerToggle = ({ enabled, pending, onToggle }: ChordPowerToggleProps)
                 className={cn(
                     'size-4 rounded-sm flex items-center justify-center transition-colors',
                     enabled
-                        ? 'daw-inset-surface text-lit hover:brightness-110'
+                        ? 'daw-inset-surface text-lit hover:bg-surface-raised'
                         : 'text-text-tertiary hover:text-text-primary hover:bg-surface-raised'
                 )}
                 aria-label="Harmonic following"

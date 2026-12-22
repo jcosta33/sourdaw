@@ -13,5 +13,8 @@ export const SIGNAL_TEXT_CLASS = 'text-[color:color-mix(in_oklab,var(--signal)_3
 
 export const SIGNAL_TINT_CLASS = `bg-[linear-gradient(180deg,color-mix(in_oklab,var(--signal)_26%,var(--color-bg-recess)),var(--color-bg-recess))] ${SIGNAL_TEXT_CLASS}`;
 
+/** The same tint without an opaque base, for bands that can overlap: what lies beneath stays visible. */
+export const SIGNAL_SHEER_TINT_CLASS = `bg-[linear-gradient(180deg,color-mix(in_oklab,var(--signal)_26%,transparent),transparent)] ${SIGNAL_TEXT_CLASS}`;
+
 /** Drawn as an inset shadow so the line takes no layout space. */
 export const SIGNAL_TOP_LINE_CLASS = 'shadow-[inset_0_1.5px_0_var(--signal)]';

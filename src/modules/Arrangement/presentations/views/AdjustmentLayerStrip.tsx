@@ -89,6 +89,8 @@ type DragState =
     | null;
 
 const ROW_HEIGHT = 20;
+/** The row controls end here and the region bands are clamped to start here. */
+const LAYER_CONTROLS_WIDTH = 110;
 const MIN_DRAG_PX = 3;
 const DISABLED_BAND_OPACITY = 0.4;
 
@@ -675,10 +677,9 @@ const AdjustmentLayerRow = ({
         >
             <Row
                 role="gridcell"
-                gap={1}
-                // Bands start at x = 110, so the controls must not reach past it.
-                className="absolute left-0 top-0 z-10 w-[110px] border-r border-border-soft bg-surface-base px-1 py-0.5"
-                style={{ height: ROW_HEIGHT }}
+                gap={0.5}
+                className="absolute left-0 top-0 z-10 border-r border-border-soft bg-surface-base px-0.5 py-0.5"
+                style={{ height: ROW_HEIGHT, width: LAYER_CONTROLS_WIDTH }}
             >
                 <Tooltip>
                     <TooltipTrigger asChild>
@@ -763,7 +764,7 @@ const AdjustmentLayerRow = ({
                 // A disabled layer dims its bands; its name and controls stay readable.
                 const bandStyle = {
                     ...signalColorStyle(layer.color),
-                    left: Math.max(110, left),
+                    left: Math.max(LAYER_CONTROLS_WIDTH, left),
                     width: Math.max(4, width),
                     borderColor: 'var(--signal)',
                     opacity: layer.enabled ? undefined : DISABLED_BAND_OPACITY,
@@ -1031,7 +1032,7 @@ const AffectedTracksPicker = ({ layer, tracks, onClose, onChange }: AffectedTrac
                         size="bare"
                         type="button"
                         onClick={onClose}
-                        className="daw-inset-surface rounded-sm px-2.5 py-1 text-[11px] text-text-primary hover:brightness-110"
+                        className="daw-inset-surface rounded-sm px-2.5 py-1 text-[11px] text-text-primary hover:bg-surface-raised"
                     >
                         Done
                     </Button>

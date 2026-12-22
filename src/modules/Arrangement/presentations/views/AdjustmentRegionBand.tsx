@@ -7,7 +7,7 @@ import type {
 
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
-import { SIGNAL_TINT_CLASS } from '#/utils/UI/signalTintStyle';
+import { SIGNAL_SHEER_TINT_CLASS } from '#/utils/UI/signalTintStyle';
 
 import { MIN_REGION_BEATS, type RegionEdge } from './adjustmentLayerKeyboard';
 
@@ -48,7 +48,11 @@ export const AdjustmentRegionBand = ({
     const rangeLabel = `${liveRegion.startBeat.toFixed(2)} to ${liveRegion.endBeat.toFixed(2)}`;
     const { borderColor, ...cellStyle } = style;
     return (
-        <div role="gridcell" className={cn('absolute top-0 bottom-0 rounded-sm', SIGNAL_TINT_CLASS)} style={cellStyle}>
+        <div
+            role="gridcell"
+            className={cn('absolute top-0 bottom-0 rounded-sm', SIGNAL_SHEER_TINT_CLASS)}
+            style={cellStyle}
+        >
             {/* The band body, edges and fades each open the region's menu and inspector. The cell is handler-free
                 so a click on it focuses the layer row, and so owns no border box that those elements do not cover. */}
             <Button
@@ -63,12 +67,6 @@ export const AdjustmentRegionBand = ({
                 onDoubleClick={onDoubleClick}
                 onMouseDown={(e) => onDragStart(e, 'move')}
                 onKeyDown={onKeyDown}
-            />
-            {/* The outline again, above every band's fill, so an overlapped region keeps its edges. */}
-            <span
-                className="pointer-events-none absolute inset-0 z-[1] rounded-sm border"
-                style={{ borderColor }}
-                aria-hidden="true"
             />
             <div
                 role="separator"
