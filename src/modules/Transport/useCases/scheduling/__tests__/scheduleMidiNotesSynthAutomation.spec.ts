@@ -205,7 +205,7 @@ const STORED: Record<string, number> = {
 type Device = { id: string; type: string; bypassed?: boolean; parameterValues: Record<string, number> };
 
 function synthDevice(overrides: Partial<Device> = {}): Device {
-    return { id: 'synth-1', type: 'builtin-synth', parameterValues: { ...STORED }, ...overrides };
+    return { id: 'synth-1', type: 'builtin-synth', parameterValues: STORED, ...overrides };
 }
 
 function midiClip(overrides: Record<string, unknown> = {}): Clip {
@@ -689,7 +689,9 @@ describe('scheduleMidiNotes with automation on the built-in synth', () => {
 
         await playWindows(0, 2);
 
-        expectSweeping(0.19);
+        const last = lastEvent(cutoffOf());
+        expect(last.time).toBeGreaterThan(0.19);
+        expect(last.value).toBeCloseTo(500 + 1000 * last.time, 1);
     });
 
     it('keeps reading its own synth when another one moves ahead of it mid-note', async () => {
@@ -701,7 +703,9 @@ describe('scheduleMidiNotes with automation on the built-in synth', () => {
         setTrack(midiTrack({ devices: [other, synthDevice()] }));
         await playWindows(1, 2);
 
-        expectSweeping(0.29);
+        const last = lastEvent(cutoffOf());
+        expect(last.time).toBeGreaterThan(0.29);
+        expect(last.value).toBeCloseTo(500 + 1000 * last.time, 1);
     });
 
     it('finishes on the settings the synth held last, not those the note started with', async () => {
@@ -826,12 +830,11 @@ describe('scheduleMidiNotes with a voice sounding across a loop wrap ahead of it
         await play(0, 0.2, -0.2, true);
     }
 
-    function expectCutoffHeld(voice: number, value: number): void {
+    function expectCutoffHeldFromSeam(voice: number, value: number): void {
         const fromSeam = cutoffOf(voice).events.filter((event) => event.time >= 1 - 1e-9);
         for (const event of fromSeam) {
             expect(event.value, `voice ${voice} cutoff at ${event.time} s`).toBeCloseTo(value, 6);
         }
-        expect(lastEvent(cutoffOf(voice)).value).toBeCloseTo(value, 6);
     }
 
     it("keeps the clip lane's last value on a tail that rings past the wrap", async () => {
@@ -842,7 +845,8 @@ describe('scheduleMidiNotes with a voice sounding across a loop wrap ahead of it
         now = 1.1;
         await play(0.2, 0.4, 0.2);
 
-        expectCutoffHeld(0, 200);
+        expectCutoffHeldFromSeam(0, 200);
+        expect(lastEvent(cutoffOf(0)).value).toBeCloseTo(200, 6);
     });
 
     it('takes the clip lane again on a sustained note once the next pass reaches the clip', async () => {
@@ -884,8 +888,10 @@ describe('scheduleMidiNotes with a voice sounding across a loop wrap ahead of it
         now = 1.1;
         await play(0.2, 0.4, 0.2);
 
-        expectCutoffHeld(0, 200);
-        expectCutoffHeld(1, storedCutoff);
+        expectCutoffHeldFromSeam(0, 200);
+        expect(lastEvent(cutoffOf(0)).value).toBeCloseTo(200, 6);
+        expectCutoffHeldFromSeam(1, storedCutoff);
+        expect(lastEvent(cutoffOf(1)).value).toBeCloseTo(storedCutoff, 6);
     });
 });
 

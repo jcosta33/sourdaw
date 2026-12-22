@@ -943,7 +943,7 @@ describe.each([
         ...everyParam.map((param) => ({ name: param, followed: [param] })),
         { name: 'all', followed: everyParam },
     ])('sounds as the static voice set to the lane values when following $name', ({ followed }) => {
-        const params = { ...storedParams };
+        const params = structuredClone(storedParams);
         for (const param of followed) {
             params[param] = laneValues[param];
         }

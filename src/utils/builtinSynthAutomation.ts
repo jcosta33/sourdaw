@@ -93,6 +93,12 @@ function dropZeroSpanDuplicates(
     return lanes.filter((lane) => lane.clipId !== undefined || resolveCurveSpan(lane, laneById) !== 'single-beat');
 }
 
+/** A lane of this track that can drive a device: enabled, with points of its own or a link's. */
+function isTrackDeviceLane(lane: BuiltinSynthAutomationLane, trackId: string): boolean {
+    const holdsNothing = lane.points.length === 0 && !lane.linkedLaneId;
+    return lane.trackId === trackId && lane.enabled !== false && !holdsNothing && !isTrackParameter(lane.parameterId);
+}
+
 type GroupSynthLanesInput<Device extends BuiltinSynthAutomationDevice> = Pick<
     ProjectBuiltinSynthAutomationInput<Device>,
     'trackId' | 'devices' | 'synthDeviceId' | 'lanes' | 'acceptsParameter'
@@ -109,8 +115,7 @@ function groupSynthLanesByParameter<Device extends BuiltinSynthAutomationDevice>
 }: GroupSynthLanesInput<Device>): ReadonlyMap<string, BuiltinSynthAutomationLane[]> {
     const lanesByParameter = new Map<string, BuiltinSynthAutomationLane[]>();
     for (const lane of lanes) {
-        const holdsNothing = lane.points.length === 0 && !lane.linkedLaneId;
-        if (lane.trackId !== trackId || lane.enabled === false || holdsNothing || isTrackParameter(lane.parameterId)) {
+        if (!isTrackDeviceLane(lane, trackId)) {
             continue;
         }
         const deviceIndex = resolveDeviceAutomationTargetIndex(lane.parameterId, devices, acceptsParameter);

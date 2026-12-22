@@ -1468,6 +1468,7 @@ export async function scheduleMidiNotes(
                             // bends by the depth the note was recorded at
                             // (audit MD-8).
                             const mpe = resolveScheduledMpeParams(note);
+                            const synthSettings = synthParams!;
                             const synthVoice =
                                 synthAutomation.startFollowedNote({
                                     track,
@@ -1479,7 +1480,7 @@ export async function scheduleMidiNotes(
                                     startTime: time,
                                     duration,
                                     velocity: projectedNote.velocity,
-                                    params: synthParams!,
+                                    params: synthSettings,
                                     mpe,
                                     clipGain: noteGain,
                                 }) ??
@@ -1490,7 +1491,7 @@ export async function scheduleMidiNotes(
                                     time,
                                     duration,
                                     projectedNote.velocity,
-                                    synthParams!,
+                                    synthSettings,
                                     mpe,
                                     noteGain
                                 );

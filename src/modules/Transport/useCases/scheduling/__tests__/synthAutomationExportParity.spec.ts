@@ -238,9 +238,7 @@ function midiTrack(): Track {
         followChordTrack: false,
         automationMode: 'read',
         freezeState: { status: 'unfrozen' },
-        devices: [
-            { id: 'synth-1', name: 'Synth', type: 'builtin-synth', bypassed: false, parameterValues: { ...STORED } },
-        ],
+        devices: [{ id: 'synth-1', name: 'Synth', type: 'builtin-synth', bypassed: false, parameterValues: STORED }],
         clips: [
             {
                 id: 'clip-1',

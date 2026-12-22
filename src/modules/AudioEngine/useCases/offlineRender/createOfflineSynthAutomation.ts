@@ -52,28 +52,29 @@ export function createOfflineSynthAutomation({
     sampleRate,
 }: CreateOfflineSynthAutomationInput): (startBeat: number, endBeat: number) => FollowedSynthNote | null {
     const synth = track.devices.find((device) => isBuiltinSynthDevice(device.type));
-    const projection = synth
-        ? projectBuiltinSynthAutomation({
-              trackId: track.id,
-              automationMode: track.automationMode,
-              devices: track.devices,
-              synthDeviceId: synth.id,
-              clips: track.clips,
-              lanes,
-              evaluateAutomationValue: evaluateAutomationValue ?? (() => null),
-              acceptsParameter: (device, parameterId) =>
-                  deviceParameterLaw.acceptsAutomation({ deviceId: device.id, deviceType: device.type, parameterId }),
-              clampValue: (parameterId, value) =>
-                  deviceParameterLaw.clampValue({
-                      deviceId: synth.id,
-                      deviceType: synth.type,
-                      paramId: parameterId,
-                      value,
-                  }),
-              // Only the synth's automatable parameters are read, all of them numbers.
-              baseValue: (parameterId) => params[parameterId as Parameters<ValueAt>[0]],
-          })
-        : null;
+    if (!synth) {
+        return () => null;
+    }
+    const projection = projectBuiltinSynthAutomation({
+        trackId: track.id,
+        automationMode: track.automationMode,
+        devices: track.devices,
+        synthDeviceId: synth.id,
+        clips: track.clips,
+        lanes,
+        evaluateAutomationValue: evaluateAutomationValue ?? (() => null),
+        acceptsParameter: (device, parameterId) =>
+            deviceParameterLaw.acceptsAutomation({ deviceId: device.id, deviceType: device.type, parameterId }),
+        clampValue: (parameterId, value) =>
+            deviceParameterLaw.clampValue({
+                deviceId: synth.id,
+                deviceType: synth.type,
+                paramId: parameterId,
+                value,
+            }),
+        // Only the synth's automatable parameters are read, all of them numbers.
+        baseValue: (parameterId) => params[parameterId as Parameters<ValueAt>[0]],
+    });
 
     return (startBeat, endBeat) => {
         const followedParams = projection?.parametersDrivenDuring(startBeat, endBeat);

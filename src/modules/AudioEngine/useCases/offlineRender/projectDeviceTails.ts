@@ -83,6 +83,18 @@ function longestLaneValue({ linkedLaneId, maxValue, points = [] }: TailAutomatio
     return maxValue === undefined ? longest : Math.min(longest, maxValue);
 }
 
+/** A built-in synth's values with its release raised to the longest a lane reaches; any other device's as stored. */
+function withAutomatedRelease(
+    device: Pick<DeviceChainEntry, 'type' | 'parameterValues'>,
+    release: number | undefined
+): DeviceChainEntry['parameterValues'] {
+    const stored = device.parameterValues.release;
+    if (release === undefined || !isBuiltinSynthDevice(device.type) || stored === undefined) {
+        return device.parameterValues;
+    }
+    return { ...device.parameterValues, release: Math.max(stored, release) };
+}
+
 /**
  * Carry each device's declared tail from its descriptor into the estimator's
  * shape.
@@ -137,16 +149,9 @@ export function projectDeviceTails({
         }
     }
 
-    return projected.map((device, index) => {
-        const release = automatedReleases.get(index);
-        const stored = device.parameterValues.release;
-        return {
-            ...device,
-            parameterValues:
-                release === undefined || !isBuiltinSynthDevice(device.type) || stored === undefined
-                    ? device.parameterValues
-                    : { ...device.parameterValues, release: Math.max(stored, release) },
-            automatedParameterIds: Array.from(automatedParameterIds[index] ?? []),
-        };
-    });
+    return projected.map((device, index) => ({
+        ...device,
+        parameterValues: withAutomatedRelease(device, automatedReleases.get(index)),
+        automatedParameterIds: Array.from(automatedParameterIds[index] ?? []),
+    }));
 }

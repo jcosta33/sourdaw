@@ -642,12 +642,10 @@ describe('scheduleBuiltinSynthNote every layer', () => {
         // Velocity 127 halves the attack to 0.1 s and leaves the cutoff at its setting. Peak gain is
         // 0.4 * 0.5 = 0.2, sustain half of that. The filter holds its peak, 2000 + 3000, for the unscaled
         // 0.2 s attack. Vibrato fades in over 0.1 s from 0.3 s after the amplitude attack.
-        const at = (method: string, value: number, time: number, param?: string) => ({
-            method,
-            value: expect.closeTo(value, 9),
-            time: expect.closeTo(time, 9),
-            ...(param ? { param } : {}),
-        });
+        const at = (method: string, value: number, time: number, param?: string) => {
+            const call = { method, value: expect.closeTo(value, 9), time: expect.closeTo(time, 9) };
+            return param ? { ...call, param } : call;
+        };
         expect(events).toEqual([
             at('setValueAtTime', 440, 2),
             at('setValueAtTime', 440, 2),

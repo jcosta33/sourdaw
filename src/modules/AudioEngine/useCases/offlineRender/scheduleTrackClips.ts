@@ -544,22 +544,22 @@ export async function scheduleTrackClips({
     const drumKit = receivesOnDrumKit && !kitDef ? resolveDrumKit(track.devices) : null;
     const drumKitGain = resolveDrumKitOutputGain(track.devices);
     const synthParams = drumKit || kitDef || instrumentControls ? null : voice.getSynthParamsFromDevices(track.devices);
-    const followSynthNote =
-        synthParams && includeAutomation
-            ? createOfflineSynthAutomation({
-                  track,
-                  lanes: automationLanes,
-                  params: synthParams,
-                  deviceParameterLaw,
-                  evaluateAutomationValue,
-                  beatAtSecondsFromAnchor,
-                  changes,
-                  defaultTempo,
-                  regionStartSeconds: regionStartSec,
-                  compensationDelaySeconds: compensationDelay,
-                  sampleRate: offlineCtx.sampleRate,
-              })
-            : null;
+    let followSynthNote: ReturnType<typeof createOfflineSynthAutomation> | null = null;
+    if (synthParams && includeAutomation) {
+        followSynthNote = createOfflineSynthAutomation({
+            track,
+            lanes: automationLanes,
+            params: synthParams,
+            deviceParameterLaw,
+            evaluateAutomationValue,
+            beatAtSecondsFromAnchor,
+            changes,
+            defaultTempo,
+            regionStartSeconds: regionStartSec,
+            compensationDelaySeconds: compensationDelay,
+            sampleRate: offlineCtx.sampleRate,
+        });
+    }
     function projectPitch({
         pitch,
         referenceBeat,
@@ -812,6 +812,7 @@ export async function scheduleTrackClips({
                 createVoiceNear(startTime, () => {
                     const leaf = createOfflineVoiceLeaf(offlineCtx, trackInputNode);
                     const connectSum = offlineDeterministicSum(offlineCtx).connect;
+                    const synthSettings = synthParams!;
                     if (!followed) {
                         voice.scheduleNoteOffline(
                             offlineCtx,
@@ -820,7 +821,7 @@ export async function scheduleTrackClips({
                             startTime,
                             duration,
                             note.velocity,
-                            synthParams!,
+                            synthSettings,
                             mpe,
                             note.clipGain,
                             connectSum
@@ -834,7 +835,7 @@ export async function scheduleTrackClips({
                         startTime,
                         duration,
                         velocity: note.velocity,
-                        params: synthParams!,
+                        params: synthSettings,
                         mpe,
                         clipGain: note.clipGain,
                         connectSum,

@@ -336,25 +336,26 @@ export function scheduleBuiltinSynthNote({
         source.stop(stopTime);
     }
 
-    const follower = automation
-        ? createBuiltinSynthVoiceFollower({
-              targets,
-              followedParams,
-              params,
-              startTime,
-              duration,
-              velocity: safeVelocity,
-              clipGain,
-              frequency,
-              pressure: mpe?.pressure,
-              now: () => ctx.currentTime,
-              onReleaseLatched: (latchedReleaseEnd) => {
-                  for (const source of sources) {
-                      source.stop(latchedReleaseEnd + SOURCE_STOP_PADDING_SECONDS);
-                  }
-              },
-          })
-        : null;
+    let follower: ReturnType<typeof createBuiltinSynthVoiceFollower> | null = null;
+    if (automation) {
+        follower = createBuiltinSynthVoiceFollower({
+            targets,
+            followedParams,
+            params,
+            startTime,
+            duration,
+            velocity: safeVelocity,
+            clipGain,
+            frequency,
+            pressure: mpe?.pressure,
+            now: () => ctx.currentTime,
+            onReleaseLatched: (latchedReleaseEnd) => {
+                for (const source of sources) {
+                    source.stop(latchedReleaseEnd + SOURCE_STOP_PADDING_SECONDS);
+                }
+            },
+        });
+    }
 
     osc1.onended = () => {
         follower?.end();

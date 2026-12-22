@@ -111,6 +111,22 @@ function createSynthVoiceReader({
     };
 }
 
+/** One projection per device for the window, so every voice on a device reads the same one. */
+function createWindowProjections(
+    voice: BuiltinSynthVoicePort,
+    lanes: readonly SchedulerLane[]
+): (track: SchedulerTrack, device: SchedulerDevice) => BuiltinSynthAutomation | null {
+    const projections = new Map<SchedulerDevice, BuiltinSynthAutomation | null>();
+    return (track, device) => {
+        let projection = projections.get(device);
+        if (projection === undefined) {
+            projection = projectDeviceSynthAutomation({ voice, track, device, lanes });
+            projections.set(device, projection);
+        }
+        return projection;
+    };
+}
+
 /** Advances every held voice through `advanceHeldVoice` and keeps those with points left to write. */
 function keepUnfinishedHeldVoices(
     tracks: readonly SchedulerTrack[],
@@ -148,7 +164,7 @@ export function createSynthAutomationWindow({
     sampleFrameAtBeatOnTrack,
     beatAtFrameOnTrack,
 }: CreateSynthAutomationWindowInput) {
-    const projections = new Map<SchedulerDevice, BuiltinSynthAutomation | null>();
+    const projectionFor = createWindowProjections(voice, lanes);
     let frozenClockTime: number | undefined;
 
     function clockTime(): number {
@@ -158,15 +174,6 @@ export function createSynthAutomationWindow({
 
     function endTimeOnTrack(trackId: string): number {
         return sampleFrameAtBeatOnTrack(trackId, clockTime())(toBeat) / getAudioContext().sampleRate;
-    }
-
-    function projectionFor(track: SchedulerTrack, device: SchedulerDevice): BuiltinSynthAutomation | null {
-        let projection = projections.get(device);
-        if (projection === undefined) {
-            projection = projectDeviceSynthAutomation({ voice, track, device, lanes });
-            projections.set(device, projection);
-        }
-        return projection;
     }
 
     function readerFor(

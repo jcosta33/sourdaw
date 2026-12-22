@@ -178,7 +178,7 @@ function synthDevice(overrides: Partial<Device> = {}): Device {
         name: 'Synth',
         type: 'builtin-synth',
         bypassed: false,
-        parameterValues: { ...STORED },
+        parameterValues: STORED,
         ...overrides,
     } as Device;
 }
@@ -448,7 +448,7 @@ describe('scheduleTrackClips with automation on the built-in synth', () => {
     it.each(automatableParameters.map((parameter) => [parameter.id, parameter] as const))(
         'moves the AudioParam of %s',
         async (parameterId, parameter) => {
-            const track = midiTrack({ devices: [synthDevice({ parameterValues: { ...LAYERED } })] });
+            const track = midiTrack({ devices: [synthDevice({ parameterValues: LAYERED })] });
             const range = parameter.maxValue - parameter.minValue;
             const laneOf = (from: number, to: number) =>
                 lane({
@@ -626,7 +626,7 @@ describe('scheduleTrackClips with automation on the built-in synth', () => {
     });
 
     it('writes the same voice when it is built during the render', async () => {
-        const track = midiTrack({ devices: [synthDevice({ parameterValues: { ...LAYERED } })] });
+        const track = midiTrack({ devices: [synthDevice({ parameterValues: LAYERED })] });
         const notes = [note('late', 8, 2)];
         const immediate = await render({ track, notes });
         const deferred: (() => void)[] = [];
@@ -649,7 +649,7 @@ describe('scheduleTrackClips with automation on the built-in synth', () => {
     });
 
     it('sums every layer of a followed voice through the render connector', async () => {
-        await render({ track: midiTrack({ devices: [synthDevice({ parameterValues: { ...LAYERED } })] }) });
+        await render({ track: midiTrack({ devices: [synthDevice({ parameterValues: LAYERED })] }) });
 
         const nodes: FakeNode[] = [...graph.gains, ...graph.panners, ...graph.oscillators, ...graph.bufferSources];
         const mixer = graph.gains.find((node) => node.outputs.includes(graph.filters[0]))!;
