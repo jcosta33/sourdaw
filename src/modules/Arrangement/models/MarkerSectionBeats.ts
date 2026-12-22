@@ -97,7 +97,10 @@ export function applyRestoredSectionBeats(
             continue;
         }
         const slot = vacatesLiveSlot(restoration.sectionId, new Set()) ? restoration.index : liveIndex;
-        const live = sections[liveIndex]!;
+        const live = sections[liveIndex];
+        if (!live) {
+            continue;
+        }
         restoredBySlot.set(slot, { ...live, startBeat: restoration.startBeat, endBeat: restoration.endBeat });
     }
     if (restoredBySlot.size === 0) {

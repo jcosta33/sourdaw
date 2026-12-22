@@ -83,16 +83,17 @@ export const handleRestoreSectionBeats = createHandler<'restoreSectionBeats'>({
                 },
             ];
         });
+        if (inverseSections.length === 0) {
+            return { label: 'Restore section beats', inverseAction: null };
+        }
+        const inverseAction = { type: 'restoreSectionBeats' as const, payload: { sections: inverseSections } };
+        if (redoSections.length === 0) {
+            return { label: 'Restore section beats', inverseAction };
+        }
         return {
             label: 'Restore section beats',
-            inverseAction:
-                inverseSections.length > 0
-                    ? { type: 'restoreSectionBeats', payload: { sections: inverseSections } }
-                    : null,
-            redoAction:
-                redoSections.length > 0
-                    ? { type: 'restoreSectionBeats', payload: { sections: redoSections } }
-                    : undefined,
+            inverseAction,
+            redoAction: { type: 'restoreSectionBeats', payload: { sections: redoSections } },
         };
     },
     undoable: true,

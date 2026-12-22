@@ -1,4 +1,4 @@
-import { type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import {
     applyRestoredSectionBeats,
@@ -10,37 +10,53 @@ import {
 import { type MarkerStoreState } from '../../stores/markerStore';
 import { getMarkerState } from '../../useCases/timelineQueries';
 
-export function getPlannedMarkerState(context?: HandlerValidationContext): MarkerStoreState | null {
-    const initial = getMarkerState();
-    if (!initial || !context || context.actionIndex === 0) {
-        return initial;
+function applyReorderSection(
+    sections: MarkerStoreState['sections'],
+    sectionId: string,
+    direction: 'left' | 'right'
+): MarkerStoreState['sections'] {
+    const index = sections.findIndex((section) => section.id === sectionId);
+    const targetIndex = direction === 'left' ? index - 1 : index + 1;
+    const current = sections[index];
+    const neighbor = sections[targetIndex];
+    if (!current || !neighbor) {
+        return sections;
     }
+    const reordered = computeReorderedSectionPair(current, neighbor, direction);
+    const nextSections = [...sections];
+    nextSections[targetIndex] = { ...current, ...reordered.current };
+    nextSections[index] = { ...neighbor, ...reordered.neighbor };
+    return nextSections;
+}
 
-    let markers = [...initial.markers];
-    let sections = [...initial.sections];
-
-    for (const action of context.actions.slice(0, context.actionIndex)) {
-        switch (action.type) {
-            case 'moveMarker': {
-                const beat = clampMarkerBeat(action.payload.beat);
-                markers = markers.map((marker) =>
+function applyActionToMarkerState(state: MarkerStoreState, action: AppAction): MarkerStoreState {
+    switch (action.type) {
+        case 'moveMarker': {
+            const beat = clampMarkerBeat(action.payload.beat);
+            return {
+                ...state,
+                markers: state.markers.map((marker) =>
                     marker.id === action.payload.markerId ? { ...marker, beat } : marker
-                );
-                break;
-            }
-            case 'moveSection': {
-                sections = sections.map((section) => {
+                ),
+            };
+        }
+        case 'moveSection': {
+            return {
+                ...state,
+                sections: state.sections.map((section) => {
                     if (section.id !== action.payload.sectionId) {
                         return section;
                     }
                     const duration = section.endBeat - section.startBeat;
                     const startBeat = clampSectionStartBeat(action.payload.startBeat);
                     return { ...section, startBeat, endBeat: startBeat + duration };
-                });
-                break;
-            }
-            case 'resizeSection': {
-                sections = sections.map((section) => {
+                }),
+            };
+        }
+        case 'resizeSection': {
+            return {
+                ...state,
+                sections: state.sections.map((section) => {
                     if (section.id !== action.payload.sectionId) {
                         return section;
                     }
@@ -49,43 +65,45 @@ export function getPlannedMarkerState(context?: HandlerValidationContext): Marke
                         action.payload.endBeat
                     );
                     return { ...section, startBeat, endBeat };
-                });
-                break;
-            }
-            case 'reorderSection': {
-                const index = sections.findIndex((section) => section.id === action.payload.sectionId);
-                const targetIndex = action.payload.direction === 'left' ? index - 1 : index + 1;
-                if (index < 0 || targetIndex < 0 || targetIndex >= sections.length) {
-                    break;
-                }
-                const current = sections[index]!;
-                const neighbor = sections[targetIndex]!;
-                const reordered = computeReorderedSectionPair(current, neighbor, action.payload.direction);
-                const nextSections = [...sections];
-                nextSections[targetIndex] = { ...current, ...reordered.current };
-                nextSections[index] = { ...neighbor, ...reordered.neighbor };
-                sections = nextSections;
-                break;
-            }
-            case 'removeMarker': {
-                markers = markers.filter((marker) => marker.id !== action.payload.markerId);
-                break;
-            }
-            case 'removeSection': {
-                sections = sections.filter((section) => section.id !== action.payload.sectionId);
-                break;
-            }
-            case 'restoreSectionBeats': {
-                const restored = applyRestoredSectionBeats(sections, action.payload.sections);
-                if (restored) {
-                    sections = restored;
-                }
-                break;
-            }
-            default:
-                break;
+                }),
+            };
         }
+        case 'reorderSection':
+            return {
+                ...state,
+                sections: applyReorderSection(state.sections, action.payload.sectionId, action.payload.direction),
+            };
+        case 'removeMarker':
+            return {
+                ...state,
+                markers: state.markers.filter((marker) => marker.id !== action.payload.markerId),
+            };
+        case 'removeSection':
+            return {
+                ...state,
+                sections: state.sections.filter((section) => section.id !== action.payload.sectionId),
+            };
+        case 'restoreSectionBeats': {
+            const restored = applyRestoredSectionBeats(state.sections, action.payload.sections);
+            if (restored) {
+                return { ...state, sections: restored };
+            }
+            return state;
+        }
+        default:
+            return state;
+    }
+}
+
+export function getPlannedMarkerState(context?: HandlerValidationContext): MarkerStoreState | null {
+    const initial = getMarkerState();
+    if (!initial || !context || context.actionIndex === 0) {
+        return initial;
     }
 
-    return { markers, sections };
+    let state: MarkerStoreState = { markers: [...initial.markers], sections: [...initial.sections] };
+    for (const action of context.actions.slice(0, context.actionIndex)) {
+        state = applyActionToMarkerState(state, action);
+    }
+    return state;
 }
