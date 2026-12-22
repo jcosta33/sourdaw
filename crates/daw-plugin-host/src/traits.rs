@@ -1000,6 +1000,18 @@ pub trait HostedPluginRuntime: AudioPlugin {
         Ok(false)
     }
 
+    /// Read again what the host keeps from the plugin's controller, if a state
+    /// restore or the plugin asked for it, with no lifecycle call: a waiting
+    /// bus change or reload stays waiting. **Control path, on the host's UI
+    /// thread.** The default does nothing, for a format whose host keeps none.
+    fn re_read_controller(&mut self) {}
+
+    /// Whether [`Self::re_read_controller`] has anything to read, so a caller
+    /// takes the hop to the UI thread only when it does.
+    fn controller_re_read_pending(&self) -> bool {
+        false
+    }
+
     /// Answer the plugin's request that the host call `on_main_thread` on it,
     /// making that call if one is pending. Control path only.
     ///

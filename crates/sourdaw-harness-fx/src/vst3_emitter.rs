@@ -20,7 +20,7 @@
 
 use crate::vst3_front::{write_chunk, write_tchar};
 use std::ptr;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::Mutex;
 use vst3::Steinberg::Vst::{
     BusDirection, BusDirections_, BusInfo, BusInfo_::BusFlags_, BusTypes_, CtrlNumber, Event,
@@ -33,7 +33,7 @@ use vst3::Steinberg::Vst::{
 };
 use vst3::Steinberg::{
     int32, kInvalidArgument, kNotImplemented, kResultFalse, kResultOk, tresult, uint32, FIDString,
-    FUnknown, IBStream, IPlugView, IPluginBaseTrait, TBool, TUID,
+    FUnknown, IBStream, IBStreamTrait, IPlugView, IPluginBaseTrait, TBool, TUID,
 };
 use vst3::{uid, Class, ComPtr, ComRef, ComWrapper};
 
@@ -103,6 +103,14 @@ pub const REMAP_CC1_PARAM_ID: ParamID = 32;
 /// Where CC1 goes once remapped: the processor reports a quarter of it for the
 /// modulated control. Not a declared parameter.
 pub const REMAPPED_PARAM_ID: ParamID = 33;
+/// Writing this to the controller (from 0.5 up) makes the saved state one that
+/// raises `kIoChanged` when it is restored.
+pub const IO_CHANGED_ON_RESTORE_PARAM_ID: ParamID = 34;
+
+/// The component state is two bytes: these flags, then the number of times the
+/// instance has been activated.
+const STATE_CC1_REMAPPED: u8 = 1;
+const STATE_RAISES_IO_CHANGED: u8 = 2;
 /// What a refused block reports for [`MODULATED_PARAM_ID`] before failing.
 pub const REFUSED_REPORT: ParamValue = 0.25;
 
@@ -128,6 +136,8 @@ struct Emitter {
     meter_writable: AtomicBool,
     /// The parameter CC1 drives.
     cc1_target: AtomicU32,
+    io_changed_on_restore: AtomicBool,
+    activations: AtomicU8,
     /// The host's handler, for restart requests. `process` never takes it.
     handler: Mutex<Option<ComPtr<IComponentHandler>>>,
 }
@@ -142,6 +152,8 @@ impl Emitter {
             controller_values: std::array::from_fn(|_| AtomicU64::new(0f64.to_bits())),
             meter_writable: AtomicBool::new(false),
             cc1_target: AtomicU32::new(DRIVE_PARAM_ID),
+            io_changed_on_restore: AtomicBool::new(false),
+            activations: AtomicU8::new(0),
             handler: Mutex::new(None),
         }
     }
@@ -467,17 +479,48 @@ impl IComponentTrait for Emitter {
         kResultOk
     }
 
-    unsafe fn setActive(&self, _state: TBool) -> tresult {
+    unsafe fn setActive(&self, state: TBool) -> tresult {
+        if state != 0 {
+            self.activations.fetch_add(1, Ordering::Relaxed);
+        }
         kResultOk
     }
 
-    unsafe fn setState(&self, _state: *mut IBStream) -> tresult {
+    /// Restores the flags byte and raises the restarts it names, as a plugin
+    /// does when a loaded state changes its mapping or its buses.
+    unsafe fn setState(&self, state: *mut IBStream) -> tresult {
+        // SAFETY: the host passes a live stream for this call, or null.
+        let Some(stream) = (unsafe { ComRef::from_raw(state) }) else {
+            return kInvalidArgument;
+        };
+        let mut flags = 0u8;
+        let mut read = 0;
+        // SAFETY: `flags` is one writable byte and `read` a local.
+        let result = unsafe { stream.read(ptr::from_mut(&mut flags).cast(), 1, &mut read) };
+        if result != kResultOk || read != 1 {
+            return kResultOk;
+        }
+        if flags & STATE_CC1_REMAPPED != 0 {
+            self.cc1_target.store(REMAPPED_PARAM_ID, Ordering::Relaxed);
+            self.restart(RestartFlags_::kMidiCCAssignmentChanged);
+        }
+        if flags & STATE_RAISES_IO_CHANGED != 0 {
+            self.restart(RestartFlags_::kIoChanged);
+        }
         kResultOk
     }
 
     unsafe fn getState(&self, state: *mut IBStream) -> tresult {
+        let mut flags = 0;
+        if self.cc1_target.load(Ordering::Relaxed) == REMAPPED_PARAM_ID {
+            flags |= STATE_CC1_REMAPPED;
+        }
+        if self.io_changed_on_restore.load(Ordering::Relaxed) {
+            flags |= STATE_RAISES_IO_CHANGED;
+        }
+        let chunk = [flags, self.activations.load(Ordering::Relaxed)];
         // SAFETY: the host passes a live stream for this call.
-        unsafe { write_chunk(state, &[]) }
+        unsafe { write_chunk(state, &chunk) }
     }
 }
 
@@ -750,6 +793,11 @@ impl IEditControllerTrait for Emitter {
             };
             self.cc1_target.store(target, Ordering::Relaxed);
             self.restart(RestartFlags_::kMidiCCAssignmentChanged);
+            return kResultOk;
+        }
+        if id == IO_CHANGED_ON_RESTORE_PARAM_ID {
+            self.io_changed_on_restore
+                .store(value >= 0.5, Ordering::Relaxed);
             return kResultOk;
         }
         let Some(slot) = Self::slot(id) else {

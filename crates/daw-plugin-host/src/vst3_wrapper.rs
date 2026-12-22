@@ -3530,6 +3530,14 @@ impl HostedPluginRuntime for Vst3Wrapper {
         Ok(Vst3Wrapper::apply_component_restart(self)?)
     }
 
+    fn re_read_controller(&mut self) {
+        Vst3Wrapper::re_read_controller(self)
+    }
+
+    fn controller_re_read_pending(&self) -> bool {
+        self.instance.host.state.re_read_is_pending()
+    }
+
     fn report_plugin_observations(&mut self) {
         Vst3Wrapper::report_plugin_observations(self)
     }

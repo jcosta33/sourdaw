@@ -678,6 +678,11 @@ impl Vst3HostState {
         self.component_restart.swap(0, Ordering::AcqRel)
     }
 
+    /// Whether a request to read the controller again is waiting.
+    pub(crate) fn re_read_is_pending(&self) -> bool {
+        self.re_read_pending.load(Ordering::Acquire)
+    }
+
     /// Read and clear the request to read the controller again.
     pub(crate) fn take_pending_re_read(&self) -> bool {
         self.re_read_pending.swap(false, Ordering::AcqRel)
