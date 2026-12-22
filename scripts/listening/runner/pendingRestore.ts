@@ -10,9 +10,10 @@ import { LIVE_CAPTURE_LOCK } from './lockFile';
 
 /**
  * What a run must undo, written before it moves the default output to BlackHole and cleared
- * only after a restore that read back ok. A run the resource guard SIGKILLs skips every
- * cleanup, so this file is its report (#8651): the output stays held on BlackHole, silent,
- * and the next run restores it only after proving the old app tree gone.
+ * only after a restore that read back ok, or when recovery finds the output already moved.
+ * A SIGKILL from the resource guard can cut the cleanup off and leave the output held on
+ * BlackHole, silent, with this file as the report (#8651); the next run restores it only after
+ * proving the old app tree gone.
  */
 export const LIVE_CAPTURE_RESTORE = join(dirname(LIVE_CAPTURE_LOCK), '.live-capture.restore.json');
 
@@ -35,7 +36,12 @@ export type PendingRestore = {
     appMarker: string;
     /** Null until the launch's pid is learned. */
     appPid: number | null;
+    /** The processes the latest saved unconfirmed stop could not confirm gone; absent when none was saved. */
+    survivors?: SavedSurvivor[];
 };
+
+/** A process by pid and start time; no start when the listing never said. */
+export type SavedSurvivor = { pid: number; start?: string };
 
 export type PendingRestoreState =
     { kind: 'none' } | { kind: 'pending'; pending: PendingRestore } | { kind: 'unreadable'; text: string };
@@ -46,6 +52,10 @@ function isPendingRestore(value: unknown): value is PendingRestore {
     }
     const positive = (candidate: unknown): boolean =>
         typeof candidate === 'number' && Number.isInteger(candidate) && candidate > 0;
+    const survivor = (candidate: unknown): boolean =>
+        isRecord(candidate) &&
+        positive(candidate.pid) &&
+        (candidate.start === undefined || typeof candidate.start === 'string');
     return (
         positive(value.runnerPid) &&
         typeof value.startedAt === 'string' &&
@@ -58,7 +68,8 @@ function isPendingRestore(value: unknown): value is PendingRestore {
         typeof value.inputAtStart === 'string' &&
         typeof value.appMarker === 'string' &&
         value.appMarker !== '' &&
-        (value.appPid === null || positive(value.appPid))
+        (value.appPid === null || positive(value.appPid)) &&
+        (value.survivors === undefined || (Array.isArray(value.survivors) && value.survivors.every(survivor)))
     );
 }
 

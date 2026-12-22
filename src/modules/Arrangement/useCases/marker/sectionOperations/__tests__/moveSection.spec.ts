@@ -25,7 +25,7 @@ vi.mock('../../../../stores/markerStore', () => ({
 describe('moveSection', () => {
     beforeEach(() => vi.clearAllMocks());
 
-    it('moves section and maintains duration', () => {
+    it('stores a fractional start as given and maintains duration', () => {
         mocks.markerStoreValue.value = {
             sections: [{ id: 's1', startBeat: 0, endBeat: 16 }], // Duration 16
         };
@@ -33,7 +33,19 @@ describe('moveSection', () => {
         moveSection('s1', 10.2);
 
         expect(mocks.markerStoreSet).toHaveBeenCalledWith({
-            sections: [{ id: 's1', startBeat: 10, endBeat: 26 }],
+            sections: [{ id: 's1', startBeat: 10.2, endBeat: 10.2 + 16 }],
+        });
+    });
+
+    it('clamps a negative start to 0 and keeps the duration', () => {
+        mocks.markerStoreValue.value = {
+            sections: [{ id: 's1', startBeat: 4, endBeat: 20 }],
+        };
+
+        moveSection('s1', -3);
+
+        expect(mocks.markerStoreSet).toHaveBeenCalledWith({
+            sections: [{ id: 's1', startBeat: 0, endBeat: 16 }],
         });
     });
 

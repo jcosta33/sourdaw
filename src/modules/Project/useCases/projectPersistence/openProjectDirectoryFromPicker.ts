@@ -4,7 +4,6 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { isCanonicalProjectId } from '../../models/ProjectData';
 import { projectDirectoryBinding } from '../../repositories/project/projectDirectoryBinding';
 import { projectLoadFailureStore } from '../../stores/projectLoadFailureStore';
-import { projectStore } from '../../stores/projectStore';
 import { addToRecentProjects } from '../recentProjects/addToRecentProjects';
 
 import { getProjectSnapshotKey } from './getProjectSnapshotKey';
@@ -13,6 +12,7 @@ import { loadProject } from './loadProject';
 import { pendingProjectReplacements } from './pendingProjectReplacements';
 import { prepareProjectDirectoryRead } from './projectDirectoryRead';
 import { confirmBranchLoss } from './saveProject/confirmBranchLoss';
+import { owesSaveBeforeReplacement } from './saveProject/owesSaveBeforeReplacement';
 import { saveProjectBeforeReplacement } from './saveProject/saveProjectBeforeReplacement';
 
 const { beginProjectDirectorySelection, bindProjectDirectoryRoot } = projectDirectoryBinding;
@@ -45,7 +45,7 @@ export async function openProjectDirectoryFromPicker(): Promise<boolean> {
         // Every value of the disposition is truthy, `'stay'` included, so only an
         // explicit comparison can honor Cancel in either leave dialog.
         let outgoingProject: Awaited<ReturnType<typeof saveProjectBeforeReplacement>> = 'save-closed-takes';
-        if (projectStore.value?.dirty) {
+        if (owesSaveBeforeReplacement()) {
             outgoingProject = await saveProjectBeforeReplacement();
         } else if ((await confirmBranchLoss({ shouldContinue: isStillChosen })) === 'stay') {
             return false;

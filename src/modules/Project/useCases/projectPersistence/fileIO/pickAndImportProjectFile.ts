@@ -3,7 +3,6 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { projectOriginalMediaPort } from '../../../ports/projectOriginalMediaPort';
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
-import { projectStore } from '../../../stores/projectStore';
 import { pickFiles } from '../../fileDialog';
 import { collectProjectOriginalHashes } from '../helpers/collectProjectOriginalHashes';
 import { isHydratableProjectData } from '../helpers/isHydratableProjectData';
@@ -11,6 +10,7 @@ import { normalizeLegacyProjectData } from '../helpers/normalizeLegacyProjectDat
 import { runProjectLoadTransaction } from '../helpers/runProjectLoadTransaction';
 import { pendingProjectReplacements } from '../pendingProjectReplacements';
 import { confirmBranchLoss } from '../saveProject/confirmBranchLoss';
+import { owesSaveBeforeReplacement } from '../saveProject/owesSaveBeforeReplacement';
 import { saveProjectBeforeReplacement } from '../saveProject/saveProjectBeforeReplacement';
 
 import { applyImportedProjectData } from './applyImportedProjectData';
@@ -49,10 +49,11 @@ export async function pickAndImportProjectFile(): Promise<boolean> {
     // unsaved edits since the last save are silently lost (audit #568 F3). A
     // failed save, or one that resolved with the project still dirty (a plugin
     // capture rejected before commit), asks whether to leave without saving;
-    // Cancel keeps the current project open. A clean project skips the save but
-    // is still asked about its other branches.
+    // Cancel keeps the current project open. A project that owes no save (none
+    // open, still loading, or failed to load) is still asked about its other
+    // branches.
     let outgoingProject: Awaited<ReturnType<typeof saveProjectBeforeReplacement>> = 'save-closed-takes';
-    if (projectStore.value?.dirty) {
+    if (owesSaveBeforeReplacement()) {
         outgoingProject = await saveProjectBeforeReplacement();
     } else if ((await confirmBranchLoss({ shouldContinue: isStillChosen })) === 'stay') {
         return false;

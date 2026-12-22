@@ -31,8 +31,10 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { ensureTrackStrips, stopPlayback } from '#/modules/Transport/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { isCanonicalProjectId } from '../../../models/ProjectData';
+import { projectDirectoryBinding } from '../../../repositories/project/projectDirectoryBinding';
 import { removeProjectJson } from '../../../repositories/project/removeProjectJson';
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { defaultProjectStoreState, projectStore } from '../../../stores/projectStore';
@@ -220,6 +222,8 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => {
 vi.mock('../../../repositories/project/removeProjectJson', () => ({
     removeProjectJson: vi.fn(),
 }));
+
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
 describe('newProject injectable', () => {
     beforeEach(() => {
@@ -961,6 +965,20 @@ describe('newProject injectable', () => {
         // included: an unsettled marker is what the next boot would have to
         // classify, and what would refuse the session's next reset.
         expect(resetMocks.finalize).toHaveBeenCalledOnce();
+    });
+
+    it('opens the new project and warns when the previous folder cannot be forgotten', async () => {
+        mockCreatedMaster();
+        vi.spyOn(projectDirectoryBinding, 'clearLastProjectDirectoryBinding').mockRejectedValueOnce(
+            new Error('IndexedDB unavailable')
+        );
+
+        await expect(newProject('Test')).resolves.toBe(true);
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'New project opened, but this browser could not update its startup folder.',
+            'warning'
+        );
     });
 
     /**

@@ -5,10 +5,14 @@ import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { analyzeCaptures } from '../listening/runner/analysisStage.ts';
+import { stopLaunchedApp } from '../listening/runner/appProcessTree.ts';
+import { setDefaultOutput } from '../listening/runner/audioDevices.ts';
 import { launchApp, quitApp, type AppSession } from '../listening/runner/launchApp.ts';
 import { createLiveWiring, type LiveWiring } from '../listening/runner/liveSessionWiring.ts';
-import { acquireLock } from '../listening/runner/lockFile.ts';
-import { LIVE_CAPTURE_RESTORE } from '../listening/runner/pendingRestore.ts';
+import { acquireLock, LockRefusal } from '../listening/runner/lockFile.ts';
+import { watchOutput } from '../listening/runner/outputGuard.ts';
+import { LIVE_CAPTURE_RESTORE, readPendingRestore } from '../listening/runner/pendingRestore.ts';
+import { realLocations } from '../listening/runner/registryVerification.ts';
 import { runScenarioFile } from '../listening/runner/runScenario.ts';
 import { executeSteps } from '../listening/runner/stepRunner.ts';
 
@@ -29,6 +33,8 @@ vi.mock('../listening/runner/lockFile.ts', async (importOriginal) => ({
 vi.mock('../listening/runner/audioDevices.ts', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../listening/runner/audioDevices.ts')>()),
     snapshotDevices: vi.fn(() => ({ output: 'BlackHole 2ch', input: 'Built-in Microphone' })),
+    setDefaultOutput: vi.fn(),
+    readDefaultDevice: vi.fn(() => 'BlackHole 2ch'),
 }));
 vi.mock('../listening/runner/registryVerification.ts', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../listening/runner/registryVerification.ts')>()),
@@ -70,7 +76,13 @@ describe('a live run through runScenarioFile (#8651)', () => {
     const state: { out: string; runDir: string; emergency: LiveWiring['emergency'] } = {
         out: '',
         runDir: '',
-        emergency: { snapshot: { output: '', input: '' }, appPid: null, launchStarted: false, lock: null },
+        emergency: {
+            snapshot: { output: '', input: '' },
+            appPid: null,
+            launchStarted: false,
+            known: new Map(),
+            lock: null,
+        },
     };
 
     beforeEach(() => {
@@ -79,6 +91,7 @@ describe('a live run through runScenarioFile (#8651)', () => {
             snapshot: { output: 'Built-in Speakers', input: 'Built-in Microphone' },
             appPid: null,
             launchStarted: false,
+            known: new Map(),
             lock: null,
         };
         state.emergency = emergency;
@@ -88,6 +101,7 @@ describe('a live run through runScenarioFile (#8651)', () => {
             return {
                 emergency,
                 removeHandlers: () => undefined,
+                saveSurvivors: () => undefined,
                 arm: () => undefined,
                 onAppPid: (pid) => {
                     emergency.appPid = pid;
@@ -129,6 +143,49 @@ describe('a live run through runScenarioFile (#8651)', () => {
         const written = readRunRecord(outcome.runDir ?? '');
         expect(written.steps[0]).toMatchObject({ kind: 'launch', error: null });
         expect(written.steps[0]?.detail).toEqual({ pid: 4242 });
+    });
+
+    it('saves the survivors of an unconfirmed watchdog trip in the pending-restore record (#8965)', async () => {
+        const restorePath = join(state.out, 'restore.json');
+        const { createLiveWiring: realWiring } = await vi.importActual<
+            typeof import('../listening/runner/liveSessionWiring.ts')
+        >('../listening/runner/liveSessionWiring.ts');
+        // The real wiring over fakes, its record in the temp directory.
+        vi.mocked(createLiveWiring).mockImplementation((init) =>
+            realWiring(
+                { ...init, restorePath },
+                {
+                    prepare: () => ({ output: 'Built-in Speakers', input: 'Built-in Microphone' }),
+                    install: () => () => undefined,
+                    switchOutput: (name) => name,
+                    restore: () => RESTORED,
+                    hold: () => ({ ok: true, readBack: 'BlackHole 2ch', error: null }),
+                    log: () => undefined,
+                }
+            )
+        );
+        vi.mocked(stopLaunchedApp).mockImplementationOnce((launched) => {
+            launched.known.set(4243, 'Tue Dec 22 10:00:00 2026');
+            return { root: 4242, members: [4242, 4243], survivors: [4243], confirmed: false, error: null };
+        });
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const atTrip: unknown[] = [];
+        vi.mocked(executeSteps).mockImplementation(() => {
+            vi.mocked(watchOutput).mock.calls[0]?.[0]('Built-in Speakers');
+            atTrip.push(readPendingRestore(restorePath));
+            return Promise.resolve();
+        });
+
+        await runScenarioFile(SCENARIO, state.out);
+
+        expect(atTrip).toEqual([
+            expect.objectContaining({
+                kind: 'pending',
+                pending: expect.objectContaining({
+                    survivors: [{ pid: 4243, start: 'Tue Dec 22 10:00:00 2026' }],
+                }),
+            }),
+        ]);
     });
 
     it('hands the wiring the host record path and the lane main script, and arms it before the launch', async () => {
@@ -214,5 +271,77 @@ describe('a live run through runScenarioFile (#8651)', () => {
         const outcome = await runScenarioFile(SCENARIO, state.out);
 
         expect(outcome.failure).toBe('the export dialog never closed');
+    });
+
+    it('takes the lock before the wiring, which runs recovery and preparation, is created (#8669)', async () => {
+        const order: string[] = [];
+        const wire = vi.mocked(createLiveWiring).getMockImplementation();
+        vi.mocked(createLiveWiring).mockImplementation((init) => {
+            order.push('wiring');
+            return wire!(init);
+        });
+        vi.mocked(acquireLock).mockImplementation(() => {
+            order.push('lock');
+            return { path: 'lock', tookOverStale: null, release: () => order.push('release') };
+        });
+
+        await runScenarioFile(SCENARIO, state.out);
+
+        expect(order).toEqual(['lock', 'wiring', 'release']);
+    });
+
+    it('records a refused lock as the failure and starts, switches and launches nothing (#8669)', async () => {
+        vi.mocked(acquireLock).mockImplementation(() => {
+            throw new LockRefusal('live', 'Another process took over the lock first.');
+        });
+
+        const outcome = await runScenarioFile(SCENARIO, state.out);
+
+        expect(outcome).toMatchObject({ exitCode: 2, failure: 'Another process took over the lock first.' });
+        expect(readRunRecord(outcome.runDir ?? '').failure).toBe('Another process took over the lock first.');
+        expect(createLiveWiring).not.toHaveBeenCalled();
+        expect(setDefaultOutput).not.toHaveBeenCalled();
+        expect(launchApp).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, () => void]>([
+        [
+            'creating the session',
+            () => {
+                vi.mocked(createLiveWiring).mockImplementation(() => {
+                    throw new Error('the start failed');
+                });
+            },
+        ],
+        [
+            'starting the session',
+            () => {
+                vi.mocked(realLocations).mockImplementation(() => {
+                    throw new Error('the start failed');
+                });
+            },
+        ],
+        [
+            'arming the output',
+            () => {
+                const wire = vi.mocked(createLiveWiring).getMockImplementation();
+                vi.mocked(createLiveWiring).mockImplementation((init) => ({
+                    ...wire!(init),
+                    arm: () => {
+                        throw new Error('the start failed');
+                    },
+                }));
+            },
+        ],
+    ])('releases the lock exactly once when %s throws (#8669)', async (_name, fail) => {
+        const release = vi.fn();
+        vi.mocked(acquireLock).mockReturnValue({ path: 'lock', tookOverStale: null, release });
+        fail();
+
+        const outcome = await runScenarioFile(SCENARIO, state.out);
+
+        expect(outcome.failure).toBe('the start failed');
+        expect(release).toHaveBeenCalledTimes(1);
+        expect(launchApp).not.toHaveBeenCalled();
     });
 });

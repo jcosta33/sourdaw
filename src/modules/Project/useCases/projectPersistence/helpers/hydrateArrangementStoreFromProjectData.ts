@@ -25,8 +25,6 @@ function hydrateInlineMidiNotes(notes: ProjectMidi['notesByClipId'][string]): Pr
         const hydrated = {
             ...note,
             probability: note.probability ?? 100,
-            pressure: note.pressure ?? 0,
-            pitchBend: note.pitchBend ?? 0,
         };
         if (note.expression) {
             hydrated.expression = structuredClone(note.expression);

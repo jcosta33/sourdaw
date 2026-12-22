@@ -9738,11 +9738,6 @@
             "count": 1
         }
     },
-    "src/modules/AudioRendering/repositories/audioEncoders/__tests__/createDeliveryPcmSource.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 2
-        }
-    },
     "src/modules/AudioRendering/repositories/audioEncoders/applyExportNormalization.ts": {
         "eslint/complexity": {
             "count": 1
@@ -9757,14 +9752,8 @@
         }
     },
     "src/modules/AudioRendering/repositories/audioEncoders/createDeliveryPcmSource.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
-            "count": 7
+            "count": 6
         }
     },
     "src/modules/AudioRendering/repositories/audioEncoders/createIncrementalMd5.ts": {
@@ -12360,7 +12349,7 @@
             "count": 1
         },
         "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 3
+            "count": 2
         }
     },
     "src/modules/CrdtDocument/useCases/findAutomergeProjectConflicts.ts": {

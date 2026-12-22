@@ -4,6 +4,7 @@ import { hasExactAudioSourceFields } from '#/utils/hasExactAudioSourceFields';
 
 import { type Clip, type Track } from '../../models/Track';
 import { getHeldClips } from '../../models/TrackAlternativeClips';
+import { keepLiveTrackViewFields } from '../../models/TrackViewFields';
 import { getTrackState, type TrackState } from '../../repositories/track/getTrackState';
 import { setTrackState } from '../../repositories/track/setTrackState';
 import { collectLiveClipIds } from '../../services/collectLiveClipIds';
@@ -521,7 +522,10 @@ function prepareLocalState(plan: CombinedStateRestorePlan): PreparedLocalState |
     if (!decodedReplacement) {
         return null;
     }
-    const replacementTrackState = { ...capturedTrackState, tracks: decodedReplacement.tracks };
+    const replacementTrackState = {
+        ...capturedTrackState,
+        tracks: keepLiveTrackViewFields(decodedReplacement.tracks, capturedTrackState.tracks),
+    };
 
     let capturedMarkerState: MarkerStoreState | null = null;
     let replacementMarkerState: MarkerStoreState | null = null;
