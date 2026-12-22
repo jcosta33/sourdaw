@@ -19,7 +19,7 @@ import {
     writeFile,
 } from 'node:fs/promises';
 import { homedir, release, tmpdir, version } from 'node:os';
-import { basename, dirname, isAbsolute, join, resolve, toNamespacedPath } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 
 import { type Page } from 'playwright';
 
@@ -35,6 +35,7 @@ import {
     type PackagedAppOutput,
     type PackagedLaunchOptions,
 } from './packagedAppSession.ts';
+import { PLUGIN_DESCRIPTOR, verifyNativePluginEditor, verifyNativePluginScan } from './packagedHarnessPlugin.ts';
 import {
     captureLegalPayload,
     publishSelectedLegalPayload,
@@ -45,7 +46,6 @@ import {
     verifyInstalledRoot,
     type LegalPayloadFile,
 } from './packagedLegalPayload.ts';
-import { verifyNativePluginEditor } from './packagedPluginEditor.ts';
 import { bindRuntimeObservation } from './packagedRuntimeObservation.ts';
 
 export { readPackagedRuntimeProvenance } from './packagedLegalPayload.ts';
@@ -86,12 +86,10 @@ type DirectAppImageMountEvidence = { filesystem: string; runtimeProvenance: Pack
 type DirectAppImageEvidence = DirectAppImageMountEvidence & { output?: PackagedAppOutput };
 
 const STARTUP_TIMEOUT_MS = 45_000;
-const SCAN_TIMEOUT_MS = 60_000;
 const INSTALL_TIMEOUT_MS = 300_000;
 const RENDERER_URL_PREFIX = 'app://sourdaw/';
 const SAMPLE = 'levain/bassoon/PSBassoon_A1_v1_1.wav';
 const SAMPLE_URL = `${RENDERER_URL_PREFIX}samples/${SAMPLE}`;
-const PLUGIN_DESCRIPTOR = 'com.sourdaw.harness-tone';
 /**
  * Plugin editors need X11, and a Wayland user is told to start the app with
  * this flag. Without it, a session type of `wayland` makes Chromium choose
@@ -196,29 +194,6 @@ export async function withFreshHarnessPlugin<Result>(verify: (pluginPath: string
     }
 }
 
-function findHarnessPlugin(result: unknown): { id: string; path: string } {
-    assert(
-        result !== null && typeof result === 'object' && 'plugins' in result && Array.isArray(result.plugins),
-        'scan_plugins returned no plugin list'
-    );
-    const plugins: unknown[] = result.plugins;
-    const plugin = plugins.find(
-        (entry): entry is Record<'descriptor_id', unknown> =>
-            entry !== null &&
-            typeof entry === 'object' &&
-            'descriptor_id' in entry &&
-            entry.descriptor_id === PLUGIN_DESCRIPTOR
-    );
-    assert(plugin !== undefined, `scan_plugins did not return ${PLUGIN_DESCRIPTOR}: ${JSON.stringify(result)}`);
-    assert('format' in plugin && plugin.format === 'clap', 'scan_plugins did not identify the fixture as CLAP');
-    assert(
-        'path' in plugin && typeof plugin.path === 'string',
-        'scan_plugins did not return a path for the harness plugin'
-    );
-    assert('id' in plugin && typeof plugin.id === 'string', 'scan_plugins did not return an id for the harness plugin');
-    return { id: plugin.id, path: plugin.path };
-}
-
 async function verifyBundledSample(page: Page): Promise<void> {
     const { sampleUrl, signature } = await step('read a packaged WAV via app://', () =>
         page.evaluate(async (sample) => {
@@ -237,40 +212,6 @@ async function verifyBundledSample(page: Page): Promise<void> {
     );
     assert.equal(sampleUrl, SAMPLE_URL);
     assert.equal(signature, 'RIFFWAVE');
-}
-
-async function verifyNativePluginScan(page: Page, pluginPath: string): Promise<string> {
-    const scanRoot = dirname(pluginPath);
-    const authorized = await step('authorize the fixture folder through native IPC', () =>
-        page.evaluate((root) => {
-            const bridge = (window as DesktopWindow).sourdaw;
-            if (bridge === undefined) {
-                throw new Error('Sourdaw desktop bridge is not available');
-            }
-            return bridge.invoke('is_scan_path_authorized', [root]);
-        }, scanRoot)
-    );
-    assert.equal(authorized, true, `the native addon did not authorize ${scanRoot}`);
-    const scan = await step(
-        'scan the real CLAP fixture with the packaged helper',
-        () =>
-            page.evaluate((root) => {
-                const bridge = (window as DesktopWindow).sourdaw;
-                if (bridge === undefined) {
-                    throw new Error('Sourdaw desktop bridge is not available');
-                }
-                return bridge.invoke('scan_plugins', [[root], false]);
-            }, scanRoot),
-        SCAN_TIMEOUT_MS
-    );
-    const { id, path: actual } = findHarnessPlugin(scan);
-    const expected = await realpath(pluginPath);
-    // Rust canonicalization returns a verbatim namespace path on Windows.
-    assert(
-        actual === expected || actual === toNamespacedPath(expected),
-        'scan_plugins must return the installed fixture'
-    );
-    return id;
 }
 
 export function verifyAppImageMount(expectedAppImage: string, observed: AppImageMount): string {

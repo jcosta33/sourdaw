@@ -18,7 +18,7 @@ import {
     type AfterPackContext,
 } from '../flipElectronFuses';
 import { capturePackagedAppOutput, packagedLaunchCommand, verifyLaunchReachedBrowser } from '../packagedAppSession';
-import { confirmsHarnessEmbedding, runThenCleanUp } from '../packagedPluginEditor';
+import { confirmsHarnessEmbedding, runThenCleanUp } from '../packagedHarnessPlugin';
 import {
     directAppImageReceipt,
     packageReceipt,

@@ -1,13 +1,74 @@
 import assert from 'node:assert/strict';
+import { realpath } from 'node:fs/promises';
+import { dirname, toNamespacedPath } from 'node:path';
 
 import { type Page } from 'playwright';
 
 import { step, type DesktopWindow } from './packagedAppSession.ts';
 
+export const PLUGIN_DESCRIPTOR = 'com.sourdaw.harness-tone';
+const SCAN_TIMEOUT_MS = 60_000;
 /** The size `crates/sourdaw-harness-tone/src/gui.rs` states for its editor. */
 const HARNESS_EDITOR_SIZE = { width: 640, height: 360 };
 const HARNESS_INSTANCE_ID = 'package-smoke-editor';
 const EMBEDDING_TIMEOUT_MS = 5_000;
+
+function findHarnessPlugin(result: unknown): { id: string; path: string } {
+    assert(
+        result !== null && typeof result === 'object' && 'plugins' in result && Array.isArray(result.plugins),
+        'scan_plugins returned no plugin list'
+    );
+    const plugins: unknown[] = result.plugins;
+    const plugin = plugins.find(
+        (entry): entry is Record<'descriptor_id', unknown> =>
+            entry !== null &&
+            typeof entry === 'object' &&
+            'descriptor_id' in entry &&
+            entry.descriptor_id === PLUGIN_DESCRIPTOR
+    );
+    assert(plugin !== undefined, `scan_plugins did not return ${PLUGIN_DESCRIPTOR}: ${JSON.stringify(result)}`);
+    assert('format' in plugin && plugin.format === 'clap', 'scan_plugins did not identify the fixture as CLAP');
+    assert(
+        'path' in plugin && typeof plugin.path === 'string',
+        'scan_plugins did not return a path for the harness plugin'
+    );
+    assert('id' in plugin && typeof plugin.id === 'string', 'scan_plugins did not return an id for the harness plugin');
+    return { id: plugin.id, path: plugin.path };
+}
+
+export async function verifyNativePluginScan(page: Page, pluginPath: string): Promise<string> {
+    const scanRoot = dirname(pluginPath);
+    const authorized = await step('authorize the fixture folder through native IPC', () =>
+        page.evaluate((root) => {
+            const bridge = (window as DesktopWindow).sourdaw;
+            if (bridge === undefined) {
+                throw new Error('Sourdaw desktop bridge is not available');
+            }
+            return bridge.invoke('is_scan_path_authorized', [root]);
+        }, scanRoot)
+    );
+    assert.equal(authorized, true, `the native addon did not authorize ${scanRoot}`);
+    const scan = await step(
+        'scan the real CLAP fixture with the packaged helper',
+        () =>
+            page.evaluate((root) => {
+                const bridge = (window as DesktopWindow).sourdaw;
+                if (bridge === undefined) {
+                    throw new Error('Sourdaw desktop bridge is not available');
+                }
+                return bridge.invoke('scan_plugins', [[root], false]);
+            }, scanRoot),
+        SCAN_TIMEOUT_MS
+    );
+    const { id, path: actual } = findHarnessPlugin(scan);
+    const expected = await realpath(pluginPath);
+    // Rust canonicalization returns a verbatim namespace path on Windows.
+    assert(
+        actual === expected || actual === toNamespacedPath(expected),
+        'scan_plugins must return the installed fixture'
+    );
+    return id;
+}
 
 function invokeNative(page: Page, command: string, args: string[]): Promise<unknown> {
     return step(`invoke ${command} through native IPC`, () =>
