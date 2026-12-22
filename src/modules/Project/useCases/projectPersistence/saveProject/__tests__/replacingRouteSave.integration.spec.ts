@@ -229,6 +229,7 @@ beforeEach(async () => {
     stopProjectionBridge = setupProjectionBridge();
     stopDirtyTracking = initProjectDirtyTracking();
     vi.mocked(confirmUser).mockReset();
+    vi.mocked(writeNamedProjectJsonByKey).mockReset();
     await seedProject();
 
     const built = await buildProjectData();
