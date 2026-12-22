@@ -10,7 +10,7 @@ import { Row, Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { cn } from '#/utils/Styles/cn';
-import { SIGNAL_LEFT_LINE_CLASS, SIGNAL_TINT_CLASS, signalColorStyle } from '#/utils/UI/signalTintStyle';
+import { SIGNAL_TINT_CLASS, signalColorStyle } from '#/utils/UI/signalTintStyle';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { MARKER_COLOR_PRESETS as MARKER_COLORS } from '../../models/ColorPalette';
@@ -239,10 +239,7 @@ export const MarkerLane = ({ pixelsPerBeat, scrollX }: MarkerLaneProps): ReactEl
                         }}
                     >
                         <Stack
-                            className={cn(
-                                'h-full w-[2px] cursor-ew-resize hover:w-[4px] hover:-ml-[1px] transition-all',
-                                SIGNAL_LEFT_LINE_CLASS
-                            )}
+                            className="h-full w-[2px] cursor-ew-resize bg-[var(--signal)] hover:w-[4px] hover:-ml-[1px] transition-all"
                             onMouseDown={(event) => handleMarkerDragStartStable(event, marker)}
                         >
                             {null}
@@ -260,7 +257,7 @@ export const MarkerLane = ({ pixelsPerBeat, scrollX }: MarkerLaneProps): ReactEl
                                 <DawCompactInput
                                     ref={inputRef}
                                     size="micro"
-                                    className="h-4 min-w-[60px] border-0 bg-transparent px-0 text-[11px] leading-[14px] font-medium text-current shadow-none focus-visible:ring-0"
+                                    className="h-3.5 min-w-[60px] border-0 bg-transparent px-0 text-[11px] leading-[14px] font-medium text-current shadow-none focus-visible:ring-0"
                                     value={editing.name}
                                     onChange={(event) => setEditing({ ...editing, name: event.target.value })}
                                     onBlur={commitRename}

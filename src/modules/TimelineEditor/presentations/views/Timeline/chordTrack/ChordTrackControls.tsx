@@ -35,7 +35,7 @@ const ChordPowerToggle = ({ enabled, pending, onToggle }: ChordPowerToggleProps)
                 className={cn(
                     'size-4 rounded-sm flex items-center justify-center transition-colors',
                     enabled
-                        ? 'daw-inset-surface text-lit'
+                        ? 'daw-inset-surface text-lit hover:brightness-110'
                         : 'text-text-tertiary hover:text-text-primary hover:bg-surface-raised'
                 )}
                 aria-label="Harmonic following"
@@ -82,11 +82,11 @@ export const ChordTrackControls = ({
     onQuickAdd,
     onClear,
 }: ChordTrackControlsProps): ReactElement => (
-    <Row gap={1.5} shrink={false} className="px-2 z-10 bg-surface-base border-r border-border-soft h-full">
+    // The column's width places every chord block against the ruler: the tight gap and untracked
+    // label make up for the 11px label.
+    <Row gap={1} shrink={false} className="px-2 z-10 bg-surface-base border-r border-border-soft h-full">
         <Music2 className="size-3 text-text-tertiary" aria-hidden="true" />
-        <span className="text-[11px] font-medium text-text-tertiary uppercase tracking-wider whitespace-nowrap">
-            Chords
-        </span>
+        <span className="text-[11px] font-medium text-text-tertiary uppercase whitespace-nowrap">Chords</span>
         <ChordPowerToggle enabled={enabled} pending={pending} onToggle={onToggleEnabled} />
         <div className="relative" ref={addRef}>
             <Button

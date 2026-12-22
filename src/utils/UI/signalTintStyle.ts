@@ -15,6 +15,3 @@ export const SIGNAL_TINT_CLASS = `bg-[linear-gradient(180deg,color-mix(in_oklab,
 
 /** Drawn as an inset shadow so the line takes no layout space. */
 export const SIGNAL_TOP_LINE_CLASS = 'shadow-[inset_0_1.5px_0_var(--signal)]';
-
-/** For a handle wider than the line: the line is painted and the handle keeps its width. */
-export const SIGNAL_LEFT_LINE_CLASS = 'bg-[linear-gradient(90deg,var(--signal)_1.5px,transparent_1.5px)]';

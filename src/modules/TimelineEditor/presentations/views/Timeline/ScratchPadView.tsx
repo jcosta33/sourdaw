@@ -280,7 +280,9 @@ export const ScratchPadView = ({
                                         ) : (
                                             <span className="text-[11px] font-medium truncate">{section.name}</span>
                                         )}
-                                        <span className="text-[11px] text-text-secondary mt-0.5">{duration} beats</span>
+                                        <span className="text-[11px] text-text-secondary mt-0.5 whitespace-nowrap">
+                                            {duration} beats
+                                        </span>
                                     </Stack>
                                 );
                             })}

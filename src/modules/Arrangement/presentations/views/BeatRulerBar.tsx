@@ -16,6 +16,7 @@ import { UNSTYLED_TOKEN_COLOR } from '#/utils/UI/unstyledTokenColor';
 import { timelineViewStore, type TimelineViewState } from '../../stores/timelineViewStore';
 import { registerTimelineGestureCanceler } from '../../useCases/timelineInteractions/registerTimelineGestureCanceler';
 import { useThemeRevision } from '../hooks/useThemeRevision';
+import { isStrongBarLine } from '../renderers/timelineGrid';
 
 import { TimelineChromeSurface } from './TimelineChromeSurface';
 
@@ -70,7 +71,7 @@ function drawTimelineGrid(
         const barX = (piece.startBeat - viewportStartBeat) * pixelsPerBeat;
         const barPixels = piece.nominalBeats * pixelsPerBeat;
         const labelEvery = barPixels < 40 ? Math.ceil(40 / barPixels) : 1;
-        drawLine(ctx, barX, 0, h, ink.barLine);
+        drawLine(ctx, barX, 0, h, isStrongBarLine(bar, barPixels) ? ink.barLine : ink.beatLine);
         if (bar % labelEvery === 0 && bar >= 0) {
             ctx.fillStyle = bar % 4 === 0 ? ink.strongLabel : ink.label;
             ctx.fillText(String(piece.bar), barX + 3, 11);

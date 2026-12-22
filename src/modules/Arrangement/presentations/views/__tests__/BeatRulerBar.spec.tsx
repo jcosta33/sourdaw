@@ -288,6 +288,42 @@ describe('BeatRulerBar', () => {
         }
     });
 
+    it('gives only every fourth bar line the bar ink once bars are narrower than 40px', () => {
+        // 8px a beat makes a 4/4 bar 32px wide.
+        snapshots.view = { ...snapshots.view, pixelsPerBeat: 8 };
+        const root = document.documentElement;
+        for (const token of RULER_TOKENS) {
+            root.style.setProperty(token, '#000001');
+        }
+        root.style.setProperty('--color-timeline-grid-bar', '#bbbbbb');
+        root.style.setProperty('--color-timeline-grid-beat', '#444444');
+        resetResolvedTokenCache();
+        const context = document.createElement('canvas').getContext('2d')!;
+        let lineStart = 0;
+        const inkByX = new Map<number, unknown>();
+        const moveSpy = vi.spyOn(context, 'moveTo').mockImplementation((x) => {
+            lineStart = x;
+        });
+        const strokeSpy = vi.spyOn(context, 'stroke').mockImplementation(() => {
+            inkByX.set(lineStart, context.strokeStyle);
+        });
+        const widthSpy = vi.spyOn(HTMLCanvasElement.prototype, 'offsetWidth', 'get').mockReturnValue(200);
+
+        try {
+            render(<BeatRulerBar />);
+
+            expect([32, 64, 96, 128].map((x) => inkByX.get(x))).toEqual(['#444444', '#444444', '#444444', '#bbbbbb']);
+        } finally {
+            moveSpy.mockRestore();
+            strokeSpy.mockRestore();
+            widthSpy.mockRestore();
+            for (const token of RULER_TOKENS) {
+                root.style.removeProperty(token);
+            }
+            resetResolvedTokenCache();
+        }
+    });
+
     it('takes up the token colours when the stylesheet arrives after the first paint', async () => {
         snapshots.transport = { ...snapshots.transport, isPlaying: true, isLooping: true, loopStart: 4, loopEnd: 8 };
         resetResolvedTokenCache();

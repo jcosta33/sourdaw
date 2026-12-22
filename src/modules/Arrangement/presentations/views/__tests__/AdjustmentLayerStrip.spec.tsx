@@ -315,6 +315,22 @@ describe('AdjustmentLayerStrip', () => {
         });
     });
 
+    it('marks a disabled layer with a different power icon, not colour alone', () => {
+        mocks.layers = [{ ...layerWithRegion(), enabled: false }];
+        renderStrip();
+
+        const button = screen.getByRole('button', { name: 'Enable layer' });
+        expect(button.querySelector('svg')).toHaveClass('lucide-power-off');
+    });
+
+    it('holds the row controls to the 110px the region bands start after', () => {
+        mocks.layers = [layerWithRegion()];
+        renderStrip();
+
+        const controls = screen.getByRole('button', { name: 'Remove layer' }).closest('[role="gridcell"]');
+        expect(controls).toHaveClass('w-[110px]');
+    });
+
     it('removes a layer from the row remove button', () => {
         mocks.layers = [layerWithRegion()];
         renderStrip();

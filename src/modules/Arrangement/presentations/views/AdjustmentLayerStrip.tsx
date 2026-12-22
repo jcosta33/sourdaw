@@ -8,7 +8,7 @@ import {
     useState,
 } from 'react';
 
-import { Layers, Power, Settings2, Trash2, X } from 'lucide-react';
+import { Layers, Power, PowerOff, Settings2, Trash2, X } from 'lucide-react';
 
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
@@ -661,7 +661,8 @@ const AdjustmentLayerRow = ({
             tabIndex={isTabStop ? 0 : -1}
             aria-label={`${layer.name} adjustment layer`}
             aria-keyshortcuts="Enter ContextMenu Shift+F10"
-            className="absolute left-0 right-0 border-b border-border-soft outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-border-focus/70"
+            // The focus ring is its own layer, above the opaque region bands.
+            className="absolute left-0 right-0 border-b border-border-soft outline-none after:pointer-events-none after:absolute after:inset-0 after:z-20 after:ring-inset after:ring-border-focus/70 focus-visible:after:ring-1"
             style={{ top: yOffset, height: ROW_HEIGHT }}
             onClick={(e) => onLaneClick(e, layer)}
             onContextMenu={(e) => onLayerContextMenu(e, layer)}
@@ -675,7 +676,8 @@ const AdjustmentLayerRow = ({
             <Row
                 role="gridcell"
                 gap={1}
-                className="absolute left-0 top-0 z-10 border-r border-border-soft bg-surface-base px-1 py-0.5"
+                // Bands start at x = 110, so the controls must not reach past it.
+                className="absolute left-0 top-0 z-10 w-[110px] border-r border-border-soft bg-surface-base px-1 py-0.5"
                 style={{ height: ROW_HEIGHT }}
             >
                 <Tooltip>
@@ -694,13 +696,13 @@ const AdjustmentLayerRow = ({
                                 onToggleEnabled();
                             }}
                         >
-                            <Power className="size-2.5" />
+                            {layer.enabled ? <Power className="size-2.5" /> : <PowerOff className="size-2.5" />}
                         </Button>
                     </TooltipTrigger>
                     <TooltipContent side="top">{layer.enabled ? 'Disable layer' : 'Enable layer'}</TooltipContent>
                 </Tooltip>
                 <span
-                    className={cn('max-w-[80px] truncate text-[11px] font-medium', SIGNAL_TEXT_CLASS)}
+                    className={cn('min-w-0 flex-1 truncate text-[11px] font-medium', SIGNAL_TEXT_CLASS)}
                     style={signalColorStyle(layer.color)}
                     title={layer.name}
                 >
@@ -1029,7 +1031,7 @@ const AffectedTracksPicker = ({ layer, tracks, onClose, onChange }: AffectedTrac
                         size="bare"
                         type="button"
                         onClick={onClose}
-                        className="daw-inset-surface rounded-sm px-2.5 py-1 text-[11px] text-text-primary"
+                        className="daw-inset-surface rounded-sm px-2.5 py-1 text-[11px] text-text-primary hover:brightness-110"
                     >
                         Done
                     </Button>

@@ -20,6 +20,11 @@ let lastDenominator = 0;
 let lastPixelsPerBeat = 0;
 let lastLines: readonly TimelineGridLine[] = [];
 
+/** Whether a bar line, `barIndex` counted from zero, keeps the bar ink at this bar width. */
+export function isStrongBarLine(barIndex: number, barPixels: number): boolean {
+    return barPixels >= NARROW_BAR_CSS_PX || barIndex % STRONG_BAR_INTERVAL === 0;
+}
+
 /** Grid lines between the two beats. A repeat of the last call returns the same array. */
 export function getTimelineGridLines(
     fromBeat: number,
@@ -51,9 +56,9 @@ export function getTimelineGridLines(
     });
     const lines: TimelineGridLine[] = [];
     for (const bar of bars) {
-        const narrow = bar.nominalBeats * pixelsPerBeat < NARROW_BAR_CSS_PX;
-        lines.push({ beat: bar.startBeat, strong: !narrow || (bar.bar - 1) % STRONG_BAR_INTERVAL === 0 });
-        if (narrow) {
+        const barPixels = bar.nominalBeats * pixelsPerBeat;
+        lines.push({ beat: bar.startBeat, strong: isStrongBarLine(bar.bar - 1, barPixels) });
+        if (barPixels < NARROW_BAR_CSS_PX) {
             continue;
         }
         for (const tick of bar.ticks) {

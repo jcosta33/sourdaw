@@ -64,6 +64,12 @@ export const AdjustmentRegionBand = ({
                 onMouseDown={(e) => onDragStart(e, 'move')}
                 onKeyDown={onKeyDown}
             />
+            {/* The outline again, above every band's fill, so an overlapped region keeps its edges. */}
+            <span
+                className="pointer-events-none absolute inset-0 z-[1] rounded-sm border"
+                style={{ borderColor }}
+                aria-hidden="true"
+            />
             <div
                 role="separator"
                 tabIndex={0}
