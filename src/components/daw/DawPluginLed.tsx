@@ -17,7 +17,8 @@ const TONE_CLASS_NAMES: Record<NonNullable<DawPluginLedProps['tone']>, string> =
     danger: 'text-[var(--color-state-danger)]',
     neutral: 'text-text-secondary',
     rose: 'text-[var(--color-accent-rose)]',
-    indigo: 'text-[var(--color-accent-indigo)]',
+    // Indigo is too dark to read on the inset ground, so it is mixed as on a lit indigo key.
+    indigo: '[--key-light:var(--color-accent-indigo)] [--key-label-tone:70%] text-key-label',
     sage: 'text-[var(--color-accent-sage)]',
     copper: 'text-[var(--color-accent-copper)]',
 };
