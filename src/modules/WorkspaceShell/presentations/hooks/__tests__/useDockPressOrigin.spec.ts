@@ -15,6 +15,7 @@ type Press = {
     pointerType?: string;
     pointerId?: number;
     button?: number;
+    buttons?: number;
     isPrimary?: boolean;
     isTrusted?: boolean;
     detail?: number;
@@ -140,13 +141,24 @@ describe('a second press on a dock that the first press was not over', () => {
         tap(outside, { at: 1000, pointerType: 'touch' });
         mountDock();
         const second = { at: 1200, pointerType: 'touch', pointerId: 2 };
-        const drag = { ...second, at: 1250, clientX: point.clientX + 40 };
+        const drag = { ...second, at: 1250, clientX: point.clientX + 40, buttons: 1 };
         deliver('pointerdown', control, second);
 
         expectSuppressed(deliver('pointermove', control, drag), deliver('pointermove', control, drag));
         expectAdmitted(deliver('pointermove', control, { ...drag, pointerId: 3 }));
+        expectAdmitted(deliver('pointermove', outside, drag));
         deliver('pointerup', control, drag);
         expectAdmitted(deliver('pointermove', control, drag));
+    });
+
+    it('admits the moves once one shows the primary button is up and no release arrived', () => {
+        const { tap, deliver, outside, control, mountDock } = setup();
+        tap(outside, { at: 1000 });
+        mountDock();
+        deliver('pointerdown', control, { at: 1200 });
+
+        expectAdmitted(deliver('pointermove', control, { at: 1300, buttons: 0 }));
+        expectAdmitted(deliver('pointermove', control, { at: 1350, buttons: 1 }));
     });
 
     it.each([
@@ -295,16 +307,21 @@ describe('admitted input', () => {
         mountDock();
         deliver('pointerdown', control, { at: 1000, pointerType: 'touch' });
 
-        expectAdmitted(deliver('pointermove', control, { at: 1050, pointerType: 'touch' }));
+        expectAdmitted(deliver('pointermove', control, { at: 1050, pointerType: 'touch', buttons: 1 }));
     });
 
-    it('admits the click of a later press that reuses the pointer of a blocked press with no click', () => {
+    it.each([
+        ['a pointerup but no click', ['pointerup']],
+        ['neither a pointerup nor a click', []],
+    ])('admits a later press reusing the pointer of a blocked press that got %s', (_case, releaseEvents) => {
         const { tap, deliver, outside, control, mountDock } = setup();
         tap(outside, { at: 1000, pointerType: 'touch' });
         mountDock();
         const blocked = { at: 1200, pointerType: 'touch', pointerId: 2 };
         deliver('pointerdown', control, blocked);
-        deliver('pointerup', control, blocked);
+        for (const type of releaseEvents) {
+            deliver(type, control, blocked);
+        }
 
         const { pointerdown, click } = tap(control, { ...blocked, at: 2000 });
 

@@ -25,8 +25,17 @@ export function trackBlockedPress(isInSurface: (event: Event) => boolean, onDrai
 
     // A touch press stays captured by its target after a canceled pointerdown, so its drag still reaches it.
     function pointerMove(event: PointerEvent): void {
-        const isHeld = press?.pointerId === event.pointerId && !press.released;
-        if (event.isTrusted && isHeld && isInSurface(event)) {
+        const isHeldPointer = press?.pointerId === event.pointerId && !press.released;
+        if (!press || !isHeldPointer || !event.isTrusted) {
+            return;
+        }
+        // A move without the primary button means the release was lost; a mouse keeps its pointerId.
+        const isPrimaryButtonDown = (event.buttons & 1) !== 0;
+        if (!isPrimaryButtonDown) {
+            press.released = true;
+            return;
+        }
+        if (isInSurface(event)) {
             suppress(event);
         }
     }
