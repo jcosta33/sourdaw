@@ -587,6 +587,43 @@ describe('selection render admission through typed commands', () => {
         }
     );
 
+    it('undoes to both original fades and redoes to pieces without fades at the cuts', async () => {
+        const state = trackStore.value!;
+        const clip = ClipDummy.create({
+            id: 'source',
+            startBeat: 2,
+            endBeat: 6,
+            audioOffsetSeconds: 1,
+            fadeInBeats: 0.25,
+            fadeOutBeats: 0.5,
+        });
+        trackStore.set({
+            ...state,
+            tracks: updateFixtureTrack(state.tracks, 'track-1', (track) => ({ ...track, clips: [clip] })),
+        });
+        flushAutomergeStorageWrites();
+        const before = rawTracks();
+        vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+
+        await executeAppAction({ type: 'bounceSelection', payload: { trackId: 'track-1', startBeat: 3, endBeat: 5 } });
+        flushAutomergeStorageWrites();
+
+        const after = rawTracks();
+        expect(after[0]?.clips).toMatchObject([
+            { startBeat: 2, endBeat: 3, fadeInBeats: 0.25, fadeOutBeats: 0 },
+            { startBeat: 5, endBeat: 6, fadeInBeats: 0, fadeOutBeats: 0.5 },
+            { startBeat: 3, endBeat: 5, fadeInBeats: 0, fadeOutBeats: 0 },
+        ]);
+
+        await undo();
+        flushAutomergeStorageWrites();
+        expect(rawTracks()).toEqual(before);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(rawTracks()).toEqual(after);
+    });
+
     it('settles already-visible owner edits before sampling rather than refusing their later flush', async () => {
         const state = trackStore.value!;
         trackStore.set({
