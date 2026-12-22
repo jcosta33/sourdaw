@@ -712,11 +712,11 @@ impl BlockHostWrites {
 /// land at the head of the next processed block, each parameter on the last
 /// value it was written, which is what the VST3 half does with its gesture
 /// queue. A write is not held, or is let go, once the plugin states a newer
-/// value for its parameter: one of its own during a failed call, or any
-/// through `flush`. Notes are not held: one that sounds blocks after it was
-/// played is wrong, not late. Nor are the writes of a block that arrives
-/// while the wrapper is not activated: those are ignored, as they always
-/// were.
+/// value for its parameter: one of its own during a failed call, any through
+/// `flush`, or any at all for a write that did not fit the block. Notes are
+/// not held: one that sounds blocks after it was played is wrong, not late.
+/// Nor are the writes of a block that arrives while the wrapper is not
+/// activated: those are ignored, as they always were.
 ///
 /// Touched only through the wrapper's `&mut self` — by the thread that runs
 /// its blocks, or by a state load holding it exclusively — so it needs no
@@ -897,31 +897,39 @@ struct HostWriteCapture<'a> {
 const _: () = assert!(MAX_PARAMETER_EVENTS <= u64::BITS as usize);
 
 impl HostWriteCapture<'_> {
-    /// Record `event` when it states a value of the plugin's own for a written
-    /// parameter: one that repeats none of the values written for it.
-    /// **RT-safe.**
+    /// Note what `event` says of a written parameter, the latest report being
+    /// the plugin's state. The last value written for it takes back any value
+    /// of the plugin's own; an earlier one says nothing; any other is the
+    /// plugin's own. **RT-safe.**
     fn note_reported_value(&self, event: &PluginParameterEvent) {
         if !matches!(event.kind, PluginParameterEventKind::Value) {
             return;
         }
+        // At single precision, as a plugin holding `f32` parameters echoes.
+        let reported = event.value as f32;
         let mut first = None;
         let mut marks = 0;
+        let mut repeats_a_write = false;
+        let mut repeats_the_last = false;
         for (index, write) in self.written.iter().enumerate() {
             if write.param_id != event.param_id {
                 continue;
             }
-            // At single precision, as a plugin holding `f32` parameters echoes.
-            if write.value as f32 == event.value as f32 {
-                return;
-            }
             first.get_or_insert(index);
             marks |= 1 << index;
+            repeats_the_last = write.value as f32 == reported;
+            repeats_a_write |= repeats_the_last;
         }
         let Some(first) = first else {
             return;
         };
-        self.moved.set(self.moved.get() | marks);
-        self.own[first].set(Some(event.value));
+        if repeats_the_last {
+            self.moved.set(self.moved.get() & !marks);
+            self.own[first].set(None);
+        } else if !repeats_a_write {
+            self.moved.set(self.moved.get() | marks);
+            self.own[first].set(Some(event.value));
+        }
     }
 
     /// Hand the host the plugin's own values, which the echo suppression
@@ -3656,12 +3664,14 @@ impl ClapWrapper {
                     capture.forward_own_values();
                 }
                 self.advance_steady_time(n_samp);
+                // Whatever the status: the report is newer than a write that
+                // did not fit this block.
+                self.held_host_writes.discard_marked(reported_held);
                 if process_failed(status) {
                     // A plugin with no audio ports wrote no audio to invalidate:
                     // the block passes through its slot either way, and the
                     // failure costs only the output events this call was made
                     // for. Its parameter writes go to a later block.
-                    self.held_host_writes.discard_marked(reported_held);
                     self.hold_host_writes(host_writes, moved);
                     self.latch_process_refusal();
                 } else {
@@ -3741,9 +3751,10 @@ impl ClapWrapper {
             capture.forward_own_values();
         }
         self.advance_steady_time(n_samp);
+        // Whatever the status, as in the portless path above.
+        self.held_host_writes.discard_marked(reported_held);
 
         if process_failed(status) {
-            self.held_host_writes.discard_marked(reported_held);
             self.hold_host_writes(host_writes, moved);
             self.latch_process_refusal();
             // CLAP defines the error as "the plugin failed to process, and
@@ -10292,6 +10303,10 @@ mod tests {
 
     /// A plugin that refuses `start_processing` until the test lets it start.
     fn start_refusing_recording_wrapper() -> ClapWrapper {
+        start_refusing_recording_wrapper_over(stub_audio_layout())
+    }
+
+    fn start_refusing_recording_wrapper_over(layout: AudioBusLayout) -> ClapWrapper {
         // SAFETY: `clap_plugin` is raw pointers and `Option` fn pointers, for which
         // all-zero bytes are null and `None`.
         let mut plugin: clap_plugin = unsafe { mem::zeroed() };
@@ -10303,7 +10318,7 @@ mod tests {
         plugin.process = Some(stub_process_recording_and_echoing_values);
         HELD_WRITE_START_ACCEPTS.store(false, Ordering::Relaxed);
         received_parameter_values();
-        stub_wrapper(Box::into_raw(Box::new(plugin)) as *const clap_plugin)
+        stub_wrapper_over(layout, Box::into_raw(Box::new(plugin)))
     }
 
     fn write(param_id: u32, sample_offset: u32, value: f64) -> HostParameterUpdate {
@@ -11886,26 +11901,127 @@ mod tests {
             process_one_block_with_updates(&mut wrapper, &[]);
             process_one_block_with_updates(&mut wrapper, &[]);
 
-            assert!(received_parameter_values()
-                .iter()
-                .all(|(_, param_id, _)| *param_id != 60));
+            assert_the_nine_others_and_not_60_were_delivered();
+            assert_eq!(
+                captured_events(&wrapper),
+                vec![PluginParameterEvent::value(60, 0.9)]
+            );
         }
+    }
+
+    /// Of the ten writes for ids 54 to 63 that did not fit a block, all but
+    /// id 60 reached the plugin.
+    fn assert_the_nine_others_and_not_60_were_delivered() {
+        let delivered: std::collections::BTreeSet<u32> = received_parameter_values()
+            .into_iter()
+            .map(|(_, param_id, _)| param_id)
+            .filter(|param_id| (54..64).contains(param_id))
+            .collect();
+        assert_eq!(
+            delivered.into_iter().collect::<Vec<_>>(),
+            [54, 55, 56, 57, 58, 59, 61, 62, 63]
+        );
+    }
+
+    #[test]
+    fn a_successful_call_reporting_a_held_write_that_did_not_fit_discards_it() {
+        let _guard = held_write_test_guard();
+        let first: Vec<HostParameterUpdate> = (0..64).map(|id| write(id, 0, 0.25)).collect();
+        let second: Vec<HostParameterUpdate> = (100..110).map(|id| write(id, 0, 0.5)).collect();
+        for layout in [stereo_layout(), AudioBusLayout::portless()] {
+            stage_emitted_events(Vec::new());
+            let mut wrapper = start_refusing_recording_wrapper_over(layout);
+            process_one_block_with_updates(&mut wrapper, &first);
+            HELD_WRITE_START_ACCEPTS.store(true, Ordering::Relaxed);
+
+            stage_emitted_events(vec![PluginParameterEvent::value(60, 0.9)]);
+            process_one_block_with_updates(&mut wrapper, &second);
+            stage_emitted_events(Vec::new());
+            process_one_block_with_updates(&mut wrapper, &[]);
+            process_one_block_with_updates(&mut wrapper, &[]);
+
+            assert_the_nine_others_and_not_60_were_delivered();
+            assert_eq!(
+                captured_events(&wrapper),
+                vec![PluginParameterEvent::value(60, 0.9)]
+            );
+        }
+    }
+
+    /// The values delivered and captured after one failed block writing
+    /// `failed` in which the plugin reported `reported` for parameter 5.
+    fn after_a_failed_block_reporting(
+        layout: AudioBusLayout,
+        failed: &[HostParameterUpdate],
+        reported: &[f64],
+    ) -> (Vec<(u32, u32, f64)>, Vec<PluginParameterEvent>) {
+        let mut wrapper = failing_recording_wrapper_over(layout);
+        stage_emitted_events(
+            reported
+                .iter()
+                .map(|value| PluginParameterEvent::value(5, *value))
+                .collect(),
+        );
+        failed_block(&mut wrapper, failed);
+        process_one_block_with_updates(&mut wrapper, &[]);
+        (received_parameter_values(), captured_events(&wrapper))
+    }
+
+    #[test]
+    fn a_report_of_the_last_written_value_takes_back_an_earlier_value_of_the_plugins_own() {
+        let _guard = held_write_test_guard();
+        let _hint = PROCESS_REFUSAL_HINT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for layout in [stereo_layout(), AudioBusLayout::portless()] {
+            let (delivered, captured) = after_a_failed_block_reporting(
+                layout,
+                &[write(5, 0, 0.2), write(5, 6, 0.5)],
+                &[0.9, 0.5],
+            );
+
+            assert_eq!(delivered, vec![(0, 5, 0.5)]);
+            assert_eq!(captured, Vec::new());
+        }
+    }
+
+    #[test]
+    fn a_report_rounded_to_single_precision_is_an_echo() {
+        let _guard = held_write_test_guard();
+        let _hint = PROCESS_REFUSAL_HINT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        let (delivered, captured) = after_a_failed_block_reporting(
+            stub_audio_layout(),
+            &[write(5, 0, 0.1)],
+            &[f64::from(0.1f32)],
+        );
+
+        assert_eq!(delivered, vec![(0, 5, 0.1)]);
+        assert_eq!(captured, Vec::new());
     }
 
     #[test]
     fn an_echo_from_a_successful_call_is_still_not_reported() {
         let _guard = held_write_test_guard();
-        stage_emitted_events(vec![
-            PluginParameterEvent::value(5, 0.1),
-            PluginParameterEvent::value(9, 0.7),
-        ]);
-        let mut wrapper = stub_wrapper(echoing_plugin_ptr());
+        for layout in [stereo_layout(), AudioBusLayout::portless()] {
+            stage_emitted_events(vec![
+                PluginParameterEvent::value(5, 0.1),
+                PluginParameterEvent::value(9, 0.7),
+            ]);
+            let mut wrapper = stub_wrapper_over(layout, echoing_plugin_ptr());
+            let writes = [write(5, 0, 0.1), write(5, 100, 0.5)];
 
-        long_block(&mut wrapper, &[write(5, 0, 0.1), write(5, 100, 0.5)]);
+            long_block(&mut wrapper, &writes);
+            assert_eq!(
+                captured_events(&wrapper),
+                vec![PluginParameterEvent::value(9, 0.7)]
+            );
 
-        assert_eq!(
-            captured_events(&wrapper),
-            vec![PluginParameterEvent::value(9, 0.7)]
-        );
+            stage_emitted_events(vec![PluginParameterEvent::value(5, 0.9)]);
+            long_block(&mut wrapper, &writes);
+            assert_eq!(captured_events(&wrapper), Vec::new());
+        }
     }
 }
