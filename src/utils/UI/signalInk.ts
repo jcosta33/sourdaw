@@ -1,0 +1,125 @@
+/** Colour parsing and mixing for surfaces that draw track colours themselves. */
+
+/** sRGB channels and alpha, each 0..1. */
+export type Rgba = readonly [number, number, number, number];
+
+type Oklab = { lightness: number; a: number; b: number };
+
+const UNPARSABLE_CHANNEL = 0.4;
+const SIGNAL_MIN_LIGHTNESS = 0.6;
+const SIGNAL_MAX_CHROMA = 0.19;
+
+const OKLCH_PATTERN = /oklch\(\s*([\d.]+%?)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+%?))?\s*\)/;
+const RGB_PATTERN = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/;
+const HEX_PATTERN = /^#?([\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i;
+
+/** A number, or a percentage of one. */
+function parseUnit(value: string): number {
+    const number = parseFloat(value);
+    return value.endsWith('%') ? number / 100 : number;
+}
+
+function encodeChannel(linear: number): number {
+    const value = linear <= 0.0031308 ? 12.92 * linear : 1.055 * linear ** (1 / 2.4) - 0.055;
+    return Math.max(0, Math.min(1, value));
+}
+
+function decodeChannel(value: number): number {
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}
+
+function oklabToRgba({ lightness, a, b }: Oklab, alpha: number): Rgba {
+    const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+    const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+    const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
+    return [
+        encodeChannel(+4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+        encodeChannel(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+        encodeChannel(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s),
+        alpha,
+    ];
+}
+
+function rgbaToOklab([red, green, blue]: Rgba): Oklab {
+    const r = decodeChannel(red);
+    const g = decodeChannel(green);
+    const b = decodeChannel(blue);
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return {
+        lightness: 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+        a: 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+        b: 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+    };
+}
+
+function parseHex(digits: string): Rgba {
+    const pairs = digits.length === 3 ? [...digits].map((digit) => digit + digit) : (digits.match(/../g) ?? []);
+    const [red = 0, green = 0, blue = 0, alpha = 255] = pairs.map((pair) => parseInt(pair, 16));
+    return [red / 255, green / 255, blue / 255, alpha / 255];
+}
+
+/** Reads hex, `rgb()`/`rgba()` and `oklch()` colours; null for anything else. */
+export function parseCssColor(color: string): Rgba | null {
+    const oklch = OKLCH_PATTERN.exec(color);
+    if (oklch) {
+        const [, lightness = '0', chroma = '0', hue = '0', alpha = '1'] = oklch;
+        const radians = parseFloat(hue) * (Math.PI / 180);
+        const c = parseFloat(chroma);
+        return oklabToRgba(
+            { lightness: parseUnit(lightness), a: c * Math.cos(radians), b: c * Math.sin(radians) },
+            parseUnit(alpha)
+        );
+    }
+    const rgb = RGB_PATTERN.exec(color.trim());
+    if (rgb) {
+        const [, red = '0', green = '0', blue = '0', alpha = '1'] = rgb;
+        return [parseFloat(red) / 255, parseFloat(green) / 255, parseFloat(blue) / 255, parseUnit(alpha)];
+    }
+    const hex = HEX_PATTERN.exec(color.trim());
+    if (hex) {
+        return parseHex(hex[1]!);
+    }
+    return null;
+}
+
+/** The colour's channels at the given alpha; an unparsable colour is a neutral grey. */
+export function colorToRgba(color: string, alpha = 1): [number, number, number, number] {
+    const parsed = parseCssColor(color);
+    if (!parsed) {
+        return [UNPARSABLE_CHANNEL, UNPARSABLE_CHANNEL, UNPARSABLE_CHANNEL, alpha];
+    }
+    return [parsed[0], parsed[1], parsed[2], alpha];
+}
+
+/** `color-mix(in oklab, a weightOfA, b)`. */
+export function mixOklab(a: Rgba, weightOfA: number, b: Rgba): Rgba {
+    const first = rgbaToOklab(a);
+    const second = rgbaToOklab(b);
+    const mix = (from: number, to: number): number => from * weightOfA + to * (1 - weightOfA);
+    return oklabToRgba(
+        { lightness: mix(first.lightness, second.lightness), a: mix(first.a, second.a), b: mix(first.b, second.b) },
+        mix(a[3], b[3])
+    );
+}
+
+/**
+ * Raises a track colour until it reads as a signal on a near-black or pale ground, keeping its hue.
+ * The stock palette is too dark to survive being mixed into the background. Unparsable input is
+ * returned unchanged.
+ */
+export function liftSignalColor(color: string): string {
+    const parsed = parseCssColor(color);
+    if (!parsed) {
+        return color;
+    }
+    const { lightness, a, b } = rgbaToOklab(parsed);
+    const lifted = Math.max(lightness, SIGNAL_MIN_LIGHTNESS);
+    const chroma = Math.hypot(a, b);
+    const scale = lightness > 0 ? lifted / lightness : 1;
+    const liftedChroma = Math.min(chroma * scale, SIGNAL_MAX_CHROMA);
+    const hue = (Math.atan2(b, a) * (180 / Math.PI) + 360) % 360;
+    const alpha = parsed[3] < 1 ? ` / ${parsed[3].toFixed(3)}` : '';
+    return `oklch(${lifted.toFixed(4)} ${liftedChroma.toFixed(4)} ${hue.toFixed(2)}${alpha})`;
+}
