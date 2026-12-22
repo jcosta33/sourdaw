@@ -310,6 +310,7 @@ const {
     initCrumbsModePushMock,
     initDeviceStateReconciliationMock,
     initTimelineViewReconciliationMock,
+    initElasticEditorSelectionFollowMock,
     initAudioBufferCacheAccessMock,
     initInputMonitoringProjectAccessMock,
     initLevainDeviceStateProjectAccessMock,
@@ -418,6 +419,7 @@ const {
         initCrumbsModePushMock: vi.fn(),
         initDeviceStateReconciliationMock: vi.fn(),
         initTimelineViewReconciliationMock: vi.fn(),
+        initElasticEditorSelectionFollowMock: vi.fn(),
         initAudioBufferCacheAccessMock: vi.fn(),
         initInputMonitoringProjectAccessMock: vi.fn(),
         initLevainDeviceStateProjectAccessMock: vi.fn(),
@@ -720,6 +722,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
 vi.mock('#/modules/ElasticAudio/useCases', () => ({
     setElasticRootIdentityProvider: elasticRootMocks.install,
     setElasticSensitivityRootIdentityCapture: setElasticSensitivityRootIdentityCaptureMock,
+    initElasticEditorSelectionFollow: initElasticEditorSelectionFollowMock,
 }));
 
 vi.mock('#/modules/Crumbs/stores', async (importOriginal) => ({
@@ -1870,6 +1873,10 @@ describe('bootstrap', () => {
         // delete or a project load; without this registration the scroll offset
         // stays past the last row and the selection keeps ids of missing clips.
         expect(initTimelineViewReconciliationMock).toHaveBeenCalledExactlyOnceWith();
+    });
+
+    it('registers the Elastic editor selection follow as an explicit boot step', () => {
+        expect(initElasticEditorSelectionFollowMock).toHaveBeenCalledExactlyOnceWith();
     });
 
     it('wires the Crumbs mode push to the shared event bus', () => {

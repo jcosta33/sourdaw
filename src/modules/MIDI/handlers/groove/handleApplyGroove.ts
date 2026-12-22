@@ -78,9 +78,9 @@ export const handleApplyGroove = createHandler<'applyGroove'>({
     },
     describe: (action, context) => {
         // The assignment this application replaces is the one the earlier actions of its batch leave.
-        const { assignment, priorAssignment } = planInBatch(action, context);
+        const { assignment, priorAssignment, templateName } = planInBatch(action, context);
         return {
-            label: `Assign groove "${action.payload.grooveId}"`,
+            label: `Assign groove "${templateName ?? action.payload.grooveId}"`,
             inverseAction: assignment
                 ? {
                       type: 'restoreGrooveAssignment',

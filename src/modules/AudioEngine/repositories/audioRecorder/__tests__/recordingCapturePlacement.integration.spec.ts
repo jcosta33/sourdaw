@@ -341,6 +341,7 @@ async function expectReopenedOfflineRecording(clip: Clip, validPcm: Float32Array
         trackPanNode: {} as StereoPannerNode,
         destination: offlineCtx.createGain(),
         durationSeconds: carrier.length / context.sampleRate,
+        regionEndSeconds: carrier.length / context.sampleRate,
         defaultTempo: 120,
         changes: [],
         regionStartBeat: reopenedClip.startBeat,

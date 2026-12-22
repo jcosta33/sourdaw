@@ -661,7 +661,6 @@
                 "src/modules/MIDI/repositories/webMidi/lifecycle/initWebMidi.ts",
                 "src/modules/MIDI/services/transformMidiGlobalTimeState.ts",
                 "src/modules/MIDI/stores/midiStore.ts",
-                "src/modules/MIDI/useCases/arpeggiator.ts",
                 "src/modules/MIDI/useCases/grooveTemplates/getGrooveProjection.ts",
                 "src/modules/MIDI/useCases/midiClipData/duplicateMidiClipData.ts",
                 "src/modules/MIDI/useCases/midiClipData/prepareMidiClipGlueState.ts",

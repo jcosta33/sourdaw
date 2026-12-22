@@ -51,6 +51,27 @@ describe('clip-fade schedule clamp — the shared half-play-duration law', () =>
         ).toBe(playbackStartSeconds + playDurationSeconds * 0.5);
     });
 
+    // Pairs where `(start + length) - length * 0.5` rounds below `start + length * 0.5`.
+    it.each([
+        [274 / 48_000, 4_862 / 48_000],
+        [1.1, 0.2],
+        [1.001, 0.333],
+        [0.3, 0.6],
+        [4.1, 1.3],
+    ])(
+        'never starts a capped fade-out before a capped fade-in ends, from %s s over %s s',
+        (playbackStartSeconds, playDurationSeconds) => {
+            const halfPoint = playbackStartSeconds + playDurationSeconds * 0.5;
+            expect(playbackStartSeconds + playDurationSeconds - playDurationSeconds * 0.5).toBeLessThan(halfPoint);
+
+            const fadeInEnd =
+                playbackStartSeconds + clampClipFadeInDurationSeconds(Number.MAX_VALUE, playDurationSeconds);
+            const fadeOutStart = clampClipFadeOutStartSeconds(0, playbackStartSeconds, playDurationSeconds);
+
+            expect(fadeOutStart).toBeGreaterThanOrEqual(fadeInEnd);
+        }
+    );
+
     it('defaults the fade-in floor to MICRO_FADE_SECONDS when not supplied', () => {
         const requestedFadeInSeconds = 0.001;
         const playDurationSeconds = 1;

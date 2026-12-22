@@ -58,6 +58,7 @@ const mocks = vi.hoisted(() => {
         toggleLoop: vi.fn(),
         getTransportState: vi.fn(),
         setLoopRegion: vi.fn(),
+        seekWouldInterruptCapture: vi.fn(() => false),
         pushUndoEntry: vi.fn(),
         executeUserAppAction: vi.fn(),
         generateGroupId: vi.fn((label: string) => ({ groupId: 'group-cancel', groupLabel: label })),
@@ -106,6 +107,7 @@ vi.mock('#/modules/Transport/useCases', () => ({
     toggleLoop: mocks.toggleLoop,
     getTransportState: mocks.getTransportState,
     setLoopRegion: mocks.setLoopRegion,
+    seekWouldInterruptCapture: mocks.seekWouldInterruptCapture,
 }));
 vi.mock('#/modules/Preferences/stores', () => ({
     preferencesStore: {

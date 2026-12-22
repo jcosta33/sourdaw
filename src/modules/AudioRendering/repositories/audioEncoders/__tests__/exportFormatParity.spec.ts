@@ -23,17 +23,21 @@ import { audioBufferToWav } from '../wavEncoder';
 
 const capturedMp3Blocks: Int16Array[] = [];
 
-vi.mock('@breezystack/lamejs', () => ({
-    Mp3Encoder: vi.fn().mockImplementation(function () {
-        return {
-            encodeBuffer: (left: Int16Array) => {
-                capturedMp3Blocks.push(Int16Array.from(left));
-                return new Uint8Array([1]);
-            },
-            flush: () => new Uint8Array([2]),
-        };
-    }),
-}));
+vi.mock('@breezystack/lamejs', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@breezystack/lamejs')>();
+    return {
+        Mp3Encoder: vi.fn().mockImplementation(function (channels: number, rate: number, bitrate: number) {
+            const encoder = new actual.Mp3Encoder(channels, rate, bitrate);
+            return {
+                encodeBuffer: (left: Int16Array, right?: Int16Array) => {
+                    capturedMp3Blocks.push(Int16Array.from(left));
+                    return encoder.encodeBuffer(left, right);
+                },
+                flush: () => encoder.flush(),
+            };
+        }),
+    };
+});
 
 /** A deliberately hot mix: peaks at 1.8 (well over full scale) so per-format
  *  clip-vs-normalize divergence shows up as different sample values. */
@@ -272,8 +276,7 @@ function expectRealMp3Bytes(
     expect(output.sample_rate).toBe(44100);
     expect(output.channels).toBe(channels);
     expect(output.decode_warning_count).toBe(0);
-    expect(output.total_frames).toBeGreaterThan(0);
-    expect(Math.abs(output.total_frames - 4608)).toBeLessThanOrEqual(2305);
+    expect(output.total_frames).toBe(4608);
     let frame = -1;
     for (let offset = 0; offset < bytes.length - 4; offset++) {
         if (bytes[offset] === 0xff && (bytes[offset + 1]! & 0xfe) === 0xfa) {
@@ -316,7 +319,7 @@ describe('real streaming codec bytes', () => {
             const decoded = decoder.decode_audio_bytes(bytes);
             expect(decoded.channels).toBe(2);
             expect(decoded.sample_rate).toBe(44100);
-            expect(Math.abs(decoded.total_frames - buffer.length)).toBeLessThan(2305);
+            expect(decoded.total_frames).toBe(buffer.length);
             const samples = decoded.take_samples();
             const rms = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
             expect(rms).toBeGreaterThan(0.6);
@@ -445,7 +448,7 @@ describe('replayable converted real codec bytes', () => {
             expect(output.sample_rate).toBe(rate);
             expect(output.channels).toBe(channels);
             expect(output.decode_warning_count).toBe(0);
-            expect(Math.abs(output.total_frames - 2 * rate)).toBeLessThanOrEqual(2305);
+            expect(output.total_frames).toBe(2 * rate);
             const pcm = output.take_samples();
             const rms = Math.sqrt(pcm.reduce((sum, sample) => sum + sample * sample, 0) / pcm.length);
             expect(rms).toBeGreaterThan(0.12);

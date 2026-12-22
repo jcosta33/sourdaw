@@ -5,6 +5,7 @@ import { broadcastPresence } from '#/modules/Collaboration/useCases';
 import { executeUserAppAction, generateGroupId } from '#/modules/Command/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
+import { seekWouldInterruptCapture } from '#/modules/Transport/useCases';
 import { workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { setWorkspaceMode } from '#/modules/WorkspaceShell/useCases';
 import { clampMidiData7 } from '#/utils/midiData';
@@ -71,6 +72,9 @@ export type ContextMenuState = ClipMenuState | EmptyMenuState | null;
 // Kept in the same range as the Ctrl+wheel pinch step (see useTimelineGestures,
 // -deltaY * 0.02) so touch and trackpad pinch feel consistent (findings #81/#17).
 const PINCH_ZOOM_FACTOR = 0.02;
+
+type RubberBand = { startX: number; startY: number; endX: number; endY: number };
+type RubberBandGesture = { kind: 'pressed'; startX: number; startY: number } | { kind: 'dragging'; band: RubberBand };
 
 type PreviewAudioSource = ReturnType<typeof relocateAudioSourceTimeFields> &
     Pick<Clip, 'loopOriginBeat' | 'loopLength'>;
@@ -143,10 +147,8 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
         noteHeight: number;
         trackId: string;
     } | null>(null);
-    const [rubberBand, setRubberBand] = useState<{ startX: number; startY: number; endX: number; endY: number } | null>(
-        null
-    );
-    const rubberBandRef = useRef<{ startX: number; startY: number } | null>(null);
+    const [rubberBand, setRubberBand] = useState<RubberBand | null>(null);
+    const rubberBandRef = useRef<RubberBandGesture | null>(null);
     const [hoverCursor, setHoverCursor] = useState<string | null>(null);
     const lastPresenceBroadcastRef = useRef<number>(0);
     // Clip id that should become the sole selection on pointer-up if the press
@@ -283,8 +285,11 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
     // everything from a point onward — leaving still commits it, exactly
     // like releasing the mouse button would.
     const handleMouseLeave = (): void => {
-        if (rubberBandRef.current) {
-            commitRubberBandSelection();
+        const rubberBandGesture = rubberBandRef.current;
+        if (rubberBandGesture) {
+            if (rubberBandGesture.kind === 'dragging') {
+                commitRubberBandSelection(rubberBandGesture.band);
+            }
             rubberBandRef.current = null;
             setRubberBand(null);
             return;
@@ -310,6 +315,12 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
 
     // ── Mouse Down ────────────────────────────────────────────────────────────
 
+    const beginRubberBand = (x: number, y: number): void => {
+        selectTrack(hitTestTrack(y));
+        clearClipSelection();
+        rubberBandRef.current = { kind: 'pressed', startX: x, startY: y };
+    };
+
     const handleMouseDown = (event: MouseEvent<HTMLCanvasElement>) => {
         // The ref only ever describes the press currently in flight. Clear
         // it unconditionally before anything below can re-arm it — a press
@@ -324,6 +335,14 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
         const { x, y } = getCanvasCoords(event);
         const beat = getBeatFromX(x);
         const tool = getActiveTool();
+
+        if (tool === 'marquee') {
+            beginRubberBand(x, y);
+            if (!seekWouldInterruptCapture()) {
+                setPlayheadFromClick(x);
+            }
+            return;
+        }
 
         const automationVisibility = timelineEditingStore.value?.automationVisibility;
         if (automationVisibility === 'overlay' && tryPaintSubLane(x, y, autoDragRef)) {
@@ -487,9 +506,7 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
         }
 
         if (!clipHit) {
-            selectTrack(hitTestTrack(y));
-            clearClipSelection();
-            rubberBandRef.current = { startX: x, startY: y };
+            beginRubberBand(x, y);
             setPlayheadFromClick(x);
         }
     };
@@ -602,9 +619,12 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
         }
 
         if (rubberBandRef.current) {
-            const { startX, startY } = rubberBandRef.current;
-            if (Math.abs(x - startX) > 4 || Math.abs(y - startY) > 4) {
-                setRubberBand({ startX, startY, endX: x, endY: y });
+            const gesture = rubberBandRef.current;
+            const { startX, startY } = gesture.kind === 'pressed' ? gesture : gesture.band;
+            if (gesture.kind === 'dragging' || Math.abs(x - startX) > 4 || Math.abs(y - startY) > 4) {
+                const band = { startX, startY, endX: x, endY: y };
+                rubberBandRef.current = { kind: 'dragging', band };
+                setRubberBand(band);
             }
             return;
         }
@@ -780,20 +800,17 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
     // Shared by handleMouseUp (release) and handleMouseLeave (pointer exits
     // the canvas mid-lasso): both commit the same rubber-band selection from
     // the same tracked bounds, they just fire on different DOM events.
-    const commitRubberBandSelection = (): void => {
-        if (!rubberBand) {
-            return;
-        }
+    const commitRubberBandSelection = (band: RubberBand): void => {
         const view = timelineViewStore.value;
         const model = buildTimelineRenderModel();
         if (!view) {
             return;
         }
-        const left = Math.min(rubberBand.startX, rubberBand.endX);
-        const right = Math.max(rubberBand.startX, rubberBand.endX);
+        const left = Math.min(band.startX, band.endX);
+        const right = Math.max(band.startX, band.endX);
         const sY = view.scrollY;
-        const top = Math.min(rubberBand.startY, rubberBand.endY) + sY;
-        const bottom = Math.max(rubberBand.startY, rubberBand.endY) + sY;
+        const top = Math.min(band.startY, band.endY) + sY;
+        const bottom = Math.max(band.startY, band.endY) + sY;
         const leftBeat = left / view.pixelsPerBeat + view.scrollX / view.pixelsPerBeat;
         const rightBeat = right / view.pixelsPerBeat + view.scrollX / view.pixelsPerBeat;
 
@@ -897,17 +914,14 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
             return;
         }
 
-        if (rubberBandRef.current && rubberBand) {
-            commitRubberBandSelection();
-            rubberBandRef.current = null;
-            setRubberBand(null);
-            return;
-        }
+        const rubberBandGesture = rubberBandRef.current;
         rubberBandRef.current = null;
         setRubberBand(null);
-
-        // Clicking without dragging using the marquee tool or select tool should clear the marquee selection
-        if (!dragState && getActiveTool() === 'marquee') {
+        if (rubberBandGesture?.kind === 'dragging') {
+            commitRubberBandSelection(rubberBandGesture.band);
+            return;
+        }
+        if (rubberBandGesture?.kind === 'pressed' && getActiveTool() === 'marquee') {
             setMarqueeSelection(null);
         }
 

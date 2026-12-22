@@ -5767,11 +5767,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/presentations/hooks/__tests__/useTimelineInteractions.selectionDrag.spec.tsx": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 2
-        }
-    },
     "src/modules/Arrangement/presentations/hooks/__tests__/useTimelineInteractions.spec.tsx": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
@@ -9816,9 +9811,6 @@
         }
     },
     "src/modules/AudioRendering/repositories/audioEncoders/mp3Encoder.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 2
         },
@@ -9836,7 +9828,7 @@
             "count": 1
         },
         "eslint/max-params": {
-            "count": 3
+            "count": 2
         },
         "typescript/no-non-null-assertion": {
             "count": 1
@@ -12790,11 +12782,6 @@
             "count": 2
         }
     },
-    "src/modules/ElasticAudio/useCases/elasticAudio/detectTransientsForClip.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/ElasticAudio/useCases/elasticAudio/readTransientOnsetSource.ts": {
         "eslint/complexity": {
             "count": 4
@@ -13902,20 +13889,6 @@
     "src/modules/MIDI/useCases/__tests__/shouldPlayMidiEvent.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
-        }
-    },
-    "src/modules/MIDI/useCases/arpeggiator.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "eslint/max-params": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 3
         }
     },
     "src/modules/MIDI/useCases/chordStamps/stampChord.ts": {
