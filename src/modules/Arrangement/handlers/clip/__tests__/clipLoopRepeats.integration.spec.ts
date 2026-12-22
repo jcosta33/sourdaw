@@ -472,6 +472,63 @@ describe('a looped clip repeats when its end is dragged out', () => {
         });
     });
 
+    describe('a saved looped clip with a content offset, neither a length nor an anchor', () => {
+        const saved = { startBeat: 8, endBeat: 12, loopEnabled: true };
+
+        function seedOffsetClip(midiOffsetBeats: number): void {
+            seedClip({ ...saved, midiOffsetBeats });
+            midiStore.set({
+                ...midiStore.value!,
+                notesByClipId: {
+                    [CLIP_ID]: [0, 1, 2, 3].map((beat) => ({
+                        id: `note-${String(beat)}`,
+                        pitch: 60 + beat,
+                        startBeat: beat,
+                        duration: 0.5,
+                        velocity: 80,
+                    })),
+                },
+            });
+            flushAutomergeStorageWrites();
+        }
+
+        function heardNotes(): { pitch: number; beat: number }[] {
+            const notes = midiStore.value?.notesByClipId[CLIP_ID] ?? [];
+            return projectMidiClipPlayback({ notes, controlChanges: [], clip: readClip() })
+                .notes.map((note) => ({ pitch: note.pitch, beat: note.startBeat }))
+                .sort((left, right) => left.beat - right.beat);
+        }
+
+        it.each([
+            { offset: 0, draggedEnd: 20 },
+            { offset: 1, draggedEnd: 20 },
+            { offset: 3, draggedEnd: 20 },
+            { offset: 0, draggedEnd: 10 },
+            { offset: 1, draggedEnd: 10 },
+            { offset: 3, draggedEnd: 10 },
+        ])(
+            'plays each pass as before when offset $offset is end-dragged to beat $draggedEnd, and steps back exactly',
+            async ({ offset, draggedEnd }) => {
+                seedOffsetClip(offset);
+                const before = readClip();
+                const heardBefore = heardNotes();
+                expect(heardBefore).toHaveLength(4);
+
+                await trimEnd(draggedEnd);
+
+                const passes = [0, 4, 8].flatMap((passBeats) =>
+                    heardBefore.map(({ pitch, beat }) => ({ pitch, beat: beat + passBeats }))
+                );
+                expect(heardNotes()).toEqual(passes.filter((note) => note.beat < draggedEnd));
+
+                await stepBack();
+
+                expect(readClip()).toStrictEqual(before);
+                expect(heardNotes()).toEqual(heardBefore);
+            }
+        );
+    });
+
     describe('a loop length set after the edit that stored one', () => {
         /** A hand or a collaborator sets another length, outside this undo history. */
         function setLengthElsewhere(loopLength: number): void {

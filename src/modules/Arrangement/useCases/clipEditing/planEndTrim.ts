@@ -8,8 +8,9 @@ import { type ClipEndTrimLoopWrite } from './readEndTrimLoopWrite';
 /**
  * The clip a trim of the end leaves, as a pure law over the clip as it stands. Null when the
  * request is not finite or not past the clip's start, so nothing is written. A looped clip with
- * no stored loop length takes the one it played, so the new end repeats it (#8996), and an
- * anchor on its head if it has none, so a later start trim reveals that loop.
+ * no stored loop length takes the one it played, so the new end repeats it (#8996). It also
+ * takes an anchor on its head if it has none, so a later start trim reveals that loop, unless
+ * the anchor would change what plays now.
  */
 export function planEndTrim(clip: Clip, newEndBeat: number, loopWrite: ClipEndTrimLoopWrite = 'played'): Clip | null {
     if (!Number.isFinite(newEndBeat) || newEndBeat <= clip.startBeat) {
@@ -33,7 +34,13 @@ function writePlayedLoop(before: Clip, trimmed: Clip): Clip {
     if (before.loopEnabled !== true || !('loopLength' in entry)) {
         return trimmed;
     }
-    return { ...trimmed, ...entry, loopOriginBeat: before.loopOriginBeat ?? before.startBeat };
+    const lengthOnly = { ...trimmed, ...entry };
+    // An anchored window drops the MIDI rows before the content offset, which an
+    // unanchored one plays wrapped, so a positive offset takes no anchor here.
+    if (before.type === 'midi' && (before.midiOffsetBeats ?? 0) > 0) {
+        return lengthOnly;
+    }
+    return { ...lengthOnly, loopOriginBeat: before.loopOriginBeat ?? before.startBeat };
 }
 
 function holdsLoopFields(clip: Clip, { loopLength, loopOriginBeat }: ClipLoopFieldsSnapshot): boolean {
