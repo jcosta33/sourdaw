@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { readThemeToken, type Theme } from './themeTokens';
+import { mix, readThemeToken, type Theme } from './themeTokens';
 
 const mainStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8').replaceAll(
     /\/\*[\s\S]*?\*\//gu,
@@ -21,138 +21,57 @@ const gradientUtilities: ReadonlyMap<string, string> = new Map(
 
 export const gradientSurfaceNames: readonly string[] = [...gradientUtilities.keys()];
 
-type Colour = { readonly channels: readonly [number, number, number]; readonly alpha: number };
+type Colour = { readonly hex: string; readonly alpha: number };
 
-type Stop = { readonly colour: Colour; readonly position: number };
+/** A layer drawn from its top colour to its bottom colour. A flat layer has both the same. */
+type Layer = readonly [Colour, Colour];
 
-/** Split on commas that are not inside parentheses. */
-function splitList(list: string): string[] {
-    const items: string[] = [];
-    let depth = 0;
-    let item = '';
-    for (const character of list) {
-        if (character === '(') {
-            depth += 1;
-        } else if (character === ')') {
-            depth -= 1;
-        }
-        if (character === ',' && depth === 0) {
-            items.push(item.trim());
-            item = '';
-            continue;
-        }
-        item += character;
-    }
-    items.push(item.trim());
-    return items;
-}
+const COLOUR = String.raw`rgba\([^)]*\)|var\(--[\w-]+\)`;
+const FLAT = new RegExp(`^(${COLOUR})$`, 'u');
+const TOP_TO_BOTTOM = new RegExp(
+    String.raw`^linear-gradient\(\s*180deg,\s*(${COLOUR})(?:\s+0%)?,\s*(${COLOUR})(?:\s+100%)?\s*\)$`,
+    'u'
+);
 
 function readColour(theme: Theme, value: string): Colour {
-    if (value === 'transparent') {
-        return { channels: [0, 0, 0], alpha: 0 };
-    }
-    const rgba = /^rgba\(\s*(\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\s*\)$/u.exec(value);
-    if (rgba !== null) {
-        return { channels: [Number(rgba[1]), Number(rgba[2]), Number(rgba[3])], alpha: Number(rgba[4]) };
-    }
     const token = /^var\((--[\w-]+)\)$/u.exec(value)?.[1];
-    const hex = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/iu.exec(
-        token === undefined ? value : readThemeToken(theme, token)
-    );
-    if (hex === null) {
-        throw new Error(`Cannot read the colour ${value}`);
+    if (token !== undefined) {
+        return { hex: readThemeToken(theme, token), alpha: 1 };
     }
-    return {
-        channels: [
-            Number.parseInt(hex[1] ?? '', 16),
-            Number.parseInt(hex[2] ?? '', 16),
-            Number.parseInt(hex[3] ?? '', 16),
-        ],
-        alpha: 1,
-    };
+    const [red, green, blue, alpha] = value.slice('rgba('.length, -1).split(',').map(Number);
+    const hex = [red, green, blue].map((channel) => (channel ?? Number.NaN).toString(16).padStart(2, '0')).join('');
+    return { hex: `#${hex}`, alpha: alpha ?? Number.NaN };
 }
 
-/** A layer is a top-to-bottom gradient, or the flat colour under the gradients. */
-function readLayer(theme: Theme, layer: string): Stop[] {
-    const gradient = /^linear-gradient\(([\s\S]*)\)$/u.exec(layer)?.[1];
-    if (gradient === undefined) {
-        return [{ colour: readColour(theme, layer), position: 0 }];
+function readLayer(theme: Theme, layer: string): Layer {
+    const flat = FLAT.exec(layer)?.[1];
+    if (flat !== undefined) {
+        const colour = readColour(theme, flat);
+        return [colour, colour];
     }
-    const [direction, ...stops] = splitList(gradient);
-    if (direction !== '180deg') {
-        throw new Error(`Only a top-to-bottom gradient is read, not ${layer}`);
+    const [, top, bottom] = TOP_TO_BOTTOM.exec(layer) ?? [];
+    if (top === undefined || bottom === undefined) {
+        throw new Error(`Expected a flat colour or a two-stop top-to-bottom gradient, not ${layer}`);
     }
-    return stops.map((stop, index) => {
-        const [, colour = stop, percent] = /^([\s\S]*?)(?:\s+([\d.]+)%)?$/u.exec(stop) ?? [];
-        const isEnd = index === 0 || index === stops.length - 1;
-        if (percent === undefined && !isEnd) {
-            throw new Error(`Give the middle stop a position in ${layer}`);
-        }
-        const impliedPosition = index === 0 ? 0 : 100;
-        return {
-            colour: readColour(theme, colour),
-            position: percent === undefined ? impliedPosition : Number(percent),
-        };
-    });
+    return [readColour(theme, top), readColour(theme, bottom)];
 }
 
-/** The layer's colour at one height, interpolated with premultiplied alpha as CSS does. */
-function colourAt(stops: readonly Stop[], position: number): Colour {
-    const after = stops.findIndex((stop) => stop.position >= position);
-    const next = stops[after] ?? stops.at(-1);
-    const previous = stops[after - 1] ?? next;
-    if (next === undefined || previous === undefined) {
-        throw new Error('A background layer has no colour');
-    }
-    const span = next.position - previous.position;
-    const share = span === 0 ? 1 : (position - previous.position) / span;
-    const alpha = previous.colour.alpha * (1 - share) + next.colour.alpha * share;
-    const channel = (index: 0 | 1 | 2): number => {
-        if (alpha === 0) {
-            return 0;
-        }
-        const from = previous.colour.channels[index] * previous.colour.alpha;
-        const to = next.colour.channels[index] * next.colour.alpha;
-        return (from * (1 - share) + to * share) / alpha;
-    };
-    return { channels: [channel(0), channel(1), channel(2)], alpha };
-}
-
-function toHex(channels: readonly number[]): string {
-    return `#${channels.map((value) => Math.round(value).toString(16).padStart(2, '0')).join('')}`;
-}
-
-/**
- * The composited colour at every stop height. Between two stops the colour moves in a straight
- * line, so the lightest and darkest the surface gets are among these.
- */
+/** The composited colour at the top and at the bottom; in between it moves in a straight line. */
 export function surfaceBackdrops(theme: Theme, utility: string): string[] {
-    const body = gradientUtilities.get(utility);
-    const background = /(?:^|;)\s*background\s*:\s*([^;]+);/u.exec(body ?? '')?.[1];
+    const background = /(?:^|;)\s*background\s*:\s*([^;]+);/u.exec(gradientUtilities.get(utility) ?? '')?.[1];
     if (background === undefined) {
         throw new Error(`main.css has no ${utility} utility with a gradient background`);
     }
-    const layers = splitList(background).map((layer) => readLayer(theme, layer));
-    const heights = new Set(layers.flatMap((stops) => stops.map((stop) => stop.position)));
-    return [...heights].map((height) => {
-        let composite: Colour | undefined;
-        for (const stops of layers.toReversed()) {
-            const top = colourAt(stops, height);
-            if (composite === undefined) {
-                if (top.alpha !== 1) {
-                    throw new Error(`The bottom layer of ${utility} is not opaque`);
-                }
-                composite = top;
-                continue;
-            }
-            const under: Colour = composite;
-            const blend = (index: 0 | 1 | 2): number =>
-                top.channels[index] * top.alpha + under.channels[index] * (1 - top.alpha);
-            composite = { channels: [blend(0), blend(1), blend(2)], alpha: 1 };
-        }
-        if (composite === undefined) {
-            throw new Error(`${utility} has no background layer`);
-        }
-        return toHex(composite.channels);
-    });
+    // A layer starts at a gradient, or is the flat token colour that ends the list. The first is on top.
+    const layers = background
+        .trim()
+        .split(/,\s*(?=linear-gradient\(|var\(--[\w-]+\)$)/u)
+        .map((layer) => readLayer(theme, layer.trim()));
+    const [base, ...overlays] = layers.toReversed();
+    if (base === undefined || base.some((colour) => colour.alpha !== 1)) {
+        throw new Error(`The bottom layer of ${utility} is not opaque`);
+    }
+    return ([0, 1] as const).map((end) =>
+        overlays.reduce((under, overlay) => mix(overlay[end].hex, under, overlay[end].alpha), base[end].hex)
+    );
 }
