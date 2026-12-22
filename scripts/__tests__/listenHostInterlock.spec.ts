@@ -1,4 +1,6 @@
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
+import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -18,12 +20,69 @@ vi.mock('node:child_process', async (importOriginal) => ({
     spawnSync: vi.fn(),
 }));
 
+/**
+ * Every call the lock makes on the host's lock folder ends here, reads included, so a broken
+ * refusal cannot reach the real folder. Other paths go to the real filesystem.
+ */
+const hostFolder = vi.hoisted(
+    (): {
+        path: string;
+        calls: string[];
+        answer: (name: string, paths: readonly string[]) => unknown;
+    } => ({
+        path: '/Volumes/Development/.agents/artifacts/sourdaw/listening',
+        calls: [],
+        answer: () => undefined,
+    })
+);
+/** `broken` turns the refusal into a no-op, without editing production source. */
+const interlock = vi.hoisted(() => ({ broken: false }));
+
+vi.mock('node:fs', async (importOriginal) => {
+    const real = await importOriginal<typeof import('node:fs')>();
+    function doubled<Call extends (...values: never[]) => unknown>(name: string, operation: Call) {
+        const guarded = new Proxy(operation, {
+            apply(target, self, args) {
+                const paths = args.filter((value): value is string => typeof value === 'string');
+                if (paths.some((path) => path === hostFolder.path || path.startsWith(`${hostFolder.path}/`))) {
+                    hostFolder.calls.push(name);
+                    return hostFolder.answer(name, paths);
+                }
+                return Reflect.apply(target, self, args);
+            },
+        });
+        return vi.fn(guarded);
+    }
+    return {
+        ...real,
+        linkSync: doubled('link', real.linkSync),
+        mkdirSync: doubled('mkdir', real.mkdirSync),
+        readFileSync: doubled('read', real.readFileSync),
+        renameSync: doubled('rename', real.renameSync),
+        rmSync: doubled('rm', real.rmSync),
+        unlinkSync: doubled('unlink', real.unlinkSync),
+        writeFileSync: doubled('write', real.writeFileSync),
+    };
+});
+vi.mock('../listening/runner/hostInterlock.ts', async (importOriginal) => {
+    const real = await importOriginal<typeof import('../listening/runner/hostInterlock.ts')>();
+    return {
+        ...real,
+        refuseUnderTest: (action: string) => {
+            if (!interlock.broken) {
+                real.refuseUnderTest(action);
+            }
+        },
+    };
+});
+
 // Each case calls a real default with no double injected: it must refuse before touching the host.
 describe('the host interlock under Vitest', () => {
     afterEach(() => {
         for (const start of [execFile, execFileSync, spawn, spawnSync]) {
             expect(start).not.toHaveBeenCalled();
         }
+        expect(hostFolder.calls).toEqual([]);
     });
 
     it('knows it is running under Vitest', () => {
@@ -38,6 +97,53 @@ describe('the host interlock under Vitest', () => {
 
     it('refuses the host-wide live-capture lock', () => {
         expect(() => acquireLock(LIVE_CAPTURE_LOCK, 'interlock-spec')).toThrow('refused under Vitest');
+    });
+
+    it('ends every lock file call in the doubles when the refusal is broken', () => {
+        // Stops the case before it could reach the host if a double were missing.
+        for (const operation of [linkSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync]) {
+            expect(vi.isMockFunction(operation)).toBe(true);
+        }
+        expect(dirname(LIVE_CAPTURE_LOCK)).toBe(hostFolder.path);
+        const holder = (pid: number) => `${JSON.stringify({ pid, startedAt: 'then', scenario: 'interlock-spec' })}\n`;
+        let onLock = holder(999_999);
+        hostFolder.answer = (name, paths) => {
+            if (name === 'read') {
+                return onLock;
+            }
+            if (name === 'link' && paths.at(-1) === LIVE_CAPTURE_LOCK) {
+                throw Object.assign(new Error('exists'), { code: 'EEXIST' });
+            }
+            return undefined;
+        };
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        interlock.broken = true;
+        try {
+            // A stale lock takes the longest route: create, read, claim, re-read and rename.
+            const held = acquireLock(LIVE_CAPTURE_LOCK, 'interlock-spec', () => false);
+            onLock = holder(process.pid);
+            held.release();
+        } finally {
+            interlock.broken = false;
+            hostFolder.answer = () => undefined;
+            vi.restoreAllMocks();
+        }
+
+        expect(hostFolder.calls).toEqual([
+            'mkdir',
+            'write',
+            'link',
+            'rm',
+            'read',
+            'write',
+            'link',
+            'rm',
+            'read',
+            'rename',
+            'read',
+            'unlink',
+        ]);
+        hostFolder.calls.length = 0;
     });
 
     it('refuses to walk real locations through the real filesystem', () => {

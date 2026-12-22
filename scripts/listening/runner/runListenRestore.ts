@@ -1,6 +1,6 @@
 import { BLACKHOLE_DEVICE, readDefaultDevice } from './audioDevices';
 import { describeError } from './harnessError';
-import { acquireLock, LIVE_CAPTURE_LOCK, type HeldLock } from './lockFile';
+import { acquireLock, LIVE_CAPTURE_LOCK, LockRefusal, type HeldLock } from './lockFile';
 import { recoverPendingRestore, type RecoveredRestore } from './pendingRecovery';
 import { LIVE_CAPTURE_RESTORE, readPendingRestore, RESTORE_COMMAND } from './pendingRestore';
 
@@ -48,12 +48,12 @@ function settleWithoutRecord(deps: RestoreDependencies): 0 | 2 {
 }
 
 /**
- * A refused lock may mean a live run owns the host (it may also be an invalid lock file or a lost
- * race), so the command never switches the output: any switch it made between its reads and a
- * holder's own restore would race the holder and could leave the host on BlackHole after the run
- * ended. It only reports what the record says, with no claim about who holds the lock.
+ * A refused lock may mean a live run owns the host, so the command never switches the output: any
+ * switch it made between its reads and a holder's own restore would race the holder and could
+ * leave the host on BlackHole after the run ended. It only reports what the record says; the next
+ * step follows the refusal's kind.
  */
-function describeRefusedLock(deps: RestoreDependencies): string {
+function describeRefusedLock(deps: RestoreDependencies, refusal: unknown): string {
     const notSwitched = 'The output was not switched.';
     let state: ReturnType<typeof readPendingRestore>;
     try {
@@ -67,7 +67,11 @@ function describeRefusedLock(deps: RestoreDependencies): string {
     if (state.kind === 'unreadable') {
         return ` A pending-restore record exists but is not valid. ${notSwitched}`;
     }
-    return ` ${notSwitched} The pending-restore record says the output restores to "${state.pending.restoreTo}". If a live run holds the lock, rerun \`${RESTORE_COMMAND}\` after it ends; otherwise follow the lock error above.`;
+    let nextStep = `Follow the lock error above, then rerun \`${RESTORE_COMMAND}\`.`;
+    if (refusal instanceof LockRefusal && refusal.kind === 'live') {
+        nextStep = `Rerun \`${RESTORE_COMMAND}\` after that run ends.`;
+    }
+    return ` ${notSwitched} The pending-restore record says the output restores to "${state.pending.restoreTo}". ${nextStep}`;
 }
 
 /**
@@ -83,7 +87,7 @@ export function runListenRestore(overrides: Partial<RestoreDependencies> = {}): 
     try {
         lock = deps.acquire();
     } catch (error) {
-        deps.log(`${describeError(error)}${describeRefusedLock(deps)}`);
+        deps.log(`${describeError(error)}${describeRefusedLock(deps, error)}`);
         return 2;
     }
     try {
