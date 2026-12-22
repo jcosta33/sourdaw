@@ -5216,11 +5216,6 @@
             "count": 2
         }
     },
-    "src/modules/Arrangement/handlers/device/__tests__/midiNodelessRuntimeGraph.integration.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 2
-        }
-    },
     "src/modules/Arrangement/handlers/device/handleAddDevice.ts": {
         "eslint/complexity": {
             "count": 2
