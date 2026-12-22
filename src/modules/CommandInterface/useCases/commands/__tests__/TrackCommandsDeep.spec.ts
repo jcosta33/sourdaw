@@ -6,33 +6,62 @@ const executeUserAppAction = vi.hoisted(() => vi.fn().mockResolvedValue(undefine
 const { mockRemoveTrack } = vi.hoisted(() => ({
     mockRemoveTrack: vi.fn(),
 }));
-const { mockTrackStore, mockClipSelectionStore, mockGetSelectedTrackId } = vi.hoisted(() => ({
-    mockTrackStore: {
+const { mockTrackStore, mockClipSelectionStore, mockGetSelectedTrackId } = vi.hoisted(() => {
+    const mockTrackStore: {
+        value: {
+            tracks: Array<{
+                id: string;
+                name: string;
+                kind: string;
+                parentId: string | null;
+                clips: Array<{ id: string }>;
+                groupId: string | null | undefined;
+                frozen: boolean;
+                freezeState: {
+                    status: string;
+                    frozenBufferId?: string;
+                    freezeId?: string;
+                    renderedAt?: number;
+                };
+            }>;
+            selectedTrackId: string | null;
+        };
+    } = {
         value: {
             tracks: [
                 {
                     id: 't1',
                     name: 'Track 1',
                     kind: 'audio',
-                    parentId: null as string | null,
+                    parentId: null,
                     clips: [],
-                    groupId: 'grp-1' as string | null | undefined,
+                    groupId: 'grp-1',
                     frozen: true,
                     freezeState: { status: 'frozen', frozenBufferId: 'buffer-1', freezeId: 'take-1', renderedAt: 123 },
                 },
             ],
-            selectedTrackId: 't1' as string | null,
+            selectedTrackId: 't1',
         },
-    },
-    mockClipSelectionStore: {
+    };
+    const mockClipSelectionStore: {
         value: {
-            selectedClipId: null as string | null,
-            selectedClipIds: [] as string[],
-            marqueeSelection: null as null | { startBeat: number; endBeat: number; trackIds: string[] },
+            selectedClipId: string | null;
+            selectedClipIds: string[];
+            marqueeSelection: { startBeat: number; endBeat: number; trackIds: string[] } | null;
+        };
+    } = {
+        value: {
+            selectedClipId: null,
+            selectedClipIds: [],
+            marqueeSelection: null,
         },
-    },
-    mockGetSelectedTrackId: vi.fn<() => string | null>(() => 't1'),
-}));
+    };
+    return {
+        mockTrackStore,
+        mockClipSelectionStore,
+        mockGetSelectedTrackId: vi.fn<() => string | null>(() => 't1'),
+    };
+});
 const { mockConfirmUser, mockNotifyUser } = vi.hoisted(() => ({
     mockConfirmUser: vi.fn<() => Promise<boolean>>(),
     mockNotifyUser: vi.fn(),

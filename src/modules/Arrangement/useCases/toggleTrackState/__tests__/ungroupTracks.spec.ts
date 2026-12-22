@@ -85,7 +85,7 @@ describe('ungroupTracks', () => {
 
         const routedSend: Track = {
             ...makeTrack('t2', 'Snare'),
-            sends: [{ id: 's1', busId: 'f1', gain: 0.5, preFader: false, muted: false }],
+            sends: [{ busId: 'f1', level: 0.5, preFader: false }],
         };
         mocks.getTrackState.mockReturnValue({
             tracks: [makeTrack('f1', 'Drums', 'folder'), routedSend],
