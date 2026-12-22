@@ -23,7 +23,15 @@ type FakeUpgradeObjectStore = {
 type InstallMultiDatabaseIndexedDbResult = {
     abortAudioWrites: () => void;
     allowAudioWrites: () => void;
+    /** Resolves once an audio write has been rejected, at once when one already was. */
+    audioWriteRejected: () => Promise<void>;
+    /** Resolves once an audio write settlement is pending, at once when one already is. */
+    audioWriteSettlementPending: () => Promise<void>;
+    /** Every value a committed transaction stored under this key, oldest first. */
+    committedWrites: (databaseName: string, storeName: string, key: IDBValidKey) => unknown[];
     get: (databaseName: string, storeName: string, key: IDBValidKey) => unknown;
+    /** Resolves once a named-project write settlement is pending, at once when one already is. */
+    namedProjectWriteSettlementPending: () => Promise<void>;
     pauseAudioWriteSettlements: () => void;
     pauseNamedProjectWriteSettlements: () => void;
     pendingAudioWriteSettlements: () => number;
@@ -62,6 +70,7 @@ class FakeTransaction {
         private readonly holdNamedProjectWriteSettlement: (settle: () => void) => void,
         private readonly isNamedProjectWriteSettlementPaused: () => boolean,
         private readonly onRejectedAudioWrite: () => void,
+        private readonly onCommittedWrite: (storeName: string, key: IDBValidKey, value: unknown) => void,
         private readonly onSettled: () => void
     ) {
         for (const storeName of scope) {
@@ -131,6 +140,7 @@ class FakeTransaction {
                             committed.delete(key);
                         } else {
                             committed.set(key, cloneValue(value));
+                            this.onCommittedWrite(storeName, key, cloneValue(value));
                         }
                     }
                 }
@@ -265,14 +275,47 @@ class FakeObjectStore {
     }
 }
 
+type SettlementQueue = {
+    pending: Array<() => void>;
+    waiters: Array<() => void>;
+};
+
+function holdSettlement(queue: SettlementQueue, settle: () => void): void {
+    queue.pending.push(settle);
+    for (const resolve of queue.waiters.splice(0)) {
+        resolve();
+    }
+}
+
+function settlementPending(queue: SettlementQueue): Promise<void> {
+    if (queue.pending.length > 0) {
+        return Promise.resolve();
+    }
+    return new Promise((resolve) => queue.waiters.push(resolve));
+}
+
+const installedWriteReleases: Array<() => void> = [];
+
+/**
+ * For `afterEach`: settles every held write and stops holding later ones. A save that a failed case left in flight
+ * would otherwise keep the project audio storage lock, which it takes from whichever case is then running.
+ */
+export function releaseHeldIndexedDbWrites(): void {
+    for (const release of installedWriteReleases.splice(0)) {
+        release();
+    }
+}
+
 export function installMultiDatabaseIndexedDb(): InstallMultiDatabaseIndexedDbResult {
     const databases = new Map<string, DatabaseState>();
-    const pendingAudioSettlements: Array<() => void> = [];
-    const pendingNamedProjectSettlements: Array<() => void> = [];
+    const audioSettlements: SettlementQueue = { pending: [], waiters: [] };
+    const namedProjectSettlements: SettlementQueue = { pending: [], waiters: [] };
     let rejectAudioWrites = false;
     let pauseAudioSettlements = false;
     let pauseNamedProjectSettlements = false;
     let rejectedAudioWrites = 0;
+    const firstAudioWriteRejection = Promise.withResolvers<void>();
+    const committedWriteLog: { databaseName: string; storeName: string; key: IDBValidKey; value: unknown }[] = [];
 
     function databaseState(name: string): DatabaseState {
         const existing = databases.get(name);
@@ -343,11 +386,16 @@ export function installMultiDatabaseIndexedDb(): InstallMultiDatabaseIndexedDbRe
                         scope,
                         mode,
                         () => rejectAudioWrites,
-                        (settle) => pendingAudioSettlements.push(settle),
+                        (settle) => holdSettlement(audioSettlements, settle),
                         () => pauseAudioSettlements,
-                        (settle) => pendingNamedProjectSettlements.push(settle),
+                        (settle) => holdSettlement(namedProjectSettlements, settle),
                         () => pauseNamedProjectSettlements,
-                        () => rejectedAudioWrites++,
+                        () => {
+                            rejectedAudioWrites++;
+                            firstAudioWriteRejection.resolve();
+                        },
+                        (storeName, key, value) =>
+                            committedWriteLog.push({ databaseName: name, storeName, key, value }),
                         () => {
                             database.activeTransaction = null;
                             startNext(database);
@@ -410,6 +458,14 @@ export function installMultiDatabaseIndexedDb(): InstallMultiDatabaseIndexedDbRe
         },
     });
 
+    installedWriteReleases.push(() => {
+        pauseAudioSettlements = false;
+        pauseNamedProjectSettlements = false;
+        for (const settle of [...audioSettlements.pending.splice(0), ...namedProjectSettlements.pending.splice(0)]) {
+            settle();
+        }
+    });
+
     return {
         abortAudioWrites: () => {
             rejectAudioWrites = true;
@@ -418,20 +474,29 @@ export function installMultiDatabaseIndexedDb(): InstallMultiDatabaseIndexedDbRe
             rejectAudioWrites = false;
             pauseAudioSettlements = false;
         },
+        audioWriteRejected: () => firstAudioWriteRejection.promise,
+        audioWriteSettlementPending: () => settlementPending(audioSettlements),
+        committedWrites: (databaseName, storeName, key) =>
+            committedWriteLog
+                .filter(
+                    (write) => write.databaseName === databaseName && write.storeName === storeName && write.key === key
+                )
+                .map((write) => write.value),
         get: (databaseName, storeName, key) => databases.get(databaseName)?.stores.get(storeName)?.get(key),
+        namedProjectWriteSettlementPending: () => settlementPending(namedProjectSettlements),
         pauseAudioWriteSettlements: () => {
             pauseAudioSettlements = true;
         },
         pauseNamedProjectWriteSettlements: () => {
             pauseNamedProjectSettlements = true;
         },
-        pendingAudioWriteSettlements: () => pendingAudioSettlements.length,
-        pendingNamedProjectWriteSettlements: () => pendingNamedProjectSettlements.length,
+        pendingAudioWriteSettlements: () => audioSettlements.pending.length,
+        pendingNamedProjectWriteSettlements: () => namedProjectSettlements.pending.length,
         releaseNextAudioWriteSettlement: () => {
-            pendingAudioSettlements.shift()?.();
+            audioSettlements.pending.shift()?.();
         },
         releaseNextNamedProjectWriteSettlement: () => {
-            pendingNamedProjectSettlements.shift()?.();
+            namedProjectSettlements.pending.shift()?.();
         },
         rejectedAudioWriteCount: () => rejectedAudioWrites,
         resumeAudioWriteSettlements: () => {

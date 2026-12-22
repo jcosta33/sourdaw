@@ -12350,7 +12350,7 @@
             "count": 1
         },
         "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 3
+            "count": 2
         }
     },
     "src/modules/CrdtDocument/useCases/findAutomergeProjectConflicts.ts": {

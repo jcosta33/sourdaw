@@ -49,6 +49,7 @@ import { APPLY_GRAPH_COMMANDS, EXPOSED_COMMANDS, RETIRE_NATIVE_ENGINE, SCAN_PLUG
 import { createScopedNativeAddon } from './createScopedNativeAddon.js';
 import { createCommandStream, createEventForwarder } from './events.js';
 import { createHostedPluginDocument } from './hostedPluginDocument.js';
+import { processDisplayServerHost, startOnX11WhenPossible } from './linuxDisplayServer.js';
 import {
     bindMainWindowOwnerTeardown,
     destroyCrashedMainWindow,
@@ -114,10 +115,17 @@ import type { BrowserWindowConstructorOptions, WebContents } from 'electron';
 process.stdout.on('error', () => undefined);
 process.stderr.on('error', () => undefined);
 
-// Before anything that can await. Chromium builds its privileged-scheme table
-// once, at `ready`; the ESM main entry resumes after `ready` at the first await,
-// and a scheme registered then is silently an ordinary opaque scheme.
+// Before any await. Chromium builds its privileged-scheme table once, at
+// `ready`, and a scheme registered later is silently an ordinary opaque scheme.
+// On macOS with Electron 45 a top-level await here finished before `ready`; on
+// Linux the package smoke is what proves it.
 registerAppScheme();
+
+// Ahead of the profile lock, so a process about to be replaced never takes it.
+const displayServer = startOnX11WhenPossible(
+    processDisplayServerHost(() => app.commandLine.getSwitchValue('ozone-platform'))
+);
+const waylandStay = displayServer.kind === 'pending' ? await displayServer.restart() : displayServer.stay;
 
 // Profile selection must precede Chromium's profile lock and every ready callback.
 const runtimeScope = resolveRuntimeScope(process.env);
@@ -809,7 +817,11 @@ const startNativeSurface = (): void => {
         pluginWindowHost = registerPluginWindowHost(nativeHost, {
             createWindow: createEditorWindow,
             editorEmbeddingRefusal: () =>
-                pluginEditorEmbeddingRefusal(process.platform, app.commandLine.getSwitchValue('ozone-platform')),
+                pluginEditorEmbeddingRefusal(
+                    process.platform,
+                    app.commandLine.getSwitchValue('ozone-platform'),
+                    waylandStay
+                ),
             getParentWindow: () => (mainWindow !== undefined && !mainWindow.isDestroyed() ? mainWindow : undefined),
             getScaleFactor: editorWindowScaleFactor,
             // A display added, removed, or rescaled changes the density under

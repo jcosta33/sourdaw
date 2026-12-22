@@ -1,3 +1,4 @@
+import { parseBeatSpan, parseChange, parseStepExpectation } from './automationParsers';
 import {
     fail,
     readEnum,
@@ -14,11 +15,12 @@ import {
     ABSENT_EVENTS,
     REPORT_EVENTS,
     THRESHOLD_METRICS,
+    type ReportEvent,
     type ScenarioExpectation,
     type SeamWindow,
 } from './scenarioTypes';
 
-const EXPECTATION_KINDS = ['threshold', 'absent', 'report', 'null', 'periodic'] as const;
+const EXPECTATION_KINDS = ['threshold', 'absent', 'report', 'null', 'periodic', 'change', 'step'] as const;
 
 type Common = { id: string; capture: string };
 
@@ -101,19 +103,43 @@ function parseAbsent(source: Record<string, unknown>, path: string, errors: Erro
     return { kind: 'absent' as const, ...common, event, withinSeconds: within, aroundSeam };
 }
 
-function parseReport(source: Record<string, unknown>, path: string, errors: Errors, common: Common) {
-    readObject(source, path, ['kind', 'id', 'capture', 'event', 'aroundSeam', 'reference'], errors);
-    const event = readEnum(source, 'event', path, errors, REPORT_EVENTS);
+function parseSeamReport(source: Record<string, unknown>, path: string, errors: Errors, event: ReportEvent) {
     const aroundSeam = parseSeamWindow(source.aroundSeam, `${path}/aroundSeam`, errors);
     const reference = source.reference === undefined ? undefined : readKebab(source, 'reference', path, errors);
-    if (
-        event === undefined ||
-        aroundSeam === undefined ||
-        (source.reference !== undefined && reference === undefined)
-    ) {
+    if (aroundSeam === undefined || (source.reference !== undefined && reference === undefined)) {
         return undefined;
     }
-    return { kind: 'report' as const, ...common, event, aroundSeam, reference };
+    return { event, aroundSeam, reference };
+}
+
+function parseBeatReport(source: Record<string, unknown>, path: string, errors: Errors, event: ReportEvent) {
+    if (source.reference !== undefined) {
+        fail(errors, `${path}/reference`, 'belongs to aroundSeam: a beat window has no export cross-check');
+    }
+    const withinBeats = parseBeatSpan(source.withinBeats, `${path}/withinBeats`, errors);
+    return withinBeats === undefined ? undefined : { event, withinBeats };
+}
+
+/** The window decides which report this is; `aroundSeam` and `withinBeats` are exclusive by here. */
+function parseReportWindow(source: Record<string, unknown>, path: string, errors: Errors, event: ReportEvent) {
+    if (source.withinBeats === undefined) {
+        return parseSeamReport(source, path, errors, event);
+    }
+    return parseBeatReport(source, path, errors, event);
+}
+
+function parseReport(source: Record<string, unknown>, path: string, errors: Errors, common: Common) {
+    readObject(source, path, ['kind', 'id', 'capture', 'event', 'aroundSeam', 'withinBeats', 'reference'], errors);
+    const event = readEnum(source, 'event', path, errors, REPORT_EVENTS);
+    if ((source.aroundSeam === undefined) === (source.withinBeats === undefined)) {
+        fail(errors, path, 'needs exactly one of aroundSeam and withinBeats');
+        return undefined;
+    }
+    if (event === undefined) {
+        return undefined;
+    }
+    const parsed = parseReportWindow(source, path, errors, event);
+    return parsed === undefined ? undefined : { kind: 'report' as const, ...common, ...parsed };
 }
 
 function parseNull(source: Record<string, unknown>, path: string, errors: Errors, common: Common) {
@@ -172,6 +198,12 @@ function parseExpectation(value: unknown, path: string, errors: Errors): Scenari
     }
     if (kind === 'null') {
         return parseNull(source, path, errors, common);
+    }
+    if (kind === 'change') {
+        return parseChange(source, path, errors, common);
+    }
+    if (kind === 'step') {
+        return parseStepExpectation(source, path, errors, common);
     }
     return parsePeriodic(source, path, errors, common);
 }
@@ -235,7 +267,7 @@ export function checkDemoDiscontinuities(
             fail(
                 errors,
                 `/expectations/${index}/event`,
-                `discontinuities cannot pass or fail on the demo fixture ${template}; use kind "report" around the seam`
+                `discontinuities cannot pass or fail on the demo fixture ${template}; use kind "report" around the seam or withinBeats`
             );
         }
     }
