@@ -562,6 +562,12 @@ describe('createOfflineYeastMidiProcessor', () => {
             loopEndPpq: 0,
         });
 
+        function isNoteOn<Event extends { kind: { type: string } }>(
+            event: Event
+        ): event is Event & { kind: Extract<Event['kind'], { type: 'noteOn' }> } {
+            return event.kind.type === 'noteOn';
+        }
+
         function chordInputEvents() {
             return CHORD_UNSORTED.flatMap((note, index) => [
                 {
@@ -604,7 +610,7 @@ describe('createOfflineYeastMidiProcessor', () => {
                 blockEndSamples: LOOP_LENGTH_SAMPLES,
                 events: chordInputEvents(),
             });
-            const ons = output.filter((event) => event.kind.type === 'noteOn');
+            const ons = output.filter(isNoteOn);
 
             expect(ons.filter((event) => event.timeSamples === 0)).toHaveLength(1);
             expect(ons.map((event) => event.timeSamples)).toEqual([0, 10_500, 21_000, 31_500, 42_000, 52_500]);
@@ -637,7 +643,7 @@ describe('createOfflineYeastMidiProcessor', () => {
                 blockEndSamples: LOOP_LENGTH_SAMPLES,
                 events: chordInputEvents(),
             });
-            const ons = output.filter((event) => event.kind.type === 'noteOn');
+            const ons = output.filter(isNoteOn);
 
             expect(ons.filter((event) => event.timeSamples === 0)).toHaveLength(1);
             expect(ons.map((event) => event.timeSamples)).toEqual(Array.from({ length: 12 }, (_, i) => i * 5_250));
@@ -678,7 +684,7 @@ describe('createOfflineYeastMidiProcessor', () => {
                 blockEndSamples: LOOP_LENGTH_SAMPLES,
                 events: chordInputEvents(),
             });
-            const ons = output.filter((event) => event.kind.type === 'noteOn');
+            const ons = output.filter(isNoteOn);
 
             expect(ons[0]?.timeSamples).toBe(1_323);
             expect(ons[0]?.kind.note).toBe(50);
