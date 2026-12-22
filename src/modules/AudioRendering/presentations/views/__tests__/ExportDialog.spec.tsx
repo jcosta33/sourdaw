@@ -506,6 +506,7 @@ vi.mock('../../../repositories/audioEncoders/wavEncoder', () => ({
         writer?.checkCancelled?.();
         if (writer) {
             await writer.write(bytes);
+            return { overGain: 1 };
         }
         return bytes.buffer;
     },
@@ -523,6 +524,7 @@ vi.mock('../../../useCases/audioBufferToMp3', () => ({
         writer?.checkCancelled?.();
         if (writer) {
             await writer.write(bytes);
+            return { overGain: 1 };
         }
         return bytes;
     },
@@ -539,6 +541,7 @@ vi.mock('../../../repositories/audioEncoders/flacEncoder', () => ({
         writer?.checkCancelled?.();
         if (writer) {
             await writer.write(bytes);
+            return { overGain: 1 };
         }
         return bytes;
     },
