@@ -802,14 +802,17 @@ describe('project export snapshot consistency integration', () => {
         { flag: 'left loading set', loading: true },
         { flag: 'cleared loading', loading: false },
     ])('writes no file when the last load failed, emptied the stores and $flag', async ({ loading }) => {
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        flushAutomergeStorageWrites();
+        // Reporting the failure clears `loading`, so the flag a failed replacement
+        // leaves behind is set after it.
+        reportProjectLoadFailure({ message: 'The project could not be opened', projectName: 'Project A' });
         const project = projectStore.value;
         if (!project) {
             throw new Error('Expected an open project');
         }
-        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
-        flushAutomergeStorageWrites();
         projectStore.set({ ...project, loading });
-        reportProjectLoadFailure({ message: 'The project could not be opened', projectName: 'Project A' });
+        expect(projectStore.value?.loading).toBe(loading);
 
         await expect(exportToDesktopPath()).resolves.toBe('refused');
 
