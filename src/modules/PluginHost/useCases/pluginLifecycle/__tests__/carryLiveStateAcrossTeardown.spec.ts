@@ -1561,7 +1561,9 @@ describe('live plugin state across an app-initiated teardown', () => {
             // The rejection, then the retire destroying what the instance held after the fallback, unread.
             expect(warnings()).toEqual([
                 expect.stringMatching(new RegExp(`^Unsaved edits in ${PLUGIN_NAME} could not be restored`)),
-                expect.stringMatching(new RegExp(`^Unsaved edits in ${PLUGIN_NAME} could not be read before unloading`)),
+                expect.stringMatching(
+                    new RegExp(`^Unsaved edits in ${PLUGIN_NAME} could not be read before unloading`)
+                ),
             ]);
         });
     });
