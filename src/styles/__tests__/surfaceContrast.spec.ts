@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { stylesheetRules } from '../testing/mainStylesheetRules';
+import { gradientSurfaceNames, surfaceBackdrops } from '../testing/surfaceBackdrops';
 import {
     colorDistance,
     contrastRatio,
@@ -16,6 +17,37 @@ const surfaces = ['deep', 'base', 'default', 'plate-top', 'raised', 'overlay', '
 );
 const wells = ['tray', 'well', 'recess', 'panelInset'].map((name) => `--color-bg-${name}`);
 const textLevels = ['primary', 'secondary', 'tertiary'].map((name) => `--color-text-${name}`);
+
+// A scrollbar thumb carries no text, and the card header's gradient is a one-pixel rule.
+const gradientsWithoutText = ['daw-scrollbar-thumb', 'daw-analysis-card-header'];
+const textBearingGradientSurfaces = gradientSurfaceNames.filter((name) => !gradientsWithoutText.includes(name));
+
+describe('gradient surfaces', () => {
+    it('reads the shared surfaces that draw a gradient', () => {
+        expect(textBearingGradientSurfaces).toEqual(
+            expect.arrayContaining([
+                'daw-panel-surface',
+                'daw-inset-surface',
+                'daw-floating-surface',
+                'daw-header-band',
+                'daw-control-strip',
+                'daw-empty-state-surface',
+            ])
+        );
+    });
+
+    it.each(THEMES.flatMap((theme) => textBearingGradientSurfaces.map((surface) => ({ theme, surface }))))(
+        'keeps every text level at 4.5:1 or better on the $theme $surface backdrop',
+        ({ theme, surface }) => {
+            for (const backdrop of surfaceBackdrops(theme, surface)) {
+                for (const text of textLevels) {
+                    const ratio = contrastRatio(readThemeToken(theme, text), backdrop);
+                    expect(ratio, `${text} on ${backdrop}`).toBeGreaterThanOrEqual(4.5);
+                }
+            }
+        }
+    );
+});
 
 const declarationsFor = (selector: string): ReadonlyMap<string, string> => {
     const rule = stylesheetRules().find(
