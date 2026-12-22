@@ -3591,8 +3591,10 @@ const PROOF_PATCH_PRECEDENCE: &[&str] = &[];
 /// session gesture, not a saved value.
 ///
 /// `ab_bypass` is the mastering panel's A/B compare, which `ProofChain::process`
-/// answers by returning the dry signal scaled by the loudness offset it has been
-/// tracking (`crates/daw-dsp/src/proof/chain.rs`); a compare pressed while the
+/// answers by bypassing the entire chain at input (including input gain, all
+/// processing stages, dither, and output gain) and returning the raw input
+/// delayed by the latency the chain reports at unity gain
+/// (`crates/daw-dsp/src/proof/chain.rs`); a compare pressed while the
 /// session rolls natively is a gesture on the carrier that is sounding. Before 11563e86b
 /// (2026-08-16) the panel persisted it into the device row like any other
 /// control; that commit stopped the persistence, but a project saved before it
@@ -28297,13 +28299,12 @@ mod timeline_tests {
     /// untouched — so the equality is what says it did not.
     ///
     /// `ab_bypass` is the opposite claim on the same door. Engaged, the chain
-    /// returns the dry input at the delay the chain reports, scaled by the
-    /// A/B gain offset — which opens at 0 dB and is re-derived only on a pass
-    /// the chain processes, so a body that has never processed a block
-    /// returns the delayed input at unity gain. Comparing against
-    /// [`delayed_dry`] rather than the raw input is what still tells a
-    /// forwarded compare from a refused one, because a forwarded compare no
-    /// longer equals the raw input either. Released, it processes again.
+    /// bypasses input gain, all processing stages, dither, and output gain,
+    /// returning the raw input delayed by the latency the chain reports at
+    /// unity gain. Comparing against [`delayed_dry`] rather than the raw input
+    /// is what still tells a forwarded compare from a refused one, because a
+    /// forwarded compare no longer equals the raw input either. Released, it
+    /// processes again.
     /// Both directions are asserted because a body that dropped the name
     /// would satisfy neither.
     ///
@@ -28378,15 +28379,10 @@ mod timeline_tests {
     /// discriminates a refused load from a forwarded one.
     ///
     /// The live write is proven on a second body built the same way — through
-    /// `proof_body`, which is `load_patch` again — rather than by reusing
-    /// `loaded` after its first render: `ProofChain::process` re-derives the
-    /// A/B gain offset from `input_lufs`/`output_lufs` on every processed
-    /// pass, and those momentary meters have no warm-up gate the way the
-    /// integrated reading does, so `loaded`'s offset is no longer the 0 dB it
-    /// opens at once it has rendered a real block. `live` never processes
-    /// before the compare engages, so its render is the dry input at the
-    /// delay the chain reports, rather than that same delayed line scaled by
-    /// whatever offset a prior pass left.
+    /// `proof_body`, which is `load_patch` again — keeping the record-refusal
+    /// and live-write checks isolated on separate bodies. `live` returns the
+    /// raw input delayed by the latency the chain reports at unity gain,
+    /// matching [`delayed_dry`].
     #[test]
     fn a_proof_body_refuses_a_persisted_ab_bypass_but_a_live_write_still_engages_it() {
         const FRAMES: usize = 4096;
@@ -28415,6 +28411,98 @@ mod timeline_tests {
         assert_eq!(
             live_render, live_delayed,
             "a live set_param on a load_patch-built body did not engage the A/B compare"
+        );
+    }
+
+    #[test]
+    fn a_proof_body_ab_compare_bypasses_chain_and_output_gain_after_wet_processing() {
+        const BLOCK: usize = 512;
+        const SETTLE_BLOCKS: usize = 96; // 49_152 frames (> 1.0 s at 48 kHz)
+        const TONE_L_HZ: f64 = 440.0;
+        const TONE_R_HZ: f64 = 1_000.0;
+        const AMPLITUDE_L: f32 = 0.05;
+        const AMPLITUDE_R: f32 = 0.08;
+
+        let tone_l = |n: usize| -> f32 {
+            AMPLITUDE_L
+                * (2.0 * std::f64::consts::PI * TONE_L_HZ * n as f64 / PROOF_RATE as f64).sin()
+                    as f32
+        };
+        let tone_r = |n: usize| -> f32 {
+            AMPLITUDE_R
+                * (2.0 * std::f64::consts::PI * TONE_R_HZ * n as f64 / PROOF_RATE as f64).sin()
+                    as f32
+        };
+
+        let patch: Vec<(&str, f32)> = PROOF_SHELF_INTO_CEILING
+            .iter()
+            .copied()
+            .chain([("output_gain", -24.0), ("input_gain", -12.0)])
+            .collect();
+        let mut body = proof_body(&patch);
+        let latency = body.latency_samples() as usize;
+        assert!(
+            latency > 0,
+            "PROOF_SHELF_INTO_CEILING reports nonzero latency"
+        );
+
+        let render_tone_block = |body: &mut ProofBody, n: usize| -> (Vec<f32>, Vec<f32>) {
+            let mut left: Vec<f32> = (0..BLOCK).map(|i| tone_l(n + i)).collect();
+            let mut right: Vec<f32> = (0..BLOCK).map(|i| tone_r(n + i)).collect();
+            body.process(&mut left, &mut right);
+            (left, right)
+        };
+
+        let mut n = 0usize;
+        let mut settled_wet_peak = 0.0f32;
+        for _ in 0..SETTLE_BLOCKS {
+            let (left, right) = render_tone_block(&mut body, n);
+            settled_wet_peak = proof_peak(&left).max(proof_peak(&right));
+            n += BLOCK;
+        }
+        assert!(
+            settled_wet_peak < 0.015,
+            "settled attenuated wet block peaked at {settled_wet_peak}, expected < 0.015 vs ({AMPLITUDE_L}, {AMPLITUDE_R}) input"
+        );
+
+        body.set_param("ab_bypass", 1.0);
+        let (dry_l, dry_r) = render_tone_block(&mut body, n);
+        for i in 0..BLOCK {
+            let expected_l = tone_l(n + i - latency);
+            let expected_r = tone_r(n + i - latency);
+            assert!(
+                (dry_l[i] - expected_l).abs() < 1e-4 && (dry_r[i] - expected_r).abs() < 1e-4,
+                "ab_bypass after wet processing: sample {i} read ({}, {}) against expected unity delayed raw input ({expected_l}, {expected_r})",
+                dry_l[i],
+                dry_r[i]
+            );
+        }
+        n += BLOCK;
+
+        body.set_param("output_gain", 24.0);
+        let (dry2_l, dry2_r) = render_tone_block(&mut body, n);
+        for i in 0..BLOCK {
+            let expected_l = tone_l(n + i - latency);
+            let expected_r = tone_r(n + i - latency);
+            assert!(
+                (dry2_l[i] - expected_l).abs() < 1e-4 && (dry2_r[i] - expected_r).abs() < 1e-4,
+                "ab_bypass with +24 dB output_gain: sample {i} read ({}, {}) against expected unity delayed raw input ({expected_l}, {expected_r})",
+                dry2_l[i],
+                dry2_r[i]
+            );
+        }
+        n += BLOCK;
+
+        body.set_param("ab_bypass", 0.0);
+        let mut resumed_peak = 0.0f32;
+        for _ in 0..4 {
+            let (left, right) = render_tone_block(&mut body, n);
+            resumed_peak = proof_peak(&left).max(proof_peak(&right));
+            n += BLOCK;
+        }
+        assert!(
+            resumed_peak > AMPLITUDE_R * 2.0,
+            "releasing ab_bypass with +24 dB output_gain peaked at {resumed_peak}, expected hotter than {AMPLITUDE_R} dry input"
         );
     }
 
