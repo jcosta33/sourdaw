@@ -508,7 +508,13 @@ describe('scheduleAutomatedNote when no further advance comes', () => {
         expect(levelAt(envelopeOf(graph), 5)).toBe(0);
     });
 
-    it.each([
+    it.each<{
+        stage: string;
+        params: Partial<BuiltinSynthParams>;
+        duration: number;
+        untilTime: number;
+        levels: [time: number, level: number][];
+    }>([
         {
             stage: 'a note starts just before the window end',
             params: {},
@@ -555,7 +561,7 @@ describe('scheduleAutomatedNote when no further advance comes', () => {
         advance({ valueAt: steady, untilTime });
 
         for (const [time, level] of levels) {
-            expect(levelAt(envelopeOf(graph), time!), `level at ${time} s`).toBeCloseTo(level!, 9);
+            expect(levelAt(envelopeOf(graph), time), `level at ${time} s`).toBeCloseTo(level, 9);
         }
     });
 

@@ -354,7 +354,7 @@ async function render({
             projectMidiEvents: createGrooveMidiEventProjector(),
             projectPpqEndpoints,
             beatAtSecondsFromAnchor: withoutBeatProjection ? undefined : beatAtSecondsFromAnchor,
-            processYeastMidi: undefined,
+            processYeastMidi: null,
             resolveTempoAtBeat,
             selectMidiEventProbability: shouldPlayMidiEvent,
             projectChordPitch: ({ pitch }) => pitch,
