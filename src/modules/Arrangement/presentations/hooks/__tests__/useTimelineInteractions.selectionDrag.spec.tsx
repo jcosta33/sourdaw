@@ -75,6 +75,7 @@ const mocks = vi.hoisted(() => {
         toggleLoop: vi.fn(),
         getTransportState: vi.fn(),
         setLoopRegion: vi.fn(),
+        seekWouldEndTake: vi.fn(),
         pushUndoEntry: vi.fn(),
         executeUserAppAction: vi.fn(),
         generateGroupId: vi.fn((label: string) => ({ groupId: 'group-test', groupLabel: label })),
@@ -134,6 +135,7 @@ vi.mock('#/modules/Transport/useCases', () => ({
     toggleLoop: mocks.toggleLoop,
     getTransportState: mocks.getTransportState,
     setLoopRegion: mocks.setLoopRegion,
+    seekWouldEndTake: mocks.seekWouldEndTake,
 }));
 vi.mock('#/modules/Preferences/stores', () => ({
     preferencesStore: {
@@ -409,6 +411,7 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
         mocks.beginClipDrag.mockReturnValue(null);
         mocks.getTrackAtY.mockReturnValue(null);
         mocks.tryPaintSubLane.mockReturnValue(false);
+        mocks.seekWouldEndTake.mockReturnValue(false);
     });
 
     describe('fix 1 — pointer-down on a multi-selection member', () => {
@@ -1721,6 +1724,81 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
                 endBeat: 1.01,
                 trackIds: ['t1'],
             });
+        });
+
+        it.each([
+            { where: 'a clip', overClip: true },
+            { where: 'an empty lane', overClip: false },
+        ])('selects a range from $where without seeking while a seek would end a take', ({ overClip }) => {
+            mocks.workspaceStoreValue.value = { activeTool: 'marquee', automationVisibility: 'hidden' };
+            const before = setupClipUnderPointer();
+            if (!overClip) {
+                mocks.hitTestClip.mockReturnValue(null);
+            }
+            mocks.seekWouldEndTake.mockReturnValue(true);
+
+            const previews = dragAcrossRows();
+
+            expect(mocks.setPlayheadFromClick).not.toHaveBeenCalled();
+            expect(clipSelectionStore.value?.marqueeSelection).toEqual(draggedRange);
+            expect(editsMade()).toEqual(noEdits);
+            expect(previews).toEqual(noPreviews);
+            expect(trackStore.value?.tracks).toEqual(before);
+        });
+
+        it.each([
+            { where: 'a clip', overClip: true },
+            { where: 'an empty lane', overClip: false },
+        ])('places the playhead on a press over $where when no take is at stake', ({ overClip }) => {
+            mocks.workspaceStoreValue.value = { activeTool: 'marquee', automationVisibility: 'hidden' };
+            setupClipUnderPointer();
+            if (!overClip) {
+                mocks.hitTestClip.mockReturnValue(null);
+            }
+            const { result } = renderInteractions();
+
+            mouseDown(result, 100, 20);
+
+            expect(mocks.setPlayheadFromClick).toHaveBeenCalledExactlyOnceWith(100);
+        });
+
+        /** A Select press on the empty lane past c1's end, with an earlier time range set. */
+        const setupSelectOnEmptyLane = () => {
+            setupClipUnderPointer();
+            clipSelectionStore.set({ ...defaultClipSelectionState, marqueeSelection: earlierRange });
+            mocks.hitTestClip.mockReturnValue(null);
+            mocks.beginClipDrag.mockReturnValue(null);
+        };
+
+        it('still seeks on a Select press on an empty lane while a seek would end a take', () => {
+            setupSelectOnEmptyLane();
+            mocks.seekWouldEndTake.mockReturnValue(true);
+            const { result } = renderInteractions();
+
+            mouseDown(result, 500, 20);
+
+            expect(mocks.setPlayheadFromClick).toHaveBeenCalledExactlyOnceWith(500);
+        });
+
+        it('keeps the earlier range on a plain Select click on an empty lane', () => {
+            setupSelectOnEmptyLane();
+            const { result } = renderInteractions();
+
+            mouseDown(result, 500, 20);
+            mouseUp(result, 500, 20);
+
+            expect(clipSelectionStore.value?.marqueeSelection).toEqual(earlierRange);
+        });
+
+        it('treats a purely vertical move as a drag across both tracks', () => {
+            setupMarqueeWithEarlierRange();
+            const { result } = renderInteractions();
+
+            mouseDown(result, 100, 20);
+            mouseMove(result, 100, 120);
+            mouseUp(result, 100, 120);
+
+            expect(clipSelectionStore.value?.marqueeSelection).toEqual({ ...draggedRange, endBeat: 1 });
         });
 
         it('does not paint an overlaid automation lane', () => {

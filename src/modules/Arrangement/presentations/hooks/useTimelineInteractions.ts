@@ -5,6 +5,7 @@ import { broadcastPresence } from '#/modules/Collaboration/useCases';
 import { executeUserAppAction, generateGroupId } from '#/modules/Command/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
+import { seekWouldEndTake } from '#/modules/Transport/useCases';
 import { workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { setWorkspaceMode } from '#/modules/WorkspaceShell/useCases';
 import { clampMidiData7 } from '#/utils/midiData';
@@ -318,7 +319,6 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
         selectTrack(hitTestTrack(y));
         clearClipSelection();
         rubberBandRef.current = { kind: 'pressed', startX: x, startY: y };
-        setPlayheadFromClick(x);
     };
 
     const handleMouseDown = (event: MouseEvent<HTMLCanvasElement>) => {
@@ -338,6 +338,9 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
 
         if (tool === 'marquee') {
             beginRubberBand(x, y);
+            if (!seekWouldEndTake()) {
+                setPlayheadFromClick(x);
+            }
             return;
         }
 
@@ -504,6 +507,7 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
 
         if (!clipHit) {
             beginRubberBand(x, y);
+            setPlayheadFromClick(x);
         }
     };
 
