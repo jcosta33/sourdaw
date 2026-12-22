@@ -105,6 +105,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     commitRecording: mocks.commitRecording,
 }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    getCachedAudioBuffer: vi.fn(() => null),
     AudioEngineToken: { beginAudioPreviewIntent: () => ({ release: vi.fn() }) },
     readAudioEngine: () => ({ beginAudioPreviewIntent: () => ({ release: vi.fn() }) }),
     createNativeRecordingCaptureClock: () => ({ last: null, read: () => ({ carrier: 'browser' as const }) }),

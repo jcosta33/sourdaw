@@ -7,6 +7,7 @@ import {
 } from '../../../models/LoopAudioScheduleState';
 import { type SourceWithFade } from '../../../models/SourceWithFade';
 import { scheduleAudioClips } from '../../scheduling/scheduleAudioClips';
+import { type ScheduledPartMetadataSnapshot, scheduledAudioPartKeys } from '../../scheduling/scheduledAudioPartKeys';
 import { scheduleFrozenTrack } from '../../scheduling/scheduleFrozenTrack';
 import { fenceSource } from '../fenceSource';
 
@@ -69,33 +70,47 @@ function emit(
         fenceSource(source, runtime.context, pass.end + (source.compensationSeconds ?? 0));
     }
 }
+type WindowRollbackState = {
+    sources: Set<AudioBufferSourceNode>;
+    audio: Set<string>;
+    frozen: Set<string>;
+    metadata: ScheduledPartMetadataSnapshot | undefined;
+};
+
+function captureWindowRollbackState(existing: Pass | undefined): WindowRollbackState {
+    return {
+        sources: new Set(existing?.sources ?? []),
+        audio: new Set(existing?.audio ?? []),
+        frozen: new Set(existing?.frozen ?? []),
+        metadata: scheduledAudioPartKeys.snapshotScheduledPartMetadata(existing?.audio),
+    };
+}
+
 function rollbackWindow(
     state: LoopAudioScheduleState,
     passRuntime: PassRuntime,
     window: OwnedWindow,
     existing: Pass | undefined,
-    sourcesBefore: Set<AudioBufferSourceNode>,
-    audioBefore: Set<string>,
-    frozenBefore: Set<string>
+    before: WindowRollbackState
 ): void {
     const pass = state.passes.get(window.passIndex);
     if (pass) {
         for (let index = pass.sources.length - 1; index >= 0; index--) {
             const source = pass.sources[index]!;
-            if (!sourcesBefore.has(source)) {
+            if (!before.sources.has(source)) {
                 passRuntime.retireSource(source);
                 pass.sources.splice(index, 1);
             }
         }
         pass.audio.clear();
         pass.frozen.clear();
-        for (const key of audioBefore) {
+        for (const key of before.audio) {
             pass.audio.add(key);
         }
-        for (const key of frozenBefore) {
+        for (const key of before.frozen) {
             pass.frozen.add(key);
         }
-        for (const source of sourcesBefore as Set<SourceWithFade>) {
+        for (const source of before.sources as Set<SourceWithFade>) {
             if (!pass.sources.includes(source)) {
                 if (source.scheduledAudioKey) {
                     pass.audio.delete(source.scheduledAudioKey);
@@ -105,6 +120,7 @@ function rollbackWindow(
                 }
             }
         }
+        scheduledAudioPartKeys.restoreScheduledPartMetadata(pass.audio, before.metadata);
         if (!existing) {
             state.passes.delete(window.passIndex);
         }
@@ -121,16 +137,14 @@ function prepareWindow(
     reconcile?: Pass
 ): Pass {
     const existing = state.passes.get(window.passIndex);
-    const sourcesBefore = new Set(existing?.sources ?? []);
-    const audioBefore = new Set(existing?.audio ?? []);
-    const frozenBefore = new Set(existing?.frozen ?? []);
+    const before = captureWindowRollbackState(existing);
     try {
         if (reconcile) {
             programmeRuntime.reconcileCurrent(reconcile, eligible);
         }
         emit(state, runtime, passRuntime, window, input, eligible);
     } catch (error) {
-        rollbackWindow(state, passRuntime, window, existing, sourcesBefore, audioBefore, frozenBefore);
+        rollbackWindow(state, passRuntime, window, existing, before);
         throw error;
     }
     return state.passes.get(window.passIndex)!;

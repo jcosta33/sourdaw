@@ -41,6 +41,7 @@ const fixture = vi.hoisted(() => {
 
 vi.mock('#/infra/logger/appLogger', () => ({ logger: { error: fixture.logError, warn: vi.fn() } }));
 vi.mock('#/modules/Arrangement/stores', () => ({
+    gainEnvelopeStore: { value: null },
     activeRecordingRef: fixture.activeRecordingRef,
     getTrackEligibility: () => ({ acceptsRecording: true }),
     isFrozenTrackRefusingRecording: () => false,
@@ -61,6 +62,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     prepareRecoveredRecording: vi.fn(),
 }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    getCachedAudioBuffer: vi.fn(() => null),
     AudioEngineToken: { beginAudioPreviewIntent: () => ({ release: vi.fn() }) },
     readAudioEngine: () => ({ beginAudioPreviewIntent: () => ({ release: vi.fn() }) }),
     createNativeRecordingCaptureClock: () => ({ last: null, read: () => ({ carrier: 'browser' as const }) }),

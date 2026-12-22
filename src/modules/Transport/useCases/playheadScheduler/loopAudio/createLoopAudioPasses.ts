@@ -5,6 +5,7 @@ import {
     type Runtime,
 } from '../../../models/LoopAudioScheduleState';
 import { type SourceWithFade } from '../../../models/SourceWithFade';
+import { scheduledAudioPartKeys } from '../../scheduling/scheduledAudioPartKeys';
 import { cutSource } from '../cutSource';
 import { fenceSource } from '../fenceSource';
 
@@ -30,6 +31,7 @@ function retirePass(runtime: Runtime, pass: Pass): void {
     }
     pass.sources.length = 0;
     pass.audio.clear();
+    scheduledAudioPartKeys.clearScheduledPartMetadata(pass.audio);
     pass.frozen.clear();
 }
 
@@ -136,6 +138,7 @@ function prune(state: LoopAudioScheduleState, runtime: Runtime, currentIndex: nu
                     runtime.context.currentTime
             )
         ) {
+            scheduledAudioPartKeys.clearScheduledPartMetadata(pass.audio);
             state.passes.delete(index);
             state.dirtyPasses.delete(pass);
         }

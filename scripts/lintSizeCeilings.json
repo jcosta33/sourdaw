@@ -467,7 +467,7 @@
     "src/modules/Transport/useCases/scheduling/applyAutomation/applyAutomation.ts": 976,
     "src/modules/Transport/useCases/scheduling/applyAutomation/reconcileVcaRuntimeGain.ts": 600,
     "src/modules/Transport/useCases/scheduling/processLiveYeastTrackBlock.ts": 673,
-    "src/modules/Transport/useCases/scheduling/scheduleAudioClips.ts": 983,
+    "src/modules/Transport/useCases/scheduling/scheduleAudioClips.ts": 854,
     "src/modules/Transport/useCases/scheduling/scheduleMidiNotes.ts": 1542,
     "src/modules/Transport/useCases/tempoMap/prepareTimelineMapStateRestore.ts": 600,
     "src/modules/Transport/useCases/tempoMap/prepareTimelineMapTimeOperation.ts": 990,

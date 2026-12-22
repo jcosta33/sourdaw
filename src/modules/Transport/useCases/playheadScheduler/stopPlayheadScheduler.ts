@@ -68,7 +68,7 @@ export function stopPlayheadScheduler(): void {
     schedulerSession.pendingSeam = null;
     schedulerSession.observeNativeRecordingClock = null;
     resetMetronomeBeat(0);
-    schedulerSession.scheduledAudioClips.clear();
+    schedulerSession.clearScheduledAudioClips();
     schedulerSession.scheduledFrozenTracks.clear();
     const ctx = getAudioContext();
     stopActiveSources(schedulerSession.activeAudioSources, ctx);

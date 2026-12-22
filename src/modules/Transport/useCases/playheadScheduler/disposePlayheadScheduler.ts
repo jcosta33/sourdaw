@@ -57,7 +57,7 @@ export function disposePlayheadScheduler(): void {
     schedulerSession.lastScheduledBeat = -1;
     schedulerSession.punchRecordingActive = false;
     schedulerSession.tickInFlight = false;
-    schedulerSession.scheduledAudioClips.clear();
+    schedulerSession.clearScheduledAudioClips();
     schedulerSession.scheduledFrozenTracks.clear();
     schedulerSession.onStopRequested = null;
     schedulerSession.lastTempoMapChanges = null;

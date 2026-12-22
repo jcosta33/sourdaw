@@ -1,11 +1,10 @@
-import { type Track, getGainEnvelopeSeries, gainEnvelopeStore, trackStore } from '#/modules/Arrangement/stores';
+import { type Track, getGainEnvelopeSeries, trackStore } from '#/modules/Arrangement/stores';
 import { collaborationAssetTransfer, resolveClipsWithComping } from '#/modules/Arrangement/useCases';
 import {
     createBufferSource,
     ensureTrackStrip,
     getAudioContext,
     getCachedAudioBuffer,
-    getCompensationDelay,
     getCurrentTime,
 } from '#/modules/AudioEngine/useCases';
 import { projectAudioPlaybackPassSegments } from '#/utils/audioSourceTime';
@@ -17,20 +16,41 @@ import {
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { boundStretchRatio } from '#/utils/stretchRatioBound';
-import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type SourceWithFade } from '../../models/SourceWithFade';
-import { getTempoAtBeat, secondsBetweenBeats } from '../../models/TempoMap';
+import { beatAtSecondsFromAnchor, getTempoAtBeat, secondsBetweenBeats } from '../../models/TempoMap';
 import { type TransportState } from '../../models/TransportState';
 import { type TempoChange, tempoMapStore } from '../../stores/tempoMapStore';
-import { cutSource } from '../playheadScheduler/cutSource';
 import { retireSupersededMidiMedia } from '../playheadScheduler/retireSupersededMidiMedia';
 import { schedulerSession } from '../playheadScheduler/schedulerSession';
 
 import { gainNodePool } from './audioClipSchedulingState';
 import { disposeAudioClipScheduling } from './disposeAudioClipScheduling';
+import { type AudioSegmentPlan, prepareAudioPassSegments } from './prepareAudioPassSegments';
 import { projectAudioClipFadeSchedule } from './projectAudioClipFadeSchedule';
+import {
+    scheduledAudioPartKeys,
+    type ResolvedAudioPart,
+    type ScheduledPartSource,
+    type ScheduledPartTag,
+} from './scheduledAudioPartKeys';
 import { scheduleFrozenTrack } from './scheduleFrozenTrack';
+
+const {
+    audioPartKey,
+    compensationAt,
+    cutSupersededParts,
+    partKeyForPass,
+    partProgramme,
+    playableAudioBufferId,
+    recordScheduledPartKey,
+    retireSupersededKeys,
+} = scheduledAudioPartKeys;
+
+function scheduledPartBufferId(part: ResolvedAudioPart): string {
+    const bufferId = playableAudioBufferId(part);
+    return bufferId === null ? '' : bufferId;
+}
 
 function collectEnabledBusIds(tracks: readonly Track[]): ReadonlySet<string> {
     return new Set(
@@ -71,133 +91,51 @@ import.meta.hot?.dispose(() => {
     disposeAudioClipScheduling();
 });
 
-type ResolvedAudioPart = ReturnType<typeof resolveClipsWithComping>[number];
-
-/** The resolved part an emitted source plays, its timeline span, and the dedup key its pass took. */
-type ScheduledPartTag = {
-    trackId: string;
-    clipId: string;
-    partKey: string;
-    scheduledKey: string;
-    programme: ReturnType<typeof partProgramme>;
+type RejoinAtPlayheadInput = {
+    cutAny: boolean;
+    audioTracks: readonly { track: { id: string }; parts: readonly ResolvedAudioPart[] }[];
+    unfrozenTracks: Parameters<typeof retireSupersededMidiMedia>[0];
+    ctx: BaseAudioContext;
+    scheduledAudioClipsSet: Set<string>;
+    scheduledFrozenTracks: Set<string>;
+    activeAudioSources: AudioBufferSourceNode[];
+    mediaOwnerTransition: boolean | undefined;
+    floorsToWindowStart: boolean;
+    accumulatedPosition: number;
+    fromBeat: number;
+    toBeat: number;
+    retireAbsentTracks: boolean;
+    compensationByTrack: Map<string, number>;
 };
 
-type ScheduledPartSource = SourceWithFade & { scheduledPart?: ScheduledPartTag };
-
-function playableAudioBufferId(part: ResolvedAudioPart): string | null {
-    if (part.muted || part.type !== 'audio' || !part.audioBufferId) {
-        return null;
-    }
-    return part.audioBufferId;
-}
-
-/**
- * A part's content identity: its clip, its region, and the media it reads
- * there. Two takes of one clip comped over the same region differ only in
- * their source entry, so the entry is part of the key or a take swap would be
- * deduplicated as the part already playing.
- */
-function audioPartKey(part: ResolvedAudioPart, bufferId: string): string {
-    const entry =
-        part.audioOffsetSeconds !== undefined ? `s${part.audioOffsetSeconds}` : `b${part.audioOffsetBeats ?? 0}`;
-    return `${part.id}:${part.regionStartBeat}:${part.regionEndBeat}:${bufferId}:${entry}`;
-}
-
-function partProgramme(part: ResolvedAudioPart) {
-    const envelope = gainEnvelopeStore.value?.envelopes[part.id];
-    const source = [
-        part.startBeat,
-        part.endBeat,
-        part.audioOffsetSeconds,
-        part.audioOffsetBeats,
-        part.audioUnwrappedOffsetSeconds,
-        part.audioLoopStartSeconds,
-        part.audioLoopPassEntrySeconds,
-        part.audioLoopPassOriginBeat,
-        part.loopEnabled,
-        part.loopLength,
-        part.loopOriginBeat,
-        part.stretchMode,
-        part.stretchRatio,
-        part.gain,
-        part.fadeInBeats,
-        part.fadeOutBeats,
-    ];
-    if (!envelope) {
-        return { source, envelope: null };
-    }
-    return {
-        source,
-        envelope: {
-            enabled: envelope.enabled,
-            points: envelope.points.map((point) => [point.beatOffset, point.gainDb]),
-        },
-    };
-}
-
-function resolvesSamePart(parts: readonly ResolvedAudioPart[], tag: ScheduledPartTag): boolean {
-    return parts.some((part) => {
-        if (part.id !== tag.clipId) {
-            return false;
-        }
-        const bufferId = playableAudioBufferId(part);
-        return (
-            bufferId !== null &&
-            audioPartKey(part, bufferId) === tag.partKey &&
-            valuesEqual(partProgramme(part), tag.programme)
-        );
-    });
-}
-
-/**
- * A comp, take, mute or clip edit reaches the scheduler only as this pass's
- * resolution. A source emitted for a part the resolution no longer holds, with
- * the same identity, is cut on the teardown ramp and its key dropped, so this
- * pass schedules what the edit made: a part sounding now rejoins mid-buffer
- * through the late branch, and a future part schedules fresh. Sources of
- * unchanged parts are left alone. Returns whether it cut anything.
- */
-function cutSupersededParts(
-    trackId: string,
-    parts: readonly ResolvedAudioPart[],
-    scheduledAudioClipsSet: Set<string>,
-    activeAudioSources: AudioBufferSourceNode[],
-    ctx: BaseAudioContext
+function rejoinsTrackAtPlayhead(
+    rejoinsAtPlayhead: boolean,
+    reenteredTrackIds: ReadonlySet<string>,
+    trackId: string
 ): boolean {
-    let cutAny = false;
-    for (let index = activeAudioSources.length - 1; index >= 0; index--) {
-        const source: ScheduledPartSource = activeAudioSources[index]!;
-        const tag = source.scheduledPart;
-        if (!tag || tag.trackId !== trackId) {
-            continue;
-        }
-        const replacement = parts.find(
-            (part) =>
-                part.id === tag.clipId &&
-                part.audioBufferId !== undefined &&
-                audioPartKey(part, part.audioBufferId) === tag.partKey
-        );
-        let replacementBuffer: AudioBuffer | null = null;
-        if (replacement?.audioBufferId) {
-            replacementBuffer = getCachedAudioBuffer({ bufferId: replacement.audioBufferId });
-        }
-        const replacedBuffer = replacementBuffer !== null && replacementBuffer !== source.buffer;
-        const changedCompensation = source.compensationSeconds !== getCompensationDelay(trackId);
-        if (resolvesSamePart(parts, tag) && !replacedBuffer && !changedCompensation) {
-            continue;
-        }
-        if (source.scheduledStartTime !== undefined && source.scheduledStartTime >= ctx.currentTime) {
-            source.stop(ctx.currentTime);
-            source.scheduledStopTime = ctx.currentTime;
-        } else {
-            cutSource(source, ctx);
-            source.scheduledStopTime = ctx.currentTime + 0.005;
-        }
-        activeAudioSources.splice(index, 1);
-        scheduledAudioClipsSet.delete(tag.scheduledKey);
-        cutAny = true;
+    return rejoinsAtPlayhead || reenteredTrackIds.has(trackId);
+}
+
+function shouldRejoinAtPlayhead(input: RejoinAtPlayheadInput): boolean {
+    const supersededOwnerPresent = retireSupersededMidiMedia(
+        input.unfrozenTracks,
+        input.ctx,
+        input.scheduledAudioClipsSet,
+        input.scheduledFrozenTracks,
+        input.activeAudioSources,
+        'detect'
+    );
+    const retired = retireSupersededKeys(input);
+    if (input.floorsToWindowStart || input.accumulatedPosition >= input.fromBeat) {
+        return false;
     }
-    return cutAny;
+    return (
+        input.cutAny ||
+        retired.cutAny ||
+        retired.supersededPlayable ||
+        Boolean(input.mediaOwnerTransition) ||
+        supersededOwnerPresent
+    );
 }
 
 /** One scheduling pass's view of one audio track. */
@@ -206,6 +144,8 @@ type TrackAudioEmission = {
     ctx: BaseAudioContext;
     changes: readonly TempoChange[];
     transport: TransportState;
+    /** Window start before the compensated rejoin shift; the loop seam gate reads it. */
+    loopGateFromBeat: number;
     fromBeat: number;
     toBeat: number;
     floorsToWindowStart: boolean;
@@ -223,8 +163,51 @@ type EmissionTiming = {
 
 /** The transport loop's seam: the pass after it belongs to the seam handover, never to this window. */
 function reachesTransportLoopEnd(emission: TrackAudioEmission, beat: number): boolean {
-    const { transport, fromBeat } = emission;
-    return transport.isLooping === true && fromBeat < transport.loopEnd && beat >= transport.loopEnd;
+    const { transport, loopGateFromBeat } = emission;
+    return transport.isLooping === true && loopGateFromBeat < transport.loopEnd && beat >= transport.loopEnd;
+}
+
+/**
+ * The beat a rejoining window opens at: the accumulated beat heard at the
+ * clock once track compensation is accounted for. Inside the seam fence the
+ * dying pass is still the programme being heard, so the window stays at the
+ * incoming pass's loopStart instead of rewinding into the pre-loop tail.
+ */
+type RejoinEmissionFromBeatInput = {
+    rejoinsAtPlayhead: boolean;
+    transport: TransportState;
+    changes: readonly TempoChange[];
+    accumulatedPosition: number;
+    fromBeat: number;
+    compensation: number;
+    beatToAudioTime: (beat: number) => number;
+};
+
+function rejoinEmissionFromBeat(input: RejoinEmissionFromBeatInput): number {
+    const { rejoinsAtPlayhead, transport, changes, accumulatedPosition, fromBeat, compensation, beatToAudioTime } =
+        input;
+    if (!rejoinsAtPlayhead) {
+        return fromBeat;
+    }
+    const now = getCurrentTime();
+    const audibleBeat = beatAtSecondsFromAnchor(
+        changes,
+        accumulatedPosition,
+        now - beatToAudioTime(accumulatedPosition),
+        transport.tempo
+    );
+    const seamAudioTime = schedulerSession.lastLoopSeamAudioTime;
+    const seamFenceHolds =
+        transport.isLooping === true &&
+        seamAudioTime !== null &&
+        now >= seamAudioTime &&
+        now - seamAudioTime < compensation &&
+        accumulatedPosition >= transport.loopStart &&
+        audibleBeat < transport.loopStart;
+    if (seamFenceHolds) {
+        return transport.loopStart;
+    }
+    return audibleBeat;
 }
 
 /**
@@ -258,141 +241,6 @@ function emitContinuingParts(
         timing = emitAudioPart(emission, next, audioPartKey(next, bufferId), buffer, timing, 'continuation');
         previous = next;
     }
-}
-
-type AudioSegmentPlan = {
-    soundStartTime: number;
-    playDuration: number;
-    audibleStartTime: number;
-    preRollSeconds: number;
-    startTime: number;
-    bufferOffset: number;
-    bufferDuration: number;
-};
-
-type AudioPassPreparation = Pick<
-    TrackAudioEmission,
-    'changes' | 'transport' | 'fromBeat' | 'floorsToWindowStart' | 'initialSchedulingAnchor' | 'compensation'
-> & {
-    passSegments: ReturnType<typeof projectAudioPlaybackPassSegments>;
-    iterStartBeat: number;
-    iterStartTime: number;
-    now: number;
-    stretchRatio: number;
-    buffer: AudioBuffer;
-    beatToAudioTime: EmissionTiming['beatToAudioTime'];
-};
-
-function prepareAudioPassSegments(input: AudioPassPreparation): AudioSegmentPlan[] {
-    const {
-        passSegments,
-        changes,
-        transport,
-        fromBeat,
-        floorsToWindowStart,
-        initialSchedulingAnchor,
-        compensation,
-        iterStartBeat,
-        iterStartTime,
-        now,
-        stretchRatio,
-        buffer,
-        beatToAudioTime,
-    } = input;
-    const plans: AudioSegmentPlan[] = [];
-    for (const segment of passSegments) {
-        const segmentStartBeat = iterStartBeat + segment.startOffsetBeats;
-        const segmentEndBeat = iterStartBeat + segment.endOffsetBeats;
-        // Timeline duration of this segment: derived from the same
-        // beat→time mapping as its start so start and length agree
-        // under a tempo curve.
-        const segmentDurationSeconds = secondsBetweenBeats(changes, segmentStartBeat, segmentEndBeat, transport.tempo);
-        // Every segment's start walks beats from the pass head's
-        // one clock read (`iterStartTime`) — never from a fresh
-        // `getCurrentTime()` taken after the previous segment's
-        // source was built, connected and started. Chromium
-        // advances `AudioContext.currentTime` once per 128-sample
-        // render quantum, so a second read could land a quantum
-        // late and open a ~2.67 ms live-only gap at the wrap seam
-        // that the tail's read-anchored end does not have.
-        const segmentStartTime =
-            iterStartTime + secondsBetweenBeats(changes, iterStartBeat, segmentStartBeat, transport.tempo);
-        const segmentSourceStartSeconds = segment.sourceStartSeconds;
-        // A negative source start — reachable and unfloored from
-        // both write paths, `slipClipContent` and a leftward
-        // left-edge drag in `trimClipStart` — puts the segment's
-        // head before the start of its source. Handing that number
-        // to `start()` is the `RangeError` the Web Audio
-        // specification requires, and this call sits in the
-        // scheduler tick with no `catch` around it, so the throw
-        // also skips that tick's automation, VCA and modulation
-        // passes.
-        //
-        // The professional answer (Live, Cubase) is silence across
-        // the negative span and then the file from sample 0, which
-        // is what the offline render bounces. The span is source
-        // seconds, so crossing it costs `span / rate` of the
-        // timeline; the segment still ends where the pass says it
-        // does, so the pre-roll shortens what is heard rather than
-        // moving the tail.
-        const sourceOffsetSeconds = Math.max(0, segmentSourceStartSeconds);
-        const preRollSeconds = Math.max(0, -segmentSourceStartSeconds) / stretchRatio;
-        const soundStartTime = segmentStartTime + preRollSeconds;
-        const playDuration = Math.min(
-            segmentDurationSeconds - preRollSeconds,
-            (buffer.duration - sourceOffsetSeconds) / stretchRatio
-        );
-        // Nothing audible remains in this segment: the pre-roll
-        // swallowed it, or its read already sits past the end of
-        // the material. Starting a zero-length source would only
-        // burn a node.
-        if (playDuration <= 0) {
-            continue;
-        }
-
-        // #4784 — a loop wrap opens the window at loopStart while
-        // the beat→time anchor carries the wrapped playhead past it
-        // (or, on the scheduled seam, a negative-phase beat before
-        // it), so a clip spanning the wrap maps its head deep into
-        // the past. The mid-buffer continuation below answered that
-        // with content at `accumulatedPosition − compensation` —
-        // material from before the loop when the compensation
-        // outruns the distance already travelled into the pass.
-        // The window's own first beat is the earliest content this
-        // emission may sound; when its due instant is still ahead
-        // of the source's own start, the source begins there
-        // instead, holding the window's content.
-        let floorStartTime = segmentStartTime;
-        if (initialSchedulingAnchor !== undefined) {
-            floorStartTime = Math.max(floorStartTime, initialSchedulingAnchor + compensation);
-        }
-        if (floorsToWindowStart && fromBeat > segmentStartBeat) {
-            floorStartTime = Math.max(floorStartTime, beatToAudioTime(fromBeat));
-        }
-        const audibleStartTime = Math.max(soundStartTime, floorStartTime);
-
-        let startTime = audibleStartTime;
-        let bufferOffset = sourceOffsetSeconds + (audibleStartTime - soundStartTime) * stretchRatio;
-        let bufferDuration = (soundStartTime + playDuration - audibleStartTime) * stretchRatio;
-        if (audibleStartTime < now) {
-            startTime = now;
-            bufferOffset = (now - soundStartTime) * stretchRatio + sourceOffsetSeconds;
-            bufferDuration = playDuration * stretchRatio + sourceOffsetSeconds - bufferOffset;
-        }
-        if (bufferOffset >= buffer.duration || bufferDuration <= 0) {
-            continue;
-        }
-        plans.push({
-            soundStartTime,
-            playDuration,
-            audibleStartTime,
-            preRollSeconds,
-            startTime,
-            bufferOffset,
-            bufferDuration,
-        });
-    }
-    return plans;
 }
 
 /**
@@ -475,13 +323,27 @@ function emitAudioPart(
             continue;
         }
         scheduledAudioClipsSet.add(scheduledIterationKey);
+        const programme = partProgramme(clip);
+        recordScheduledPartKey(scheduledAudioClipsSet, scheduledIterationKey, {
+            trackId,
+            clipId: clip.id,
+            partKey: clipKey,
+            bufferId: scheduledPartBufferId(clip),
+            buffer,
+            compensation,
+            startBeat: clip.startBeat,
+            endBeat: clip.endBeat,
+            regionStartBeat: clip.regionStartBeat,
+            regionEndBeat: clip.regionEndBeat,
+            programme,
+        });
         strip ??= ensureTrackStrip(trackId);
         const partTag: ScheduledPartTag = {
             trackId,
             clipId: clip.id,
             partKey: clipKey,
             scheduledKey: scheduledIterationKey,
-            programme: partProgramme(clip),
+            programme,
         };
 
         const remainingBeats = clip.endBeat - iterStartBeat;
@@ -825,38 +687,55 @@ export function scheduleAudioClips(
             continue;
         }
         const parts = resolveClipsWithComping(track.id, track.clips);
-        cutAny = cutSupersededParts(track.id, parts, scheduledAudioClipsSet, activeAudioSources, ctx) || cutAny;
+        cutAny =
+            cutSupersededParts({
+                trackId: track.id,
+                parts,
+                scheduledAudioClipsSet,
+                activeAudioSources,
+                ctx,
+            }) || cutAny;
         audioTracks.push({ track, parts });
     }
 
     // A steady-state window opens one look-ahead past the playhead, so what an
-    // edit put in place of a cut source can still sound between the playhead
-    // and the window start, where the window never looks: a replacement ending
-    // there, or a looping part's current pass, would stay silent until its
-    // end. After a cut, each part is therefore emitted over a window opening
-    // at the playhead, which admits it only if it still sounds there and joins
-    // it through the late branch; the dedup set keeps every part an earlier
-    // pass emitted from starting again. A window that floors to its own start
-    // (a wrap handover or landing) holds nothing before it to rejoin, and a
-    // pass that cut nothing leaves the window rules alone. The scheduler can
-    // retire a MIDI owner after an awaited rack emission and report that
-    // transition here; direct callers still have their superseded owner here,
-    // so detect it without changing the replacement-onset retirement below.
-    const supersededOwnerPresent = retireSupersededMidiMedia(
+    // edit put in place of a cut or superseded retired source can still sound
+    // between the playhead and the window start, where the window never looks:
+    // a replacement ending there, or a looping part's current pass, would stay
+    // silent until its end. After a cut or retiring a superseded key, each part
+    // is therefore emitted over a window opening at the playhead, which admits
+    // it only if it still sounds there and joins it through the late branch;
+    // the dedup set keeps every part an earlier pass emitted from starting
+    // again. A window that floors to its own start (a wrap handover or
+    // landing) holds nothing before it to rejoin, and a pass that neither cut
+    // nor retired a superseded playable part leaves the window rules alone. The
+    // scheduler can retire a MIDI owner after an awaited rack emission and
+    // report that transition here; direct callers still have their superseded
+    // owner here, so detect it without changing the replacement-onset
+    // retirement below.
+    const compensationByTrack = new Map<string, number>();
+    const partKeysByPart = new WeakMap<ResolvedAudioPart, string>();
+    const rejoinsAtPlayhead = shouldRejoinAtPlayhead({
+        cutAny,
+        audioTracks,
         unfrozenTracks,
         ctx,
         scheduledAudioClipsSet,
         scheduledFrozenTracks,
         activeAudioSources,
-        'detect'
-    );
-    const rejoinsAtPlayhead =
-        (cutAny || options.mediaOwnerTransition || supersededOwnerPresent) &&
-        !floorsToWindowStart &&
-        accumulatedPosition < fromBeat;
+        mediaOwnerTransition: options.mediaOwnerTransition,
+        floorsToWindowStart,
+        accumulatedPosition,
+        fromBeat,
+        toBeat,
+        retireAbsentTracks: options.onlyTrackId === undefined,
+        compensationByTrack,
+    });
 
+    const reenteredTrackIds = scheduledAudioPartKeys.takeReenteredTrackIds(scheduledAudioClipsSet, audioTracks);
     for (const { track, parts: resolvedAudioClips } of audioTracks) {
-        const compensation = getCompensationDelay(track.id);
+        const rejoinsThisTrack = rejoinsTrackAtPlayhead(rejoinsAtPlayhead, reenteredTrackIds, track.id);
+        const compensation = compensationAt(compensationByTrack, track.id);
 
         // Single source of truth for beat → audio-context time on the timeline.
         // Every timeline quantity — iteration start, iteration length, fade
@@ -877,12 +756,22 @@ export function scheduleAudioClips(
             );
         }
         const windowTiming: EmissionTiming = { beatToAudioTime, now: null };
+        const emissionFromBeat = rejoinEmissionFromBeat({
+            rejoinsAtPlayhead: rejoinsThisTrack,
+            transport,
+            changes,
+            accumulatedPosition,
+            fromBeat,
+            compensation,
+            beatToAudioTime,
+        });
         const emission: TrackAudioEmission = {
             trackId: track.id,
             ctx,
             changes,
             transport,
-            fromBeat: rejoinsAtPlayhead ? accumulatedPosition : fromBeat,
+            loopGateFromBeat: rejoinsThisTrack ? accumulatedPosition : fromBeat,
+            fromBeat: emissionFromBeat,
             toBeat,
             floorsToWindowStart,
             initialSchedulingAnchor,
@@ -902,7 +791,7 @@ export function scheduleAudioClips(
             if (bufferId === null) {
                 continue;
             }
-            const clipKey = audioPartKey(clip, bufferId);
+            const clipKey = partKeyForPass(clip, bufferId, partKeysByPart);
             if (scheduledAudioClipsSet.has(clipKey)) {
                 // Emitted by an earlier pass: what continues it may have been
                 // replaced since by an edit this pass's reconciliation cut.

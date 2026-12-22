@@ -386,7 +386,7 @@ export function startPlayheadScheduler(
     // whole new session — while the old frozen source keeps playing out of
     // sync with the restarted playhead. For every caller that came through a
     // full teardown (stop/dispose already cleared these) this is a no-op.
-    schedulerSession.scheduledAudioClips.clear();
+    schedulerSession.clearScheduledAudioClips();
     schedulerSession.scheduledFrozenTracks.clear();
     schedulerSession.lastLoopSeamAudioTime = null;
     stopActiveSources(schedulerSession.activeAudioSources, ctx);
@@ -619,7 +619,7 @@ export function startPlayheadScheduler(
             discardStaleStoredMoves();
             reemitAfterEdit = true;
             stopActiveSources(schedulerSession.activeAudioSources, ctx);
-            schedulerSession.scheduledAudioClips.clear();
+            schedulerSession.clearScheduledAudioClips();
             schedulerSession.scheduledFrozenTracks.clear();
             // MIDI notes have no dedup Set — they are gated by the monotonic
             // high-water mark, which `stopAllScheduled`'s allNotesOff does not
@@ -855,7 +855,7 @@ export function startPlayheadScheduler(
             // instant (#4784). An uncompensated source is cut at the seam
             // unchanged.
             stopActiveSources(schedulerSession.activeAudioSources, ctx, seamAudioTime);
-            schedulerSession.scheduledAudioClips.clear();
+            schedulerSession.clearScheduledAudioClips();
             schedulerSession.scheduledFrozenTracks.clear();
             supersedePendingSeam();
             schedulerSession.pendingSeam = null;
@@ -1008,7 +1008,7 @@ export function startPlayheadScheduler(
             // window opening at the destination restores what is in force there.
             discardStaleStoredMoves();
             stopActiveSources(schedulerSession.activeAudioSources, ctx);
-            schedulerSession.scheduledAudioClips.clear();
+            schedulerSession.clearScheduledAudioClips();
             schedulerSession.scheduledFrozenTracks.clear();
         } else if (lateWrapReenteredRegion) {
             // The pass a late wrap opened can already reach its own loop end
@@ -1866,7 +1866,7 @@ export function startPlayheadScheduler(
             // still due for that long past the seam, and the incoming pass's
             // window holds until it is done.
             stopActiveSources(schedulerSession.activeAudioSources, ctx, seam.seamAudioTime);
-            schedulerSession.scheduledAudioClips.clear();
+            schedulerSession.clearScheduledAudioClips();
             schedulerSession.scheduledFrozenTracks.clear();
             // The dying window's emission walked the metronome's beat up to
             // its last beat before loopEnd, and `scheduleMetronome` gates on
