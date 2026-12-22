@@ -85,6 +85,7 @@ import { defaultElasticAudioState, elasticAudioStore } from '../../../stores/ela
 import { detectElasticEditorTransients } from '../../../useCases/elasticAudio/detectElasticEditorTransients';
 import { detectTransients } from '../../../useCases/elasticAudio/detectTransients';
 import { setElasticSensitivityRootIdentityCapture } from '../../../useCases/elasticAudio/elasticSensitivityDependencies';
+import { initElasticEditorSelectionFollow } from '../../../useCases/elasticAudio/initElasticEditorSelectionFollow';
 import { openElasticEditor } from '../../../useCases/elasticAudio/openElasticEditor';
 import { setElasticRootIdentityProvider } from '../../../useCases/elasticAudio/setElasticRootIdentityProvider';
 import { setElasticSensitivity } from '../../../useCases/elasticAudio/setElasticSensitivity';
@@ -596,6 +597,9 @@ describe('locked transient markers through the real Elastic editor', () => {
                 } else if (replacement === 'editor reopen') {
                     elasticAudioStore.set(defaultElasticAudioState);
                     openElasticEditor(CLIP_ID);
+                    // The reopen reads the committed markers as detected; clear it so only a late
+                    // completion could set it again.
+                    elasticAudioStore.update((state) => (state ? { ...state, detected: false } : state));
                 } else {
                     const original = getCrdtDoc('root');
                     if (!original) {
@@ -1917,7 +1921,52 @@ describe('locked transient markers through the real Elastic editor', () => {
         expect(rawWarpState()).toEqual(after);
     });
 
-    it.each(['abort', 'editor disposal', 'editor switch', 'preference reset', 'pagehide', 'successor'] as const)(
+    it('completes a detection named for one clip after the selection moves the open editor to another', async () => {
+        supplyBuffer(burstSamples());
+        clipSelectionStore.set({ ...defaultClipSelectionState, selectedClipId: CLIP_ID });
+        const stopFollowing = initElasticEditorSelectionFollow();
+        try {
+            const frames = holdAnimationFrames();
+            const execution = executeAppAction({ type: 'detectTransients', payload: { clipId: CLIP_ID } });
+            const heldFrame = await frames.next();
+
+            clipSelectionStore.set({ ...defaultClipSelectionState, selectedClipId: 'other-clip' });
+            expect(elasticAudioStore.value?.openClipId).toBe('other-clip');
+            heldFrame(performance.now());
+            await frames.complete(execution);
+
+            expect(rawWarpState().markers).toHaveLength(2);
+            expect(rawWarpState('other-clip')).toEqual(otherWarpState);
+        } finally {
+            stopFollowing();
+        }
+    });
+
+    it("cancels the pane's Detect when the selection moves the editor to another clip", async () => {
+        supplyBuffer(burstSamples());
+        clipSelectionStore.set({ ...defaultClipSelectionState, selectedClipId: CLIP_ID });
+        const stopFollowing = initElasticEditorSelectionFollow();
+        try {
+            const frames = holdAnimationFrames();
+            render(<ElasticEditorPanel />);
+            const before = JSON.stringify(getCrdtDoc('root'));
+            fireEvent.click(screen.getByRole('button', { name: 'Detect' }));
+            const heldFrame = await frames.next();
+
+            act(() => {
+                clipSelectionStore.set({ ...defaultClipSelectionState, selectedClipId: 'other-clip' });
+            });
+            await waitFor(() => expect(frames.cancelled).toHaveBeenCalled());
+            heldFrame(performance.now());
+
+            expect(JSON.stringify(getCrdtDoc('root'))).toBe(before);
+            expect(undoHistoryStore.value?.past).toHaveLength(0);
+        } finally {
+            stopFollowing();
+        }
+    });
+
+    it.each(['abort', 'editor disposal', 'preference reset', 'pagehide', 'successor'] as const)(
         'settles a held frame on %s without releasing it or writing',
         async (reason) => {
             supplyBuffer(burstSamples());
@@ -1942,9 +1991,6 @@ describe('locked transient markers through the real Elastic editor', () => {
             }
             if (reason === 'editor disposal') {
                 cleanup();
-            }
-            if (reason === 'editor switch') {
-                openElasticEditor('other-clip');
             }
             if (reason === 'preference reset') {
                 resetPreferences();

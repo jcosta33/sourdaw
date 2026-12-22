@@ -12790,11 +12790,6 @@
             "count": 2
         }
     },
-    "src/modules/ElasticAudio/useCases/elasticAudio/detectTransientsForClip.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/ElasticAudio/useCases/elasticAudio/readTransientOnsetSource.ts": {
         "eslint/complexity": {
             "count": 4

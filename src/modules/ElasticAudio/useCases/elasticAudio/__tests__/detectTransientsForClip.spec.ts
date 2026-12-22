@@ -85,7 +85,17 @@ describe('product transient Worker source lifetime', () => {
         mocks.tempo = 128;
         expect(result.isCurrent()).toBe(false);
     });
-    it.each(['root', 'editor', 'cancel', 'successor', 'preference'] as const)(
+    it('keeps a completed read of the named clip current when the editor opens another clip', async () => {
+        const result = await detectTransientsForClip('clip-1', 0.5);
+        if (result.status !== 'complete') {
+            throw new Error('Expected completed analysis');
+        }
+
+        elasticAudioStore.set({ ...defaultElasticAudioState, openClipId: 'clip-2' });
+
+        expect(result.isCurrent()).toBe(true);
+    });
+    it.each(['root', 'cancel', 'successor', 'preference'] as const)(
         'revokes an earlier completed read on %s',
         async (change) => {
             const result = await detectTransientsForClip('clip-1', 0.5);
@@ -97,9 +107,6 @@ describe('product transient Worker source lifetime', () => {
             }
             if (change === 'preference') {
                 preferencesStore.trySet({ ...defaultPreferences, elasticTransientSensitivity: 0.82 });
-            }
-            if (change === 'editor') {
-                elasticAudioStore.set({ ...defaultElasticAudioState, openClipId: 'clip-2' });
             }
             if (change === 'cancel') {
                 cancelTransientDetection('clip-1');
@@ -246,7 +253,32 @@ describe('scoped product preparation consumer', () => {
             expect(task.closeSender).toHaveBeenCalledOnce();
         }
     );
-    it.each(['abort', 'editor', 'preference', 'pagehide', 'root', 'source', 'deadline'] as const)(
+    it.each(['before-frame', 'queued'] as const)(
+        "completes the named clip's consumer when the editor opens another clip %s",
+        async (phase) => {
+            const task = controlCommitTask();
+            const request = detectTransientsForClip('clip-1', 0.5, undefined, async (_ready, lifetime) =>
+                lifetime.waitForFrame()
+            );
+            const frame = await task.frame;
+            if (phase === 'queued') {
+                frame(0);
+                await task.posted;
+            }
+
+            elasticAudioStore.set({ ...defaultElasticAudioState, openClipId: 'clip-2' });
+            if (phase === 'before-frame') {
+                frame(0);
+            }
+
+            expect(await Promise.race([task.posted.then(() => 'queued'), request.then(() => 'settled')])).toBe(
+                'queued'
+            );
+            task.channel.port1.onmessage?.(new MessageEvent('message'));
+            expect(await request).toEqual({ status: 'consumed', value: true });
+        }
+    );
+    it.each(['abort', 'preference', 'pagehide', 'root', 'source', 'deadline'] as const)(
         'refuses queued consumer work after %s revokes its lifetime',
         async (kind) => {
             vi.useFakeTimers();
@@ -271,9 +303,6 @@ describe('scoped product preparation consumer', () => {
             expect(deliverQueuedTask).toBeTypeOf('function');
             if (kind === 'abort') {
                 controller.abort();
-            }
-            if (kind === 'editor') {
-                elasticAudioStore.set({ ...defaultElasticAudioState, openClipId: 'clip-2' });
             }
             if (kind === 'preference') {
                 preferencesStore.trySet({ ...defaultPreferences, elasticTransientSensitivity: 0.82 });
@@ -301,7 +330,7 @@ describe('scoped product preparation consumer', () => {
             expect(vi.getTimerCount()).toBe(0);
         }
     );
-    it.each(['abort', 'editor', 'preference', 'pagehide'] as const)(
+    it.each(['abort', 'preference', 'pagehide'] as const)(
         'keeps cancellation ownership during an admitted consumer await: %s',
         async (kind) => {
             vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
@@ -316,9 +345,6 @@ describe('scoped product preparation consumer', () => {
             await entered.promise;
             if (kind === 'abort') {
                 controller.abort();
-            }
-            if (kind === 'editor') {
-                elasticAudioStore.set({ ...defaultElasticAudioState, openClipId: 'clip-2' });
             }
             if (kind === 'preference') {
                 preferencesStore.trySet({ ...defaultPreferences, elasticTransientSensitivity: 0.82 });
@@ -415,16 +441,13 @@ describe('scoped product preparation consumer', () => {
     });
 
     it('releases subscriptions on consumer error and permits a truthful retry', async () => {
-        const editorRelease = vi.fn();
         const preferenceRelease = vi.fn();
-        vi.spyOn(elasticAudioStore, 'subscribe').mockReturnValue(editorRelease);
         vi.spyOn(preferencesStore, 'subscribe').mockReturnValue(preferenceRelease);
         await expect(
             detectTransientsForClip('clip-1', 0.5, undefined, async () => {
                 throw new Error('private preparation failed');
             })
         ).rejects.toThrow('private preparation failed');
-        expect(editorRelease).toHaveBeenCalledOnce();
         expect(preferenceRelease).toHaveBeenCalledOnce();
         expect(await detectTransientsForClip('clip-1', 0.5, undefined, async (ready) => ready.isCurrent())).toEqual({
             status: 'consumed',
