@@ -1645,3 +1645,27 @@ describe('projectClipControllerEvents — a head row sits on the clip start bit 
         expect(beatsOf(clip, [controller('cc-entry', -2 + 5e-11, 64, 1)])).toEqual([4 - 1e-10, 4 - 1e-10 + 5e-11]);
     });
 });
+
+describe('projectClipControllerEvents on a triplet loop far along the timeline', () => {
+    it('places one move per whole loop and none for a rounding pass', () => {
+        const mismatches: Array<{ startSteps: number; loopSteps: number; loops: number; placedMoves: number }> = [];
+        for (let startSteps = 0; startSteps < 6; startSteps++) {
+            for (let loopSteps = 1; loopSteps <= 4; loopSteps++) {
+                for (let loops = 2; loops <= 12; loops++) {
+                    const startBeat = 10_000 + startSteps / 3;
+                    const endBeat = 10_000 + (startSteps + loops * loopSteps) / 3;
+                    const moves = projectClipControllerEvents({
+                        controlChanges: [controller('a', 0, 64, 1)],
+                        clip: { startBeat, endBeat, loopEnabled: true, loopLength: loopSteps / 3 },
+                        fromBeat: startBeat,
+                        toBeat: endBeat,
+                    });
+                    if (moves.length !== loops) {
+                        mismatches.push({ startSteps, loopSteps, loops, placedMoves: moves.length });
+                    }
+                }
+            }
+        }
+        expect(mismatches).toEqual([]);
+    });
+});
