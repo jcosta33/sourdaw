@@ -1,3 +1,4 @@
+import { LOOP_MODULO_NOISE_TOLERANCE } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
 import { type FrozenMidiTakeSource } from './isFrozenMidiTakeSource';
@@ -49,7 +50,10 @@ function repeatOf(
 ): FrozenMidiTakeRepeat {
     const startBeat = fragment.startBeat + absoluteOccurrenceIndex * loopLengthBeats;
     let endBeat = Math.min(fragment.endBeat, startBeat + loopLengthBeats);
-    if (absoluteOccurrenceIndex === iterationCount - 1) {
+    if (
+        absoluteOccurrenceIndex === iterationCount - 1 &&
+        Math.abs(fragment.endBeat - endBeat) <= LOOP_MODULO_NOISE_TOLERANCE
+    ) {
         endBeat = fragment.endBeat;
     }
     return {

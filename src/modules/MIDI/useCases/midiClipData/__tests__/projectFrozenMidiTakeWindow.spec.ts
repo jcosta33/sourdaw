@@ -1080,3 +1080,31 @@ describe('frozen MIDI take window non-dyadic boundaries', () => {
         expect(windows[3]?.notes[0]?.startBeat).toBe(1.8499999999999999);
     });
 });
+
+describe('frozen MIDI take last repeat whose fragment end rounds past its loop', () => {
+    it('plays the head note alone, not the note on the loop end', () => {
+        const note = (id: string, startBeat: number) => ({ id, pitch: 60, startBeat, duration: 0.25, velocity: 100 });
+        const fragment = { startBeat: 10_000, endBeat: 10_000 + 4 / 3, loopEnabled: true, loopLength: 2 / 3 };
+
+        const lastRepeat = projectFrozenMidiTakeWindow({
+            source: {
+                sourceClipId: 'original',
+                sourceEntryBeat: 0,
+                sourceEndBeat: 64,
+                phaseHeadBeat: 10_000,
+                passLengthBeats: 64,
+                rows: {
+                    notes: { present: true, value: [note('head', 0), note('next-step', 2 / 3)] },
+                    controlChanges: { present: false, value: [] },
+                    pitchBends: { present: false, value: [] },
+                },
+            },
+            fragment,
+            absoluteOccurrenceIndex: 1,
+            fromBeat: fragment.startBeat,
+            toBeat: fragment.endBeat,
+        });
+
+        expect(lastRepeat?.notes.map((played) => [played.id, played.startBeat])).toEqual([['head', 10_000 + 2 / 3]]);
+    });
+});

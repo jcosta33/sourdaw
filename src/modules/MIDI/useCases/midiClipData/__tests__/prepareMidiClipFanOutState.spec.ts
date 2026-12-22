@@ -8415,3 +8415,34 @@ describe('prepareMidiClipFanOutState', () => {
         }
     });
 });
+
+describe('materializeFrozenMidiTakeRows on a loop whose fragment end rounds past it', () => {
+    it('flattens the take to rows', () => {
+        const materialized = materializeFrozenMidiTakeRows({
+            source: {
+                sourceClipId: 'original',
+                sourceEntryBeat: 0,
+                sourceEndBeat: 64,
+                phaseHeadBeat: 10_000,
+                passLengthBeats: 64,
+                rows: {
+                    notes: {
+                        present: true,
+                        value: [
+                            { id: 'head', pitch: 60, startBeat: 0, duration: 0.25, velocity: 100 },
+                            { id: 'next-step', pitch: 60, startBeat: 2 / 3, duration: 0.25, velocity: 100 },
+                        ],
+                    },
+                    controlChanges: { present: false, value: [] },
+                    pitchBends: { present: false, value: [] },
+                },
+            },
+            fragmentStartBeat: 10_000,
+            fragmentEndBeat: 10_000 + 4 / 3,
+            loopEnabled: true,
+            loopLength: 2 / 3,
+        });
+
+        expect(materialized).not.toBeNull();
+    });
+});

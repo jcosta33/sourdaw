@@ -143,7 +143,9 @@ describe('frozen MIDI take source beat', () => {
 });
 
 describe('frozen MIDI take repeats on a triplet loop far along the timeline', () => {
-    it('has one repeat per whole loop and ends the last on the fragment end', () => {
+    it('has one repeat per whole loop, the last ending at the fragment end up to rounding and within its loop', () => {
+        // The pass count takes a remainder up to this for rounding.
+        const clipLengthRoundingBeats = 4e-11;
         const mismatches: Array<{ startSteps: number; loopSteps: number; loops: number; counted: number }> = [];
         for (let startSteps = 0; startSteps < 6; startSteps++) {
             for (let loopSteps = 1; loopSteps <= 4; loopSteps++) {
@@ -155,7 +157,11 @@ describe('frozen MIDI take repeats on a triplet loop far along the timeline', ()
                         loopLength: loopSteps / 3,
                     };
                     const repeats = frozenMidiTakeRepeats(firstPass, fragment, fragment.startBeat, fragment.endBeat);
-                    if (repeats.length !== loops || repeats.at(-1)?.endBeat !== fragment.endBeat) {
+                    const last = repeats.at(-1);
+                    const endsAtFragmentEnd =
+                        last !== undefined && Math.abs(fragment.endBeat - last.endBeat) <= clipLengthRoundingBeats;
+                    const staysInItsLoop = last !== undefined && last.endBeat <= last.startBeat + fragment.loopLength;
+                    if (repeats.length !== loops || !endsAtFragmentEnd || !staysInItsLoop) {
                         mismatches.push({ startSteps, loopSteps, loops, counted: repeats.length });
                     }
                 }
