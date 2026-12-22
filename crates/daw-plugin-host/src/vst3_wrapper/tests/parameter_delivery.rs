@@ -255,6 +255,14 @@ fn a_report_echoing_a_write_past_the_range_is_not_observed() {
     block(&mut wrapper, &state, &[write(0, 1.5, 0)]);
 
     assert_eq!(observed(&wrapper), []);
+
+    // The same report with no write to echo is the plugin's own.
+    block(&mut wrapper, &state, &[]);
+
+    assert_eq!(
+        observed(&wrapper),
+        [PluginParameterEvent::value(FIRST_ID, 1.0)]
+    );
 }
 
 #[test]

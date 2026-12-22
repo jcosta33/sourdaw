@@ -283,9 +283,14 @@ fn a_mapped_controller_that_finds_the_table_full_lands_on_the_next_block() {
 }
 
 /// One block with every queue taken by other parameters, then a host write of
-/// 0.9 to the mod wheel's parameter at `host_offset` and the mod wheel at
-/// full on frame 0; answers what the next block hands the plugin.
-fn held_from_a_host_write_and_a_mod_wheel(host_offset: u32) -> Vec<(ParamID, int32, f64)> {
+/// 0.9 to `written` at `host_offset` and the mod wheel at full on
+/// `wheel_offset`; answers what the next block hands the plugin for the mod
+/// wheel's parameter.
+fn held_from_a_host_write_and_a_mod_wheel(
+    written: ParamID,
+    host_offset: u32,
+    wheel_offset: u32,
+) -> Vec<(ParamID, int32, f64)> {
     let state = mapped_instrument();
     let mut wrapper = load(&state, INSTRUMENT_CID);
     render(&mut wrapper, 0.0, 128);
@@ -297,30 +302,52 @@ fn held_from_a_host_write_and_a_mod_wheel(host_offset: u32) -> Vec<(ParamID, int
         })
         .collect();
     writes.push(HostParameterUpdate {
-        param_id: MOD_WHEEL_PARAM,
+        param_id: written,
         value: 0.9,
         sample_offset: host_offset,
     });
 
-    process(&mut wrapper, &[message(2, control(1, 127), 0)], &writes);
+    process(
+        &mut wrapper,
+        &[message(2, control(1, 127), wheel_offset)],
+        &writes,
+    );
     state.parameter_points.lock().expect("points").clear();
     process(&mut wrapper, &[], &[]);
 
-    points(&state)
+    let mut held = points(&state);
+    held.retain(|(param, ..)| *param == MOD_WHEEL_PARAM);
+    held
 }
 
 #[test]
 fn a_held_host_write_is_not_replaced_by_an_earlier_mapped_controller() {
     assert_eq!(
-        held_from_a_host_write_and_a_mod_wheel(100),
+        held_from_a_host_write_and_a_mod_wheel(MOD_WHEEL_PARAM, 100, 40),
         vec![(MOD_WHEEL_PARAM, 0, 0.9)]
+    );
+}
+
+#[test]
+fn a_mapped_controller_replaces_an_earlier_held_host_write() {
+    assert_eq!(
+        held_from_a_host_write_and_a_mod_wheel(MOD_WHEEL_PARAM, 20, 40),
+        vec![(MOD_WHEEL_PARAM, 0, 1.0)]
     );
 }
 
 #[test]
 fn a_mapped_controller_replaces_a_held_host_write_at_its_own_offset() {
     assert_eq!(
-        held_from_a_host_write_and_a_mod_wheel(0),
+        held_from_a_host_write_and_a_mod_wheel(MOD_WHEEL_PARAM, 40, 40),
+        vec![(MOD_WHEEL_PARAM, 0, 1.0)]
+    );
+}
+
+#[test]
+fn a_later_write_to_another_parameter_does_not_hold_back_a_mapped_controller() {
+    assert_eq!(
+        held_from_a_host_write_and_a_mod_wheel(2_000, 100, 40),
         vec![(MOD_WHEEL_PARAM, 0, 1.0)]
     );
 }
