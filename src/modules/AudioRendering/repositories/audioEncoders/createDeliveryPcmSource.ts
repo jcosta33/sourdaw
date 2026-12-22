@@ -101,6 +101,7 @@ export function createDeliveryPcmSource(input: {
         numberOfChannels: channels,
         sampleRate,
         gain: source.gain,
+        setPeak: source.setPeak,
         readChannels(start, count) {
             if (
                 !Number.isSafeInteger(start) ||

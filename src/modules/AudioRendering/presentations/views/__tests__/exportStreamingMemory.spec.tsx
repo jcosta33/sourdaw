@@ -7,7 +7,7 @@ import { type ReactNode } from 'react';
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { unzipSync } from 'fflate';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { asBaseAudioContext, createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import { type Track } from '#/modules/Arrangement/stores';
@@ -20,6 +20,7 @@ import {
 import { isNativeProjectRuntimeAvailable } from '#/modules/Project/useCases';
 import * as synthVoices from '#/modules/Synth/useCases';
 
+import { installStemSpoolStorage } from '../../../__tests__/installStemSpoolStorage';
 import { loadExportSettings } from '../../../useCases/loadExportSettings';
 import { ExportDialog } from '../ExportDialog';
 
@@ -829,7 +830,13 @@ const stemRender = vi.hoisted(() => ({
 // This observes production render admission and awaited consumer completion. It is an ownership
 // bound, not process RSS. Codec/sink bytes are also observed; Chrome RSS remains a separate gate.
 describe('connected stem export output ownership', () => {
+    // Disk-backed, so held stems stay out of the heap these cases measure.
+    let stemStorage: ReturnType<typeof installStemSpoolStorage>;
+
+    afterEach(() => stemStorage.restore());
+
     beforeEach(() => {
+        stemStorage = installStemSpoolStorage();
         ownership.rendered = 0;
         ownership.consumed = 0;
         ownership.peakRetained = 0;
@@ -958,7 +965,7 @@ describe('connected stem export output ownership', () => {
         }
         vi.unstubAllGlobals();
     }, 20000);
-    it('consumes two independently converted WAV targets before releasing each of64 rendered stems', async () => {
+    it('writes both converted WAV targets of one held stem before reading back the next of64', async () => {
         const actualEngine = await vi.importActual<typeof import('#/modules/AudioEngine/useCases')>(
             '#/modules/AudioEngine/useCases'
         );
@@ -1106,8 +1113,11 @@ describe('connected stem export output ownership', () => {
             expect(firstWriterEvent).toBe('held-final-write');
             expect(gameWriteHeld).toBe(true);
             expect(gamePcmRemaining).toBe(0);
-            expect(ownership.rendered).toBe(1);
-            expect(ownership.consumed).toBe(0);
+            // Every stem is on disk before the first file is written, and only one has been read back.
+            expect(ownership.rendered).toBe(64);
+            expect(ownership.consumed).toBe(64);
+            expect(new Set(stemStorage.reads).size).toBe(1);
+            expect(stemStorage.files()).toHaveLength(64);
             expect(closed).toBe(false);
             expect(closeCalls).toBe(0);
             expect(abortCalls).toBe(0);
@@ -1126,6 +1136,7 @@ describe('connected stem export output ownership', () => {
             expect(ownership.rendered).toBe(64);
             expect(ownership.consumed).toBe(64);
             expect(ownership.peakRetained).toBe(1);
+            expect(stemStorage.files()).toEqual([]);
             expect(closeCalls).toBe(1);
             expect(abortCalls).toBe(0);
             const archive = new Uint8Array(chunks.reduce((sum, b) => sum + b.length, 0));
