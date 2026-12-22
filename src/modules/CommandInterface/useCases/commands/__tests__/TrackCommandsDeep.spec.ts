@@ -294,7 +294,7 @@ describe('trackCommands — guarded action commands', () => {
                 groupId: null,
                 frozen: false,
                 freezeState: { status: 'unfrozen' },
-            } as unknown as (typeof originalTracks)[number],
+            },
         ];
         mockClipSelectionStore.value = {
             selectedClipId: 'clip-2',
@@ -324,7 +324,7 @@ describe('trackCommands — guarded action commands', () => {
                 groupId: null,
                 frozen: false,
                 freezeState: { status: 'unfrozen' },
-            } as unknown as (typeof originalTracks)[number],
+            },
         ];
         mockGetSelectedTrackId.mockReturnValue('f1');
 
@@ -350,7 +350,7 @@ describe('trackCommands — guarded action commands', () => {
                 groupId: null,
                 frozen: false,
                 freezeState: { status: 'unfrozen' },
-            } as unknown as (typeof originalTracks)[number],
+            },
             {
                 ...originalTracks[0]!,
                 parentId: 'f1',
@@ -381,13 +381,13 @@ describe('trackCommands — guarded action commands', () => {
                 groupId: null,
                 frozen: false,
                 freezeState: { status: 'unfrozen' },
-            } as unknown as (typeof originalTracks)[number],
+            },
             {
                 ...originalTracks[0]!,
                 parentId: 'f1',
                 clips: [{ id: 'clip-1' }],
                 groupId: null,
-            } as unknown as (typeof originalTracks)[number],
+            },
         ];
         mockGetSelectedTrackId.mockReturnValue(null);
         mockTrackStore.value.selectedTrackId = null;
