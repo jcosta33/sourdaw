@@ -2,6 +2,7 @@ import { act, render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { expectLatchKey } from '#/helpers/__tests__/expectLatchKey';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { setTrackHeight } from '#/modules/Preferences/useCases';
@@ -150,6 +151,15 @@ describe('TrackHeader', () => {
         expect(screen.getByText(track.name)).toBeInTheDocument();
         expect(screen.queryByRole('row')).not.toBeInTheDocument();
         expect(container.querySelector('[aria-selected]')).toBeNull();
+    });
+
+    it.each([true, false])('draws mute and solo as latch keys lit by their meaning (on: %s)', (on) => {
+        renderWithTooltip(<TrackHeader track={{ ...mockTrack, muted: on, soloed: on }} isSelected={false} />);
+        const mute = on ? 'Unmute Test Track' : 'Mute Test Track';
+        const solo = on ? 'Unsolo Test Track' : 'Solo Test Track';
+
+        expectLatchKey(screen.getByRole('button', { name: mute }), { light: 'mute', on });
+        expectLatchKey(screen.getByRole('button', { name: solo }), { light: 'solo', on });
     });
 
     it('should render Mute button', () => {

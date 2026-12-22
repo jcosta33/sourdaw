@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { expectLatchKey } from '#/helpers/__tests__/expectLatchKey';
 import { trackStore, type Track as ProjectTrack } from '#/modules/Arrangement/stores';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
@@ -172,6 +173,19 @@ describe('ExpandedChannelStrip', () => {
     });
 
     afterEach(() => vi.restoreAllMocks());
+
+    it.each([true, false])('draws mute and solo as latch keys lit by their meaning (on: %s)', (on) => {
+        renderWithTooltip(
+            <ExpandedChannelStrip
+                track={{ ...mockTrack, muted: on, soloed: on }}
+                isSelected={false}
+                widthClass="w-40"
+            />
+        );
+
+        expectLatchKey(screen.getByRole('button', { name: on ? 'Unmute' : 'Mute' }), { light: 'mute', on });
+        expectLatchKey(screen.getByRole('button', { name: on ? 'Unsolo' : 'Solo' }), { light: 'solo', on });
+    });
 
     it('renders identity, gain readout, and pan readout', () => {
         renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);

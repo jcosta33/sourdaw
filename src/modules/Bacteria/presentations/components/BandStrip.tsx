@@ -3,9 +3,9 @@
  */
 import { type ReactElement } from 'react';
 
+import { LatchButton } from '#/components/daw/LatchButton';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Row, Stack } from '#/components/layout';
-import { Button } from '#/components/ui/button';
 import { handleRovingRowKeyDown } from '#/utils/UI/rovingRowKeyboard';
 
 import { type BacteriaBand } from '../../models/BacteriaPatch';
@@ -50,44 +50,38 @@ export const BandStrip = ({ index, band, isActive, onSelect, onParamChange }: Ba
                 Band {index + 1}
             </span>
             <Row align="stretch" gap={0.5}>
-                <Button
-                    variant="bare"
-                    size="bare"
+                <LatchButton
+                    active={band.solo}
+                    variant="solo"
+                    size="icon"
                     type="button"
                     aria-label={`Solo band ${index + 1}`}
                     aria-pressed={band.solo}
                     title={`Solo band ${index + 1}`}
-                    className={`size-6 rounded text-[length:var(--text-nano)] font-bold transition-colors ${
-                        band.solo
-                            ? 'bg-[var(--color-state-warning)] text-surface-panel'
-                            : 'text-muted-foreground hover:text-foreground'
-                    }`}
+                    className="size-6 font-bold"
                     onClick={(e) => {
                         e.stopPropagation();
                         onParamChange('solo', band.solo ? 0 : 1);
                     }}
                 >
                     S
-                </Button>
-                <Button
-                    variant="bare"
-                    size="bare"
+                </LatchButton>
+                <LatchButton
+                    active={band.mute}
+                    variant="mute"
+                    size="icon"
                     type="button"
                     aria-label={`Mute band ${index + 1}`}
                     aria-pressed={band.mute}
                     title={`Mute band ${index + 1}`}
-                    className={`size-6 rounded text-[length:var(--text-nano)] font-bold transition-colors ${
-                        band.mute
-                            ? 'bg-[var(--color-state-danger)] text-surface-panel'
-                            : 'text-muted-foreground hover:text-foreground'
-                    }`}
+                    className="size-6 font-bold"
                     onClick={(e) => {
                         e.stopPropagation();
                         onParamChange('mute', band.mute ? 0 : 1);
                     }}
                 >
                     M
-                </Button>
+                </LatchButton>
             </Row>
         </Row>
 
