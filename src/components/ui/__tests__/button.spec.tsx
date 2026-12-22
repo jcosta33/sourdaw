@@ -48,6 +48,27 @@ describe('Button', () => {
         expect(button).toHaveClass("[&_svg:not([class*='size-'])]:size-3");
     });
 
+    it.each(['danger', 'destructive'] as const)(
+        'takes the mixed key label on a lit %s button and stays in the danger colour at rest',
+        (variant) => {
+            render(
+                <Button type="button" variant={variant}>
+                    Remove
+                </Button>
+            );
+
+            const button = screen.getByRole('button', { name: 'Remove' });
+            expect(button).toHaveClass(
+                'text-state-danger',
+                'active:text-key-label',
+                'aria-pressed:text-key-label',
+                'aria-checked:text-key-label',
+                'aria-selected:text-key-label'
+            );
+            expect(button).not.toHaveClass('text-key-label');
+        }
+    );
+
     it('should forward an explicit menuitem role', () => {
         render(
             <Button type="button" variant="bare" size="bare" role="menuitem">
