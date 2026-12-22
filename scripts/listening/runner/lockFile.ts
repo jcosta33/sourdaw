@@ -158,7 +158,7 @@ function refuseExistingClaim(path: string, claim: string, isAlive: (pid: number)
     }
     return new LockRefusal(
         'stale',
-        `${interrupted} by pid ${pid}, which is gone. Remove ${claim} by hand once that process is gone, then run again.`
+        `${interrupted} by pid ${pid}, which is gone. Remove ${claim} by hand, then run again.`
     );
 }
 

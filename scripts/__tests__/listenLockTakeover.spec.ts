@@ -216,7 +216,7 @@ describe('taking over a stale live-capture lock (#8669)', () => {
             'a dead process',
             lockText(DEAD_PID, 'interrupted'),
             () =>
-                `A takeover of the stale lock ${lock} was interrupted by pid ${DEAD_PID}, which is gone. Remove ${claim} by hand once that process is gone, then run again.`,
+                `A takeover of the stale lock ${lock} was interrupted by pid ${DEAD_PID}, which is gone. Remove ${claim} by hand, then run again.`,
         ],
         [
             'an invalid claim',
