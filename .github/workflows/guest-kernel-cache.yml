@@ -29,11 +29,22 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Refresh signed Ubuntu package metadata
+      # The consumers' exact preparation: what installing the guest tools adds
+      # depends on what is already installed, so any difference misses the cache.
+      - name: Install ALSA development headers
         shell: bash
-        run: sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y --no-install-recommends python3-apt'
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev python3-apt'
 
       - name: Seed the generic guest kernel archive cache
         uses: ./.github/actions/guest-kernel-archives
         with:
+          seed-cache: 'true'
+
+      - name: Seed the guest tools archive cache
+        uses: ./.github/actions/guest-kernel-archives
+        with:
+          set: tools
           seed-cache: 'true'
