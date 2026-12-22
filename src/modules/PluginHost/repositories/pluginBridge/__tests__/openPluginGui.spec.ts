@@ -36,6 +36,15 @@ describe('openPluginGui refusals', () => {
         expect(refusal).toMatchObject({ message: 'Plugin GUI is already open', cause: rejection });
     });
 
+    it('keeps a refusal of several sentences and a command-line flag whole', async () => {
+        const sentence =
+            'Plugin editors need X11. Quit Sourdaw and start it again with --ozone-platform=x11. On a Wayland desktop this runs Sourdaw through XWayland.';
+
+        const refusal = await refusalOf(new Error(`${PREFIX}Error: ${sentence}`));
+
+        expect(refusal).toMatchObject({ message: sentence });
+    });
+
     it('keeps native text that itself starts with an error name', async () => {
         const refusal = await refusalOf(new Error(`${PREFIX}Error: Error: the plugin said no`));
 
