@@ -214,17 +214,16 @@ function applyRestoreState(state: TrackStoreStateValue, payload: RestoreGroupPay
     nextTracks = nextTracks.map((track) => {
         const nextGroup = replacementGroupByTrackId.get(track.id);
         const nextParent = replacementParentByTrackId.get(track.id);
-        if (!nextGroup && !nextParent) {
-            return track;
+        if (nextGroup && nextParent) {
+            return { ...track, groupId: nextGroup.groupId, parentId: nextParent.parentId };
         }
-        const updated = { ...track };
         if (nextGroup) {
-            updated.groupId = nextGroup.groupId;
+            return { ...track, groupId: nextGroup.groupId };
         }
         if (nextParent) {
-            updated.parentId = nextParent.parentId;
+            return { ...track, parentId: nextParent.parentId };
         }
-        return updated;
+        return track;
     });
 
     if (replacementTrackOrder) {
