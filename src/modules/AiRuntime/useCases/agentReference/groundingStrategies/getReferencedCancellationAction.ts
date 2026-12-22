@@ -1,6 +1,6 @@
 import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
 
-import { type CancellationCue } from './cancellationCue';
+import { type CancellationCue } from './getCancellationCues';
 import { getIntentPhraseIndex } from './getIntentPhraseIndex';
 import { isGenericDeviceIntent } from './isGenericDeviceIntent';
 import { normalizePromptText } from './normalizePromptText';

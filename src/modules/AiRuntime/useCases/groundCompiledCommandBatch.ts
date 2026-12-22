@@ -42,7 +42,6 @@ import { findExcludedDimensionEdit } from './perceptualConstraints/findExcludedD
 import { readRequestPerceptualConstraints } from './perceptualConstraints/readRequestPerceptualConstraints';
 import { promptPlanningResults } from './promptPlanning/promptPlanningResults';
 import { readPlanningMarkerSignatures } from './readPlanningMarkerSignatures';
-import { findRefusedRecipeQuality } from './refusedMixQualities';
 import { validateActions } from './validateActions';
 
 const { boundedProviderFragment } = promptPlanningResults;
@@ -501,11 +500,6 @@ function readCompiledMidiEditAuthority(input: GroundCompiledCommandBatchInput) {
  * the same gates whichever turn produced it.
  */
 export function groundCompiledCommandBatch(input: GroundCompiledCommandBatchInput): GroundCompiledCommandBatchResult {
-    const refusedQuality = findRefusedRecipeQuality(input.prompt, input.selectedCompilations);
-    if (refusedQuality !== null) {
-        const reason = `the request says not to make it ${refusedQuality}`;
-        return { status: 'rejected', rejectionReason: `Provider action rejected: ${reason}` };
-    }
     let midiNoteEdit: MaterializeActionStateGuardsOptions['midiNoteEdit'];
     if (containsMidiNoteEditCall(input.toolCalls)) {
         const authority = readCompiledMidiEditAuthority(input);

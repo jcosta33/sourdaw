@@ -77,6 +77,19 @@ function describeRangeRefusal(qualifier: string): string {
 const CUTS = 'turn Vocals down 2 dB and turn Snare down 2 dB';
 
 describe('a retraction or qualifier trailing a clause the splitter does not cut', () => {
+    it('cancels the raise for a trailing "don\'t make it louder"', () => {
+        const result = bridgeGroundedLlmToolCalls({
+            calls: [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: 2 } }],
+            prompt: "turn the vocals up 2 dB. No, don't make it louder",
+            context,
+            markerSignatures: [],
+            sectionSignatures: [],
+        });
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toHaveLength(1);
+    });
+
     it.each(['-', '—', ':', '/', '?', '!', '--', '~', '*', '\t', '(', ' '])(
         'grounds nothing for a retraction after the separator %j',
         (separator) => {
@@ -1043,109 +1056,6 @@ describe('a retraction or qualifier trailing a clause the splitter does not cut'
                     statedNames: [],
                 })
             ).toBe(false);
-        });
-    });
-
-    describe('a negated "make it" with a complement is a limit beside the request, not a withdrawal', () => {
-        const catalog = getExecutableAppActionGroundingCatalog();
-        const groundingRules = getExecutableAppActionGroundingRules('addDevice');
-        if (groundingRules === null) {
-            throw new Error('Missing addDevice grounding rules');
-        }
-
-        const refusesWholePrompt = (prompt: string): boolean =>
-            refusesCreativeWholePromptScope({
-                actionName: 'addDevice',
-                catalog,
-                context,
-                groundingRules,
-                plannedActionNames: ['addDevice'],
-                prompt,
-                statedNames: [],
-            });
-
-        it.each([
-            "make it warm, don't make it louder",
-            "make it warm, don't make it any louder",
-            "make it warm, don't make it any more aggressive",
-            "make it warm, don't make it sound muddy",
-            "make it warm but don't make it too warm",
-            "make it warm, don't make it that warm",
-            "make it warm, don't make it any brighter",
-            "make it brighter but don't make it harsh",
-            "don't make it any louder but make it punchier",
-            "make it less harsh, don't make it harsh",
-            "it's too muddy, make it clearer, don't make it muddier",
-        ])('lets the whole request stand as scope for %j', (prompt) => {
-            expect(refusesWholePrompt(prompt)).toBe(false);
-        });
-
-        it.each([
-            "make it warm, don't make it",
-            "make it warm, actually don't make it",
-            "make it warm, don't make it now",
-            "make it warm, don't make it yet",
-            "make it warm, don't make it after all",
-            "make it warm, don't make it please",
-            "make it warm, don't make it anymore",
-            "make it warm, don't make it any more",
-            "make it warm, don't make it any longer",
-            "make it warm, don't make it at all",
-            "make it warm, don't make it then",
-            "make it warm, don't make it happen",
-            "make it warm, don't make it like that",
-            "make it warm, don't make it that way",
-            "make it warm, don't make it, louder is fine",
-            "make it warm, actually don't make it warm",
-            "make it warm, don't make it warmer",
-            "make it louder. No, don't make it louder",
-            "make it warm. No, don't do it",
-            "make it warm, don't change it louder",
-            "don't make it louder",
-            "please don't make it harsh",
-            "don't make it louder and don't make it harsh",
-            "don't make it louder, don't make the drums louder",
-            "don't make it louder, leave the Snare alone",
-        ])('still refuses the whole request as scope for %j', (prompt) => {
-            expect(refusesWholePrompt(prompt)).toBe(true);
-        });
-
-        it.each([
-            "turn the vocals up 2 dB, don't make it muddy",
-            'turn the vocals up 2 dB, don’t make it muddy',
-            'turn the vocals up 2 dB, dont make it muddy',
-            'turn the vocals up 2 dB, do not make it muddy',
-        ])('grounds the level change of %j', (prompt) => {
-            const result = bridgeGroundedLlmToolCalls({
-                calls: [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: 2 } }],
-                prompt,
-                context,
-                markerSignatures: [],
-                sectionSignatures: [],
-            });
-
-            expect(result.rejections).toEqual([]);
-            expect(result.actions).toEqual([
-                { type: 'setTrackGain', payload: { trackId: 'track-vocals', deltaDb: 2 } },
-            ]);
-        });
-
-        it.each([
-            "turn the vocals up 2 dB, don't make it",
-            "turn the vocals up 2 dB, don't make it now",
-            'turn the vocals up 2 dB, do not make it',
-            "don't make it louder",
-            "don't make it muddy",
-        ])('grounds no level change for %j', (prompt) => {
-            const result = bridgeGroundedLlmToolCalls({
-                calls: [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: 2 } }],
-                prompt,
-                context,
-                markerSignatures: [],
-                sectionSignatures: [],
-            });
-
-            expect(result.actions).toEqual([]);
         });
     });
 

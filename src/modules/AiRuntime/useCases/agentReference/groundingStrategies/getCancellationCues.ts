@@ -1,15 +1,9 @@
-import { type CancellationCue } from './cancellationCue';
-import { readNegatedMakeIt } from './readNegatedMakeIt';
+export type CancellationCue = {
+    index: number;
+    text: string;
+};
 
-/** The phrases that withdraw the request: every one but a limit beside it. `text` is lowercased. */
 export function getCancellationCues(text: string): CancellationCue[] {
-    const phrases = getCancellationPhrases(text);
-    const { limitIndexes } = readNegatedMakeIt(text, phrases);
-    return phrases.filter((phrase) => !limitIndexes.has(phrase.index));
-}
-
-/** Every phrase that can withdraw a request, a "don't make it louder" limit among them. */
-export function getCancellationPhrases(text: string): CancellationCue[] {
     const patterns = [
         /\b(?:never mind|on second thought|actually\s*,?\s+no)\b/gu,
         /\b(?:abort|cancel|disregard|scratch|forget|skip)\s+(?:it\b|(?:that|this)\b(?!\s+(?!(?:please|thanks|thank\s+you)\b)\p{L})|(?:the|that|this)\s+(?:\p{L}+\s+){0,2}(?:change|command|request)\b)/gu,

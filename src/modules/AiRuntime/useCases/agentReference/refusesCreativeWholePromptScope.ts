@@ -9,7 +9,7 @@ import { getCancellationCues } from './groundingStrategies/getCancellationCues';
 import { getNearestIntentAction } from './groundingStrategies/getNearestIntentAction';
 import { getPromptClauses } from './groundingStrategies/getPromptClauses';
 import { getReferencedCancellationAction } from './groundingStrategies/getReferencedCancellationAction';
-import { getCorrectionCues } from './groundingStrategies/getRetractionCues';
+import { getRetractionCues } from './groundingStrategies/getRetractionCues';
 import { isNegatedIntent } from './groundingStrategies/isNegatedIntent';
 import { maskObjectNames } from './groundingStrategies/maskObjectNames';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
@@ -47,19 +47,21 @@ export function refusesCreativeWholePromptScope(input: {
     if (withdrawsThisAction) {
         return true;
     }
-    const trailingCorrectionWithdrawsThisAction = getCorrectionCues(searchableText).some((cue) => {
-        const afterCue = normalizePromptText(searchableText.slice(cue.index + cue.text.length));
-        if (afterCue.length > 0 && !refinementCourtesy.strict.has(afterCue)) {
-            return false;
-        }
-        const cancelledAction = getNearestIntentAction(
-            searchableText,
-            input.catalog,
-            cue.index,
-            input.plannedActionNames
-        );
-        return cancelledAction === null || cancelledAction === input.actionName;
-    });
+    const trailingCorrectionWithdrawsThisAction = getRetractionCues(searchableText)
+        .slice(explicitCues.length)
+        .some((cue) => {
+            const afterCue = normalizePromptText(searchableText.slice(cue.index + cue.text.length));
+            if (afterCue.length > 0 && !refinementCourtesy.strict.has(afterCue)) {
+                return false;
+            }
+            const cancelledAction = getNearestIntentAction(
+                searchableText,
+                input.catalog,
+                cue.index,
+                input.plannedActionNames
+            );
+            return cancelledAction === null || cancelledAction === input.actionName;
+        });
     if (trailingCorrectionWithdrawsThisAction) {
         return true;
     }

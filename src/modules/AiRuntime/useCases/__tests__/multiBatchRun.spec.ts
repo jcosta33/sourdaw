@@ -514,7 +514,11 @@ describe('a whole-project vibe run of measured recipe batches (AC-003 of #4372)'
         expect(agentRunLifecycle.get(brief.runId)?.phase).toBe('completed');
     });
 
-    async function proposeBriefFor(prompt: string, requestedDescriptors: readonly string[]): Promise<Confirmation> {
+    async function proposeBriefFor(
+        prompt: string,
+        requestedDescriptors: readonly string[],
+        protectedTargetIds: readonly string[] = []
+    ): Promise<Confirmation> {
         scriptPlanningTurns([
             briefIntake,
             () => [
@@ -527,7 +531,24 @@ describe('a whole-project vibe run of measured recipe batches (AC-003 of #4372)'
                     },
                 },
             ],
-            proposeBrief,
+            (request) =>
+                proposeBrief(request).map((call) => ({
+                    ...call,
+                    arguments: {
+                        ...call.arguments,
+                        plan: {
+                            semantic: { classification: 'simple', uncertainty: [] },
+                            objective: 'Record the project intent the request describes.',
+                            constraints: [],
+                            scope: { targetIds: [], targetRanges: [], protectedTargetIds, protectedRanges: [] },
+                            capabilityIds: [],
+                            assetIds: [],
+                            alternatives: [],
+                            validationStrategy: ['Compare the brief revision before writing.'],
+                            stoppingConditions: ['Stop if the brief changes before Confirm.'],
+                        },
+                    },
+                })),
         ]);
         await sendChatMessage(prompt);
         return requireOnlyProposedCard();
@@ -563,22 +584,86 @@ describe('a whole-project vibe run of measured recipe batches (AC-003 of #4372)'
         );
     }
 
-    it.each(["make it warm, don't make it louder", "make it warm, don't make it any louder"])(
-        'applies every batch of %j',
-        async (prompt) => {
-            renderMaster(1);
-            const brief = await proposeBriefFor(prompt, ['warm']);
-            await expect(confirmPendingChatActions({ confirmationId: brief.id })).resolves.toEqual({
-                status: 'executed',
-            });
+    async function confirmCard(card: Confirmation): Promise<void> {
+        await expect(confirmPendingChatActions({ confirmationId: card.id })).resolves.toEqual({
+            status: 'executed',
+        });
+    }
 
-            const card = requireOnlyProposedCard();
-            await expect(confirmPendingChatActions({ confirmationId: card.id })).resolves.toEqual({
-                status: 'executed',
-            });
-            expect(trackDeviceTypes(DRUMS_ID)).toEqual(['builtin-eq']);
+    it.each([
+        ["make it warm, don't make it louder", ['warm']],
+        ["make it warm, don't make it any louder", ['warm']],
+        ["make it brighter but don't make it harsh", ['bright']],
+        ["don't make it any louder but make it punchier", ['punchy']],
+    ] satisfies readonly (readonly [string, readonly string[]])[])(
+        'grounds and previews the first batch of %j',
+        async (prompt, descriptors) => {
+            renderMaster(1);
+            const brief = await proposeBriefFor(prompt, descriptors);
+
+            await confirmCard(brief);
+
+            expect(cardContent(requireOnlyProposedCard())).toContain('Fresh approval preview on ');
         }
     );
+
+    it.each(["make it warm, don't make it louder", "make it warm, don't make it any louder"])(
+        'applies the track batches of %j in turn',
+        async (prompt) => {
+            renderMaster(1);
+            await confirmCard(await proposeBriefFor(prompt, ['warm']));
+
+            for (const targetId of [DRUMS_ID, VOCAL_ID, BASS_ID]) {
+                await confirmCard(requireOnlyProposedCard());
+                expect(trackDeviceTypes(targetId)).toEqual(['builtin-eq']);
+            }
+        }
+    );
+
+    function plannedTargets(card: Confirmation): string[] {
+        const schedule = agentRunLifecycle.get(card.runId)?.plan?.batchSchedule;
+        if (schedule?.kind !== 'vibe-run') {
+            throw new Error('Expected a scheduled vibe run');
+        }
+        const plan = readScheduledVibeRunPlan(schedule.serializedPlan);
+        return plan?.batches.flatMap((batch) => batch.targetIds) ?? [];
+    }
+
+    // With the vocals named before it, "it" no longer reads as the mix, so the limit is measured by
+    // nothing and Confirm stays blocked: the batch grounds and previews, and applies nothing.
+    it.each([
+        ["make it warm, leave the vocals alone, don't make it louder", 'failed', []],
+        ["make it warm, don't make it louder, leave the vocals alone", 'executed', ['builtin-eq']],
+    ] as const)('keeps the protected vocals out of the batches of %j', async (prompt, status, drums) => {
+        renderMaster(1);
+        const brief = await proposeBriefFor(prompt, ['warm'], [VOCAL_ID]);
+        expect(plannedTargets(brief)).toContain(DRUMS_ID);
+        expect(plannedTargets(brief)).not.toContain(VOCAL_ID);
+        await confirmCard(brief);
+
+        const card = requireOnlyProposedCard();
+        await expect(confirmPendingChatActions({ confirmationId: card.id })).resolves.toMatchObject({ status });
+
+        expect(trackDeviceTypes(DRUMS_ID)).toEqual(drums);
+        expect(trackDeviceTypes(VOCAL_ID)).toEqual([]);
+    });
+
+    it.each([
+        "make it warm, don't make it",
+        "make it warm, actually don't make it",
+        "make it warm, don't make it anymore",
+        "make it warm, don't make it after all",
+        "make it warm. No, don't do it",
+        'make it warm, never mind',
+    ])('refuses the first batch of %j', async (prompt) => {
+        const brief = await proposeBriefFor(prompt, ['warm']);
+
+        await confirmPendingChatActions({ confirmationId: brief.id });
+
+        expect(proposedCards()).toEqual([]);
+        expect(trackDeviceTypes(DRUMS_ID)).toEqual([]);
+        expect(lastMessage()).toContain('not grounded in the user request');
+    });
 
     it('refuses a batch whose preview breaks the loudness limit', async () => {
         renderMaster(2);
@@ -597,6 +682,8 @@ describe('a whole-project vibe run of measured recipe batches (AC-003 of #4372)'
         ["make it punchy, don't make it warm", ['punchy', 'warm'], ['punchy']],
         ["make it punchy, don't make it any warmer", ['punchy', 'warm'], ['punchy']],
         ["make it punchy, don't make it too warm", ['punchy', 'warm'], ['punchy', 'warm']],
+        ["make it punchy, don't make it that warm", ['punchy', 'warm'], ['punchy', 'warm']],
+        ["make it warm, actually don't make it warm", ['warm'], []],
         ["don't make it warm", ['warm'], []],
         ["don't make it louder", ['warm'], []],
     ] satisfies readonly (readonly [string, readonly string[], readonly string[]])[])(
