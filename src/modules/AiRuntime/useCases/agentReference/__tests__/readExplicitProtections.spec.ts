@@ -383,7 +383,7 @@ describe('readExplicitProtections', () => {
                 ...NOTHING,
                 protectedTrackIds: [keys.id],
                 namedTrackIds: [keys.id],
-                protectedNameRanges: expect.any(Array),
+                protectedNameRanges: [{ start: prompt.indexOf('Keys'), end: prompt.indexOf('Keys') + 'Keys'.length }],
             });
         });
 
@@ -907,16 +907,14 @@ describe('readExplicitProtections', () => {
         });
 
         it('lets a carve-out name a control of the target without protecting anything but what it follows', () => {
-            expect(
-                readExplicitProtections(
-                    'turn Drums down 3 dB, pan Drums left 20% and leave Bass alone except its pan',
-                    context
-                )
-            ).toEqual({
+            const prompt = 'turn Drums down 3 dB, pan Drums left 20% and leave Bass alone except its pan';
+
+            // "its pan" reads as a selection phrase, not a carved-out control, so Bass stays protected whole.
+            expect(readExplicitProtections(prompt, context)).toEqual({
                 ...NOTHING,
                 protectedTrackIds: [bass.id],
                 namedTrackIds: [bass.id],
-                protectedNameRanges: expect.any(Array),
+                protectedNameRanges: [{ start: prompt.indexOf('Bass'), end: prompt.indexOf('Bass') + 'Bass'.length }],
             });
         });
     });
@@ -1059,11 +1057,14 @@ describe('readExplicitProtections', () => {
         });
 
         it('never narrows a whole-track protection to a control listed beside it', () => {
-            expect(readExplicitProtections('turn Keys down 3 dB; leave Vocals and the fader alone', context)).toEqual({
+            const prompt = 'turn Keys down 3 dB; leave Vocals and the fader alone';
+            const start = prompt.indexOf('Vocals');
+
+            expect(readExplicitProtections(prompt, context)).toEqual({
                 ...NOTHING,
                 protectedTrackIds: [vocals.id],
                 namedTrackIds: [vocals.id],
-                protectedNameRanges: expect.any(Array),
+                protectedNameRanges: [{ start, end: start + 'Vocals'.length }],
             });
         });
     });

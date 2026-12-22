@@ -193,11 +193,14 @@ describe('readExplicitProtections over a role family', () => {
     });
 
     it('protects only the Drum Bus track when the request names it', () => {
-        expect(readExplicitProtections("make the mix warmer, but don't touch the Drum Bus", context)).toEqual({
+        const prompt = "make the mix warmer, but don't touch the Drum Bus";
+        const start = prompt.indexOf('Drum Bus');
+
+        expect(readExplicitProtections(prompt, context)).toEqual({
             ...NOTHING,
             protectedTrackIds: [drumBus.id],
             namedTrackIds: [drumBus.id],
-            protectedNameRanges: expect.any(Array),
+            protectedNameRanges: [{ start, end: start + 'Drum Bus'.length }],
         });
     });
 
@@ -275,11 +278,14 @@ describe('readExplicitProtections over a role family', () => {
     });
 
     it('still protects a target the request names inside a named protection', () => {
-        expect(readExplicitProtections('brighten the Snare but leave the Snare alone', context)).toEqual({
+        const prompt = 'brighten the Snare but leave the Snare alone';
+        const start = prompt.lastIndexOf('Snare');
+
+        expect(readExplicitProtections(prompt, context)).toEqual({
             ...NOTHING,
             protectedTrackIds: [snare.id],
             namedTrackIds: [snare.id],
-            protectedNameRanges: expect.any(Array),
+            protectedNameRanges: [{ start, end: start + 'Snare'.length }],
         });
     });
 

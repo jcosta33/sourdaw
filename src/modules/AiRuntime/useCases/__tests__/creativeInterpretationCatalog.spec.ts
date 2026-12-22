@@ -748,7 +748,7 @@ describe('a protected name followed by more words', () => {
         expect(offer.targets.map((target) => target.provenance)).toEqual(['explicit-reference']);
     });
 
-    it('offers the selection when a carve-out leaves only a control of the protected track editable', () => {
+    it('offers the selection and keeps the track protected whole when words follow its carve-out', () => {
         const offer = readOffer('leave Bass alone except the fader, turn it up', projectWith(band, 'vocal'));
 
         expect(offer.protectedIds).toEqual(['bass']);
@@ -761,5 +761,56 @@ describe('a protected name followed by more words', () => {
         expect(offer.protectedIds).toEqual(['bass']);
         expect(offer.targets).toEqual([]);
         expect(offer.modes).not.toContain('edit');
+    });
+});
+
+describe('a protected name whose unclosed protection also names a role family', () => {
+    const kit = [
+        roleTrack('bass', 'Bass', 'bass'),
+        roleTrack('kick', 'Kick', 'kick'),
+        roleTrack('snare', 'Snare', 'snare'),
+        roleTrack('lead-vox', 'Lead Vox', 'lead vocal'),
+    ];
+
+    describe.each([{ selectedTrackId: 'lead-vox' }, { selectedTrackId: null }])(
+        'with $selectedTrackId selected',
+        ({ selectedTrackId }) => {
+            it.each([
+                'Do not touch the bass, brighten the drums',
+                "Don't touch the bass, tighten up the drums",
+                'Do not touch the bass, give the drums more punch',
+                'Do not touch the bass, the drums are too dull',
+            ])('offers no other track: %s', (prompt) => {
+                const offer = readOffer(prompt, projectWith(kit, selectedTrackId));
+
+                expect(offer.protectedIds).toEqual(['bass']);
+                expect(offer.targets).toEqual([]);
+                expect(offer.modes).not.toContain('edit');
+            });
+        }
+    );
+
+    it.each(['Do not touch the bass, make the drums brighter', 'Brighten the drums, do not touch the bass'])(
+        'offers the named family when the protection clause ends before or after it: %s',
+        (prompt) => {
+            const offer = readOffer(prompt, projectWith(kit, 'lead-vox'));
+
+            expect(offer.protectedIds).toEqual(['bass']);
+            expect(offer.targetIds).toEqual([['kick'], ['snare']]);
+        }
+    );
+
+    it('offers the selection when no family follows the protected name', () => {
+        const offer = readOffer('Do not touch the bass, make it warmer', projectWith(kit, 'lead-vox'));
+
+        expect(offer.protectedIds).toEqual(['bass']);
+        expect(offer.targetIds).toEqual([['lead-vox']]);
+    });
+
+    it('offers the selection when the named family is protected too', () => {
+        const offer = readOffer('do not touch the bass or the drums, make it warmer', projectWith(kit, 'lead-vox'));
+
+        expect(offer.protectedIds).toEqual(['bass', 'kick', 'snare']);
+        expect(offer.targetIds).toEqual([['lead-vox']]);
     });
 });
