@@ -6455,7 +6455,7 @@ describe('health gates workflow contract', () => {
         expect(gateStatus(requiredResults())).toBe(0);
         for (const dependency of ['scope', 'validation']) {
             for (const result of ['failure', 'cancelled', 'skipped'] as const) {
-                expect(gateStatus(requiredResults({ [dependency]: result })), dependency, result).not.toBe(0);
+                expect(gateStatus(requiredResults({ [dependency]: result })), `${dependency}: ${result}`).not.toBe(0);
             }
         }
         const failedPreflight = JSON.stringify({
