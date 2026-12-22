@@ -9,7 +9,17 @@ export const TREE_STOP_TIMEOUT_MS = 3000;
 const POLL_MS = 25;
 const execFileAsync = promisify(execFile);
 
-export type ProcessRow = { pid: number; ppid: number; pgid: number; zombie: boolean };
+export type ProcessRow = {
+    pid: number;
+    ppid: number;
+    pgid: number;
+    zombie: boolean;
+    /** The process start time as `ps` prints it; absent when the listing did not say. */
+    start?: string;
+};
+
+/** Every process any stop of a run has seen: pid to start time, which tells a reused pid apart. */
+export type KnownProcesses = Map<number, string | undefined>;
 
 /**
  * The result of stopping the launched app and everything it started. Only `confirmed`
@@ -36,15 +46,17 @@ export type TreeDependencies = {
 function parseRows(text: string): ProcessRow[] {
     const rows: ProcessRow[] = [];
     for (const line of text.split('\n')) {
-        const [pid, ppid, pgid, stat] = line.trim().split(/\s+/u);
+        const [pid, ppid, pgid, stat, ...startTokens] = line.trim().split(/\s+/u);
         if (pid === undefined || ppid === undefined || pgid === undefined || stat === undefined) {
             continue;
         }
+        const start = startTokens.join(' ');
         rows.push({
             pid: Number.parseInt(pid, 10),
             ppid: Number.parseInt(ppid, 10),
             pgid: Number.parseInt(pgid, 10),
             zombie: stat.startsWith('Z'),
+            ...(start === '' ? {} : { start }),
         });
     }
     return rows;
@@ -70,7 +82,11 @@ export type ListSpawn = (
 ) => { error?: Error; status: number | null; stdout: string };
 
 export function listProcesses(timeoutMs: number = PS_TIMEOUT_MS, spawn: ListSpawn = spawnSync): ProcessRow[] {
-    const result = spawn('ps', ['-A', '-o', 'pid=,ppid=,pgid=,stat='], { encoding: 'utf8', timeout: timeoutMs });
+    // `lstart` stays last: it holds spaces, so `parseRows` takes the rest of the line for it.
+    const result = spawn('ps', ['-A', '-o', 'pid=,ppid=,pgid=,stat=,lstart='], {
+        encoding: 'utf8',
+        timeout: timeoutMs,
+    });
     if (result.error !== undefined || result.status !== 0) {
         throw new Error(`ps failed: ${result.error?.message ?? `exit ${String(result.status)}`}`);
     }
@@ -128,12 +144,13 @@ const DEFAULT_DEPENDENCIES: TreeDependencies = {
 /**
  * Members of the app's tree: Playwright launches Electron as a process-group leader, so
  * every helper shares its group id, and descendants are added by parent id in case one
- * left the group. Orphans keep their group id after the leader dies.
+ * left the group. Orphans keep their group id after the leader dies. `group` is null when
+ * the group of that id is no longer the app's.
  */
-export function treeMembers(rows: readonly ProcessRow[], root: number, known: ReadonlySet<number>): Set<number> {
-    const members = new Set<number>([root, ...known]);
+export function treeMembers(rows: readonly ProcessRow[], group: number | null, seeds: Iterable<number>): Set<number> {
+    const members = new Set<number>(seeds);
     for (const row of rows) {
-        if (row.pgid === root) {
+        if (row.pgid === group) {
             members.add(row.pid);
         }
     }
@@ -155,6 +172,38 @@ function liveMembers(rows: readonly ProcessRow[], members: ReadonlySet<number>):
     return rows.filter((row) => members.has(row.pid) && !row.zombie).map((row) => row.pid);
 }
 
+/** A reused pid has two known, different start times. An unknown one never counts: silence beats sound. */
+function isAnotherProcess(knownStart: string | undefined, listedStart: string | undefined): boolean {
+    return knownStart !== undefined && listedStart !== undefined && knownStart !== listedStart;
+}
+
+/**
+ * Updates `known` from one listing and returns the members still alive. A pid that is now another
+ * process is forgotten, except the root's: its entry stays, so later listings and stops still see
+ * that the root pid and the group of that id belong to someone else.
+ */
+function observeTree(
+    rows: readonly ProcessRow[],
+    root: number,
+    known: KnownProcesses
+): { alive: number[]; rootReused: boolean } {
+    const reused = rows.filter((row) => isAnotherProcess(known.get(row.pid), row.start));
+    const rootReused = reused.some((row) => row.pid === root);
+    for (const row of reused) {
+        if (row.pid !== root) {
+            known.delete(row.pid);
+        }
+    }
+    const seeds = [...known.keys()].filter((pid) => !(rootReused && pid === root));
+    const members = treeMembers(rows, rootReused ? null : root, seeds);
+    for (const row of rows) {
+        if (members.has(row.pid) && known.get(row.pid) === undefined) {
+            known.set(row.pid, row.start);
+        }
+    }
+    return { alive: liveMembers(rows, members), rootReused };
+}
+
 function isNoSuchProcess(error: unknown): boolean {
     return error instanceof Error && 'code' in error && error.code === 'ESRCH';
 }
@@ -174,7 +223,12 @@ function trySignal(dependencies: TreeDependencies, pid: number, group: boolean):
     }
 }
 
-export type LaunchState = { appPid: number | null; launchStarted: boolean };
+export type LaunchState = {
+    appPid: number | null;
+    launchStarted: boolean;
+    /** Shared by every stop of the run, so one cannot confirm past what an earlier one saw. */
+    known: KnownProcesses;
+};
 
 /**
  * The stop every end-of-run and emergency path settles the output on: the stop of the known
@@ -183,10 +237,11 @@ export type LaunchState = { appPid: number | null; launchStarted: boolean };
  */
 export function stopLaunchedApp(
     state: LaunchState,
-    stop: (root: number) => TreeStop = (root) => stopAppTree(root)
+    stop: (root: number, known: KnownProcesses) => TreeStop = (root, known) =>
+        stopAppTree(root, undefined, undefined, known)
 ): TreeStop | null {
     if (state.appPid !== null) {
-        return stop(state.appPid);
+        return stop(state.appPid, state.known);
     }
     if (!state.launchStarted) {
         return null;
@@ -282,15 +337,19 @@ export function watchForSpawn(
  * SIGKILLs the app's whole tree and waits, bounded, until `ps` shows none of it alive.
  * Lists before killing, so when the leader is still alive (a trip, an interrupt) helpers
  * outside the group are found through it; after a normal quit the leader is already gone,
- * and a helper that left the group is no longer reachable. Then kills the group and each
- * member, re-killing anything still listed on every poll. Never throws.
+ * and a helper that left the group is reachable only if `known` holds it from an earlier stop.
+ * Then kills the group and each member, re-killing anything still listed on every poll.
+ * `known` is updated in place, so what was seen survives an unconfirmed stop. Never throws.
  */
 export function stopAppTree(
     root: number,
     dependencies: TreeDependencies = DEFAULT_DEPENDENCIES,
-    timeoutMs: number = TREE_STOP_TIMEOUT_MS
+    timeoutMs: number = TREE_STOP_TIMEOUT_MS,
+    known: KnownProcesses = new Map()
 ): TreeStop {
-    const known = new Set<number>([root]);
+    if (!known.has(root)) {
+        known.set(root, undefined);
+    }
     const deadline = dependencies.now() + timeoutMs;
     let first = true;
     let signalError: string | null = null;
@@ -300,17 +359,17 @@ export function stopAppTree(
             rows = dependencies.list();
             assertListsThisProcess(rows);
         } catch (error) {
-            return { root, members: [...known], survivors: [...known], confirmed: false, error: describeError(error) };
+            const members = [...known.keys()];
+            return { root, members, survivors: members, confirmed: false, error: describeError(error) };
         }
-        for (const pid of treeMembers(rows, root, known)) {
-            known.add(pid);
-        }
-        const alive = liveMembers(rows, known);
+        const { alive, rootReused } = observeTree(rows, root, known);
         if (alive.length === 0 && !first) {
-            return { root, members: [...known], survivors: [], confirmed: true, error: null };
+            return { root, members: [...known.keys()], survivors: [], confirmed: true, error: null };
         }
         if (first) {
-            signalError = trySignal(dependencies, root, true) ?? signalError;
+            if (!rootReused) {
+                signalError = trySignal(dependencies, root, true) ?? signalError;
+            }
             first = false;
         }
         for (const pid of alive) {
@@ -318,7 +377,8 @@ export function stopAppTree(
         }
         if (dependencies.now() >= deadline) {
             const confirmed = alive.length === 0;
-            return { root, members: [...known], survivors: alive, confirmed, error: confirmed ? null : signalError };
+            const members = [...known.keys()];
+            return { root, members, survivors: alive, confirmed, error: confirmed ? null : signalError };
         }
         dependencies.sleep(POLL_MS);
     }

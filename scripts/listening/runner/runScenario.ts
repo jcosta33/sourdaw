@@ -140,8 +140,7 @@ function armOutputWatch(record: RunRecord, session: Session): OutputWatch {
         createTripHandler({
             record,
             snapshot: emergency.snapshot,
-            appPid: () => emergency.appPid,
-            launchStarted: () => emergency.launchStarted,
+            state: emergency,
         })
     );
 }

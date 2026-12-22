@@ -81,7 +81,13 @@ function prepareOrRecordRefusal(deps: WiringDependencies, record: RunRecord, res
 export function createLiveWiring(init: WiringInit, overrides: Partial<WiringDependencies> = {}): LiveWiring {
     const deps: WiringDependencies = { ...DEFAULT_WIRING, ...overrides };
     const snapshot = prepareOrRecordRefusal(deps, init.record, init.restorePath);
-    const emergency: EmergencyState = { snapshot, appPid: null, launchStarted: false, lock: init.lock };
+    const emergency: EmergencyState = {
+        snapshot,
+        appPid: null,
+        launchStarted: false,
+        known: new Map(),
+        lock: init.lock,
+    };
     const current: { pending: PendingRestore } = {
         pending: {
             runnerPid: process.pid,

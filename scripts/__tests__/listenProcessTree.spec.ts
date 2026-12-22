@@ -2,7 +2,12 @@ import { spawn, type ChildProcess } from 'node:child_process';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { stopAppTree, type ProcessRow, type TreeDependencies } from '../listening/runner/appProcessTree.ts';
+import {
+    listProcesses,
+    stopAppTree,
+    type ProcessRow,
+    type TreeDependencies,
+} from '../listening/runner/appProcessTree.ts';
 import { settleOutput } from '../listening/runner/deviceSession.ts';
 import { createRunRecord, type RunRecord } from '../listening/runner/runRecord.ts';
 import { finalExitCode } from '../listening/runner/runScenario.ts';
@@ -188,6 +193,26 @@ describe('stopAppTree', () => {
     });
 });
 
+describe('the process listing', () => {
+    it('asks ps for the start time last and reads it whole, spaces included', () => {
+        const asked: string[][] = [];
+
+        const rows = listProcesses(1000, (_command, args) => {
+            asked.push(args);
+            return {
+                status: 0,
+                stdout: '    1     0     1 Ss   Tue Dec  8 09:01:02 2026    \n 4242  4100  4242 Z    Tue Dec 22 10:00:00 2026\n',
+            };
+        });
+
+        expect(asked).toEqual([['-A', '-o', 'pid=,ppid=,pgid=,stat=,lstart=']]);
+        expect(rows).toEqual([
+            { pid: 1, ppid: 0, pgid: 1, zombie: false, start: 'Tue Dec 8 09:01:02 2026' },
+            { pid: 4242, ppid: 4100, pgid: 4242, zombie: true, start: 'Tue Dec 22 10:00:00 2026' },
+        ]);
+    });
+});
+
 describe('end-of-run output settle', () => {
     const ok = (output: string) => ({ ok: true, readBack: output, error: null });
 
@@ -240,10 +265,11 @@ describe('stopping the launched app before the output is restored', () => {
         const { root, helperPid } = await launchGroup();
         const aliveAtRestore: boolean[] = [];
         const record = newRecord();
+        const state = { appPid: root.pid ?? null, launchStarted: true, known: new Map<number, string | undefined>() };
         const trip = createTripHandler({
             record,
             snapshot: SNAPSHOT,
-            appPid: () => root.pid ?? null,
+            state,
             restore: (snapshot) => {
                 aliveAtRestore.push(isAlive(helperPid));
                 return { ok: true, readBack: snapshot.output, error: null };
@@ -257,6 +283,8 @@ describe('stopping the launched app before the output is restored', () => {
 
         expect(aliveAtRestore).toEqual([false]);
         expect(isAlive(helperPid)).toBe(false);
+        // The default stop wrote what it saw into the run's state, with the real listing's start time.
+        expect(state.known.get(helperPid)).toEqual(expect.any(String));
     });
 
     it('keeps the output on BlackHole and fails the run when a member cannot be confirmed dead', () => {
@@ -265,7 +293,7 @@ describe('stopping the launched app before the output is restored', () => {
         const trip = createTripHandler({
             record,
             snapshot: SNAPSHOT,
-            appPid: () => 4242,
+            state: { appPid: 4242, launchStarted: true, known: new Map() },
             stopTree: (root) => ({ root, members: [root, 4243], survivors: [4243], confirmed: false, error: null }),
             restore: (snapshot) => {
                 restored.push(snapshot.output);

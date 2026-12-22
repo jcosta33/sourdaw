@@ -113,10 +113,16 @@ describe('watchdog trip', () => {
         };
     }
 
+    const launched = (appPid: number | null, launchStarted = false) => ({
+        appPid,
+        launchStarted,
+        known: new Map(),
+    });
+
     it('stops the app tree first, then restores the output and reads the input back, all in one synchronous call', () => {
         const order: string[] = [];
         const record = newRecord();
-        const trip = createTripHandler({ record, snapshot: SNAPSHOT, appPid: () => 4242, ...dependencies(order) });
+        const trip = createTripHandler({ record, snapshot: SNAPSHOT, state: launched(4242), ...dependencies(order) });
 
         trip('Mac mini Speakers');
 
@@ -137,7 +143,7 @@ describe('watchdog trip', () => {
         const trip = createTripHandler({
             record,
             snapshot: SNAPSHOT,
-            appPid: () => 4242,
+            state: launched(4242),
             ...dependencies(order, {
                 stopTree: (root) => {
                     order.push(`stop tree ${root}`);
@@ -155,7 +161,7 @@ describe('watchdog trip', () => {
     it('records the trip without a stop when no app pid is known', () => {
         const order: string[] = [];
         const record = newRecord();
-        createTripHandler({ record, snapshot: SNAPSHOT, appPid: () => null, ...dependencies(order) })('Elsewhere');
+        createTripHandler({ record, snapshot: SNAPSHOT, state: launched(null), ...dependencies(order) })('Elsewhere');
 
         expect(order).toEqual(['restore Mac mini Speakers', 'read input']);
         expect(record.watchdog?.tree).toBeNull();
@@ -167,8 +173,7 @@ describe('watchdog trip', () => {
         createTripHandler({
             record,
             snapshot: SNAPSHOT,
-            appPid: () => null,
-            launchStarted: () => true,
+            state: launched(null, true),
             ...dependencies(order),
         })('Mac mini Speakers');
 
@@ -178,7 +183,7 @@ describe('watchdog trip', () => {
 
     it('makes the run a harness failure that names the device, in run.json terms and in summary.md', () => {
         const record = newRecord();
-        createTripHandler({ record, snapshot: SNAPSHOT, appPid: () => 7, ...dependencies([]) })('Mac mini Speakers');
+        createTripHandler({ record, snapshot: SNAPSHOT, state: launched(7), ...dependencies([]) })('Mac mini Speakers');
 
         expect(finalExitCode(record)).toBe(2);
         expect(renderSummary(record)).toMatch(/## Output watchdog[\s\S]*Mac mini Speakers[\s\S]*killed/u);

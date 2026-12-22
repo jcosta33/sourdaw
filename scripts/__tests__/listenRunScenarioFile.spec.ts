@@ -73,7 +73,13 @@ describe('a live run through runScenarioFile (#8651)', () => {
     const state: { out: string; runDir: string; emergency: LiveWiring['emergency'] } = {
         out: '',
         runDir: '',
-        emergency: { snapshot: { output: '', input: '' }, appPid: null, launchStarted: false, lock: null },
+        emergency: {
+            snapshot: { output: '', input: '' },
+            appPid: null,
+            launchStarted: false,
+            known: new Map(),
+            lock: null,
+        },
     };
 
     beforeEach(() => {
@@ -82,6 +88,7 @@ describe('a live run through runScenarioFile (#8651)', () => {
             snapshot: { output: 'Built-in Speakers', input: 'Built-in Microphone' },
             appPid: null,
             launchStarted: false,
+            known: new Map(),
             lock: null,
         };
         state.emergency = emergency;
