@@ -7,7 +7,7 @@ import {
 } from '../services/agentObjectiveAnalysis/prepareAgentObjectiveBuffer';
 
 import { readAgentObjectiveOnsetTimes } from './readAgentObjectiveOnsetTimes';
-import { measureProgramAudio } from './referenceMixComparison/analyzeMix/measureProgramAudio';
+import { measureDynamicRange } from './referenceMixComparison/analyzeMix/measureProgramAudio';
 
 type AgentScopeMeasurements = Partial<Record<AgentMeasurementMetricId, AgentObjectiveMetricEntry>>;
 
@@ -54,7 +54,7 @@ export function measureAgentScopeRender(
     const prepared = prepareAgentObjectiveBuffer(buffer);
     let dynamicRangeDb: number | null = null;
     if (objectives.has('dynamicRangeEstimate') && prepared.channels.length > 0) {
-        dynamicRangeDb = measureProgramAudio([prepareAgentObjectiveProgramme(prepared)])?.dynamicRange ?? null;
+        dynamicRangeDb = measureDynamicRange([prepareAgentObjectiveProgramme(prepared)]);
     }
     let onsetTimesSec: number[] = [];
     if (objectives.has('onsetTimes') || objectives.has('transientDensity')) {

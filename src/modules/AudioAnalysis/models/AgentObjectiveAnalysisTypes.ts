@@ -68,9 +68,10 @@ export type AgentObjectiveMetricUnit =
  * Why a metric carries no number. `not-implemented` is this build's own gap;
  * the `needs-` reasons are inputs the receipt's subject cannot supply (one
  * rendered stereo file cannot expose per-track phase or bus headroom); the rest
- * are properties of the audio itself. `below-gate` separates programme the
- * BS.1770 absolute gate rejected from `silent`: the render carries samples, they
- * are simply quieter than -70 LUFS.
+ * are properties of the audio itself. `below-gate` separates programme a gate
+ * rejected from `silent`: the render carries samples, they are simply quieter
+ * than the BS.1770 -70 LUFS absolute gate, or than the -70 dBFS frame floor of
+ * the dynamic range estimate.
  */
 export type AgentObjectiveMetricUnavailableReason =
     'not-implemented' | 'needs-project-state' | 'needs-multitrack' | 'too-short' | 'silent' | 'below-gate' | 'mono';

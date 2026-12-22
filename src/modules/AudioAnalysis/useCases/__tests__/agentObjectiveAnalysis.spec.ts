@@ -498,6 +498,21 @@ describe('analyzeAgentRenderReceipt — level, loudness and spectral measurement
         expect(Math.abs(metric(receipt, 'samplePeak') - -90)).toBeLessThan(0.01);
     });
 
+    it('reports a render below -70 dBFS throughout as below the gate of the dynamic range estimate', () => {
+        const faint = sineChannel(-80, SAMPLE_RATE * 2);
+        const receipt = analyze([faint, faint]);
+
+        expect(entry(receipt, 'dynamicRangeEstimate')).toEqual({ status: 'unavailable', reason: 'below-gate' });
+        expect(Math.abs(metric(receipt, 'samplePeak') - -80)).toBeLessThan(0.01);
+    });
+
+    it('keeps digital silence silent for the dynamic range estimate', () => {
+        const silence = new Float32Array(SAMPLE_RATE);
+        const receipt = analyze([silence, silence]);
+
+        expect(entry(receipt, 'dynamicRangeEstimate')).toEqual({ status: 'unavailable', reason: 'silent' });
+    });
+
     it('reports material too short to gate as too short, not as silent', () => {
         const fragment = sineChannel(-23, 100);
         const receipt = analyze([fragment, fragment]);

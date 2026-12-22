@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import { compress, PHRASE_SAMPLE_RATE, phrasesWithGaps } from '#/helpers/__tests__/phraseSignals';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { type renderTrackSubgraphOffline } from '#/modules/AudioEngine/useCases';
 import { getAutomationHandlers } from '#/modules/Automation/useCases';
@@ -162,6 +163,13 @@ function renderTrack(input: RenderInput): AudioBuffer {
         (time) => 0.4 * Math.sin(2 * Math.PI * 100 * time) + 0.2 * high * Math.sin(2 * Math.PI * 3000 * time),
         seconds
     );
+}
+
+/** `samples` with the make-up gain that brings its RMS to that of `reference`. */
+function atLevelOf(samples: Float32Array, reference: Float32Array): Float32Array {
+    const energy = (signal: Float32Array) => signal.reduce((sum, sample) => sum + sample * sample, 0);
+    const gain = Math.sqrt(energy(reference) / energy(samples));
+    return samples.map((sample) => sample * gain);
 }
 
 function setParameter(deviceId: string, paramId: string, value: number): AppAction {
@@ -1123,6 +1131,35 @@ describe('measured invariants before approval', () => {
             ['rms', 'verified'],
         ]);
         expect(confirm).toEqual({ status: 'valid' });
+    });
+
+    it('rejects a preview that compresses a vocal with gaps at an unchanged level, naming its dynamic range', async () => {
+        // One phrase and the 2 s gap after it.
+        const dry = phrasesWithGaps(2).slice(0, 5 * PHRASE_SAMPLE_RATE);
+        const wet = atLevelOf(compress(dry), dry);
+        audio.renderTrackSubgraphOffline.mockImplementation(async (input: RenderInput) => {
+            const trim = input.renderTracks
+                .find((track) => track.id === 'vocal')
+                ?.devices.find((device) => device.id === 'vocal-trim')?.parameterValues['gain-level'];
+            const sung = trim === 0 ? dry : wet;
+            return metricGoalAudioBuffer(
+                (time) => sung[Math.round(time * PHRASE_SAMPLE_RATE)] ?? 0,
+                sung.length / PHRASE_SAMPLE_RATE
+            );
+        });
+        const prompt = 'Lower the Vocal Trim and keep the vocal intimate';
+        const compiled = compile(prompt, [setParameter('vocal-trim', 'gain-level', -1)]);
+
+        const { evaluation, confirm } = await measureBeforeApproval(prompt, compiled);
+
+        const rms = evaluation.criteria.find((criterion) => criterion.metricId === 'rms');
+        expect(Math.abs((rms?.baseline[0] ?? 0) - (rms?.observed[0] ?? 100))).toBeLessThan(0.5);
+        expect(evaluation).toMatchObject({ status: 'blocked', failure: 'out-of-tolerance' });
+        expect(evaluation.reason).toMatch(/“keep the vocal intimate”: estimated dynamic range on “Vocal” moved from/u);
+        const range = evaluation.criteria.find((criterion) => criterion.metricId === 'dynamicRangeEstimate');
+        expect(range?.baseline[0]).toBeCloseTo(13.04, 1);
+        expect(range?.observed[0]).toBeCloseTo(10.54, 1);
+        expect(confirm.status).toBe('invalid');
     });
 
     it('rejects a high-band lift that shifts the low end share of the Bass, naming the band', async () => {

@@ -2,6 +2,7 @@ import Meyda from 'meyda';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
+import { compress, PHRASE_SAMPLE_RATE, phrasesWithGaps } from '#/helpers/__tests__/phraseSignals';
 import * as integratedLoudness from '#/utils/audioMetering/measureIntegratedLoudness';
 import * as windowedLoudness from '#/utils/audioMetering/measureMaxWindowedLoudness';
 import * as truePeak from '#/utils/audioMetering/measureTruePeak';
@@ -30,6 +31,12 @@ function toneBuffer(channels = 2, frames = TONE_FRAMES, sampleRate = SAMPLE_RATE
             samples[frame] = amplitude * Math.sin((2 * Math.PI * TONE_HZ * frame) / sampleRate);
         }
     }
+    return buffer;
+}
+
+function phraseBuffer(samples: Float32Array): AudioBuffer {
+    const buffer = MockAudioBuffer.create(1, samples.length, PHRASE_SAMPLE_RATE);
+    buffer.getChannelData(0).set(samples);
     return buffer;
 }
 
@@ -72,7 +79,7 @@ function scalar(entry: AgentObjectiveMetricEntry | undefined): number {
 
 function observeFamilies() {
     return {
-        programme: vi.spyOn(programme, 'measureProgramAudio'),
+        programme: vi.spyOn(programme, 'measureDynamicRange'),
         onsets: vi.spyOn(onsets, 'detectOnsets'),
         truePeak: vi.spyOn(truePeak, 'measureTruePeak'),
         windowedLoudness: vi.spyOn(windowedLoudness, 'measureMaxWindowedLoudness'),
@@ -159,6 +166,39 @@ describe('measureAgentScopeRender', () => {
             metrics: ['frequencyBandEnergy', 'integratedLoudness', 'spectralCentroid', 'integratedLoudness'],
             ordered: ['integratedLoudness', 'spectralCentroid', 'frequencyBandEnergy'],
             integratedCalls: 1,
+        });
+    });
+
+    it('reads a compressed track with silent gaps as less dynamic through both producers', () => {
+        const dry = phraseBuffer(phrasesWithGaps(2));
+        const wet = phraseBuffer(compress(phrasesWithGaps(2)));
+
+        for (const [buffer, expected] of [
+            [dry, 13.04],
+            [wet, 10.54],
+        ] as const) {
+            expect(scalar(measureAgentObjectiveBuffer(buffer).measurements.dynamicRangeEstimate)).toBeCloseTo(
+                expected,
+                1
+            );
+            expect(scalar(measureAgentScopeRender(buffer, ['dynamicRangeEstimate']).dynamicRangeEstimate)).toBeCloseTo(
+                expected,
+                1
+            );
+        }
+    });
+
+    it('reports a render below -70 dBFS throughout as below the gate through both producers', () => {
+        const buffer = toneBuffer(2, TONE_FRAMES);
+        for (let channel = 0; channel < 2; channel++) {
+            const samples = buffer.getChannelData(channel);
+            samples.set(samples.map((sample) => sample * 10 ** (-57 / 20)));
+        }
+        const unavailable = { status: 'unavailable', reason: 'below-gate' };
+
+        expect(measureAgentObjectiveBuffer(buffer).measurements.dynamicRangeEstimate).toEqual(unavailable);
+        expect(measureAgentScopeRender(buffer, ['dynamicRangeEstimate'])).toEqual({
+            dynamicRangeEstimate: unavailable,
         });
     });
 

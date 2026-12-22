@@ -1,6 +1,7 @@
 import Meyda from 'meyda';
 
 import { type MixAnalysis, FREQUENCY_RANGES, type FrequencyBand } from '../../../models/MixComparisonTypes';
+import { SILENCE_FRAME_DBFS } from '../../../services/agentObjectiveAnalysis/measureRenderLevels';
 
 /**
  * Measure a `MixAnalysis` from explicit program PCM.
@@ -17,7 +18,9 @@ import { type MixAnalysis, FREQUENCY_RANGES, type FrequencyBand } from '../../..
  *   certified loudness measurement.
  * - `dynamicRange` is the 95th-percentile frame peak minus the 10th-percentile
  *   frame RMS (2048-sample frames, 512-sample hop, channel-average mono), the
- *   same window the module's feature extractor uses.
+ *   same window the module's feature extractor uses. Only frames whose RMS
+ *   reaches -70 dBFS count toward either percentile, the figure has no upper
+ *   limit, and it is 0 when no frame counts.
  * - `stereoWidth` maps interchannel correlation to 0–1: identical channels → 0
  *   (mono), decorrelated channels → ~0.5. Mono files contribute no correlation.
  * - `frequencyProfile` is relative energy (0–1) per advertised band, computed
@@ -133,6 +136,46 @@ function measureFrequencyProfile(buffers: readonly ProgramAudioSource[]): Record
 }
 
 /**
+ * The frame-percentile dynamic range of the supplied program audio, or `null`
+ * when no frame reaches the silence floor.
+ */
+export function measureDynamicRange(programAudio: readonly ProgramAudioSource[]): number | null {
+    const framePeakDb: number[] = [];
+    const frameRmsDb: number[] = [];
+
+    for (const buffer of programAudio) {
+        const mono = monoChannelAverage(buffer);
+        for (let offset = 0; offset + FRAME_WINDOW <= mono.length; offset += FRAME_HOP) {
+            let framePeak = 0;
+            let frameSumSquares = 0;
+            for (let i = offset; i < offset + FRAME_WINDOW; i++) {
+                const sample = Math.abs(mono[i]!);
+                if (sample > framePeak) {
+                    framePeak = sample;
+                }
+                frameSumSquares += sample * sample;
+            }
+            const rmsDb = 20 * Math.log10(Math.sqrt(frameSumSquares / FRAME_WINDOW));
+            // Gaps would otherwise decide the low percentile. EBU Tech 3342 likewise leaves levels under its
+            // -70 LUFS absolute gate out of a loudness range; its relative gate is omitted because on frames
+            // this short it would drop the quiet passages of a track with no gaps.
+            if (rmsDb < SILENCE_FRAME_DBFS) {
+                continue;
+            }
+            framePeakDb.push(20 * Math.log10(framePeak));
+            frameRmsDb.push(rmsDb);
+        }
+    }
+
+    if (frameRmsDb.length === 0) {
+        return null;
+    }
+    // No upper limit: room noise in a vocal's gaps puts real ranges above 40 dB, where a cap would
+    // read the same before and after compression.
+    return Math.max(0, percentile(framePeakDb, 0.95) - percentile(frameRmsDb, 0.1));
+}
+
+/**
  * Measure the supplied program audio, or return `null` when it is silent —
  * silence is a real measured state the caller must surface, not numbers.
  */
@@ -140,8 +183,6 @@ export function measureProgramAudio(programAudio: readonly ProgramAudioSource[])
     let peak = 0;
     let sumSquares = 0;
     let sampleCount = 0;
-    const framePeakDb: number[] = [];
-    const frameRmsDb: number[] = [];
     let sumLeftSquares = 0;
     let sumRightSquares = 0;
     let sumLeftRight = 0;
@@ -171,21 +212,6 @@ export function measureProgramAudio(programAudio: readonly ProgramAudioSource[])
                 sumLeftRight += leftSample * rightSample;
             }
         }
-
-        const mono = monoChannelAverage(buffer);
-        for (let offset = 0; offset + FRAME_WINDOW <= mono.length; offset += FRAME_HOP) {
-            let framePeak = 0;
-            let frameSumSquares = 0;
-            for (let i = offset; i < offset + FRAME_WINDOW; i++) {
-                const sample = Math.abs(mono[i]!);
-                if (sample > framePeak) {
-                    framePeak = sample;
-                }
-                frameSumSquares += sample * sample;
-            }
-            framePeakDb.push(20 * Math.log10(Math.max(framePeak, SILENCE_LINEAR)));
-            frameRmsDb.push(20 * Math.log10(Math.max(Math.sqrt(frameSumSquares / FRAME_WINDOW), SILENCE_LINEAR)));
-        }
     }
 
     if (sampleCount === 0 || peak <= SILENCE_LINEAR) {
@@ -202,15 +228,13 @@ export function measureProgramAudio(programAudio: readonly ProgramAudioSource[])
         stereoWidth = Math.min(1, Math.max(0, (1 - correlation) / 2));
     }
 
-    const dynamicRange = Math.min(40, Math.max(0, percentile(framePeakDb, 0.95) - percentile(frameRmsDb, 0.1)));
-
     return {
         rmsDb,
         peakDb,
         lufs: rmsDb,
         frequencyProfile: measureFrequencyProfile(programAudio),
         stereoWidth,
-        dynamicRange,
+        dynamicRange: measureDynamicRange(programAudio) ?? 0,
         crestFactor: peakDb - rmsDb,
     };
 }
