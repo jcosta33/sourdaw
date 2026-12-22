@@ -1,6 +1,11 @@
 import { createHandler } from '#/utils/createHandler';
 
-import { type TrackGroupMembershipSnapshot } from '../../events/arrangementTrackAppActions';
+import {
+    type FolderGroupTrackSnapshot,
+    type TrackGroupMembershipSnapshot,
+    type TrackParentMembershipSnapshot,
+} from '../../events/arrangementTrackAppActions';
+import { type Track } from '../../models/Track';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { ungroupTracks } from '../../useCases/toggleTrackState/ungroupTracks';
 
@@ -11,17 +16,124 @@ function captureGroupedMemberships(groupId: string): TrackGroupMembershipSnapsho
         .map((track) => ({ trackId: track.id, groupId: track.groupId }));
 }
 
+function captureFolderSnapshot(tracks: readonly Track[], folderId: string): FolderGroupTrackSnapshot | null {
+    const index = tracks.findIndex((track) => track.id === folderId);
+    if (index === -1) {
+        return null;
+    }
+    const folder = tracks[index];
+    if (!folder || folder.kind !== 'folder') {
+        return null;
+    }
+    return {
+        id: folder.id,
+        name: folder.name,
+        color: folder.color,
+        parentId: folder.parentId,
+        collapsed: folder.collapsed,
+        hidden: folder.hidden,
+        disabled: folder.disabled,
+        height: folder.height,
+        outputId: folder.outputId,
+        notes: folder.notes,
+        initialAlternativeId: folder.activeAlternativeId,
+        index,
+        muted: folder.muted,
+        soloed: folder.soloed,
+        gain: folder.gain,
+        pan: folder.pan,
+        soloSafe: folder.soloSafe,
+        automationMode: folder.automationMode,
+        vcaGroupId: folder.vcaGroupId,
+        midiOutputTrackId: folder.midiOutputTrackId,
+        followChordTrack: folder.followChordTrack,
+        groupId: folder.groupId,
+    };
+}
+
+function findDissolvableFolder(groupId: string): { folder: Track; snapshot: FolderGroupTrackSnapshot } | null {
+    const tracks = getTrackStoreState()?.tracks ?? [];
+    const folder = tracks.find((track) => track.id === groupId && track.kind === 'folder');
+    if (!folder) {
+        return null;
+    }
+    if (folder.devices.length > 0 || folder.clips.length > 0) {
+        return null;
+    }
+    const hasIncomingRouting = tracks.some(
+        (track) =>
+            track.id !== folder.id &&
+            (track.outputId === folder.id || track.sends.some((send) => send.busId === folder.id))
+    );
+    if (hasIncomingRouting) {
+        return null;
+    }
+    const snapshot = captureFolderSnapshot(tracks, folder.id);
+    return snapshot ? { folder, snapshot } : null;
+}
+
+function hasFolderWithId(groupId: string): boolean {
+    const tracks = getTrackStoreState()?.tracks ?? [];
+    return tracks.some((track) => track.id === groupId && track.kind === 'folder');
+}
+
 export const handleUngroupTracks = createHandler<'ungroupTracks'>({
     execute: (action) => {
-        const grouped = captureGroupedMemberships(action.payload.groupId);
+        const { groupId } = action.payload;
+        if (hasFolderWithId(groupId)) {
+            const dissolved = ungroupTracks(groupId);
+            return { status: dissolved ? 'written' : 'no-write' };
+        }
+        const grouped = captureGroupedMemberships(groupId);
         if (grouped.length === 0) {
             return { status: 'no-write' };
         }
-        ungroupTracks(action.payload.groupId);
+        ungroupTracks(groupId);
         return { status: 'written' };
     },
     describe: (action) => {
-        const grouped = captureGroupedMemberships(action.payload.groupId);
+        const { groupId } = action.payload;
+        if (hasFolderWithId(groupId)) {
+            const dissolvable = findDissolvableFolder(groupId);
+            if (!dissolvable) {
+                return { label: 'Ungroup tracks', inverseAction: null };
+            }
+            const tracks = getTrackStoreState()?.tracks ?? [];
+            const directChildren = tracks.filter((track) => track.parentId === dissolvable.folder.id);
+            const groupedParents: TrackParentMembershipSnapshot[] = directChildren.map((track) => ({
+                trackId: track.id,
+                parentId: dissolvable.folder.id,
+            }));
+            const ungroupedParents: TrackParentMembershipSnapshot[] = directChildren.map((track) => ({
+                trackId: track.id,
+                parentId: dissolvable.folder.parentId,
+            }));
+            return {
+                label: 'Ungroup tracks',
+                inverseAction: {
+                    type: 'restoreTrackGroupMemberships',
+                    payload: {
+                        expected: [],
+                        replacement: [],
+                        restoreFolder: dissolvable.snapshot,
+                        expectedParents: ungroupedParents,
+                        replacementParents: groupedParents,
+                    },
+                },
+                redoAction: {
+                    type: 'restoreTrackGroupMemberships',
+                    payload: {
+                        expected: [],
+                        replacement: [],
+                        removeFolderId: dissolvable.folder.id,
+                        expectedParents: groupedParents,
+                        replacementParents: ungroupedParents,
+                    },
+                },
+            };
+        }
+
+        const grouped = captureGroupedMemberships(groupId);
         if (grouped.length === 0) {
             return { label: 'Ungroup tracks', inverseAction: null };
         }
@@ -41,6 +153,12 @@ export const handleUngroupTracks = createHandler<'ungroupTracks'>({
             },
         };
     },
-    isNoop: (action) => captureGroupedMemberships(action.payload.groupId).length === 0,
+    isNoop: (action) => {
+        const { groupId } = action.payload;
+        if (hasFolderWithId(groupId)) {
+            return findDissolvableFolder(groupId) === null;
+        }
+        return captureGroupedMemberships(groupId).length === 0;
+    },
     undoable: true,
 });
