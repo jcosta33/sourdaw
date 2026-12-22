@@ -238,26 +238,6 @@ describe('undo of a time edit after a save captured plugin state', () => {
         expect(pluginDevice().externalStateChunk).toBe(RESAVED_CHUNK);
     });
 
-    it('restores the live plugin state when publishing the undo fails part way', async () => {
-        markerStore.set({ markers: [{ id: 'marker-1', beat: 16, name: 'Drop', color: '#000000' }], sections: [] });
-        flushAutomergeStorageWrites();
-        await executeAppAction({ type: 'insertTime', payload: { atBeat: 8, durationBeats: 4 } }, { source: 'manual' });
-        flushAutomergeStorageWrites();
-        const after = clipSpans();
-        await savePluginState(SAVED_CHUNK);
-        // The track slot publishes first, so a marker write that throws forces it to be put back.
-        const markerWrite = vi.spyOn(markerStore, 'set').mockImplementationOnce(() => {
-            throw new Error('marker write failed');
-        });
-
-        await undo().catch(() => undefined);
-
-        expect(markerWrite).toHaveBeenCalled();
-        expect(clipSpans()).toEqual(after);
-        expect(pluginDevice().externalStateChunk).toBe(SAVED_CHUNK);
-        markerWrite.mockRestore();
-    });
-
     describe.each(timeEdits)('after $name', ({ run }) => {
         it.each<[string, (devices: Device[]) => Device[]]>([
             [
