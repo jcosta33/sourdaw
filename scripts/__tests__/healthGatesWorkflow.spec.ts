@@ -7898,10 +7898,11 @@ describe('health gates workflow contract', () => {
         // Timeout: 3 spawns x SPAWN_CEILING_MS (the holder, the wait on ps, and killGroup's own ps).
         it('accepts a group whose only member has ended and is not yet reaped', async () => {
             await withPidFile(async (pidFile) => {
-                // Job control gives the job its own group, and `sleep` never reaps it.
+                // Job control gives the job its own group. It must end after bash has
+                // become `sleep`, which never reaps it: bash would reap one that ended sooner.
                 // Its pid stays out of `pidFile`, whose leftover is signalled on cleanup.
                 const endedFile = `${pidFile}.ended`;
-                const holder = spawn('bash', ['-c', 'set -m; (exit 0) & echo $! > "$ENDED_FILE"; exec sleep 30'], {
+                const holder = spawn('bash', ['-c', 'set -m; sleep 1 & echo $! > "$ENDED_FILE"; exec sleep 30'], {
                     detached: true,
                     stdio: 'ignore',
                     env: { ...process.env, ENDED_FILE: endedFile },
@@ -7934,6 +7935,55 @@ describe('health gates workflow contract', () => {
             expect(hasLiveMember('  12 Z\n  13 S\n', 12)).toBe(false);
             expect(hasLiveMember(' 123 S\n', 12)).toBe(false);
             expect(hasLiveMember('  12 S\n', 123)).toBe(false);
+        });
+
+        // Fakes only: no case below signals a real group.
+        const refusedKill = (code: string, status: number | null = 0, stdout = '') => {
+            const refusal = Object.assign(new Error(`kill ${code}`), { code });
+            const listGroups = vi.fn(() => ({ status, stdout }));
+            const signal = () => {
+                throw refusal;
+            };
+            let thrown: unknown;
+            try {
+                killGroup(12, { signal, listGroups });
+            } catch (error) {
+                thrown = error;
+            }
+            return { refusal, thrown, listings: listGroups.mock.calls.length };
+        };
+
+        it('throws the refusal when the group has a live member', () => {
+            const { refusal, thrown } = refusedKill('EPERM', 0, '  12 Z\n  12 S\n');
+            expect(thrown).toBe(refusal);
+        });
+
+        it('throws the refusal when ps fails or runs out of time', () => {
+            for (const status of [1, null]) {
+                const { refusal, thrown } = refusedKill('EPERM', status, '  12 Z\n');
+                expect(thrown, String(status)).toBe(refusal);
+            }
+        });
+
+        it('throws the refusal when ps lists nothing', () => {
+            const { refusal, thrown } = refusedKill('EPERM', 0, '');
+            expect(thrown).toBe(refusal);
+        });
+
+        it('accepts the refusal when no listed member of the group is live', () => {
+            for (const rows of ['  12 Z\n  13 S\n', '  13 S\n']) {
+                expect(refusedKill('EPERM', 0, rows).thrown, rows).toBeUndefined();
+            }
+        });
+
+        it('accepts a group that is already gone without listing', () => {
+            expect(refusedKill('ESRCH')).toMatchObject({ thrown: undefined, listings: 0 });
+        });
+
+        it('throws any other refusal without listing', () => {
+            const { refusal, thrown, listings } = refusedKill('EINVAL', 0, '  12 Z\n');
+            expect(thrown).toBe(refusal);
+            expect(listings).toBe(0);
         });
     });
 });
