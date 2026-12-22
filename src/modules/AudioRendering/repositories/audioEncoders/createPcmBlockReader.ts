@@ -42,12 +42,21 @@ function measurePeak(source: ExportAudioSource, channelCount: number, sourceGain
     return peak;
 }
 
+/** The one over rule: scale a hot window down to full scale, unless the caller keeps its overs. */
+function resolveOverGain(peak: number, keepOvers = false): number {
+    if (keepOvers) {
+        return 1;
+    }
+    return peak > 1 ? 1 / peak : 1;
+}
+
 /** Whole-window gain, then bounded channel-major TPDF. Recreating a reader replays a supplied seed. */
 export function createPcmBlockReader(input: {
     source: ExportAudioSource;
     bitDepth: 16 | 24 | 32;
     dither?: PcmDitherOptions;
     channelLimit?: number;
+    keepOvers?: boolean;
 }) {
     const { source, bitDepth, channelLimit = source.numberOfChannels } = input;
     const channelCount = Math.min(channelLimit, source.numberOfChannels);
@@ -72,7 +81,7 @@ export function createPcmBlockReader(input: {
     } else {
         peak = measurePeak(source, channelCount, sourceGain);
     }
-    const gain = peak > 1 ? 1 / peak : 1;
+    const gain = resolveOverGain(peak, input.keepOvers);
     const dither = input.dither ?? { mode: 'tpdf' };
     const seed = dither.seed ?? Math.floor(Math.random() * 0x100000000);
     // Multiplication is modulo 2^32; imul avoids losing low bits on long windows.
