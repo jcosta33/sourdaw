@@ -1,6 +1,7 @@
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { loopStationCapturePort } from '#/modules/Transport/ports';
 import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 
 import { clipDragPreviewRef } from '../../../stores/clipDragPreviewRef';
@@ -336,6 +337,7 @@ describe('useTimelineInteractions', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        loopStationCapturePort.configure({ isRecordingEngaged: () => false });
         canvas = document.createElement('canvas');
         vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 1000, height: 500 } as any);
         canvasRef = { current: canvas };
