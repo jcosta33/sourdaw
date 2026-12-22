@@ -398,6 +398,7 @@ describe('one gain across a stem export', () => {
         exportNow();
 
         expect(await screen.findAllByText(/temporary space.*could not be used/i)).not.toHaveLength(0);
+        expect(screen.queryAllByText(/free some disk space/i)).toEqual([]);
         expect(render_.rendered).toEqual([]);
         expect(output.close).not.toHaveBeenCalled();
     });
@@ -408,10 +409,26 @@ describe('one gain across a stem export', () => {
         start([quiet(), loud()]);
         exportNow();
 
-        expect(await screen.findAllByText(/temporary (storage )?space/i)).not.toHaveLength(0);
+        expect(await screen.findAllByText(/temporary space.*free some disk space/i)).not.toHaveLength(0);
         await waitFor(() => expect(output.abort).toHaveBeenCalled());
         expect(output.close).not.toHaveBeenCalled();
         expect(storage.files()).toEqual([]);
+    });
+
+    it('succeeds when a temporary file cannot be removed after its stem was written', async () => {
+        const output = browserOutput(() => {
+            storage.controls.stuck = storage.files();
+        });
+        // The platform lets go once the archive is closed, so only the disposal that follows can remove it.
+        output.close.mockImplementation(async () => {
+            storage.controls.stuck = [];
+        });
+        start([quiet(), loud()]);
+        exportNow();
+
+        await finished(output);
+        expect(Object.values(output.entries()).map((bytes) => bytes.length)).toEqual([26_504, 26_504]);
+        await waitFor(() => expect(storage.files()).toEqual([]));
     });
 
     it('refuses before the first stem renders when the free space is too small', async () => {

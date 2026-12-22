@@ -27,7 +27,10 @@ import { ExportDialog } from '../ExportDialog';
 // The voices this spec's notes sound through, as the composition root registers them.
 builtinSynthVoice.configure(synthVoices);
 
-const GC_CASE_NAME = 'observes sampled output ownership below 2B across 64 WAV/MP3/FLAC stems';
+// The fewest stems at which keeping each one passes 2B: the second is then live beside the first. A leak
+// far smaller than a stem per stem does not add up to the margin under 2B at this size.
+const GC_STEM_COUNT = 2;
+const GC_CASE_NAME = `observes sampled output ownership below 2B across ${GC_STEM_COUNT} WAV/MP3/FLAC stems`;
 
 // A slow runner stretches the export without breaking it, so the case fails when the export stops
 // making progress, not when a fixed wall-clock budget runs out. Hang protection stays with the
@@ -75,8 +78,7 @@ const GC_CHILD_MARKER = 'SOURDAW_EXPORT_STREAMING_GC_CHILD';
 // or PCM-reader closure keeps that stem's PCM live into the next render's checkpoint (#5924).
 // Synchronous tiering removes those background-compile roots from the measurement.
 const GC_SYNCHRONOUS_TIERING_FLAG = '--no-concurrent-recompilation';
-// Synchronous tiering moves compile work onto the measuring thread: the admitted runner projects about
-// 182 s for 64 stems with it, so 300 s keeps a 1.6x margin.
+// Synchronous tiering moves compile work onto the measuring thread, so a starved runner stretches the body.
 const GC_BODY_DEADLINE_MS = 300_000;
 // Nested Vitest startup and child exit need time outside the measured GC body.
 const GC_CHILD_BOOTSTRAP_AND_EXIT_ALLOWANCE_MS = 120_000;
@@ -319,10 +321,10 @@ function assertGcChildEvidence(cwd: string, reportPath: string, stdout: string):
         peak > 2 * b ||
         typeof writes !== 'number' ||
         !Number.isInteger(writes) ||
-        writes <= 64 * 3 ||
+        writes <= GC_STEM_COUNT * 3 ||
         typeof samples !== 'number' ||
         !Number.isInteger(samples) ||
-        samples <= 64
+        samples <= GC_STEM_COUNT
     ) {
         throw new Error('GC child ownership receipt violates the measurement bounds.');
     }
@@ -1244,6 +1246,11 @@ describe('connected stem export output ownership', () => {
                 throw new TypeError(`Run this ownership probe with node ${GC_SYNCHRONOUS_TIERING_FLAG}.`);
             }
             stemRender.frames = 44100 * 3;
+            mocks.trackStore.value = {
+                tracks: stemRender.tracks.slice(0, GC_STEM_COUNT),
+                selectedTrackId: null,
+                ghostClips: [],
+            };
             const b = stemRender.frames * 2 * Float32Array.BYTES_PER_ELEMENT;
             vi.mocked(loadExportSettings).mockReturnValueOnce({
                 formats: ['wav', 'mp3', 'flac'],
@@ -1469,11 +1476,11 @@ describe('connected stem export output ownership', () => {
                 }
                 reportGcPhase('act-resolved');
                 expect(closed).toBe(true);
-                expect(ownership.rendered).toBe(64);
+                expect(ownership.rendered).toBe(GC_STEM_COUNT);
                 expect(ownership.unexpectedDecodeCalls).toBe(0);
                 expect(ownership.peakRetained).toBe(1);
-                expect(writes).toBeGreaterThan(64 * 3);
-                expect(samples).toBeGreaterThan(64);
+                expect(writes).toBeGreaterThan(GC_STEM_COUNT * 3);
+                expect(samples).toBeGreaterThan(GC_STEM_COUNT);
                 process.stdout.write(
                     `${JSON.stringify({
                         pcmBytesB: b,

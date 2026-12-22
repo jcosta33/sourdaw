@@ -143,6 +143,37 @@ describe('createStemSet', () => {
         expect(names).toEqual(['kick', 'snare']);
     });
 
+    /** Ten stereo stems of 3125 s at 48 kHz, 12 GB of float PCM: more than the browser's capped figure. */
+    async function planTwelveGigabytes(available: number): Promise<void> {
+        storage.controls.estimate = async () => ({ quota: 5000 + available, usage: 5000 });
+        const set = createStemSet({
+            deliveries: [{ formats: ['wav'], bitDepth: 16, normalization: 'off' }],
+            layOut: () => [{ ...at48k, formats: ['wav'], bitDepth: 16 }],
+            write: async () => {},
+            checkCancelled: () => {},
+        });
+        try {
+            await set.plan({ stemCount: 10, frameCount: 150_000_000, channelCount: 2 });
+        } finally {
+            await set.dispose();
+        }
+    }
+
+    it.each([10 * 1024 ** 3, 10 * 1024 ** 3 - 1024 ** 2, 10 * 1024 ** 3 + 1024 ** 2])(
+        'does not refuse on the browser cap of %d available bytes',
+        async (available) => {
+            await expect(planTwelveGigabytes(available)).resolves.toBeUndefined();
+        }
+    );
+
+    it.each([
+        ['5.4 GB', 5 * 1024 ** 3],
+        ['11.8 GB', 11 * 1024 ** 3],
+        ['10.7 GB', 10 * 1024 ** 3 - 1024 ** 2 - 1],
+    ])('refuses a set of 12 GB when %s is available', async (described, available) => {
+        await expect(planTwelveGigabytes(available)).rejects.toThrow(`needs 12.0 GB and ${described} is available`);
+    });
+
     it('sweeps the other leftovers when one cannot be removed', async () => {
         const stuck = 'stem-spool-00000000-0000-4000-8000-000000000001-0.pcm';
         await storage.seed(stuck);
@@ -173,7 +204,9 @@ describe('createStemSet', () => {
             ])
         );
         const named = highest.get(layout)!;
-        for (const [other, peak] of [...highest].filter(([name]) => name !== layout)) {
+        const others = new Map(highest);
+        others.delete(layout);
+        for (const [other, peak] of others) {
             expect(named, `${layout} over ${other}`).toBeGreaterThan(peak + 0.01);
         }
 

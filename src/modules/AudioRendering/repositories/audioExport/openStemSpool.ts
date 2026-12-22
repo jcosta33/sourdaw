@@ -9,9 +9,11 @@ const CHUNK_FRAMES = 65_536;
 
 function unavailable(cause: unknown): Error {
     const reason = cause instanceof Error || cause instanceof DOMException ? ` (${cause.message})` : '';
-    return new Error(`${NO_STEM_SPOOL_SPACE}, and it could not be used${reason}. Free some disk space and try again.`, {
-        cause,
-    });
+    let advice = '';
+    if (cause instanceof DOMException && cause.name === 'QuotaExceededError') {
+        advice = ' Free some disk space and try again.';
+    }
+    return new Error(`${NO_STEM_SPOOL_SPACE}, and it could not be used${reason}.${advice}`, { cause });
 }
 
 /** Resolves once the lock is held; the returned function gives it back. */

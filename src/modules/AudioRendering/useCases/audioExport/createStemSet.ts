@@ -1,3 +1,5 @@
+import { logger } from '#/infra/logger/appLogger';
+
 import { type ExportAudioSource } from '../../models/ExportAudioSource';
 import { keepsOvers } from '../../repositories/audioEncoders/keepsOvers';
 import { assertStemSpoolSpace } from '../../repositories/audioExport/assertStemSpoolSpace';
@@ -102,7 +104,12 @@ export function createStemSet(input: {
                 input.checkCancelled();
                 const source = await spooled.read();
                 await input.write({ ...source, setPeak }, stem);
-                await spooled.remove();
+                try {
+                    await spooled.remove();
+                } catch (error) {
+                    // The stem is written; disposal tries the file again, and the sweep after that.
+                    logger.debug(`Temporary file of stem ${stem.name} was not removed`, error);
+                }
             }
         },
         async dispose(): Promise<void> {

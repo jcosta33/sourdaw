@@ -10,6 +10,13 @@ function describeBytes(bytes: number): string {
     return `${Math.round(bytes / 1e3)} kB`;
 }
 
+/**
+ * Chromium reports a quota of usage plus at most 10 GiB, whatever the disk holds, so an available amount
+ * of about that size says nothing about the free space.
+ */
+const CAPPED_AVAILABLE_BYTES = 10 * 1024 ** 3;
+const CAPPED_TOLERANCE_BYTES = 1024 ** 2;
+
 /** Refuse up front a set that cannot fit. Without an estimate, a full disk still fails the write. */
 export async function assertStemSpoolSpace(samples: number): Promise<void> {
     if (!('storage' in navigator) || typeof navigator.storage.estimate !== 'function') {
@@ -21,7 +28,8 @@ export async function assertStemSpoolSpace(samples: number): Promise<void> {
     }
     const needed = samples * STEM_SPOOL_BYTES_PER_SAMPLE;
     const available = Math.max(0, quota - usage);
-    if (needed > available) {
+    const isCapped = Math.abs(available - CAPPED_AVAILABLE_BYTES) <= CAPPED_TOLERANCE_BYTES;
+    if (needed > available && !isCapped) {
         throw new Error(
             `${NO_STEM_SPOOL_SPACE}. This export needs ${describeBytes(needed)} and ${describeBytes(available)} is available.`
         );
