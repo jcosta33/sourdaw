@@ -37,15 +37,16 @@ export async function loadOrTakeHeldInstance(request: HeldOrFreshLoad): Promise<
     if (heldLoad !== null) {
         return heldLoad;
     }
-    let loadPluginId = load.loadPluginId;
+    let { loadPluginId, foundElsewhere } = load;
     function retryBySecondId(error: unknown): string | undefined {
         const secondLoadId = readSecondLoadId(request);
         if (secondLoadId !== undefined) {
             logger.warn(`External plugin ${device.pluginId} did not load by its saved id: ${String(error)}`);
             loadPluginId = secondLoadId;
+            foundElsewhere = true;
         }
         return secondLoadId;
     }
     const instance = await loadPlugin(loadPluginId, device.instanceId, identity, retryBySecondId);
-    return { instance, loadPluginId, portableId: load.portableId };
+    return { instance, loadPluginId, portableId: load.portableId, foundElsewhere };
 }

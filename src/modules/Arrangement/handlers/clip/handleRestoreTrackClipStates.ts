@@ -96,9 +96,9 @@ function deviceStateMatches(
  * silent and costs the whole stack.
  *
  * Skipping the comparison is only sound *because* the write skips the fields too. It
- * cannot be made sound by the save path: `captureExternalPluginStates` compares each
- * host read against `capturedNativePluginStateCache` — this peer's own last read —
- * and skips before it ever looks at the store, so a chunk rolled back in the store
+ * cannot be made sound by the save path: `captureExternalPluginStates` commits nothing
+ * over a differing stored chunk when `capturedNativePluginStateCache` — this peer's own
+ * last read — already holds the host's answer, so a chunk rolled back in the store
  * alone is never re-committed and reaches disk stale.
  */
 function deviceMatches(live: Device, expected: DeviceSnapshot): boolean {

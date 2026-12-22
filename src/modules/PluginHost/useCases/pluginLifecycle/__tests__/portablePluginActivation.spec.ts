@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
     getPluginStateRepo: vi.fn<(instanceId: string) => Promise<Uint8Array>>(),
     warn: vi.fn<(message: string) => void>(),
     unloadPluginRepo: vi.fn<(instanceId?: string) => Promise<unknown>>(),
+    notify: vi.fn<(message: string, kind: string) => void>(),
 }));
 
 vi.mock('../../../repositories/pluginBridge/loadPlugin', () => ({ loadPlugin: mocks.loadPluginRepo }));
@@ -27,7 +28,7 @@ vi.mock('../../../repositories/pluginBridge/setPluginState', () => ({ setPluginS
 vi.mock('../../../repositories/pluginBridge/getPluginState', () => ({ getPluginState: mocks.getPluginStateRepo }));
 vi.mock('../../../repositories/pluginBridge/unloadPlugin', () => ({ unloadPlugin: mocks.unloadPluginRepo }));
 vi.mock('#/infra/logger/appLogger', () => ({ logger: { warn: mocks.warn } }));
-vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notify }));
 
 // base64 'c2F2ZWQ=' decodes to the bytes of "saved".
 const SAVED_CHUNK = 'c2F2ZWQ=';
@@ -120,21 +121,68 @@ describe('activating a plugin by its portable id', () => {
         return mocks.setPluginStateRepo.mock.calls.map(([, state]) => state);
     }
 
-    it('restores the saved chunk, not another plugin’s unsaved edits, once the named plugin is found', async () => {
-        scan(ScannedPluginDummy.create({ id: SAVED_ID, ...OTHER_PLUGIN }));
+    it('restores the saved chunk and names the stand-in whose edits the original found elsewhere cannot take', async () => {
+        const standIn = ScannedPluginDummy.create({ id: SAVED_ID, name: 'Other Reverb', ...OTHER_PLUGIN });
+        scan(standIn);
+        await activate({ stateChunk: SAVED_CHUNK });
+        await removeWithUnsavedEdits();
+        scan(standIn, ScannedPluginDummy.create({ id: 'path-hash-new' }));
+
+        await activate({ stateChunk: SAVED_CHUNK });
+
+        expect(loadIds()).toEqual([SAVED_ID, 'path-hash-new']);
+        expect(restoredBytes()).toEqual([SAVED_BYTES]);
+        expect(mocks.notify.mock.calls).toEqual([
+            [
+                'Unsaved edits in Other Reverb could not be restored, because Big Reverb is loaded in its place.',
+                'warning',
+            ],
+        ]);
+    });
+
+    it('does not give a plugin found elsewhere edits that carry no portable id, and says so', async () => {
         await activate({ stateChunk: SAVED_CHUNK });
         await removeWithUnsavedEdits();
         scan(ScannedPluginDummy.create({ id: 'path-hash-new' }));
 
         await activate({ stateChunk: SAVED_CHUNK });
 
-        expect(loadIds()).toEqual([SAVED_ID, 'path-hash-new']);
         expect(restoredBytes()).toEqual([SAVED_BYTES]);
+        expect(mocks.notify.mock.calls).toEqual([
+            [
+                'Unsaved edits in another plugin could not be restored, because Big Reverb is loaded in its place.',
+                'warning',
+            ],
+        ]);
+    });
+
+    it('gives a moved plugin its held edits when it loads by its descriptor id with no scanned row', async () => {
+        scan(ScannedPluginDummy.create({ id: SAVED_ID }));
+        await activate({ stateChunk: SAVED_CHUNK });
+        await removeWithUnsavedEdits();
+        scan();
+        mocks.loadPluginRepo.mockRejectedValueOnce(new Error('not in registry'));
+
+        await activate({ stateChunk: SAVED_CHUNK });
+
+        expect(loadIds()).toEqual([SAVED_ID, SAVED_ID, 'com.vendor.reverb']);
+        expect(restoredBytes()).toEqual([LIVE_BYTES]);
+    });
+
+    it('gives the edits to the named plugin when the saved id is its descriptor id and they carry no portable id', async () => {
+        const saved = { pluginId: 'com.vendor.reverb', stateChunk: SAVED_CHUNK };
+        await activate(saved);
+        await removeWithUnsavedEdits();
+        scan(ScannedPluginDummy.create({ id: 'path-hash-new' }));
+
+        await activate(saved);
+
+        expect(loadIds()).toEqual(['com.vendor.reverb', 'path-hash-new']);
+        expect(restoredBytes()).toEqual([LIVE_BYTES]);
     });
 
     it.each([
         ['the same plugin moved to a new path', [{ id: SAVED_ID }], [{ id: 'path-hash-new' }]],
-        ['no row was known when the edits were made', [], [{ id: 'path-hash-new' }]],
         ['no row is known when it comes back', [{ id: SAVED_ID }], []],
     ])('keeps the unsaved edits when %s', async (_name, before, after) => {
         scan(...before.map((row) => ScannedPluginDummy.create(row)));
@@ -147,7 +195,33 @@ describe('activating a plugin by its portable id', () => {
         expect(restoredBytes()).toEqual([LIVE_BYTES]);
     });
 
-    it('keeps the producer of edits removed again while they were being restored', async () => {
+    it('gives the edits to another plugin now at the saved path', async () => {
+        scan(ScannedPluginDummy.create({ id: SAVED_ID }));
+        await activate({ stateChunk: SAVED_CHUNK });
+        await removeWithUnsavedEdits();
+        scan(ScannedPluginDummy.create({ id: SAVED_ID, ...OTHER_PLUGIN }));
+
+        await activate({ stateChunk: SAVED_CHUNK });
+
+        expect(restoredBytes()).toEqual([LIVE_BYTES]);
+    });
+
+    it('says so when the plugin with another descriptor id refuses the unsaved edits', async () => {
+        scan(ScannedPluginDummy.create({ id: SAVED_ID }));
+        await activate({ stateChunk: SAVED_CHUNK });
+        await removeWithUnsavedEdits();
+        scan(ScannedPluginDummy.create({ id: SAVED_ID, ...OTHER_PLUGIN }));
+        mocks.setPluginStateRepo.mockRejectedValueOnce(new Error('state refused'));
+
+        await activate({ stateChunk: SAVED_CHUNK });
+
+        expect(mocks.notify).toHaveBeenCalledWith(
+            'Unsaved edits in Big Reverb could not be restored after the plugin was reloaded.',
+            'warning'
+        );
+    });
+
+    it('gives edits removed again mid-restore to the plugin now at the saved path', async () => {
         scan(ScannedPluginDummy.create({ id: SAVED_ID }));
         await activate();
         await removeWithUnsavedEdits();
@@ -164,7 +238,7 @@ describe('activating a plugin by its portable id', () => {
 
         await activate({ portableId: undefined, stateChunk: SAVED_CHUNK });
 
-        expect(restoredBytes()).toEqual([SAVED_BYTES]);
+        expect(restoredBytes()).toEqual([LIVE_BYTES]);
     });
 
     it('loads a moved plugin under its new path id and restores its saved state', async () => {
@@ -178,7 +252,11 @@ describe('activating a plugin by its portable id', () => {
 
     it('restores unsaved edits carried under the project id when a rescan changed the load id', async () => {
         scan(ScannedPluginDummy.create({ id: 'path-hash-new' }));
-        carriedExternalPluginStates.set(INSTANCE, { pluginId: SAVED_ID, stateChunk: SAVED_CHUNK });
+        carriedExternalPluginStates.set(INSTANCE, {
+            pluginId: SAVED_ID,
+            portableId: PORTABLE_ID,
+            stateChunk: SAVED_CHUNK,
+        });
 
         await activate();
 

@@ -1,6 +1,11 @@
 import { buildPortablePluginId } from './buildPortablePluginId';
 import { isSupportedPluginFormat } from './supportedPluginFormats';
 
+/** Whether the saved id names this row, by its row id or its descriptor id. */
+export function isRowAtSavedId(plugin: { id: string; descriptor_id?: string }, savedId: string): boolean {
+    return plugin.id === savedId || plugin.descriptor_id === savedId;
+}
+
 /** The rows the saved id names: by row id first, then by descriptor id. */
 function rowsAtSavedId<TPlugin extends { id: string; descriptor_id?: string }>(
     plugins: readonly TPlugin[],
@@ -11,7 +16,7 @@ function rowsAtSavedId<TPlugin extends { id: string; descriptor_id?: string }>(
     }
     return [
         ...plugins.filter((plugin) => plugin.id === savedId),
-        ...plugins.filter((plugin) => plugin.id !== savedId && plugin.descriptor_id === savedId),
+        ...plugins.filter((plugin) => plugin.id !== savedId && isRowAtSavedId(plugin, savedId)),
     ];
 }
 

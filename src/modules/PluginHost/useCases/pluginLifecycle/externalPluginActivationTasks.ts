@@ -15,11 +15,12 @@ export type ExternalPluginActivationResult =
     | { status: 'active'; attachment?: 'pending' }
     | { status: 'failed'; stage: 'load' | 'attach' | 'restore'; reason: string };
 
-/** A loaded instance not yet published, with the id it was asked for by and its scanned portable id. */
+/** A loaded instance not yet published, with the id it was asked for by, its scanned portable id and how it was found. */
 export type HeldPluginLoad = Readonly<{
     instance: PluginInstance;
     loadPluginId: string;
     portableId?: string;
+    foundElsewhere: boolean;
 }>;
 
 export type HostedAdoptionWitness = {
