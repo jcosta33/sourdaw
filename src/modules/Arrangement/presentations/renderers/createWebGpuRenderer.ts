@@ -122,8 +122,10 @@ const TAKE_QUADS = 5;
 // Floats per text vertex: xy (2) + uv (2) = 4
 const FLOATS_PER_TEXT_VERTEX = 4;
 const FLOATS_PER_TEXT_QUAD = VERTICES_PER_QUAD * FLOATS_PER_TEXT_VERTEX;
-// One quad per visible label.
-const MAX_LABELS = 512;
+// One quad per visible label. Lane text has its own allowance, so it takes no name from a clip.
+const MAX_LANE_LABELS = 128;
+const MAX_CLIP_LABELS = 512;
+const MAX_LABELS = MAX_LANE_LABELS + MAX_CLIP_LABELS;
 
 type FrameSize = { width: number; height: number; dpr: number };
 
@@ -496,9 +498,10 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
             // Labels are collected while the rects are written, and composited between them.
             let textOffset = 0;
             const labelBindGroups: GPUBindGroup[] = [];
+            let labelLimit = MAX_LANE_LABELS;
 
             const addLabel: AddTimelineLabel = (text, font, fill, xCssPx, baselineYCssPx, maxWidthCssPx) => {
-                if (labelBindGroups.length >= MAX_LABELS) {
+                if (labelBindGroups.length >= labelLimit) {
                     return;
                 }
                 const label = labelCache.acquire({ text, font, fill, maxWidthCssPx, dpr });
@@ -543,6 +546,7 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
 
             const backgroundQuads = batch.count;
             const laneLabels = labelBindGroups.length;
+            labelLimit = laneLabels + MAX_CLIP_LABELS;
 
             let waveformBins = 0;
             for (const row of getClipRows(model, dpr, h)) {
@@ -599,6 +603,7 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
 
             automation.drawEnvelopes(ceiling - reservedQuads - clipQuads);
             batch.limitTo(ceiling);
+            labelLimit = MAX_LABELS;
             drawTakeLanes(batch, model, palette, size, addLabel);
             const overlayQuads = batch.count;
             drawPlayhead(batch, model, palette, size);

@@ -517,7 +517,7 @@ describe('drawClip (Coordinate Conventions)', () => {
 });
 
 describe('drawClip outlines and names', () => {
-    type Stroke = { color: string; dash: number[]; box: number[] };
+    type Stroke = { color: string; dash: number[]; box: number[]; alpha: number };
 
     const recording_ctx = () => {
         const strokes: Stroke[] = [];
@@ -546,13 +546,16 @@ describe('drawClip outlines and names', () => {
                 dash = next;
             }),
             stroke: vi.fn(() => {
-                strokes.push({ color: ctx.strokeStyle, dash, box });
+                strokes.push({ color: ctx.strokeStyle, dash, box, alpha: ctx.globalAlpha });
             }),
             fillText: vi.fn((text: string) => {
                 texts.push({ text, color: ctx.fillStyle, alpha: ctx.globalAlpha });
             }),
+            arc: vi.fn(),
         };
-        return { ctx: ctx as unknown as CanvasRenderingContext2D, strokes, texts };
+        const state = () => ({ alpha: ctx.globalAlpha, dash, dashOffset: ctx.lineDashOffset });
+        const gradients = ctx.createLinearGradient;
+        return { ctx: ctx as unknown as CanvasRenderingContext2D, strokes, texts, state, gradients };
     };
     // Beats 2 to 6 at 25 px a beat on a 40 px row at y 0: the body is x 50, y 2, 100 by 36.
     const clip_of = (overrides: Partial<ClipRenderModel>) =>
@@ -582,6 +585,44 @@ describe('drawClip outlines and names', () => {
 
         const dashed = strokes.filter((stroke) => stroke.dash.length > 0);
         expect(dashed.map((stroke) => stroke.box)).toEqual([[50, 2, 100, 36]]);
+    });
+
+    it.each([{ isLinkedInstance: true }, { generating: true }])(
+        'leaves the canvas opaque and undashed after %o on a muted track',
+        (kind) => {
+            const { ctx, state } = recording_ctx();
+
+            drawClip(ctx, clip_of(kind), selected, 0, 40, true, 1000);
+
+            expect(state()).toEqual({ alpha: 1, dash: [], dashOffset: 0 });
+        }
+    );
+
+    it('keeps the body gradient for the next draw of the same clip', () => {
+        const { ctx, gradients } = recording_ctx();
+
+        drawClip(ctx, clip_of({}), create_test_model(), 0, 40);
+        drawClip(ctx, clip_of({}), create_test_model(), 0, 40);
+
+        expect(gradients).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+        // 32 px a beat: seams 16 px apart are dashed, those 8 px apart are solid at half the alpha.
+        { loopLength: 0.5, dash: [3, 3], alpha: 1, seams: 7 },
+        { loopLength: 0.25, dash: [], alpha: 0.5, seams: 15 },
+    ])('strokes loop seams $loopLength beats apart with dash $dash', ({ loopLength, dash, alpha, seams }) => {
+        const { ctx, strokes } = recording_ctx();
+        const model = create_test_model({ pixelsPerBeat: 32 });
+
+        drawClip(ctx, clip_of({ loopEnabled: true, loopLength }), model, 0, 40);
+
+        // One stroke of placeholder bars, then the seams, then the loop icon's two.
+        const drawn = strokes.slice(1, -2);
+        expect(drawn).toHaveLength(seams);
+        expect(drawn.every((stroke) => stroke.alpha === alpha)).toBe(true);
+        expect(drawn[0]?.dash).toEqual(dash);
+        expect(strokes.at(-1)?.alpha).toBe(1);
     });
 
     it('fades the generating name on a muted track once, by its ink', () => {

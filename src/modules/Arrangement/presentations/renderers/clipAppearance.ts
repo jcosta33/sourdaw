@@ -14,6 +14,8 @@ export const INLINE_BACKDROP_ALPHA = 0.5;
 export const RESIZE_HANDLE_ALPHA = 0.8;
 /** Loop seams closer than this would fill the clip solid. */
 export const MIN_SEAM_SPACING_CSS_PX = 4;
+export const SEAM_DASH_CSS_PX = 3;
+const SOLID_SEAM_SPACING_CSS_PX = 16;
 
 const MUTED_CLIP_BODY_ALPHA = 0.38;
 const GHOST_BODY_ALPHA = 0.4;
@@ -48,6 +50,15 @@ export function clipBodyAlpha(clip: ClipRenderModel): number {
 
 export function clipDisplayName(clip: ClipRenderModel): string {
     return clip.isLinkedInstance ? `⧉ ${clip.name}` : clip.name;
+}
+
+/**
+ * A loop seam is dashed, dash and gap alike, unless seams stand close: then it is one solid mark,
+ * which costs one quad however tall the row, at the share of the alpha that lays down the same ink.
+ */
+export function seamStroke(spacingCssPx: number): { solid: boolean; alphaShare: number } {
+    const solid = spacingCssPx < SOLID_SEAM_SPACING_CSS_PX;
+    return { solid, alphaShare: solid ? 0.5 : 1 };
 }
 
 /** How far inside its edge a clip's dashed outline runs: clear of the selection ring if it has one. */

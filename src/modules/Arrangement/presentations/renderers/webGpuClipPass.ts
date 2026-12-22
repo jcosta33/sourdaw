@@ -29,6 +29,8 @@ import {
     MIN_SEAM_SPACING_CSS_PX,
     outlineInset,
     RESIZE_HANDLE_ALPHA,
+    SEAM_DASH_CSS_PX,
+    seamStroke,
     SELECTION_RING_CSS_PX,
     waveformGeometry,
 } from './clipAppearance';
@@ -326,10 +328,23 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         const loopLength = clip.loopLength ?? clipLength;
         const spacing = loopLength * model.pixelsPerBeat * dpr;
         if (loopLength > 0 && loopLength < clipLength && spacing >= MIN_SEAM_SPACING_CSS_PX * dpr) {
+            const stroke = seamStroke(spacing / dpr);
+            const dash = SEAM_DASH_CSS_PX * dpr;
+            // A solid seam is a single dash the height of the clip.
+            const length = stroke.solid ? box.bottom - box.top : dash;
             const first = Math.max(1, Math.floor(-box.left / spacing));
             for (let seam = first; box.left + seam * spacing < Math.min(box.right, width); seam++) {
                 const x = box.left + seam * spacing;
-                dashedColumn(x, box.top, box.bottom, dpr, 3 * dpr, 6 * dpr, ink.content, alpha);
+                dashedColumn(
+                    x,
+                    box.top,
+                    box.bottom,
+                    dpr,
+                    length,
+                    length + dash,
+                    ink.content,
+                    alpha * stroke.alphaShare
+                );
             }
         }
 
@@ -381,7 +396,7 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
 
     /**
      * The notes, waveform or placeholder bars of a clip. One that does not fit what its kind has
-     * left is left out whole, and later, smaller ones may still fit.
+     * left is cut there, keeping what it drew first, and later clips of that kind get nothing.
      */
     function drawGivableContent(
         clip: ClipRenderModel,
@@ -413,9 +428,6 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
             drawWaveform(clip, clip.audioBufferId, buffer, box, ink, trackTop, trackHeight, alpha);
         } else {
             drawHintBars(box, ink, trackTop, trackHeight, alpha);
-        }
-        if (allowed && batch.dropped) {
-            batch.rewind(start);
         }
         used[kind] += batch.count - start;
         if (allowed) {

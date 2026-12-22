@@ -2813,14 +2813,17 @@ describe('createWebGpuRenderer vertex budget', () => {
         ];
     };
 
+    // `quads` is the whole frame: all of it when it fits, else exactly the ceiling, since what does
+    // not fit is cut where the room ends.
     it.each([
-        { ceiling: 1000, first: true, second: true, notes: 10, hints: 80 },
-        { ceiling: 400, first: true, second: true, notes: 10, hints: 0 },
-        { ceiling: 300, first: true, second: false, notes: 10, hints: 0 },
-        { ceiling: 145, first: false, second: false, notes: 0, hints: 0 },
+        { ceiling: 1000, first: 198, second: 198, notes: 10, hints: 80, quads: 625 },
+        { ceiling: 400, first: 100, second: 100, notes: 10, hints: 51, quads: 400 },
+        { ceiling: 300, first: 100, second: 51, notes: 10, hints: 0, quads: 300 },
+        { ceiling: 175, first: 26, second: 0, notes: 10, hints: 0, quads: 175 },
+        { ceiling: 145, first: 0, second: 0, notes: 6, hints: 0, quads: 145 },
     ])(
-        'under a ceiling of $ceiling quads gives up placeholder bars, then waveforms, then notes',
-        async ({ ceiling, first, second, notes, hints }) => {
+        'under a ceiling of $ceiling quads cuts placeholder bars first, then waveforms, then notes',
+        async ({ ceiling, first, second, notes, hints, quads }) => {
             const { draw } = await renderer_on(400, 200, ceiling);
 
             const rects = draw(mixed_rows());
@@ -2834,8 +2837,9 @@ describe('createWebGpuRenderer vertex budget', () => {
                         rect.y1 >= row * 40 &&
                         rect.y2 <= (row + 1) * 40
                 );
-            expect(in_row(0, 1).length > 0).toBe(first);
-            expect(in_row(1, 1).length > 0).toBe(second);
+            expect(rects).toHaveLength(quads);
+            expect(in_row(0, 1)).toHaveLength(first);
+            expect(in_row(1, 1)).toHaveLength(second);
             expect(in_row(2, 1)).toHaveLength(notes);
             expect(in_row(3, HINT_BAR_ALPHA)).toHaveLength(hints);
             // Kept however little room there is: every body and the fade.
@@ -2861,6 +2865,66 @@ describe('createWebGpuRenderer vertex budget', () => {
 
         const bars = rects_in(rects, content_ink('#336699'), HINT_BAR_ALPHA);
         expect(bars).toHaveLength(80);
+    });
+
+    it('keeps the takes of a visible row and the playhead past the ceiling', async () => {
+        const takes = [0, 1].map((index) => ({
+            id: `take-${index}`,
+            clipId: 'c',
+            name: `take-${index}`,
+            startBeat: 0,
+            endBeat: 4,
+            selected: false,
+        }));
+        mocks.takeLanes = { lanes: [{ id: 'lane', trackId: 'row-0', takes, activeCompRegions: [] }] };
+        const { draw } = await renderer_on(400, 200, 300);
+
+        const rects = draw(mixed_rows());
+
+        expect(rects.filter((rect) => Math.abs(rect.alpha - TAKE_FILL_ALPHA.unselected) < 1e-6)).toHaveLength(2);
+        // The line and the head.
+        expect(rects_in(rects, readTimelinePalette().lit.rgba, 1)).toHaveLength(2);
+    });
+
+    const text_quads = (handles: WebGpuMockHandles): number => (handles.textQuadWrites.at(-1)?.length ?? 0) / 24;
+
+    it('draws each clip name once past the ceiling, as under it', async () => {
+        const roomy = await renderer_on(400, 200);
+        roomy.draw(mixed_rows());
+        const names = text_quads(roomy.handles);
+
+        const tight = await renderer_on(400, 200, 175);
+        tight.draw(mixed_rows());
+
+        expect(names).toBeGreaterThanOrEqual(4);
+        expect(text_quads(tight.handles)).toBe(names);
+    });
+
+    it('rings the selected clip past the ceiling', async () => {
+        const { draw } = await renderer_on(400, 200, 175);
+
+        const rects = draw(mixed_rows(), { selectedClipIds: ['first'] });
+
+        const ring = rects_in(rects, readTimelinePalette().lit.rgba, 1);
+        expect(ring).toContainEqual(expect.objectContaining({ x1: 0, y1: 2, x2: 400, y2: 3.5 }));
+    });
+
+    it('gives lane text slots of its own, so clip names keep all 512', async () => {
+        const { handles, draw } = await renderer_on(1600, 640);
+        const clips = Array.from({ length: 520 }, (_, index) => {
+            const startBeat = (index % 40) * 0.4;
+            return full_width_clip(`name-${index}`, { startBeat, endBeat: startBeat + 0.4, audioBufferId: undefined });
+        });
+        const named = Array.from({ length: 13 }, (_, row) => ({
+            ...one_clip_track(row, 40, clips[0]!),
+            clips: clips.slice(row * 40, (row + 1) * 40),
+        }));
+        const empty = [13, 14].map((row) => ({ ...one_clip_track(row, 40, clips[0]!), clips: [] }));
+
+        draw([...named, ...empty], { pixelsPerBeat: 100 });
+
+        // Two lines on each empty row, then 512 of the 520 names.
+        expect(text_quads(handles)).toBe(4 + 512);
     });
 });
 
@@ -2929,6 +2993,27 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
                 expect(rect.y1).toBeGreaterThanOrEqual(3.5);
                 expect(rect.y2).toBeLessThanOrEqual(36.5);
             }
+        }
+    );
+
+    it.each([
+        // 32 px a beat on a 400 px canvas. Seams 16 px apart: 24 of them, six dashes down 36 px.
+        { loopLength: 0.5, alpha: 1, height: 3, quads: 24 * 6 },
+        // Seams 8 px apart: 49 of them, each one solid quad.
+        { loopLength: 0.25, alpha: 0.5, height: 36, quads: 49 },
+    ])(
+        'draws loop seams $loopLength beats apart at alpha $alpha, $height px to a quad',
+        async ({ loopLength, alpha, height, quads }) => {
+            const clip = full_width_clip('c', { audioBufferId: undefined, loopEnabled: true, loopLength });
+            const view = { pixelsPerBeat: 32 };
+
+            const { rects } = await frame([one_clip_track(0, 40, clip)], view);
+
+            const seams = rects_in(rects, content_ink('#336699'), alpha).filter(
+                (rect) => rect.upright && Math.abs(rect.x2 - rect.x1 - 1) < 1e-3
+            );
+            expect(seams).toHaveLength(quads);
+            expect(Math.max(...seams.map((rect) => rect.y2 - rect.y1))).toBeCloseTo(height, 3);
         }
     );
 

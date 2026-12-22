@@ -33,6 +33,8 @@ import {
     MIN_SEAM_SPACING_CSS_PX,
     outlineInset,
     RESIZE_HANDLE_ALPHA,
+    SEAM_DASH_CSS_PX,
+    seamStroke,
     SELECTION_RING_CSS_PX,
     waveformGeometry,
 } from './clipAppearance';
@@ -239,9 +241,12 @@ const drawClipLoopMarkers = (
     }
     const visibleRight = (model.viewportEndBeat - model.viewportStartBeat) * pixelsPerBeat;
 
+    const stroke = seamStroke(loopPixels);
+    const alpha = ctx.globalAlpha;
+    ctx.globalAlpha = alpha * stroke.alphaShare;
     ctx.strokeStyle = color;
     ctx.lineWidth = 1;
-    ctx.setLineDash([3, 3]);
+    ctx.setLineDash(stroke.solid ? [] : [SEAM_DASH_CSS_PX, SEAM_DASH_CSS_PX]);
 
     let markerX = clipX + loopPixels;
     while (markerX < Math.min(clipX + clipW, visibleRight)) {
@@ -255,6 +260,7 @@ const drawClipLoopMarkers = (
     }
 
     ctx.setLineDash([]);
+    ctx.globalAlpha = alpha;
 
     drawLoopIcon(ctx, color, clipX, trackY, clipW, padding);
 };
