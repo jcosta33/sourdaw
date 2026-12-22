@@ -4,16 +4,17 @@ import { isExplicitCommandClause } from './groundingStrategies/isExplicitCommand
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { KIND_NOUNS, OWNER_PREPOSITIONS, protectionObjectForms, SKIP_VERBS } from './protectionObjectForms';
 import { protectionSlotContext } from './readProtectionSlotContext';
-import { selfClosingProtection } from './readSelfClosingProtection';
+import { CLAUSE_OPENING_PROTECT, selfClosingProtection } from './readSelfClosingProtection';
 import { refinementProtectionForms } from './refinementProtectionForms';
 
 /** Where an explicit protection clause sits in a request: the references it protects and how it was closed. */
 
 /**
  * The one definition of a protection verb, shared with the clip reader so the two cannot drift apart. `hold` is
- * left out because it also names a gate, delay or arpeggiator setting.
+ * left out because it also names a gate, delay or arpeggiator setting. `protect` is one only where it opens a clause,
+ * so a pattern built from this needs the `u` flag and reads the text before the verb.
  */
-export const PROTECTION_VERB = String.raw`(?:leave|leaving|keep|keeping|preserve|preserving|retain|retaining|protect|protecting|maintain|maintaining)`;
+export const PROTECTION_VERB = String.raw`(?:leave|leaving|keep|keeping|preserve|preserving|retain|retaining|${CLAUSE_OPENING_PROTECT}|maintain|maintaining)`;
 /**
  * The words that end a protection clause where an instruction opens (a bare `and` before one closes the slot). The
  * list is kept narrow on purpose: a word such as `return`, `loop` or `record` can be a noun member of a protection
@@ -556,12 +557,12 @@ function readCloserRange(closer: Closer | null): Range | null {
 type SlotReading = Omit<Slot, 'lead' | 'clause' | 'skipped'> & { skipped?: Range | null };
 
 /**
- * The slot a protection verb opens. With no closer, the verbs that protect their object by themselves ("protect the
- * Vocals and lower Guitar") close it up to a `while` clause; every other verb leaves it open.
+ * The slot a protection verb opens. With no closer, a verb that protects its object by itself where it opens a clause
+ * ("protect the Vocals and lower Guitar") closes it up to a `while` clause; otherwise the slot stays open.
  */
 function readVerbSlot(masked: string, piece: Piece, lead: NonNullable<Piece['lead']>): SlotReading {
     const closer = findLastListCloser(masked, lead.end, piece.end, lead.text);
-    if (closer === null && selfClosingProtection.isVerb(lead.text)) {
+    if (closer === null && selfClosingProtection.closesItself(masked, lead.end - lead.text.length)) {
         const end = selfClosingProtection.findObjectEnd(masked, lead.end, piece.end, {
             separators: OBJECT_SEPARATOR,
             opensInstruction: opensOwnInstruction,

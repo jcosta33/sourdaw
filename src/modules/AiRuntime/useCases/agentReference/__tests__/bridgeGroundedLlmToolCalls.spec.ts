@@ -91,6 +91,70 @@ function bridge(
     return bridgeGroundedLlmToolCalls({ calls, prompt, context, markerSignatures, sectionSignatures });
 }
 
+/** Compiles one command on the named track as a provider's batch does, then grounds what the compiler produced. */
+function bridgeCompiledTrackCommand(input: {
+    prompt: string;
+    revision: string;
+    track: ProjectTrack;
+    command: { name: string; arguments: Record<string, unknown> };
+    context: ProjectContext;
+}) {
+    const { prompt, revision, track, command, context } = input;
+    const compiled = compileArbitraryCommandList({
+        context,
+        revision,
+        calls: [
+            {
+                name: 'command.batch.propose',
+                arguments: {
+                    plan: {
+                        semantic: { classification: 'simple', uncertainty: [] },
+                        objective: prompt,
+                        constraints: [],
+                        scope: {
+                            targetIds: [track.id],
+                            targetRanges: [],
+                            protectedTargetIds: [],
+                            protectedRanges: [],
+                        },
+                        capabilityIds: [],
+                        assetIds: [],
+                        alternatives: [],
+                        validationStrategy: [],
+                        stoppingConditions: [],
+                    },
+                    list: {
+                        schemaVersion: 1,
+                        items: [
+                            {
+                                id: 'one-command',
+                                name: command.name,
+                                arguments: command.arguments,
+                                selector: {
+                                    targetArgument: 'trackId',
+                                    entity: 'track',
+                                    where: { name: track.name },
+                                    quantity: { unit: 'targets', exactly: 1 },
+                                },
+                            },
+                        ],
+                    },
+                },
+            },
+        ],
+    });
+    if (compiled.status !== 'accepted' || compiled.compilerEvidence === undefined) {
+        throw new Error(compiled.status === 'rejected' ? compiled.reason : 'Expected compiler evidence');
+    }
+    return bridgeGroundedLlmToolCalls({
+        calls: compiled.compilerEvidence.commands,
+        compilerEvidence: compiled.compilerEvidence,
+        context,
+        projectRevision: revision,
+        prompt,
+    });
+}
+
 describe('literal parallel compression bus', () => {
     const drums = createTrack({ id: 'bus-drums', name: 'Drum Bus', kind: 'bus' });
     const availableDeviceTypes = [{ id: 'builtin-compressor', name: 'Compressor' }];
@@ -5984,63 +6048,93 @@ describe('bridgeGroundedLlmToolCalls', () => {
         'turn the Guitar down 3 dB and hold',
         'set the gate hold value to fixed and turn the Guitar down 3 dB',
     ])('grounds a compiled batch beside a hold setting: %s', (prompt) => {
-        const compiled = compileArbitraryCommandList({
-            context: projectContext,
-            revision: 'revision-hold-setting',
-            calls: [
-                {
-                    name: 'command.batch.propose',
-                    arguments: {
-                        plan: {
-                            semantic: { classification: 'simple', uncertainty: [] },
-                            objective: prompt,
-                            constraints: [],
-                            scope: {
-                                targetIds: [guitar.id],
-                                targetRanges: [],
-                                protectedTargetIds: [],
-                                protectedRanges: [],
-                            },
-                            capabilityIds: [],
-                            assetIds: [],
-                            alternatives: [],
-                            validationStrategy: [],
-                            stoppingConditions: [],
-                        },
-                        list: {
-                            schemaVersion: 1,
-                            items: [
-                                {
-                                    id: 'lower-guitar',
-                                    name: 'setTrackGain',
-                                    arguments: { deltaDb: -3 },
-                                    selector: {
-                                        targetArgument: 'trackId',
-                                        entity: 'track',
-                                        where: { name: 'Guitar' },
-                                        quantity: { unit: 'targets', exactly: 1 },
-                                    },
-                                },
-                            ],
-                        },
-                    },
-                },
-            ],
-        });
-        if (compiled.status !== 'accepted' || compiled.compilerEvidence === undefined) {
-            throw new Error(compiled.status === 'rejected' ? compiled.reason : 'Expected compiler evidence');
-        }
-
-        const result = bridgeGroundedLlmToolCalls({
-            calls: compiled.compilerEvidence.commands,
-            compilerEvidence: compiled.compilerEvidence,
-            context: projectContext,
-            projectRevision: 'revision-hold-setting',
+        const result = bridgeCompiledTrackCommand({
             prompt,
+            revision: 'revision-hold-setting',
+            track: guitar,
+            command: { name: 'setTrackGain', arguments: { deltaDb: -3 } },
+            context: projectContext,
         });
 
         expect(result.rejections).toEqual([]);
         expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: guitar.id, deltaDb: -3 } }]);
+    });
+
+    describe('a purpose clause that names what the change is for', () => {
+        const drums = createTrack({ id: 'track-drums', name: 'Drums' });
+        const context = {
+            ...projectContext,
+            tracks: [...projectContext.tracks, drums],
+            availableDeviceTypes: [
+                { id: 'builtin-limiter', name: 'Limiter', parameters: [] },
+                { id: 'builtin-compressor', name: 'Compressor', parameters: [] },
+            ],
+        };
+        const limiterOnDrums = [{ type: 'addDevice', payload: { trackId: drums.id, deviceType: 'builtin-limiter' } }];
+        const limiterPrompts = [
+            'add a limiter to protect the Drums',
+            'add a limiter to the Drums to protect the Drums',
+            'add a limiter protecting the Drums',
+            'to protect the Drums, add a limiter to the Drums',
+            'add a limiter to the Drums, to protect the Drums',
+        ];
+
+        it.each(limiterPrompts)('adds the limiter a direct call proposes: %s', (prompt) => {
+            const result = bridge(
+                [{ name: 'addDevice', arguments: { trackId: drums.id, deviceType: 'builtin-limiter' } }],
+                prompt,
+                context
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual(limiterOnDrums);
+        });
+
+        it.each(limiterPrompts)('adds the limiter a compiled batch proposes: %s', (prompt) => {
+            const result = bridgeCompiledTrackCommand({
+                prompt,
+                revision: 'revision-purpose-clause',
+                track: drums,
+                command: { name: 'addDevice', arguments: { deviceType: 'builtin-limiter' } },
+                context,
+            });
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual(limiterOnDrums);
+        });
+
+        it('adds the compressor a direct call proposes to preserve its track', () => {
+            const result = bridge(
+                [{ name: 'addDevice', arguments: { trackId: vocals.id, deviceType: 'builtin-compressor' } }],
+                'add a compressor to preserve the Vocals',
+                context
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([
+                { type: 'addDevice', payload: { trackId: vocals.id, deviceType: 'builtin-compressor' } },
+            ]);
+        });
+
+        it('refuses a change to the track a clause-opening protect names', () => {
+            const lowerProtected = bridge(
+                [{ name: 'setTrackGain', arguments: { trackId: vocals.id, deltaDb: -2 } }],
+                'lower Guitar 2 dB, protecting the Vocals',
+                context
+            );
+            const addToProtected = bridge(
+                [{ name: 'addDevice', arguments: { trackId: drums.id, deviceType: 'builtin-limiter' } }],
+                'add a limiter to the Drums, protecting the Drums',
+                context
+            );
+
+            expect(lowerProtected.actions).toEqual([]);
+            expect(lowerProtected.rejections).toHaveLength(1);
+            expect(addToProtected.actions).toEqual([]);
+            expect(addToProtected.rejections.map((entry) => entry.reason)).toEqual([
+                'Request changes "Drums", which a protection in it leaves alone',
+            ]);
+        });
     });
 
     it('does not borrow a following leaving-unchanged qualifier into mix muteTrack grounding', () => {

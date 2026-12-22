@@ -376,4 +376,57 @@ describe('readExplicitProtections over protect, maintain and preserve', () => {
         expect(reading.protectedTrackIds).toEqual([]);
         expect(reading.unreadHeldClauses).toEqual(['maintain the Overall Level locked']);
     });
+
+    it.each([
+        'add a limiter to protect Guitar',
+        'add a limiter to protect the Drums',
+        'add a limiter to protect the Drums in the chorus',
+        'add a limiter to the Drums to protect the Drums',
+        'add a limiter protecting the Drums',
+        'add a compressor to preserve the Vocals',
+        'add a limiter that will protect the Drums',
+        'add a limiter so we can protect the Drums',
+        'add a limiter to help protect the Drums',
+        'add a limiter for protecting the Drums',
+        'to protect the Drums, add a limiter to the Drums',
+        'add a limiter to the Drums, to protect the Drums',
+        'in order to preserve the Drums, add a limiter to the Drums',
+        'lower Guitar 3 dB to protect the Vocals',
+        'add a limiter to protect the Drums at a fixed ceiling',
+    ])('"%s" states a purpose, which protects and refuses nothing', (prompt) => {
+        expect(readExplicitProtections(prompt, context)).toEqual(NOTHING);
+    });
+
+    it.each([
+        ['lower Guitar 2 dB to protect the mix, not the Keys', [keys.id]],
+        ['add a limiter to protect the Drums, Vocals stay locked', [vocals.id]],
+        ['add a limiter to protect the Drums and keep the Vocals unchanged', [vocals.id]],
+        ['keep the Vocals and solo protect unchanged', [vocals.id]],
+        ['lower Guitar 2 dB to keep the Vocals unchanged', [vocals.id]],
+        ['lower Guitar 2 dB to preserve the Vocals unchanged', [vocals.id]],
+    ])('"%s" protects exactly what stands beside the purpose', (prompt, protectedTrackIds) => {
+        const reading = readExplicitProtections(prompt, context);
+
+        expect(reading.protectedTrackIds).toEqual(protectedTrackIds);
+        expect(reading.protectedControls).toEqual([]);
+        expect(reading.unresolved).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+    });
+
+    it.each([
+        ['lower Guitar 2 dB and protect the Vocals', [vocals.id]],
+        ['lower Guitar 2 dB, protecting the Vocals', [vocals.id]],
+        ['lower Guitar 2 dB while preserving the Vocals', [vocals.id]],
+        ['lower Guitar 2 dB, and please protect the Vocals', [vocals.id]],
+        ['can you protect the Vocals and lower Guitar', [vocals.id]],
+        ['lower Guitar 2 dB - protect the Vocals', [vocals.id]],
+        ['lower Guitar 2 dB (protect the Vocals)', [vocals.id]],
+    ])('"%s" protects where the verb opens a clause', (prompt, protectedTrackIds) => {
+        const reading = readExplicitProtections(prompt, context);
+
+        expect(reading.protectedTrackIds).toEqual(protectedTrackIds);
+        expect(reading.protectedControls).toEqual([]);
+        expect(reading.unresolved).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+    });
 });

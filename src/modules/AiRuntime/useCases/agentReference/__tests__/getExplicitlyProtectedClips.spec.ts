@@ -110,6 +110,12 @@ describe('getExplicitlyProtectedClips', () => {
             ]);
         });
 
+        it('reads a closed clip protection beside a purpose clause', () => {
+            expect(
+                getExplicitClipProtection('rename Verse to protect the mix and keep Lead unchanged', context)
+            ).toEqual({ clips: [{ id: lead.id, name: lead.name }], complete: true });
+        });
+
         it('reads a request naming a hold time after "and" as complete with no clips', () => {
             expect(getExplicitClipProtection('set the gate attack and hold time to 5 ms', context)).toEqual({
                 clips: [],

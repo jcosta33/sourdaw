@@ -6,6 +6,7 @@ import { blankRanges } from './blankRanges';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { CONNECTIVE_WORDS, CONVENTIONAL_WORDS, protectionObjectForms } from './protectionObjectForms';
 import { PROTECTION_VERB, protectionSlots, type Range, type Slot } from './readProtectionSlots';
+import { courtesyWords } from './readSelfClosingProtection';
 import { refinementRequestReading } from './refinementRequestReading';
 import { resolveAgentReference } from './resolveAgentReference';
 
@@ -34,9 +35,6 @@ const protectionClauseStartPattern = new RegExp(String.raw`^${PROTECTION_VERB}\b
 const allProtectionVerbsPattern = new RegExp(String.raw`\b${PROTECTION_VERB}\b`, 'giu');
 const exclusionVerbPattern = /\b(?:excluding|except)\b/giu;
 const protectionClauseBoundaryPattern = new RegExp(protectionClauseBoundary, 'giu');
-// The courtesy words a request opens with ahead of its verb, any number in any order, joined by any run of
-// whitespace and punctuation, and nothing else.
-const courtesyWords = String.raw`(?:please|can\s+you|could\s+you|would\s+you|just|now|ok|okay|actually|also|hi|hey|hello|thanks|thank\s+you|kindly|sorry)`;
 const courtesySeparators = String.raw`[\s,.!…–—-]*`;
 const courtesyOpeningPattern = new RegExp(
     String.raw`^${courtesySeparators}(?:${courtesyWords}(?![\p{L}\p{N}'])${courtesySeparators})*$`,

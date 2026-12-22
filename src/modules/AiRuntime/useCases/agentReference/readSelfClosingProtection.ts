@@ -1,13 +1,30 @@
 import { CONNECTIVE_WORDS } from './protectionObjectForms';
 
+// The courtesy words a request opens with ahead of its verb, any number in any order, joined by any run of
+// whitespace and punctuation, and nothing else.
+export const courtesyWords = String.raw`(?:please|can\s+you|could\s+you|would\s+you|just|now|ok|okay|actually|also|hi|hey|hello|thanks|thank\s+you|kindly|sorry)`;
+
 /**
- * The protection verbs that protect their object without a closing word ("protect the Vocals", "preserve the Keys and
- * lower Guitar"). The other protection verbs name an object that may be a plain noun ("maintain the groove", "keep
- * the hold time"), so they protect only once a closing word follows.
+ * A lookbehind that holds where a verb opens a clause: at the start of the text, after a mark that ends or sets apart
+ * what stands before it, or after a word that joins clauses, with only courtesy words between. Anywhere else the verb
+ * belongs to the clause it stands in, as in the purpose "add a limiter to protect the Drums".
+ */
+const CLAUSE_OPENING = String.raw`(?<=(?:^|[.!?;:,\n([{—&]|(?<=\s)[-–]|(?<![\p{L}\p{N}'’-])(?:and|but|then|so|plus|while|whilst))\s*(?:${courtesyWords}(?![\p{L}\p{N}'])\s*)*)`;
+
+/**
+ * The protection verbs that protect their object without a closing word where they open a clause ("protect the Vocals",
+ * "preserve the Keys and lower Guitar"). The other protection verbs name an object that may be a plain noun ("maintain
+ * the groove", "keep the hold time"), so they protect only once a closing word follows.
  */
 const SELF_CLOSING_PROTECTION_VERB = String.raw`(?:protect|protecting|preserve|preserving)`;
 
-const selfClosingVerbPattern = new RegExp(String.raw`^${SELF_CLOSING_PROTECTION_VERB}$`, 'iu');
+/** `protect` is a protection verb only where it opens a clause; anywhere else it is a plain word. */
+export const CLAUSE_OPENING_PROTECT = String.raw`${CLAUSE_OPENING}(?:protect|protecting)`;
+
+const clauseOpeningSelfClosingPattern = new RegExp(
+    String.raw`${CLAUSE_OPENING}${SELF_CLOSING_PROTECTION_VERB}(?![\p{L}\p{N}])`,
+    'iuy'
+);
 /**
  * The words that end the object of a self-closing protection because they open a clause of their own (`while`,
  * `whilst` and `when`, `as` before a subject pronoun as in "as you lower Guitar", `by` before an -ing word as in "by
@@ -19,9 +36,10 @@ const selfClosingVerbPattern = new RegExp(String.raw`^${SELF_CLOSING_PROTECTION_
 const OBJECT_END_WORD =
     /\b(?:while|whilst|when|as\s+(?:you|we|I)|by\s+\w+ing|(?<![\p{L}\p{N}][-\u2010\u2011])(?:in[-\u2010\u2011]between|between|among|across|in)(?![-\u2010\u2011][\p{L}\p{N}]))\b/iu;
 
-/** Whether the verb that opens a protection protects its object with no closing word after it. */
-function isSelfClosingVerb(verb: string): boolean {
-    return selfClosingVerbPattern.test(verb);
+/** Whether the verb at `verbStart` protects its object with no closing word after it. */
+function closesItself(masked: string, verbStart: number): boolean {
+    clauseOpeningSelfClosingPattern.lastIndex = verbStart;
+    return clauseOpeningSelfClosingPattern.test(masked);
 }
 
 /** A mark that sets what follows apart from the object: a spaced hyphen or en dash, an em dash, an opening bracket. */
@@ -67,6 +85,6 @@ function findSelfClosingObjectEnd(
 }
 
 export const selfClosingProtection = {
-    isVerb: isSelfClosingVerb,
+    closesItself,
     findObjectEnd: findSelfClosingObjectEnd,
 } as const;
