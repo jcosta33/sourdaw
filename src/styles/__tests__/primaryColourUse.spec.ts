@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -57,6 +58,20 @@ function listShippedSources(): string[] {
         .filter((path) => !path.split('/').includes('__tests__'));
 }
 
+// Enough files at once to overlap the reads, few enough to stay under the open-file limit.
+const FILES_PER_READ_GROUP = 64;
+
+async function listFilesUsingPrimary(): Promise<string[]> {
+    const paths = listShippedSources();
+    const filesUsingPrimary: string[] = [];
+    for (let start = 0; start < paths.length; start += FILES_PER_READ_GROUP) {
+        const group = paths.slice(start, start + FILES_PER_READ_GROUP);
+        const sources = await Promise.all(group.map((path) => readFile(join(sourceRoot, path), 'utf8')));
+        filesUsingPrimary.push(...group.filter((_path, index) => primaryUse.test(sources[index] ?? '')));
+    }
+    return filesUsingPrimary;
+}
+
 describe('primary colour use', () => {
     it.each([
         'bg-primary',
@@ -87,11 +102,10 @@ describe('primary colour use', () => {
         }
     );
 
-    it('keeps primary to the button and the listed skip links and error screen', () => {
-        const filesUsingPrimary = listShippedSources().filter((path) =>
-            primaryUse.test(readFileSync(join(sourceRoot, path), 'utf8'))
-        );
+    // The one case that reads all of src, which takes longer than the default limit on a loaded machine.
+    it('keeps primary to the button and the listed skip links and error screen', async () => {
+        const filesUsingPrimary = await listFilesUsingPrimary();
 
         expect(filesUsingPrimary.sort()).toEqual(filesAllowedToUsePrimary);
-    });
+    }, 60_000);
 });
