@@ -5145,9 +5145,6 @@
         },
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 2
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/handlers/clip/handleReverseClip.ts": {
@@ -7174,10 +7171,10 @@
             "count": 1
         },
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 4
+            "count": 3
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
+            "count": 1
         },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
@@ -9770,9 +9767,6 @@
         }
     },
     "src/modules/AudioRendering/repositories/audioEncoders/createPcmBlockReader.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
             "count": 3
         }
@@ -15358,9 +15352,6 @@
     },
     "src/modules/Project/useCases/projectPersistence/saveProject/captureExternalPluginStates.ts": {
         "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },

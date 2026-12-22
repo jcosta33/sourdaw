@@ -1018,6 +1018,50 @@ describe('prepareTimeOperationStateRestore', () => {
         expect(mocks.markerState.value).toEqual(expectedMarkerState);
     });
 
+    it('puts back the live plugin state, not the plan’s, when a later local write throws', () => {
+        const hostedTrackState = (gain: number, externalStateChunk: string) =>
+            createTrackState(gain, 0, {
+                devices: [
+                    {
+                        id: 'device-plugin',
+                        name: 'Reverb',
+                        type: 'external-plugin',
+                        bypassed: false,
+                        parameterValues: {},
+                        externalPluginId: 'plugin-abc',
+                        externalInstanceId: 'instance-1',
+                        externalStateChunk,
+                    },
+                ],
+            });
+        const plannedTrackState = hostedTrackState(2, 'b3BlbmVk');
+        const liveTrackState = hostedTrackState(2, 'c2F2ZWQ=');
+        const expectedMarkerState = createMarkerState(8);
+        const publicationFailure = new Error('marker publication failed');
+        setCurrentState(liveTrackState, expectedMarkerState);
+        installDependencies();
+        let firstMarkerWrite = true;
+        mocks.markerWriteEffect = (state) => {
+            mocks.markerState.value = state;
+            if (firstMarkerWrite) {
+                firstMarkerWrite = false;
+                throw publicationFailure;
+            }
+        };
+        const transaction = prepareTimeOperationStateRestore(
+            createPlan({
+                scope: 'global',
+                expectedTrackState: plannedTrackState,
+                replacementTrackState: hostedTrackState(1, 'b3BlbmVk'),
+                expectedMarkerState,
+                replacementMarkerState: createMarkerState(4),
+            })
+        );
+
+        expect(() => transaction.apply()).toThrow(publicationFailure);
+        expect(mocks.trackState.value).toEqual(liveTrackState);
+    });
+
     it('reports an unexpected local state left by a throwing publisher', () => {
         const expectedTrackState = createTrackState(2);
         const replacementTrackState = createTrackState(1);

@@ -12,5 +12,6 @@ export type Device = {
     /** Opaque project-owned state passed through to the device's offline hydrator. */
     deviceState?: unknown;
     externalPluginId?: string;
+    externalPluginPortableId?: string;
     externalInstanceId?: string;
 };
