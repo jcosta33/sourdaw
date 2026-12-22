@@ -24,6 +24,9 @@ import {
     recordActionHistoryEntry,
 } from '#/modules/CrdtDocument/useCases';
 import { defaultElasticAudioState, elasticAudioStore } from '#/modules/ElasticAudio/stores';
+import { tempoMapStore, transportStore, type TempoMapStoreState } from '#/modules/Transport/stores';
+
+type TempoChange = TempoMapStoreState['changes'][number];
 import { type ConfirmPayload, type NotifyPayload, type PromptPayload } from '#/utils/Notification/notificationEventBus';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -61,6 +64,7 @@ beforeEach(() => {
 afterEach(() => {
     unsubscribe();
     elasticAudioStore.set(defaultElasticAudioState);
+    tempoMapStore.trySet({ changes: [] });
     closeWarpActionProject();
 });
 
@@ -189,7 +193,7 @@ describe('registered elastic marker operations', () => {
     });
     it('keeps a divergent fixture warp edit when undo is attempted', async () => {
         await executeAppAction({ type: 'elasticAddMarker', payload: { clipId, localBeat: 1 } });
-        const divergent = { ...getWarpState(clipId), originalTempo: 120 };
+        const divergent = { ...getWarpState(clipId), originalTempo: 135 };
         setWarpState(clipId, divergent);
         await undo();
         expect(getWarpState(clipId)).toEqual(divergent);
@@ -250,5 +254,101 @@ describe('registered elastic marker operations', () => {
             executeAppAction({ type: 'elasticAddMarker', payload: { clipId, localBeat: 1 } })
         ).rejects.toThrow();
         expect(getStoredWarpState(clipId)).toBeUndefined();
+    });
+
+    function placeClipAtBeat(startBeat: number, changes: TempoChange[]): void {
+        const trackState = trackStore.value;
+        if (!trackState) {
+            throw new Error('Missing track state');
+        }
+        trackStore.set({
+            ...trackState,
+            tracks: trackState.tracks.map((track) => ({
+                ...track,
+                clips: track.clips.map((clip) =>
+                    clip.id === clipId ? { ...clip, startBeat, endBeat: startBeat + 8 } : clip
+                ),
+            })),
+        });
+        transportStore.hydrate();
+        tempoMapStore.trySet({ changes });
+    }
+
+    it.each([
+        {
+            route: 'elasticAddMarker',
+            add: (beat: number) => executeAppAction({ type: 'elasticAddMarker', payload: { clipId, localBeat: beat } }),
+        },
+        {
+            route: 'addManualWarpMarker',
+            add: (beat: number) => addManualWarpMarker({ clipId, beat }),
+        },
+    ])(
+        'stamps the stepped clip-start tempo on first marker add via $route, preserves it, and restores absent state on undo',
+        async ({ route, add }) => {
+            placeClipAtBeat(4, [
+                { id: 'base', beat: 0, tempo: 120, curve: 'instant' },
+                { id: 'half', beat: 4, tempo: 60, curve: 'instant' },
+            ]);
+
+            await add(1);
+            expect(getWarpState(clipId).originalTempo).toBe(60);
+
+            await add(2);
+            expect(getWarpState(clipId).originalTempo).toBe(60);
+
+            if (route === 'elasticAddMarker') {
+                await undo();
+                expect(getWarpState(clipId).originalTempo).toBe(60);
+                await undo();
+                expect(getStoredWarpState(clipId)).toBeUndefined();
+            }
+        }
+    );
+
+    it.each([
+        {
+            route: 'elasticAddMarker',
+            add: (beat: number) => executeAppAction({ type: 'elasticAddMarker', payload: { clipId, localBeat: beat } }),
+        },
+        {
+            route: 'addManualWarpMarker',
+            add: (beat: number) => addManualWarpMarker({ clipId, beat }),
+        },
+    ])('stamps the linear-ramp clip-start tempo on first marker add via $route', async ({ add }) => {
+        placeClipAtBeat(2, [
+            { id: 'start', beat: 0, tempo: 60, curve: 'linear' },
+            { id: 'end', beat: 4, tempo: 120, curve: 'instant' },
+        ]);
+
+        await add(1);
+        expect(getWarpState(clipId).originalTempo).toBe(90);
+    });
+
+    it.each([
+        {
+            route: 'elasticAddMarker',
+            add: (beat: number) => executeAppAction({ type: 'elasticAddMarker', payload: { clipId, localBeat: beat } }),
+        },
+        {
+            route: 'addManualWarpMarker',
+            add: (beat: number) => addManualWarpMarker({ clipId, beat }),
+        },
+    ])('leaves originalTempo null on a legacy clip with existing markers via $route', async ({ add }) => {
+        placeClipAtBeat(4, [
+            { id: 'base', beat: 0, tempo: 120, curve: 'instant' },
+            { id: 'half', beat: 4, tempo: 60, curve: 'instant' },
+        ]);
+        const existing = {
+            enabled: true,
+            stretchMode: 'phase-vocoder' as const,
+            originalTempo: null,
+            markers: [{ id: 'legacy', originalBeat: 1, warpedBeat: 1, origin: 'user' as const, locked: false }],
+        };
+        setWarpState(clipId, existing);
+
+        await add(2);
+        expect(getWarpState(clipId).originalTempo).toBeNull();
+        expect(getWarpState(clipId).markers).toHaveLength(2);
     });
 });

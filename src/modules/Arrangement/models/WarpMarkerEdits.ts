@@ -1,9 +1,16 @@
 import { createWarpMarker, type WarpState } from './WarpMarker';
 
-export function addManualMarkerToState(state: WarpState, beat: number): WarpState {
+export function addManualMarkerToState(state: WarpState, beat: number, clipStartTempo?: number): WarpState {
     const marker = createWarpMarker(beat, beat, { origin: 'user' });
+    const shouldStampOriginalTempo =
+        state.originalTempo === null &&
+        state.markers.length === 0 &&
+        typeof clipStartTempo === 'number' &&
+        Number.isFinite(clipStartTempo) &&
+        clipStartTempo > 0;
     return {
         ...state,
+        originalTempo: shouldStampOriginalTempo ? clipStartTempo : state.originalTempo,
         markers: [...state.markers, marker].sort((left, right) => left.originalBeat - right.originalBeat),
     };
 }
