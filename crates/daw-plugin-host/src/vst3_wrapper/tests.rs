@@ -900,12 +900,6 @@ unsafe fn write_all(stream: ComRef<'_, IBStream>, bytes: &[u8]) -> tresult {
     }
 }
 
-/// Apply whatever the host put in `inputParameterChanges`, then scale the block.
-///
-/// Reading the queue is the point: a host that never fills it leaves the gain at
-/// its previous value and every gain assertion in this file fails.
-///
-/// # Safety
 /// Whether any point of the input parameter list is `wanted`.
 ///
 /// # Safety
@@ -933,6 +927,12 @@ unsafe fn carries_value(parameters: *mut IParameterChanges, wanted: f64) -> bool
     })
 }
 
+/// Apply whatever the host put in `inputParameterChanges`, then scale the block.
+///
+/// Reading the queue is the point: a host that never fills it leaves the gain at
+/// its previous value and every gain assertion in this file fails.
+///
+/// # Safety
 /// `data` is null or points to a `ProcessData` valid for the call, as VST3's
 /// `process` requires of the host: nothing else accesses it during the call;
 /// its `inputs`/`outputs` hold `numInputs`/`numOutputs` buses, each with
