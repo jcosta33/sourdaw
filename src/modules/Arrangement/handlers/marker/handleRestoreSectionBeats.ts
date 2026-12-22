@@ -3,9 +3,9 @@ import { createHandler } from '#/utils/createHandler';
 import { restoreSectionBeats } from '../../useCases/marker/sectionOperations/restoreSectionBeats';
 
 /**
- * Guarded inverse of `reorderSection`: restores BOTH swapped sections' exact
- * pre-reorder beat spans, the gap between them included. Emitted only by the
- * reorder handler's `describe()` — never invoked directly.
+ * Guarded inverse of `reorderSection` and `resizeSection`: restores each named
+ * section's exact prior beat span. Emitted only by those handlers' `describe()`,
+ * never invoked directly.
  */
 export const handleRestoreSectionBeats = createHandler<'restoreSectionBeats'>({
     execute: (action) => {

@@ -123,18 +123,21 @@ describe('handleResizeSection', () => {
         expect(resizeSection).toHaveBeenCalledWith('s1', 2, 20);
     });
 
-    it('inverts onto the captured prior range', () => {
+    it('inverts onto an exact restore of the prior range at its list position', () => {
         mockedGetMarkerState.mockReturnValue({
             markers: [],
-            sections: [{ id: 's1', startBeat: 0, endBeat: 16, name: 'Verse', color: '#111' }],
+            sections: [
+                { id: 's0', startBeat: 0, endBeat: 8, name: 'Intro', color: '#000' },
+                { id: 's1', startBeat: 8.5, endBeat: 16.25, name: 'Verse', color: '#111' },
+            ],
         });
         const { inverseAction } = handleResizeSection.describe({
             type: 'resizeSection',
-            payload: { sectionId: 's1', startBeat: 2, endBeat: 20 },
+            payload: { sectionId: 's1', startBeat: 10, endBeat: 20 },
         });
         expect(inverseAction).toEqual({
-            type: 'resizeSection',
-            payload: { sectionId: 's1', startBeat: 0, endBeat: 16 },
+            type: 'restoreSectionBeats',
+            payload: { sections: [{ sectionId: 's1', startBeat: 8.5, endBeat: 16.25, index: 1 }] },
         });
     });
 });
