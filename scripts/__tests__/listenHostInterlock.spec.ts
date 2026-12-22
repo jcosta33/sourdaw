@@ -20,9 +20,9 @@ vi.mock('node:child_process', async (importOriginal) => ({
 }));
 
 /**
- * Every function of `node:fs` and `node:fs/promises` is doubled: a call on the host's lock folder,
- * reads included, ends here, so a broken refusal cannot reach the real folder through any of them.
- * Other paths go to the real filesystem.
+ * Every function of `node:fs` and `node:fs/promises` is doubled: a call that names the host's lock
+ * folder in a direct path argument (string, Buffer or URL), reads included, ends here. A path carried
+ * in options, such as `globSync`'s `cwd`, is not seen. Other paths go to the real filesystem.
  */
 const hostFolder = await vi.hoisted(async () => {
     const { resolve } = await import('node:path');
@@ -129,12 +129,14 @@ vi.mock('../listening/runner/hostInterlock.ts', async (importOriginal) => {
 
 // Each case calls a real default with no double injected: it must refuse before touching the host.
 describe('the host interlock under Vitest', () => {
-    // The doubles guard this literal; if the lock moved away from it, no case may run.
-    beforeAll(() => {
+    // The doubles guard this literal; if the lock moved away from it, or an export is not doubled,
+    // no case may run.
+    beforeAll(async () => {
         expect(dirname(LIVE_CAPTURE_LOCK)).toBe(hostFolder.path);
+        await assertFilesystemDoubled();
     });
 
-    /** Gates every case that could reach the host: each function export must be a double. */
+    /** Each function export must be a double. */
     async function assertFilesystemDoubled(): Promise<void> {
         const sync = await import('node:fs');
         const asynchronous = await import('node:fs/promises');
@@ -179,7 +181,6 @@ describe('the host interlock under Vitest', () => {
     });
 
     it('records a call on the lock folder through functions the lock does not use', async () => {
-        await assertFilesystemDoubled();
         const { existsSync, statSync } = await import('node:fs');
         const { readFile } = await import('node:fs/promises');
 
@@ -191,8 +192,7 @@ describe('the host interlock under Vitest', () => {
         hostFolder.calls.length = 0;
     });
 
-    it('ends every lock file call in the doubles when the refusal is broken', async () => {
-        await assertFilesystemDoubled();
+    it('ends every lock file call in the doubles when the refusal is broken', () => {
         const holder = (pid: number) => `${JSON.stringify({ pid, startedAt: 'then', scenario: 'interlock-spec' })}\n`;
         let onLock = holder(999_999);
         hostFolder.answer = (name, paths) => {
