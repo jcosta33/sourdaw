@@ -10,13 +10,14 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { defaultTrackState, takeLaneStore } from '#/modules/Arrangement/stores';
+import { defaultTrackState, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
 import {
     addClip,
     copyPianoRollNotes,
     createTrack,
     getArrangementHandlers,
     getCopiedPianoRollNotes,
+    resolveClipsWithComping,
     setTrackStoreState,
 } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
@@ -34,7 +35,12 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { midiStore } from '#/modules/MIDI/stores';
+import {
+    frozenMidiTakeRepeats,
+    isFrozenMidiTakeSource,
+    midiStore,
+    projectFrozenMidiTakeWindow,
+} from '#/modules/MIDI/stores';
 import { getMidiNoteTransformHandlers, projectPianoRollTakeNotes } from '#/modules/MIDI/useCases';
 import {
     type ConfirmPayload,
@@ -1329,6 +1335,144 @@ describe('selected piano roll Command callbacks', () => {
 
         await expectTakeStarts(0, expected);
         expect(takeStarts(0)[0]).toBe(2);
+    });
+
+    it('keeps a trimmed take chord before the end of its read when the repeat ends later', async () => {
+        const projection = projectTrimmedLoopTake(5, chordRows(['x', 'y'], [60, 64], 4.98));
+        renderTakeMenu(projection, new Set(projection.notes.map((note) => note.id)), 1);
+
+        fireEvent.click(screen.getByText('↑ Up'));
+
+        await expectTakeStarts(0, [4.98, 4.99]);
+    });
+
+    /** A looped clip from beat 0 with one take, read from source beat 0, comped over the given regions. */
+    function projectLoopedTake(
+        { endBeat, loopLength }: { endBeat: number; loopLength: number },
+        regions: readonly { startBeat: number; endBeat: number }[],
+        notes: ReturnType<typeof chordRows>
+    ) {
+        setTrackStoreState({
+            ...defaultTrackState,
+            tracks: [createTrack({ id: 'track', kind: 'midi', name: 'MIDI' })],
+        });
+        if (addClip({ id: 'clip', trackId: 'track', startBeat: 0, endBeat, name: 'Clip', type: 'midi' }) === null) {
+            throw new Error('Expected MIDI clip');
+        }
+        const added = trackStore.value?.tracks[0]?.clips[0];
+        const lane = takeLaneStore.value?.lanes[0];
+        const take = lane?.takes.find((candidate) => candidate.id === 'selected');
+        if (!added || !lane || !take?.midiSource) {
+            throw new Error('Expected MIDI clip and selected take');
+        }
+        const clip = { ...added, loopEnabled: true, loopLength };
+        const { recordingPassIndex: _recordingPassIndex, ...unpassedTake } = take;
+        const midiSource = {
+            ...take.midiSource,
+            sourceEntryBeat: 0,
+            sourceEndBeat: loopLength,
+            phaseHeadBeat: 0,
+            passLengthBeats: loopLength,
+            rows: { ...take.midiSource.rows, notes: { present: true as const, value: notes } },
+        };
+        takeLaneStore.set({
+            lanes: [
+                {
+                    ...lane,
+                    activeCompRegions: regions.map((region) => ({ ...region, takeId: 'selected' })),
+                    takes: [{ ...unpassedTake, clipId: 'clip', startBeat: 0, endBeat, midiSource }],
+                },
+            ],
+        });
+        return { clip, projection: projectPianoRollTakeNotes(clip, 'track', takeLaneStore.value) };
+    }
+
+    /** Every row live comp playback sounds, named by comped region and repeat. */
+    function soundingTakeRows(clip: Parameters<typeof resolveClipsWithComping>[1][number]): string[] {
+        return resolveClipsWithComping('track', [clip])
+            .flatMap((fragment) => {
+                const source = fragment.midiTakeSource;
+                // Fragments without a take source are the gaps, which play the clip's own notes: it has none.
+                if (!source || !isFrozenMidiTakeSource(source)) {
+                    return [];
+                }
+                const repeats = frozenMidiTakeRepeats(source, fragment, fragment.startBeat, fragment.endBeat);
+                return repeats.flatMap(({ absoluteOccurrenceIndex }) => {
+                    const played = projectFrozenMidiTakeWindow({
+                        source,
+                        fragment,
+                        absoluteOccurrenceIndex,
+                        fromBeat: fragment.startBeat,
+                        toBeat: fragment.endBeat,
+                    });
+                    return (played?.notes ?? []).map(
+                        (note) => `${fragment.startBeat}:${absoluteOccurrenceIndex}:${note.id}`
+                    );
+                });
+            })
+            .toSorted();
+    }
+
+    it('keeps a take chord inside the loop of a region that only sounds its wrapped tail', async () => {
+        const { clip, projection } = projectLoopedTake(
+            { endBeat: 12, loopLength: 4 },
+            [
+                { startBeat: 0, endBeat: 1 },
+                { startBeat: 5, endBeat: 9 },
+            ],
+            chordRows(['x', 'y'], [60, 64], 3.99)
+        );
+        const before = soundingTakeRows(clip);
+        expect(before).toEqual(['0:0:x', '0:0:y', '5:0:x', '5:0:y']);
+        renderTakeMenu(projection, new Set(projection.notes.map((note) => note.id)), 1);
+
+        fireEvent.click(screen.getByText('↑ Up'));
+
+        await expectTakeStarts(0, [3.99, 3.995]);
+        expect(soundingTakeRows(clip)).toEqual(before);
+    });
+
+    const belowSeam = 1.5999999999999999;
+
+    it('leaves a take note a rounding error before the loop seam where it is', async () => {
+        const anchor = chordRows(['u', 'v'], [48, 52], 0.5);
+        const seam = chordRows(['x', 'y'], [60, 64], belowSeam);
+        const { clip, projection } = projectLoopedTake(
+            { endBeat: 3.2, loopLength: 1.6 },
+            [{ startBeat: 0, endBeat: 3.2 }],
+            [...anchor, ...seam]
+        );
+        const before = soundingTakeRows(clip);
+        expect(before).toContain('0:1:y');
+        renderTakeMenu(projection, new Set(projection.notes.map((note) => note.id)), 1);
+
+        fireEvent.click(screen.getByText('↑ Up'));
+
+        await expectTakeStarts(0, [0.5, 0.54, belowSeam, belowSeam]);
+        expect(takeStarts(0).slice(2)).toEqual([belowSeam, belowSeam]);
+        expect(soundingTakeRows(clip)).toEqual(before);
+    });
+
+    it('records no history entry when the only take chord is a rounding error before the loop seam', async () => {
+        const { projection } = projectLoopedTake(
+            { endBeat: 3.2, loopLength: 1.6 },
+            [{ startBeat: 0, endBeat: 3.2 }],
+            chordRows(['x', 'y'], [60, 64], belowSeam)
+        );
+        const historyLength = undoStore.value?.past.length;
+        expect(takeStarts(0)).toEqual([belowSeam, belowSeam]);
+
+        const completed = await transformPianoRollTakeNotes(
+            projection,
+            'clip',
+            new Set(projection.notes.map((note) => note.id)),
+            { kind: 'strum', direction: 'up', amount: 0.04 },
+            'Strum MIDI take notes up'
+        );
+
+        expect(completed).toBe(true);
+        expect(undoStore.value?.past.length).toBe(historyLength);
+        expect(takeStarts(0)).toEqual([belowSeam, belowSeam]);
     });
 
     it('does not strum notes of two takes as one chord across their region boundary', async () => {

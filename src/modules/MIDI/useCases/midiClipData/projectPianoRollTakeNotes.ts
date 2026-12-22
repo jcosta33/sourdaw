@@ -1,9 +1,11 @@
 import { type TakeLaneStoreState } from '#/modules/Arrangement/stores';
+import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
 import { type MidiCC, type MidiNote } from '../../models/MidiNote';
 import { SAME_BEAT_TOLERANCE } from '../../models/SameBeatTolerance';
 import { type SourceLocatedMidiPitchBend } from '../../services/projectMidiClipWindow';
+import { createTakeRowRoom } from './createTakeRowRoom';
 import {
     frozenMidiTakeRepeat,
     frozenMidiTakeRepeatAt,
@@ -84,8 +86,8 @@ export type FrozenPianoRollNoteOwner = {
     readonly displayedStartBeat: number;
     readonly displayedDuration: number;
     /**
-     * Where this view's strike is cut, by its take repeat ending or its row leaving the source read, in
-     * displayed clip beats. Views of one repeat differ when some are folded in from earlier material.
+     * `displayedStartBeat` plus how far strum may delay the row: to the end of this view's take repeat, or to
+     * the read end or a loop end of any region reading the row. In displayed clip beats.
      */
     readonly soundingEndBeat: number;
     /** False when the view shows only the continuation of a row that started earlier. */
@@ -328,7 +330,15 @@ function appendProjectedNotes(
     projected: NonNullable<ReturnType<typeof projectFrozenMidiTakeWindow>>,
     { region, occurrenceIndex, regionIndex }: { region: SelectedRegion; occurrenceIndex: number; regionIndex: number },
     { clip, window }: { clip: ClipPlacement; window: QueryWindow | undefined },
-    { notes, ownersByViewId }: { notes: MidiNote[]; ownersByViewId: Map<string, FrozenPianoRollNoteOwner> }
+    {
+        notes,
+        ownersByViewId,
+        takeRowRoom,
+    }: {
+        notes: MidiNote[];
+        ownersByViewId: Map<string, FrozenPianoRollNoteOwner>;
+        takeRowRoom: ReturnType<typeof createTakeRowRoom>;
+    }
 ): void {
     const { source } = region;
     const segmentsByRowId = new Map<string, number>();
@@ -348,12 +358,13 @@ function appendProjectedNotes(
         // A looping repeat folds earlier material forward by whole strides, so those views show a start too.
         const leadBeats = note.startBeat - (repeat.passHeadBeat + original.startBeat - source.sourceEntryBeat);
         const foldedBeats = repeat.loops ? Math.round(leadBeats / repeat.strideBeats) * repeat.strideBeats : 0;
-        // The read cuts the row in source beats and the repeat cuts the view in timeline beats: a room from
-        // each needs no anchor, which a folded view does not share with its repeat.
-        const roomBeats = Math.min(
-            (source.readEndBeat ?? Infinity) - original.startBeat,
-            repeat.endBeat - note.startBeat
-        );
+        // The repeat cuts this view in timeline beats, and the regions reading the row cut it in source beats.
+        // Neither room needs an anchor, which a folded view does not share with its repeat.
+        let roomBeats = Math.min(repeat.endBeat - note.startBeat, takeRowRoom(region.sourceClipId, original));
+        // A row a rounding error short of a cut has no room: any delay leaves it a sliver playback drops.
+        if (roomBeats <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE) {
+            roomBeats = 0;
+        }
         const { recordedOwnBendBeat: _recordedOwnBendBeat, ...displayedNote } = note;
         const display: MidiNote = { ...displayedNote, id, startBeat: displayedStartBeat };
         notes.push(display);
@@ -386,11 +397,13 @@ function projectRegionOccurrences(
         ownersByViewId,
         frozenControllers,
         frozenPitchBends,
+        takeRowRoom,
     }: {
         notes: MidiNote[];
         ownersByViewId: Map<string, FrozenPianoRollNoteOwner>;
         frozenControllers: Array<PianoRollTakeNotes['frozenControllers'][number]>;
         frozenPitchBends: Array<PianoRollTakeNotes['frozenPitchBends'][number]>;
+        takeRowRoom: ReturnType<typeof createTakeRowRoom>;
     }
 ): void {
     const { source } = region;
@@ -448,7 +461,7 @@ function projectRegionOccurrences(
             projected,
             { region, occurrenceIndex, regionIndex },
             { clip, window },
-            { notes, ownersByViewId }
+            { notes, ownersByViewId, takeRowRoom }
         );
     }
 }
@@ -463,6 +476,7 @@ function projectFrozenRegions(
     const ownersByViewId = new Map<string, FrozenPianoRollNoteOwner>();
     const frozenControllers: Array<PianoRollTakeNotes['frozenControllers'][number]> = [];
     const frozenPitchBends: Array<PianoRollTakeNotes['frozenPitchBends'][number]> = [];
+    const takeRowRoom = createTakeRowRoom(regions);
     for (const [regionIndex, region] of regions.entries()) {
         const fromBeat = window ? Math.max(window.fromBeat, region.startBeat) : region.startBeat;
         const toBeat = window ? Math.min(window.toBeat, region.endBeat) : region.endBeat;
@@ -477,6 +491,7 @@ function projectFrozenRegions(
             ownersByViewId,
             frozenControllers,
             frozenPitchBends,
+            takeRowRoom,
         });
     }
     return { notes, ownersByViewId, frozenControllers, frozenPitchBends };
