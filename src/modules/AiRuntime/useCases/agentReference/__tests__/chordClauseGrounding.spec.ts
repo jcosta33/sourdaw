@@ -2840,6 +2840,14 @@ describe('a chord stated in bars is refused beside a meter change, which moves t
             prompt: 'Add a time signature change to 3/4 at bar 9 and add a C major chord at bar 3',
             calls: [meterAtBarNine, cAt(8)],
         },
+        {
+            prompt: 'Remove the time signature change at bar 9 and add a C major chord at bar 3',
+            calls: [{ name: 'removeTimeSignatureChange', arguments: { range: { startBar: 9, endBar: 9 } } }, cAt(8)],
+        },
+        {
+            prompt: 'Set the time signature to 3/4. Add chords C major at bar 1 and F minor at bar 3.',
+            calls: [meter, cAt(0), call({ beat: 8, root: 5, quality: 'minor' })],
+        },
     ])('refuses "$prompt"', ({ prompt, calls }) => {
         const result = ground(calls, prompt);
         const chordReasons = result.rejections
@@ -2854,7 +2862,23 @@ describe('a chord stated in bars is refused beside a meter change, which moves t
         const result = ground([meter, cAt(8)], 'Set the time signature to 3/4 and add a C major chord at beat 8');
 
         expect(result.rejections).toEqual([]);
-        expect(result.actions.map((action) => action.type)).toContain('addChordEvent');
+        expect(result.actions.filter((action) => action.type === 'addChordEvent')).toEqual([
+            { type: 'addChordEvent', payload: { beat: 8, root: 0, quality: 'major' } },
+        ]);
+    });
+
+    it('grounds a chord list stated in beats beside a meter change', () => {
+        const result = ground(
+            [meter, ...listed],
+            'Set the time signature to 3/4. Add C, F and G chords at beats 0, 4 and 8.'
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions.filter((action) => action.type === 'addChordEvent')).toEqual([
+            { type: 'addChordEvent', payload: { beat: 0, root: 0, quality: 'major' } },
+            { type: 'addChordEvent', payload: { beat: 4, root: 5, quality: 'major' } },
+            { type: 'addChordEvent', payload: { beat: 8, root: 7, quality: 'major' } },
+        ]);
     });
 
     // The meter call is refused by the time-phrase guard, so only the chord call's own outcome is observed.
