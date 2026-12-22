@@ -14,6 +14,9 @@ import { DawPluginMetricTile } from '#/components/daw/DawPluginMetricTile';
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { Input } from '#/components/ui/input';
 
+import { gradientSurfaces, litKeySurface, textColor, tokenColor } from '../testing/controlSurfaces';
+import { THEMES } from '../testing/themeTokens';
+
 const tokens = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
 const indexHtml = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
 const chipSource = readFileSync(resolve(process.cwd(), 'src/components/daw/DawPluginChip.tsx'), 'utf8');
@@ -872,117 +875,60 @@ describe('semantic light theme', () => {
         {
             tone: 'neutral',
             foregroundClass: 'text-text-primary',
-            backgroundClass: 'bg-surface-raised/60',
-            borderClass: 'border-border-active',
+            lightClass: '[--key-light:var(--color-lit)]',
         },
-        {
-            tone: 'amber',
-            foregroundClass: 'text-[var(--color-accent-amber)]',
-            backgroundClass: 'bg-[var(--color-accent-amber)]/14',
-            borderClass: 'border-[var(--color-accent-amber)]/60',
-        },
-        {
-            tone: 'cyan',
-            foregroundClass: 'text-[var(--color-accent-cyan)]',
-            backgroundClass: 'bg-[var(--color-accent-cyan)]/12',
-            borderClass: 'border-[var(--color-accent-cyan)]/60',
-        },
-        {
-            tone: 'peach',
-            foregroundClass: 'text-[var(--color-accent-peach)]',
-            backgroundClass: 'bg-[var(--color-accent-peach)]/12',
-            borderClass: 'border-[var(--color-accent-peach)]/60',
-        },
+        { tone: 'amber', foregroundClass: 'text-key-label', lightClass: '[--key-light:var(--color-accent-amber)]' },
+        { tone: 'cyan', foregroundClass: 'text-key-label', lightClass: '[--key-light:var(--color-accent-cyan)]' },
+        { tone: 'peach', foregroundClass: 'text-key-label', lightClass: '[--key-light:var(--color-accent-peach)]' },
         {
             tone: 'lavender',
-            foregroundClass: 'text-[var(--color-accent-lavender)]',
-            backgroundClass: 'bg-[var(--color-accent-lavender)]/12',
-            borderClass: 'border-[var(--color-accent-lavender)]/60',
+            foregroundClass: 'text-key-label',
+            lightClass: '[--key-light:var(--color-accent-lavender)]',
         },
-        {
-            tone: 'mint',
-            foregroundClass: 'text-[var(--color-accent-mint)]',
-            backgroundClass: 'bg-[var(--color-accent-mint)]/12',
-            borderClass: 'border-[var(--color-accent-mint)]/60',
-        },
-        {
-            tone: 'steel',
-            foregroundClass: 'text-[var(--color-accent-steel)]',
-            backgroundClass: 'bg-[var(--color-accent-steel)]/14',
-            borderClass: 'border-[var(--color-accent-steel)]/60',
-        },
-        {
-            tone: 'danger',
-            foregroundClass: 'text-[var(--color-state-danger)]',
-            backgroundClass: 'bg-[var(--color-state-danger)]/12',
-            borderClass: 'border-[var(--color-state-danger)]/60',
-        },
-        {
-            tone: 'rose',
-            foregroundClass: 'text-[var(--color-accent-rose)]',
-            backgroundClass: 'bg-[var(--color-accent-rose)]/14',
-            borderClass: 'border-[var(--color-accent-rose)]/60',
-        },
-        {
-            tone: 'indigo',
-            foregroundClass: 'text-[var(--color-accent-indigo)]',
-            backgroundClass: 'bg-[var(--color-accent-indigo)]/12',
-            borderClass: 'border-[var(--color-accent-indigo)]/60',
-        },
-        {
-            tone: 'sage',
-            foregroundClass: 'text-[var(--color-accent-sage)]',
-            backgroundClass: 'bg-[var(--color-accent-sage)]/12',
-            borderClass: 'border-[var(--color-accent-sage)]/60',
-        },
-        {
-            tone: 'copper',
-            foregroundClass: 'text-[var(--color-accent-copper)]',
-            backgroundClass: 'bg-[var(--color-accent-copper)]/12',
-            borderClass: 'border-[var(--color-accent-copper)]/60',
-        },
+        { tone: 'mint', foregroundClass: 'text-key-label', lightClass: '[--key-light:var(--color-accent-mint)]' },
+        { tone: 'steel', foregroundClass: 'text-key-label', lightClass: '[--key-light:var(--color-accent-steel)]' },
+        { tone: 'danger', foregroundClass: 'text-key-label', lightClass: '[--key-light:var(--color-state-danger)]' },
+        { tone: 'rose', foregroundClass: 'text-key-label', lightClass: '[--key-light:var(--color-accent-rose)]' },
+        { tone: 'indigo', foregroundClass: 'text-key-label', lightClass: '[--key-light:var(--color-accent-indigo)]' },
+        { tone: 'sage', foregroundClass: 'text-key-label', lightClass: '[--key-light:var(--color-accent-sage)]' },
+        { tone: 'copper', foregroundClass: 'text-key-label', lightClass: '[--key-light:var(--color-accent-copper)]' },
     ] as const;
 
     it.each(activeChipExpectations)(
         'observes the emitted $tone active-chip classes and contrast above 4.75:1',
-        ({ tone, foregroundClass: expectedForeground, backgroundClass: expectedBackground, borderClass }) => {
+        ({ tone, foregroundClass: expectedForeground, lightClass }) => {
             const markup = renderToStaticMarkup(createElement(DawPluginChip, { active: true, tone }, tone));
-            const finalClasses =
-                parseActiveHtml(markup).querySelector('button')?.getAttribute('class')?.split(/\s+/u).filter(Boolean) ??
-                [];
-            expect(finalClasses).toEqual(expect.arrayContaining([expectedForeground, expectedBackground, borderClass]));
+            const chip = parseActiveHtml(markup).querySelector('button');
+            const finalClasses = chip?.getAttribute('class')?.split(/\s+/u).filter(Boolean) ?? [];
+            expect(finalClasses).toEqual(expect.arrayContaining([expectedForeground, lightClass, 'daw-key-on']));
 
             const foregroundClasses = finalClasses.filter((name) => /(?:^|:)text-/u.test(name));
             expect(foregroundClasses).toEqual([expectedForeground]);
-            const foregroundClass = foregroundClasses[0];
-            const foregroundToken =
-                /^text-\[var\((--[a-z-]+)\)\]$/u.exec(foregroundClass ?? '')?.[1] ??
-                (foregroundClass === 'text-text-primary' ? '--color-text-primary' : undefined);
-            const backgroundMatch = finalClasses
-                .map((name) => /^bg-(?:\[var\((--[a-z-]+)\)\]|(surface-raised))\/(\d+)$/u.exec(name))
-                .find((match) => match !== null);
-            const backgroundToken =
-                backgroundMatch?.[1] ?? (backgroundMatch?.[2] === 'surface-raised' ? '--surface-raised' : undefined);
-            const alphaSource = backgroundMatch?.[3];
-            if (foregroundToken === undefined || backgroundToken === undefined || alphaSource === undefined) {
-                throw new Error(`Missing rendered active-chip foreground or background for ${tone}`);
+            const foreground = chip === null ? undefined : textColor('light', expectedForeground, chip);
+            if (chip === null || foreground === undefined) {
+                throw new Error(`Missing rendered active-chip label colour for ${tone}`);
             }
-            const foreground = readLightColor(foregroundToken);
-            const backgroundAccent = readLightColor(backgroundToken);
-            for (const surfaceToken of [
-                '--surface-deep',
-                '--surface-base',
-                '--surface-default',
-                '--surface-raised',
-                '--color-bg-well',
-                '--color-bg-panelInset',
-            ]) {
-                const background = composite(
-                    backgroundAccent,
-                    readToken(lightBlock, surfaceToken),
-                    Number(alphaSource) / 100
-                );
-                expect(contrast(foreground, background)).toBeGreaterThanOrEqual(4.75);
+            // The chip is measured on its own key alone, which holds only while the lit key's last
+            // background layer and every stop it is measured on are opaque: nothing behind shows.
+            const litKeyRule = /@utility daw-key-on \{([\s\S]*?)\n\}/u.exec(mainStyles)?.[1] ?? '';
+            const groundToken = /transparent 75%\s*\),\s*var\((--[\w-]+)\);/u.exec(litKeyRule)?.[1];
+            if (groundToken === undefined) {
+                throw new Error('daw-key-on does not end its background with a colour token');
+            }
+            for (const theme of THEMES) {
+                const grounds = [tokenColor(theme, groundToken), ...gradientSurfaces(theme, 'daw-key')];
+                for (const ground of grounds) {
+                    expect(ground.color, `${theme} ${ground.name}`).toMatch(/^#[0-9a-f]{6}$/iu);
+                }
+            }
+
+            const surfaces = [
+                tokenColor('light', groundToken),
+                ...gradientSurfaces('light', 'daw-key'),
+                litKeySurface('light', chip),
+            ];
+            for (const surface of surfaces) {
+                expect(contrast(foreground.color, surface.color), surface.name).toBeGreaterThanOrEqual(4.75);
             }
         }
     );
