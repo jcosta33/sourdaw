@@ -11,9 +11,9 @@ import {
 import { type ProjectContextSection } from '../models/ProjectContext';
 import { type RetainedCommand } from '../models/RetainedCompilation';
 import { readAgentResourceLimits } from '../stores/agentResourceLimitsStore';
+import { hasAuditionLoudness } from '../validators/auditionProofValues';
 
 import { artifactOf } from './artifactOf';
-import { hasAuditionLoudness } from './auditionProofValues';
 import { beginMeasurementRun } from './beginMeasurementRun';
 import { compilePreviewPrefix, type CompiledPrefix } from './compilePreviewPrefix';
 import { countMeasurementUnitWork } from './countMeasurementUnitWork';

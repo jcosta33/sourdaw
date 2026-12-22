@@ -24,9 +24,9 @@ import { type ProjectContext, type ProjectContextSection } from '../models/Proje
 import { type AdoptedRecipe, type RetainedCommand, type RetainedCompilation } from '../models/RetainedCompilation';
 import { type ToolCallResult } from '../models/ToolCallResult';
 import { readAgentResourceLimits } from '../stores/agentResourceLimitsStore';
+import { hasAuditionLoudness } from '../validators/auditionProofValues';
 
 import { artifactOf } from './artifactOf';
-import { hasAuditionLoudness } from './auditionProofValues';
 import { beginMeasurementRun } from './beginMeasurementRun';
 import { compilePreviewMeasurementProposal } from './compilePreviewMeasurementProposal';
 import { digestCommandBatchContent } from './digestCommandBatchContent';

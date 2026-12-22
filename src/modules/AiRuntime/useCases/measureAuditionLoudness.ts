@@ -1,6 +1,6 @@
 import { measureAgentScopeRender } from '#/modules/AudioAnalysis/useCases';
 
-import { readAuditionLoudness } from './auditionProofValues';
+import { readAuditionLoudness } from '../validators/auditionProofValues';
 
 /** The integrated loudness of a kept audition excerpt, or `null` when it has none. */
 export function measureAuditionLoudness(buffer: AudioBuffer): number | null {

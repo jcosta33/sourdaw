@@ -4,10 +4,15 @@ import { dbToGain } from '#/utils/audioLevelLaw';
 import { digest } from '#/utils/canonicalDigest';
 
 import { getPendingActionConfirmation } from '../stores/pendingActionConfirmationStore';
+import {
+    hasAuditionLoudness,
+    hasExactKeys,
+    isProofRecord,
+    readAuditionLoudness,
+} from '../validators/auditionProofValues';
 
 import { agentRunLifecycle } from './agentRunLifecycle';
 import { approvedProjectRevision } from './approvedProjectRevision';
-import { hasAuditionLoudness, hasExactKeys, isProofRecord, readAuditionLoudness } from './auditionProofValues';
 import { digestCommandBatchContent } from './digestCommandBatchContent';
 import { getAgentApprovalView } from './getAgentApprovalView';
 import { metricGoalStateCodec } from './metricGoalStateCodec';
