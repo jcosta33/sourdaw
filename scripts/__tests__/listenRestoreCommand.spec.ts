@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { HarnessError } from '../listening/runner/harnessError.ts';
+import { LockRefusal, type HeldLock } from '../listening/runner/lockFile.ts';
 import { runListenRestore, type RestoreDependencies } from '../listening/runner/runListenRestore.ts';
 
-import type { HeldLock } from '../listening/runner/lockFile.ts';
 import type { RecoveredRestore } from '../listening/runner/pendingRecovery.ts';
 import type { PendingRestore } from '../listening/runner/pendingRestore.ts';
 
@@ -141,7 +141,7 @@ describe('pnpm listen:restore (#8651)', () => {
             ...deps,
             acquire: () => {
                 events.push('acquire');
-                throw new HarnessError('Another live capture holds lock: pid 1');
+                throw new LockRefusal('live', 'Another live capture holds lock: pid 1.');
             },
         };
 
@@ -150,14 +150,17 @@ describe('pnpm listen:restore (#8651)', () => {
         expect(events).toEqual(['acquire']);
         expect(lines).toHaveLength(1);
         expect(lines[0]).toBe(
-            'Another live capture holds lock: pid 1 The output was not switched. The pending-restore record says the output restores to "Built-in Speakers". If a live run holds the lock, rerun `pnpm listen:restore` after it ends; otherwise follow the lock error above.'
+            'Another live capture holds lock: pid 1. The output was not switched. The pending-restore record says the output restores to "Built-in Speakers". Rerun `pnpm listen:restore` once no listening run holds the lock.'
         );
     });
 
     it('makes no live-holder claim when the lock file is invalid and a record is readable', () => {
         const { events, lines, deps } = harness({
             acquire: () => {
-                throw new HarnessError('/lock exists but is not a valid lock; remove it by hand after checking.');
+                throw new LockRefusal(
+                    'invalid',
+                    '/lock exists but is not a valid lock; remove it by hand after checking.'
+                );
             },
         });
 
@@ -166,9 +169,27 @@ describe('pnpm listen:restore (#8651)', () => {
         expect(lines).toHaveLength(1);
         expect(lines[0]).toContain('is not a valid lock; remove it by hand after checking.');
         expect(lines[0]).toContain('restores to "Built-in Speakers"');
-        expect(lines[0]).toContain('otherwise follow the lock error above');
+        expect(lines[0]).toContain('Follow the lock error above, then rerun `pnpm listen:restore`.');
+        expect(lines[0]).not.toContain('once no listening run holds the lock');
         expect(lines[0]).not.toContain('owns the host');
         expect(lines[0]).not.toContain('The live holder');
+    });
+
+    it.each<[string, Error]>([
+        ['an interrupted takeover', new LockRefusal('stale', 'Remove /lock.takeover-0 by hand.')],
+        ['a lock the filesystem refused', new Error('EACCES: permission denied.')],
+    ])('says to follow the lock error, not to wait for a run, after %s', (_name, refusal) => {
+        const { events, lines, deps } = harness({
+            acquire: () => {
+                throw refusal;
+            },
+        });
+
+        expect(runListenRestore(deps)).toBe(2);
+        expect(events).toEqual([]);
+        expect(lines).toEqual([
+            `${refusal.message} The output was not switched. The pending-restore record says the output restores to "Built-in Speakers". Follow the lock error above, then rerun \`pnpm listen:restore\`.`,
+        ]);
     });
 
     it.each([['BlackHole 2ch'], ['Built-in Speakers']])(
@@ -181,7 +202,7 @@ describe('pnpm listen:restore (#8651)', () => {
                     return output;
                 },
                 acquire: () => {
-                    throw new HarnessError('Another live capture holds lock: pid 1');
+                    throw new LockRefusal('live', 'Another live capture holds lock: pid 1');
                 },
             });
 
@@ -193,7 +214,7 @@ describe('pnpm listen:restore (#8651)', () => {
 
     describe('a refused lock whose record is absent or unreadable', () => {
         const refused = (): never => {
-            throw new HarnessError('Another live capture holds lock: pid 1');
+            throw new LockRefusal('live', 'Another live capture holds lock: pid 1');
         };
 
         it('reports and exits 2 without switching when no pending-restore record exists', () => {
