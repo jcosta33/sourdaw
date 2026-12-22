@@ -1,5 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type MidiNote } from '../../models/MidiNote';
 import { setMidiVelocities } from '../../transformers/setMidiVelocities';
@@ -15,9 +15,19 @@ function transformSetAllVelocities(action: SetAllVelocitiesAction, notes: readon
     return setMidiVelocities({ notes, velocity: action.payload.velocity });
 }
 
-function prepareSetAllVelocities(action: SetAllVelocitiesAction) {
+function findSetAllVelocitiesRefusal(
+    action: SetAllVelocitiesAction,
+    context?: HandlerValidationContext
+): string | null {
+    return getWritableMidiClipReplayGuardForBatch(action.payload.clipId, context) === null
+        ? `Clip "${action.payload.clipId}" is not a writable MIDI clip`
+        : null;
+}
+
+function prepareSetAllVelocities(action: SetAllVelocitiesAction, context?: HandlerValidationContext) {
     const label = `Set all velocities to ${action.payload.velocity}`;
     return prepareMidiNoteTransformUndo({
+        context,
         clipId: action.payload.clipId,
         label,
         transform: (notes) => transformSetAllVelocities(action, notes),
@@ -32,7 +42,9 @@ export const handleSetAllVelocities = createHandler<'setAllVelocities'>({
         const written = setAllVelocities(action.payload.clipId, action.payload.velocity);
         return { status: written ? 'written' : 'no-write' };
     },
-    describe: (action) => prepareSetAllVelocities(action).description,
+    validate: (action, context) => findSetAllVelocitiesRefusal(action, context) === null,
+    validationRefusalReason: findSetAllVelocitiesRefusal,
+    describe: (action, context) => prepareSetAllVelocities(action, context).description,
     isNoop: (action) => prepareSetAllVelocities(action).isNoop,
     validateSessionEntry: (entry) => {
         const { action } = entry;

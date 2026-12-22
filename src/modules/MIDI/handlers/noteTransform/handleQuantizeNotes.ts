@@ -1,5 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type MidiNote } from '../../models/MidiNote';
 import { quantizeMidiNotes } from '../../transformers/quantizeMidiNotes';
@@ -21,10 +21,17 @@ function transformQuantizeNotes(action: QuantizeNotesAction, notes: readonly Mid
     });
 }
 
-function prepareQuantizeNotes(action: QuantizeNotesAction) {
+function findQuantizeNotesRefusal(action: QuantizeNotesAction, context?: HandlerValidationContext): string | null {
+    return getWritableMidiClipReplayGuardForBatch(action.payload.clipId, context) === null
+        ? `Clip "${action.payload.clipId}" is not a writable MIDI clip`
+        : null;
+}
+
+function prepareQuantizeNotes(action: QuantizeNotesAction, context?: HandlerValidationContext) {
     const label =
         action.payload.noteIds && action.payload.noteIds.length > 0 ? 'Quantize selected notes' : 'Quantize notes';
     return prepareMidiNoteTransformUndo({
+        context,
         clipId: action.payload.clipId,
         label,
         transform: (notes) => transformQuantizeNotes(action, notes),
@@ -53,7 +60,9 @@ export const handleQuantizeNotes = createHandler<'quantizeNotes'>({
                   );
         return { status: written ? 'written' : 'no-write' };
     },
-    describe: (action) => prepareQuantizeNotes(action).description,
+    validate: (action, context) => findQuantizeNotesRefusal(action, context) === null,
+    validationRefusalReason: findQuantizeNotesRefusal,
+    describe: (action, context) => prepareQuantizeNotes(action, context).description,
     isNoop: (action) => prepareQuantizeNotes(action).isNoop,
     validateSessionEntry: (entry) => {
         const { action } = entry;

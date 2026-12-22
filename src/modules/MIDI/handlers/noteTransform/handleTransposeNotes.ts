@@ -1,5 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type MidiNote } from '../../models/MidiNote';
 import { transposeMidiNotes } from '../../transformers/transposeMidiNotes';
@@ -19,13 +19,20 @@ function transformTransposeNotes(action: TransposeNotesAction, notes: readonly M
     });
 }
 
-function prepareTransposeNotes(action: TransposeNotesAction) {
+function findTransposeNotesRefusal(action: TransposeNotesAction, context?: HandlerValidationContext): string | null {
+    return getWritableMidiClipReplayGuardForBatch(action.payload.clipId, context) === null
+        ? `Clip "${action.payload.clipId}" is not a writable MIDI clip`
+        : null;
+}
+
+function prepareTransposeNotes(action: TransposeNotesAction, context?: HandlerValidationContext) {
     const semitoneLabel = `${action.payload.semitones > 0 ? '+' : ''}${action.payload.semitones}`;
     const isSelected = (action.payload.noteIds?.length ?? 0) > 0;
     const label = isSelected
         ? `Transpose selected notes ${semitoneLabel} semitones`
         : `Transpose ${semitoneLabel} semitones`;
     return prepareMidiNoteTransformUndo({
+        context,
         clipId: action.payload.clipId,
         label,
         transform: (notes) => transformTransposeNotes(action, notes),
@@ -43,7 +50,9 @@ export const handleTransposeNotes = createHandler<'transposeNotes'>({
                 : transposeNotes(action.payload.clipId, action.payload.semitones);
         return { status: written ? 'written' : 'no-write' };
     },
-    describe: (action) => prepareTransposeNotes(action).description,
+    validate: (action, context) => findTransposeNotesRefusal(action, context) === null,
+    validationRefusalReason: findTransposeNotesRefusal,
+    describe: (action, context) => prepareTransposeNotes(action, context).description,
     isNoop: (action) => prepareTransposeNotes(action).isNoop,
     validateSessionEntry: (entry) => {
         const { action } = entry;

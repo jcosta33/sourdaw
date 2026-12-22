@@ -3,11 +3,22 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
-import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { addClip, createTrack, setTrackStoreState } from '#/modules/Arrangement/useCases';
-import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore, undoStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, executeAppActionBatch, redo, undo } from '#/modules/Command/useCases';
+import {
+    createCrdtDoc,
+    getCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
+import { transportStore } from '#/modules/Transport/stores';
 import { type AppAction } from '#/utils/handlerContract';
 import {
     type ConfirmPayload,
@@ -19,6 +30,13 @@ import {
 import { type MidiNote } from '../../../models/MidiNote';
 import { midiStore } from '../../../stores/midiStore';
 import { getMidiNoteTransformHandlers } from '../../../useCases/getMidiNoteTransformHandlers';
+import { copyMidiArticulationsToNotes } from '../../../transformers/copyMidiArticulationsToNotes';
+import { humanizeMidiNotes } from '../../../transformers/humanizeMidiNotes';
+import { mapMidiVelocitiesByCurve } from '../../../transformers/mapMidiVelocitiesByCurve';
+import { scaleMidiVelocities } from '../../../transformers/scaleMidiVelocities';
+import { setMidiVelocities } from '../../../transformers/setMidiVelocities';
+import { transposeMidiNotes } from '../../../transformers/transposeMidiNotes';
+import { projectShortMidiOverlapRemoval } from '../../../useCases/midiNoteTransforms/projectShortMidiOverlapRemoval';
 import { handleInvertNotes } from '../handleInvertNotes';
 import { handleQuantizeNoteLengths } from '../handleQuantizeNoteLengths';
 import { handleQuantizeNotes } from '../handleQuantizeNotes';
@@ -801,5 +819,573 @@ describe('MIDI note transforms through AppAction execution', () => {
             { message: 'Cannot undo "Transpose +7 semitones": project state has changed', level: 'warning' },
         ]);
         expect(undoStore.value?.future).toHaveLength(0);
+    });
+});
+
+describe('grouped non-atomic MIDI note-edit batches (#7475)', () => {
+    const SOURCE_CLIP_ID = 'clip-source';
+
+    beforeEach(() => {
+        Container.clear();
+        configureAutomergeStoragePort(null);
+        clearHandlerRegistry();
+        registerHandlerMap(getMidiNoteTransformHandlers());
+        const notificationEventBus = createEventBus<NotificationEvents>();
+        notifications = [];
+        unsubscribeFromNotifications = notificationEventBus.on('ui.notify', (notification) => {
+            notifications.push(notification);
+        });
+        setNotificationEventBus(notificationEventBus);
+        clearUndoHistory();
+        resetMidiClipTopology();
+        midiStore.set({ notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} });
+        transportStore.set({
+            ...(transportStore.value ?? {
+                tempo: 120,
+                isPlaying: false,
+                isRecording: false,
+                currentBeat: 0,
+                loopEnabled: false,
+                loopStart: 0,
+                loopEnd: 4,
+                metronomeEnabled: false,
+                metronomeVolume: 0.5,
+                timeSignature: { numerator: 4, denominator: 4 },
+                timeSignatureChanges: [],
+                tempoMap: [],
+            }),
+            tempo: 120,
+        } as typeof transportStore.value);
+    });
+
+    afterEach(() => {
+        clearUndoHistory();
+        clearHandlerRegistry();
+        unsubscribeFromNotifications();
+        Container.clear();
+        configureAutomergeStoragePort(null);
+    });
+
+    function expectBatchRoundTrip(
+        before: MidiNote[],
+        expectedAfter: MidiNote[],
+        expectedGroupLabel: string
+    ): {
+        undoEntries: NonNullable<typeof undoHistoryStore.value>['past'];
+    } {
+        expect(currentNotes()).toEqual(expectedAfter);
+        expect(expectedAfter).not.toEqual(before);
+        const undoEntries = undoHistoryStore.value?.past ?? [];
+        expect(undoEntries).toHaveLength(2);
+        const groupId = undoEntries[0]?.groupId;
+        expect(groupId).toBeDefined();
+        for (const entry of undoEntries) {
+            expect(entry.groupId).toBe(groupId);
+            expect(entry.groupLabel).toBe(expectedGroupLabel);
+            expect(entry.inverseAction).toBeDefined();
+            expect(entry.redoAction).toBeDefined();
+        }
+        return { undoEntries };
+    }
+
+    it('undoes and redoes [transposeNotes, scaleVelocities] and the reverse order in one step', async () => {
+        const before = [atomicNote('a', 60, 0.125), atomicNote('b', 67, 1.25)];
+        seedNotes(before);
+
+        const forwardResult = await executeAppActionBatch(
+            [
+                { type: 'transposeNotes', payload: { clipId: CLIP_ID, semitones: 12 } },
+                { type: 'scaleVelocities', payload: { clipId: CLIP_ID, curve: 'compress' } },
+            ],
+            { groupId: 'transpose-scale', groupLabel: 'Transpose and scale' }
+        );
+        expect(forwardResult, JSON.stringify(forwardResult)).toMatchObject({ status: 'committed' });
+        const expectedForward = mapMidiVelocitiesByCurve({
+            notes: transposeMidiNotes({ notes: before, semitones: 12 }),
+            curve: 'compress',
+            minVelocity: 1,
+            maxVelocity: 127,
+        });
+        const { undoEntries: forwardEntries } = expectBatchRoundTrip(before, expectedForward, 'Transpose and scale');
+        expect(forwardEntries[1]?.inverseAction).toMatchObject({
+            type: 'restoreMidiClipNotes',
+            payload: { clipId: CLIP_ID, expectedNotes: expectedForward },
+        });
+        expect(forwardEntries[1]?.redoAction).toMatchObject({
+            type: 'restoreMidiClipNotes',
+            payload: { clipId: CLIP_ID, notes: expectedForward },
+        });
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(currentNotes()).toEqual(before);
+        await redo();
+        expect(currentNotes()).toEqual(expectedForward);
+
+        // Reverse order
+        clearUndoHistory();
+        seedNotes(before);
+        const reverseResult = await executeAppActionBatch(
+            [
+                { type: 'scaleVelocities', payload: { clipId: CLIP_ID, curve: 'compress' } },
+                { type: 'transposeNotes', payload: { clipId: CLIP_ID, semitones: 5 } },
+            ],
+            { groupId: 'scale-transpose', groupLabel: 'Scale and transpose' }
+        );
+        expect(reverseResult).toMatchObject({ status: 'committed' });
+        const expectedReverse = transposeMidiNotes({
+            notes: mapMidiVelocitiesByCurve({
+                notes: before,
+                curve: 'compress',
+                minVelocity: 1,
+                maxVelocity: 127,
+            }),
+            semitones: 5,
+        });
+        expectBatchRoundTrip(before, expectedReverse, 'Scale and transpose');
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(currentNotes()).toEqual(before);
+        await redo();
+        expect(currentNotes()).toEqual(expectedReverse);
+    });
+
+    it('undoes and redoes [transposeNotes, humanizeNotes] and [humanizeNotes, transposeNotes] in one step', async () => {
+        const before = [atomicNote('a', 60, 0.125), atomicNote('b', 67, 1.25)];
+        seedNotes(before);
+
+        const forwardResult = await executeAppActionBatch(
+            [
+                { type: 'transposeNotes', payload: { clipId: CLIP_ID, semitones: 7 } },
+                { type: 'humanizeNotes', payload: { clipId: CLIP_ID, amount: 0.4, seed: 19 } },
+            ],
+            { groupId: 'transpose-humanize', groupLabel: 'Transpose and humanize' }
+        );
+        expect(forwardResult, JSON.stringify(forwardResult)).toMatchObject({ status: 'committed' });
+        const expectedForward = humanizeMidiNotes(transposeMidiNotes({ notes: before, semitones: 7 }), 0.4, 0.4, 19);
+        expectBatchRoundTrip(before, expectedForward, 'Transpose and humanize');
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(currentNotes()).toEqual(before);
+        await redo();
+        expect(currentNotes()).toEqual(expectedForward);
+
+        clearUndoHistory();
+        seedNotes(before);
+        const reverseResult = await executeAppActionBatch(
+            [
+                { type: 'humanizeNotes', payload: { clipId: CLIP_ID, amount: 0.4, seed: 23 } },
+                { type: 'transposeNotes', payload: { clipId: CLIP_ID, semitones: -3 } },
+            ],
+            { groupId: 'humanize-transpose', groupLabel: 'Humanize and transpose' }
+        );
+        expect(reverseResult).toMatchObject({ status: 'committed' });
+        const expectedReverse = transposeMidiNotes({
+            notes: humanizeMidiNotes(before, 0.4, 0.4, 23),
+            semitones: -3,
+        });
+        expectBatchRoundTrip(before, expectedReverse, 'Humanize and transpose');
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(currentNotes()).toEqual(before);
+        await redo();
+        expect(currentNotes()).toEqual(expectedReverse);
+    });
+
+    it('undoes and redoes [quantizeNotes, scaleVelocities] and [quantizeNoteLengths, humanizeNotes] in one step', async () => {
+        const before = [atomicNote('a', 60, 0.11, { duration: 0.375 }), atomicNote('b', 67, 1.18, { duration: 0.625 })];
+        seedNotes(before);
+
+        const qResult = await executeAppActionBatch(
+            [
+                { type: 'quantizeNotes', payload: { clipId: CLIP_ID, gridSize: 0.25 } },
+                { type: 'scaleVelocities', payload: { clipId: CLIP_ID, curve: 'compress' } },
+            ],
+            { groupId: 'quantize-scale', groupLabel: 'Quantize and scale' }
+        );
+        expect(qResult).toMatchObject({ status: 'committed' });
+        const afterQ = currentNotes().map((n) => ({ ...n }));
+        expectBatchRoundTrip(before, afterQ, 'Quantize and scale');
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(currentNotes()).toEqual(before);
+        await redo();
+        expect(currentNotes()).toEqual(afterQ);
+
+        clearUndoHistory();
+        seedNotes(before);
+        const lResult = await executeAppActionBatch(
+            [
+                { type: 'quantizeNoteLengths', payload: { clipId: CLIP_ID, gridSize: 0.5 } },
+                { type: 'humanizeNotes', payload: { clipId: CLIP_ID, amount: 0.3, seed: 31 } },
+            ],
+            { groupId: 'lengths-humanize', groupLabel: 'Quantize lengths and humanize' }
+        );
+        expect(lResult).toMatchObject({ status: 'committed' });
+        const afterL = currentNotes().map((n) => ({ ...n }));
+        expectBatchRoundTrip(before, afterL, 'Quantize lengths and humanize');
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(currentNotes()).toEqual(before);
+        await redo();
+        expect(currentNotes()).toEqual(afterL);
+    });
+
+    it('undoes and redoes [invertNotes, scaleAllVelocities] and [retrogradeNotes, setAllVelocities] in one step', async () => {
+        const before = [atomicNote('a', 60, 0.125), atomicNote('b', 67, 1.25)];
+        seedNotes(before);
+
+        const invertResult = await executeAppActionBatch(
+            [
+                { type: 'invertNotes', payload: { clipId: CLIP_ID } },
+                { type: 'scaleAllVelocities', payload: { clipId: CLIP_ID, factor: 0.5 } },
+            ],
+            { groupId: 'invert-scaleall', groupLabel: 'Invert and scale all' }
+        );
+        expect(invertResult).toMatchObject({ status: 'committed' });
+        const afterInvert = currentNotes().map((n) => ({ ...n }));
+        expect(afterInvert.map((n) => n.pitch)).toEqual([67, 60]);
+        expect(afterInvert.map((n) => n.velocity)).toEqual(
+            scaleMidiVelocities({ notes: before, factor: 0.5 }).map((n) => n.velocity)
+        );
+        expectBatchRoundTrip(before, afterInvert, 'Invert and scale all');
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(currentNotes()).toEqual(before);
+        await redo();
+        expect(currentNotes()).toEqual(afterInvert);
+
+        clearUndoHistory();
+        seedNotes(before);
+        const retroResult = await executeAppActionBatch(
+            [
+                { type: 'retrogradeNotes', payload: { clipId: CLIP_ID } },
+                { type: 'setAllVelocities', payload: { clipId: CLIP_ID, velocity: 96 } },
+            ],
+            { groupId: 'retrograde-setall', groupLabel: 'Retrograde and set all' }
+        );
+        expect(retroResult).toMatchObject({ status: 'committed' });
+        const afterRetro = currentNotes().map((n) => ({ ...n }));
+        expect(afterRetro.map((n) => n.velocity)).toEqual(
+            setMidiVelocities({ notes: before, velocity: 96 }).map((n) => n.velocity)
+        );
+        expectBatchRoundTrip(before, afterRetro, 'Retrograde and set all');
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(currentNotes()).toEqual(before);
+        await redo();
+        expect(currentNotes()).toEqual(afterRetro);
+    });
+
+    it('undoes and redoes [removeShortMidiOverlaps, scaleVelocities] and [transposeNotes, removeShortMidiOverlaps] in one step', async () => {
+        const before = [atomicNote('a', 60, 0, { duration: 1.02 }), atomicNote('b', 60, 1, { duration: 0.5 })];
+        seedNotes(before);
+        const overlapProjected = projectShortMidiOverlapRemoval({
+            notes: before,
+            tempo: 120,
+            maximumOverlapMs: 30,
+        })!;
+
+        const firstResult = await executeAppActionBatch(
+            [
+                {
+                    type: 'removeShortMidiOverlaps',
+                    payload: {
+                        clipId: CLIP_ID,
+                        expectedTrackId: TRACK_ID,
+                        trackName: 'MIDI',
+                        clipName: 'MIDI clip',
+                        expectedTempo: 120,
+                        maximumOverlapMs: 30,
+                        expectedTrackFrozen: false,
+                        expectedClipLocked: false,
+                        expectedNotes: structuredClone(before),
+                    },
+                },
+                { type: 'scaleVelocities', payload: { clipId: CLIP_ID, curve: 'compress' } },
+            ],
+            { groupId: 'overlap-scale', groupLabel: 'Remove overlaps and scale' }
+        );
+        expect(firstResult).toMatchObject({ status: 'committed' });
+        const expectedFirst = mapMidiVelocitiesByCurve({
+            notes: overlapProjected.notes,
+            curve: 'compress',
+            minVelocity: 1,
+            maxVelocity: 127,
+        });
+        expectBatchRoundTrip(before, expectedFirst, 'Remove overlaps and scale');
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(currentNotes()).toEqual(before);
+        await redo();
+        expect(currentNotes()).toEqual(expectedFirst);
+
+        // transposeNotes followed by removeShortMidiOverlaps matching the transposed notes
+        clearUndoHistory();
+        seedNotes(before);
+        const transposedBefore = transposeMidiNotes({ notes: before, semitones: 4 });
+        const transposedProjected = projectShortMidiOverlapRemoval({
+            notes: transposedBefore,
+            tempo: 120,
+            maximumOverlapMs: 30,
+        })!;
+        const secondResult = await executeAppActionBatch(
+            [
+                { type: 'transposeNotes', payload: { clipId: CLIP_ID, semitones: 4 } },
+                {
+                    type: 'removeShortMidiOverlaps',
+                    payload: {
+                        clipId: CLIP_ID,
+                        expectedTrackId: TRACK_ID,
+                        trackName: 'MIDI',
+                        clipName: 'MIDI clip',
+                        expectedTempo: 120,
+                        maximumOverlapMs: 30,
+                        expectedTrackFrozen: false,
+                        expectedClipLocked: false,
+                        expectedNotes: structuredClone(transposedBefore),
+                    },
+                },
+            ],
+            { groupId: 'transpose-overlap', groupLabel: 'Transpose and remove overlaps' }
+        );
+        expect(secondResult).toMatchObject({ status: 'committed' });
+        expectBatchRoundTrip(before, transposedProjected.notes, 'Transpose and remove overlaps');
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(currentNotes()).toEqual(before);
+        await redo();
+        expect(currentNotes()).toEqual(transposedProjected.notes);
+    });
+
+    it('undoes and redoes [copyMidiArticulations, scaleVelocities] and [transposeNotes(target), copyMidiArticulations] in one step', async () => {
+        if (
+            addClip({
+                id: SOURCE_CLIP_ID,
+                trackId: TRACK_ID,
+                startBeat: 4,
+                endBeat: 8,
+                name: 'Source clip',
+                type: 'midi',
+            }) === null
+        ) {
+            throw new Error('Expected source MIDI clip fixture');
+        }
+        const sourceNotes: MidiNote[] = [
+            atomicNote('a', 60, 0, { id: 's1', articulation: 'staccato' }),
+            atomicNote('b', 64, 1, { id: 's2', articulation: 'legato' }),
+        ];
+        const targetBefore: MidiNote[] = [atomicNote('a', 60, 0), atomicNote('b', 67, 1)];
+        const notePairs = [
+            { sourceNoteId: 's1', targetNoteId: 'a' },
+            { sourceNoteId: 's2', targetNoteId: 'b' },
+        ];
+        midiStore.set({
+            notesByClipId: {
+                [SOURCE_CLIP_ID]: structuredClone(sourceNotes),
+                [CLIP_ID]: structuredClone(targetBefore),
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+
+        const firstResult = await executeAppActionBatch(
+            [
+                {
+                    type: 'copyMidiArticulations',
+                    payload: {
+                        trackId: TRACK_ID,
+                        sourceClipId: SOURCE_CLIP_ID,
+                        targetClipId: CLIP_ID,
+                        notePairs,
+                        expectedSourceNotes: structuredClone(sourceNotes),
+                        expectedTargetNotes: structuredClone(targetBefore),
+                        expectedTrackFrozen: false,
+                        expectedSourceClipLocked: false,
+                        expectedTargetClipLocked: false,
+                    },
+                },
+                { type: 'scaleVelocities', payload: { clipId: CLIP_ID, curve: 'compress' } },
+            ],
+            { groupId: 'copy-scale', groupLabel: 'Copy articulations and scale' }
+        );
+        expect(firstResult).toMatchObject({ status: 'committed' });
+        const copied = copyMidiArticulationsToNotes({
+            sourceNotes,
+            targetNotes: targetBefore,
+            notePairs,
+        })!;
+        const expectedFirst = mapMidiVelocitiesByCurve({
+            notes: copied,
+            curve: 'compress',
+            minVelocity: 1,
+            maxVelocity: 127,
+        });
+        expectBatchRoundTrip(targetBefore, expectedFirst, 'Copy articulations and scale');
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(currentNotes()).toEqual(targetBefore);
+        await redo();
+        expect(currentNotes()).toEqual(expectedFirst);
+
+        // transposeNotes(target) followed by copyMidiArticulations matching the transposed target notes
+        clearUndoHistory();
+        midiStore.set({
+            notesByClipId: {
+                [SOURCE_CLIP_ID]: structuredClone(sourceNotes),
+                [CLIP_ID]: structuredClone(targetBefore),
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        const transposedTarget = transposeMidiNotes({ notes: targetBefore, semitones: 5 });
+        const expectedSecond = copyMidiArticulationsToNotes({
+            sourceNotes,
+            targetNotes: transposedTarget,
+            notePairs,
+        })!;
+        const secondResult = await executeAppActionBatch(
+            [
+                { type: 'transposeNotes', payload: { clipId: CLIP_ID, semitones: 5 } },
+                {
+                    type: 'copyMidiArticulations',
+                    payload: {
+                        trackId: TRACK_ID,
+                        sourceClipId: SOURCE_CLIP_ID,
+                        targetClipId: CLIP_ID,
+                        notePairs,
+                        expectedSourceNotes: structuredClone(sourceNotes),
+                        expectedTargetNotes: structuredClone(transposedTarget),
+                        expectedTrackFrozen: false,
+                        expectedSourceClipLocked: false,
+                        expectedTargetClipLocked: false,
+                    },
+                },
+            ],
+            { groupId: 'transpose-copy', groupLabel: 'Transpose and copy articulations' }
+        );
+        expect(secondResult).toMatchObject({ status: 'committed' });
+        expectBatchRoundTrip(targetBefore, expectedSecond, 'Transpose and copy articulations');
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(currentNotes()).toEqual(targetBefore);
+        await redo();
+        expect(currentNotes()).toEqual(expectedSecond);
+    });
+
+    it('preserves collaborator conflict detection on both undo and redo after a grouped batch', async () => {
+        const before = [atomicNote('a', 60, 0.125), atomicNote('b', 67, 1.25)];
+        seedNotes(before);
+
+        const result = await executeAppActionBatch(
+            [
+                { type: 'transposeNotes', payload: { clipId: CLIP_ID, semitones: 12 } },
+                { type: 'scaleVelocities', payload: { clipId: CLIP_ID, curve: 'compress' } },
+            ],
+            { groupId: 'conflict-batch', groupLabel: 'Transpose and scale' }
+        );
+        expect(result).toMatchObject({ status: 'committed' });
+        const afterBatch = currentNotes().map((n) => ({ ...n }));
+
+        // Collaborator edits after commit -> undo refuses and preserves collaborator's note
+        const collabUndoNote = note('collab-undo', 75, 2.0);
+        midiStore.set({
+            ...midiStore.value!,
+            notesByClipId: { ...midiStore.value!.notesByClipId, [CLIP_ID]: [...afterBatch, collabUndoNote] },
+        });
+        await expect(undo()).resolves.toEqual({ headConsumed: false });
+        expect(currentNotes()).toContainEqual(collabUndoNote);
+        expect(undoStore.value?.past).toHaveLength(2);
+
+        // Restore exact post-batch state so undo succeeds cleanly
+        midiStore.set({
+            ...midiStore.value!,
+            notesByClipId: { ...midiStore.value!.notesByClipId, [CLIP_ID]: structuredClone(afterBatch) },
+        });
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(currentNotes()).toEqual(before);
+
+        // Collaborator edits after undo -> redo refuses and preserves collaborator's note
+        const collabRedoNote = note('collab-redo', 79, 2.5);
+        midiStore.set({
+            ...midiStore.value!,
+            notesByClipId: { ...midiStore.value!.notesByClipId, [CLIP_ID]: [...before, collabRedoNote] },
+        });
+        await redo();
+        expect(currentNotes()).toContainEqual(collabRedoNote);
+        expect(undoStore.value?.past).toHaveLength(0);
+        expect(undoStore.value?.future).toHaveLength(2);
+    });
+});
+
+describe('grouped MIDI note-edit batch CRDT authority (#7475)', () => {
+    beforeEach(() => {
+        Container.clear();
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('batch note edit projection test');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
+        clearHandlerRegistry();
+        registerHandlerMap(getMidiNoteTransformHandlers());
+        const notificationEventBus = createEventBus<NotificationEvents>();
+        notifications = [];
+        unsubscribeFromNotifications = notificationEventBus.on('ui.notify', (notification) => {
+            notifications.push(notification);
+        });
+        setNotificationEventBus(notificationEventBus);
+        clearUndoHistory();
+        resetMidiClipTopology();
+        midiStore.set({ notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} });
+        flushAutomergeStorageWrites();
+    });
+
+    afterEach(() => {
+        clearUndoHistory();
+        clearHandlerRegistry();
+        unsubscribeFromNotifications();
+        Container.clear();
+        configureAutomergeStoragePort(null);
+        removeCrdtDoc('root');
+    });
+
+    it('keeps raw CRDT doc and midiStore aligned across commit, single undo, and single redo', async () => {
+        const before = [atomicNote('a', 60, 0.125), atomicNote('b', 67, 1.25)];
+        seedNotes(before);
+        flushAutomergeStorageWrites();
+
+        const expectedAfter = mapMidiVelocitiesByCurve({
+            notes: transposeMidiNotes({ notes: before, semitones: 12 }),
+            curve: 'compress',
+            minVelocity: 1,
+            maxVelocity: 127,
+        });
+
+        const readDocNotes = () => {
+            const doc = getCrdtDoc('root') as { midi?: { notesByClipId?: Record<string, MidiNote[]> } } | null;
+            return doc?.midi?.notesByClipId?.[CLIP_ID];
+        };
+
+        const result = await executeAppActionBatch(
+            [
+                { type: 'transposeNotes', payload: { clipId: CLIP_ID, semitones: 12 } },
+                { type: 'scaleVelocities', payload: { clipId: CLIP_ID, curve: 'compress' } },
+            ],
+            { groupId: 'crdt-transpose-scale', groupLabel: 'Transpose and scale' }
+        );
+        flushAutomergeStorageWrites();
+
+        expect(result).toMatchObject({ status: 'committed' });
+        expect(currentNotes()).toEqual(expectedAfter);
+        expect(readDocNotes()).toEqual(expectedAfter);
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        flushAutomergeStorageWrites();
+        expect(currentNotes()).toEqual(before);
+        expect(readDocNotes()).toEqual(before);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(currentNotes()).toEqual(expectedAfter);
+        expect(readDocNotes()).toEqual(expectedAfter);
     });
 });

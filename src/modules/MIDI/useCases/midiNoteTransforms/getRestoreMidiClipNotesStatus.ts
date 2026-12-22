@@ -29,6 +29,8 @@ export type GetRestoreMidiClipNotesStatusInput = {
     >['payload']['noteTransformReplayGuard'];
     projectedNotes?: readonly MidiClipNoteSnapshot[];
     projectedNotesBucketPresent?: boolean;
+    projectedArticulationSourceNotes?: readonly MidiClipNoteSnapshot[];
+    projectedArticulationSourceNotesPresent?: boolean;
     projectedNoteTransformReplayTarget?: {
         trackId: string;
         trackFrozen: boolean;
@@ -97,6 +99,8 @@ export function getRestoreMidiClipNotesStatus({
     noteTransformReplayGuard,
     projectedNotes,
     projectedNotesBucketPresent,
+    projectedArticulationSourceNotes,
+    projectedArticulationSourceNotesPresent,
     projectedNoteTransformReplayTarget,
 }: GetRestoreMidiClipNotesStatusInput): 'written' | 'no-write' | 'conflict' {
     if (
@@ -118,7 +122,10 @@ export function getRestoreMidiClipNotesStatus({
         const track = trackStore.value?.tracks.find((candidate) => candidate.id === articulationReplayGuard.trackId);
         const sourceClip = track?.clips.find((clip) => clip.id === articulationReplayGuard.sourceClipId);
         const targetClip = track?.clips.find((clip) => clip.id === clipId);
-        const sourceNotes = state.notesByClipId[articulationReplayGuard.sourceClipId];
+        const sourceNotes =
+            projectedArticulationSourceNotesPresent !== undefined
+                ? projectedArticulationSourceNotes
+                : state.notesByClipId[articulationReplayGuard.sourceClipId];
         if (
             !track ||
             !sourceClip ||

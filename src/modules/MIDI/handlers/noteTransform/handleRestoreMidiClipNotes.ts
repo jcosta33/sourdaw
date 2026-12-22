@@ -12,9 +12,16 @@ type RestoreMidiClipNotesAction = Extract<AppAction, { type: 'restoreMidiClipNot
 
 function getEarlierRestoreProjection(action: RestoreMidiClipNotesAction, context: HandlerValidationContext) {
     const notesByClipId = projectMidiNotesByClipIdThroughRestores(context.actions.slice(0, context.actionIndex));
+    const sourceClipId = action.payload.articulationReplayGuard?.sourceClipId;
     return {
         projectedNotes: notesByClipId[action.payload.clipId],
         projectedNotesBucketPresent: Object.hasOwn(notesByClipId, action.payload.clipId),
+        ...(sourceClipId !== undefined
+            ? {
+                  projectedArticulationSourceNotes: notesByClipId[sourceClipId],
+                  projectedArticulationSourceNotesPresent: Object.hasOwn(notesByClipId, sourceClipId),
+              }
+            : {}),
     };
 }
 

@@ -2,6 +2,7 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { transportStore } from '#/modules/Transport/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { type MidiNote } from '../../models/MidiNote';
 import { midiStore } from '../../stores/midiStore';
 import { midiNotesEqual } from '../../transformers/midiNotesEqual';
 
@@ -10,12 +11,15 @@ import { projectShortMidiOverlapRemoval } from './projectShortMidiOverlapRemoval
 type RemoveShortMidiOverlapsInput = Extract<AppAction, { type: 'removeShortMidiOverlaps' }>['payload'];
 
 export function getRemoveShortMidiOverlapsStatus(
-    input: RemoveShortMidiOverlapsInput
+    input: RemoveShortMidiOverlapsInput,
+    projectedNotesByClipId?: Readonly<Record<string, readonly MidiNote[]>>
 ): 'written' | 'no-write' | 'conflict' {
     const track = trackStore.value?.tracks.find((candidate) => candidate.id === input.expectedTrackId);
     const clip = track?.clips.find((candidate) => candidate.id === input.clipId);
     const state = midiStore.value;
-    const currentNotes = state?.notesByClipId[input.clipId];
+    const currentNotes = projectedNotesByClipId
+        ? projectedNotesByClipId[input.clipId]
+        : state?.notesByClipId[input.clipId];
     if (
         !track ||
         !clip ||

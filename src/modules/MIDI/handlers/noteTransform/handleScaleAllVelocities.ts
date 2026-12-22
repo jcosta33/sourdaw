@@ -1,5 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type MidiNote } from '../../models/MidiNote';
 import { scaleMidiVelocities } from '../../transformers/scaleMidiVelocities';
@@ -15,9 +15,19 @@ function transformScaleAllVelocities(action: ScaleAllVelocitiesAction, notes: re
     return scaleMidiVelocities({ notes, factor: action.payload.factor });
 }
 
-function prepareScaleAllVelocities(action: ScaleAllVelocitiesAction) {
+function findScaleAllVelocitiesRefusal(
+    action: ScaleAllVelocitiesAction,
+    context?: HandlerValidationContext
+): string | null {
+    return getWritableMidiClipReplayGuardForBatch(action.payload.clipId, context) === null
+        ? `Clip "${action.payload.clipId}" is not a writable MIDI clip`
+        : null;
+}
+
+function prepareScaleAllVelocities(action: ScaleAllVelocitiesAction, context?: HandlerValidationContext) {
     const label = `Scale velocities ×${action.payload.factor}`;
     return prepareMidiNoteTransformUndo({
+        context,
         clipId: action.payload.clipId,
         label,
         transform: (notes) => transformScaleAllVelocities(action, notes),
@@ -32,7 +42,9 @@ export const handleScaleAllVelocities = createHandler<'scaleAllVelocities'>({
         const written = scaleAllVelocities(action.payload.clipId, action.payload.factor);
         return { status: written ? 'written' : 'no-write' };
     },
-    describe: (action) => prepareScaleAllVelocities(action).description,
+    validate: (action, context) => findScaleAllVelocitiesRefusal(action, context) === null,
+    validationRefusalReason: findScaleAllVelocitiesRefusal,
+    describe: (action, context) => prepareScaleAllVelocities(action, context).description,
     isNoop: (action) => prepareScaleAllVelocities(action).isNoop,
     validateSessionEntry: (entry) => {
         const { action } = entry;
