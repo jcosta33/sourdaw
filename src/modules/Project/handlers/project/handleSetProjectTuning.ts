@@ -19,7 +19,7 @@ function isValidTuningAction(action: AppAction | undefined): boolean {
     if (action?.type !== 'setProjectTuning') {
         return false;
     }
-    const tuning: unknown = action.payload?.tuning;
+    const tuning: unknown = action.payload.tuning;
     return hasExactTuningKeys(tuning) && isValidProjectTuning(tuning);
 }
 

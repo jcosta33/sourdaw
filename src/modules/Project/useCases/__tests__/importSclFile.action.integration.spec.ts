@@ -1,4 +1,4 @@
-import { load, save, type Doc } from '@automerge/automerge';
+import { load, save } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
@@ -133,7 +133,7 @@ describe('importSclFile typed action and undo integration', () => {
 
         const importedTuning = structuredClone(projectStore.value!.tuning);
         const rootDoc = getCrdtDoc<Record<string, unknown>>('root')!;
-        const savedBytes = save(rootDoc as Doc<Record<string, unknown>>);
+        const savedBytes = save(rootDoc);
 
         projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
         flushAutomergeStorageWrites();

@@ -30,24 +30,23 @@ import {
 
 import { ProjectTab } from '../ProjectTab';
 
-const INLINE_SCL_CONTENT =
-    [
-        '! custom.scl',
-        'Bright twelve',
-        '12',
-        '150.0',
-        '200.0',
-        '300.0',
-        '400.0',
-        '500.0',
-        '600.0',
-        '700.0',
-        '800.0',
-        '900.0',
-        '1000.0',
-        '1100.0',
-        '2/1',
-    ].join('\n') + '\n';
+const INLINE_SCL_CONTENT = `${[
+    '! custom.scl',
+    'Bright twelve',
+    '12',
+    '150.0',
+    '200.0',
+    '300.0',
+    '400.0',
+    '500.0',
+    '600.0',
+    '700.0',
+    '800.0',
+    '900.0',
+    '1000.0',
+    '1100.0',
+    '2/1',
+].join('\n')}\n`;
 const EXPECTED_IMPORTED_NAME = 'Unnamed';
 
 function selectBrowserFile(file: File) {

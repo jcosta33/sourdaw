@@ -22,7 +22,7 @@ export function isValidProjectTuning(value: unknown): value is ProjectTuning {
         if (!Object.hasOwn(candidate.frequencies, index)) {
             return false;
         }
-        const frequency = candidate.frequencies[index];
+        const frequency: unknown = candidate.frequencies[index];
         if (typeof frequency !== 'number' || !Number.isFinite(frequency) || frequency <= 0) {
             return false;
         }

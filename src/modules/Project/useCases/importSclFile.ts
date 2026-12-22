@@ -58,7 +58,7 @@ export async function importSclFile(): Promise<void> {
             return;
         }
 
-        let committed = false;
+        const commitState = { committed: false };
         await executeAppAction(
             {
                 type: 'setProjectTuning',
@@ -74,11 +74,11 @@ export async function importSclFile(): Promise<void> {
                 shouldExecute: isCurrent,
                 shouldCommit: isCurrent,
                 onCommitted: () => {
-                    committed = true;
+                    commitState.committed = true;
                 },
             }
         );
-        if (!committed || !isCurrent()) {
+        if (!commitState.committed || !isCurrent()) {
             return;
         }
 
