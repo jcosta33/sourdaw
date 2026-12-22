@@ -797,14 +797,18 @@ describe('project export snapshot consistency integration', () => {
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(OPENED_ELSEWHERE, 'error');
     });
 
-    it('writes no file when the last load did not complete and left the stores emptied', async () => {
+    it.each([
+        // A failed replacement can leave `loading` set: the failure is still what the user hears.
+        { flag: 'left loading set', loading: true },
+        { flag: 'cleared loading', loading: false },
+    ])('writes no file when the last load failed, emptied the stores and $flag', async ({ loading }) => {
         const project = projectStore.value;
         if (!project) {
             throw new Error('Expected an open project');
         }
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         flushAutomergeStorageWrites();
-        projectStore.set({ ...project, loading: false });
+        projectStore.set({ ...project, loading });
         reportProjectLoadFailure({ message: 'The project could not be opened', projectName: 'Project A' });
 
         await expect(exportToDesktopPath()).resolves.toBe('refused');
@@ -834,6 +838,11 @@ describe('project export snapshot consistency integration', () => {
 
             expect(getProjectFileIoNativeWrites()).toHaveLength(0);
             expect(notifyUser).toHaveBeenCalledExactlyOnceWith(NEEDS_REPAIR, 'error');
+
+            agentProjectRepairStateStore.set(null);
+            await expect(exportToDesktopPath('/tmp/retried.sourdaw')).resolves.toBe('written');
+
+            expect(getProjectFileIoNativeWrites()).toHaveLength(1);
         }
     );
 
