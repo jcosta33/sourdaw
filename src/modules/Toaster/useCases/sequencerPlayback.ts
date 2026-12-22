@@ -15,6 +15,7 @@ import { getEffectiveToasterPattern } from './getEffectiveToasterPattern';
 import { getSequencerPlaybackState } from './getSequencerPlaybackState';
 import { projectToasterPatternGroove } from './projectToasterPatternGroove';
 import { projectToasterStepEvents } from './projectToasterStepEvents';
+import { readSoloWithheldPadIndexes } from './readSoloWithheldPadIndexes';
 import { scheduleToasterHit } from './scheduleToasterHit';
 import { shouldTriggerSequencerStep } from './shouldTriggerSequencerStep';
 import { stopSequencer } from './stopSequencer';
@@ -51,7 +52,11 @@ function schedulePatternStep({
 }: SchedulePatternStepInput): boolean {
     const totalSteps = pattern.stepsPerBar * pattern.bars;
     const stepDurationBeats = 4 / pattern.stepsPerBar;
+    const withheldPadIndexes = readSoloWithheldPadIndexes(deviceId);
     for (const track of pattern.tracks) {
+        if (withheldPadIndexes.has(track.padIndex)) {
+            continue;
+        }
         const trackSteps = track.stepsOverride ?? totalSteps;
         const stepIdx = currentStep % trackSteps;
         const step = track.steps[stepIdx];
