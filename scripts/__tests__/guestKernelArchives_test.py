@@ -74,6 +74,14 @@ def deliver(filename, target):
 
 
 class Records(dict):
+    """Like python-apt's package records: an absent field reads "" and only a filled one is `in`."""
+
+    def __missing__(self, field):
+        return ""
+
+    def __contains__(self, field):
+        return bool(self.get(field))
+
     def lookup(self, entry):
         self.clear()
         self.update(entry[0].record)
@@ -163,9 +171,11 @@ class GuestKernelArchiveTest(unittest.TestCase):
             self.assertTrue(check)
             self.assertEqual(command[3:5], ["bash", "scripts/aptWithoutMicrosoftFeed.sh"])
             self.assertEqual(command[5:9], ["--deadline", "4m", "--", "env"])
-            self.assertEqual(command[9:12], [f"--chdir={self.cache}", "apt-get", "download"])
+            self.assertEqual(apt_directory(command).parent, self.cache.parent)
+            self.assertFalse(self.cache.exists())
+            self.assertEqual(command[10:12], ["apt-get", "download"])
             self.assertEqual(command[12:], [archive["spec"] for archive in ARCHIVES])
-            write_archives(self.cache)
+            write_archives(apt_directory(command))
 
         with patch.object(subprocess, "run", side_effect=download) as invocation:
             result = guestKernelArchives.acquire(ARCHIVES, self.cache, seed=True, cache_hit=False)
@@ -390,11 +400,51 @@ class GuestKernelArchiveTest(unittest.TestCase):
                 self.assertEqual(archived["file"], file)
 
     def test_unexpected_architecture_variant_is_refused(self):
-        for variant in ("../amd64", "amd64.v3", "AMD64V3", ""):
+        for variant in ("../amd64", "amd64.v3", "AMD64V3"):
             with self.subTest(variant=variant):
                 candidate = version("libfdt1", "1.7.2", "amd64", IMAGE, **{"Architecture-Variant": variant})
                 with self.assertRaisesRegex(ValueError, "architecture variant"):
                     guestKernelArchives.trusted_archive(Records(), TRUSTED_SOURCES, candidate)
+
+    def test_empty_integrity_fields_are_refused_by_package_name(self):
+        for field, message in (
+            ("SHA256", "libfdt1 has invalid integrity metadata"),
+            ("Size", "libfdt1 has invalid integrity metadata"),
+            ("Filename", "libfdt1 has no plain Ubuntu pool path"),
+        ):
+            with self.subTest(field=field):
+                candidate = version("libfdt1", "1.7.2", "amd64", IMAGE, **{field: ""})
+                with self.assertRaisesRegex(ValueError, message):
+                    guestKernelArchives.trusted_archive(Records(), TRUSTED_SOURCES, candidate)
+
+    def test_fallback_leaves_the_first_source_directory_alone(self):
+        left_behind = []
+
+        def locked_leftover(command):
+            locked = apt_directory(command) / "partial"
+            locked.mkdir()
+            (locked / "root-owned").write_bytes(b"partial")
+            locked.chmod(0o500)
+            self.addCleanup(locked.chmod, 0o700)
+            left_behind.append(locked / "root-owned")
+            raise subprocess.CalledProcessError(124, "apt-get")
+
+        run, _ = sources(apt=locked_leftover, curl=deliver)
+        directory, _ = self.acquire(run, seed=True)
+        self.assertEqual(directory, self.cache)
+        self.assertTrue(guestKernelArchives.verified_archives(directory, ARCHIVES))
+        self.assertEqual(left_behind[0].read_bytes(), b"partial")
+
+    def test_failed_seed_leaves_nothing_at_the_cached_path(self):
+        def tampered(filename, target):
+            target.write_bytes(b"x" * len(CONTENTS[filename]))
+
+        for curl in (tampered, fail(28)):
+            with self.subTest(curl=curl):
+                run, _ = sources(apt=fail(124), curl=curl)
+                with self.assertRaises(ValueError):
+                    self.acquire(run, seed=True)
+                self.assertFalse(self.cache.exists())
 
     def test_fallback_download_reaches_apt_under_the_variant_file_name(self):
         candidates = [QEMU_X86, QEMU_DATA]

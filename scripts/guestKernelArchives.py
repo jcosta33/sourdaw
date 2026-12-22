@@ -58,9 +58,10 @@ def trusted_archive(records, sources, candidate):
         if (records["Package"], records["Version"], records["Architecture"]) != (name, version, arch):
             raise ValueError(f"Ubuntu archive record does not match {name}:{arch}={version}")
         digest = records["SHA256"]
-        size = int(records["Size"])
-        if not re.fullmatch(r"[a-f0-9]{64}", digest) or size <= 0:
+        size_text = records["Size"]
+        if not re.fullmatch(r"[a-f0-9]{64}", digest) or not re.fullmatch(r"[1-9][0-9]*", size_text):
             raise ValueError(f"{name} has invalid integrity metadata")
+        size = int(size_text)
         filename = records["Filename"]
         if not POOL_PATH.fullmatch(filename):
             raise ValueError(f"{name} has no plain Ubuntu pool path: {filename!r}")
@@ -80,10 +81,10 @@ def trusted_archive(records, sources, candidate):
 
 
 def architecture_variant(records, name):
-    try:
-        variant = records["Architecture-Variant"]
-    except KeyError:
+    # python-apt reads an absent field as "" and counts only a filled one as present.
+    if "Architecture-Variant" not in records:
         return None
+    variant = records["Architecture-Variant"]
     if not re.fullmatch(r"[a-z0-9]+", variant):
         raise ValueError(f"{name} has an unexpected architecture variant: {variant!r}")
     return variant
@@ -224,27 +225,30 @@ def missing_files(directory, archives):
     return missing
 
 
-def empty_directory(directory):
-    shutil.rmtree(directory)
-    directory.mkdir()
+def new_download_directory(cache_path):
+    directory = Path(tempfile.mkdtemp(prefix=f"{cache_path.name}-download-", dir=cache_path.parent))
     directory.chmod(0o755)
+    return directory
 
 
-def download(archives, directory):
+def download(archives, cache_path):
+    """Each source writes into its own new directory beside `cache_path`; returns the one that filled."""
+    # `apt-get download` runs as root, so what a failed one leaves may not be ours to delete.
+    directory = new_download_directory(cache_path)
     if not archives:
-        return
+        return directory
     try:
         download_from_mirror(archives, directory)
-        return
+        return directory
     except subprocess.CalledProcessError as error:
         mirror_failure = MIRROR_FAILURES.get(error.returncode)
         if mirror_failure is None:
             raise
     print(f"The APT mirror failed: {mirror_failure}. Fetching from {UBUNTU_ARCHIVE}", flush=True)
-    empty_directory(directory)
+    directory = new_download_directory(cache_path)
     try:
         download_from_ubuntu(archives, directory)
-        return
+        return directory
     except subprocess.CalledProcessError as error:
         archive_failure = f"curl exited {error.returncode}"
     except subprocess.TimeoutExpired:
@@ -261,15 +265,12 @@ def acquire(archives, cache_path, seed, cache_hit):
         return cache_path
 
     print("No verified guest archive cache, downloading the APT candidates", flush=True)
-    if seed:
-        directory = cache_path
-        directory.mkdir()
-    else:
-        directory = Path(tempfile.mkdtemp(prefix=f"{cache_path.name}-download-", dir=cache_path.parent))
-        directory.chmod(0o755)
-    download(archives, directory)
+    directory = download(archives, cache_path)
     if not verified_archives(directory, archives):
         raise ValueError("The downloaded guest archives failed Ubuntu APT integrity verification")
+    if seed:
+        # Only verified archives ever sit at the path the workflow saves.
+        return directory.rename(cache_path)
     return directory
 
 
