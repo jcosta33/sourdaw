@@ -86,35 +86,48 @@ describe('SpectrumAnalyzer', () => {
 describe('SpectrumAnalyzer — useCase bindings', () => {
     let frameCallbacks: FrameRequestCallback[];
     let cancelledFrameIds: number[];
-    /** Every (x, y) the component drew a spectrum vertex at. */
-    let linePoints: Array<{ x: number; y: number }>;
+    /** Every path handed to stroke(), as the vertices it contained. */
+    let strokedPaths: Array<Array<{ x: number; y: number }>>;
+    /** Every value assigned to shadowBlur on the 2D context. */
+    let shadowBlurWrites: number[];
     let originalGetContext: typeof HTMLCanvasElement.prototype.getContext;
 
-    const createRecordingContext = () => ({
-        clearRect: vi.fn(),
-        beginPath: vi.fn(),
-        roundRect: vi.fn(),
-        fill: vi.fn(),
-        drawImage: vi.fn(),
-        fillRect: vi.fn(),
-        moveTo: vi.fn(),
-        lineTo: vi.fn((x: number, y: number) => {
-            linePoints.push({ x, y });
-        }),
-        stroke: vi.fn(),
-        fillText: vi.fn(),
-        closePath: vi.fn(),
-        setLineDash: vi.fn(),
-        createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
-        fillStyle: '',
-        strokeStyle: '',
-        lineWidth: 0,
-        font: '',
-        textAlign: 'left',
-        shadowColor: '',
-        shadowBlur: 0,
-        globalAlpha: 0,
-    });
+    const createRecordingContext = () => {
+        let currentPath: Array<{ x: number; y: number }> = [];
+        return {
+            clearRect: vi.fn(),
+            beginPath: vi.fn(() => {
+                currentPath = [];
+            }),
+            fill: vi.fn(),
+            fillRect: vi.fn(),
+            moveTo: vi.fn((x: number, y: number) => {
+                currentPath.push({ x, y });
+            }),
+            lineTo: vi.fn((x: number, y: number) => {
+                currentPath.push({ x, y });
+            }),
+            stroke: vi.fn(() => {
+                strokedPaths.push([...currentPath]);
+            }),
+            fillText: vi.fn(),
+            closePath: vi.fn(),
+            fillStyle: '',
+            strokeStyle: '',
+            lineWidth: 0,
+            font: '',
+            textAlign: 'left',
+            textBaseline: 'alphabetic',
+            shadowColor: '',
+            get shadowBlur(): number {
+                return 0;
+            },
+            set shadowBlur(value: number) {
+                shadowBlurWrites.push(value);
+            },
+            globalAlpha: 1,
+        };
+    };
 
     beforeEach(() => {
         vi.clearAllMocks();
@@ -123,7 +136,8 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
         writeSpectrum = silentSpectrum;
         frameCallbacks = [];
         cancelledFrameIds = [];
-        linePoints = [];
+        strokedPaths = [];
+        shadowBlurWrites = [];
         originalGetContext = HTMLCanvasElement.prototype.getContext;
         // The 2D context is a recording double so the painted spectrum
         // vertices can be observed and compared against the analyser data.
@@ -146,14 +160,20 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
 
     /** Mounts one instance and lets it paint exactly its first frame. */
     const mountFirstFrame = (props: { trackId?: string } = {}) => {
-        linePoints = [];
+        strokedPaths = [];
         return renderWithTooltip(<SpectrumAnalyzer {...props} />);
+    };
+
+    /** The spectrum trace: the stroked path with the most vertices (grid lines are short). */
+    const tracePoints = (): Array<{ x: number; y: number }> => {
+        const longest = strokedPaths.reduce((best, path) => (path.length > best.length ? path : best), []);
+        expect(longest.length).toBeGreaterThan(100);
+        return longest;
     };
 
     /** The spectrum vertex painted highest on screen (smallest y). */
     const topmostPoint = (): { x: number; y: number } => {
-        expect(linePoints.length).toBeGreaterThan(0);
-        return linePoints.reduce((top, point) => (point.y < top.y ? point : top));
+        return tracePoints().reduce((top, point) => (point.y < top.y ? point : top));
     };
 
     /** Where a 0 dB bin must land, replicating the component's tilt math. */
@@ -199,7 +219,7 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
         expect(peak.x).toBeCloseTo(expected.x, 6);
         // The path is not flat: bins away from the tone sit on the noise
         // floor, so the data genuinely modulates the geometry.
-        expect(linePoints.some((point) => point.y > expected.y + 1)).toBe(true);
+        expect(tracePoints().some((point) => point.y > expected.y + 1)).toBe(true);
 
         // A different spectrum moves the painted peak accordingly.
         writeSpectrum = spectrumWithToneAt(2000);
@@ -209,6 +229,13 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
         expect(secondPeak.y).toBeCloseTo(second.y, 6);
         expect(secondPeak.x).toBeCloseTo(second.x, 6);
         unmount();
+    });
+
+    it('should never set shadowBlur while drawing', () => {
+        mountFirstFrame();
+
+        expect(strokedPaths.length).toBeGreaterThan(0);
+        expect(shadowBlurWrites).toEqual([]);
     });
 
     it('should re-read on scheduled animation frames and stop on unmount', () => {
