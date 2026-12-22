@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { CONTROL_FACES } from '../testing/controlSurfaces';
 import { stylesheetRules } from '../testing/mainStylesheetRules';
 import { gradientSurfaceNames, surfaceBackdrops } from '../testing/surfaceBackdrops';
 import { contrastRatio, darkDeclarations, lightDeclarations, readThemeToken, THEMES } from '../testing/themeTokens';
@@ -12,7 +13,11 @@ const textLevels = ['primary', 'secondary', 'tertiary'].map((name) => `--color-t
 
 // A scrollbar thumb carries no text, and the card header's gradient is a one-pixel rule.
 const gradientsWithoutText = ['daw-scrollbar-thumb', 'daw-analysis-card-header'];
-const textBearingGradientSurfaces = gradientSurfaceNames.filter((name) => !gradientsWithoutText.includes(name));
+// Control faces carry one known label or pointer, or none: controlContrast.spec measures them with those.
+const controlFaces = CONTROL_FACES.map(({ utility }) => utility);
+const textBearingGradientSurfaces = gradientSurfaceNames.filter(
+    (name) => !gradientsWithoutText.includes(name) && !controlFaces.includes(name)
+);
 
 describe('gradient surfaces', () => {
     it('reads the shared surfaces that draw a gradient', () => {

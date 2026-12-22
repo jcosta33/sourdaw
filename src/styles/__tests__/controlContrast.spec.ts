@@ -8,6 +8,7 @@ import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { Button } from '#/components/ui/button';
 
 import {
+    CONTROL_FACES,
     gradientSurfaces,
     litKeySurface,
     shortfalls,
@@ -134,6 +135,28 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
 
         expect(surfaces).toHaveLength(4);
         expect(shortfalls(theme, labelColor(theme, button), surfaces, 4.5)).toEqual([]);
+    });
+
+    // surfaceContrast.spec leaves exactly these faces to this case.
+    it.each(CONTROL_FACES)('measures what the $utility face carries', (control) => {
+        const { container } = render(control.element());
+        const face = Array.from(container.querySelectorAll('*')).find((element) =>
+            Array.from(element.classList).some(
+                (className) => className === control.utility || className.endsWith(`:${control.utility}`)
+            )
+        );
+        if (face === undefined) {
+            throw new Error(`The element listed for ${control.utility} does not draw it`);
+        }
+        const surfaces = control.surfaces(theme, face);
+        const foreground = control.foreground(theme, face, container);
+        if (foreground === undefined) {
+            throw new Error(`Nothing to measure on ${control.utility}`);
+        }
+
+        expect(surfaces.length).toBeGreaterThan(0);
+        expect(surfaces.filter(({ name }) => !name.startsWith(`${control.utility} `))).toEqual([]);
+        expect(shortfalls(theme, foreground, surfaces, control.minimum)).toEqual([]);
     });
 
     it('keeps the cap pointer at 3:1 or better against every shade of the cap', () => {
