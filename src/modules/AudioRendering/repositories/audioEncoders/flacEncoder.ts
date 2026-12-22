@@ -1,4 +1,4 @@
-import { type ExportAudioSource, type ExportByteWriter } from '../../models/ExportAudioSource';
+import { type ExportAudioSource, type ExportByteWriter, type ExportEncodeResult } from '../../models/ExportAudioSource';
 
 import { type PcmDitherOptions } from './convertFloatChannelsToPcm';
 import { createIncrementalMd5 } from './createIncrementalMd5';
@@ -364,7 +364,7 @@ export function audioBufferToFlac(
     onProgress: ((frac: number) => void) | undefined,
     dither: PcmDitherOptions | undefined,
     writer: ExportByteWriter
-): Promise<void>;
+): Promise<ExportEncodeResult>;
 export function audioBufferToFlac(
     buffer: ExportAudioSource,
     bitDepth?: FlacBitDepth,
@@ -378,7 +378,7 @@ export async function audioBufferToFlac(
     onProgress?: (frac: number) => void,
     dither?: PcmDitherOptions,
     writer?: ExportByteWriter
-): Promise<Uint8Array | void> {
+): Promise<Uint8Array | ExportEncodeResult> {
     const numChannels = Math.min(buffer.numberOfChannels, 2);
     const sampleRate = buffer.sampleRate;
     const totalSamples = buffer.length;
@@ -507,5 +507,5 @@ export async function audioBufferToFlac(
         }
         return result;
     }
-    return undefined;
+    return { overGain: pcm.gain };
 }

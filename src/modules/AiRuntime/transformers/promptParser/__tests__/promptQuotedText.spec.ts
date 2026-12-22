@@ -1,8 +1,26 @@
 import { describe, expect, it } from 'vitest';
 
-import { maskQuotedTextContents, scanPromptQuotedText } from '../promptQuotedText';
+import { maskQuotedTextContents, readQuotedTexts, scanPromptQuotedText } from '../promptQuotedText';
 
 describe('prompt quoted text', () => {
+    it.each([
+        ["Make it warmer, don't touch the bass, it's fine", []],
+        ["Don't boost the vocal's highs, make the mix punchier", []],
+        ["warm up the vocals' reverb and the drums' tone", []],
+        ["don't make 'em louder than 'Keys'", ['Keys']],
+        ["give it a 7\" vinyl feel and mute 'Banjo'", ['Banjo']],
+        ['mute "Joe\'s Bass" now', ["Joe's Bass"]],
+        ["mute 'Joe's Bass' now", ["Joe's Bass"]],
+        ['mute “Joe’s Bass” now', ['Joe’s Bass']],
+        ['blend \'Keys\' with "Pad", then “Lead”, then "Keys" again', ['Keys', 'Pad', 'Lead']],
+        ['rename it to "" or \'\' or “”', []],
+        ["don’t boost the “Horn”, it’s loud; don’t touch 'Keys'", ['Horn', 'Keys']],
+        ['don’t mute ‘Banjo’', []],
+        ['keep the ‘old "Bass" take’ quiet', ['Bass']],
+    ])('reads the quoted names in %s', (value, expected) => {
+        expect(readQuotedTexts(value)).toEqual(expected);
+    });
+
     it.each([
         ['"Selected Clip"', '"             "'],
         ['“Selected Clip”', '“             ”'],
