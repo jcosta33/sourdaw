@@ -46,12 +46,12 @@ function getRulerStepClass({
         return 'bg-[var(--color-accent-peach)] text-surface-raised font-bold';
     }
     if (beatStart) {
-        return 'border-t-2 border-t-[var(--color-accent-peach)] bg-surface-default text-foreground font-bold';
+        return 'border-t-2 border-t-[var(--color-accent-peach)] bg-surface-raised text-foreground font-bold';
     }
     if (alternateBeat) {
         return 'bg-surface-well text-text-secondary font-medium';
     }
-    return 'bg-surface-default text-text-secondary font-medium';
+    return 'bg-surface-raised text-text-secondary font-medium';
 }
 
 export const StepSequencerRuler = ({
@@ -62,10 +62,11 @@ export const StepSequencerRuler = ({
     isPlaying,
 }: StepSequencerRulerProps): ReactElement => {
     const stepIndices = Array.from({ length: Math.max(0, stepCount) }, (_, index) => index);
-    const readoutValue = stepCount > 0 ? `${currentStep + 1}/${stepCount}` : '—';
+    const hasValidCurrentStep = stepCount > 0 && currentStep >= 0 && currentStep < stepCount;
+    const readoutValue = hasValidCurrentStep ? `${currentStep + 1}/${stepCount}` : '—';
     const readoutValueClass = isPlaying
-        ? 'font-mono text-[11px] font-semibold tabular-nums text-[var(--color-accent-peach)]'
-        : 'font-mono text-[11px] font-semibold tabular-nums text-foreground';
+        ? 'font-mono text-[10px] font-semibold tabular-nums text-[var(--color-accent-peach)]'
+        : 'font-mono text-[10px] font-semibold tabular-nums text-foreground';
 
     return (
         <div
@@ -83,9 +84,9 @@ export const StepSequencerRuler = ({
                         justify="between"
                         align="center"
                         shrink={false}
-                        className="toaster-step-label h-8 w-[88px] rounded-[14px] px-2"
+                        className="toaster-step-label h-8 w-[88px] gap-1 whitespace-nowrap rounded-[14px] px-1.5"
                     >
-                        <span className="text-[10px] font-medium uppercase tracking-[0.08em] text-text-secondary">
+                        <span className="text-[9px] font-medium uppercase tracking-[0.06em] text-text-secondary">
                             Step
                         </span>
                         <span className={readoutValueClass}>{readoutValue}</span>

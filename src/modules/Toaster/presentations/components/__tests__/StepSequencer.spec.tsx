@@ -670,9 +670,9 @@ describe('StepSequencer — beat ruler, sticky header, and playback cursor', () 
         const beat3NonStart = screen.getByTestId('toaster-ruler-step-9');
         const beat4NonStart = screen.getByTestId('toaster-ruler-step-13');
 
-        expect(beat1NonStart.className).toContain('bg-surface-default');
+        expect(beat1NonStart.className).toContain('bg-surface-raised');
         expect(beat2NonStart.className).toContain('bg-surface-well');
-        expect(beat3NonStart.className).toContain('bg-surface-default');
+        expect(beat3NonStart.className).toContain('bg-surface-raised');
         expect(beat4NonStart.className).toContain('bg-surface-well');
     });
 
@@ -782,5 +782,15 @@ describe('StepSequencer — beat ruler, sticky header, and playback cursor', () 
 
         const ruler = screen.getByTestId('toaster-step-ruler');
         expect(header).toContainElement(ruler);
+    });
+
+    it.each([20, -1])('renders a dash readout with no current step markers when currentStep is %i', (currentStep) => {
+        renderSeq({ pattern: makePattern(2, 16), currentStep, isPlaying: true });
+
+        const readout = screen.getByTestId('toaster-step-readout');
+        expect(readout).toHaveTextContent('Step');
+        expect(readout).toHaveTextContent('—');
+        expect(document.querySelectorAll('[data-current="true"]')).toHaveLength(0);
+        expect(document.querySelectorAll('[aria-current="step"]')).toHaveLength(0);
     });
 });

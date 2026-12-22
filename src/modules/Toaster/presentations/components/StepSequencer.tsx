@@ -98,15 +98,15 @@ function getStepCellSurfaceClass({
     stepIndex: number;
 }): string {
     if (isCurrent) {
-        return 'border border-[var(--color-accent-peach)]';
+        return 'border border-transparent';
     }
     if (beatStart && stepIndex > 0) {
-        return 'border border-[var(--color-border-soft)] border-l-2 border-l-[var(--color-border-active)] bg-surface-default';
+        return 'border border-[var(--color-border-soft)] border-l-2 border-l-[var(--color-border-active)] bg-surface-raised';
     }
     if (alternateBeat) {
         return 'border border-[var(--color-border-hairline)] bg-surface-well';
     }
-    return 'border border-[var(--color-border-soft)] bg-surface-default';
+    return 'border border-[var(--color-border-soft)] bg-surface-raised';
 }
 
 export const StepSequencer = ({
@@ -239,7 +239,7 @@ export const StepSequencer = ({
                                                     : ''
                                             }`}
                                             title="Click to toggle · Alt-drag up/down to set velocity · Right-click or press L to sound-lock"
-                                            className={`relative min-w-[19px] flex-1 cursor-pointer rounded-[10px] transition-all ${groupMarginClass} ${surfaceClass}`}
+                                            className={`relative min-w-[19px] flex-1 cursor-pointer rounded-[10px] transition-colors ${groupMarginClass} ${surfaceClass}`}
                                             style={{
                                                 height: STEP_HEIGHT,
                                                 background: isCurrent
