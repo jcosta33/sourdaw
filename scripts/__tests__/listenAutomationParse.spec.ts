@@ -173,6 +173,12 @@ describe('beat-timed placement', () => {
         expect(errorsOf({ ...STEP, maxOffsetMs: 20 })).toBe('');
     });
 
+    it('places a loop export on the region set before it, not a later one', () => {
+        const later = { kind: 'setLoop', startBar: 11, endBar: 15 };
+
+        expect(errorsOf(CHANGE, [...LOOP_STEPS, later])).toBe('');
+    });
+
     it('lets a song export look past an earlier loop end', () => {
         expect(errorsOf({ ...CHANGE, after: [24, 32] }, [LOOP_STEPS[0]!, MIX])).toBe('');
     });
@@ -223,16 +229,33 @@ describe('constant tempo on Nebula Drift, which changes tempo and meter at beat 
     it.each([
         ['a window past beat 148', { ...late, after: [144, 149] }, [MIX], 'beat 148'],
         ['a report window past beat 148', { ...REPORT, withinBeats: { from: 148, to: 150 } }, [MIX], 'beat 148'],
-        ['a loop reaching bar 39', REPORT, [{ kind: 'setLoop', startBar: 1, endBar: 39 }, MIX], '/steps/0/endBar'],
-        ['a seek past bar 38', REPORT, [{ kind: 'seek', bar: 39 }, MIX], '/steps/0/bar'],
-        ['a capture from past bar 38', REPORT, [live(39)], '/steps/0/capture/fromBar'],
     ])('refuses %s', (_name, expectation, steps, message) => {
         expect(errorsOf(expectation, steps, NEBULA)).toContain(message);
     });
 
-    it('leaves the same bars alone on a constant-tempo demo', () => {
-        const steps = [{ kind: 'seek', bar: 60 }, MIX];
+    const loopExport = { kind: 'capture', id: 'mix', capture: { kind: 'export', range: 'loop' } };
+    // Bars 39 to 47 are beats 152 to 184, all past the change.
+    const lateLoop = [{ kind: 'setLoop', startBar: 39, endBar: 47 }, loopExport];
 
-        expect(errorsOf({ ...late, after: [144, 152] }, steps, AMBER)).toBe('');
+    it('parses a loop past beat 148 that no beat-timed check looks into', () => {
+        const threshold = { kind: 'threshold', id: 'loud', capture: 'mix', metric: 'integratedLufs', min: -30 };
+
+        expect(errorsOf(threshold, lateLoop, NEBULA)).toBe('');
+    });
+
+    it('refuses a beat-timed check inside a loop past beat 148', () => {
+        const inside = { ...CHANGE, before: [152, 156], after: [156, 184] };
+
+        expect(errorsOf(inside, lateLoop, NEBULA)).toContain('ends after beat 148');
+    });
+
+    it('accepts a window ending by beat 148 in a loop that runs past it', () => {
+        const steps = [{ kind: 'setLoop', startBar: 37, endBar: 47 }, loopExport];
+
+        expect(errorsOf({ ...CHANGE, before: [144, 146], after: [146, 148] }, steps, NEBULA)).toBe('');
+    });
+
+    it('accepts a window past beat 148 on a constant-tempo demo', () => {
+        expect(errorsOf({ ...late, after: [144, 152] }, [MIX], AMBER)).toBe('');
     });
 });

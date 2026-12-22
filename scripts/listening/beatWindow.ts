@@ -90,33 +90,6 @@ function beatRangeOf(expectation: ScenarioExpectation): BeatRange | undefined {
     return undefined;
 }
 
-/** The bar a step names that reaches furthest along the timeline, with the key that names it. */
-function furthestBar(step: ScenarioStep): { key: string; bar: number } | undefined {
-    if (step.kind === 'setLoop') {
-        return { key: 'endBar', bar: step.endBar };
-    }
-    if (step.kind === 'seek') {
-        return { key: 'bar', bar: step.bar };
-    }
-    if (step.kind === 'capture' && step.capture.kind === 'loopback' && step.capture.fromBar !== undefined) {
-        return { key: 'capture/fromBar', bar: step.capture.fromBar };
-    }
-    return undefined;
-}
-
-function checkStepBars(template: string, lastBeat: number, steps: readonly ScenarioStep[], errors: Errors): void {
-    for (const [index, step] of steps.entries()) {
-        const named = furthestBar(step);
-        if (named !== undefined && barToBeat(named.bar) > lastBeat) {
-            fail(
-                errors,
-                `/steps/${index}/${named.key}`,
-                `bar ${named.bar} is past beat ${lastBeat}, where ${template} stops being constant 4/4`
-            );
-        }
-    }
-}
-
 function windowProblem(
     range: BeatRange,
     capture: string,
@@ -168,9 +141,6 @@ export function checkBeatWindows(
 ): void {
     const tempo = FIXTURE_TEMPOS.get(template);
     const lastBeat = tempo?.lastConstantBeat;
-    if (lastBeat !== undefined) {
-        checkStepBars(template, lastBeat, steps, errors);
-    }
     for (const [index, expectation] of expectations.entries()) {
         const range = beatRangeOf(expectation);
         if (range === undefined) {
