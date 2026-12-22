@@ -2915,6 +2915,7 @@ describe('courtesy words after a protected name', () => {
         'Make it warmer, do not touch the bass please thanks',
         "Make it warmer, don't change the bass please",
         'Make it warmer without touching the bass please',
+        'keep the bass, please locked',
     ])('protects the bass in "%s"', (prompt) => {
         for (const [project, protectedId] of [
             [band, bass.id],

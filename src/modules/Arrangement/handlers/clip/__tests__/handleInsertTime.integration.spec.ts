@@ -60,6 +60,7 @@ import {
 } from '../../../__tests__/timeEditMapFixture';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { markerStore } from '../../../stores/markerStore';
+import { persistDeviceParam } from '../../../stores/persistDeviceParam';
 import { trackStore } from '../../../stores/trackStore';
 import { toggleFolderCollapse } from '../../../useCases/folder/toggleFolderCollapse';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
@@ -680,6 +681,81 @@ describe('Insert Time moves each tempo and meter change with the material on its
             await expect(undo()).resolves.toEqual({ headConsumed: false });
             expect(readTrack('track-1')?.name).toBe('Renamed');
             expect(clipStart()).toBe(AT_BEAT + DURATION_BEATS);
+        });
+
+        describe('beside the fields a save wrote on a hosted device', () => {
+            const SAVED = { externalStateChunk: 'bmV3', externalPluginPortableId: 'clap:com.vendor.reverb' };
+
+            function readDevice() {
+                return readTrack('track-1')?.devices[0];
+            }
+
+            /** Insert Time, then the save's state capture and a view change, neither of which has an undo entry. */
+            async function insertSaveAndShowLanes(): Promise<void> {
+                await executeAppAction(insertTime);
+                await executeAppAction(
+                    {
+                        type: 'setExternalPluginState',
+                        payload: {
+                            intent: 'capture',
+                            deviceId: 'hosted',
+                            stateChunk: SAVED.externalStateChunk,
+                            expectedInstanceId: 'hosted-instance',
+                            expectedStateChunk: 'b2xk',
+                            portableId: SAVED.externalPluginPortableId,
+                        },
+                    },
+                    { source: 'manual', skipMacroRecording: true }
+                );
+                toggleVariationLanes('track-1');
+                expect(readDevice()).toMatchObject(SAVED);
+                expect(readTrack('track-1')?.showVariationLanes).toBe(true);
+            }
+
+            beforeEach(() => {
+                const state = trackStore.value!;
+                const hosted = {
+                    id: 'hosted',
+                    name: 'Reverb',
+                    type: 'external-plugin',
+                    bypassed: false,
+                    parameterValues: {},
+                    externalPluginId: 'plugin-abc',
+                    externalInstanceId: 'hosted-instance',
+                    externalStateChunk: 'b2xk',
+                };
+                trackStore.set({
+                    ...state,
+                    tracks: state.tracks.map((track) =>
+                        track.id === 'track-1' ? { ...track, devices: [hosted] } : track
+                    ),
+                });
+                flushAutomergeStorageWrites();
+            });
+
+            it('undoes and redoes, keeping what the save wrote and the lanes shown', async () => {
+                await insertSaveAndShowLanes();
+
+                await expect(undo()).resolves.toEqual({ headConsumed: true });
+                expect(clipStart()).toBe(AT_BEAT);
+                expect(readDevice()).toMatchObject(SAVED);
+                expect(readTrack('track-1')?.showVariationLanes).toBe(true);
+
+                await redo();
+                expect(clipStart()).toBe(AT_BEAT + DURATION_BEATS);
+                expect(readDevice()).toMatchObject(SAVED);
+                expect(readTrack('track-1')?.showVariationLanes).toBe(true);
+            });
+
+            it('still refuses undo when a device parameter changed as well', async () => {
+                await insertSaveAndShowLanes();
+                persistDeviceParam('hosted', 'mix', 0.25);
+                flushAutomergeStorageWrites();
+
+                await expect(undo()).resolves.toEqual({ headConsumed: false });
+                expect(readDevice()?.parameterValues).toEqual({ mix: 0.25 });
+                expect(clipStart()).toBe(AT_BEAT + DURATION_BEATS);
+            });
         });
     });
 });

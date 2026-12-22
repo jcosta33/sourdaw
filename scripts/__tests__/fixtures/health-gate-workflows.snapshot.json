@@ -787,7 +787,7 @@
             "name": "Install ALSA development headers",
             "shell": "bash",
             "timeout-minutes": 30,
-            "run": "set -euo pipefail\nsudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev'\n"
+            "run": "set -euo pipefail\nsudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev python3-apt'\n"
           },
           {
             "name": "Restore pinned Rust toolchain",
@@ -832,10 +832,22 @@
             "run": "cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input"
           },
           {
+            "name": "Prepare sequencer guest tools",
+            "id": "guest-tools",
+            "uses": "./.github/actions/guest-kernel-archives",
+            "with": {
+              "set": "tools"
+            },
+            "timeout-minutes": 15
+          },
+          {
             "name": "Install sequencer guest tools",
             "shell": "bash",
             "timeout-minutes": 15,
-            "run": "sudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- apt-get install -y --no-install-recommends qemu-system-x86 virtme-ng busybox-static python3-apt"
+            "env": {
+              "GUEST_TOOLS": "${{ steps.guest-tools.outputs.directory }}"
+            },
+            "run": "sudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- /usr/bin/python3 scripts/guestKernelArchives.py install --directory \"$GUEST_TOOLS\""
           },
           {
             "name": "Fetch a generic kernel with the ALSA sequencer",
@@ -1726,7 +1738,7 @@
             "name": "Install ALSA development headers",
             "shell": "bash",
             "timeout-minutes": 30,
-            "run": "set -euo pipefail\nsudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev'\n"
+            "run": "set -euo pipefail\nsudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev python3-apt'\n"
           },
           {
             "name": "Restore pinned Rust toolchain",
@@ -1771,10 +1783,22 @@
             "run": "cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input"
           },
           {
+            "name": "Prepare sequencer guest tools",
+            "id": "guest-tools",
+            "uses": "./.github/actions/guest-kernel-archives",
+            "with": {
+              "set": "tools"
+            },
+            "timeout-minutes": 15
+          },
+          {
             "name": "Install sequencer guest tools",
             "shell": "bash",
             "timeout-minutes": 15,
-            "run": "sudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- apt-get install -y --no-install-recommends qemu-system-x86 virtme-ng busybox-static python3-apt"
+            "env": {
+              "GUEST_TOOLS": "${{ steps.guest-tools.outputs.directory }}"
+            },
+            "run": "sudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- /usr/bin/python3 scripts/guestKernelArchives.py install --directory \"$GUEST_TOOLS\""
           },
           {
             "name": "Fetch a generic kernel with the ALSA sequencer",
@@ -3121,7 +3145,7 @@
             "name": "Install ALSA development headers",
             "shell": "bash",
             "timeout-minutes": 30,
-            "run": "set -euo pipefail\nsudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev'\n"
+            "run": "set -euo pipefail\nsudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev python3-apt'\n"
           },
           {
             "name": "Restore pinned Rust toolchain",
@@ -3228,7 +3252,7 @@
       "seed": {
         "if": "github.ref == 'refs/heads/main'",
         "runs-on": "ubuntu-latest",
-        "timeout-minutes": 20,
+        "timeout-minutes": 35,
         "steps": [
           {
             "name": "Checkout",
@@ -3238,9 +3262,18 @@
             }
           },
           {
-            "name": "Refresh signed Ubuntu package metadata",
+            "name": "Install ALSA development headers",
             "shell": "bash",
-            "run": "sudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y --no-install-recommends python3-apt'"
+            "timeout-minutes": 10,
+            "run": "set -euo pipefail\nsudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev python3-apt'\n"
+          },
+          {
+            "name": "Seed the guest tools archive cache",
+            "uses": "./.github/actions/guest-kernel-archives",
+            "with": {
+              "set": "tools",
+              "seed-cache": "true"
+            }
           },
           {
             "name": "Seed the generic guest kernel archive cache",

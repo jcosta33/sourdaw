@@ -66,6 +66,28 @@ describe('setExternalPluginState', () => {
     });
 
     it.each([
+        ['no earlier value', {}],
+        ['an earlier value', { externalPluginPortableId: 'clap:com.vendor.old' }],
+    ])('writes a captured portable id after the chunk when the device has %s', (_case, stored) => {
+        const device = deviceOnly('d1', { externalInstanceId: 'inst-1', ...stored });
+        mocks.getTrackState.mockReturnValue({ tracks: [{ id: 't1', devices: [device] }] });
+
+        setExternalPluginState({
+            intent: 'capture',
+            deviceId: 'd1',
+            stateChunk: 'captured',
+            expectedInstanceId: 'inst-1',
+            expectedStateChunk: null,
+            portableId: 'clap:com.vendor.reverb',
+        });
+
+        const mapper = mocks.mapAllTracks.mock.calls[0]![0];
+        const [written] = mapper({ devices: [device] } as unknown as Track).devices;
+        expect(written?.externalPluginPortableId).toBe('clap:com.vendor.reverb');
+        expect(Object.keys(written!).slice(-2)).toEqual(['externalStateChunk', 'externalPluginPortableId']);
+    });
+
+    it.each([
         ['wrong type', deviceOnly('d1', { type: 'compressor', externalInstanceId: 'inst-1' }), 'inst-1', null],
         ['wrong instance', deviceOnly('d1', { externalInstanceId: 'inst-2' }), 'inst-1', null],
         [

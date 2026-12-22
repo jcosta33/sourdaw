@@ -229,6 +229,8 @@ export type Device = {
      *  into project truth at save so editor-driven state survives reopen; preserved
      *  verbatim when the referenced plugin is absent (Decision 0003). */
     externalStateChunk?: string;
+    /** `<format>:<descriptor_id>`: finds the plugin after it moves. See `findScannedPluginForDevice`. */
+    externalPluginPortableId?: string;
     /** Built-in device state that `parameterValues` cannot express. Owned and
      *  versioned by the device's own module; the host stores it without reading it. */
     deviceState?: DeviceStateChunk;

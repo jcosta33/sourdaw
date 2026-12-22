@@ -159,6 +159,7 @@ const NATIVE_CRATE_DEPENDENCY_KEY =
 // under a generic kernel in a guest; the seed only builds, so it stops before.
 const NATIVE_LINUX_GUEST_TEST_STEP = 'Test the ALSA sequencer paths under the generic kernel';
 const NATIVE_LINUX_GUEST_STEPS = [
+    'Prepare sequencer guest tools',
     'Install sequencer guest tools',
     'Fetch a generic kernel with the ALSA sequencer',
     'Unpack the verified guest kernel',
@@ -5484,6 +5485,7 @@ describe('health gates workflow contract', () => {
         expect(() => assertNightlyParityGaps(candidate)).toThrow();
     });
 
+    // Timeout: 52 spawns x SPAWN_CEILING_MS (44 git, 7 bash, 1 sh).
     it('keeps the origin/main merge base for dispatched branches and falls back to HEAD^1 only when it equals HEAD', () => {
         const directory = mkdtempSync(join(tmpdir(), 'sourdaw-nightly-size-base-'));
         try {
@@ -5619,7 +5621,7 @@ describe('health gates workflow contract', () => {
         } finally {
             rmSync(directory, { recursive: true, force: true });
         }
-    });
+    }, 520_000);
 
     // The listing names whatever outlives the static job's steps (#7656). It
     // runs last whatever the earlier steps concluded, prints command names
@@ -6744,9 +6746,16 @@ describe('health gates workflow contract', () => {
             actionPath
         );
         const steps = recordAt(action, 'runs');
-        const restore = stepNamed(steps, 'Look up the exact guest kernel archive cache');
-        const acquire = stepNamed(steps, 'Verify or download the guest kernel archives');
+        const resolveStep = stepNamed(steps, 'Resolve the guest archive identity');
+        const restore = stepNamed(steps, 'Look up the exact guest archive cache');
+        const acquire = stepNamed(steps, 'Verify or download the guest archives');
         const save = stepNamed(steps, 'Save the verified archives for other pull requests');
+        // One action serves both sets; the kernel is the default and keeps its cache path.
+        expect(recordAt(action, 'inputs').set).toMatchObject({ default: 'kernel' });
+        for (const step of [resolveStep, acquire]) {
+            expect(recordAt(step, 'env').ARCHIVE_SET).toBe('${{ inputs.set }}');
+            expect(step.run).toContain('--set "$ARCHIVE_SET"');
+        }
         expect(restore.uses).toBe('actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9');
         expect(save.uses).toBe('actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9');
         expect(restore.with).toEqual({
@@ -6754,19 +6763,14 @@ describe('health gates workflow contract', () => {
             'lookup-only': '${{ inputs.seed-cache }}',
         });
         expect(save.with).toEqual({
-            path: '${{ runner.temp }}/guest-kernel-archives',
+            path: '${{ runner.temp }}/guest-${{ inputs.set }}-archives',
             key: '${{ steps.resolve.outputs.key }}',
         });
         expect(save.if).toBe(
             "inputs.seed-cache == 'true' && github.ref == 'refs/heads/main' && steps.archives.outputs.cache-hit != 'true'"
         );
         expect(acquire.if).toBe("inputs.seed-cache != 'true' || steps.archives.outputs.cache-hit != 'true'");
-        expect(arrayAt(steps, 'steps')).toEqual([
-            stepNamed(steps, 'Resolve the guest kernel archive identity'),
-            restore,
-            acquire,
-            save,
-        ]);
+        expect(arrayAt(steps, 'steps')).toEqual([resolveStep, restore, acquire, save]);
 
         const seed = jobAt(guestKernelCache, 'seed');
         expect(guestKernelCache.permissions).toEqual({ contents: 'read' });
@@ -6781,16 +6785,46 @@ describe('health gates workflow contract', () => {
             with: { 'seed-cache': 'true' },
         });
 
-        const consumer = jobAt(validationWorkflow, 'native-linux');
-        const fetch = stepNamed(consumer, 'Fetch a generic kernel with the ALSA sequencer');
-        expect(fetch.uses).toBe(actionPath);
-        expect(fetch.with).toBeUndefined();
-        const unpack = stepNamed(consumer, 'Unpack the verified guest kernel');
-        expect(unpack.env).toEqual({
-            KERNEL_VERSION: '${{ steps.guest-kernel.outputs.kernel }}',
-            KERNEL_ARCHIVES: '${{ steps.guest-kernel.outputs.directory }}',
+        expect(stepNamed(seed, 'Seed the guest tools archive cache')).toMatchObject({
+            uses: actionPath,
+            with: { set: 'tools', 'seed-cache': 'true' },
         });
-        expect(unpack.run).toContain('snd-seq.ko*');
+
+        // Two sets, each with a cold download's full time, and the small one
+        // first so a slow kernel download cannot cost the tools their seed.
+        expect(seed['timeout-minutes']).toBe(35);
+        const seedSteps = arrayAt(seed, 'steps').map((step) => asRecord(step, 'seed step').name);
+        expect(seedSteps.slice(-2)).toEqual([
+            'Seed the guest tools archive cache',
+            'Seed the generic guest kernel archive cache',
+        ]);
+
+        // The simulated tool list depends on what is already installed, so the
+        // seed prepares its runner with the consumers' exact command or never hits.
+        const preparation = stepNamed(seed, 'Install ALSA development headers').run;
+        expect(preparation).toContain('apt-get install -y libasound2-dev python3-apt');
+        for (const workflow of [validationWorkflow, nightly]) {
+            const consumer = jobAt(workflow, 'native-linux');
+            expect(stepNamed(consumer, 'Install ALSA development headers').run).toBe(preparation);
+
+            const prepare = stepNamed(consumer, 'Prepare sequencer guest tools');
+            expect(prepare).toMatchObject({ uses: actionPath, with: { set: 'tools' }, 'timeout-minutes': 15 });
+            const install = stepNamed(consumer, 'Install sequencer guest tools');
+            expect(install.env).toEqual({ GUEST_TOOLS: '${{ steps.guest-tools.outputs.directory }}' });
+            expect(prepare.id).toBe('guest-tools');
+            expect(install.run).toBe(
+                'sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- /usr/bin/python3 scripts/guestKernelArchives.py install --directory "$GUEST_TOOLS"'
+            );
+            const fetch = stepNamed(consumer, 'Fetch a generic kernel with the ALSA sequencer');
+            expect(fetch).toMatchObject({ uses: actionPath, 'timeout-minutes': 15 });
+            expect(fetch.with).toBeUndefined();
+            const unpack = stepNamed(consumer, 'Unpack the verified guest kernel');
+            expect(unpack.env).toEqual({
+                KERNEL_VERSION: '${{ steps.guest-kernel.outputs.kernel }}',
+                KERNEL_ARCHIVES: '${{ steps.guest-kernel.outputs.directory }}',
+            });
+            expect(unpack.run).toContain('snd-seq.ko*');
+        }
 
         for (const path of [join(actionPath.slice(2), 'action.yml'), 'scripts/guestKernelArchives.py']) {
             expect(scopeFilterPatterns(validationWorkflow, 'rust')).toContain(path);

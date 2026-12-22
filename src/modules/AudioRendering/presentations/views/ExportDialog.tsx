@@ -45,6 +45,7 @@ import { listToasterPatternsOutsideArrangement } from '#/modules/Toaster/useCase
 import { transportStore, defaultTransportState } from '#/modules/Transport/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { type ExportAudioSource } from '../../models/ExportAudioSource';
 import {
     EXPORT_SAMPLE_RATES,
     MAX_MANUAL_TAIL_SECONDS,
@@ -758,8 +759,10 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             // Stems keep muted tracks, so they may need a longer tail than the
             // mixdown of the same project.
             const tail = effectiveTailSeconds(mode !== 'stems', tailSnapshot);
+            // Stems held for a common gain all render before any is written; the bar gives each half.
+            let encodingStartsAt = 0;
             const serializeAudio = async (
-                buffer: Parameters<NonNullable<Parameters<typeof renderOffline>[0]['onRendered']>>[0],
+                buffer: ExportAudioSource,
                 name: string,
                 index: number,
                 total: number,
@@ -781,7 +784,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                         );
                         const target = targetPlan.find((candidate) => candidate.id === targetId)!;
                         setStatusText(`Encoding ${name} — ${target.name} (${format.toUpperCase()})…`);
-                        setProgress(((index + (pass + fraction) / passes.length) / total) * 100);
+                        const encoded = (index + (pass + fraction) / passes.length) / total;
+                        setProgress(encodingStartsAt + encoded * (100 - encodingStartsAt));
                     }),
                     onLimited: (target) =>
                         notifyUser(
@@ -790,7 +794,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                             'warning'
                         ),
                 });
-                loweredRun.add(written.lowered);
+                loweredRun.add(written.lowered, passes.length);
             };
 
             // ── ACTUAL PROCESS ORCHESTRATION ──
@@ -850,33 +854,44 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 // Accumulate warnings and emit a single summary toast to avoid notification spam
                 const stemWarnings = new Set<string>();
                 let stemBaseNames = new Map<string, string>();
+                const stemSet = output?.holdStems((source, stem) =>
+                    serializeAudio(source, stem.name, stem.index, stem.total, stem.stemId)
+                );
+                if (!stemSet) {
+                    throw new Error('Export storage is unavailable.');
+                }
+                const renderShare = stemSet.holds ? 50 : 100;
+                encodingStartsAt = 100 - renderShare;
                 await exportStems({
                     durationBeats,
                     startBeat,
                     tailSeconds: tail,
                     sampleRate: canonicalSampleRate,
-                    onStemPlan: (ids) => {
+                    onStemPlan: async (ids, shape) => {
                         stemBaseNames = deriveStemFileBaseNames({ stemTrackIds: ids, orderedTracks: tracks });
+                        await stemSet.plan({ stemCount: ids.length, ...shape });
                     },
                     onStem: async (trackId, buffer, index, total) => {
-                        await serializeAudio(buffer, stemBaseNames.get(trackId) ?? trackId, index, total, trackId);
+                        const name = stemBaseNames.get(trackId) ?? trackId;
+                        await stemSet.add(buffer, { name, index, total, stemId: trackId });
                     },
-                    onProgress: whileNotCancelled((fraction: number) => setProgress(fraction * 100)),
+                    onProgress: whileNotCancelled((fraction: number) => setProgress(fraction * renderShare)),
                     onWarning: whileNotCancelled((message: string) => {
                         logger.warn(message);
                         stemWarnings.add(message);
                     }),
                 });
-                if (stemWarnings.size > 0) {
+                if (endedCancelled()) {
+                    return;
+                }
+                await stemSet.writeHeld();
+                if (stemWarnings.size > 0 && !endedCancelled()) {
                     notifyUser(
                         stemWarnings.size === 1
                             ? `Export warning: ${[...stemWarnings][0]}`
                             : `Export completed with ${stemWarnings.size} warnings — check the console for details.`,
                         'warning'
                     );
-                }
-                if (endedCancelled()) {
-                    return;
                 }
             } else {
                 setStatusText('Rendering mixdown…');
