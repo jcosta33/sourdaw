@@ -14,7 +14,8 @@ import { DawPluginMetricTile } from '#/components/daw/DawPluginMetricTile';
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { Input } from '#/components/ui/input';
 
-import { gradientSurfaces, litKeySurface, textColor } from '../testing/controlSurfaces';
+import { gradientSurfaces, litKeySurface, textColor, tokenColor } from '../testing/controlSurfaces';
+import { THEMES } from '../testing/themeTokens';
 
 const tokens = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
 const indexHtml = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
@@ -907,7 +908,26 @@ describe('semantic light theme', () => {
             if (chip === null || foreground === undefined) {
                 throw new Error(`Missing rendered active-chip label colour for ${tone}`);
             }
-            for (const surface of [...gradientSurfaces('light', 'daw-key'), litKeySurface('light', chip)]) {
+            // The chip is measured on its own key alone, which holds only while the lit key's last
+            // background layer and every stop it is measured on are opaque: nothing behind shows.
+            const litKeyRule = /@utility daw-key-on \{([\s\S]*?)\n\}/u.exec(mainStyles)?.[1] ?? '';
+            const groundToken = /transparent 75%\s*\),\s*var\((--[\w-]+)\);/u.exec(litKeyRule)?.[1];
+            if (groundToken === undefined) {
+                throw new Error('daw-key-on does not end its background with a colour token');
+            }
+            for (const theme of THEMES) {
+                const grounds = [tokenColor(theme, groundToken), ...gradientSurfaces(theme, 'daw-key')];
+                for (const ground of grounds) {
+                    expect(ground.color, `${theme} ${ground.name}`).toMatch(/^#[0-9a-f]{6}$/iu);
+                }
+            }
+
+            const surfaces = [
+                tokenColor('light', groundToken),
+                ...gradientSurfaces('light', 'daw-key'),
+                litKeySurface('light', chip),
+            ];
+            for (const surface of surfaces) {
                 expect(contrast(foreground.color, surface.color), surface.name).toBeGreaterThanOrEqual(4.75);
             }
         }
