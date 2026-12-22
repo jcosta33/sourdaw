@@ -6,8 +6,9 @@
  * headroom, a file within the floor at the floor. A file may not exceed its ceiling, and a ceiling more
  * than the slack above the ceiling the file's current length earns is stale and must be lowered to it.
  * Ceilings are never raised and no path is added to the baseline: scripts/checkSizeBaselineShrinks.ts
- * refuses both by comparing the head with its merge base on origin/main (findSizeBaselineGrowth). Generated files listed in
- * GENERATED_SIZE_EXEMPTIONS carry no ceiling: their size follows their generator's input.
+ * refuses both by comparing the head with the default PR base, origin/main's merge base, or an explicit base
+ * (findSizeBaselineGrowth). Generated files listed in GENERATED_SIZE_EXEMPTIONS carry no ceiling: their size
+ * follows their generator's input.
  */
 
 import { readFileSync } from 'node:fs';

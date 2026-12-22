@@ -9,6 +9,8 @@ const TRAILING_CLOSER = new RegExp(
     'iu'
 );
 const TRAILING_STAY_VERB = new RegExp(String.raw`\s+${STAY_VERB}\s*$`, 'iu');
+const COURTESY_WORDS = String.raw`${FILLER_WORDS}|ok|okay`;
+const TRAILING_COURTESY = new RegExp(String.raw`(?<![^\s,])(?:(?:${COURTESY_WORDS})(?![^\s,])[\s,]*)+$`, 'iu');
 
 /**
  * Where a list member ends once the closer it ends on, with the stay verb before it, is read off its end
@@ -19,6 +21,18 @@ const TRAILING_STAY_VERB = new RegExp(String.raw`\s+${STAY_VERB}\s*$`, 'iu');
 function readMemberEnd(masked: string, start: number, end: number, isLast: boolean): number {
     const match = (isLast ? TRAILING_STAY_VERB : TRAILING_CLOSER).exec(masked.slice(start, end));
     return match === null || masked.slice(start, start + match.index).trim() === '' ? end : start + match.index;
+}
+
+/** Where the courtesy words the text ends on begin, and whether it holds nothing else. */
+function findTrailingCourtesy(text: string): { index: number; isWholeText: boolean } | null {
+    const match = TRAILING_COURTESY.exec(text);
+    return match === null ? null : { index: match.index, isWholeText: text.slice(0, match.index).trim() === '' };
+}
+
+/** Where a member's words end once the courtesy words after them are read off ("the bass please" is "the bass"). */
+function readCourtesyEnd(masked: string, start: number, end: number): number {
+    const courtesy = findTrailingCourtesy(masked.slice(start, end));
+    return courtesy === null || courtesy.isWholeText ? end : start + courtesy.index;
 }
 
 export type MemberRange = Range & { afterThen: boolean; resetsOwner: boolean; stripped: Range };
@@ -40,15 +54,18 @@ function readMemberRanges(masked: string, slot: Slot): MemberRange[] {
     let afterThen = false;
     let resetsOwner = false;
     for (const separator of separators) {
-        const end = readMemberEnd(masked, start, separator.start, false);
-        bounds.push({ start, end, afterThen, resetsOwner, stripped: { start: end, end: separator.start } });
+        const closerStart = readMemberEnd(masked, start, separator.start, false);
+        const end = readCourtesyEnd(masked, start, closerStart);
+        bounds.push({ start, end, afterThen, resetsOwner, stripped: { start: closerStart, end: separator.start } });
         start = separator.end;
         afterThen ||= separator.continues;
         resetsOwner = separator.continues;
     }
-    const lastEnd = readMemberEnd(masked, start, slot.end, true);
-    bounds.push({ start, end: lastEnd, afterThen, resetsOwner, stripped: { start: lastEnd, end: slot.end } });
-    return bounds;
+    const lastCloserStart = readMemberEnd(masked, start, slot.end, true);
+    const lastEnd = readCourtesyEnd(masked, start, lastCloserStart);
+    bounds.push({ start, end: lastEnd, afterThen, resetsOwner, stripped: { start: lastCloserStart, end: slot.end } });
+    const members = bounds.filter((range) => !findTrailingCourtesy(masked.slice(range.start, range.end))?.isWholeText);
+    return members.length === 0 ? bounds : members;
 }
 
 export const protectionMemberRanges = { read: readMemberRanges } as const;

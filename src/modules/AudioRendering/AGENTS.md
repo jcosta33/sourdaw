@@ -21,6 +21,7 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 
 - **Loudness and true peak conformance**: Normalization (EBU R128 / ITU-R BS.1770-4) applies dual-stage K-weighting filtering (high-pass and high-shelf) and oversampled true peak calculation before applying normalization gain.
 - **Dither on bit-depth reduction**: Downsampling from 32-bit float to 24-bit or 16-bit PCM must apply triangular probability density function (TPDF) dither to prevent quantization distortion.
+- **Float keeps overs, everything else is scaled**: a 32-bit float WAV exported without normalisation stores every finite sample as rendered. Every integer and lossy format, and any normalised export, is scaled down to full scale by the one gain rule in `createPcmBlockReader.ts`, which `streamExport` lists per file for un-normalised exports. Bit depth alone does not decide: Ogg and Opus read float PCM and must still be scaled.
 - **MP3 is gapless**: the Info frame (`createMp3InfoFrame.ts`) is written before the audio, predicting its frame and byte counts and the encoder padding, so an encoder setting that changes those must change the prediction; a mismatch fails the export.
 - **Chunked non-blocking encoding**: Encoding large multi-channel audio buffers into MP3 or FLAC can saturate the main thread; long exports must process in incremental chunks or worker contexts.
 - **Desktop vs browser file delivery**: Desktop environment writes files directly to the filesystem via `desktopBridge`; web browser builds acquire one transactional Save File picker writable before rendering.
@@ -34,7 +35,7 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 
 ## Verification
 
-PR CI owns broader unit and crate suites. Locally run only the exact changed spec or filtered Rust test.
+Nightly owns the complete unit suite and its coverage; PR CI owns the broader crate suites. Locally run only the exact changed spec or filtered Rust test.
 
 - **Focused unit tests**: `pnpm guard --profile focused -- pnpm test:run <changed-spec>`
 - PR CI checks module boundaries; inspect that result after cross-module changes.

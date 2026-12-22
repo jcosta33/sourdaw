@@ -2,10 +2,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { createHmrPersistentState } from '#/utils/HMR/createHmrPersistentState';
 
-import {
-    createCrdtPersistenceMembershipConflictError,
-    type CrdtPersistenceMembershipConflictError,
-} from '../errors/CrdtPersistenceMembershipConflictError';
+import { type CrdtPersistenceMembershipConflictError } from '../errors/CrdtPersistenceMembershipConflictError';
 import { createCrdtPersistenceReplacementConflictError } from '../errors/CrdtPersistenceReplacementConflictError';
 import {
     createCrdtPersistenceRootLineageConflictError,
@@ -30,6 +27,9 @@ import {
 
 import { DOC_PREFIX_ROOT } from './crdtDocumentTypes';
 import { CRDT_PROJECT_COMPACTION_THRESHOLD, crdtProjectCompactionState } from './crdtProjectCompactionState';
+import { getDurableDocumentIds } from './getDurableDocumentIds';
+import { getPersistenceMembershipConflict } from './getPersistenceMembershipConflict';
+import { getSortedDocumentIds } from './getSortedDocumentIds';
 import { sessionUndoWitnessStampPort } from './sessionUndoWitnessStampPort';
 
 type PendingIncrementalChunk = {
@@ -170,6 +170,8 @@ type LoadCrdtPersistenceOperationResult = {
     snapshot: CrdtPersistenceSnapshot | null;
     /** Only heads captured while installing this exact durable bundle, before observers run. */
     durableHeadsByDoc?: Map<DocId, string[]>;
+    /** The branch the installed root belongs to, which can differ from the stored lineage. */
+    rootLineage?: string;
 };
 
 export type LoadCrdtPersistenceOperation = (input: {
@@ -386,6 +388,9 @@ function runCrdtPersistenceLoad(operation: LoadCrdtPersistenceOperation): Promis
             if (result.loaded && result.durableHeadsByDoc) {
                 persistenceState.exportFrontiers = new Map(result.durableHeadsByDoc);
             }
+            if (result.loaded && result.rootLineage !== undefined) {
+                relabelLoadedRoot(result.rootLineage);
+            }
         }
         return result.loaded;
     });
@@ -530,6 +535,21 @@ function adoptPersistenceSnapshot(snapshot: CrdtPersistenceSnapshot): void {
     }
 }
 
+/** When the load could not store the root's lineage, leave it pending for the next compaction. */
+function relabelLoadedRoot(rootLineage: string): void {
+    if (rootLineage === persistenceState.activeRootLineage) {
+        return;
+    }
+    persistenceState.rootLineageTransitionFrom = persistenceState.activeRootLineage;
+    persistenceState.activeRootLineage = rootLineage;
+    persistenceState.nextRootLineage = rootLineage;
+}
+
+/** The lineage this tab's root holds, stored yet or not. */
+function heldRootLineage(): string {
+    return persistenceState.activeRootLineage;
+}
+
 function noOpPersistenceOperation(): Promise<void> {
     return Promise.resolve();
 }
@@ -664,30 +684,6 @@ function assertPersistenceConflictCanMerge(expected: CrdtPersistenceAuthority, a
     if (persistenceState.rootLineageTransitionFrom !== null) {
         throw poisonRootLineageConflict(persistenceState.activeRootLineage, actual.rootLineage);
     }
-}
-
-function getSortedDocumentIds(documentIds: Iterable<DocId>): DocId[] {
-    return Array.from(documentIds).sort();
-}
-
-function getDurableDocumentIds(bundle: DocumentBundle): DocId[] {
-    return getSortedDocumentIds([...bundle.keys()].filter((id) => !id.includes(':incremental:')));
-}
-
-function getPersistenceMembershipConflict(
-    localDocumentIds: Iterable<DocId>,
-    durableBundle: DocumentBundle
-): CrdtPersistenceMembershipConflictError | null {
-    const localIds = getSortedDocumentIds(localDocumentIds);
-    const durableIds = getDurableDocumentIds(durableBundle);
-    if (localIds.length === durableIds.length && localIds.every((id, index) => id === durableIds[index])) {
-        return null;
-    }
-
-    return createCrdtPersistenceMembershipConflictError({
-        localDocumentIds: localIds,
-        durableDocumentIds: durableIds,
-    });
 }
 
 function assertSamePersistenceMembership(localDocumentIds: Iterable<DocId>, durableBundle: DocumentBundle): void {
@@ -1204,4 +1200,5 @@ export const crdtPersistenceQueueCoordinator = Object.freeze({
     beginReplacement: beginPersistenceReplacement,
     committedAuthority: committedPersistenceAuthority,
     currentReplacement: currentPersistenceReplacement,
+    heldRootLineage,
 });
