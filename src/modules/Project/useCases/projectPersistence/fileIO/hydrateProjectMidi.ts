@@ -18,8 +18,6 @@ function hydrateProjectMidiNote(note: ProjectMidiNote): RuntimeNote {
     const hydrated: RuntimeNote = {
         ...note,
         probability: note.probability ?? 100,
-        pressure: note.pressure ?? 0,
-        pitchBend: note.pitchBend ?? 0,
     };
     if (note.expression) {
         hydrated.expression = structuredClone(note.expression);
