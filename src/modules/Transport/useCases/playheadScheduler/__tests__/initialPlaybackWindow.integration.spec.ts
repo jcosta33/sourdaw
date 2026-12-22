@@ -509,6 +509,8 @@ describe('initial browser playback window', () => {
         sequence = 0;
         projectRoot.current = 'startup-root';
         ctxTime.now = 8;
+        // The loop refill budgets itself on this clock, so a slow machine cannot defer a window.
+        vi.spyOn(performance, 'now').mockImplementation(() => ctxTime.now * 1000);
         playheadClockRef.beat = 1.5;
         playheadClockRef.audioTimeSeconds = 0;
         metronomeSchedulingState.lastBeat = -1;
@@ -545,6 +547,7 @@ describe('initial browser playback window', () => {
     afterEach(() => {
         disposePlayheadScheduler();
         vi.unstubAllGlobals();
+        vi.restoreAllMocks();
     });
 
     it.each([

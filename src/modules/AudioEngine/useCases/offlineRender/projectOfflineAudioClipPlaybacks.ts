@@ -181,18 +181,6 @@ function boundPlaybacks(
         .map((playback) => cutAtRegionEnd(playback, regionEndSec));
 }
 
-/** Whether the pass starting at `iterStartBeat` is the clip's last: the cap's, or the one reaching its end. */
-function isLastLoopPass(input: {
-    iter: number;
-    maxIterations: number;
-    iterStartBeat: number;
-    loopLen: number;
-    clipEndBeat: number;
-}): boolean {
-    const { iter, maxIterations, iterStartBeat, loopLen, clipEndBeat } = input;
-    return iter === maxIterations - 1 || iterStartBeat + loopLen >= clipEndBeat;
-}
-
 /**
  * Project one audio clip into the playbacks an offline render schedules.
  *
@@ -252,10 +240,6 @@ export function projectOfflineAudioClipPlaybacks(
     let emittedPlayback = false;
     for (let iter = 0; iter < maxIterations; iter++) {
         const iterStartBeat = clip.startBeat + iter * loopLen;
-        if (iterStartBeat >= clip.endBeat) {
-            break;
-        }
-
         const remainingBeats = Math.min(loopLen, clip.endBeat - iterStartBeat);
         const iterEndBeat = iterStartBeat + remainingBeats;
         if (iterEndBeat <= regionStartBeat) {
@@ -263,7 +247,7 @@ export function projectOfflineAudioClipPlaybacks(
         }
 
         const isFirstIter = iter === 0;
-        const isLastIter = isLastLoopPass({ iter, maxIterations, iterStartBeat, loopLen, clipEndBeat: clip.endBeat });
+        const isLastIter = iter === maxIterations - 1;
         const passSegments = projectAudioPlaybackPassSegments({
             clip,
             loopLengthBeats: loopLen,
