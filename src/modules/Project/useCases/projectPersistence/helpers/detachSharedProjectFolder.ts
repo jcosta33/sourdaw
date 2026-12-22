@@ -32,6 +32,9 @@ export async function detachSharedProjectFolder(
             await links.restore();
         } catch (error) {
             logger.warn('Project folder link could not be restored:', error);
+            if (!links.removedProjectLink) {
+                return;
+            }
             notifyUser(
                 `The folder link of "${name}" could not be restored. Use Open Project Folder to open it again.`,
                 'warning'
