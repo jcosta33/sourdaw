@@ -99,8 +99,8 @@ function seedMidiClip(overrides: Partial<Clip> = {}, omitOffsetKeys = false): vo
 const LOOP_LENGTH_BEATS = 4;
 
 /** A looped MIDI clip (0 to 12, loop of four beats) holding one note at beat 1 and one at beat 3. */
-function seedLoopedMidiClip(): void {
-    seedMidiClip({ endBeat: 12, loopEnabled: true, loopLength: LOOP_LENGTH_BEATS });
+function seedLoopedMidiClip(overrides: Partial<Clip> = {}): void {
+    seedMidiClip({ endBeat: 12, loopEnabled: true, loopLength: LOOP_LENGTH_BEATS, ...overrides });
     midiStore.set({
         probabilitySeed: 1,
         notesByClipId: {
@@ -115,9 +115,12 @@ function seedLoopedMidiClip(): void {
     flushAutomergeStorageWrites();
 }
 
-/** A looped MIDI clip (0 to 12, loop of four beats) holding notes on the triplet grid, at beats 1/3 and 2/3. */
-function seedTripletLoopedMidiClip(): void {
-    seedMidiClip({ endBeat: 12, loopEnabled: true, loopLength: LOOP_LENGTH_BEATS });
+/**
+ * A looped MIDI clip (0 to 12, loop of four beats) holding notes on the triplet grid, at beats 1/3 and 2/3.
+ * `overrides` moves it, for the rows that reveal space before the loop.
+ */
+function seedTripletLoopedMidiClip(overrides: Partial<Clip> = {}): void {
+    seedMidiClip({ endBeat: 12, loopEnabled: true, loopLength: LOOP_LENGTH_BEATS, ...overrides });
     midiStore.set({
         probabilitySeed: 1,
         notesByClipId: {
@@ -131,6 +134,11 @@ function seedTripletLoopedMidiClip(): void {
     });
     flushAutomergeStorageWrites();
 }
+
+/** Where a clip sits to have room before its loop: a start trim back from here lifts the offset and shifts rows. */
+const LATE_START = { startBeat: 4 };
+const seedLateLoopedMidiClip = (): void => seedLoopedMidiClip(LATE_START);
+const seedLateTripletLoopedMidiClip = (): void => seedTripletLoopedMidiClip(LATE_START);
 
 function seedAudioClip(): void {
     const clip = ClipDummy.create({ id: CLIP_ID, name: 'Intro', trackId: 'track-1', startBeat: 0, endBeat: 8 });
@@ -295,9 +303,9 @@ type LiveCaptureRow = { name: string; seed: () => void; batch: AppAction[] };
  */
 const LIVE_CAPTURE_REFUSED_ROWS: LiveCaptureRow[] = [
     {
-        name: 'a looped start trim past one loop length shifts the stored rows before a split',
-        seed: seedLoopedMidiClip,
-        batch: [trimStartTo(5), splitAt(8)],
+        name: 'a looped start trim that reveals space before the loop shifts the stored rows before a split',
+        seed: seedLateLoopedMidiClip,
+        batch: [trimStartTo(2), splitAt(8)],
     },
     {
         name: 'a looped slip whose wrap raises the phase lifts the stored rows before a split',
@@ -316,9 +324,9 @@ const LIVE_CAPTURE_REFUSED_ROWS: LiveCaptureRow[] = [
         batch: [nudgeBy(1), splitAt(5)],
     },
     {
-        name: 'a looped start trim past one loop length on a triplet offset shifts the stored rows before a split',
-        seed: seedTripletLoopedMidiClip,
-        batch: [trimStartTo(LOOP_LENGTH_BEATS + 2 / 3), splitAt(8)],
+        name: 'a looped start trim back to a triplet offset shifts the stored rows before a split',
+        seed: seedLateTripletLoopedMidiClip,
+        batch: [trimStartTo(2 + 2 / 3), splitAt(8)],
     },
 ];
 
@@ -334,9 +342,9 @@ const SPLIT_THEN_LIVE_CAPTURE_MOVE_ROWS: LiveCaptureRow[] = [
         batch: [splitAt(4), nudgeBy(1)],
     },
     {
-        name: 'a looped start trim past one loop length of the left fragment of a split',
-        seed: seedLoopedMidiClip,
-        batch: [splitAt(8), trimStartTo(5)],
+        name: 'a looped start trim that reveals space before the loop of the left fragment of a split',
+        seed: seedLateLoopedMidiClip,
+        batch: [splitAt(8), trimStartTo(2)],
     },
     {
         name: 'a looped slip whose wrap raises the phase of the left fragment of a split',
@@ -438,8 +446,9 @@ const LIVE_CAPTURE_EXACT_ROWS: LiveCaptureRow[] = [
 type ClipKind = 'MIDI' | 'audio' | 'looped MIDI' | 'MIDI owning a clip-scoped lane';
 
 /**
- * Each clip kind with the edit payloads the table applies to it. The looped clip's start trim (past one loop
- * length) and slip (whose wrap raises the phase) move its stored rows; the lane clip's nudge moves its lane.
+ * Each clip kind with the edit payloads the table applies to it. The looped clip's slip (whose wrap raises the
+ * phase) moves its stored rows; its forward start trim past one loop length moves none; the lane clip's nudge
+ * moves its lane.
  */
 type ClipKindFixture = { seed: () => void; splitBeat: number; endBeat: number; startBeat: number; slip: AppAction };
 
@@ -552,7 +561,7 @@ const EVERY_KIND_REFUSES_EVERY_EDIT: Record<ClipKind, readonly EditName[]> = {
 const BESIDE_A_SPLIT: Record<ClipKind, readonly EditName[]> = {
     MIDI: MIDI_FADE,
     audio: AUDIO_CAPTURED_EDITS,
-    'looped MIDI': [...MIDI_FADE, 'trimClipStart', 'slipClipContent'],
+    'looped MIDI': [...MIDI_FADE, 'slipClipContent'],
     'MIDI owning a clip-scoped lane': [...MIDI_FADE, 'nudgeClip'],
 };
 /** Beside an edit the plan projects: only what the clip kind itself refuses. */
@@ -634,9 +643,9 @@ const UNRECORDABLE_CHAINS: LiveCaptureRow[] = [
         ],
     },
     {
-        name: 'a split, a looped start trim past one loop length, then a slip of the fragment',
-        seed: seedLoopedMidiClip,
-        batch: [splitAt(8), trimStartTo(5), midiSlipTo(1)],
+        name: 'a split, a looped start trim that reveals space before the loop, then a slip of the fragment',
+        seed: seedLateLoopedMidiClip,
+        batch: [splitAt(8), trimStartTo(2), midiSlipTo(1)],
     },
 ];
 
@@ -899,9 +908,9 @@ describe('clip edits batched with actions the plan does not project', () => {
             { type: 'trimClipStart', payload: { clipId: CLIP_ID, newStartBeat } },
             { type: 'splitClip', payload: { clipId: CLIP_ID, beat: 8 } },
         ];
-        // A trim past one loop length wraps the offset and shifts the stored rows, which the plan does not carry.
-        const SHIFTING_TRIM_START = 5;
-        const NON_SHIFTING_TRIM_START = 2;
+        // A trim back before the loop lifts the offset and shifts the stored rows, which the plan does not carry.
+        const SHIFTING_TRIM_START = 2;
+        const NON_SHIFTING_TRIM_STARTS = [2, 5];
 
         it.each([
             {
@@ -912,7 +921,7 @@ describe('clip edits batched with actions the plan does not project', () => {
             // Without compensation required, the split's own validation refuses the batch as a conflict.
             { mode: 'non-atomic', options: { source: 'prompt' }, status: 'conflicted' },
         ] as const)('refuses the $mode batch when the trim shifts the stored rows', async ({ options, status }) => {
-            seedLoopedMidiClip();
+            seedLateLoopedMidiClip();
             const before = captureProject();
 
             const result = await executeAppActionBatch(batchOf(SHIFTING_TRIM_START), options);
@@ -922,12 +931,15 @@ describe('clip edits batched with actions the plan does not project', () => {
             expect(undoStore.value?.past).toHaveLength(0);
         });
 
-        it('commits and undoes exactly when the trim shifts no rows', async () => {
-            seedLoopedMidiClip();
-            const { observed, expected } = await runBatchRoundTrip(batchOf(NON_SHIFTING_TRIM_START), { atomic: true });
-            expect(observed).toEqual(expected);
-            expect(clipA()).toMatchObject({ startBeat: NON_SHIFTING_TRIM_START, endBeat: 8 });
-        });
+        it.each(NON_SHIFTING_TRIM_STARTS)(
+            'commits and undoes exactly when the trim to beat %d shifts no rows',
+            async (newStartBeat) => {
+                seedLoopedMidiClip();
+                const { observed, expected } = await runBatchRoundTrip(batchOf(newStartBeat), { atomic: true });
+                expect(observed).toEqual(expected);
+                expect(clipA()).toMatchObject({ startBeat: newStartBeat, endBeat: 8 });
+            }
+        );
     });
 
     describe.each(LIVE_CAPTURE_REFUSED_ROWS)('$name', ({ seed, batch }) => {

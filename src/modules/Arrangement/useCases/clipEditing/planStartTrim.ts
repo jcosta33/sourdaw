@@ -5,14 +5,16 @@ import { type Clip } from '../../models/Track';
 import { normalizeTrimRestoration } from './normalizeTrimRestoration';
 
 /**
- * A looped clip reads its notes at `note.startBeat - midiOffsetBeats` wrapped by
- * the loop length, so scheduling only sees the offset's phase inside
- * `[0, loopLength)` — but the piano roll, splitting, and glue all read the raw
- * figure. Wrap the trim's advance into that range so every consumer stays
- * inside the loop the clip plays. The wrap is the util's single implementation,
- * shared with `slipClipContent`.
+ * A trim leaves the loop anchored to the source, so an advanced offset needs no
+ * row to move: the piano roll opens its window at the offset less the anchor's
+ * advance, which is where the rows already are. Wrapping it would drag the rows
+ * below beat zero, out of that view. Only a negative offset, left by revealing
+ * space before the loop, is lifted into it.
  */
 function loopedMidiOffsetBeats(clip: Clip, offset: number): number {
+    if (offset >= 0) {
+        return offset;
+    }
     return resolveLoopedOffsetBeats({
         offsetBeats: offset,
         loopEnabled: clip.loopEnabled ?? false,
@@ -93,25 +95,20 @@ function planMidiOffset(
         return 'refused';
     }
     if (restoreMidiOffsetBeats !== undefined) {
-        // The recorded-inverse offset restore (#5512). The forward
-        // trim wrapped its raw advance against the loop length the
+        // The recorded-inverse offset restore (#5512). A forward
+        // trim lifts a negative advance against the loop length the
         // clip plays AFTER the trim — the duration itself when
-        // `loopLength` is unset — while this replay's wrap below
+        // `loopLength` is unset — while this replay's lift below
         // (`loopedMidiOffsetBeats`) derives against the length the
-        // clip plays AFTER the restore. With a configured
-        // `loopLength` the two bases are the same constant L: the
-        // forward wrap lowered the raw figure `raw` to `raw − k·L`
-        // and shifted the rows −k·L, so re-wrapping here raises by
-        // exactly k·L and the pair composes back to the captured
-        // figures. On a duration-derived loop the basis moves under
-        // the pair — the trim changed the very duration the wrap
-        // derives from — and the replay's re-derived phase lands
-        // `k·D′` away from the captured figure, displacing the
+        // clip plays AFTER the restore. On a duration-derived loop
+        // that basis moves under the pair — the trim changed the
+        // very duration the lift derives from — and a re-derived
+        // phase lands `k·D′` away from the captured figure, displacing the
         // stored rows the slip's own verbatim inverse then restores
         // against. So the inverse restores its capture verbatim and
         // shifts the rows by the exact reverse of the forward
-        // displacement: the raw figure the forward trim wrapped
-        // FROM was `capture − delta` (the replay's `delta` is the
+        // displacement: the raw figure the forward trim started
+        // from was `capture − delta` (the replay's `delta` is the
         // forward trim's negated), minus the offset the clip
         // carries now. The relative law is untouched —
         // `rows + shift − capture = rows − offset − delta`, the

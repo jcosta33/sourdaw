@@ -155,7 +155,7 @@ describe('projectClipFields', () => {
         expect(looped.midiOffsetBeats).toBe(2);
     });
 
-    it('reads the offset a start trim leaves, wrapped into the loop, and the stored one when nothing is written', () => {
+    it('reads the offset a start trim leaves, and the stored one when nothing is written', () => {
         const looped = ClipDummy.create({
             type: 'midi',
             startBeat: 0,
@@ -165,7 +165,7 @@ describe('projectClipFields', () => {
             midiOffsetBeats: 0,
         });
 
-        expect(trimmedMidiOffset(looped, { clipId: looped.id, newStartBeat: 10 })).toBe(2);
+        expect(trimmedMidiOffset(looped, { clipId: looped.id, newStartBeat: 10 })).toBe(10);
         expect(trimmedMidiOffset(looped, { clipId: looped.id, newStartBeat: 16 })).toBe(0);
         expect(trimmedMidiOffset(looped, { clipId: looped.id, newStartBeat: Number.NaN })).toBe(0);
     });

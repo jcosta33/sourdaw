@@ -13,16 +13,15 @@ import { selectMidiNotesForLoopWindow } from '../selectMidiNotesForLoopWindow';
  * A looped clip's scheduler reads its notes at `note.startBeat - midiOffsetBeats`
  * and drops any whose raw relative reaches the loop length — in
  * `selectMidiNotesForLoopWindow`, in `getGrooveProjection`, and in
- * `scheduleMidiNotes`' own admission test. When a trim's advance wraps the
- * stored offset down by `k * loopLength`, the wrap must not move that drop
- * boundary: the trim shifts the clip's stored notes by the same distance, so
- * the selection and the projected stream keep the raw advance's geometry.
+ * `scheduleMidiNotes`' own admission test. A trim's advance must not move that
+ * drop boundary: it keeps the raw offset and moves no stored note, so the
+ * selection and the projected stream keep the advance's geometry.
 
  * Reviewer's repro: after an earlier reveal trim the clip plays [2, 12) with
- * loopLength 8 and the offset wrapped to 6; a note recorded at timeline beat 8
+ * loopLength 8 and the offset lifted to 6; a note recorded at timeline beat 8
  * sits at media 12 (its media origin is `startBeat - offset` = -4). Trimming
- * on to beat 6 advances the raw offset to 10, which wraps down to 2 — and the
- * note must still sound at beat 8.
+ * on to beat 6 advances the offset to 10, past one loop — and the note must
+ * still sound at beat 8.
  */
 
 function loopedClip(): Clip {
@@ -104,24 +103,22 @@ function seedReproState(): void {
     expect(trimClipStart('c-keys', 6)).toBe(true);
 }
 
-describe('trimClipStart keeps a wrapping trim audible on the scheduler stream', () => {
+describe('trimClipStart keeps a trim past one loop audible on the scheduler stream', () => {
     afterEach(() => {
         trackStore.set(structuredClone(defaultTrackState));
         midiStore.set(structuredClone(defaultMidiStoreState));
     });
 
-    it('moves the stored note figure with the offset wrap', () => {
+    it('keeps the stored note where it is under the advanced offset', () => {
         seedReproState();
 
         const trimmed = readClip('c-keys');
         expect(trimmed.startBeat).toBe(6);
-        expect(trimmed.midiOffsetBeats).toBe(2);
+        expect(trimmed.midiOffsetBeats).toBe(10);
 
         const notes = getNotesForClip('c-keys');
-        // The wrap moved the offset down by one loop, so the note's media figure
-        // moves down with it: `note.startBeat - midiOffsetBeats` stays the raw
-        // advance's 2 instead of the wrapped 10 every drop gate discards.
-        expect(notes.map((note) => note.startBeat)).toEqual([4]);
+        // `note.startBeat - midiOffsetBeats` is the advance's 2, inside the drop gate.
+        expect(notes.map((note) => note.startBeat)).toEqual([12]);
     });
 
     it('keeps the second-window note selected and projected at its timeline beat', () => {

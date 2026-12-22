@@ -388,6 +388,41 @@ describe('a looped clip repeats when its end is dragged out', () => {
         });
     });
 
+    describe('a start trimmed by a whole loop', () => {
+        const trimmedByOneLoop = { startBeat: 4, endBeat: 18, loopEnabled: true, loopLength: 4, loopOriginBeat: 4 };
+
+        it('plays a note added where the piano roll still shows the loop', async () => {
+            seedClip(trimmedByOneLoop);
+            await run({ type: 'trimClipStart', payload: { clipId: CLIP_ID, newStartBeat: 8 } });
+            const state = midiStore.value!;
+            const added = { id: 'note-added', pitch: 67, startBeat: 2, duration: 1 / 3, velocity: 80 };
+            midiStore.set({
+                ...state,
+                notesByClipId: { [CLIP_ID]: [...state.notesByClipId[CLIP_ID]!, added] },
+            });
+
+            expectBeats(playedNoteBeats(), [8, 8 + 2 / 3, 10, 12, 12 + 2 / 3, 14, 16, 16 + 2 / 3]);
+        });
+
+        it('steps back and forward exactly', async () => {
+            seedClip(trimmedByOneLoop);
+            const before = readClip();
+            const notesBefore = structuredClone(midiStore.value!.notesByClipId[CLIP_ID]);
+
+            await run({ type: 'trimClipStart', payload: { clipId: CLIP_ID, newStartBeat: 8 } });
+            const trimmed = readClip();
+            await stepBack();
+
+            expect(readClip()).toStrictEqual(before);
+            expect(midiStore.value!.notesByClipId[CLIP_ID]).toStrictEqual(notesBefore);
+
+            await stepForward();
+
+            expect(readClip()).toStrictEqual(trimmed);
+            expect(midiStore.value!.notesByClipId[CLIP_ID]).toStrictEqual(notesBefore);
+        });
+    });
+
     describe('stretching an extended loop', () => {
         async function extendAudio(overrides: Partial<Clip> = {}): Promise<Clip> {
             seedClip({ type: 'audio', audioBufferId: 'buffer-1', stretchMode: 'repitch', ...overrides });
