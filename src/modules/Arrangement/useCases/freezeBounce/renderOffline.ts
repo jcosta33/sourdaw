@@ -8,7 +8,7 @@ import { trackStore } from '../../stores/trackStore';
 import { type OfflineRenderSubgraph, selectOfflineRenderSubgraph } from '../selectOfflineRenderSubgraph';
 
 /** Seconds of extra render an auto-tail bounce gets before the silence trim. */
-const AUTO_TAIL_SECONDS = 10;
+export const AUTO_TAIL_SECONDS = 10;
 
 /** Default warning sink: this buffer is persisted, so the user has to be told. */
 function reportDroppedDeviceToUser(message: string): void {

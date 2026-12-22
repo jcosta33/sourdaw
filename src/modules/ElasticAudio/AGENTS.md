@@ -23,6 +23,7 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 - **Locked marker protection**: Locked warp markers cannot be moved or auto-quantized by marker edits.
 - **The onset detector is shared**: `#/utils/transientOnsetDetection` is the one detector the onset worker, marker detection and Arrangement's transient quantize all run, so a marker the editor shows and a cut the quantize makes come from the same analysis.
 - **Sensitivity re-detection**: Changing sensitivity writes the canonical user preference and re-runs transient detection for the displayed audio clip after a 150 ms debounce. The open clip takes precedence over selection, and an open editor moves to the primary selected clip whenever that changes (`initElasticEditorSelectionFollow`), so an explicit open of another clip lasts until the next change and clearing the selection moves nothing. A pending gesture cannot mutate a changed clip, source, or project root; selecting a clip alone does not detect.
+- **One notice per failed detection**: Arrangement's Detect handler is the only reporter of a detector failure, in words this module owns (`describeTransientDetectionFailure`); it refuses the command with the same sentence. A caller reads that reason back and adds no notice of its own. A source over the limit is not retryable, and a bounce is offered only when the bounced file, tail included, would be under the limit at the rate and channel count it renders.
 
 ## Verification
 

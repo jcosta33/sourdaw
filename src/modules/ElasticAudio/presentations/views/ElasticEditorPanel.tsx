@@ -43,6 +43,7 @@ import { getAlgorithmInfo } from '../../useCases/audioWarping/getAlgorithmInfo';
 import { setDefaultAlgorithm } from '../../useCases/audioWarping/setDefaultAlgorithm';
 import { cancelTransientDetection } from '../../useCases/elasticAudio/cancelTransientDetection';
 import { detectElasticEditorTransients } from '../../useCases/elasticAudio/detectElasticEditorTransients';
+import { readReportedTransientDetectionReason } from '../../useCases/elasticAudio/readReportedTransientDetectionReason';
 import { resolveAudibleSourceSpans } from '../../useCases/elasticAudio/resolveAudibleSourceSpans';
 import { resolveElasticEditorTarget } from '../../useCases/elasticAudio/resolveElasticEditorTarget';
 import { selectElasticMarkers } from '../../useCases/elasticAudio/selectElasticMarkers';
@@ -241,9 +242,11 @@ export const ElasticEditorPanel = (): ReactElement => {
                 }
                 setDetectionStatus(completed ? 'Detection complete' : '');
             },
-            () => {
+            (error: unknown) => {
                 if (request === detectRequest.current) {
-                    setDetectionStatus('Detection cancelled or failed. Try again.');
+                    setDetectionStatus(
+                        readReportedTransientDetectionReason(error) ?? 'Detection cancelled or failed. Try again.'
+                    );
                 }
             }
         );

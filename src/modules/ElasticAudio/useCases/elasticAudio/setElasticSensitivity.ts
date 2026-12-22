@@ -8,6 +8,7 @@ import { elasticAudioStore } from '../../stores/elasticAudio';
 
 import { captureElasticDetectionOwner } from './captureElasticDetectionOwner';
 import { elasticSensitivityDependencies } from './elasticSensitivityDependencies';
+import { readReportedTransientDetectionReason } from './readReportedTransientDetectionReason';
 import { transientDetectionLifecycle } from './transientDetectionLifecycle';
 import { transientDetectionRevision } from './transientDetectionRevision';
 
@@ -128,7 +129,9 @@ export function setElasticSensitivity(sensitivity: number, signal?: AbortSignal)
                 logger.error(
                     error instanceof Error ? error : new Error('Transient detection failed', { cause: error })
                 );
-                notifyUser('Transient detection failed. Try again.', 'error');
+                if (readReportedTransientDetectionReason(error) === null) {
+                    notifyUser('Transient detection failed. Try again.', 'error');
+                }
             }
         } finally {
             if (inFlight === scheduled) {

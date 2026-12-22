@@ -100,7 +100,7 @@ type BounceSpan = {
     finalEndBeat: number;
 };
 
-function resolveBounceSpan(clips: readonly Clip[], tailHandling: BounceOptions['tailHandling']): BounceSpan {
+export function resolveBounceSpan(clips: readonly Clip[], tailHandling: BounceOptions['tailHandling']): BounceSpan {
     let startBeat = Infinity;
     let endBeat = -Infinity;
     for (const clip of clips) {
