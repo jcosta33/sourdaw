@@ -74,8 +74,10 @@ const restartOnX11 = async (host: DisplayServerHost): Promise<WaylandStay | unde
         if (!host.isExecutable(execPath)) {
             return stay('restart-not-possible', `${execPath} is not executable`);
         }
-        if (![...argv, ...Object.values(env)].every(isIntact)) {
-            return stay('restart-not-possible', 'an argument or environment value is not valid UTF-8');
+        // Node leaves a mangled name out of `Object.keys`, but not out of `Reflect.ownKeys`.
+        const names = Reflect.ownKeys(env).filter((key) => typeof key === 'string');
+        if (![...argv, ...names, ...Object.values(env)].every(isIntact)) {
+            return stay('restart-not-possible', 'an argument or environment entry is not valid UTF-8');
         }
         host.log(
             '[shell] restarting on X11 so plugin editors can open. ' +

@@ -1,6 +1,18 @@
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { describe, expect, it, vi } from 'vitest';
 
-import { startOnX11WhenPossible, type DisplayServerHost, type DisplayServerStartup } from '../linuxDisplayServer.js';
+import {
+    processDisplayServerHost,
+    startOnX11WhenPossible,
+    type DisplayServerHost,
+    type DisplayServerStartup,
+} from '../linuxDisplayServer.js';
+import { probeX11Server } from '../x11ServerProbe.js';
+
+vi.mock('../x11ServerProbe.js', () => ({ probeX11Server: vi.fn(() => Promise.resolve(true)) }));
 
 const EXEC_PATH = '/tmp/.mount/sourdaw';
 
@@ -24,6 +36,10 @@ const host = (overrides: Partial<DisplayServerHost> = {}) => {
 
 const settle = async (startup: DisplayServerStartup) =>
     startup.kind === 'pending' ? await startup.restart() : startup.stay;
+
+// How Node presents a name that is not UTF-8: only `Reflect.ownKeys` lists it.
+const envWithMangledName = (): NodeJS.ProcessEnv =>
+    Object.defineProperty({ DISPLAY: ':0' }, 'NA\uFFFDME', { value: 'value', enumerable: false });
 
 describe('startOnX11WhenPossible', () => {
     it('replaces the process with the same program on X11, keeping arguments and environment', async () => {
@@ -122,6 +138,7 @@ describe('startOnX11WhenPossible', () => {
         { obstacle: 'a program that is not executable', overrides: { isExecutable: () => false } },
         { obstacle: 'an argument that is not UTF-8', overrides: { argv: [EXEC_PATH, '/music/\uFFFD.sourdaw'] } },
         { obstacle: 'an environment value that is not UTF-8', overrides: { env: { DISPLAY: ':0', NAME: '\uFFFD' } } },
+        { obstacle: 'an environment name that is not UTF-8', overrides: { env: envWithMangledName() } },
     ])('stays on Wayland and says so with $obstacle', async ({ overrides }) => {
         const subject = host(overrides);
 
@@ -145,5 +162,34 @@ describe('startOnX11WhenPossible', () => {
         });
 
         expect(subject.log).toHaveBeenLastCalledWith(expect.stringContaining('invalid argument'));
+    });
+});
+
+describe('processDisplayServerHost', () => {
+    it('reads this process and probes with the environment it is given', async () => {
+        const subject = processDisplayServerHost(() => 'wayland');
+
+        expect(subject.argv).toBe(process.argv);
+        expect(subject.env).toBe(process.env);
+        await expect(subject.probe(subject.env)).resolves.toBe(true);
+        expect(vi.mocked(probeX11Server).mock.calls[0]?.[0].env).toBe(process.env);
+    });
+
+    it('tells an executable file from one that is not', () => {
+        const directory = mkdtempSync(join(tmpdir(), 'display-host-'));
+        try {
+            const program = join(directory, 'program');
+            const document = join(directory, 'document');
+            writeFileSync(program, '');
+            chmodSync(program, 0o755);
+            writeFileSync(document, '');
+            chmodSync(document, 0o644);
+            const { isExecutable } = processDisplayServerHost(() => 'wayland');
+
+            expect(isExecutable(program)).toBe(true);
+            expect(isExecutable(document)).toBe(false);
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
     });
 });

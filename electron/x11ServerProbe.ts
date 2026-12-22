@@ -2,7 +2,7 @@
  * Whether a local X server completes a connection setup, which is what proves
  * one is there: a `DISPLAY` value or a socket file proves nothing.
  */
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
@@ -93,6 +93,10 @@ const readAuthorization = async (
     const path = env.XAUTHORITY ?? join(env.HOME ?? homedir(), '.Xauthority');
     let file: Buffer;
     try {
+        // Opening a FIFO blocks a libuv thread for ever, and no signal frees it.
+        if (!(await stat(path)).isFile()) {
+            return NO_AUTHORIZATION;
+        }
         file = await readFile(path, { signal });
     } catch {
         // A server that needs no cookie still answers without one.
@@ -121,28 +125,34 @@ const setupRequest = ({ name, data }: Authorization): Buffer => {
 const isWholeReply = (reply: Buffer): boolean =>
     reply.length >= REPLY_HEADER_BYTES && reply.length >= REPLY_HEADER_BYTES + reply.readUInt16LE(6) * 4;
 
-const answersSetup = (path: string, request: Buffer, signal: AbortSignal): Promise<boolean> =>
+/** `not-listening` is the only answer after which libxcb tries the next name. */
+type SetupOutcome = 'accepted' | 'rejected' | 'not-listening';
+
+const answersSetup = (path: string, request: Buffer, signal: AbortSignal): Promise<SetupOutcome> =>
     new Promise((resolve) => {
         const socket = createConnection({ path });
         let reply = Buffer.alloc(0);
-        const settle = (answered: boolean): void => {
+        const settle = (outcome: SetupOutcome): void => {
             signal.removeEventListener('abort', giveUp);
             socket.destroy();
-            resolve(answered);
+            resolve(outcome);
         };
-        const giveUp = (): void => settle(false);
+        const giveUp = (): void => settle('rejected');
         signal.addEventListener('abort', giveUp);
         socket.once('connect', () => socket.write(request));
         socket.on('data', (chunk) => {
             reply = Buffer.concat([reply, Buffer.from(chunk)]);
             if (reply[0] !== SETUP_SUCCESS) {
-                settle(false);
+                settle('rejected');
             } else if (isWholeReply(reply)) {
-                settle(true);
+                settle('accepted');
             }
         });
         socket.once('end', giveUp);
-        socket.on('error', giveUp);
+        socket.on('error', (error: NodeJS.ErrnoException) => {
+            const nobodyListens = error.code === 'ENOENT' || error.code === 'ECONNREFUSED';
+            settle(nobodyListens ? 'not-listening' : 'rejected');
+        });
     });
 
 const tryServer = async (options: X11ProbeOptions, signal: AbortSignal): Promise<boolean> => {
@@ -158,8 +168,9 @@ const tryServer = async (options: X11ProbeOptions, signal: AbortSignal): Promise
             return false;
         }
         try {
-            if (await answersSetup(path, request, signal)) {
-                return true;
+            const outcome = await answersSetup(path, request, signal);
+            if (outcome !== 'not-listening') {
+                return outcome === 'accepted';
             }
         } catch {
             // A name this runtime cannot connect to is one more path without a

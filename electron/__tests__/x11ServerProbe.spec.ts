@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { closeSync, constants, existsSync, mkdtempSync, openSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server, type Socket } from 'node:net';
 import { join } from 'node:path';
 
@@ -63,6 +64,26 @@ const requestSent = async (env: NodeJS.ProcessEnv = {}): Promise<Buffer> => {
     return sent;
 };
 
+/** Lets a reader still blocked in opening the FIFO finish, so a failure cannot hang the run. */
+const releaseReader = (fifo: string): void => {
+    try {
+        closeSync(openSync(fifo, constants.O_WRONLY | constants.O_NONBLOCK));
+    } catch (error: unknown) {
+        // ENXIO: nobody is waiting to read.
+        if (!(error instanceof Error && 'code' in error && error.code === 'ENXIO')) {
+            throw error;
+        }
+    }
+};
+
+/** A socket file whose server died without removing it, which refuses connections. */
+const abandonedSocket = (name: string): string => {
+    const path = join(directory, name);
+    const code = `require('node:net').createServer().listen(${JSON.stringify(path)}, () => process.exit(0));`;
+    spawnSync(process.execPath, ['-e', code]);
+    return path;
+};
+
 const withoutCookie = Buffer.from([0x6c, 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 const withCookie = (data: Buffer): Buffer =>
     Buffer.concat([
@@ -105,6 +126,7 @@ describe('probeX11Server', () => {
         { answer: 'an authentication demand', send: reply(2, 0) },
         { answer: 'an incomplete header', send: reply(1, 0).subarray(0, 4) },
         { answer: 'a header promising more than it sends', send: reply(1, 2).subarray(0, 8) },
+        { answer: 'fewer words than its header counts', send: reply(1, 2).subarray(0, 10) },
         { answer: 'nothing before closing', send: Buffer.alloc(0) },
     ])('finds no server in one that sends $answer', async ({ send }) => {
         const path = await listen('bad', (socket) => socket.end(send));
@@ -131,6 +153,61 @@ describe('probeX11Server', () => {
         ).resolves.toBe(false);
 
         expect(first).toHaveBeenCalledOnce();
+        expect(second).not.toHaveBeenCalled();
+    });
+
+    it('waits two seconds for a reply when no timeout is given', async () => {
+        const path = await listen('silent', () => undefined);
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+            const answered = vi.fn();
+            void probe(path).then(answered);
+
+            await vi.advanceTimersByTimeAsync(1999);
+            expect(answered).not.toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(1);
+            expect(answered).toHaveBeenCalledExactlyOnceWith(false);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    const finalAnswers: readonly { readonly answer: string; readonly behaviour: Behaviour }[] = [
+        { answer: 'refuses the setup', behaviour: (socket) => socket.end(reply(0, 0)) },
+        { answer: 'closes without a word', behaviour: (socket) => socket.end() },
+    ];
+
+    it.each(finalAnswers)('does not try the next name after a server that $answer', async ({ behaviour }) => {
+        const second = vi.fn<Behaviour>((socket) => socket.end(reply(1, 0)));
+        const paths = [await listen('one', behaviour), await listen('two', second)];
+
+        await expect(
+            probeX11Server({ env: { DISPLAY: ':7', HOME: directory }, socketPaths: () => paths })
+        ).resolves.toBe(false);
+
+        expect(second).not.toHaveBeenCalled();
+    });
+
+    it('tries the next socket name when nobody listens on the first', async () => {
+        const abandoned = abandonedSocket('abandoned');
+        const path = await listen('second', (socket) => socket.end(reply(1, 0)));
+        expect(existsSync(abandoned)).toBe(true);
+
+        await expect(
+            probeX11Server({ env: { DISPLAY: ':7', HOME: directory }, socketPaths: () => [abandoned, path] })
+        ).resolves.toBe(true);
+    });
+
+    it('takes any other connect error as final', async () => {
+        writeFileSync(join(directory, 'file'), '');
+        const second = vi.fn<Behaviour>((socket) => socket.end(reply(1, 0)));
+        // ENOTDIR: neither a missing name nor a refused connection.
+        const paths = [join(directory, 'file', 'socket'), await listen('two', second)];
+
+        await expect(
+            probeX11Server({ env: { DISPLAY: ':7', HOME: directory }, socketPaths: () => paths })
+        ).resolves.toBe(false);
+
         expect(second).not.toHaveBeenCalled();
     });
 
@@ -193,6 +270,16 @@ describe('probeX11Server', () => {
         );
 
         await expect(requestSent()).resolves.toEqual(withCookie(cookie(5)));
+    });
+
+    it('connects without a cookie, and without opening it, when XAUTHORITY names a FIFO', async () => {
+        const fifo = join(directory, 'fifo');
+        execFileSync('mkfifo', [fifo]);
+        try {
+            await expect(requestSent({ XAUTHORITY: fifo })).resolves.toEqual(withoutCookie);
+        } finally {
+            releaseReader(fifo);
+        }
     });
 
     it('reads ~/.Xauthority when XAUTHORITY is unset', async () => {
