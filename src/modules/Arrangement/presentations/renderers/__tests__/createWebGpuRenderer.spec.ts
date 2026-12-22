@@ -733,14 +733,15 @@ describe('createWebGpuRenderer label texture lifetime across one frame', () => {
         }
 
         // Two frames, 400 distinct names each, none shared — renaming a folder
-        // of takes, or scrolling a long arrangement. 800 rasters against a 512
-        // retention bound, so 288 of the first frame's must be given back.
+        // of takes, or scrolling a long arrangement. 800 rasters against a 640
+        // retention bound (512 clip names and 128 lines of lane text), so 160 of
+        // the first frame's must be given back.
         renderer.render(create_many_labelled_clips_model(400, 'First'));
         renderer.render(create_many_labelled_clips_model(400, 'Second'));
 
         // Deferring destruction is not the same as never destroying. A renderer
         // that stops closing its frames leaks every texture it ever rasterised.
-        expect(handles.destroyedTextureIds).toHaveLength(288);
+        expect(handles.destroyedTextureIds).toHaveLength(160);
     });
 });
 
