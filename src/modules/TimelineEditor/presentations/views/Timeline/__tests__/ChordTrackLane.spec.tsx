@@ -73,6 +73,14 @@ describe('ChordTrackLane', () => {
         expect(screen.getByLabelText('Clear all chords')).toBeInTheDocument();
     });
 
+    it('clips a chord name without spending width on an ellipsis', () => {
+        renderChordLane();
+
+        const label = within(getChordBlock()).getByText('C');
+        expect(label).toHaveClass('overflow-hidden', 'text-clip', 'px-0.5');
+        expect(label).not.toHaveClass('text-ellipsis');
+    });
+
     it('culls chord blocks that scroll off-screen', () => {
         mockChordState = {
             enabled: false,

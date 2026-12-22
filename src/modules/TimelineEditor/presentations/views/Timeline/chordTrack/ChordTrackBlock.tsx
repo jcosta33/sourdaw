@@ -72,7 +72,8 @@ const ChordTrackBlock = ({
         onPointerDown={(pointerEvent) => onPointerDown(pointerEvent, event)}
         title={`${formatChordName(event)} — ${event.duration} beats`}
     >
-        <span className="text-[11px] leading-[17px] font-medium whitespace-nowrap overflow-hidden text-ellipsis px-1.5">
+        {/* Clipped without an ellipsis, which would cost a letter in a narrow block. */}
+        <span className="text-[11px] leading-[17px] font-medium whitespace-nowrap overflow-hidden text-clip px-0.5">
             {formatChordName(event)}
         </span>
     </Button>
