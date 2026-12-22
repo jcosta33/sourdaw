@@ -42,6 +42,36 @@ function isClosingQuote(value: string, index: number, quote: QuoteState): boolea
     return !(quote.single && isWordCharacterBefore(value, index) && isWordCharacterAfter(value, index));
 }
 
+function findClosingQuoteIndex(value: string, openingIndex: number, quote: QuoteState): number | null {
+    for (let index = openingIndex + 1; index < value.length; index += 1) {
+        if (isClosingQuote(value, index, quote)) {
+            return index;
+        }
+    }
+    return null;
+}
+
+export function readQuotedTexts(value: string): string[] {
+    const texts: string[] = [];
+    for (let index = 0; index < value.length; index += 1) {
+        const quote = getOpeningQuote(value, index);
+        // Curly single quotes do not mark a quoted name.
+        if (quote === null || quote.closing === '’') {
+            continue;
+        }
+        const closingIndex = findClosingQuoteIndex(value, index, quote);
+        if (closingIndex === null) {
+            continue;
+        }
+        const text = value.slice(index + 1, closingIndex);
+        if (text.length > 0 && !texts.includes(text)) {
+            texts.push(text);
+        }
+        index = closingIndex;
+    }
+    return texts;
+}
+
 export function scanPromptQuotedText(value: string): PromptQuotedTextScan {
     let quote: QuoteState | null = null;
     let maskedText = '';
