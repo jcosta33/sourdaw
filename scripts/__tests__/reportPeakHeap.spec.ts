@@ -22,7 +22,7 @@ function runUnderLintEnvironment(script: string, source: string, nodeArgs: strin
             encoding: 'utf8',
             env: eslintEnvironment({ ...process.env, NODE_OPTIONS: '--max-old-space-size=512' }),
         });
-        const reports = [...result.stdout.matchAll(PEAK_LINE)].map((match) => ({
+        const reports = Array.from(result.stdout.matchAll(PEAK_LINE), (match) => ({
             peak: Number(match[1]),
             limit: Number(match[2]),
             resident: Number(match[3]),
