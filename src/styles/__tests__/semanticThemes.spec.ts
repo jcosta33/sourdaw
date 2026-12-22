@@ -459,21 +459,14 @@ describe('semantic light theme', () => {
         const backgroundSource =
             /background:([\s\S]*?);\n {4}border:/u.exec(utilityBlock('daw-inset-surface'))?.[1] ?? '';
         const layers = Array.from(backgroundSource.matchAll(/rgba\([^)]*\)/gu), (match) => parseCssColor(match[0]));
-        const [topWhite, bottomWhite, topBlack] = layers;
-        const fadeEndpoint = Number(/transparent\s+([\d.]+)%/u.exec(backgroundSource)?.[1]);
-        if (
-            topWhite === undefined ||
-            bottomWhite === undefined ||
-            topBlack === undefined ||
-            !Number.isFinite(fadeEndpoint)
-        ) {
+        const [topWhite, bottomWhite] = layers;
+        if (layers.length !== 2 || topWhite === undefined || bottomWhite === undefined) {
             throw new Error('Missing daw-inset-surface gradient layers');
         }
         const panelInset = readColor('--color-bg-panelInset');
         const at = (position: number): string => {
             const whiteAlpha = topWhite.alpha + (bottomWhite.alpha - topWhite.alpha) * (position / 100);
-            const blackAlpha = topBlack.alpha * Math.max(0, 1 - position / fadeEndpoint);
-            return composite(topWhite.color, composite(topBlack.color, panelInset, blackAlpha), whiteAlpha);
+            return composite(topWhite.color, panelInset, whiteAlpha);
         };
         return { top: at(0), center: at(50), bottom: at(100) };
     };
@@ -767,27 +760,18 @@ describe('semantic light theme', () => {
         expect(variantClass).toContain('active:text-text-primary');
 
         const insetBlock = utilityBlock('daw-inset-surface');
-        const [topWhite, bottomWhite, topBlack] = Array.from(
-            insetBlock.matchAll(/rgba\(\s*\d+,\s*\d+,\s*\d+,\s*[\d.]+\)/gu),
-            (match) => parseCssColor(match[0])
+        const layers = Array.from(insetBlock.matchAll(/rgba\(\s*\d+,\s*\d+,\s*\d+,\s*[\d.]+\)/gu), (match) =>
+            parseCssColor(match[0])
         );
-        const fadeEndpoint = Number(/transparent\s+([\d.]+)%/u.exec(insetBlock)?.[1]);
-        if (
-            topWhite === undefined ||
-            bottomWhite === undefined ||
-            topBlack === undefined ||
-            !Number.isFinite(fadeEndpoint)
-        ) {
+        const [topWhite, bottomWhite] = layers;
+        if (layers.length !== 2 || topWhite === undefined || bottomWhite === undefined) {
             throw new Error('Missing Light inset gradient stops');
         }
         const panelInset = readToken(lightBlock, '--color-bg-panelInset');
-        const fadeWhiteAlpha = topWhite.alpha + (bottomWhite.alpha - topWhite.alpha) * (fadeEndpoint / 100);
-        const overPanel = (white: CssColor, blackAlpha: number): string =>
-            composite(white.color, composite(topBlack.color, panelInset, blackAlpha), white.alpha);
+        const overPanel = (white: CssColor): string => composite(white.color, panelInset, white.alpha);
         const stops = {
-            top: overPanel(topWhite, topBlack.alpha),
-            fade: overPanel({ color: topWhite.color, alpha: fadeWhiteAlpha }, 0),
-            bottom: overPanel(bottomWhite, 0),
+            top: overPanel(topWhite),
+            bottom: overPanel(bottomWhite),
         };
         const primary = readToken(lightBlock, '--color-text-primary');
         for (const [stop, background] of Object.entries(stops)) {

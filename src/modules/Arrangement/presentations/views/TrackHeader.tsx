@@ -249,12 +249,8 @@ function FreezeStatus({
     } else if (isFreezing) {
         freezeStateContent = (
             <Stack gap={1} className="w-16 ml-2" data-testid="track-freezing-badge">
-                <span className="text-[8px] font-bold text-primary animate-pulse">FREEZING</span>
-                <DawMeterBar
-                    value={(track.freezeState.renderProgress ?? 0) * 100}
-                    size="sm"
-                    fillClassName="bg-primary"
-                />
+                <span className="text-[8px] font-bold text-lit animate-pulse">FREEZING</span>
+                <DawMeterBar value={(track.freezeState.renderProgress ?? 0) * 100} size="sm" fillClassName="bg-lit" />
             </Stack>
         );
     } else if (track.frozen) {
