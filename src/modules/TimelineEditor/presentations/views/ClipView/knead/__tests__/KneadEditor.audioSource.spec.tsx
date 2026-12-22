@@ -1,9 +1,11 @@
-import { render } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { ClipDummy } from '#/modules/Arrangement/__tests__/ClipDummy';
+import { TrackDummy } from '#/modules/Arrangement/__tests__/TrackDummy';
+import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { analyzeClipPitch } from '#/modules/Knead/useCases';
 
-import { useTracks } from '../../../../hooks/useTracks';
 import { KneadEditor } from '../../KneadEditor';
 
 vi.mock('#/modules/Knead/useCases', async (importOriginal) => ({
@@ -11,26 +13,30 @@ vi.mock('#/modules/Knead/useCases', async (importOriginal) => ({
     analyzeClipPitch: vi.fn(() => new Promise(() => {})),
 }));
 
-vi.mock('../../../../hooks/useTracks', () => ({ useTracks: vi.fn() }));
+const kneadDevice = { id: 'knead-1', name: 'Knead', type: 'knead', bypassed: false, parameterValues: {} };
 
-function showClip(source: { audioBufferId?: string; fileId?: string }): void {
-    vi.mocked(useTracks).mockReturnValue({
-        tracks: [{ id: 'track-1', devices: [{ type: 'knead' }], clips: [{ id: 'clip-1', ...source }] }],
-    } as never);
+function seedClipSource(source: { audioBufferId: string; fileId?: string }): void {
+    const clip = ClipDummy.create({ id: 'clip-1', ...source });
+    trackStore.set({
+        ...defaultTrackState,
+        tracks: [TrackDummy.create({ devices: [kneadDevice], clips: [clip] })],
+    });
 }
 
 describe('KneadEditor audio source', () => {
+    afterEach(() => {
+        trackStore.set(defaultTrackState);
+    });
+
     it('analyses again when the clip gets another buffer or file', () => {
-        showClip({ audioBufferId: 'buffer-1' });
-        const view = render(<KneadEditor trackId="track-1" clipId="clip-1" />);
+        seedClipSource({ audioBufferId: 'buffer-1' });
+        render(<KneadEditor trackId="track-1" clipId="clip-1" />);
         expect(analyzeClipPitch).toHaveBeenCalledTimes(1);
 
-        showClip({ audioBufferId: 'buffer-2' });
-        view.rerender(<KneadEditor trackId="track-1" clipId="clip-1" />);
+        act(() => seedClipSource({ audioBufferId: 'buffer-2' }));
         expect(analyzeClipPitch).toHaveBeenCalledTimes(2);
 
-        showClip({ audioBufferId: 'buffer-2', fileId: 'render.wav' });
-        view.rerender(<KneadEditor trackId="track-1" clipId="clip-1" />);
+        act(() => seedClipSource({ audioBufferId: 'buffer-2', fileId: 'render.wav' }));
         expect(analyzeClipPitch).toHaveBeenCalledTimes(3);
     });
 });
