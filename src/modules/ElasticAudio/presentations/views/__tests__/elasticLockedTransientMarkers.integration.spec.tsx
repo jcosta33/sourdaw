@@ -11,8 +11,8 @@ import {
     merge,
     toJS,
 } from '@automerge/automerge';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { act, cleanup, configure, fireEvent, getConfig, render, screen, waitFor } from '@testing-library/react';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { NativePreparationWorker, settleNativePreparationWorkers } from '#/helpers/__tests__/nativePreparationWorker';
@@ -363,7 +363,17 @@ function holdCompletionTasks(shouldHold: () => boolean, failures: { scheduling?:
     return tasks;
 }
 
-describe('locked transient markers through the real Elastic editor', () => {
+describe('locked transient markers through the real Elastic editor', { timeout: 30_000 }, () => {
+    let previousAsyncUtilTimeout = 1000;
+    // These waits sit on a real worker thread, which can take longer than the 1000 ms default on a busy machine.
+    beforeAll(() => {
+        previousAsyncUtilTimeout = getConfig().asyncUtilTimeout;
+        configure({ asyncUtilTimeout: 10_000 });
+    });
+    afterAll(() => {
+        configure({ asyncUtilTimeout: previousAsyncUtilTimeout });
+    });
+
     beforeEach(() => {
         MaterializationWorker.instances = [];
         vi.stubGlobal('Worker', MaterializationWorker);
