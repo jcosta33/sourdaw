@@ -5,9 +5,21 @@ import { playheadPositionRef } from '#/modules/Transport/stores';
 import { disableLooping, seekPlayhead, setLoopRegion } from '#/modules/Transport/useCases';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
+import { UNSTYLED_TOKEN_COLOR } from '#/utils/UI/unstyledTokenColor';
 
 import { cancelActiveTimelineGesture } from '../../../useCases/timelineInteractions/cancelActiveTimelineGesture';
 import { BeatRulerBar } from '../BeatRulerBar';
+
+const RULER_TOKENS = [
+    '--surface-base',
+    '--color-bg-recess',
+    '--color-timeline-grid-bar',
+    '--color-timeline-grid-beat',
+    '--color-text-secondary',
+    '--color-text-tertiary',
+    '--color-lit',
+    '--color-border-soft',
+];
 
 // Controllable store snapshots so individual tests can seed transport/view state.
 const snapshots = vi.hoisted(() => ({
@@ -240,6 +252,10 @@ describe('BeatRulerBar', () => {
     it('draws the loop as a lit top line with end handles, and repaints it when the theme changes', async () => {
         snapshots.transport = { ...snapshots.transport, isLooping: true, loopStart: 4, loopEnd: 8 };
         const root = document.documentElement;
+        // Every ruler token is set, so the ruler keeps its colours and the change has to drop them.
+        for (const token of RULER_TOKENS) {
+            root.style.setProperty(token, '#000001');
+        }
         root.style.setProperty('--color-lit', '#abcdef');
         resetResolvedTokenCache();
         const context = document.createElement('canvas').getContext('2d')!;
@@ -265,7 +281,44 @@ describe('BeatRulerBar', () => {
             await waitFor(() => expect(fills).toContainEqual({ rectangle: [48, 0, 48, 2], style: '#123456' }));
         } finally {
             fillSpy.mockRestore();
-            root.style.removeProperty('--color-lit');
+            for (const token of RULER_TOKENS) {
+                root.style.removeProperty(token);
+            }
+            resetResolvedTokenCache();
+        }
+    });
+
+    it('takes up the token colours when the stylesheet arrives after the first paint', async () => {
+        snapshots.transport = { ...snapshots.transport, isPlaying: true, isLooping: true, loopStart: 4, loopEnd: 8 };
+        resetResolvedTokenCache();
+        const context = document.createElement('canvas').getContext('2d')!;
+        const loopFills: unknown[] = [];
+        const fillSpy = vi.spyOn(context, 'fillRect').mockImplementation((_x, _y, _width, height) => {
+            if (height === 2) {
+                loopFills.push(context.fillStyle);
+            }
+        });
+        const stylesheet = document.createElement('style');
+        stylesheet.textContent = `:root { ${RULER_TOKENS.map((token) => `${token}: #123456;`).join(' ')} }`;
+
+        try {
+            const { unmount } = render(<BeatRulerBar />);
+            expect(loopFills.at(-1)).toBe(UNSTYLED_TOKEN_COLOR);
+
+            // A new stylesheet moves no theme revision, so only the next frame can pick it up.
+            await act(async () => {
+                document.head.append(stylesheet);
+                await Promise.resolve();
+            });
+            for (const loop of loopCallbacks.values()) {
+                loop();
+            }
+
+            expect(loopFills.at(-1)).toBe('#123456');
+            unmount();
+        } finally {
+            fillSpy.mockRestore();
+            stylesheet.remove();
             resetResolvedTokenCache();
         }
     });

@@ -27,16 +27,16 @@ export const EmptyArrangeOverlay = (): ReactElement => {
                         variant="bare"
                         size="bare"
                         type="button"
-                        className="group flex flex-col items-center gap-2 p-3 rounded-lg border border-border-soft bg-surface-base hover:bg-accent-cyan/10 hover:border-accent-cyan/30 transition-all cursor-pointer"
+                        className="group flex flex-col items-center gap-2 p-3 rounded-lg border border-border-soft bg-surface-base hover:bg-surface-raised hover:border-border transition-all cursor-pointer"
                         onClick={() => {
                             void executeUserAppAction({ type: 'addTrack', payload: { kind: 'audio' } });
                         }}
                     >
                         <Row
                             justify="center"
-                            className="size-8 rounded-lg bg-[var(--color-accent-cyan)]/15 group-hover:bg-[var(--color-accent-cyan)]/25 transition-colors"
+                            className="size-8 rounded-lg bg-surface-raised group-hover:bg-surface-base transition-colors"
                         >
-                            <Headphones className="size-4 text-[var(--color-accent-cyan)]" aria-hidden="true" />
+                            <Headphones className="size-4 text-text-secondary" aria-hidden="true" />
                         </Row>
                         <div className="text-center">
                             <span className="text-[11px] font-medium text-text-primary block">Audio</span>
@@ -47,16 +47,16 @@ export const EmptyArrangeOverlay = (): ReactElement => {
                         variant="bare"
                         size="bare"
                         type="button"
-                        className="group flex flex-col items-center gap-2 p-3 rounded-lg border border-border-soft bg-surface-base hover:bg-accent-lavender/10 hover:border-accent-lavender/30 transition-all cursor-pointer"
+                        className="group flex flex-col items-center gap-2 p-3 rounded-lg border border-border-soft bg-surface-base hover:bg-surface-raised hover:border-border transition-all cursor-pointer"
                         onClick={() => {
                             void executeUserAppAction({ type: 'addTrack', payload: { kind: 'midi' } });
                         }}
                     >
                         <Row
                             justify="center"
-                            className="size-8 rounded-lg bg-[var(--color-accent-lavender)]/15 group-hover:bg-[var(--color-accent-lavender)]/25 transition-colors"
+                            className="size-8 rounded-lg bg-surface-raised group-hover:bg-surface-base transition-colors"
                         >
-                            <Piano className="size-4 text-[var(--color-accent-lavender)]" aria-hidden="true" />
+                            <Piano className="size-4 text-text-secondary" aria-hidden="true" />
                         </Row>
                         <div className="text-center">
                             <span className="text-[11px] font-medium text-text-primary block">MIDI</span>

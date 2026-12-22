@@ -44,6 +44,9 @@ const readRulerInk = (): RulerInk => ({
     seam: resolveToken('--color-border-soft', UNSTYLED_TOKEN_COLOR),
 });
 
+/** False while the stylesheet is still loading, so the fallback colour is never kept. */
+const isStyled = (ink: RulerInk): boolean => !Object.values(ink).includes(UNSTYLED_TOKEN_COLOR);
+
 function drawLine(ctx: CanvasRenderingContext2D, x: number, fromY: number, toY: number, color: string): void {
     ctx.strokeStyle = color;
     ctx.lineWidth = 1;
@@ -100,6 +103,8 @@ export const BeatRulerBar = (): React.ReactElement => {
     /** The background gradient and the two token colours it was built from. */
     const gradientCacheRef = useRef<{ top: string; bottom: string; gradient: CanvasGradient } | null>(null);
     const themeRevision = useThemeRevision();
+    /** The token colours of one theme, so a playing ruler does not rebuild them every frame. */
+    const inkCacheRef = useRef<{ themeRevision: number; ink: RulerInk } | null>(null);
 
     const defaultTimelineView: TimelineViewState = {
         scrollX: 0,
@@ -139,7 +144,14 @@ export const BeatRulerBar = (): React.ReactElement => {
             canvasCacheRef.current = { cssWidth: w, cssHeight: h, dpr };
         }
 
-        const ink = readRulerInk();
+        const cachedInk = inkCacheRef.current;
+        let ink: RulerInk;
+        if (cachedInk && cachedInk.themeRevision === themeRevision) {
+            ink = cachedInk.ink;
+        } else {
+            ink = readRulerInk();
+            inkCacheRef.current = isStyled(ink) ? { themeRevision, ink } : null;
+        }
         let background = gradientCacheRef.current;
         if (!background || background.top !== ink.top || background.bottom !== ink.bottom) {
             const gradient = ctx.createLinearGradient(0, 0, 0, h);

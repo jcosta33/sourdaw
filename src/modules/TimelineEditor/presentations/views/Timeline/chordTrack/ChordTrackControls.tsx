@@ -83,7 +83,7 @@ export const ChordTrackControls = ({
     onClear,
 }: ChordTrackControlsProps): ReactElement => (
     <Row gap={1.5} shrink={false} className="px-2 z-10 bg-surface-base border-r border-border-soft h-full">
-        <Music2 className="size-3 text-accent-peach" aria-hidden="true" />
+        <Music2 className="size-3 text-text-tertiary" aria-hidden="true" />
         <span className="text-[11px] font-medium text-text-tertiary uppercase tracking-wider whitespace-nowrap">
             Chords
         </span>

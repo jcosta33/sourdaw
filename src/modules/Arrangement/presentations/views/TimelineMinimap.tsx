@@ -84,6 +84,26 @@ function getMinimapTotalBeats(tracks: TrackStoreState['tracks'], sections: Arran
     return Math.max(MIN_PROJECT_BEATS, maxEndBeat * 1.1);
 }
 
+/** Lifts each distinct colour once, however many clips carry it. */
+function createSignalColorLifter(): (color: string) => string {
+    const lifted = new Map<string, string>();
+    return (color) => {
+        const known = lifted.get(color);
+        if (known !== undefined) {
+            return known;
+        }
+        const next = liftSignalColor(color);
+        lifted.set(color, next);
+        return next;
+    };
+}
+
+type SignalColorCache = {
+    tracks: TrackStoreState['tracks'];
+    sections: ArrangementSection[];
+    lift: (color: string) => string;
+};
+
 const EMPTY_METER_MAP = { changes: [] };
 
 const defaultTrackState: TrackStoreState = { tracks: [], selectedTrackId: null };
@@ -104,6 +124,8 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
     // Holds the teardown for the in-flight drag's global listeners so an unmount
     // mid-drag can detach them; null when no drag is active.
     const dragCleanupRef = useRef<(() => void) | null>(null);
+    /** Lifted colours survive scroll redraws and are dropped when the tracks or sections change. */
+    const signalColorsRef = useRef<SignalColorCache | null>(null);
     const [canvasMetrics, setCanvasMetrics] = useState<CanvasMetrics>({ width: 0, dpr: 1 });
     const themeRevision = useThemeRevision();
 
@@ -165,11 +187,18 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
             return;
         }
 
+        let signalColors = signalColorsRef.current;
+        if (!signalColors || signalColors.tracks !== tracks || signalColors.sections !== sections) {
+            signalColors = { tracks, sections, lift: createSignalColorLifter() };
+            signalColorsRef.current = signalColors;
+        }
+
         const trackCount = tracks.length;
 
         const totalBeats = getMinimapTotalBeats(tracks, sections);
         const beatsToPixels = canvasWidth / totalBeats;
-        const sectionLabelHeight = sections.length > 0 && activeHeight >= 22 ? 11 : 0;
+        // Two pixels more than the 11px names, so accents on capitals are not cut.
+        const sectionLabelHeight = sections.length > 0 && activeHeight >= 22 ? 13 : 0;
         const contentTop = 1 + sectionLabelHeight;
         const drawableHeight = Math.max(1, activeHeight - contentTop - 1);
         const laneStep = trackCount > 0 ? drawableHeight / trackCount : drawableHeight;
@@ -188,7 +217,7 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
                 for (const clip of track.clips) {
                     const x = clip.startBeat * beatsToPixels;
                     const w = Math.max(1, (clip.endBeat - clip.startBeat) * beatsToPixels);
-                    ctx.fillStyle = liftSignalColor(clip.color || track.color || 'oklch(0.40 0.08 250)');
+                    ctx.fillStyle = signalColors.lift(clip.color || track.color || 'oklch(0.40 0.08 250)');
 
                     if (w > 3 && clipHeight > 2) {
                         ctx.beginPath();
@@ -212,7 +241,7 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
             const endX = section.endBeat * beatsToPixels;
             const color = section.color || SECTION_COLORS[index % SECTION_COLORS.length]!;
 
-            ctx.strokeStyle = liftSignalColor(color);
+            ctx.strokeStyle = signalColors.lift(color);
             ctx.globalAlpha = 0.6;
             ctx.lineWidth = 1;
             ctx.beginPath();
@@ -233,7 +262,8 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
                 continue;
             }
             ctx.fillStyle = sectionLabelColor;
-            ctx.fillText(section.name, labelX, sectionLabelHeight / 2);
+            // Rounded down the band, where the tallest accent clears the canvas top.
+            ctx.fillText(section.name, labelX, Math.ceil(sectionLabelHeight / 2));
             previousLabelRight = labelRight;
         }
         ctx.globalAlpha = 1;
