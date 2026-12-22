@@ -4,6 +4,7 @@
 export { playheadPositionRef } from './playheadPositionRef';
 export { playheadClockRef } from './playheadClockRef';
 export { playheadWrapCountRef } from './playheadWrapCountRef';
+export { soundedLoopSeamRef } from './soundedLoopSeamRef';
 export { tempoProjectRevisionStore } from './tempoProjectRevisionStore';
 
 export { captureGestureBeat, captureGestureClock } from './captureGestureBeat';

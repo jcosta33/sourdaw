@@ -7,7 +7,7 @@ import {
     endRecordedControllerTake,
     sealHeldRecordedMidiNotes,
 } from '#/modules/MIDI/useCases';
-import { playheadClockRef, transportStore } from '#/modules/Transport/stores';
+import { playheadClockRef, soundedLoopSeamRef, transportStore } from '#/modules/Transport/stores';
 import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -215,24 +215,36 @@ type RecordingEnd = {
     midiPosition?: { beat: number; passIndex: number };
 };
 
+function matchesSoundedPass(
+    seam: { generation: number; passIndex: number } | null,
+    expectedPassIndex: number
+): boolean {
+    return (
+        seam !== null &&
+        seam.generation === playheadClockRef.generation &&
+        seam.passIndex - activeRecordingRef.startWrapCount === expectedPassIndex
+    );
+}
+
 function stageMissedMidiPass(input: {
     trackId: string;
     clip: Clip;
     transportState: NonNullable<typeof transportStore.value>;
     pass: number;
 }): void {
+    const expectedPassIndex = input.pass + 1;
     const pending = playheadClockRef.pendingLoopSeam;
-    const matchesPending =
-        pending !== null &&
-        pending.generation === playheadClockRef.generation &&
-        pending.passIndex - activeRecordingRef.startWrapCount === input.pass + 1;
-    const startBeat = matchesPending ? pending.loopStart : input.transportState.loopStart;
-    const endBeat = matchesPending ? pending.loopEnd : input.transportState.loopEnd;
-    const loopLength = endBeat - startBeat;
-    const runUpBeats = Math.max(0, startBeat - input.clip.startBeat);
-    const startedInsideLoop = input.clip.startBeat > startBeat && input.clip.startBeat < endBeat;
-    const firstPassLength = startedInsideLoop ? endBeat - input.clip.startBeat : loopLength;
-    const sourceOffsetBeats = runUpBeats + (input.pass === 0 ? 0 : firstPassLength + (input.pass - 1) * loopLength);
+    const sounded = soundedLoopSeamRef.current;
+    const matchedSeam = matchesSoundedPass(pending, expectedPassIndex)
+        ? pending
+        : matchesSoundedPass(sounded, expectedPassIndex)
+          ? sounded
+          : null;
+    const startBeat = matchedSeam ? matchedSeam.loopStart : input.transportState.loopStart;
+    const endBeat = matchedSeam ? matchedSeam.loopEnd : input.transportState.loopEnd;
+    if (endBeat <= startBeat) {
+        return;
+    }
     const takeNum =
         (takeLaneStore.value?.lanes.find((candidate) => candidate.trackId === input.trackId)?.takes.length ?? 0) + 1;
     stageRecordingTake({
@@ -241,7 +253,7 @@ function stageMissedMidiPass(input: {
         name: `Take ${takeNum}`,
         startBeat,
         endBeat,
-        sourceOffsetBeats,
+        sourceOffsetBeats: 0,
         recordingPassIndex: input.pass,
     });
 }
@@ -281,11 +293,7 @@ function catchUpSoundedMidiPasses(
     stopPosition: { beat: number; passIndex: number }
 ): void {
     const relativePassIndex = stopPosition.passIndex - activeRecordingRef.startWrapCount;
-    if (
-        !activeRecordingRef.startedLooping ||
-        transportState.loopEnd <= transportState.loopStart ||
-        relativePassIndex <= 0
-    ) {
+    if (!activeRecordingRef.startedLooping || relativePassIndex <= 0) {
         return;
     }
     for (const track of tracks) {
