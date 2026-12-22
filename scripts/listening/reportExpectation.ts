@@ -54,10 +54,15 @@ export function describeBeatReport(
     const inside = metrics.events.filter((entry) => entry.timeSeconds >= window.from && entry.timeSeconds <= window.to);
     const scope = `${formatTimestamp(window.from)}-${formatTimestamp(window.to)} (predicted beat window)`;
     const short = window.to > report.durationSeconds ? '; the window reaches past the captured audio' : '';
-    const truncated = metrics.count > metrics.events.length ? '; live event list truncated' : '';
+    const isTruncated = metrics.count > metrics.events.length;
+    const truncated = isTruncated ? '; event list truncated' : '';
     const label = LABELS[expectation.event];
+    if (inside.length === 0 && isTruncated) {
+        const unproven = 'absence is unproven because the event list is truncated';
+        return { message: `${head} no listed events fall within ${scope}${short}; ${unproven}`, timestamps: [] };
+    }
     if (inside.length === 0) {
-        return { message: `${head} no ${label} within ${scope}${short}${truncated}`, timestamps: [] };
+        return { message: `${head} no ${label} within ${scope}${short}`, timestamps: [] };
     }
     const items = inside.map((entry) => `${entry.timeSeconds.toFixed(3)} s (${entry.ratioDb.toFixed(1)} dB)`);
     return {

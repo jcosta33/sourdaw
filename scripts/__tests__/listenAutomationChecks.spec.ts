@@ -4,9 +4,11 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { analyzeSignal } from '../listening/analyze.ts';
 import { measureAutomation } from '../listening/automationMetrics.ts';
 import { measureClicks, measureDiscontinuities } from '../listening/clickMetrics.ts';
 import { writeWav } from '../listening/readWav.ts';
+import { describeBeatReport } from '../listening/reportExpectation.ts';
 import { analyzeCaptureFile, runListen } from '../listening/runListen.ts';
 import { parseScenario } from '../listening/scenario.ts';
 
@@ -672,6 +674,45 @@ describe('a step window starting a rounding error before its loop', () => {
 
         expect(result.message).not.toContain('outside the captured audio');
         expect(result.status).toBe('pass');
+    });
+});
+
+describe('beat report over a truncated event list', () => {
+    const expectation = {
+        kind: 'report',
+        id: 'hits',
+        capture: 'mix',
+        event: 'clicks',
+        withinBeats: { from: 1.4, to: 2.8 },
+    } as const;
+
+    /** One listed click, at 0.25 s, out of `count` found; the window is 1 s to 2 s. */
+    function describeWith(count: number) {
+        const report = analyzeSignal({
+            channels: [sine(3, 440, 0.2)],
+            length: 3 * SAMPLE_RATE,
+            sampleRate: SAMPLE_RATE,
+            inputPath: 'capture.wav',
+            inputSha256: '0'.repeat(64),
+            title: null,
+        });
+        const clicks = { count, events: [{ timeSeconds: 0.25, channel: 0, magnitudeDb: -6, ratioDb: 30 }] };
+        return describeBeatReport(expectation, { ...report, clicks }, { ok: true, from: 1, to: 2 }).message;
+    }
+
+    it('does not call an empty window proven when the list is truncated', () => {
+        const message = describeWith(2);
+
+        expect(message).toContain('no listed events fall');
+        expect(message).toContain('absence is unproven because the event list is truncated');
+        expect(message).not.toContain('live');
+    });
+
+    it('reports no events in the window when the whole list is there', () => {
+        const message = describeWith(1);
+
+        expect(message).toContain('no click(s) within');
+        expect(message).not.toContain('truncated');
     });
 });
 

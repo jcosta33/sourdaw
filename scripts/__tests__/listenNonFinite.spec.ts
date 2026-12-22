@@ -176,12 +176,18 @@ describe('listen command on a capture that holds non-finite samples', () => {
         return path;
     }
 
+    function readReport(out: string) {
+        const path = join(out, 'report.json');
+        if (!existsSync(path)) {
+            return null;
+        }
+        return JSON.parse(readFileSync(path, 'utf8'));
+    }
+
     function run(capture: Float32Array, extra: string[] = []) {
         const out = join(work, 'out');
         const code = runListen([writeCapture('capture.wav', capture), '--out', out, ...extra]);
-        const written = existsSync(join(out, 'report.json'))
-            ? JSON.parse(readFileSync(join(out, 'report.json'), 'utf8'))
-            : null;
+        const written = readReport(out);
         const images = ['spectrogram.png', 'difference-spectrogram.png'].filter((name) => existsSync(join(out, name)));
         return { code, written, images };
     }
@@ -218,6 +224,41 @@ describe('listen command on a capture that holds non-finite samples', () => {
             'live',
         ];
     }
+
+    /** A tone that repeats every beat at 120 BPM, judged by a periodic check. */
+    function judgePeriodic(capture: Float32Array) {
+        const scenario = join(work, 'scenario.json');
+        const periodic = {
+            kind: 'periodic',
+            id: 'repeats',
+            capture: 'live',
+            periodBeats: 1,
+            bpm: 120,
+            maxResidualDb: -40,
+        };
+        writeFileSync(scenario, JSON.stringify({ ...BASE, expectations: [periodic] }));
+        return run(capture, ['--scenario', scenario, '--capture', 'live']).written.expectations[0];
+    }
+
+    it.each([
+        ['two periods and more', 2],
+        ['less than two periods', 0.75],
+    ])('fails a periodic check as not comparable on a NaN capture of %s', (_name, seconds) => {
+        const result = judgePeriodic(withRun(sine(seconds, 440, 0.2), 0.25, 200));
+
+        expect(result).toMatchObject({
+            id: 'repeats',
+            status: 'fail',
+            message: 'repeats: the capture holds non-finite samples, so its periods cannot be compared',
+        });
+    });
+
+    it('passes a periodic check on a clean capture', () => {
+        const result = judgePeriodic(sine(2, 440, 0.2));
+
+        expect(result).toMatchObject({ id: 'repeats', status: 'pass' });
+        expect(result.message).toContain('periods repeat within -40 dB');
+    });
 
     it('draws both images and fails a null against a reference that holds NaN', () => {
         const repeatable = { kind: 'null', id: 'repeatable', capture: 'live', reference: 'mix', maxResidualDb: -60 };

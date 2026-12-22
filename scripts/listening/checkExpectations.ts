@@ -341,7 +341,15 @@ function checkNull(
     };
 }
 
-function checkPeriodic(expectation: Extract<ScenarioExpectation, { kind: 'periodic' }>, extras: CheckExtras): Check {
+function checkPeriodic(
+    expectation: Extract<ScenarioExpectation, { kind: 'periodic' }>,
+    report: ListenReport,
+    extras: CheckExtras
+): Check {
+    if (report.nonFinite.samples > 0) {
+        const reason = 'the capture holds non-finite samples, so its periods cannot be compared';
+        return { passed: false, message: `${expectation.id}: ${reason}`, timestamps: [] };
+    }
     const result = extras.periodic?.[expectation.id];
     if (result === undefined) {
         return { passed: false, message: `${expectation.id}: periodic analysis was not run`, timestamps: [] };
@@ -407,7 +415,7 @@ function checkOne(
     if (expectation.kind === 'null') {
         return checkNull(expectation, report, extras);
     }
-    return checkPeriodic(expectation, extras);
+    return checkPeriodic(expectation, report, extras);
 }
 
 function statusOf(check: Check): ExpectationStatus {

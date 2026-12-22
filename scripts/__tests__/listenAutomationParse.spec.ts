@@ -10,11 +10,14 @@ const LOOP_STEPS = [
     { kind: 'setLoop', startBar: 3, endBar: 7 },
     { kind: 'capture', id: 'mix', capture: { kind: 'export', range: 'loop' } },
 ];
-const live = (fromBar?: number) => ({
-    kind: 'capture',
-    id: 'mix',
-    capture: { kind: 'loopback', seconds: 8, ...(fromBar === undefined ? {} : { fromBar }) },
-});
+function live(fromBar?: number) {
+    const loopback = { kind: 'loopback', seconds: 8 };
+    const capture = { kind: 'capture', id: 'mix', capture: loopback };
+    if (fromBar === undefined) {
+        return capture;
+    }
+    return { ...capture, capture: { ...loopback, fromBar } };
+}
 
 const CHANGE = {
     kind: 'change',
@@ -108,8 +111,11 @@ describe('automation expectations', () => {
         expect(errorsOf({ ...CHANGE, expected, tolerance })).toBe('');
     });
 
-    it('still refuses a step expecting 0', () => {
-        expect(errorsOf({ ...STEP, expected: 0 })).toContain('/expectations/0/tolerance');
+    it('refuses a step expecting 0 at its size alone, as no tolerance could satisfy it', () => {
+        const errors = errorsOf({ ...STEP, expected: 0 });
+
+        expect(errors).toContain('/expectations/0/expected: a step needs a nonzero size');
+        expect(errors).not.toContain('/expectations/0/tolerance');
     });
 
     it('still refuses a pass/fail discontinuity check on a demo and points to both reports', () => {

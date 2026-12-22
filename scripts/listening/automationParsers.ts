@@ -99,6 +99,10 @@ export function parseStepExpectation(source: Record<string, unknown>, path: stri
     ) {
         return undefined;
     }
+    if (expected === 0) {
+        fail(errors, `${path}/expected`, 'a step needs a nonzero size');
+        return undefined;
+    }
     if (admitsNoMovement(tolerance, expected, path, errors)) {
         return undefined;
     }

@@ -120,6 +120,14 @@ function parseBeatReport(source: Record<string, unknown>, path: string, errors: 
     return withinBeats === undefined ? undefined : { event, withinBeats };
 }
 
+/** The window decides which report this is; `aroundSeam` and `withinBeats` are exclusive by here. */
+function parseReportWindow(source: Record<string, unknown>, path: string, errors: Errors, event: ReportEvent) {
+    if (source.withinBeats === undefined) {
+        return parseSeamReport(source, path, errors, event);
+    }
+    return parseBeatReport(source, path, errors, event);
+}
+
 function parseReport(source: Record<string, unknown>, path: string, errors: Errors, common: Common) {
     readObject(source, path, ['kind', 'id', 'capture', 'event', 'aroundSeam', 'withinBeats', 'reference'], errors);
     const event = readEnum(source, 'event', path, errors, REPORT_EVENTS);
@@ -130,10 +138,7 @@ function parseReport(source: Record<string, unknown>, path: string, errors: Erro
     if (event === undefined) {
         return undefined;
     }
-    const parsed =
-        source.withinBeats === undefined
-            ? parseSeamReport(source, path, errors, event)
-            : parseBeatReport(source, path, errors, event);
+    const parsed = parseReportWindow(source, path, errors, event);
     return parsed === undefined ? undefined : { kind: 'report' as const, ...common, ...parsed };
 }
 
