@@ -1122,16 +1122,17 @@ the measured PR 8-shard layout, selected by the shard env `SOURDAW_PR_UNIT_COVER
 minutes per shard were observed. Local runs use Vitest's default ordering.
 
 The isolated coverage-shard runner checks the copied tested commit against its first parent.
-A clean delta consisting entirely of existing collected unit specs with only eligible test
-callback body edits uses the same body proof as focused lint. The coverage sequencer moves those
-files ahead within their assigned shard, retaining Vitest's order within each group. It enables
-Vitest's native bail in that shard so a test failure stops queued work and returns a failing
-status. The other worker may complete ordinary files while an affected file is running.
-Ambiguous provenance, mixed changes, uncollected targets, and shards without affected specs
-take the normal full dispatch. A passing shard runs every assigned specification once and
-produces its full Istanbul report. Static import edges alone cannot justify dropping green-run
-specs that read files, expand globs, or invoke tools. Narrowing successful runs would require
-proven dependency evidence for those inputs and an independent full coverage check.
+On a two-parent integration checkout, a clean delta consisting entirely of existing collected
+unit specs with only eligible test callback body edits uses the same body proof as focused lint.
+The coverage sequencer moves those files ahead within their assigned shard, retaining Vitest's
+order within each group. It enables Vitest's native bail in that shard so a test failure stops
+queued work and returns a failing status. The other worker may complete ordinary files while an
+affected file is running. A normal Nightly single-parent main commit, ambiguous provenance,
+mixed changes, uncollected targets, and shards without affected specs take the normal full
+dispatch. A passing shard runs every assigned specification once and produces its full Istanbul
+report. Static import edges alone cannot justify dropping green-run specs that read files, expand
+globs, or invoke tools. Narrowing successful runs would require proven dependency evidence for
+those inputs and an independent full coverage check.
 
 Refresh `scripts/prUnitTestDurations.ts` from successful full coverage runs on the hosted
 Linux runners. Use per-file Vitest durations from the parallel coverage invocation in each
