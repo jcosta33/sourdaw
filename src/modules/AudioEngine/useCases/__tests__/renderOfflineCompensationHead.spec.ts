@@ -261,6 +261,7 @@ function makeContext(tracks: readonly Track[]): OfflineRenderContext {
         changes: [],
         startBeat: 0,
         durationSeconds: REGION_SECONDS,
+        regionEndSeconds: REGION_SECONDS,
         tailSeconds: 0,
         projectMidiEvents: ({ events }) => events,
         selectMidiEventProbability: () => true,

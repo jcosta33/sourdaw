@@ -29,6 +29,9 @@ export type { ChordTrackState } from './chordTrackStore';
 export { stepRecordStore, defaultStepRecordState } from './stepRecordStore';
 export type { StepRecordState } from './stepRecordStore';
 
+export { pianoRollGridStore, defaultPianoRollGridState } from './pianoRollGridStore';
+export type { PianoRollGridState } from './pianoRollGridStore';
+
 export { webMidiStore, defaultWebMidiState } from './webMidiStore';
 export { isFrozenMidiTakeSource } from './isFrozenMidiTakeSource';
 export {

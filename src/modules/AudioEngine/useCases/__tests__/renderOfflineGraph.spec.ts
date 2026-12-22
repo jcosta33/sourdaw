@@ -364,7 +364,10 @@ function makeStrip(trackId = 'track-1'): OfflineTrackStrip {
 }
 
 function makeContext(overrides?: Partial<OfflineRenderContext>): OfflineRenderContext {
+    // No tail: the region runs as long as the render unless a case says otherwise.
+    const regionEndSeconds = overrides?.regionEndSeconds ?? overrides?.durationSeconds ?? 2;
     return {
+        regionEndSeconds,
         tracks: { tracks: [] } as unknown as TrackStoreState,
         midi: emptyMidi,
         transport: { masterGain: 50 } as TransportState,

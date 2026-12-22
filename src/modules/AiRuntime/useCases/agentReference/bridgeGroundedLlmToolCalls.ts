@@ -123,7 +123,9 @@ import {
     type SyncopatedArpeggioRequestScope,
 } from './getSyncopatedArpeggioPromptScope';
 import { getUnresolvedClipProtectionMembers } from './getUnresolvedClipProtectionMembers';
+import { answersCoordinatedTargets } from './groundingStrategies/answersCoordinatedTargets';
 import { bindDecibelFiguresToReferences } from './groundingStrategies/bindDecibelFiguresToReferences';
+import { canonicalJson } from './groundingStrategies/canonicalJson';
 import {
     classifyPromptDecibelFigures,
     type PromptDecibelFigure,
@@ -134,8 +136,7 @@ import {
     type ClearSolosRestrictionActionSpan,
 } from './groundingStrategies/collectClearSolosRestrictionClauses';
 import { resolveCommandScopeOverride } from './groundingStrategies/commandScopeOverrideStrategy';
-import { continuesLevelChange } from './groundingStrategies/continuesLevelChange';
-import { continuesOntoNonTrackObject } from './groundingStrategies/continuesOntoNonTrackObject';
+import { continuesActionFaderLevel } from './groundingStrategies/continuesActionFaderLevel';
 import { describeLinearLevelFormRefusal } from './groundingStrategies/describeLinearLevelFormRefusal';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
 import { findConnectorBoundNumber } from './groundingStrategies/findConnectorBoundNumber';
@@ -159,6 +160,7 @@ import { getSendLaneBusId } from './groundingStrategies/getSendLaneBusId';
 import { getTargetPromptScope } from './groundingStrategies/getTargetPromptScope';
 import { getValueMismatchReason } from './groundingStrategies/getValueMismatchReason';
 import { hasTrailingIntentCancellation } from './groundingStrategies/hasTrailingIntentCancellation';
+import { isChordValueRule } from './groundingStrategies/isChordValueRule';
 import { isCutOfLongerSectionName } from './groundingStrategies/isCutOfLongerSectionName';
 import { isDirectGlueClipPairScope } from './groundingStrategies/isDirectGlueClipPairScope';
 import { isExplicitClipLoopLengthPrompt } from './groundingStrategies/isExplicitClipLoopLengthPrompt';
@@ -184,17 +186,21 @@ import { readClauseLengthExpectation } from './groundingStrategies/readClauseLen
 import { readsAsLevelClause } from './groundingStrategies/readsAsLevelClause';
 import { readSectionRange } from './groundingStrategies/readSectionRange';
 import { readSourceSetLiftShape } from './groundingStrategies/readSourceSetLiftShape';
+import { readsPurePercentList } from './groundingStrategies/readsPurePercentList';
 import { readStatedRangeBeats } from './groundingStrategies/readStatedRangeBeats';
 import { readStatedTimelineEditRange } from './groundingStrategies/readStatedTimelineEditRange';
 import { readTimelineEditStatement } from './groundingStrategies/readTimelineEditStatement';
 import { readVcaLevelReferenceSlot } from './groundingStrategies/readVcaLevelReferenceSlot';
 import { REASON_OPENER_WORDS } from './groundingStrategies/reasonOpenerWords';
+import { refusesPurePercentList } from './groundingStrategies/refusesPurePercentList';
+import { refuseWholePurePercentList } from './groundingStrategies/refuseWholePurePercentList';
 import { resolveCallRange } from './groundingStrategies/resolveCallRange';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
 import { restoreGlueCommandIntents } from './groundingStrategies/restoreGlueCommandIntents';
 import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingStrategies/splitAttachedSourceClauses';
 import { stripPoliteGlueCommandCarrier } from './groundingStrategies/stripPoliteGlueCommandCarrier';
 import { timelineEditPorts } from './groundingStrategies/timelineEditPorts';
+import { validateChordValue } from './groundingStrategies/validateChordValue';
 import { validateStatedName } from './groundingStrategies/validateStatedName';
 import { validateTimeSignatureValue } from './groundingStrategies/validateTimeSignatureValue';
 import { withActionClause } from './groundingStrategies/withActionClause';
@@ -345,20 +351,6 @@ type ResolveBatchLocalCreationReferenceResult =
     | { status: 'none' }
     | { status: 'resolved'; binding: BatchLocalCreationBinding }
     | { status: 'rejected'; reason: string };
-
-function canonicalJson(value: unknown): string {
-    if (Array.isArray(value)) {
-        return `[${value.map(canonicalJson).join(',')}]`;
-    }
-    if (typeof value === 'object' && value !== null) {
-        const record = value as Readonly<Record<string, unknown>>;
-        return `{${Object.keys(record)
-            .sort()
-            .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
-            .join(',')}}`;
-    }
-    return JSON.stringify(value) ?? 'undefined';
-}
 
 function hasExactCanonicalToolCallOrder(
     expected: readonly ToolCallResult[],
@@ -1200,27 +1192,6 @@ function getProposedCreationNames(
     );
 }
 
-/**
- * Whether a clause continues the level change before it onto this action's own fader: one more track
- * reference and its figure in decibels or percent, naming no other fader and no object other than a track.
- */
-function continuesActionFaderLevel(input: {
-    actionName: string;
-    clause: PromptClause;
-    context: ProjectContext;
-    decibelLevelForms: readonly ('absolute-decibel' | 'relative-decibel')[];
-    groundingRules: GroundingRules;
-    previousScope: ActionPromptScope | undefined;
-}): boolean {
-    const { actionName, clause, context } = input;
-    return (
-        input.previousScope?.coordinatedTargets === undefined &&
-        continuesLevelChange(clause, input.decibelLevelForms, input.previousScope, context) &&
-        !namesLevelOutsideActionFader(actionName, clause, context) &&
-        !continuesOntoNonTrackObject(input.groundingRules.targetRules[0]?.capability, clause, context)
-    );
-}
-
 /** Whether a track fader clause stating a decibel figure reads in the one level-clause shape. */
 function readsAsTrackLevelClause(
     actionName: string,
@@ -1577,28 +1548,6 @@ function getCoordinatedLevelLists(input: {
     });
 }
 
-/**
- * Whether the calls a coordinated scope grounds are exactly its targets, one call each, all making
- * the same change: a list states one figure, so a call that differs from its siblings, a call for a
- * track the list does not name, or a listed track left out refuses the whole list.
- */
-function matchesCoordinatedTargets(input: {
-    assignedArguments: readonly Readonly<Record<string, unknown>>[];
-    targetArgument: string;
-    targetIds: readonly string[];
-}): boolean {
-    const assertedIds = input.assignedArguments.map((arguments_) => arguments_[input.targetArgument]);
-    const [first, ...siblings] = input.assignedArguments.map((arguments_) =>
-        canonicalJson({ ...arguments_, [input.targetArgument]: null })
-    );
-    return (
-        assertedIds.length === input.targetIds.length &&
-        new Set(assertedIds).size === assertedIds.length &&
-        assertedIds.every((id) => typeof id === 'string' && input.targetIds.includes(id)) &&
-        siblings.every((change) => change === first)
-    );
-}
-
 /** The scope grounding the call at `actionOrdinal`, counting each scope once per reference slot. */
 function getScopeAtOrdinal(scopes: readonly PromptClauseScope[], actionOrdinal: number): PromptClauseScope | undefined {
     let firstOrdinal = 0;
@@ -1737,6 +1686,7 @@ function resolveActionPromptScope({
         actionOrdinal,
         assertedArguments,
         context,
+        plannedActionNames,
         prompt,
         sameActionAssertedArguments,
         sameActionCallCount,
@@ -1756,6 +1706,8 @@ function resolveActionPromptScope({
     const proposedNames = getProposedCreationNames(actionName, sameActionAssertedArguments);
     const decibelLevelForms = catalog.find((entry) => entry.actionType === actionName)?.decibelLevelForms ?? [];
     const clauses = splitAttachedSourceClauses(getPromptClauses(prompt, maskedPrompt), catalog);
+    const purePercentList = readsPurePercentList(actionName, clauses, context);
+    const inPurePercentList = purePercentList !== null;
     const coordinatedLevelLists = getCoordinatedLevelLists({
         actionName,
         catalog,
@@ -1840,7 +1792,15 @@ function resolveActionPromptScope({
         const previousScope = matchingScopes.at(-1);
         if (
             continuesScope &&
-            continuesActionFaderLevel({ actionName, clause, context, decibelLevelForms, groundingRules, previousScope })
+            continuesActionFaderLevel({
+                actionName,
+                clause,
+                context,
+                decibelLevelForms,
+                inPurePercentList,
+                previousScope,
+                targetRules: groundingRules.targetRules,
+            })
         ) {
             if (previousScope) {
                 matchingScopes[matchingScopes.length - 1] = mergeLevelContinuation(
@@ -1871,6 +1831,18 @@ function resolveActionPromptScope({
     }
     const appliesOneExplicitScopeToCompilerExpansion = compilerExpandedTargets && matchingScopes.length === 1;
     const referenceSlotCount = matchingScopes.reduce((count, scope) => count + (scope.referenceSlots ?? 1), 0);
+    if (
+        refusesPurePercentList({
+            calls: sameActionAssertedArguments,
+            context,
+            percents: purePercentList,
+            referenceSlotCount,
+            scopes: matchingScopes,
+            targetRules: groundingRules.targetRules,
+        })
+    ) {
+        return null;
+    }
     const compiledGroup =
         compilerExpandedTargets &&
         compilerSameActionCalls &&
@@ -1898,25 +1870,16 @@ function resolveActionPromptScope({
     if (!selectedScope) {
         return null;
     }
-    const coordinatedTargets = selectedScope.coordinatedTargets;
-    if (coordinatedTargets) {
-        const scopeIndex = matchingScopes.indexOf(selectedScope);
-        const firstOrdinal = matchingScopes
-            .slice(0, scopeIndex)
-            .reduce((count, scope) => count + (scope.referenceSlots ?? 1), 0);
-        const assignedArguments = appliesOneExplicitScopeToCompilerExpansion
-            ? sameActionAssertedArguments
-            : sameActionAssertedArguments.slice(firstOrdinal, firstOrdinal + coordinatedTargets.memberIds.length);
-        if (
-            scopeIndex < 0 ||
-            !matchesCoordinatedTargets({
-                assignedArguments,
-                targetArgument: groundingRules.targetRules[0]!.argument,
-                targetIds: coordinatedTargets.memberIds,
-            })
-        ) {
-            return null;
-        }
+    if (
+        !answersCoordinatedTargets({
+            selectedScope,
+            scopes: matchingScopes,
+            calls: sameActionAssertedArguments,
+            targetRules: groundingRules.targetRules,
+            appliesOneScopeToExpansion: appliesOneExplicitScopeToCompilerExpansion,
+        })
+    ) {
+        return null;
     }
     if (compilerExpandedTargets) {
         selectedScope = extendCompiledTargetListScope({
@@ -3864,6 +3827,23 @@ function validateCreativeValue(
     return 'defer';
 }
 
+function validateMarkerColorValue(
+    argument: string,
+    values: readonly string[],
+    assertedValue: unknown,
+    actionScope: ActionPromptScope
+): string | null {
+    const expectedValue = getMarkerColorFromPrompt(actionScope.text, values);
+    if (
+        expectedValue === null ||
+        typeof assertedValue !== 'string' ||
+        normalizePromptText(assertedValue) !== expectedValue
+    ) {
+        return getValueMismatchReason(argument);
+    }
+    return null;
+}
+
 function validateGroundedValue(
     valueRule: GroundingValueRule,
     assertedValue: unknown,
@@ -3880,6 +3860,9 @@ function validateGroundedValue(
         validateCreativeValue(valueRule, assertedValue, actionScope, groundedArguments, context) === 'accepted'
     ) {
         return null;
+    }
+    if (isChordValueRule(valueRule)) {
+        return validateChordValue(valueRule, assertedValue, actionScope);
     }
     switch (valueRule.kind) {
         case 'boolean-intent':
@@ -3921,17 +3904,8 @@ function validateGroundedValue(
                 assertedValue,
                 getMarkerReferenceNameFromPrompt(actionScope.text)
             );
-        case 'marker-color': {
-            const expectedValue = getMarkerColorFromPrompt(actionScope.text, valueRule.values);
-            if (
-                expectedValue === null ||
-                typeof assertedValue !== 'string' ||
-                normalizePromptText(assertedValue) !== expectedValue
-            ) {
-                return getValueMismatchReason(valueRule.argument);
-            }
-            return null;
-        }
+        case 'marker-color':
+            return validateMarkerColorValue(valueRule.argument, valueRule.values, assertedValue, actionScope);
         case 'section-name':
         case 'section-reference':
             return validateSectionName(valueRule, assertedValue, actionScope.text, context.sections ?? []);
@@ -8500,6 +8474,14 @@ function bridgeUnrefinedLlmToolCalls(
             }
         }
     }
+    refuseWholePurePercentList({
+        calls: effectiveCalls,
+        catalog,
+        context: prospectiveContext,
+        groundedCalls,
+        groundingRejections,
+        prompt,
+    });
     let bridged = bridgeLlmToolCalls({
         acceptsSidechainInput,
         calls: groundedCalls,

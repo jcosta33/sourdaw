@@ -5,16 +5,23 @@ import { getBulkDeviceInsertionTrackScope } from '../getBulkDeviceInsertionTrack
 import { getDeviceParameterPromptScope } from '../getDeviceParameterPromptScope';
 import { getMutedEmptyTrackDeletionScope } from '../getMutedEmptyTrackDeletionScope';
 
+import { type ChordClauseReading } from './chordClauseReading';
+import { CHORD_LIST_REASON, CHORD_WITHDRAWN_REASON, readChordTalkOutside } from './chordResidue';
 import {
     createGroundingAdmissionStrategyRegistry,
     type GroundingAdmissionStrategyDefinition,
 } from './createGroundingAdmissionStrategyRegistry';
 import { getPromptClauses } from './getPromptClauses';
+import { isNegatedBefore } from './isNegatedBefore';
 import { isNegatedIntent } from './isNegatedIntent';
+import { maskChordPrompt } from './maskChordPrompt';
 import { maskProjectReferences } from './maskProjectReferences';
 import { maskQuotedLabels } from './maskQuotedLabels';
 import { normalizePromptText } from './normalizePromptText';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
+import { readChordClause } from './readChordClause';
+import { type ChordListReading, readChordList } from './readChordList';
+import { splitChordClauses } from './splitChordClauses';
 
 export const commandScopeOverrideActionNames = [
     'setDeviceParameter',
@@ -24,6 +31,7 @@ export const commandScopeOverrideActionNames = [
     'addDevice',
     'removeTrack',
     'setTrackPan',
+    'addChordEvent',
 ] as const;
 
 export type CommandScopeOverrideActionName = (typeof commandScopeOverrideActionNames)[number];
@@ -33,6 +41,8 @@ export type CommandScopeOverrideInput = {
     actionOrdinal: number;
     assertedArguments: Readonly<Record<string, unknown>>;
     context: ProjectContext;
+    /** The name of every call the batch holds, which is what another command in the prompt must be owned by. */
+    plannedActionNames: readonly string[];
     prompt: string;
     sameActionAssertedArguments: readonly Readonly<Record<string, unknown>>[];
     sameActionCallCount: number;
@@ -279,6 +289,113 @@ function resolveDeviceParameterPromptScope({
     const text = `Set ${deviceName} ${assignment.parameter.name} on ${scope.track.name} to ${displayedValue}`;
     return { text, masked: text, directional: false, matchedIntentPhrase: 'set' };
 }
+
+/** A chord call the request refuses as a whole, with the reason every part of the call reports. */
+function refusedChordScope(prompt: string, reason: string): CommandScopeOverride {
+    const chordReading = {
+        readsWhole: false,
+        refusal: reason,
+        beat: null,
+        roots: [],
+        qualities: [],
+        namesBassNote: false,
+        length: { stated: false },
+    } satisfies ChordClauseReading;
+    return {
+        status: 'resolved',
+        scope: { text: prompt, masked: prompt, directional: false, matchedIntentPhrase: 'add chord', chordReading },
+    };
+}
+
+const METER_COMMAND_NAMES: readonly string[] = [
+    'setTimeSignature',
+    'addTimeSignatureChange',
+    'removeTimeSignatureChange',
+];
+const BAR_WORD = /\bbars?\b/iu;
+
+/** A bar is read against the project's meter as it stands, which a meter change in the same batch replaces. */
+const CHORD_BARS_BESIDE_METER_REASON =
+    'This request changes the meter, which moves the bars; state the chord in beats or change the meter in its own request';
+
+/** One call of a chord list takes the list member at its own ordinal. */
+function resolveChordListScope({
+    actionOrdinal,
+    changesMeter,
+    list,
+    prompt,
+    sameActionCallCount,
+}: Pick<CommandScopeOverrideInput, 'actionOrdinal' | 'prompt' | 'sameActionCallCount'> & {
+    changesMeter: boolean;
+    list: Extract<ChordListReading, { kind: 'list' }>;
+}): CommandScopeOverride {
+    if (changesMeter && list.positionsAreBars) {
+        return refusedChordScope(prompt, CHORD_BARS_BESIDE_METER_REASON);
+    }
+    const member = list.members[actionOrdinal];
+    if (member === undefined) {
+        return refusedChordScope(prompt, CHORD_LIST_REASON);
+    }
+    const chordReading = {
+        readsWhole: list.members.length === sameActionCallCount,
+        refusal: null,
+        beat: member.beat,
+        roots: [member.root],
+        qualities: [member.quality],
+        namesBassNote: false,
+        length: { stated: false },
+    } satisfies ChordClauseReading;
+    return {
+        status: 'resolved',
+        scope: { text: prompt, masked: prompt, directional: false, matchedIntentPhrase: 'add chord', chordReading },
+    };
+}
+
+/**
+ * A chord add is read from its own chord clause: the chord phrase to the next chord or the sentence
+ * end, so a trailing name or length binds to the chord before it and only that one. A request holding
+ * more chord clauses than calls, or fewer, reads for no call.
+ */
+function resolveChordClauseScope({
+    actionOrdinal,
+    context,
+    plannedActionNames,
+    prompt,
+    sameActionCallCount,
+}: Pick<
+    CommandScopeOverrideInput,
+    'actionOrdinal' | 'context' | 'plannedActionNames' | 'prompt' | 'sameActionCallCount'
+>): CommandScopeOverride {
+    const changesMeter = plannedActionNames.some((name) => METER_COMMAND_NAMES.includes(name));
+    const list = readChordList(prompt, context, plannedActionNames);
+    if (list.kind === 'refused') {
+        return refusedChordScope(prompt, list.reason);
+    }
+    if (list.kind === 'list') {
+        return resolveChordListScope({ actionOrdinal, changesMeter, list, prompt, sameActionCallCount });
+    }
+    const clauses = splitChordClauses(prompt, context);
+    const clause = clauses[actionOrdinal];
+    const outside = readChordTalkOutside(maskChordPrompt(prompt, context), prompt, clauses, plannedActionNames);
+    if (clause === undefined) {
+        return clauses.length === 0 && outside !== null ? refusedChordScope(prompt, outside) : { status: 'none' };
+    }
+    if (isNegatedBefore(clause.prefix)) {
+        return refusedChordScope(prompt, CHORD_WITHDRAWN_REASON);
+    }
+    if (outside !== null) {
+        return refusedChordScope(prompt, outside);
+    }
+    if (changesMeter && BAR_WORD.test(clause.masked)) {
+        return refusedChordScope(prompt, CHORD_BARS_BESIDE_METER_REASON);
+    }
+    const chordReading = readChordClause(clause, context, clauses.length === sameActionCallCount);
+    return {
+        status: 'resolved',
+        scope: { ...clause, directional: false, matchedIntentPhrase: 'add chord', chordReading },
+    };
+}
+
 function toOverride(scope: ActionPromptScope | null): CommandScopeOverride {
     return scope ? { status: 'resolved', scope } : { status: 'none' };
 }
@@ -343,6 +460,11 @@ export const commandScopeOverrideStrategyDefinitions = [
                 })
             ),
     },
+    {
+        name: 'addChordEvent',
+        transform: ({ actionOrdinal, context, plannedActionNames, prompt, sameActionCallCount }) =>
+            resolveChordClauseScope({ actionOrdinal, context, plannedActionNames, prompt, sameActionCallCount }),
+    },
 ] satisfies readonly CommandScopeOverrideStrategyDefinition<CommandScopeOverrideActionName>[];
 
 const commandScopeOverrideStrategyRegistry = createGroundingAdmissionStrategyRegistry<
@@ -372,6 +494,7 @@ export function resolveCommandScopeOverride(input: CommandScopeOverrideInput): C
         actionOrdinal: input.actionOrdinal,
         assertedArguments: input.assertedArguments,
         context: input.context,
+        plannedActionNames: input.plannedActionNames,
         prompt: input.prompt,
         sameActionAssertedArguments: input.sameActionAssertedArguments,
         sameActionCallCount: input.sameActionCallCount,

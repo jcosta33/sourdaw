@@ -75,6 +75,10 @@ const { MockBrowserWindow, state } = vi.hoisted(() => {
         exit: vi.fn(),
         requestLock: vi.fn(() => state.lockGranted),
         nativeLoads: vi.fn(),
+        addonAvailable: false,
+        ozonePlatform: '',
+        registerPluginWindowHost:
+            vi.fn<(native: object, deps: { editorEmbeddingRefusal: () => string | undefined }) => undefined>(),
         whenReady: vi.fn(() => state.ready.promise),
         reset: (): void => {
             state.lockGranted = true;
@@ -86,6 +90,9 @@ const { MockBrowserWindow, state } = vi.hoisted(() => {
             state.exit.mockClear();
             state.requestLock.mockClear();
             state.nativeLoads.mockClear();
+            state.addonAvailable = false;
+            state.ozonePlatform = '';
+            state.registerPluginWindowHost.mockClear();
             state.whenReady.mockClear();
             MockBrowserWindow.fromWebContents.mockClear();
         },
@@ -100,6 +107,9 @@ vi.mock('electron', () => ({
             return state.isPackaged;
         },
         getAppPath: () => '/app',
+        commandLine: {
+            getSwitchValue: (name: string) => (name === 'ozone-platform' ? state.ozonePlatform : ''),
+        },
         requestSingleInstanceLock: () => {
             state.order.push('request-lock');
             return state.requestLock();
@@ -137,14 +147,26 @@ vi.mock('../native.js', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../native.js')>();
     return {
         ...actual,
-        loadNativeAddon: (): never => {
+        loadNativeAddon: (): Record<string, never> => {
             state.nativeLoads();
+            if (state.addonAvailable) {
+                return {};
+            }
             throw new Error('native addon intentionally absent in single-instance wiring test');
         },
         resolveNativeAddonPath: () => '/native-addon.node',
         resolveScanHelperPath: () => '/scan-helper',
     };
 });
+
+vi.mock('../createScopedNativeAddon.js', () => ({
+    createScopedNativeAddon: () => ({ beginRendererSession: vi.fn() }),
+}));
+
+vi.mock('../pluginGui.js', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../pluginGui.js')>()),
+    registerPluginWindowHost: state.registerPluginWindowHost,
+}));
 
 const runtimeMarker = 'SOURDAW-PACKAGED-RUNTIME';
 
@@ -189,7 +211,7 @@ type ProcessErrorListener = (error: Error) => void;
 let stdoutErrorListeners: ProcessErrorListener[] = [];
 let stderrErrorListeners: ProcessErrorListener[] = [];
 
-describe('Electron single-instance admission', () => {
+describe('Electron main entry wiring', () => {
     beforeEach(() => {
         vi.resetModules();
         state.reset();
@@ -365,4 +387,33 @@ describe('Electron single-instance admission', () => {
         expect(state.nativeLoads).toHaveBeenCalledOnce();
         expect(state.exit).not.toHaveBeenCalled();
     });
+
+    it.each([
+        { host: 'linux', ozonePlatform: 'wayland', refusal: expect.stringContaining('--ozone-platform=x11') },
+        { host: 'linux', ozonePlatform: 'x11', refusal: undefined },
+        { host: 'darwin', ozonePlatform: '', refusal: undefined },
+    ])(
+        'tells the plugin window host whether editors embed on $host with the Ozone platform "$ozonePlatform"',
+        async ({ host, ozonePlatform, refusal }) => {
+            const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+            Object.defineProperty(process, 'platform', { value: host, configurable: true });
+            state.addonAvailable = true;
+            state.ozonePlatform = ozonePlatform;
+            try {
+                await import('../main.js');
+                state.ready.resolve();
+                await flushStartup();
+
+                const deps = state.registerPluginWindowHost.mock.calls[0]?.[1];
+                if (deps === undefined) {
+                    throw new Error('main entry did not register the plugin window host');
+                }
+                expect(deps.editorEmbeddingRefusal()).toEqual(refusal);
+            } finally {
+                if (platform) {
+                    Object.defineProperty(process, 'platform', platform);
+                }
+            }
+        }
+    );
 });

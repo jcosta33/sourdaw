@@ -1,92 +1,59 @@
-import { createSeededRandom, generateSeed } from '#/utils/SeededRandom/SeededRandom';
+import { trackStore } from '#/modules/Arrangement/stores';
 
 import { midiStore } from '../../stores/midiStore';
+import { createClipSoundingEndResolver } from '../../transformers/createClipSoundingEndResolver';
+import { strumMidiNotes } from '../../transformers/strumMidiNotes';
 
-export type StrumDirection = 'up' | 'down' | 'random';
+export type StrumDirection = 'up' | 'down';
 
 /**
- * Apply strum offset to the given notes.
+ * Strum each chord among the given notes, keeping every chord inside the material that sounds it.
  *
- * Sorts notes by pitch, then offsets each note's startBeat by `strumAmount * index`
- * in the specified direction.
- *
- * @param clipId   - Target clip
- * @param noteIds  - IDs of notes to strum (must be 2+)
- * @param strumAmount - Beat offset per note (e.g. 0.04 = ~1/64th note feel)
- * @param direction - 'up' = low→high delay, 'down' = high→low, 'random'
- * @param seed - Optional RNG seed for `direction: 'random'`. Undo/redo replays
- *   this transform by re-invoking it, so a caller that wants the redo to land
- *   on the offsets it is replaying must pass the same seed both times, exactly
- *   as `humanizeNotes` and `arpeggiate` require. Raw `Math.random()` made that
- *   impossible.
- *
- * @returns Map of noteId → original startBeat (for undo)
+ * @param coveredWindows - Arrangement spans recorded takes sound instead of the clip's own notes.
+ * @returns Map of noteId → original startBeat (for undo), or null when nothing would move.
  */
 export function strumNotes(
     clipId: string,
     noteIds: string[],
     strumAmount = 0.04,
     direction: StrumDirection = 'up',
-    seed?: number
+    coveredWindows: readonly { readonly startBeat: number; readonly endBeat: number }[] = []
 ): Map<string, number> | null {
     const state = midiStore.value;
-    if (!state) {
-        return null;
-    }
-
-    const existing = state.notesByClipId[clipId];
-    if (!existing) {
+    const existing = state?.notesByClipId[clipId];
+    const clip = trackStore.value?.tracks.flatMap((track) => track.clips).find((candidate) => candidate.id === clipId);
+    if (!state || !existing || !clip) {
         return null;
     }
 
     const idSet = new Set(noteIds);
     const targetNotes = existing.filter((node) => idSet.has(node.id));
 
-    if (targetNotes.length < 2) {
+    const soundingEndBeatAfter = createClipSoundingEndResolver(clip, coveredWindows);
+    const delays = strumMidiNotes({
+        notes: targetNotes,
+        direction,
+        amount: strumAmount,
+        soundingEndBeats: targetNotes.map((note) => soundingEndBeatAfter(note.startBeat)),
+    });
+    if (delays.every((delay) => delay === 0)) {
         return null;
     }
 
-    // Sort by pitch for strum direction
-    const sorted = [...targetNotes];
-    if (direction === 'up') {
-        sorted.sort((alpha, b) => alpha.pitch - b.pitch); // low → high gets progressive delay
-    } else if (direction === 'down') {
-        sorted.sort((alpha, b) => b.pitch - alpha.pitch); // high → low gets progressive delay
-    }
-    // 'random' keeps the array as-is (insertion order = pseudo-random for different chords)
-
-    // Build offset map: noteId → offset delta
-    const random = createSeededRandom(seed ?? generateSeed());
-    const offsets = new Map<string, number>();
-    for (let index = 0; index < sorted.length; index++) {
-        const note = sorted[index]!;
-        if (direction === 'random') {
-            offsets.set(note.id, (random() - 0.3) * strumAmount * sorted.length);
-            continue;
-        }
-        offsets.set(note.id, index * strumAmount);
-    }
-
-    // Save original start beats for undo
     const originals = new Map<string, number>();
-    for (const note of targetNotes) {
+    const startBeats = new Map<string, number>();
+    for (const [index, note] of targetNotes.entries()) {
         originals.set(note.id, note.startBeat);
+        startBeats.set(note.id, note.startBeat + (delays[index] ?? 0));
     }
 
-    // Apply offsets
     midiStore.set({
         ...state,
         notesByClipId: {
             ...state.notesByClipId,
             [clipId]: existing.map((node) => {
-                const offset = offsets.get(node.id);
-                if (offset === undefined) {
-                    return node;
-                }
-                return {
-                    ...node,
-                    startBeat: Math.max(0, node.startBeat + offset),
-                };
+                const startBeat = startBeats.get(node.id);
+                return startBeat === undefined ? node : { ...node, startBeat };
             }),
         },
     });

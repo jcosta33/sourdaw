@@ -27,6 +27,7 @@ import { toggleMixer } from '../../../useCases/togglePanel/panelToggles/toggleMi
 import { toggleVirtualKeyboard } from '../../../useCases/togglePanel/panelToggles/toggleVirtualKeyboard';
 import { updateWorkspaceState } from '../../../useCases/workspaceState';
 import { ErrorBoundary } from '../../components/ErrorBoundary';
+import { useDockPressOrigin } from '../../hooks/useDockPressOrigin';
 import { AgentWorkspace } from '../AgentWorkspace';
 import { VirtualKeyboard } from '../VirtualKeyboard';
 
@@ -255,6 +256,8 @@ export const BottomDock = ({
     bottomDock,
     separatorRef,
 }: BottomDockProps): ReactElement | null => {
+    const surfaceRef = useRef<HTMLDivElement>(null);
+    useDockPressOrigin(surfaceRef);
     if (!workspaceState.mixerOpen) {
         return null;
     }
@@ -262,7 +265,12 @@ export const BottomDock = ({
     return (
         <>
             <DragResizeHandle ref={separatorRef} side="top" {...bottomDock.separatorProps} />
-            <DawPanelSurface tone="dock" className="shrink contain-strict overflow-hidden" style={bottomDock.style}>
+            <DawPanelSurface
+                ref={surfaceRef}
+                tone="dock"
+                className="shrink contain-strict overflow-hidden"
+                style={bottomDock.style}
+            >
                 {/* Bottom panel tab bar */}
                 <DawHeaderBand compact className="flex items-center gap-0.5 px-2 py-0.5">
                     <DawTabStrip

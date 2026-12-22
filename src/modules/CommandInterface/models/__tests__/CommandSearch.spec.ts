@@ -153,7 +153,7 @@ describe('command discovery', () => {
             selectedClipId: 'midi',
             selectedClipIds: ['midi'],
             selectedClipType: 'midi' as const,
-            hasAutomationLane: false,
+            automationTarget: { status: 'unavailable' as const, reason: 'Select a track first.' as const },
         };
         expect(discoverCommands(registry, [], context).map((group) => group.entries[0]!.id)).toEqual(['clip', 'play']);
         expect(discoverCommands(registry, []).map((group) => group.entries[0]!.id)).toEqual(['play', 'clip']);

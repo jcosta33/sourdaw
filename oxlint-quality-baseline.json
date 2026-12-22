@@ -3312,7 +3312,7 @@
             "count": 29
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 51
+            "count": 50
         },
         "sourdaw-craft/no-long-array-chain": {
             "count": 5
@@ -3324,7 +3324,7 @@
             "count": 3
         },
         "typescript/no-non-null-assertion": {
-            "count": 26
+            "count": 25
         }
     },
     "src/modules/AiRuntime/useCases/agentReference/bridgeSharedVocalFxBusesPlan.ts": {
@@ -5767,11 +5767,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/presentations/hooks/__tests__/useTimelineInteractions.selectionDrag.spec.tsx": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 2
-        }
-    },
     "src/modules/Arrangement/presentations/hooks/__tests__/useTimelineInteractions.spec.tsx": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
@@ -5975,9 +5970,6 @@
     "src/modules/Arrangement/presentations/views/TimelineSurface.tsx": {
         "eslint/max-lines-per-function": {
             "count": 2
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 1
         },
         "typescript/no-non-null-assertion": {
             "count": 3
@@ -9816,9 +9808,6 @@
         }
     },
     "src/modules/AudioRendering/repositories/audioEncoders/mp3Encoder.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 2
         },
@@ -9836,7 +9825,7 @@
             "count": 1
         },
         "eslint/max-params": {
-            "count": 3
+            "count": 2
         },
         "typescript/no-non-null-assertion": {
             "count": 1
@@ -12790,11 +12779,6 @@
             "count": 2
         }
     },
-    "src/modules/ElasticAudio/useCases/elasticAudio/detectTransientsForClip.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/ElasticAudio/useCases/elasticAudio/readTransientOnsetSource.ts": {
         "eslint/complexity": {
             "count": 4
@@ -13904,20 +13888,6 @@
             "count": 1
         }
     },
-    "src/modules/MIDI/useCases/arpeggiator.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "eslint/max-params": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 3
-        }
-    },
     "src/modules/MIDI/useCases/chordStamps/stampChord.ts": {
         "eslint/max-params": {
             "count": 1
@@ -14343,9 +14313,6 @@
     },
     "src/modules/MIDI/useCases/strumNotes/strumNotes.ts": {
         "eslint/max-params": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
             "count": 1
         }
     },

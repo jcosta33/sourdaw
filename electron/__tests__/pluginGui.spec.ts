@@ -26,6 +26,9 @@ import {
     type PreventableEditorEvent,
 } from '../pluginGui.js';
 
+/** Chromium's X11 window id is 32 bits; elsewhere the handle is a pointer. */
+const NATIVE_HANDLE_BYTES = process.platform === 'linux' ? 4 : 8;
+
 type WillResizeListener = (event: PreventableEditorEvent, bounds: EditorWindowBounds) => void;
 type CloseListener = (event: PreventableEditorEvent) => void;
 
@@ -119,7 +122,7 @@ const createFakeWindow = (options: EditorWindowOptions): FakeWindow => {
             }
             return prevented;
         },
-        getNativeWindowHandle: () => Buffer.alloc(8, 1),
+        getNativeWindowHandle: () => Buffer.alloc(NATIVE_HANDLE_BYTES, 1),
         setContentSize: vi.fn<(width: number, height: number) => void>((width, height) => {
             content = { width, height };
         }),
@@ -197,6 +200,7 @@ const shellDeps = (
     getParentWindow: () => undefined,
     getScaleFactor: () => 1,
     watchDisplayChanges: () => {},
+    editorEmbeddingRefusal: () => undefined,
 });
 
 /** A complete addon surface, so a test only states the member it is about. */
@@ -295,8 +299,23 @@ describe('createPluginWindowHost', () => {
 
         expect(response.error).toBeUndefined();
         expect(response.parented).toBe(true);
-        expect(response.handle).toEqual(Buffer.alloc(8, 1));
+        expect(response.handle).toEqual(Buffer.alloc(NATIVE_HANDLE_BYTES, 1));
         expect(windows[0]?.options).toEqual({ title: 'Surge XT', parent, alwaysOnTop: false });
+    });
+
+    it('creates no window and answers with the reason when editors cannot embed', () => {
+        const createWindow = vi.fn<PluginWindowHostDeps['createWindow']>(createFakeWindow);
+        const { host } = createHarness({
+            createWindow,
+            editorEmbeddingRefusal: () => 'Plugin editors need X11.',
+        });
+
+        const response = host.create(request());
+
+        expect(createWindow).not.toHaveBeenCalled();
+        expect(response.error).toBe('Plugin editors need X11.');
+        expect(response.handle).toBeUndefined();
+        expect(host.exists('plugin-a')).toBe(false);
     });
 
     it('reports the display scale the window was created at', () => {
@@ -373,7 +392,7 @@ describe('createPluginWindowHost', () => {
 
             const response = host.create(request());
 
-            expect(response.handle).toEqual(Buffer.alloc(8, 1));
+            expect(response.handle).toEqual(Buffer.alloc(NATIVE_HANDLE_BYTES, 1));
             expect(nullFields(response)).toEqual([]);
         });
 

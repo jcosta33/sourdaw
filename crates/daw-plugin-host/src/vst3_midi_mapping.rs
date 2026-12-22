@@ -9,9 +9,9 @@
 //! the plugin maps to no parameter is one it has declined.
 //!
 //! `IMidiMapping` belongs to the edit controller, which VST3 binds to the
-//! host's main thread, so the table is read once on the control path —
-//! at construction and on a component reload — and the audio thread only
-//! indexes it.
+//! host's main thread, so the table is read on the control path — at
+//! construction, on a component reload, and after `kMidiCCAssignmentChanged`
+//! or `kParamTitlesChanged` — and the audio thread only indexes it.
 
 use crate::traits::{HostMidiEvent, HostMidiMessage};
 use vst3::ComPtr;
