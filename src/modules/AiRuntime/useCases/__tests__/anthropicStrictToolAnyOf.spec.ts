@@ -54,6 +54,10 @@ const TURNS: readonly Turn[] = [
     { profile: 'readonly-answer', phase: 'answer' },
 ];
 
+function describeTurn({ profile, phase, intake }: Turn): string {
+    return `${profile ?? 'default'} ${phase} ${intake ?? 'no intake'}`;
+}
+
 type WireTool = { name: string; strict?: boolean; input_schema: unknown };
 
 function prepare(profile: PlanningProfile | undefined) {
@@ -181,21 +185,22 @@ describe('strict tools on the Anthropic request', () => {
         agentReferenceStore.set({ reference: null, loadEpoch: 0 });
     });
 
-    it('never put anyOf beside another constraining keyword, on any planning turn', async () => {
-        const found: string[] = [];
-        for (const turn of TURNS) {
-            const label = `${turn.profile ?? 'default'} ${turn.phase} ${turn.intake ?? 'no intake'}`;
+    it.each(TURNS.map((turn) => ({ label: describeTurn(turn), turn })))(
+        'never put anyOf beside another constraining keyword on the $label turn',
+        async ({ label, turn }) => {
             const strictTools = (await sendToAnthropic(turn)).filter((tool) => tool.strict === true);
+            const found = strictTools.flatMap((tool) => findCrowdedAnyOf(tool.input_schema, `${label} > ${tool.name}`));
 
-            expect(strictTools.length, label).toBeGreaterThan(0);
-            if (label === 'default planning admitted') {
-                expect(strictTools.map((tool) => tool.name)).toContain(WORKFLOW_CAPABILITY_TOOL_NAME);
-            }
-            for (const tool of strictTools) {
-                found.push(...findCrowdedAnyOf(tool.input_schema, `${label} > ${tool.name}`));
-            }
+            expect(strictTools.length).toBeGreaterThan(0);
+            expect(found).toEqual([]);
         }
+    );
 
-        expect(found).toEqual([]);
+    it('include the workflow selector once intake is admitted', async () => {
+        const tools = await sendToAnthropic({ phase: 'planning', intake: 'admitted' });
+
+        expect(tools.filter((tool) => tool.strict === true).map((tool) => tool.name)).toContain(
+            WORKFLOW_CAPABILITY_TOOL_NAME
+        );
     });
 });
