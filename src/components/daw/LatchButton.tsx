@@ -36,8 +36,8 @@ export function LatchButton({
     ...props
 }: LatchButtonProps): ReactElement {
     const sizeStyles = {
-        xs: 'h-5 px-1.5 text-[11px] rounded-micro',
-        sm: 'h-6 px-2 text-[11px] rounded-sm',
+        xs: 'h-5 px-1 text-[11px] rounded-micro',
+        sm: 'h-6 px-1.5 text-[11px] rounded-sm',
         md: 'h-8 px-3 text-xs rounded-sm',
         lg: 'h-10 px-4 text-sm rounded-md',
         icon: 'size-6 flex items-center justify-center rounded-sm p-0 text-[11px]',
