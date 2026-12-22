@@ -5,11 +5,13 @@ import { withoutClipViewFields } from '../models/ClipViewFields';
 import { withSaveWrittenDeviceFieldsFrom } from '../models/SaveWrittenDeviceFields';
 import { withoutTrackViewFields } from '../models/TrackViewFields';
 
-function withoutClipViewFieldsInList(clips: unknown): unknown {
-    if (!Array.isArray(clips)) {
-        return clips;
-    }
-    return clips.map((clip: unknown) => (isRecord(clip) ? withoutClipViewFields(clip) : clip));
+function withoutClipViewFieldsInList(clips: readonly unknown[]): unknown[] {
+    return clips.map((clip: unknown) => {
+        if (!isRecord(clip)) {
+            return clip;
+        }
+        return withoutClipViewFields(clip);
+    });
 }
 
 function withoutFieldsNoUndoProtects(track: unknown): unknown {
@@ -24,11 +26,12 @@ function withoutFieldsNoUndoProtects(track: unknown): unknown {
         normalized.clips = withoutClipViewFieldsInList(track.clips);
     }
     if (Array.isArray(track.alternatives)) {
-        normalized.alternatives = track.alternatives.map((alternative: unknown) =>
-            isRecord(alternative) && Array.isArray(alternative.clips)
-                ? { ...alternative, clips: withoutClipViewFieldsInList(alternative.clips) }
-                : alternative
-        );
+        normalized.alternatives = track.alternatives.map((alternative: unknown) => {
+            if (!isRecord(alternative) || !Array.isArray(alternative.clips)) {
+                return alternative;
+            }
+            return { ...alternative, clips: withoutClipViewFieldsInList(alternative.clips) };
+        });
     }
     return normalized;
 }
