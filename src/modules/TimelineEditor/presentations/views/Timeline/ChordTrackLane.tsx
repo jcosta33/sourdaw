@@ -47,7 +47,7 @@ export const ChordTrackLane = ({ pixelsPerBeat, scrollX, viewportWidth }: ChordT
     return (
         <Row
             shrink={false}
-            className="relative border-b border-border/40 bg-surface-base/60 select-none overflow-hidden"
+            className="relative border-b border-border-soft bg-bg-well select-none overflow-hidden"
             style={{ height: CHORD_TRACK_LANE_HEIGHT }}
             onContextMenu={handlers.handleContextMenu}
             role="region"

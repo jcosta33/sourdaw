@@ -1,6 +1,8 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { liftSignalColor } from '#/utils/UI/signalInk';
+
 import { ScratchPadView } from '../ScratchPadView';
 
 let mockScratchPadState: { sections: Array<Record<string, unknown>> } = { sections: [] };
@@ -55,9 +57,9 @@ describe('ScratchPadView', () => {
         expect(screen.getAllByText('8 beats')).toHaveLength(2);
 
         const verseBlock = screen.getByText('Verse').closest('div')!;
-        expect(verseBlock).toHaveStyle({ backgroundColor: 'oklch(0.40 0.08 260)' });
+        expect(verseBlock.style.getPropertyValue('--signal')).toBe(liftSignalColor('oklch(0.40 0.08 260)'));
         const chorusBlock = screen.getByText('Chorus').closest('div')!;
-        expect(chorusBlock).toHaveStyle({ backgroundColor: 'oklch(0.55 0.12 10)' });
+        expect(chorusBlock.style.getPropertyValue('--signal')).toBe(liftSignalColor('oklch(0.55 0.12 10)'));
     });
 
     it('dispatches commitScratchPad and clearScratchPad through the command bus from the header buttons', () => {

@@ -37,7 +37,7 @@ describe('ArrangeEmptyStateShell', () => {
             </ArrangeEmptyStateShell>
         );
         expect(container.firstChild).toHaveClass('border-2');
-        expect(container.firstChild).toHaveClass('border-[var(--color-accent-orange)]');
+        expect(container.firstChild).toHaveClass('border-lit');
     });
 
     it('should not apply active styling when active prop is false', () => {

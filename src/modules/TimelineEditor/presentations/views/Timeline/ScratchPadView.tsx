@@ -5,8 +5,8 @@
  * the main timeline. Users can capture the current arrangement, reorder
  * sections freely, and commit back when ready.
  *
- * Follows the same deep-black metallic theme as ArrangementBar/MarkerLane
- * with oklch colors, border-white/10, and consistent context menus.
+ * Shares the section look of ArrangementBar (a coloured line over a faint tint)
+ * and its context menus.
  */
 
 import { type ReactElement, type MouseEvent, useState, useRef, useEffect } from 'react';
@@ -24,6 +24,7 @@ import { useStore } from '#/infra/store/useStore';
 import { scratchPadStore } from '#/modules/Arrangement/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { cn } from '#/utils/Styles/cn';
+import { SIGNAL_TINT_CLASS, SIGNAL_TOP_LINE_CLASS, signalColorStyle } from '#/utils/UI/signalTintStyle';
 
 import { getScratchPadRenderedHeight, SCRATCH_PAD_COLLAPSED_HEIGHT } from './scratchPadHeight';
 
@@ -50,6 +51,10 @@ const SECTION_COLORS = [
     'oklch(0.40 0.08 200)',
     'oklch(0.40 0.08 80)',
 ];
+
+/** The header's actions are quiet keys set into the panel; none of them is the primary action. */
+const SCRATCH_PAD_KEY_CLASS =
+    'daw-inset-surface flex items-center justify-center rounded-sm text-[11px] text-text-secondary hover:text-text-primary transition-colors';
 
 type ContextMenuState = { kind: 'none' } | { kind: 'section'; x: number; y: number; section: ScratchPadSectionView };
 
@@ -122,13 +127,13 @@ export const ScratchPadView = ({
 
     return (
         <Stack
-            className="relative border-t border-border/40 bg-surface-base/80 select-none overflow-hidden"
+            className="relative border-t border-border-soft bg-bg-well select-none overflow-hidden"
             style={{ height: effectiveHeight, minHeight: SCRATCH_PAD_COLLAPSED_HEIGHT }}
         >
             {/* ── Header strip ── */}
-            <Row gap={1.5} shrink={false} className="px-2 h-[30px] bg-surface-base border-b border-border/30">
-                <GripHorizontal className="size-3 text-muted-foreground/30" aria-hidden="true" />
-                <span className="text-[9px] font-semibold text-muted-foreground/70 uppercase tracking-wider whitespace-nowrap">
+            <Row gap={1.5} shrink={false} className="px-2 h-[30px] bg-surface-base border-b border-border-soft">
+                <GripHorizontal className="size-3 text-text-tertiary" aria-hidden="true" />
+                <span className="text-[11px] font-medium text-text-tertiary uppercase tracking-wider whitespace-nowrap">
                     Scratch Pad
                 </span>
                 <div className="flex-1" />
@@ -140,7 +145,7 @@ export const ScratchPadView = ({
                             variant="bare"
                             size="bare"
                             type="button"
-                            className="h-5 px-1.5 rounded flex items-center gap-1 text-[9px] text-muted-foreground/60 hover:text-muted-foreground hover:bg-white/5 transition-colors"
+                            className={cn(SCRATCH_PAD_KEY_CLASS, 'h-5 px-1.5 gap-1')}
                             onClick={() => void executeUserAppAction({ type: 'captureScratchPad' })}
                         >
                             <Copy className="size-2.5" />
@@ -158,7 +163,7 @@ export const ScratchPadView = ({
                                 variant="bare"
                                 size="bare"
                                 type="button"
-                                className="h-5 px-1.5 rounded flex items-center gap-1 text-[9px] text-[var(--color-accent-peach)]/70 hover:text-[var(--color-accent-peach)] hover:bg-[var(--color-accent-peach)]/10 transition-colors"
+                                className={cn(SCRATCH_PAD_KEY_CLASS, 'h-5 px-1.5 gap-1')}
                                 onClick={() => void executeUserAppAction({ type: 'commitScratchPad' })}
                             >
                                 <ArrowUpFromLine className="size-2.5" />
@@ -177,7 +182,7 @@ export const ScratchPadView = ({
                                 variant="bare"
                                 size="bare"
                                 type="button"
-                                className="size-5 rounded flex items-center justify-center text-muted-foreground/30 hover:text-destructive/70 hover:bg-destructive/5 transition-colors"
+                                className={cn(SCRATCH_PAD_KEY_CLASS, 'size-5 hover:text-destructive')}
                                 aria-label="Clear scratch pad"
                                 onClick={() => void executeUserAppAction({ type: 'clearScratchPad' })}
                             >
@@ -193,7 +198,7 @@ export const ScratchPadView = ({
                     variant="bare"
                     size="bare"
                     type="button"
-                    className="size-5 rounded flex items-center justify-center text-muted-foreground/40 hover:text-muted-foreground/60 hover:bg-white/5 transition-colors"
+                    className="size-5 rounded-sm flex items-center justify-center text-text-tertiary hover:text-text-primary hover:bg-surface-raised transition-colors"
                     aria-label={collapsed ? 'Expand scratch pad' : 'Collapse scratch pad'}
                     onClick={() => onCollapsedChange(!collapsed)}
                 >
@@ -205,7 +210,7 @@ export const ScratchPadView = ({
                     variant="bare"
                     size="bare"
                     type="button"
-                    className="size-5 rounded flex items-center justify-center text-muted-foreground/30 hover:text-muted-foreground/50 hover:bg-white/5 transition-colors text-[10px] font-bold"
+                    className="size-5 rounded-sm flex items-center justify-center text-text-tertiary hover:text-text-primary hover:bg-surface-raised transition-colors text-[11px] font-medium"
                     aria-label="Close scratch pad"
                     onClick={onToggle}
                 >
@@ -217,7 +222,7 @@ export const ScratchPadView = ({
                 <div className="flex-1 overflow-x-auto overflow-y-hidden px-2 py-1.5">
                     {sections.length === 0 ? (
                         <Row justify="center" className="h-full">
-                            <DawInlineHint>
+                            <DawInlineHint className="text-[11px] text-text-tertiary">
                                 Click "Capture" to snapshot the current arrangement · Drag to reorder
                             </DawInlineHint>
                         </Row>
@@ -236,13 +241,14 @@ export const ScratchPadView = ({
                                         key={section.id}
                                         justify="center"
                                         className={cn(
-                                            'relative rounded-[3px] cursor-default',
-                                            'border border-white/10 hover:border-white/20 transition-all',
-                                            'shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]',
-                                            'min-w-[64px] px-2 py-1'
+                                            'relative rounded-micro cursor-default',
+                                            'hover:brightness-110 transition-all',
+                                            'min-w-[64px] px-2 py-1',
+                                            SIGNAL_TINT_CLASS,
+                                            SIGNAL_TOP_LINE_CLASS
                                         )}
                                         style={{
-                                            backgroundColor: color,
+                                            ...signalColorStyle(color),
                                             flex: `${duration} 0 0`,
                                         }}
                                         onContextMenu={(event) => handleContextMenu(event, section)}
@@ -253,7 +259,7 @@ export const ScratchPadView = ({
                                             <DawCompactInput
                                                 ref={inputRef}
                                                 size="micro"
-                                                className="w-full border-0 bg-transparent px-0 text-[10px] font-semibold text-white shadow-none focus-visible:ring-0"
+                                                className="w-full border-0 bg-transparent px-0 text-[11px] font-medium text-current shadow-none focus-visible:ring-0"
                                                 value={editing.name}
                                                 onChange={(event) =>
                                                     setEditing({ ...editing, name: event.target.value })
@@ -272,11 +278,9 @@ export const ScratchPadView = ({
                                                 }}
                                             />
                                         ) : (
-                                            <span className="text-[10px] font-semibold text-white/90 truncate drop-shadow-[0_1px_1px_rgba(0,0,0,0.5)]">
-                                                {section.name}
-                                            </span>
+                                            <span className="text-[11px] font-medium truncate">{section.name}</span>
                                         )}
-                                        <span className="text-[8px] text-white/40 mt-0.5">{duration} beats</span>
+                                        <span className="text-[11px] text-text-secondary mt-0.5">{duration} beats</span>
                                     </Stack>
                                 );
                             })}

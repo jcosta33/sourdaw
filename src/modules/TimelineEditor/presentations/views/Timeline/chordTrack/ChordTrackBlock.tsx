@@ -5,6 +5,7 @@ import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { formatChordName } from '#/modules/MIDI/useCases';
 import { cn } from '#/utils/Styles/cn';
+import { SIGNAL_TINT_CLASS, SIGNAL_TOP_LINE_CLASS, signalColorStyle } from '#/utils/UI/signalTintStyle';
 
 import { type ChordTrackEvent, type DragState, beatToX, chordRootColor, isChordBlockCulled } from './chordTrackModel';
 
@@ -52,14 +53,15 @@ const ChordTrackBlock = ({
         size="bare"
         type="button"
         className={cn(
-            'absolute top-1 bottom-1 rounded-[3px] flex items-center p-0 text-left cursor-grab active:cursor-grabbing',
-            'border border-white/10 hover:border-white/20 transition-all',
-            'shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+            'absolute top-1 bottom-1 rounded-micro flex items-center p-0 text-left cursor-grab active:cursor-grabbing',
+            'hover:brightness-110 transition-all',
+            SIGNAL_TINT_CLASS,
+            SIGNAL_TOP_LINE_CLASS
         )}
         style={{
+            ...signalColorStyle(color),
             left: x,
             width: Math.max(width, 24),
-            backgroundColor: color,
         }}
         aria-disabled={pending}
         aria-expanded={expanded}
@@ -70,7 +72,7 @@ const ChordTrackBlock = ({
         onPointerDown={(pointerEvent) => onPointerDown(pointerEvent, event)}
         title={`${formatChordName(event)} — ${event.duration} beats`}
     >
-        <span className="text-[9px] font-bold text-white/90 tracking-tight whitespace-nowrap overflow-hidden text-ellipsis px-1.5 drop-shadow-[0_1px_1px_rgba(0,0,0,0.5)]">
+        <span className="text-[11px] leading-[17px] font-medium whitespace-nowrap overflow-hidden text-ellipsis px-1.5">
             {formatChordName(event)}
         </span>
     </Button>
@@ -117,7 +119,9 @@ export const ChordTrackBlocks = ({
         })}
         {events.length === 0 ? (
             <Row justify="center" className="h-full">
-                <DawInlineHint>Right-click to add chords · Drag to reposition</DawInlineHint>
+                <DawInlineHint className="py-0 text-[11px] leading-4 text-text-tertiary">
+                    Right-click to add chords · Drag to reposition
+                </DawInlineHint>
             </Row>
         ) : null}
     </div>
