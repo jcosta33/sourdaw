@@ -17,6 +17,7 @@ import {
 } from './protectionObjectForms';
 import { protectsNothing } from './protectsNothing';
 import { heldCloserConsumption } from './readHeldCloserConsumption';
+import { readPlainProtections } from './readPlainProtections';
 import { protectionMemberRanges, type MemberRange } from './readProtectionMemberEnd';
 import { protectionSlots, type Range, type Slot } from './readProtectionSlots';
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
@@ -666,6 +667,14 @@ function readProtectionClauses(
             inertClauses.push(slot.clause);
         }
     }
+    const plain = readPlainProtections({
+        masked,
+        references,
+        context,
+        requireUniqueTrackOwners: options.requireUniqueTrackOwners,
+    });
+    readings.push(...plain.readings);
+    resolvedTrackClauses.push(...plain.resolvedTrackClauses);
     const heldClauses = unreadHeldClauses.read(
         prompt,
         masked,

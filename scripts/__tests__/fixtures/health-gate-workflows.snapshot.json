@@ -476,172 +476,6 @@
           }
         ]
       },
-      "unit": {
-        "name": "Unit suite ${{ matrix.shard }}/8",
-        "needs": "decide",
-        "if": "(needs.decide.outputs.web == 'true')",
-        "runs-on": "ubuntu-latest",
-        "timeout-minutes": 55,
-        "strategy": {
-          "fail-fast": false,
-          "matrix": {
-            "shard": [
-              1,
-              2,
-              3,
-              4,
-              5,
-              6,
-              7,
-              8
-            ]
-          }
-        },
-        "steps": [
-          {
-            "name": "Checkout",
-            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
-            "with": {
-              "fetch-depth": 0,
-              "persist-credentials": false,
-              "ref": "${{ github.sha }}"
-            }
-          },
-          {
-            "name": "Prepare unit tool directory",
-            "id": "unit_tools",
-            "run": "tool_root=\"/var/tmp/sourdaw-unit-tools-$(cat /proc/sys/kernel/random/uuid)\"\nmkdir -m 755 \"$tool_root\"\nprintf 'root=%s\\n' \"$tool_root\" >> \"$GITHUB_OUTPUT\"\n"
-          },
-          {
-            "name": "Set up pnpm",
-            "uses": "./.github/actions/setup-pnpm",
-            "with": {
-              "dest": "${{ steps.unit_tools.outputs.root }}",
-              "package_json_file": "package.json"
-            }
-          },
-          {
-            "name": "Set up Node",
-            "uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
-            "with": {
-              "node-version": "${{ env.NODE_VERSION }}"
-            }
-          },
-          {
-            "name": "Prepare isolated unit account",
-            "id": "unit_isolation",
-            "env": {
-              "SOURDAW_UNIT_TOOL_ROOT": "${{ steps.unit_tools.outputs.root }}"
-            },
-            "run": "node scripts/runIsolatedUnitShard.ts prepare"
-          },
-          {
-            "name": "Install dependencies",
-            "run": "node scripts/runIsolatedUnitShard.ts install --context \"${{ steps.unit_isolation.outputs.context }}\""
-          },
-          {
-            "name": "Install Chromium",
-            "timeout-minutes": 10,
-            "run": "node scripts/runIsolatedUnitShard.ts browsers --context \"${{ steps.unit_isolation.outputs.context }}\""
-          },
-          {
-            "name": "Run shard",
-            "id": "run_shard",
-            "env": {
-              "VITEST_MAX_WORKERS": 2
-            },
-            "run": "node scripts/runIsolatedUnitShard.ts coverage-shard --context \"${{ steps.unit_isolation.outputs.context }}\" --shard=${{ matrix.shard }}/8"
-          },
-          {
-            "name": "Report shard failure",
-            "if": "${{ !cancelled() && steps.run_shard.outcome == 'failure' }}",
-            "env": {
-              "SHARD": "${{ matrix.shard }}"
-            },
-            "run": "printf '::warning title=Unit suite shard failed::Shard %s failed; inspect the Run shard log.\\n' \"$SHARD\"\nprintf '### Unit suite shard %s failed\\n\\n' \"$SHARD\" >> \"$GITHUB_STEP_SUMMARY\"\nprintf 'Inspect the `Run shard` step log for raw failure output.\\n' >> \"$GITHUB_STEP_SUMMARY\"\n"
-          },
-          {
-            "name": "Upload unit coverage shard",
-            "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
-            "with": {
-              "name": "unit-coverage-shard-${{ github.run_attempt }}-${{ matrix.shard }}",
-              "path": "${{ runner.temp }}/unit-coverage-shard/",
-              "if-no-files-found": "error",
-              "retention-days": 7
-            }
-          }
-        ]
-      },
-      "unit-coverage": {
-        "name": "PR unit coverage",
-        "needs": [
-          "decide",
-          "unit"
-        ],
-        "if": "(needs.decide.outputs.web == 'true')",
-        "runs-on": "ubuntu-latest",
-        "timeout-minutes": 10,
-        "steps": [
-          {
-            "name": "Checkout",
-            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
-            "with": {
-              "ref": "${{ github.sha }}",
-              "fetch-depth": 0,
-              "persist-credentials": false
-            }
-          },
-          {
-            "name": "Set up pnpm",
-            "uses": "./.github/actions/setup-pnpm",
-            "with": {
-              "package_json_file": "package.json"
-            }
-          },
-          {
-            "name": "Set up Node",
-            "uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
-            "with": {
-              "node-version": "${{ env.NODE_VERSION }}"
-            }
-          },
-          {
-            "name": "Install dependencies",
-            "run": "pnpm install --frozen-lockfile --ignore-scripts"
-          },
-          {
-            "name": "Download unit coverage shards",
-            "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
-            "with": {
-              "pattern": "unit-coverage-shard-${{ github.run_attempt }}-*",
-              "merge-multiple": true,
-              "path": "${{ runner.temp }}/unit-coverage-input/"
-            }
-          },
-          {
-            "name": "Enforce PR coverage",
-            "id": "enforce",
-            "env": {
-              "BASE_SHA": "${{ github.event.pull_request.base.sha }}",
-              "HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
-              "COVERAGE_SHARDS": "${{ runner.temp }}/unit-coverage-input/",
-              "COVERAGE_REPORT": "${{ runner.temp }}/unit-coverage-report/"
-            },
-            "run": "node scripts/unitCoverageGate.ts"
-          },
-          {
-            "name": "Upload unit coverage report",
-            "if": "${{ !cancelled() && steps.enforce.outcome != 'skipped' }}",
-            "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
-            "with": {
-              "name": "pr-unit-coverage-${{ github.run_attempt }}",
-              "path": "${{ runner.temp }}/unit-coverage-report/",
-              "if-no-files-found": "error",
-              "retention-days": 7
-            }
-          }
-        ]
-      },
       "tooling-unit": {
         "name": "Review tooling unit suite",
         "needs": "decide",
@@ -1170,8 +1004,6 @@
           "static",
           "lint",
           "boundaries",
-          "unit",
-          "unit-coverage",
           "tooling-unit",
           "build",
           "rust",
@@ -1192,7 +1024,7 @@
               "RESULTS": "${{ toJSON(needs) }}",
               "PULL_REQUEST": "${{ github.event.pull_request != null }}"
             },
-            "run": "set -euo pipefail\nprintf '%s' \"$RESULTS\" | jq -e --arg pr \"$PULL_REQUEST\" '\n  def selected($flag):\n    if $flag == \"true\" then \"success\"\n    elif $flag == \"false\" then \"skipped\"\n    else error(\"missing scope verdict\") end;\n  (keys | sort) == ([\"decide\", \"static\", \"lint\", \"boundaries\", \"unit\", \"unit-coverage\", \"tooling-unit\", \"build\", \"rust\", \"native-macos\", \"native-windows\", \"native-linux\", \"native-windows-crate\", \"dependency-review\", \"pr-secrets\"] | sort) and\n  .decide.result == \"success\" and .static.result == \"success\" and\n  (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling] | all(. == \"true\" or . == \"false\")) and\n  .lint.result == selected(.decide.outputs.code) and\n  .boundaries.result == selected(.decide.outputs.code) and\n  .unit.result == selected(.decide.outputs.web) and\n  .[\"unit-coverage\"].result == selected(.decide.outputs.web) and\n  .[\"tooling-unit\"].result == selected(.decide.outputs.tooling) and\n  .build.result == selected(.decide.outputs.web) and\n  .rust.result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.server == \"true\" then \"true\" else \"false\" end) and\n  .[\"native-macos\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows\"].result == selected(.decide.outputs.rust) and\n  .[\"native-linux\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows-crate\"].result == selected(.decide.outputs.rust) and\n  .[\"dependency-review\"].result == selected($pr) and\n  .[\"pr-secrets\"].result == selected($pr)'\n"
+            "run": "set -euo pipefail\nprintf '%s' \"$RESULTS\" | jq -e --arg pr \"$PULL_REQUEST\" '\n  def selected($flag):\n    if $flag == \"true\" then \"success\"\n    elif $flag == \"false\" then \"skipped\"\n    else error(\"missing scope verdict\") end;\n  (keys | sort) == ([\"decide\", \"static\", \"lint\", \"boundaries\", \"tooling-unit\", \"build\", \"rust\", \"native-macos\", \"native-windows\", \"native-linux\", \"native-windows-crate\", \"dependency-review\", \"pr-secrets\"] | sort) and\n  .decide.result == \"success\" and .static.result == \"success\" and\n  (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling] | all(. == \"true\" or . == \"false\")) and\n  .lint.result == selected(.decide.outputs.code) and\n  .boundaries.result == selected(.decide.outputs.code) and\n  .[\"tooling-unit\"].result == selected(.decide.outputs.tooling) and\n  .build.result == selected(.decide.outputs.web) and\n  .rust.result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.server == \"true\" then \"true\" else \"false\" end) and\n  .[\"native-macos\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows\"].result == selected(.decide.outputs.rust) and\n  .[\"native-linux\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows-crate\"].result == selected(.decide.outputs.rust) and\n  .[\"dependency-review\"].result == selected($pr) and\n  .[\"pr-secrets\"].result == selected($pr)'\n"
           }
         ]
       }
@@ -1280,6 +1112,25 @@
           {
             "name": "Artifact freshness",
             "run": "pnpm wasm:verify"
+          },
+          {
+            "name": "Hosted installer systemd proof",
+            "env": {
+              "SOURDAW_SYSTEMD_TESTS": "1"
+            },
+            "run": "pnpm test:run scripts/__tests__/hostedAptInstall.spec.ts --maxWorkers=2"
+          },
+          {
+            "name": "Resolve the Nightly size baseline base",
+            "id": "size-baseline-base",
+            "run": "set -euo pipefail\ngit fetch --no-tags --no-recurse-submodules origin +refs/heads/main:refs/remotes/origin/main\nhead=$(git rev-parse --verify HEAD^{commit})\nbase=$(git merge-base HEAD refs/remotes/origin/main)\nif [ \"$base\" = \"$head\" ]; then\n  base=$(git rev-parse --verify --quiet 'HEAD^1^{commit}')\nfi\ntest -n \"$base\"\ntest \"$base\" != \"$head\"\ngit merge-base --is-ancestor \"$base\" HEAD\nprintf 'base=%s\\n' \"$base\" >> \"$GITHUB_OUTPUT\"\n"
+          },
+          {
+            "name": "Size baseline only shrinks",
+            "env": {
+              "SOURDAW_SIZE_BASELINE_BASE": "${{ steps.size-baseline-base.outputs.base }}"
+            },
+            "run": "node scripts/checkSizeBaselineShrinks.ts"
           },
           {
             "name": "App types",
@@ -1443,11 +1294,11 @@
         ]
       },
       "unit": {
-        "name": "Unit suite ${{ matrix.shard }}/6",
+        "name": "Unit suite ${{ matrix.shard }}/8",
         "needs": "decide",
         "if": "needs.decide.outputs.web == 'true'",
         "runs-on": "ubuntu-latest",
-        "timeout-minutes": 45,
+        "timeout-minutes": 55,
         "strategy": {
           "fail-fast": false,
           "matrix": {
@@ -1457,7 +1308,9 @@
               3,
               4,
               5,
-              6
+              6,
+              7,
+              8
             ]
           }
         },
@@ -1513,7 +1366,7 @@
             "env": {
               "VITEST_MAX_WORKERS": 2
             },
-            "run": "node scripts/runIsolatedUnitShard.ts shard --context \"${{ steps.unit_isolation.outputs.context }}\" --shard=${{ matrix.shard }}/6"
+            "run": "node scripts/runIsolatedUnitShard.ts coverage-shard --context \"${{ steps.unit_isolation.outputs.context }}\" --shard=${{ matrix.shard }}/8"
           },
           {
             "name": "Report shard failure",
@@ -1522,6 +1375,85 @@
               "SHARD": "${{ matrix.shard }}"
             },
             "run": "printf '::warning title=Unit suite shard failed::Shard %s failed; inspect the Run shard log.\\n' \"$SHARD\"\nprintf '### Unit suite shard %s failed\\n\\n' \"$SHARD\" >> \"$GITHUB_STEP_SUMMARY\"\nprintf 'Inspect the `Run shard` step log for raw failure output.\\n' >> \"$GITHUB_STEP_SUMMARY\"\n"
+          },
+          {
+            "name": "Upload unit coverage shard",
+            "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+            "with": {
+              "name": "unit-coverage-shard-${{ github.run_attempt }}-${{ matrix.shard }}",
+              "path": "${{ runner.temp }}/unit-coverage-shard/",
+              "if-no-files-found": "error",
+              "retention-days": 7
+            }
+          }
+        ]
+      },
+      "unit-coverage": {
+        "name": "Nightly unit coverage",
+        "needs": [
+          "decide",
+          "unit"
+        ],
+        "if": "(needs.decide.outputs.web == 'true')",
+        "runs-on": "ubuntu-latest",
+        "timeout-minutes": 10,
+        "steps": [
+          {
+            "name": "Checkout",
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "with": {
+              "ref": "${{ github.sha }}",
+              "fetch-depth": 0,
+              "persist-credentials": false
+            }
+          },
+          {
+            "name": "Set up pnpm",
+            "uses": "./.github/actions/setup-pnpm",
+            "with": {
+              "package_json_file": "package.json"
+            }
+          },
+          {
+            "name": "Set up Node",
+            "uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+            "with": {
+              "node-version": "${{ env.NODE_VERSION }}"
+            }
+          },
+          {
+            "name": "Install dependencies",
+            "run": "pnpm install --frozen-lockfile --ignore-scripts"
+          },
+          {
+            "name": "Download unit coverage shards",
+            "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+            "with": {
+              "pattern": "unit-coverage-shard-${{ github.run_attempt }}-*",
+              "merge-multiple": true,
+              "path": "${{ runner.temp }}/unit-coverage-input/"
+            }
+          },
+          {
+            "name": "Enforce Nightly coverage",
+            "id": "enforce",
+            "env": {
+              "COVERAGE_MODE": "main",
+              "COVERAGE_SHARDS": "${{ runner.temp }}/unit-coverage-input/",
+              "COVERAGE_REPORT": "${{ runner.temp }}/unit-coverage-report/"
+            },
+            "run": "node scripts/unitCoverageGate.ts"
+          },
+          {
+            "name": "Upload unit coverage report",
+            "if": "${{ !cancelled() && steps.enforce.outcome != 'skipped' }}",
+            "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+            "with": {
+              "name": "nightly-unit-coverage-${{ github.run_attempt }}",
+              "path": "${{ runner.temp }}/unit-coverage-report/",
+              "if-no-files-found": "error",
+              "retention-days": 7
+            }
           }
         ]
       },
@@ -1662,6 +1594,10 @@
             "run": "cargo test --package daw-core --package daw-dsp --package daw-engine --all-features"
           },
           {
+            "name": "Lint the native crate",
+            "run": "cargo clippy --package sourdaw-native --all-targets --features napi-addon"
+          },
+          {
             "name": "Test the native crate",
             "run": "cargo test --package sourdaw-native --features napi-addon"
           },
@@ -1759,8 +1695,166 @@
             "uses": "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0"
           },
           {
+            "name": "Lint the Windows audio crates",
+            "run": "cargo clippy --package daw-engine --package daw-plugin-host --package sourdaw-harness-fx --all-targets --all-features"
+          },
+          {
             "name": "Test the audio crates",
             "run": "cargo test --package daw-core --package daw-dsp --package daw-engine --all-features"
+          },
+          {
+            "name": "Test the plugin host crate",
+            "run": "cargo test --locked --package daw-plugin-host --all-features"
+          }
+        ]
+      },
+      "native-linux": {
+        "name": "Native crate (Linux)",
+        "needs": "decide",
+        "if": "(needs.decide.outputs.rust == 'true')",
+        "runs-on": "ubuntu-latest",
+        "timeout-minutes": 60,
+        "steps": [
+          {
+            "name": "Checkout",
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "with": {
+              "persist-credentials": false
+            }
+          },
+          {
+            "name": "Install ALSA development headers",
+            "shell": "bash",
+            "timeout-minutes": 30,
+            "run": "set -euo pipefail\nsudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev'\n"
+          },
+          {
+            "name": "Restore pinned Rust toolchain",
+            "id": "pinned-toolchain",
+            "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+            "with": {
+              "path": "~/.rustup/toolchains",
+              "key": "pinned-rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}"
+            }
+          },
+          {
+            "name": "Install the pinned Rust toolchain",
+            "run": "bash scripts/ensurePinnedRustToolchain.sh \"${{ steps.pinned-toolchain.outputs.cache-hit }}\""
+          },
+          {
+            "name": "Cache cargo build",
+            "uses": "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0"
+          },
+          {
+            "name": "Cache Cargo dependencies",
+            "id": "cargo-deps",
+            "uses": "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+            "with": {
+              "path": "~/.cargo/registry\n~/.cargo/git\n",
+              "key": "cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}"
+            }
+          },
+          {
+            "name": "Lint the native crate",
+            "env": {
+              "CARGO_HTTP_MULTIPLEXING": "false",
+              "CARGO_NET_OFFLINE": "${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}"
+            },
+            "run": "cargo clippy --package sourdaw-native --all-targets --features napi-addon"
+          },
+          {
+            "name": "Test the native crate",
+            "env": {
+              "CARGO_HTTP_MULTIPLEXING": "false",
+              "CARGO_NET_OFFLINE": "${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}"
+            },
+            "run": "cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input"
+          },
+          {
+            "name": "Install sequencer guest tools",
+            "shell": "bash",
+            "timeout-minutes": 15,
+            "run": "sudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- apt-get install -y --no-install-recommends qemu-system-x86 virtme-ng busybox-static python3-apt"
+          },
+          {
+            "name": "Fetch a generic kernel with the ALSA sequencer",
+            "id": "guest-kernel",
+            "uses": "./.github/actions/guest-kernel-archives",
+            "timeout-minutes": 15
+          },
+          {
+            "name": "Unpack the verified guest kernel",
+            "shell": "bash",
+            "timeout-minutes": 5,
+            "env": {
+              "KERNEL_VERSION": "${{ steps.guest-kernel.outputs.kernel }}",
+              "KERNEL_ARCHIVES": "${{ steps.guest-kernel.outputs.directory }}"
+            },
+            "run": "set -euo pipefail\nguest_root=\"$RUNNER_TEMP/guest-kernel\"\nmkdir -p \"$guest_root\"\nfor package in \"${KERNEL_ARCHIVES:?missing kernel archives}\"/*.deb; do\n  dpkg-deb -x \"$package\" \"$guest_root\"\ndone\n# vng reads a kernel's modules from <root>/lib/modules beside its image\n# and boots without any when that is absent; the packages ship them\n# under usr/lib, and the guest's 9p and virtiofs drivers are modules.\nln -s usr/lib \"$guest_root/lib\"\ndepmod -b \"$guest_root\" \"$KERNEL_VERSION\"\ntest -r \"$guest_root/boot/vmlinuz-$KERNEL_VERSION\"\nif [ -z \"$(find \"$guest_root\" -path '*/sound/core/seq/snd-seq.ko*' -print -quit)\" ]; then\n  echo \"::error::the generic kernel $KERNEL_VERSION ships no snd-seq module\"\n  exit 1\nfi\necho \"GUEST_KERNEL=$guest_root/boot/vmlinuz-$KERNEL_VERSION\" >> \"$GITHUB_ENV\"\n"
+          },
+          {
+            "name": "Enable KVM for the sequencer guest",
+            "shell": "bash",
+            "run": "set -euo pipefail\necho 'KERNEL==\"kvm\", GROUP=\"kvm\", MODE=\"0666\", OPTIONS+=\"static_node=kvm\"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules\nsudo udevadm control --reload-rules\nsudo udevadm trigger --name-match=kvm\n"
+          },
+          {
+            "name": "Test the ALSA sequencer paths under the generic kernel",
+            "shell": "bash",
+            "timeout-minutes": 15,
+            "env": {
+              "CARGO_HTTP_MULTIPLEXING": "false",
+              "CARGO_NET_OFFLINE": "${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}"
+            },
+            "run": "set -euo pipefail\ntest_binary=$(cargo test --package sourdaw-native --features napi-addon --lib --no-run --message-format=json | jq -r 'select(.reason == \"compiler-artifact\" and .profile.test and .executable != null) | .executable')\nif [ -z \"$test_binary\" ] || [ \"$(printf '%s\\n' \"$test_binary\" | wc -l)\" -ne 1 ]; then\n  echo \"::error::expected exactly one sourdaw-native library test binary, got: ${test_binary:-none}\"\n  exit 1\nfi\nguest_out=\"$RUNNER_TEMP/sequencer-guest\"\nmkdir -p \"$guest_out\"\nvng --verbose --run \"$GUEST_KERNEL\" --user root --rwdir \"$guest_out\" --exec \"modprobe snd-seq && test -c /dev/snd/seq && '$test_binary' --exact --test-threads 1 commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances shutdown::tests::the_cascade_releases_the_open_midi_input > '$guest_out/tests.log' 2>&1; echo \\$? > '$guest_out/status'\"\ncat \"$guest_out/tests.log\"\ntest \"$(cat \"$guest_out/status\")\" = 0\ngrep -Fx 'test commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances ... ok' \"$guest_out/tests.log\"\ngrep -Fx 'test shutdown::tests::the_cascade_releases_the_open_midi_input ... ok' \"$guest_out/tests.log\"\n"
+          }
+        ]
+      },
+      "native-windows-crate": {
+        "name": "Native crate (Windows)",
+        "needs": "decide",
+        "if": "(needs.decide.outputs.rust == 'true')",
+        "runs-on": "windows-latest",
+        "timeout-minutes": 60,
+        "steps": [
+          {
+            "name": "Checkout",
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "with": {
+              "persist-credentials": false
+            }
+          },
+          {
+            "name": "Install the pinned Rust toolchain",
+            "run": "rustup show"
+          },
+          {
+            "name": "Cache cargo build",
+            "uses": "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0"
+          },
+          {
+            "name": "Cache Cargo dependencies",
+            "id": "cargo-deps",
+            "uses": "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+            "with": {
+              "path": "~/.cargo/registry\n~/.cargo/git\n",
+              "key": "cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}"
+            }
+          },
+          {
+            "name": "Lint the native crate",
+            "env": {
+              "CARGO_HTTP_MULTIPLEXING": "false",
+              "CARGO_NET_OFFLINE": "${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}"
+            },
+            "run": "cargo clippy --package sourdaw-native --all-targets --features napi-addon"
+          },
+          {
+            "name": "Test the native crate",
+            "env": {
+              "CARGO_HTTP_MULTIPLEXING": "false",
+              "CARGO_NET_OFFLINE": "${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}"
+            },
+            "run": "cargo test --package sourdaw-native --features napi-addon"
           }
         ]
       },
@@ -2322,6 +2416,7 @@
           "lint",
           "boundaries",
           "unit",
+          "unit-coverage",
           "build",
           "rust",
           "e2e",
@@ -2470,12 +2565,15 @@
           "lint",
           "boundaries",
           "unit",
+          "unit-coverage",
           "build",
           "rust",
           "collab-server",
           "native-macos",
           "native-parity",
           "native-windows",
+          "native-linux",
+          "native-windows-crate",
           "desktop-measure",
           "e2e",
           "e2e-report",
@@ -3181,10 +3279,16 @@
           "scripts/buildNativeAddon.ts",
           "scripts/desktopLatencyDiagnostics.ts",
           "scripts/desktopLatencyLaunch.ts",
+          "scripts/desktopLatencyPlayStart.ts",
+          "scripts/desktopLatencyReadings.ts",
+          "scripts/desktopLatencyRecord.ts",
+          "scripts/desktopLatencySleep.ts",
           "scripts/desktopReleaseFile.ts",
           "scripts/electronRuntimeContract.ts",
           "scripts/flipElectronFuses.ts",
           "scripts/installHarnessPlugin.ts",
+          "scripts/linuxAppImageSmoke.ts",
+          "scripts/nestedWaylandCompositor.ts",
           "scripts/nsisDefaultLifecycle.ts",
           "scripts/packagedAppSession.ts",
           "scripts/packagedHarnessPlugin.ts",
@@ -3267,7 +3371,7 @@
             "name": "Install Linux audio and display prerequisites",
             "if": "runner.os == 'Linux'",
             "timeout-minutes": 10,
-            "run": "apt_input=$(mktemp -d \"$RUNNER_TEMP/sourdaw-apt.XXXXXX\")\nmkdir \"$apt_input/sources.list.d\"\ntrap 'rm -f -- \"$apt_input/apt.conf\" \"$apt_input/sources.list\"; rmdir -- \"$apt_input/sources.list.d\" \"$apt_input\"' EXIT\ncat > \"$apt_input/sources.list\" <<'SOURCES'\ndeb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://azure.archive.ubuntu.com/ubuntu/ jammy main universe\ndeb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://azure.archive.ubuntu.com/ubuntu/ jammy-updates main universe\ndeb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://security.ubuntu.com/ubuntu/ jammy-security main universe\nSOURCES\nprintf 'Dir::Etc::sourcelist \"%s\";\\nDir::Etc::sourceparts \"%s\";\\n' \\\n  \"$apt_input/sources.list\" \"$apt_input/sources.list.d\" > \"$apt_input/apt.conf\"\nsudo env \"PATH=$PATH\" \"APT_CONFIG=$apt_input/apt.conf\" bash scripts/aptWithoutMicrosoftFeed.sh bash -c 'apt-get update && apt-get install -y libasound2-dev xvfb xauth libfuse2'\n"
+            "run": "apt_input=$(mktemp -d \"$RUNNER_TEMP/sourdaw-apt.XXXXXX\")\nmkdir \"$apt_input/sources.list.d\"\ntrap 'rm -f -- \"$apt_input/apt.conf\" \"$apt_input/sources.list\"; rmdir -- \"$apt_input/sources.list.d\" \"$apt_input\"' EXIT\ncat > \"$apt_input/sources.list\" <<'SOURCES'\ndeb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://azure.archive.ubuntu.com/ubuntu/ jammy main universe\ndeb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://azure.archive.ubuntu.com/ubuntu/ jammy-updates main universe\ndeb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://security.ubuntu.com/ubuntu/ jammy-security main universe\nSOURCES\nprintf 'Dir::Etc::sourcelist \"%s\";\\nDir::Etc::sourceparts \"%s\";\\n' \\\n  \"$apt_input/sources.list\" \"$apt_input/sources.list.d\" > \"$apt_input/apt.conf\"\nsudo env \"PATH=$PATH\" \"APT_CONFIG=$apt_input/apt.conf\" bash scripts/aptWithoutMicrosoftFeed.sh bash -c 'apt-get update && apt-get install -y libasound2-dev xvfb xauth libfuse2 weston'\n"
           },
           {
             "name": "Install dependencies",

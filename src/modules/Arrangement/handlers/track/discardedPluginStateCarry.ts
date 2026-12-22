@@ -38,9 +38,9 @@ export function recordDiscardedPluginStates(undoEntryId: string, tracks: readonl
 }
 
 /**
- * Records each hosted device's plugin state as a removal saw it. A redone removal runs
- * with its recorded inverse unchanged, so the restore that undoes it again overlays
- * these chunks onto the snapshot the first run took.
+ * Records each hosted device's plugin state as a removal or preset load saw it, for a
+ * restore that may carry an older snapshot: a redone device removal or preset load keeps
+ * its first one, and a redone track removal keeps its old one if the fresh one is not installed.
  */
 export function recordDiscardedDevicePluginStates(undoEntryId: string, devices: readonly DeviceSnapshot[]): void {
     pruneRecordsOutsideHistory();

@@ -289,6 +289,20 @@ describe('handleRemoveTrack', () => {
             expect(mocks.publishTrackRemoved).not.toHaveBeenCalled();
         });
 
+        it('returns no-write for an absent track when executed without a replay context', async () => {
+            const actual = await vi.importActual<typeof import('../../../useCases/removeTrack')>(
+                '../../../useCases/removeTrack'
+            );
+            injectDependencies(actual.removeTrack, { eventBus: { emit: vi.fn() } });
+            fillAudioEngineToken();
+            mocks.removeTrack.mockImplementation(actual.removeTrack);
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null });
+
+            const result = await handleRemoveTrack.execute({ type: 'removeTrack', payload: { trackId: 't1' } });
+
+            expect(result).toEqual({ status: 'no-write' });
+        });
+
         it('rejects an alternative-content guard mismatch before project or runtime removal', async () => {
             const alternativeClip = ClipDummy.create({ id: 'c-hidden', trackId: 't1' });
             const track = TrackDummy.create({

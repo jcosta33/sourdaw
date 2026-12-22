@@ -15,7 +15,11 @@ import {
 import { type ProjectContext, type ProjectContextClip } from '../models/ProjectContext';
 import { SEMANTIC_COMMAND_LIST_ROLE_FAMILIES, type SemanticCommandListRoleFamily } from '../models/SemanticCommandList';
 import { findIntroducedObjectRanges } from '../transformers/promptParser/hasHighLevelCreationEvidence';
-import { maskQuotedTextContents, scanPromptQuotedText } from '../transformers/promptParser/promptQuotedText';
+import {
+    maskQuotedTextContents,
+    readQuotedTexts,
+    scanPromptQuotedText,
+} from '../transformers/promptParser/promptQuotedText';
 
 import { CREATED_OBJECT_NOUN } from './agentReference/batchLocalBindingProducers';
 import { findNamedRoleFamilies } from './agentReference/findNamedRoleFamilies';
@@ -39,8 +43,6 @@ const TRACK_CREATION_BUDGET = 4;
 const CLIP_CREATION_BUDGET = 8;
 const NOTE_CREATION_BUDGET = 256;
 const DEVICE_CREATION_BUDGET = 4;
-
-const QUOTED_SPAN_PATTERN = /'([^']+)'|"([^"]+)"|“([^”]+)”/gu;
 
 /**
  * Command keeps its effect vocabulary private to the module, so the binding is read off the callable
@@ -127,17 +129,6 @@ function mentionsName(normalizedPrompt: string, name: string): boolean {
         return false;
     }
     return ` ${normalizedPrompt} `.includes(` ${normalizedName} `);
-}
-
-function collectQuotedSpans(prompt: string): string[] {
-    const spans: string[] = [];
-    for (const match of prompt.matchAll(QUOTED_SPAN_PATTERN)) {
-        const span = match[1] ?? match[2] ?? match[3];
-        if (span !== undefined && span.length > 0 && !spans.includes(span)) {
-            spans.push(span);
-        }
-    }
-    return spans;
 }
 
 function collectExplicitTargets(prompt: string, context: ProjectContext): CreativeTargetCandidate[] {
@@ -510,7 +501,7 @@ export function prepareCreativeInterpretationCatalog(input: {
         ...new Set([
             ...protections.unresolved,
             ...protections.unreadHeldClauses,
-            ...collectQuotedSpans(trimmedPrompt).filter((span) => !knownNames.has(normalizeAgentReferenceText(span))),
+            ...readQuotedTexts(trimmedPrompt).filter((text) => !knownNames.has(normalizeAgentReferenceText(text))),
         ]),
     ];
 

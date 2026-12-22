@@ -12357,7 +12357,7 @@
             "count": 1
         },
         "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 3
+            "count": 2
         }
     },
     "src/modules/CrdtDocument/useCases/findAutomergeProjectConflicts.ts": {
@@ -14310,9 +14310,6 @@
     },
     "src/modules/MIDI/useCases/strumNotes/strumNotes.ts": {
         "eslint/max-params": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
             "count": 1
         }
     },

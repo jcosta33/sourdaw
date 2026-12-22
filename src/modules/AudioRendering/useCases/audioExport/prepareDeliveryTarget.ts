@@ -19,15 +19,13 @@ function includeFiniteSamples(peak: number, channels: readonly Float32Array[]): 
 
 function createPreparedSource(
     source: ReturnType<typeof createDeliveryPcmSource>,
-    samplePeak: number,
-    gain: number
+    levels: Pick<ExportAudioSource, 'samplePeak' | 'gain' | 'normalized'>
 ): ExportAudioSource {
     const shape = {
         length: source.length,
         numberOfChannels: source.numberOfChannels,
         sampleRate: source.sampleRate,
-        gain,
-        samplePeak,
+        ...levels,
     };
     const readChannels = source.readChannels;
     const getChannelData = source.getChannelData;
@@ -122,6 +120,10 @@ export async function prepareDeliveryTarget(input: {
         });
     }
     // AudioBuffer's PCM access lives on its prototype and requires its original receiver.
-    const prepared = createPreparedSource(source, samplePeak, sourceGain * (normalization?.appliedGain ?? 1));
+    const prepared = createPreparedSource(source, {
+        samplePeak,
+        gain: sourceGain * (normalization?.appliedGain ?? 1),
+        normalized: target.normalization === 'r128',
+    });
     return { source: prepared, normalization };
 }
