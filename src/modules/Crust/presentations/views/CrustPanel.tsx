@@ -23,6 +23,7 @@ import { CRUST_PRESETS } from '../../useCases/crustPresets';
 import { resetCrustPanelMeters } from '../../useCases/resetCrustPanelMeters';
 import { resetCrustTruePeakIndicator } from '../../useCases/resetCrustTruePeakIndicator';
 import { selectCrustFactoryPreset } from '../../useCases/selectCrustFactoryPreset';
+import { setCrustStreamingPreset } from '../../useCases/setCrustStreamingPreset';
 import { CrustControlZone } from '../components/CrustControlZone';
 import { CrustGainStrip } from '../components/CrustGainStrip';
 import { CrustLimiterModeControls } from '../components/CrustLimiterModeControls';
@@ -300,7 +301,7 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                                         active={patch.streamingPreset === preset.id}
                                         className="crust-window w-full rounded-md"
                                         onPress={() => {
-                                            handleSetParam(CRUST_PARAM_IDS.streamingPreset, preset.id);
+                                            void setCrustStreamingPreset(deviceId, preset.id);
                                             if (preset.id !== 'custom') {
                                                 handleSetParam(CRUST_PARAM_IDS.ceiling, preset.tpCeiling);
                                             }

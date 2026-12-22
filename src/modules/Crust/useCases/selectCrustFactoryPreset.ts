@@ -4,6 +4,7 @@ import { executeUserAppAction, isAppActionCommittedError } from '#/modules/Comma
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { valuesEqual } from '#/utils/structuralEquality';
 
+import { crustPresetMetadataFromState } from '../models/CrustPatch';
 import { CRUST_PRESET_PARAMETER_ORDER } from '../models/CrustPresetParameterOrder';
 
 import { encodeCrustPresetParameters } from './crustParamBridge/encodeCrustPresetParameters';
@@ -21,6 +22,10 @@ export async function selectCrustFactoryPreset(deviceId: string, presetId: strin
         notifyUser('Could not load the preset. The Crust device is no longer editable.', 'warning');
         return;
     }
+    if (owner.state.deviceState && owner.state.deviceState.version !== 1) {
+        notifyUser('This Crust preset state was saved by a newer version and cannot be changed here.', 'warning');
+        return;
+    }
     const after = encodeCrustPresetParameters(preset.patch);
     const authority = captureDevicePatchCommitValidation({
         trackId: owner.trackId,
@@ -35,7 +40,9 @@ export async function selectCrustFactoryPreset(deviceId: string, presetId: strin
     const { trackId, trackObjectId, deviceObjectId, deviceIds, state } = owner;
     const { isCurrent } = authority;
     const before = state.parameterValues;
-    const alreadyApplied = valuesEqual(before, after);
+    const beforeMetadata = crustPresetMetadataFromState(state.deviceState ?? undefined);
+    const afterMetadata = { presetName: preset.patch.name, streamingPreset: preset.patch.streamingPreset };
+    const alreadyApplied = valuesEqual(before, after) && valuesEqual(beforeMetadata, afterMetadata);
     function matchesCurrentSelection(): boolean {
         if (!isCurrent()) {
             return false;
@@ -62,6 +69,8 @@ export async function selectCrustFactoryPreset(deviceId: string, presetId: strin
                     presetId,
                     before,
                     after,
+                    beforeMetadata,
+                    afterMetadata,
                 },
             },
             {

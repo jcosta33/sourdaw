@@ -4,6 +4,7 @@ import { CRUST_PARAM_IDS } from '../../models/CrustParamIds';
 import {
     asCrustOversampleFactor,
     crustDisclosureLevelFromState,
+    crustPresetMetadataFromState,
     DEFAULT_CRUST_PATCH,
     type CrustPatch,
 } from '../../models/CrustPatch';
@@ -206,11 +207,17 @@ export function hydrateCrustPatchFromProject(
     // Only committed preset replay restores those missing controls to their engine defaults.
     const restorePresetDefaults = presetMetadata !== undefined;
     let patch = withGlobalFields(currentPatch, parameterValues, restorePresetDefaults);
-    if (
-        presetMetadata &&
-        (patch.name !== presetMetadata.name || patch.streamingPreset !== presetMetadata.streamingPreset)
-    ) {
-        patch = { ...patch, name: presetMetadata.name, streamingPreset: presetMetadata.streamingPreset };
+    if (presetMetadata) {
+        if (patch.name !== presetMetadata.name || patch.streamingPreset !== presetMetadata.streamingPreset) {
+            patch = { ...patch, name: presetMetadata.name, streamingPreset: presetMetadata.streamingPreset };
+        }
+    } else {
+        const persisted = crustPresetMetadataFromState(device.deviceState);
+        const nextName = persisted.presetName ?? DEFAULT_CRUST_PATCH.name;
+        const nextStreamingPreset = persisted.streamingPreset ?? DEFAULT_CRUST_PATCH.streamingPreset;
+        if (patch.name !== nextName || patch.streamingPreset !== nextStreamingPreset) {
+            patch = { ...patch, name: nextName, streamingPreset: nextStreamingPreset };
+        }
     }
     patch = withEnumFields(patch, parameterValues, restorePresetDefaults);
     patch = withStoredOversampling(
