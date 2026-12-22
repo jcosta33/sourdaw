@@ -9,6 +9,15 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import { clearUndoHistory, describeAppActionRefusal, redo, undo } from '#/modules/Command/useCases';
+
+type UndoHistoryEntry = NonNullable<typeof undoHistoryStore.value>['past'][number];
+
+function expectActionEntry(entry: UndoHistoryEntry | undefined) {
+    if (entry?.kind !== 'action') {
+        throw new Error(`Expected action undo entry, received ${entry?.kind ?? 'undefined'}`);
+    }
+    return entry;
+}
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
     createCrdtDoc,
@@ -105,7 +114,7 @@ describe('importSclFile typed action and undo integration', () => {
 
         const entries = undoHistoryStore.value?.past ?? [];
         expect(entries).toHaveLength(1);
-        const entry = entries[0]!;
+        const entry = expectActionEntry(entries[0]);
         expect(entry.action.type).toBe('setProjectTuning');
         expect(getProjectHandlers().setProjectTuning.validateSessionEntry?.(entry)).toBe(true);
 
@@ -172,14 +181,14 @@ describe('importSclFile typed action and undo integration', () => {
             expect(Math.abs(frequency - secondReference.frequencies[note]!)).toBeLessThan(1e-9);
         }
         expect(undoHistoryStore.value?.past).toHaveLength(1);
-        expect(undoHistoryStore.value?.past[0]?.action.type).toBe('setProjectTuning');
+        expect(expectActionEntry(undoHistoryStore.value?.past[0]).action.type).toBe('setProjectTuning');
         expect(mocks.notifyUser).toHaveBeenCalledExactlyOnceWith(
             'Imported scale "Unnamed" — stored on the project; no instrument consumes project tuning yet',
             'success'
         );
     });
 
-    it.each([null, []] as const)(
+    it.each<File[] | null>([null, []])(
         'records no action, undo entry, or notification when picker returns %s',
         async (selection) => {
             const prior = structuredClone(projectStore.value);

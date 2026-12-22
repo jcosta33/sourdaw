@@ -16,9 +16,11 @@ const mocks = vi.hoisted(() => {
         parseScl: vi.fn<(content: string) => Promise<ParseSclResult>>(),
         pickFiles: vi.fn<() => Promise<File[] | null>>(),
         executeAppAction: vi.fn(),
-        isAppActionCommittedError: vi.fn(() => false),
-        isAppActionConflictError: vi.fn(() => false),
-        describeAppActionRefusal: vi.fn((actionType: string) => `Refused ${actionType}`),
+        isAppActionCommittedError: vi.fn<(error: unknown) => boolean>(() => false),
+        isAppActionConflictError: vi.fn<(error: unknown) => boolean>(() => false),
+        describeAppActionRefusal: vi.fn<(actionType: string) => string>(
+            (actionType: string) => `Refused ${actionType}`
+        ),
         projectStore: {
             get value(): ProjectStoreState | null {
                 return projectValue;

@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
     >(() => Promise.resolve({ cancel: vi.fn(), publish: () => 0, persist: () => Promise.resolve(true) })),
     stopPlayback: vi.fn<() => Promise<void>>(() => Promise.resolve()),
     unloadPluginsBeforeProjectSwitch: vi.fn<() => Promise<void>>(() => Promise.resolve()),
-    executeAppAction: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+    executeAppAction: vi.fn<typeof import('#/modules/Command/useCases').executeAppAction>(() => Promise.resolve()),
     loadCrdtProject: vi.fn<typeof import('#/modules/CrdtDocument/useCases').loadCrdtProject>(),
 }));
 
