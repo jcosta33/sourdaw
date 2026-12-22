@@ -5,7 +5,6 @@ import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { type MidiCC, type MidiNote } from '../../models/MidiNote';
 import { SAME_BEAT_TOLERANCE } from '../../models/SameBeatTolerance';
 import { type SourceLocatedMidiPitchBend } from '../../services/projectMidiClipWindow';
-import { createTakeRowRoom } from './createTakeRowRoom';
 import {
     frozenMidiTakeRepeat,
     frozenMidiTakeRepeatAt,
@@ -16,6 +15,7 @@ import { isFrozenMidiTakeSource } from '../../stores/isFrozenMidiTakeSource';
 import { projectFrozenMidiTakeWindow } from '../../stores/projectFrozenMidiTakeWindow';
 import { resolveClipSoundingEndBeat } from '../../transformers/resolveClipSoundingEndBeat';
 
+import { createTakeRowRoom } from './createTakeRowRoom';
 import {
     type BaseGapPianoRollNoteOwner,
     type BaseOccurrence,
