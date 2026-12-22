@@ -451,13 +451,14 @@ describe('a looped clip repeats when its end is dragged out', () => {
             seedSavedClip();
 
             await trimEnd(16);
-            expect(readClip()).toMatchObject({ loopLength: 4, loopOriginBeat: 8 });
+            expect(readClip()).toMatchObject({ loopLength: 4 });
+            expect(Object.hasOwn(readClip(), 'loopOriginBeat')).toBe(false);
             await run({ type: 'trimClipStart', payload: { clipId: CLIP_ID, newStartBeat: 6 } });
 
             expectBeats(playedNoteBeats(), [6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
         });
 
-        it('takes the length and the anchor away together on undo', async () => {
+        it('takes the length away on undo and writes it back on redo', async () => {
             seedSavedClip();
             const before = readClip();
 
@@ -586,6 +587,70 @@ describe('a looped clip repeats when its end is dragged out', () => {
                 expect({ clip: readClip(), rows: storedRows() }).toStrictEqual(trimmed);
             }
         );
+
+        it('keeps an early downbeat on every pass when the end is dragged out', async () => {
+            seedClip({ loopEnabled: true, startBeat: 0, endBeat: 4 });
+            midiStore.set({
+                ...midiStore.value!,
+                notesByClipId: {
+                    [CLIP_ID]: [-0.02, 1, 2, 3].map((startBeat, index) => ({
+                        id: `note-${String(index)}`,
+                        pitch: 60 + index,
+                        startBeat,
+                        duration: 0.5,
+                        velocity: 80,
+                    })),
+                },
+            });
+            flushAutomergeStorageWrites();
+            const before = readClip();
+            const firstPass = heardNotes();
+            expectBeats(
+                firstPass.filter((note) => note.pitch === 60).map((note) => note.beat),
+                [0, 3.98]
+            );
+
+            await trimEnd(12);
+
+            const expected = [0, 4, 8].flatMap((passBeats) =>
+                firstPass.map(({ pitch, beat }) => ({ pitch, beat: beat + passBeats }))
+            );
+            const heard = heardNotes();
+            expect(heard.map((note) => note.pitch)).toEqual(expected.map((note) => note.pitch));
+            expectBeats(
+                heard.map((note) => note.beat),
+                expected.map((note) => note.beat)
+            );
+            expect(Object.hasOwn(readClip(), 'loopOriginBeat')).toBe(false);
+            const extended = readClip();
+
+            await stepBack();
+            expect(readClip()).toStrictEqual(before);
+
+            await stepForward();
+            expect(readClip()).toStrictEqual(extended);
+        });
+
+        it('keeps all four rows when a clip with no offset is end-dragged and then revealed to the left', async () => {
+            seedOffsetClip(0);
+            const before = { clip: readClip(), rows: storedRows() };
+            const heardBefore = heardNotes();
+            await trimEnd(20);
+            const extended = { clip: readClip(), rows: storedRows() };
+
+            await trimStart(4);
+
+            expect(heardNotes()).toEqual(
+                [-1, 0, 1, 2].flatMap((pass) =>
+                    heardBefore.map(({ pitch, beat }) => ({ pitch, beat: beat + pass * 4 }))
+                )
+            );
+
+            await stepBack();
+            expect({ clip: readClip(), rows: storedRows() }).toStrictEqual(extended);
+            await stepBack();
+            expect({ clip: readClip(), rows: storedRows() }).toStrictEqual(before);
+        });
 
         it('takes no anchor when the start is revealed no further than the content', async () => {
             seedOffsetClip(1);
