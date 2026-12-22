@@ -1184,6 +1184,53 @@ describe('compileArbitraryCommandList', () => {
         });
     });
 
+    describe('chord additions', () => {
+        function compileChordAdds(beats: readonly number[]) {
+            return compileArbitraryCommandList({
+                context,
+                revision: 'revision-1',
+                calls: [
+                    {
+                        name: 'command.batch.propose',
+                        arguments: {
+                            plan: plan([]),
+                            list: {
+                                schemaVersion: 1,
+                                items: beats.map((beat, index) => {
+                                    const item: {
+                                        id: string;
+                                        name: string;
+                                        arguments: Record<string, unknown>;
+                                        dependsOn?: string[];
+                                    } = {
+                                        id: `chord-${index}`,
+                                        name: 'addChordEvent',
+                                        arguments: { beat, root: 0, quality: 'major' },
+                                    };
+                                    if (index > 0) {
+                                        item.dependsOn = [`chord-${index - 1}`];
+                                    }
+                                    return item;
+                                }),
+                            },
+                        },
+                    },
+                ],
+            });
+        }
+
+        it('composes chord additions at distinct beats', () => {
+            expect(compileChordAdds([0, 4, 8])).toMatchObject({ status: 'accepted' });
+        });
+
+        it('refuses two chord additions at one beat instead of stacking two chords', () => {
+            expect(compileChordAdds([4, 4])).toEqual({
+                status: 'rejected',
+                reason: 'Structured command writes for addChordEvent on 4 are not safely composable.',
+            });
+        });
+    });
+
     it('composes independent child creation under the same parent resources', () => {
         const automationContext = {
             ...context,

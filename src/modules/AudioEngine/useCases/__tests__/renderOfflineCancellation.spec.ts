@@ -154,6 +154,7 @@ function makeContext(): OfflineRenderContext {
         changes: [],
         startBeat: 0,
         durationSeconds: DURATION_SECONDS,
+        regionEndSeconds: DURATION_SECONDS,
         tailSeconds: 0,
         projectMidiEvents: ({ events }) => events,
         selectMidiEventProbability: () => true,

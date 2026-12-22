@@ -103,6 +103,7 @@ export async function tryNativeOfflineRender(
             sampleRate,
             frameCount,
             durationSeconds,
+            regionEndSeconds: renderContext.regionEndSeconds,
             masterGainValue,
             defaultTempo,
             changes,
