@@ -101,6 +101,31 @@ describe('formatParameterValue — descriptor units', () => {
         expect(formatParameterValue(0.5, 'pan', '')).toBe('50R');
         expect(formatParameterValue(0, 'pan', '%')).toBe('C');
     });
+
+    it('formats unitless parameters with a non-normalized range without multiplying by 100 or appending %', () => {
+        const grinderGainRange = { minValue: 0, maxValue: 10 };
+        expect(formatParameterValue(6.467, 'device-grinder:gain', '', grinderGainRange)).toBe('6.467');
+        expect(formatParameterValue(3.862, 'device-grinder:gain', '', grinderGainRange)).toBe('3.862');
+        expect(formatParameterValue(6, 'device-grinder:gain', '', grinderGainRange)).toBe('6');
+        expect(formatParameterValue(0.5, 'device-grinder:gain', '', grinderGainRange)).toBe('0.5');
+        expect(formatParameterValue(0, 'device-grinder:gain', '', grinderGainRange)).toBe('0');
+        expect(formatParameterValue(10, 'device-grinder:gain', '', grinderGainRange)).toBe('10');
+    });
+
+    it('keeps percentage formatting for unitless parameters with normalized ranges', () => {
+        expect(formatParameterValue(0.5, 'mix', '', { minValue: 0, maxValue: 1 })).toBe('50%');
+        expect(formatParameterValue(-0.5, 'balance', '', { minValue: -1, maxValue: 1 })).toBe('-50%');
+    });
+
+    it('keeps track gain in dB even when a range is passed', () => {
+        expect(formatParameterValue(0.5, 'gain', '', { minValue: 0, maxValue: 2 })).toBe('-6.0 dB');
+    });
+
+    it('keeps pan formatting in L/C/R', () => {
+        expect(formatParameterValue(0, 'pan', '', { minValue: -1, maxValue: 1 })).toBe('C');
+        expect(formatParameterValue(0.5, 'pan', '', { minValue: -1, maxValue: 1 })).toBe('50R');
+        expect(formatParameterValue(-0.5, 'pan', '', { minValue: -1, maxValue: 1 })).toBe('50L');
+    });
 });
 
 describe('formatParameterValue — small values keep precision', () => {
@@ -154,22 +179,40 @@ describe('formatParameterValue — builtin descriptor precision', () => {
 describe('formatParameterRange', () => {
     it('keeps the existing unitless percentage range shape', () => {
         expect(formatParameterRange(0.2, 0.8, 'volume')).toBe('20–80%');
-        expect(formatParameterRange(0.2, 0.8, 'volume', '')).toBe('20–80%');
+        expect(formatParameterRange(0.2, 0.8, 'volume', { unit: '' })).toBe('20–80%');
     });
 
     it('formats both range endpoints in a declared unit', () => {
-        expect(formatParameterRange(20, 20000, 'device-filter:filter-cutoff', 'Hz')).toBe('20 Hz–20.0 kHz');
-        expect(formatParameterRange(20, 80, 'device-comp:mix', '%')).toBe('20%–80%');
+        expect(formatParameterRange(20, 20000, 'device-filter:filter-cutoff', { unit: 'Hz' })).toBe('20 Hz–20.0 kHz');
+        expect(formatParameterRange(20, 80, 'device-comp:mix', { unit: '%' })).toBe('20%–80%');
     });
 
     it('keeps fractional percent precision in the unitless and declared-percent range fallbacks', () => {
         expect(formatParameterRange(0.004, 0.126, 'volume')).toBe('0.4–12.6%');
-        expect(formatParameterRange(0.6, 50.4, 'device-comp:mix', '%')).toBe('0.6%–50.4%');
+        expect(formatParameterRange(0.6, 50.4, 'device-comp:mix', { unit: '%' })).toBe('0.6%–50.4%');
     });
 
     it('formats gain and pan ranges through their own units even when no descriptor unit is supplied', () => {
         expect(formatParameterRange(0.5, 2, 'gain')).toBe('-6.0 dB–6.0 dB');
         expect(formatParameterRange(-1, 1, 'pan')).toBe('100L–100R');
+    });
+
+    it('formats unitless non-normalized ranges without multiplying by 100 or appending %', () => {
+        expect(
+            formatParameterRange(2, 8, 'device-grinder:gain', {
+                unit: '',
+                parameterRange: { minValue: 0, maxValue: 10 },
+            })
+        ).toBe('2–8');
+    });
+
+    it('keeps percentage range formatting for unitless normalized ranges', () => {
+        expect(
+            formatParameterRange(0.2, 0.8, 'volume', {
+                unit: '',
+                parameterRange: { minValue: 0, maxValue: 1 },
+            })
+        ).toBe('20–80%');
     });
 });
 
