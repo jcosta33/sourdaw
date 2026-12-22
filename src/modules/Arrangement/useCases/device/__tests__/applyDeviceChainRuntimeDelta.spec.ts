@@ -730,4 +730,125 @@ describe('applyDeviceChainRuntimeDelta', () => {
             expect.objectContaining({ devices: [{ id: 'crust', type: 'crust', parameterIds: ['ceiling'] }] })
         );
     });
+
+    it.each([false, true])(
+        'initializes or discharges Yeast add/remove/reorder with live strip %s and mirrors complete native truth',
+        (warm) => {
+            const base = createTrack({ id: 'midi', name: 'MIDI', kind: 'midi', withoutDefaultDevice: true });
+            const synth = {
+                id: 'synth',
+                type: 'builtin-synth',
+                name: 'Synth',
+                bypassed: false,
+                parameterValues: {},
+            };
+            const eq = {
+                id: 'eq',
+                type: 'builtin-eq',
+                name: 'EQ',
+                bypassed: false,
+                parameterValues: { frequency: 1000 },
+            };
+            const yeast = {
+                id: 'yeast',
+                type: 'yeast',
+                name: 'Yeast',
+                bypassed: false,
+                parameterValues: { chance: 0.75 },
+            };
+            const before = { ...base, devices: [synth, eq] };
+            const added = { ...base, devices: [synth, eq, yeast] };
+            const reordered = { ...base, devices: [yeast, synth, eq] };
+            mocks.getTrackStrip.mockReturnValue(warm ? {} : undefined);
+            mocks.matchesRuntimeDeviceChainTopology.mockReturnValue(warm);
+
+            const cases = [
+                { from: before, to: added, operation: 'add-device' as const },
+                { from: added, to: reordered, operation: 'reorder-device' as const },
+                { from: reordered, to: before, operation: 'remove-device' as const },
+            ];
+            for (const { from, to, operation } of cases) {
+                mocks.applyRuntimeGraphDelta.mockClear();
+                mocks.projectTrackToLiveStrip.mockClear();
+                mocks.mirrorDeviceChainDelta.mockClear();
+                trackStore.set({ tracks: [to], selectedTrackId: to.id });
+
+                const result = applyDeviceChainRuntimeDelta({ before: from, after: to, operation });
+                let expectedOutcome: { acceptance: string; application: string } = {
+                    acceptance: 'accepted',
+                    application: 'applied',
+                };
+                if (warm) {
+                    expectedOutcome = { acceptance: 'superseded', application: 'discharged' };
+                }
+                expect(result).toMatchObject(expectedOutcome);
+                expect(mocks.applyRuntimeGraphDelta).not.toHaveBeenCalled();
+                expect(mocks.projectTrackToLiveStrip).toHaveBeenCalledTimes(warm ? 0 : 1);
+                expect(mocks.mirrorDeviceChainDelta).toHaveBeenCalledExactlyOnceWith({ before: from, after: to });
+            }
+        }
+    );
+
+    it('rejects a Yeast-only change when the live node chain diverges without mirroring native', () => {
+        const base = createTrack({ id: 'midi', name: 'MIDI', kind: 'midi', withoutDefaultDevice: true });
+        const synth = { id: 'synth', type: 'builtin-synth', name: 'Synth', bypassed: false, parameterValues: {} };
+        const yeast = { id: 'yeast', type: 'yeast', name: 'Yeast', bypassed: false, parameterValues: { chance: 0.5 } };
+        const before = { ...base, devices: [synth] };
+        const added = { ...base, devices: [synth, yeast] };
+        const reordered = { ...base, devices: [yeast, synth] };
+        mocks.getTrackStrip.mockReturnValue({});
+        mocks.matchesRuntimeDeviceChainTopology.mockReturnValue(false);
+
+        for (const [from, to, operation] of [
+            [before, added, 'add-device'],
+            [added, reordered, 'reorder-device'],
+            [added, before, 'remove-device'],
+        ] as const) {
+            trackStore.set({ tracks: [to], selectedTrackId: to.id });
+            expect(applyDeviceChainRuntimeDelta({ before: from, after: to, operation })).toMatchObject({
+                acceptance: 'rejected',
+                application: 'not-applied',
+                reason: 'Live source strip does not match the compiled device-chain delta',
+            });
+            expect(mocks.applyRuntimeGraphDelta).not.toHaveBeenCalled();
+            expect(mocks.mirrorDeviceChainDelta).not.toHaveBeenCalled();
+        }
+    });
+
+    it.each(['missing yeast', 'reordered yeast'] as const)(
+        'rejects a stale Yeast project delta when current project truth has %s',
+        (divergence) => {
+            const base = createTrack({ id: 'midi', name: 'MIDI', kind: 'midi', withoutDefaultDevice: true });
+            const synth = { id: 'synth', type: 'builtin-synth', name: 'Synth', bypassed: false, parameterValues: {} };
+            const eq = {
+                id: 'eq',
+                type: 'builtin-eq',
+                name: 'EQ',
+                bypassed: false,
+                parameterValues: { frequency: 1000 },
+            };
+            const yeast = {
+                id: 'yeast',
+                type: 'yeast',
+                name: 'Yeast',
+                bypassed: false,
+                parameterValues: { chance: 0.5 },
+            };
+            const before = { ...base, devices: [synth, eq] };
+            const after = { ...base, devices: [synth, eq, yeast] };
+            const currentDevices = divergence === 'missing yeast' ? [synth, eq] : [yeast, synth, eq];
+            const current = { ...base, devices: currentDevices };
+            trackStore.set({ tracks: [current], selectedTrackId: current.id });
+            mocks.getTrackStrip.mockReturnValue({});
+            mocks.matchesRuntimeDeviceChainTopology.mockReturnValue(true);
+
+            expect(applyDeviceChainRuntimeDelta({ before, after, operation: 'add-device' })).toEqual({
+                acceptance: 'rejected',
+                application: 'not-applied',
+                reason: 'Runtime graph delta does not match the current project topology',
+            });
+            expect(mocks.applyRuntimeGraphDelta).not.toHaveBeenCalled();
+            expect(mocks.mirrorDeviceChainDelta).not.toHaveBeenCalled();
+        }
+    );
 });
