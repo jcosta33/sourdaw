@@ -167,6 +167,7 @@ import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { ArrangementEventBus, setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { setDeviceStateCopiers } from '../../../useCases/device/deviceStateCopiers';
 import { hostedPluginProjectIdentity } from '../../../useCases/hostedPluginProjectIdentity';
+import { toggleVariationLanes } from '../../../useCases/toggleTrackState/toggleVariationLanes';
 import { handleDuplicateTrack } from '../duplicateTrack';
 
 beforeEach(() => {
@@ -371,6 +372,15 @@ describe('handleDuplicateTrack atomic integration', () => {
 
         expect(trackStore.value!.tracks.map((track) => track.id)).toContain(copy.id);
         expect(automationStore.value!.lanes.find((lane) => lane.id === clonedLaneId)!.points).toEqual(divergedPoints);
+    });
+
+    it('undoes the duplicate after its variation lanes were shown', async () => {
+        await duplicateTrack();
+        toggleVariationLanes(copyTrack().id);
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+
+        expect(trackStore.value!.tracks.map((track) => track.id)).toEqual(['track-1']);
     });
 
     it('still refuses undo after the copy track entity diverges', async () => {

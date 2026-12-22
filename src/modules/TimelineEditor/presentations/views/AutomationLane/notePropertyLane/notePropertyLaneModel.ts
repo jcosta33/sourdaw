@@ -7,8 +7,35 @@ export type PianoRollTakeNotes = ReturnType<typeof projectPianoRollTakeNotes>;
 
 export type NoteCurvePoint = { offsetBeats: number; value: number };
 export type LaneNoteEntry = { note: MidiNote; clipId: string };
-export type UndoChange = { clipId: string; id: string; oldVal: number; newVal: number };
-export type GestureStartValues = Map<string, { clipId: string; storedId: string; value: number }>;
+/** `oldVal` is the number the lane showed; `wasStored` says whether the note held it. */
+export type UndoChange = { clipId: string; id: string; oldVal: number; wasStored: boolean; newVal: number };
+export type GestureStartValues = Map<string, { clipId: string; storedId: string; value: number; stored: boolean }>;
+
+/**
+ * How a lane writes its property. Every note stores velocity and the like. An optional property comes
+ * with `hasValue`: a note without it differs from one storing the number the lane shows for it, so undo
+ * has to remove it again.
+ */
+export type NotePropertyWriter =
+    | {
+          hasValue?: never;
+          setValue: (clipId: string, noteId: string, value: number) => void;
+          /** Set the values on multiple notes at once (called during ramp drag). */
+          setValues?: (clipId: string, updates: { noteId: string; velocity: number }[]) => void;
+      }
+    | {
+          hasValue: (note: MidiNote) => boolean;
+          setValue: (clipId: string, noteId: string, value: number | undefined) => void;
+          setValues?: never;
+      };
+
+export type NotePropertyReader = {
+    getValue: (note: MidiNote) => number;
+    hasValue?: (note: MidiNote) => boolean;
+};
+
+const isStored = (reader: NotePropertyReader, note: MidiNote): boolean =>
+    reader.hasValue === undefined ? true : reader.hasValue(note);
 
 export type NotePropertyMidiState = {
     notesByClipId: Record<string, MidiNote[]>;
@@ -114,13 +141,18 @@ export const buildLaneNotes = ({
 /** The value of every note in a gesture's scope when it starts, keyed by note id. */
 export const captureInitialValues = (
     entries: readonly LaneNoteEntry[],
-    getValue: (note: MidiNote) => number,
+    reader: NotePropertyReader,
     storedId: (viewId: string) => string
 ): GestureStartValues =>
     new Map(
         entries.map((entry) => [
             entry.note.id,
-            { clipId: entry.clipId, storedId: storedId(entry.note.id), value: getValue(entry.note) },
+            {
+                clipId: entry.clipId,
+                storedId: storedId(entry.note.id),
+                value: reader.getValue(entry.note),
+                stored: isStored(reader, entry.note),
+            },
         ])
     );
 
@@ -129,10 +161,7 @@ export const captureInitialValues = (
  * from its own clip. Undo keeps the keyboard velocity path's shape: one entry
  * per gesture, every note addressed through its owner clip.
  */
-export const collectUndoChanges = (
-    initialValues: GestureStartValues,
-    getValue: (note: MidiNote) => number
-): UndoChange[] => {
+export const collectUndoChanges = (initialValues: GestureStartValues, reader: NotePropertyReader): UndoChange[] => {
     const changes: UndoChange[] = [];
     const seen = new Set<string>();
     for (const initial of initialValues.values()) {
@@ -145,13 +174,28 @@ export const collectUndoChanges = (
             (node) => node.id === initial.storedId
         );
         if (finalNote) {
-            const newVal = getValue(finalNote);
-            if (newVal !== initial.value) {
-                changes.push({ clipId: initial.clipId, id: initial.storedId, oldVal: initial.value, newVal });
+            const newVal = reader.getValue(finalNote);
+            const becameStored = !initial.stored && isStored(reader, finalNote);
+            if (newVal !== initial.value || becameStored) {
+                changes.push({
+                    clipId: initial.clipId,
+                    id: initial.storedId,
+                    oldVal: initial.value,
+                    wasStored: initial.stored,
+                    newVal,
+                });
             }
         }
     }
     return changes;
+};
+
+const replayChange = (writer: NotePropertyWriter, change: UndoChange, side: 'oldVal' | 'newVal'): void => {
+    if (side === 'oldVal' && writer.hasValue !== undefined && !change.wasStored) {
+        writer.setValue(change.clipId, change.id, undefined);
+        return;
+    }
+    writer.setValue(change.clipId, change.id, change[side]);
 };
 
 /**
@@ -161,12 +205,12 @@ export const collectUndoChanges = (
 export const replayChanges = (
     changes: UndoChange[],
     side: 'oldVal' | 'newVal',
-    setValue: (clipId: string, noteId: string, value: number) => void,
+    writer: NotePropertyWriter,
     setValues?: (clipId: string, updates: { noteId: string; velocity: number }[]) => void
 ): void => {
     if (!setValues) {
         for (const change of changes) {
-            setValue(change.clipId, change.id, change[side]);
+            replayChange(writer, change, side);
         }
         return;
     }
@@ -184,21 +228,21 @@ export const replayChanges = (
 export type PushGestureUndoInput = {
     changes: UndoChange[];
     label: string;
-    setValue: (clipId: string, noteId: string, value: number) => void;
+    writer: NotePropertyWriter;
     setValues?: (clipId: string, updates: { noteId: string; velocity: number }[]) => void;
 };
 
-export const pushGestureUndo = ({ changes, label, setValue, setValues }: PushGestureUndoInput): void => {
+export const pushGestureUndo = ({ changes, label, writer, setValues }: PushGestureUndoInput): void => {
     if (changes.length === 0) {
         return;
     }
     pushUndoEntry(
         label,
         () => {
-            replayChanges(changes, 'oldVal', setValue, setValues);
+            replayChanges(changes, 'oldVal', writer, setValues);
         },
         () => {
-            replayChanges(changes, 'newVal', setValue, setValues);
+            replayChanges(changes, 'newVal', writer, setValues);
         }
     );
 };

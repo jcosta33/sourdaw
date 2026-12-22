@@ -45,6 +45,7 @@ import {
     type NoteCurvePoint,
     type NotePropertyMidiState,
     type NotePropertyTrackState,
+    type NotePropertyWriter,
     type PianoRollTakeNotes,
     DEFAULT_NOTE_PROPERTY_MIDI_STATE,
     DEFAULT_NOTE_PROPERTY_TRACK_STATE,
@@ -91,10 +92,6 @@ type NotePropertyLaneProps = {
      * read-only step line over its bar; absent when the property has none.
      */
     getCurve?: (note: MidiNote) => readonly NoteCurvePoint[] | undefined;
-    /** Set the value on the note (called during drag). */
-    setValue: (clipId: string, noteId: string, value: number) => void;
-    /** Set the values on multiple notes at once (called during ramp drag). */
-    setValues?: (clipId: string, updates: { noteId: string; velocity: number }[]) => void;
     /** Label for the lane (used in aria-label and empty-state text). */
     label: string;
     /** Undo action label, e.g. "Change velocity". */
@@ -103,6 +100,7 @@ type NotePropertyLaneProps = {
 
 export const NotePropertyLane = ({
     clipId,
+    trackId: _trackId,
     primaryClipNotes,
     takeProjections,
     setFrozenValue,
@@ -112,11 +110,10 @@ export const NotePropertyLane = ({
     scrollRef,
     getValue,
     getCurve,
-    setValue,
-    setValues,
     label,
     undoLabel,
-}: NotePropertyLaneProps): ReactElement => {
+    ...writer
+}: NotePropertyLaneProps & NotePropertyWriter): ReactElement => {
     const { hasActiveDrag, beginDrag, dragHandlers } = useLaneDragSession();
     const midiState = useStore<NotePropertyMidiState>(midiStore, DEFAULT_NOTE_PROPERTY_MIDI_STATE);
     const trackState = useStore<NotePropertyTrackState>(trackStore, DEFAULT_NOTE_PROPERTY_TRACK_STATE);
@@ -153,8 +150,7 @@ export const NotePropertyLane = ({
         hasActiveDrag,
         beginDrag,
         getValue,
-        setValue,
-        setValues,
+        ...writer,
         undoLabel,
         takeProjections,
         setFrozenValue,

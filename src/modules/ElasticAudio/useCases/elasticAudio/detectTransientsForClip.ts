@@ -7,6 +7,7 @@ import { cancelTransientDetection } from './cancelTransientDetection';
 import { elasticRootIdentityProviderState } from './elasticRootIdentityProviderState';
 import { readProductTransientOnsets } from './readProductTransientOnsets';
 import { transientDetectionLifecycle } from './transientDetectionLifecycle';
+import { MAX_SOURCE_SECONDS, PRODUCT_MAX_CHANNEL_SAMPLES } from './transientSourceLimits';
 
 /** Yield past visible rendering; a hidden page can finish without its suspended animation frame. */
 function waitForCommitFrame(signal: AbortSignal): Promise<boolean> {
@@ -168,8 +169,8 @@ export async function detectTransientsForClip<Result>(
             sensitivity,
             projectId,
             isProjectRevisionCurrent: isCurrent,
-            maxSourceSeconds: 600,
-            maxChannelSamples: 12_000_000,
+            maxSourceSeconds: MAX_SOURCE_SECONDS,
+            maxChannelSamples: PRODUCT_MAX_CHANNEL_SAMPLES,
             timeoutMs: 30_000,
             signal: controller.signal,
             onAnalysisStarted: () => undefined,

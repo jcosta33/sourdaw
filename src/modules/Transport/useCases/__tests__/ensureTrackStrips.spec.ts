@@ -560,6 +560,7 @@ describe('ensureTrackStrips', () => {
             externalInstanceId: `instance-${id}`,
         });
         const devices = [
+            { ...device('moved', 'old-path-id'), externalPluginPortableId: 'clap:moved-descriptor' },
             device('effect', 'effect-id'),
             device('descriptor', 'descriptor-id'),
             device('instrument', 'instrument-id'),
@@ -591,6 +592,7 @@ describe('ensureTrackStrips', () => {
                 scanned('other-id', 'descriptor-id', 'reverb'),
                 scanned('instrument-id', 'instrument-descriptor', 'instrument'),
                 scanned('name-id', 'name-descriptor', 'effect', 'Display Name'),
+                scanned('new-path-id', 'moved-descriptor', 'effect'),
             ],
         });
         mocks.projectTrackToLiveStrip.mockImplementation(
@@ -612,6 +614,7 @@ describe('ensureTrackStrips', () => {
                 status: 'ready',
                 externalPluginActivations: [],
                 hostedEffectActivations: [
+                    { instanceId: 'instance-moved', activation },
                     { instanceId: 'instance-effect', activation },
                     { instanceId: 'instance-descriptor', activation },
                 ],

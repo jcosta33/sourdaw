@@ -119,6 +119,7 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
 // `actionMocks.executeUserAppAction`, which the assertions below configure and
 // read back through the real import. Keep exactly one registration.
 vi.mock('#/modules/Command/useCases', () => ({
+    isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     commitRedoInverseCapture: vi.fn(),

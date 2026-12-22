@@ -5145,9 +5145,6 @@
         },
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 2
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/handlers/clip/handleReverseClip.ts": {
@@ -7169,10 +7166,10 @@
             "count": 1
         },
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 4
+            "count": 3
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
+            "count": 1
         },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
@@ -9728,11 +9725,6 @@
             "count": 1
         }
     },
-    "src/modules/AudioRendering/repositories/audioEncoders/__tests__/createDeliveryPcmSource.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 2
-        }
-    },
     "src/modules/AudioRendering/repositories/audioEncoders/applyExportNormalization.ts": {
         "eslint/complexity": {
             "count": 1
@@ -9747,14 +9739,8 @@
         }
     },
     "src/modules/AudioRendering/repositories/audioEncoders/createDeliveryPcmSource.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
-            "count": 7
+            "count": 6
         }
     },
     "src/modules/AudioRendering/repositories/audioEncoders/createIncrementalMd5.ts": {
@@ -9771,9 +9757,6 @@
         }
     },
     "src/modules/AudioRendering/repositories/audioEncoders/createPcmBlockReader.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
             "count": 3
         }
@@ -12780,9 +12763,6 @@
     "src/modules/ElasticAudio/useCases/elasticAudio/setElasticSensitivity.ts": {
         "eslint/complexity": {
             "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
         }
     },
     "src/modules/FactorySynthesis/repositories/factorySynthesisWorkerClient.ts": {
@@ -15362,9 +15342,6 @@
     },
     "src/modules/Project/useCases/projectPersistence/saveProject/captureExternalPluginStates.ts": {
         "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },

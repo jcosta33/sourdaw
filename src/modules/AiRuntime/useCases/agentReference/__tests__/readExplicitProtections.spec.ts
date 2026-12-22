@@ -88,6 +88,7 @@ const NOTHING = {
     protectedTrackIds: [],
     namedTrackIds: [],
     protectedControls: [],
+    protectedNameRanges: [],
 };
 
 describe('readExplicitProtections', () => {
@@ -384,6 +385,7 @@ describe('readExplicitProtections', () => {
                 ...NOTHING,
                 protectedTrackIds: [keys.id],
                 namedTrackIds: [keys.id],
+                protectedNameRanges: [{ start: prompt.indexOf('Keys'), end: prompt.indexOf('Keys') + 'Keys'.length }],
             });
         });
 
@@ -907,12 +909,15 @@ describe('readExplicitProtections', () => {
         });
 
         it('lets a carve-out name a control of the target without protecting anything but what it follows', () => {
-            expect(
-                readExplicitProtections(
-                    'turn Drums down 3 dB, pan Drums left 20% and leave Bass alone except its pan',
-                    context
-                )
-            ).toEqual({ ...NOTHING, protectedTrackIds: [bass.id], namedTrackIds: [bass.id] });
+            const prompt = 'turn Drums down 3 dB, pan Drums left 20% and leave Bass alone except its pan';
+
+            // "its pan" reads as a selection phrase, not a carved-out control, so Bass stays protected whole.
+            expect(readExplicitProtections(prompt, context)).toEqual({
+                ...NOTHING,
+                protectedTrackIds: [bass.id],
+                namedTrackIds: [bass.id],
+                protectedNameRanges: [{ start: prompt.indexOf('Bass'), end: prompt.indexOf('Bass') + 'Bass'.length }],
+            });
         });
     });
 
@@ -1054,10 +1059,14 @@ describe('readExplicitProtections', () => {
         });
 
         it('never narrows a whole-track protection to a control listed beside it', () => {
-            expect(readExplicitProtections('turn Keys down 3 dB; leave Vocals and the fader alone', context)).toEqual({
+            const prompt = 'turn Keys down 3 dB; leave Vocals and the fader alone';
+            const start = prompt.indexOf('Vocals');
+
+            expect(readExplicitProtections(prompt, context)).toEqual({
                 ...NOTHING,
                 protectedTrackIds: [vocals.id],
                 namedTrackIds: [vocals.id],
+                protectedNameRanges: [{ start, end: start + 'Vocals'.length }],
             });
         });
     });
@@ -2906,6 +2915,7 @@ describe('courtesy words after a protected name', () => {
         'Make it warmer, do not touch the bass please thanks',
         "Make it warmer, don't change the bass please",
         'Make it warmer without touching the bass please',
+        'keep the bass, please locked',
     ])('protects the bass in "%s"', (prompt) => {
         for (const [project, protectedId] of [
             [band, bass.id],
@@ -2988,5 +2998,33 @@ describe('inertProtectionClauses', () => {
         const start = prompt.indexOf(clause);
 
         expect(inertProtectionClauses.read(prompt, context)).toEqual([{ start, end: start + clause.length }]);
+    });
+});
+
+describe('protected name ranges', () => {
+    const namesAt = (prompt: string, project: ProjectContext) =>
+        readExplicitProtections(prompt, project).protectedNameRanges.map(({ start, end }) => prompt.slice(start, end));
+    const kickDrum = createTrack('track-kick', 'BD', {
+        canonicalRole: { role: 'kick', source: 'user', evidence: 'BD' },
+    });
+    const kickAndBass: ProjectContext = { ...context, tracks: [kickDrum, bass], vcaGroups: [] };
+
+    it.each([
+        ['do not touch the bass, drums and vocals, make it warmer', ['bass', 'drums', 'vocals']],
+        ['🥁 do not touch Bass, make it warmer', ['Bass']],
+    ])('covers exactly the protected names of "%s"', (prompt, names) => {
+        expect(namesAt(prompt, context)).toEqual(names);
+    });
+
+    it.each([
+        ['leave the drums alone', kickAndBass],
+        ['leave the drums alone except Bass', kickAndBass],
+        ['turn Bass down 3 dB; leave Bass untouched otherwise', context],
+        ['do not touch the Ghost track', context],
+        ['leave the Bass fader alone, brighten its top end', context],
+        ['leave Bass alone except the fader', context],
+        ['turn it down 3 dB, leave Bass untouched otherwise', context],
+    ])('covers no name of "%s"', (prompt, project) => {
+        expect(namesAt(prompt, project)).toEqual([]);
     });
 });
