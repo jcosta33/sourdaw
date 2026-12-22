@@ -247,6 +247,17 @@ fn each_kind_of_loss_is_reported_once_with_its_count() {
 }
 
 #[test]
+fn a_report_echoing_a_write_past_the_range_is_not_observed() {
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    *state.output_reports.lock().expect("reports") = vec![(FIRST_ID, 1.5)];
+
+    block(&mut wrapper, &state, &[write(0, 1.5, 0)]);
+
+    assert_eq!(observed(&wrapper), []);
+}
+
+#[test]
 fn a_live_instance_discards_its_held_writes_uncounted_when_it_drops() {
     let state = FakeState::new();
     let mut wrapper = running(&state);

@@ -2734,12 +2734,15 @@ impl Vst3Wrapper {
             .state
             .add_dropped_controller_updates(self.output_parameter_changes.refused.get());
         for (param_id, reported) in self.output_parameter_changes.settled() {
-            // Clamped before the echo check, so a report past the range
-            // against a write at its edge is still the host's own value.
             let Some(value) = accepted_processor_report(reported) else {
                 continue;
             };
-            if self.parameter_changes.carries(param_id, value) {
+            // The host's own value in either form: a write past the range
+            // repeated as it was, or a report past the range against a write
+            // at its edge.
+            if self.parameter_changes.carries(param_id, reported)
+                || self.parameter_changes.carries(param_id, value)
+            {
                 continue;
             }
             let observed = self.read_only_parameters.binary_search(&param_id).is_err();
