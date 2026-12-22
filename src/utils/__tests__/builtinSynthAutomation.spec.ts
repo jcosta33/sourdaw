@@ -71,6 +71,10 @@ describe('projectBuiltinSynthAutomation', () => {
         expect(project([lane('b', CUTOFF, 900, { enabled: false })])).toBeNull();
     });
 
+    it('drives nothing while the synth is bypassed', () => {
+        expect(project([lane('a', CUTOFF, 800)], { devices: [{ ...synth, bypassed: true }, other] })).toBeNull();
+    });
+
     it('drives nothing while the track automation mode is off', () => {
         expect(project([lane('a', CUTOFF, 800)], { automationMode: 'off' })).toBeNull();
     });

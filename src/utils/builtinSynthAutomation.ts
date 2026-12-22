@@ -6,6 +6,7 @@ type BuiltinSynthAutomationDevice = {
     type: string;
     parameterValues: Record<string, number>;
     externalInstanceId?: string;
+    bypassed?: boolean;
 };
 
 type BuiltinSynthAutomationClip = {
@@ -85,7 +86,8 @@ function dropZeroSpanDuplicates(
 
 /**
  * The automation driving one built-in synth, as the live apply path decides it
- * for a device parameter, without its slew. Null when no lane targets the synth.
+ * for a device parameter, without its slew. Null when no lane targets the synth,
+ * or the synth is bypassed.
  */
 export function projectBuiltinSynthAutomation<Device extends BuiltinSynthAutomationDevice>({
     trackId,
@@ -100,7 +102,8 @@ export function projectBuiltinSynthAutomation<Device extends BuiltinSynthAutomat
     isAutomationRecording,
     baseValue,
 }: ProjectBuiltinSynthAutomationInput<Device>): BuiltinSynthAutomation | null {
-    if (automationMode === 'off') {
+    const synthBypassed = devices.some((device) => device.id === synthDeviceId && device.bypassed);
+    if (automationMode === 'off' || synthBypassed) {
         return null;
     }
 

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { holdSynthVoice } from '../../../__tests__/holdSynthVoice';
 import { defaultTransportState } from '../../../models/TransportState';
 import { forgetStoredControllerEngagements } from '../../../services/storedControllerEngagement';
 import { metronomeSchedulingState } from '../../scheduling/metronomeSchedulingState';
@@ -614,6 +615,27 @@ describe('startPlayheadScheduler stored controller restore at a relocation', () 
             expect(secondPress!.frame!).toBeGreaterThan(restore!.frame!);
         });
 
+        it('forgets a held synth voice when it stops the scheduled sources', async () => {
+            loadClip(pedalLane());
+            transportStoreState.value = playingState({ playheadPosition: 3.3, isLooping: true, ...SHORT_LOOP });
+            startPlayheadScheduler();
+            const advance = holdSynthVoice();
+            const wrapped = hasWrapped({ beat: 3.3 });
+            let advancesBeforeTick = 0;
+
+            await runTicksUntil(() => {
+                if (wrapped()) {
+                    return true;
+                }
+                advancesBeforeTick = advance.mock.calls.length;
+                return false;
+            });
+            await runTick();
+
+            expect(advancesBeforeTick).toBeGreaterThan(0);
+            expect(advance).toHaveBeenCalledTimes(advancesBeforeTick);
+        });
+
         it('lifts and does not restore when no row of the lane is in force at the loop start', async () => {
             loadClip([pedal('down', 127, 3.5)]);
             transportStoreState.value = playingState({ playheadPosition: 3.3, isLooping: true, ...SHORT_LOOP });
@@ -669,6 +691,22 @@ describe('startPlayheadScheduler stored controller restore at a relocation', () 
         async function playUntilPedalDown(): Promise<void> {
             await runTicksUntil(() => pedalCalls.some((call) => call.position === 1), 50);
         }
+
+        it('forgets a held synth voice when it stops the scheduled sources', async () => {
+            loadClip(pedalLane());
+            transportStoreState.value = playingState({ playheadPosition: 3.2 });
+            startPlayheadScheduler();
+            const advance = holdSynthVoice();
+            await runTick();
+            expect(advance).toHaveBeenCalled();
+            advance.mockClear();
+
+            evaluateFollowActionsMock.mockImplementationOnce(() => ({ jumpToPosition: 2, shouldStop: false }));
+            await runTick();
+            await runTick();
+
+            expect(advance).not.toHaveBeenCalled();
+        });
 
         it('restores the value in force at the jump destination at the jump frame', async () => {
             loadClip(pedalLane());

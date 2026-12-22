@@ -586,6 +586,16 @@ describe('scheduleMidiNotes with no automation driving the built-in synth', () =
                 setLanes(lane({ parameterId: SPREAD, clipId: 'later' }));
             },
         ],
+        [
+            // A bypassed synth with nothing after it is silent. A Fermenter with no engine node falls
+            // back to the built-in voice, which reads the first synth on the track, bypassed or not.
+            'the synth is bypassed',
+            () => {
+                const fallbackInstrument = { id: 'ferm-1', type: 'fermenter', parameterValues: {} };
+                setTrack(midiTrack({ devices: [synthDevice({ bypassed: true }), fallbackInstrument] }));
+                setLanes(lane({ parameterId: SPREAD }));
+            },
+        ],
     ])('makes the plain note call when %s', async (_name, arrange) => {
         setNotes(note('plain', 0, 2));
         arrange();

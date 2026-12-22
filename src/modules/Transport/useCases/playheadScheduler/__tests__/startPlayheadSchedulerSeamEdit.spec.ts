@@ -5,6 +5,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { activeRecordingRef, type Track } from '#/modules/Arrangement/stores';
 import { startRecording, stopRecording, stageRecordingTake } from '#/modules/Arrangement/useCases';
 
+import { holdSynthVoice } from '../../../__tests__/holdSynthVoice';
 import { BEAT_EPSILON } from '../../../models/TempoMap';
 import { defaultTransportState } from '../../../models/TransportState';
 import { forgetStoredControllerEngagements } from '../../../services/storedControllerEngagement';
@@ -470,6 +471,24 @@ describe('startPlayheadScheduler seam vs mid-playback edit', () => {
     afterEach(() => {
         disposePlayheadScheduler();
         vi.unstubAllGlobals();
+    });
+
+    it('forgets a held synth voice when an edit tears down the scheduled sources', async () => {
+        midiStoreState.value = { notesByClipId: {}, probabilitySeed: 1 };
+        transportStoreState.value = playingState();
+        startPlayheadScheduler();
+        const advance = holdSynthVoice();
+        await runTick(schedulerWorker());
+        expect(advance).toHaveBeenCalled();
+        advance.mockClear();
+
+        tempoMapStoreState.value = {
+            changes: [{ id: 'tempo-edit', beat: 0, tempo: EDITED_BPM, curve: 'instant' }],
+        };
+        await runTick(schedulerWorker());
+        await runTick(schedulerWorker());
+
+        expect(advance).not.toHaveBeenCalled();
     });
 
     // A tempo edit landing between the seam tick and the stale seam instant used
