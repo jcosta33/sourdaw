@@ -3,7 +3,7 @@ import { type MouseEvent, type ReactElement, type RefObject } from 'react';
 import { cn } from '#/utils/Styles/cn';
 
 import { type AutomationLane, type AutomationPoint } from '../../../../models/AutomationViewTypes';
-import { curveLabel, formatParameterValue } from '../../../helpers/automationLaneConstants';
+import { curveLabel, formatParameterValue, type ParameterDisplayRange } from '../../../helpers/automationLaneConstants';
 import { LANE_HEIGHT } from '../../../helpers/automationViewHelpers';
 import { AutomationObjectRegion } from '../AutomationObjectRegion';
 
@@ -209,6 +209,7 @@ type BreakpointNodeProps = {
     curveColor: string;
     parameterId: string;
     parameterUnit: string | undefined;
+    parameterRange: ParameterDisplayRange;
     handlers: AutomationLanePointHandlers;
 };
 
@@ -267,6 +268,7 @@ const BreakpointNode = ({
     curveColor,
     parameterId,
     parameterUnit,
+    parameterRange,
     handlers,
 }: BreakpointNodeProps): ReactElement => {
     const nodeSize = breakpointNodeSize({ isDragging, isHovered, isSelected });
@@ -315,7 +317,7 @@ const BreakpointNode = ({
                 <BreakpointValueTooltip
                     cx={cx}
                     cy={cy}
-                    value={formatParameterValue(point.value, parameterId, parameterUnit)}
+                    value={formatParameterValue(point.value, parameterId, parameterUnit, parameterRange)}
                 />
             ) : null}
         </g>
@@ -348,6 +350,7 @@ type BreakpointNodesProps = {
     curveColor: string;
     parameterId: string;
     parameterUnit: string | undefined;
+    parameterRange: ParameterDisplayRange;
     dragPointBeat: number | null;
     hoveredBeat: number | null;
     selectedSet: Set<number>;
@@ -360,6 +363,7 @@ const BreakpointNodes = ({
     curveColor,
     parameterId,
     parameterUnit,
+    parameterRange,
     dragPointBeat,
     hoveredBeat,
     selectedSet,
@@ -378,6 +382,7 @@ const BreakpointNodes = ({
                 curveColor={curveColor}
                 parameterId={parameterId}
                 parameterUnit={parameterUnit}
+                parameterRange={parameterRange}
                 handlers={handlers}
             />
         ))}
@@ -470,6 +475,7 @@ export const AutomationLaneGraph = (props: AutomationLaneGraphProps): ReactEleme
                 curveColor={curveColor}
                 parameterId={lane.parameterId}
                 parameterUnit={parameterUnit}
+                parameterRange={{ minValue: lane.minValue, maxValue: lane.maxValue }}
                 dragPointBeat={dragPointBeat}
                 hoveredBeat={hoveredBeat}
                 selectedSet={selectedSet}
