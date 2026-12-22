@@ -1,3 +1,5 @@
+import { type Track } from './Track';
+
 /**
  * Device fields a save writes with no undo entry. No gesture of the musician's authored
  * them, so an undo or redo neither compares them nor rolls them back.
@@ -21,4 +23,16 @@ export function withSaveWrittenDeviceFieldsFrom<TDevice extends object>(device: 
         }
     }
     return next;
+}
+
+/** The tracks a restore writes: the snapshot's, keeping each live device's save-written fields. */
+export function keepLiveSaveWrittenFields(restored: readonly Track[], live: readonly Track[]): Track[] {
+    const liveDevices = new Map(live.flatMap((track) => track.devices).map((device) => [device.id, device]));
+    return restored.map((track) => ({
+        ...track,
+        devices: track.devices.map((device) => {
+            const liveDevice = liveDevices.get(device.id);
+            return liveDevice === undefined ? device : withSaveWrittenDeviceFieldsFrom(device, liveDevice);
+        }),
+    }));
 }

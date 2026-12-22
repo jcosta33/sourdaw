@@ -1,5 +1,4 @@
 import { logger } from '#/infra/logger/appLogger';
-import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type PluginInstance } from '../../repositories/pluginBridge/types';
 import {
@@ -14,11 +13,7 @@ import {
 import { reviseExternalPluginTail, writeExternalPluginTail } from '../../stores/externalPluginTailStore';
 
 import { activationFailureMessage } from './activationFailureMessage';
-import {
-    carriedExternalPluginStateFence,
-    carriedExternalPluginStates,
-    type CarriedExternalPluginState,
-} from './carriedExternalPluginStates';
+import { type CarriedExternalPluginState } from './carriedExternalPluginStates';
 import { clearExternalPluginRestoreFailure } from './clearExternalPluginRestoreFailure';
 import { dropUnpublishedLoad } from './dropUnpublishedLoad';
 import { externalLatencyReporters } from './externalLatencyReporters';
@@ -50,11 +45,13 @@ import { releaseConsumedCarry } from './releaseConsumedCarry';
 import { rememberOvertakenTask } from './rememberOvertakenTask';
 import { requireMatchingHeldAdoption } from './requireMatchingHeldAdoption';
 import { resolveDevicePluginLoad, type DevicePluginLoad } from './resolveDevicePluginLoad';
+import { restoreCarriedState } from './restoreCarriedState';
 import { restorePluginState } from './restorePluginState';
 import { pluginLifecycleScheduler } from './serializePluginLifecycle';
 import { settleActivationTask } from './settleActivationTask';
 import { settleOvertakenActivation } from './settleOvertakenActivation';
 import { SUPERSEDED_LOAD, SUPERSEDED_RESTORE } from './supersededActivationOutcomes';
+import { takeCarriedState } from './takeCarriedState';
 import { tailRevisionsDuringLoad } from './tailRevisionsDuringLoad';
 import { toExternalPluginParameters } from './toExternalPluginParameters';
 import { watchExternalPluginLatency } from './watchExternalPluginLatency';
@@ -159,69 +156,6 @@ function setActivationStatus(instanceId: string, status: 'loading' | 'active' | 
     // while this load was in flight: each change is published once.
     const shown = message ?? (status === 'active' ? externalPluginServiceMessages.get(instanceId) : undefined);
     writeActivationSlot(instanceId, shown ? { status, message: shown } : { status });
-}
-
-/**
- * The live state a teardown carried for this instance, when it came from the
- * same plugin: the same project id, and no other portable id where both the
- * producer's and the loaded row's are known. Every activation advances the slot here, carry or not, so a
- * teardown read from before this activation cannot plant a carry on the
- * instance it brings back.
- */
-function takeCarriedState(instanceId: string, pluginId: string): CarriedExternalPluginState | undefined {
-    carriedExternalPluginStateFence.advanceSlot(instanceId);
-    const carried = carriedExternalPluginStates.get(instanceId);
-    if (carried === undefined) {
-        return undefined;
-    }
-    const loadedPortableId = loadedExternalInstancePortableIds.get(instanceId);
-    const isAnotherPlugin =
-        carried.portableId !== undefined && loadedPortableId !== undefined && carried.portableId !== loadedPortableId;
-    if (carried.pluginId !== pluginId || isAnotherPlugin) {
-        carriedExternalPluginStates.delete(instanceId);
-        return undefined;
-    }
-    return carried;
-}
-
-/**
- * Restore carried live state into a fresh instance. A rejected carry is
- * dropped here; a restored one stays until the activation task settles (see
- * `releaseConsumedCarry`); one a later teardown overtook keeps it for the next
- * activation, which consumes it if the plugin accepted it (`overtaken`).
- */
-async function restoreCarriedState(
-    instanceId: string,
-    pluginId: string,
-    carried: CarriedExternalPluginState,
-    { isCurrentActivation, holdsInstance }: { isCurrentActivation: () => boolean; holdsInstance: () => boolean }
-): Promise<'restored' | 'overtaken' | 'rejected' | 'superseded'> {
-    let rejection: string | null = null;
-    try {
-        await restorePluginState(instanceId, carried.stateChunk);
-    } catch (error) {
-        rejection = failureText(error);
-        logger.warn(`External plugin ${pluginId} instance ${instanceId} could not restore carried state.`, error);
-    }
-    if (rejection === null) {
-        if (!isCurrentActivation()) {
-            return 'overtaken';
-        }
-        clearExternalPluginRestoreFailure(instanceId);
-        return 'restored';
-    }
-    // A task another activation replaced or a teardown forgot was refused by an instance that is gone,
-    // not by these bytes, so the carry stays for the activation that holds the id now.
-    if (!holdsInstance()) {
-        return 'superseded';
-    }
-    // The plugin rejected these bytes even when a rebuild overtook the restore, so they are dropped and
-    // reported here, once.
-    carriedExternalPluginStates.delete(instanceId);
-    carriedExternalPluginStateFence.advanceSlot(instanceId);
-    logger.warn(`External plugin ${pluginId} instance ${instanceId} rejected its carried live state: ${rejection}`);
-    notifyUser(`Unsaved edits in ${pluginId} could not be restored after the plugin was reloaded.`, 'warning');
-    return 'rejected';
 }
 
 type PendingUnloadWait = 'settled' | 'timed-out';

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { withSaveWrittenDeviceFieldsFrom } from '../SaveWrittenDeviceFields';
+import { TrackDummy } from '../../__tests__/TrackDummy';
+import { keepLiveSaveWrittenFields, withSaveWrittenDeviceFieldsFrom } from '../SaveWrittenDeviceFields';
 
 const source = { externalStateChunk: 'c2F2ZWQ=', externalPluginPortableId: 'clap:com.vendor.reverb' };
 
@@ -13,5 +14,26 @@ describe('withSaveWrittenDeviceFieldsFrom', () => {
         const result = withSaveWrittenDeviceFieldsFrom({ id: 'device-1', ...held }, source);
 
         expect(Object.entries(result)).toEqual([['id', 'device-1'], ...Object.entries(source)]);
+    });
+});
+
+describe('keepLiveSaveWrittenFields', () => {
+    const device = { id: 'device-1', type: 'external', name: 'Reverb', bypassed: false, parameterValues: {} };
+
+    it("takes the live device's save-written fields and everything else from the restored one", () => {
+        const restored = TrackDummy.create({ devices: [{ ...device, externalStateChunk: 'b2xk' }] });
+        const live = TrackDummy.create({ devices: [{ ...device, bypassed: true, ...source }] });
+
+        const [track] = keepLiveSaveWrittenFields([restored], [live]);
+
+        expect(track?.devices).toEqual([{ ...device, ...source }]);
+    });
+
+    it('leaves a device with no live counterpart as the snapshot holds it', () => {
+        const restored = TrackDummy.create({ devices: [{ ...device, externalStateChunk: 'b2xk' }] });
+
+        const [track] = keepLiveSaveWrittenFields([restored], [TrackDummy.create()]);
+
+        expect(track?.devices).toEqual(restored.devices);
     });
 });
