@@ -85,7 +85,7 @@ type PlanAgentRunResult =
           status: 'needs-user-decision';
           decision: { alternatives: AgentRunPlanAlternative[]; reason: string };
       }
-    | { status: 'rejected'; reason: string };
+    | { status: 'rejected'; reason: string; refusal?: 'scope-mismatch' };
 
 function sameScope(left: AgentRunScope, right: AgentRunScope): boolean {
     const hasExactIdSet = (leftIds: readonly string[], rightIds: readonly string[]): boolean => {
@@ -388,7 +388,11 @@ export function planAgentRun(input: PlanAgentRunInput): PlanAgentRunResult {
                 : expectedProviderScope
         )
     ) {
-        return { status: 'rejected', reason: 'Provider attempted to enlarge or omit the application-owned scope.' };
+        return {
+            status: 'rejected',
+            reason: 'Provider attempted to enlarge or omit the application-owned scope.',
+            refusal: 'scope-mismatch',
+        };
     }
     const settledControls = readSettledControlIds(input);
     if (settledControls === null) {

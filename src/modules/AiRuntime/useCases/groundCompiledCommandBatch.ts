@@ -35,7 +35,9 @@ import { checkMidiNoteEditAuthority } from './checkMidiNoteEditAuthority';
 import { type ArbitraryCommandListEvidence } from './compileArbitraryCommandList';
 import { deriveMatchSelectorPredicates } from './deriveMatchSelectorPredicates';
 import { describeRejectedActions } from './describeRejectedActions';
+import { getPlannedActionTargetRanges } from './getPlannedActionTargetRanges';
 import { type ProjectContext } from './getProjectContext';
+import { hasAddedNoteOutsideRanges } from './hasAddedNoteOutsideRanges';
 import { listRejectedActions } from './listRejectedActions';
 import { materializeActionStateGuards } from './materializeActionStateGuards';
 import { findExcludedDimensionEdit } from './perceptualConstraints/findExcludedDimensionEdit';
@@ -285,6 +287,18 @@ function composeGroundedFields(
         effectiveProviderProposal = {
             ...effectiveProviderProposal,
             scope: verifiedProviderProposalScope,
+        };
+    } else if (
+        effectiveProviderProposal !== null &&
+        !hasAddedNoteOutsideRanges(guarded.actions, effectiveProviderProposal.scope.targetRanges)
+    ) {
+        // Beat ranges follow from the commands, so a model that omits or misstates them asks for nothing more.
+        effectiveProviderProposal = {
+            ...effectiveProviderProposal,
+            scope: {
+                ...effectiveProviderProposal.scope,
+                targetRanges: getPlannedActionTargetRanges(guarded.actions),
+            },
         };
     }
     if (
