@@ -103,8 +103,9 @@ export function packagedLaunchCommand(
     inherited: NodeJS.ProcessEnv,
     options: PackagedLaunchOptions = {}
 ): StrippedEnv & { args: string[] } {
+    const addedArgs = options.args ?? [];
     return {
-        args: [`--remote-debugging-port=${String(port)}`, `--user-data-dir=${profileDir}`, ...(options.args ?? [])],
+        args: [`--remote-debugging-port=${String(port)}`, `--user-data-dir=${profileDir}`, ...addedArgs],
         ...stripPayloadOverrides({ ...inherited, ...options.env }),
     };
 }
