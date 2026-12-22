@@ -1,14 +1,29 @@
 import { clearClipPitchAnalysis } from '#/modules/Knead/useCases';
 
 import { resolveEligibleClipWriteTarget } from '../stores/resolveEligibleClipWriteTarget';
-import { trackStore } from '../stores/trackStore';
+import { type Track, trackStore } from '../stores/trackStore';
+
+type ExpectedClipAudioSource = Readonly<{
+    audioBufferId: string | undefined;
+    trackId?: string;
+    trackKind?: Track['kind'];
+    activeAlternativeId?: string;
+}>;
 
 /**
  * Replace the audio buffer ID on a clip. Used when dropping a new audio file
  * onto a waveform editor to swap the clip's source audio.
  */
-export function replaceClipAudioBuffer(clipId: string, newBufferId: string): boolean {
+export function replaceClipAudioBuffer(
+    clipId: string,
+    newBufferId: string,
+    expectedSource?: ExpectedClipAudioSource
+): boolean {
     if (newBufferId.length === 0) {
+        return false;
+    }
+
+    if (expectedSource !== undefined && clipId.length === 0) {
         return false;
     }
 
@@ -17,18 +32,45 @@ export function replaceClipAudioBuffer(clipId: string, newBufferId: string): boo
         return false;
     }
 
-    // The match accepts either the clip id or its previous buffer id; collect the
-    // real clip ids up front so their now-stale pitch contours can be dropped
-    // after the swap (contours key on clip id, not buffer id).
+    // Without expectedSource, the match accepts either the clip id or its previous
+    // buffer id; collect the real clip ids up front so their now-stale pitch contours
+    // can be dropped after the swap (contours key on clip id, not buffer id).
     const replacedClipIds = new Set<string>();
     try {
         for (const track of state.tracks) {
             for (const clip of track.clips) {
-                if (clip.id !== clipId && clip.audioBufferId !== clipId) {
+                const matches =
+                    expectedSource !== undefined
+                        ? clip.id === clipId
+                        : clip.id === clipId || clip.audioBufferId === clipId;
+                if (!matches) {
                     continue;
                 }
                 if (clip.type !== 'audio') {
                     return false;
+                }
+                if (clip.locked || track.frozen || track.freezeState.status !== 'unfrozen') {
+                    return false;
+                }
+                if (expectedSource !== undefined) {
+                    if (clip.audioBufferId !== expectedSource.audioBufferId) {
+                        return false;
+                    }
+                    if (
+                        expectedSource.trackId !== undefined &&
+                        (track.id !== expectedSource.trackId || clip.trackId !== expectedSource.trackId)
+                    ) {
+                        return false;
+                    }
+                    if (expectedSource.trackKind !== undefined && track.kind !== expectedSource.trackKind) {
+                        return false;
+                    }
+                    if (
+                        expectedSource.activeAlternativeId !== undefined &&
+                        track.activeAlternativeId !== expectedSource.activeAlternativeId
+                    ) {
+                        return false;
+                    }
                 }
                 replacedClipIds.add(clip.id);
             }
@@ -40,15 +82,28 @@ export function replaceClipAudioBuffer(clipId: string, newBufferId: string): boo
     if (replacedClipIds.size === 0) {
         return false;
     }
+    if (expectedSource !== undefined && replacedClipIds.size !== 1) {
+        return false;
+    }
 
     for (const replacedClipId of replacedClipIds) {
-        const target = resolveEligibleClipWriteTarget({ clipId: replacedClipId });
+        const target = resolveEligibleClipWriteTarget({ clipId: replacedClipId }, state);
         if (target.status !== 'eligible' || !('clipId' in target)) {
+            return false;
+        }
+        if (
+            expectedSource !== undefined &&
+            expectedSource.trackId !== undefined &&
+            target.trackId !== expectedSource.trackId
+        ) {
             return false;
         }
     }
 
     const tracks = state.tracks.map((track) => {
+        if (!track.clips.some((candidate) => replacedClipIds.has(candidate.id))) {
+            return track;
+        }
         const clips = track.clips.map((candidate) => {
             if (!replacedClipIds.has(candidate.id)) {
                 return candidate;

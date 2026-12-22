@@ -1,5 +1,6 @@
-import { type DragEvent, useState } from 'react';
+import { type DragEvent, useRef, useState } from 'react';
 
+import { type Track, trackStore } from '#/modules/Arrangement/stores';
 import { relinkClipAudioSource, replaceClipAudioBuffer } from '#/modules/Arrangement/useCases';
 import { decodeAudioFile, discardDecodedAudioFile, getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { captureArrangementMediaAuthority, verifyAudioBufferReferences } from '#/modules/Project/useCases';
@@ -9,6 +10,13 @@ type UseWaveformAudioDropOptions = {
     clipId: string;
     audioBufferId: string | undefined;
 };
+
+type CapturedClipSourceOwner = Readonly<{
+    audioBufferId: string | undefined;
+    trackId: string;
+    trackKind: Track['kind'];
+    activeAlternativeId: string | undefined;
+}>;
 
 type RelinkDroppedAudioInput = {
     sourceBufferId: string;
@@ -21,7 +29,32 @@ type WaveformDroppedAudioInput = {
     file: File;
     clipId: string;
     audioBufferId: string | undefined;
+    isLatestDrop: () => boolean;
     onBufferReplaced: () => void;
+};
+
+const captureClipSourceOwner = (clipId: string, audioBufferId: string | undefined): CapturedClipSourceOwner | null => {
+    const state = trackStore.value;
+    if (!state) {
+        return null;
+    }
+    for (const track of state.tracks) {
+        for (const clip of track.clips) {
+            if (clip.id !== clipId) {
+                continue;
+            }
+            if (clip.type !== 'audio' || clip.audioBufferId !== audioBufferId) {
+                return null;
+            }
+            return {
+                audioBufferId: clip.audioBufferId,
+                trackId: track.id,
+                trackKind: track.kind,
+                activeAlternativeId: track.activeAlternativeId,
+            };
+        }
+    }
+    return null;
 };
 
 const relinkDroppedAudio = async (input: RelinkDroppedAudioInput): Promise<boolean | null> => {
@@ -42,11 +75,12 @@ const relinkDroppedAudio = async (input: RelinkDroppedAudioInput): Promise<boole
 };
 
 const importDroppedWaveformAudio = async (input: WaveformDroppedAudioInput): Promise<void> => {
-    const { file, clipId, audioBufferId, onBufferReplaced } = input;
+    const { file, clipId, audioBufferId, isLatestDrop, onBufferReplaced } = input;
     const authority = captureArrangementMediaAuthority();
+    const capturedOwner = captureClipSourceOwner(clipId, audioBufferId);
     try {
         const { id: bufferId } = await decodeAudioFile(file);
-        if (!authority.isCurrent()) {
+        if (!authority.isCurrent() || !isLatestDrop()) {
             discardDecodedAudioFile(bufferId);
             return;
         }
@@ -58,13 +92,17 @@ const importDroppedWaveformAudio = async (input: WaveformDroppedAudioInput): Pro
                 sourceBufferId,
                 replacementBufferId: bufferId,
                 fileName: file.name,
-                isCurrent: authority.isCurrent,
+                isCurrent: () => authority.isCurrent() && isLatestDrop(),
             });
             if (repaired === null) {
                 return;
             }
         } else {
-            repaired = replaceClipAudioBuffer(clipId, bufferId);
+            if (!capturedOwner) {
+                discardDecodedAudioFile(bufferId);
+                return;
+            }
+            repaired = replaceClipAudioBuffer(clipId, bufferId, capturedOwner);
         }
         if (!authority.isCurrent()) {
             if (!repaired) {
@@ -74,12 +112,14 @@ const importDroppedWaveformAudio = async (input: WaveformDroppedAudioInput): Pro
         }
         if (repaired) {
             verifyAudioBufferReferences();
-            onBufferReplaced();
+            if (isLatestDrop()) {
+                onBufferReplaced();
+            }
             return;
         }
         discardDecodedAudioFile(bufferId);
     } catch {
-        if (authority.isCurrent()) {
+        if (authority.isCurrent() && isLatestDrop()) {
             notifyUser(`Failed to import "${file.name}" — unsupported format or corrupt file`, 'error');
         }
     } finally {
@@ -98,6 +138,7 @@ export const useWaveformAudioDrop = (
 } => {
     const [isDragging, setIsDragging] = useState(false);
     const [bufferVersion, setBufferVersion] = useState(0);
+    const latestDropByClipRef = useRef<Map<string, number>>(new Map());
     const handleDragOver = (event: DragEvent<HTMLDivElement>): void => {
         event.preventDefault();
         setIsDragging(true);
@@ -112,10 +153,15 @@ export const useWaveformAudioDrop = (
         if (!file || !file.type.startsWith('audio/')) {
             return;
         }
+        const clipId = options.clipId;
+        const token = (latestDropByClipRef.current.get(clipId) ?? 0) + 1;
+        latestDropByClipRef.current.set(clipId, token);
+        const isLatestDrop = (): boolean => latestDropByClipRef.current.get(clipId) === token;
         await importDroppedWaveformAudio({
             file,
-            clipId: options.clipId,
+            clipId,
             audioBufferId: options.audioBufferId,
+            isLatestDrop,
             onBufferReplaced: () => setBufferVersion((value) => value + 1),
         });
     };

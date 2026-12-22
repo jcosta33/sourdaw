@@ -89,3 +89,13 @@ mutation that must fail the case.
     longer UI wait. Restoring the cache-only lookup must fail
     `src/modules/AudioEngine/stores/__tests__/audioBufferCacheUnpinnedRestore.spec.ts` or
     `src/modules/Arrangement/presentations/hooks/__tests__/useTimelineFileDrop.spec.tsx`.
+11. **A delayed healthy-audio drop is fenced to its captured source and owner (#6457).** On the healthy-source
+    waveform-drop branch (which predates PR #6419; the historical private reviewer stance is unknown), session
+    authority alone stays current when the clip is replaced with another buffer, moved to another track, switched
+    to a different `activeAlternativeId`, frozen, locked, or superseded by a newer drop during `await decodeAudioFile`.
+    Capture `{ audioBufferId, trackId, trackKind, activeAlternativeId }` and a per-clip latest-drop token before
+    decoding; re-check the latest-drop token on decode completion and pass the captured source into
+    `replaceClipAudioBuffer`, which must refuse on any source, owner, freeze, or lock mismatch before cloning or
+    clearing Knead pitch analysis. Removing only `clip.audioBufferId !== expectedSource.audioBufferId` in
+    `replaceClipAudioBuffer.ts` must fail the stale-drop-vs-later-replacement case in
+    `src/modules/TimelineEditor/presentations/views/ClipView/__tests__/WaveformEditor.audioDropAuthority.integration.spec.tsx`.
