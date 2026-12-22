@@ -51,7 +51,7 @@ const MAX_RUNTIME_AUDIO_CHANNELS: u32 = 256;
 const MAX_LATENCY_REQUERY_PASSES: u32 = 4;
 
 use crate::clap_host::{create_host_descriptor, HostCallbackState, LatencyChangeNotifier};
-use crate::clap_midi_events::{fill_midi_scratch, ClapInputMidiEvent};
+use crate::clap_midi_events::{fill_midi_scratch, ClapInputMidiEvent, ClapNotePort};
 use crate::clap_module::{ClapModule, ClapModuleError};
 #[cfg(unix)]
 use crate::editor_run_loop::{register_editor_run_loop, EditorRunLoopRegistration};
@@ -92,6 +92,7 @@ use clap_sys::ext::gui::{
 use clap_sys::ext::latency::{clap_plugin_latency, CLAP_EXT_LATENCY};
 use clap_sys::ext::note_ports::{
     clap_note_port_info, clap_plugin_note_ports, CLAP_EXT_NOTE_PORTS, CLAP_NOTE_DIALECT_CLAP,
+    CLAP_NOTE_DIALECT_MIDI, CLAP_NOTE_DIALECT_MIDI_MPE,
 };
 use clap_sys::ext::params::{
     clap_param_info, clap_plugin_params, CLAP_EXT_PARAMS, CLAP_PARAM_IS_AUTOMATABLE,
@@ -231,7 +232,15 @@ pub struct ClapWrapper {
     /// dialect this host's note events are in. Read once at load; a plugin
     /// that declares none never gains one while it lives.
     accepts_note_events: bool,
-    /// The display scale the host stated for this plugin's editor, or the
+    /// The port events are addressed to, read with `accepts_note_events`.
+    note_port: ClapNotePort,
+    /// Channel messages left out because the note port declares no MIDI
+    /// dialect. Audio thread plain write; the control path reads it under
+    /// exclusive access.
+    withheld_midi: u32,
+    /// Whether the withheld messages have already been reported.
+    withheld_midi_reported: bool,
+    ///The display scale the host stated for this plugin's editor, or the
     /// default when none was stated before the editor opened.
     editor_content_scale: f64,
     /// Preallocated MIDI event scratch list. Cleared + refilled each block, never reallocated.
@@ -1583,7 +1592,7 @@ impl ClapWrapper {
         // SAFETY: `plugin` is the live, initialised, non-null instance created above.
         let is_instrument = unsafe { descriptor_declares_instrument(plugin) };
         // SAFETY: `plugin_ref` is the live initialised instance, on the main thread.
-        let accepts_note_events = unsafe { Self::reads_note_input_ports(plugin_ref) };
+        let note_port = unsafe { Self::read_note_input_port(plugin_ref) };
 
         if !params_ext.is_null() {
             eprintln!("[CLAP] Plugin '{}' supports CLAP_EXT_PARAMS", name);
@@ -1667,7 +1676,10 @@ impl ClapWrapper {
             published_out_of_service: None,
             audio,
             is_instrument,
-            accepts_note_events,
+            accepts_note_events: note_port.is_some(),
+            note_port: note_port.unwrap_or_default(),
+            withheld_midi: 0,
+            withheld_midi_reported: false,
             editor_content_scale: crate::traits::DEFAULT_EDITOR_CONTENT_SCALE,
             midi_scratch: Vec::with_capacity(MAX_MIDI_EVENTS_PER_BLOCK),
             parameter_scratch: Vec::with_capacity(MAX_PARAMETER_EVENTS),
@@ -1722,6 +1734,9 @@ impl ClapWrapper {
             audio: AudioBusLayout::portless(),
             is_instrument: false,
             accepts_note_events: true,
+            note_port: ClapNotePort::default(),
+            withheld_midi: 0,
+            withheld_midi_reported: false,
             editor_content_scale: crate::traits::DEFAULT_EDITOR_CONTENT_SCALE,
             midi_scratch: Vec::with_capacity(MAX_MIDI_EVENTS_PER_BLOCK),
             parameter_scratch: Vec::with_capacity(MAX_PARAMETER_EVENTS),
@@ -2092,50 +2107,56 @@ impl ClapWrapper {
         )
     }
 
-    /// Whether the plugin takes note events in the dialect this host sends.
+    /// The port that takes note events in the dialect this host sends, if any.
     ///
     /// The host's note events are `clap_event_note` — the CLAP dialect — so
-    /// the truthful answer is whether any *input* note port lists that
-    /// dialect. A plugin with no `clap.note-ports` has no note input at all,
-    /// and a plugin whose ports speak only MIDI-family dialects cannot read
-    /// what this host would send it; both answer `false` rather than have
-    /// events routed at a port that will not understand them.
+    /// the port is the first *input* note port that lists that dialect, and
+    /// channel messages follow the keys there only if it also lists a MIDI
+    /// one. A plugin with no `clap.note-ports` has no note input at all, and a
+    /// plugin whose ports speak only MIDI-family dialects cannot read what
+    /// this host would send it; both answer `None` rather than have events
+    /// routed at a port that will not understand them.
     ///
     /// # Safety
     /// `plugin_ref` must be a live, initialised `clap_plugin` instance (or a sound
     /// test double), called on the thread that owns its main-thread calls.
-    unsafe fn reads_note_input_ports(plugin_ref: &clap_plugin) -> bool {
+    unsafe fn read_note_input_port(plugin_ref: &clap_plugin) -> Option<ClapNotePort> {
         // SAFETY: this fn's contract is `query_extension`'s, and
         // `clap_plugin_note_ports` is the struct CLAP defines for `CLAP_EXT_NOTE_PORTS`.
         let extension = unsafe {
             Self::query_extension::<clap_plugin_note_ports>(plugin_ref, CLAP_EXT_NOTE_PORTS)
         };
         if extension.is_null() {
-            return false;
+            return None;
         }
         // SAFETY: non-null (checked above); CLAP keeps an extension struct valid for
         // the life of the instance, which outlives this call.
         let note_ports = unsafe { &*extension };
-        let Some(count) = note_ports.count else {
-            return false;
-        };
+        let count = note_ports.count?;
         // SAFETY: `count` is the extension's own callback, matched as `Some`, called
         // on the live instance on its main thread (this fn's contract).
         let input_ports = unsafe { count(plugin_ref as *const clap_plugin, true) };
         if input_ports > MAX_RUNTIME_AUDIO_PORTS {
-            return false;
+            return None;
         }
-        let Some(get) = note_ports.get else {
-            return false;
-        };
-        (0..input_ports).any(|index| {
+        let get = note_ports.get?;
+        (0..input_ports).find_map(|index| {
             // SAFETY: `clap_note_port_info` is a C struct of integers and a char
             // array, for all of which all-zero bytes are valid.
             let mut info: clap_note_port_info = unsafe { mem::zeroed() };
             // SAFETY: `get` is the extension's own callback, matched as `Some`;
             // `index < input_ports`, and `info` is a live, writable out-parameter.
-            (unsafe { get(plugin_ref as *const clap_plugin, index, true, &mut info) })
-                && info.supported_dialects & CLAP_NOTE_DIALECT_CLAP != 0
+            let described =
+                unsafe { get(plugin_ref as *const clap_plugin, index, true, &mut info) };
+            if !described || info.supported_dialects & CLAP_NOTE_DIALECT_CLAP == 0 {
+                return None;
+            }
+            Some(ClapNotePort {
+                index: u16::try_from(index).ok()?,
+                takes_midi: info.supported_dialects
+                    & (CLAP_NOTE_DIALECT_MIDI | CLAP_NOTE_DIALECT_MIDI_MPE)
+                    != 0,
+            })
         })
     }
 
@@ -3134,7 +3155,8 @@ impl ClapWrapper {
             return;
         }
 
-        fill_midi_scratch(&mut self.midi_scratch, midi_events);
+        let withheld = fill_midi_scratch(&mut self.midi_scratch, midi_events, self.note_port);
+        self.count_withheld_midi(withheld);
         self.parameter_scratch.clear();
         let block_writes = &parameter_updates[..parameter_updates.len().min(MAX_PARAMETER_EVENTS)];
         self.held_host_writes.discard_superseded(block_writes);
@@ -3628,6 +3650,32 @@ impl ClapWrapper {
         signal_pending_process_refusal();
     }
 
+    /// Count channel messages the note port does not take, and wake the
+    /// control path on the first ones. Audio thread.
+    fn count_withheld_midi(&mut self, withheld: u32) {
+        if withheld == 0 {
+            return;
+        }
+        if self.withheld_midi == 0 {
+            signal_pending_process_refusal();
+        }
+        self.withheld_midi = self.withheld_midi.saturating_add(withheld);
+    }
+
+    /// One line per kind of value the plugin was not handed, each the first
+    /// time it is asked after such a loss. **Control path only.**
+    pub fn take_dropped_value_reports(&mut self) -> Vec<String> {
+        let mut reports = Vec::new();
+        if self.withheld_midi > 0 && !self.withheld_midi_reported {
+            self.withheld_midi_reported = true;
+            reports.push(format!(
+                "[CLAP] '{}' takes no MIDI on its note port; {} controller, pitch-bend and pressure messages were withheld from it",
+                self.name, self.withheld_midi
+            ));
+        }
+        reports
+    }
+
     /// Say out loud what the audio thread recorded.
     ///
     /// The audio thread cannot report anything itself — it may not allocate or
@@ -3635,6 +3683,9 @@ impl ClapWrapper {
     /// to read. Latched, so a plugin that fails every block still produces one
     /// line.
     fn report_plugin_observations(&mut self) {
+        for report in self.take_dropped_value_reports() {
+            eprintln!("{report}");
+        }
         if !self.process_refused || self.process_refusal_reported {
             return;
         }
@@ -4867,6 +4918,7 @@ mod tests {
                 host_note(64, 100, 1, true, 37),
                 host_note(64, 0, 1, false, 511),
             ],
+            ClapNotePort::default(),
         );
 
         let stamps: Vec<(u32, u16, i16)> = scratch
@@ -4897,7 +4949,7 @@ mod tests {
             .map(|index| host_note(60, 100, 0, true, index as u32))
             .collect();
 
-        fill_midi_scratch(&mut scratch, &notes);
+        fill_midi_scratch(&mut scratch, &notes, ClapNotePort::default());
 
         assert_eq!(scratch.len(), MAX_MIDI_EVENTS_PER_BLOCK);
         assert_eq!(scratch.capacity(), MAX_MIDI_EVENTS_PER_BLOCK);
@@ -5359,6 +5411,9 @@ mod tests {
             // leaked stub descriptor.
             is_instrument: unsafe { descriptor_declares_instrument(plugin) },
             accepts_note_events: true,
+            note_port: ClapNotePort::default(),
+            withheld_midi: 0,
+            withheld_midi_reported: false,
             editor_content_scale: crate::traits::DEFAULT_EDITOR_CONTENT_SCALE,
             midi_scratch: Vec::with_capacity(MAX_MIDI_EVENTS_PER_BLOCK),
             parameter_scratch: Vec::with_capacity(MAX_PARAMETER_EVENTS),
@@ -8299,7 +8354,7 @@ mod tests {
 
         assert!(
             // SAFETY: a stack stub whose only callback is the sound `get_extension`.
-            unsafe { ClapWrapper::reads_note_input_ports(&plugin) },
+            unsafe { ClapWrapper::read_note_input_port(&plugin) }.is_some(),
             "an input port speaking the dialect this host's events are in takes those events"
         );
     }
@@ -8314,7 +8369,7 @@ mod tests {
 
         assert!(
             // SAFETY: a stack stub whose only callback is the sound `get_extension`.
-            !unsafe { ClapWrapper::reads_note_input_ports(&plugin) },
+            unsafe { ClapWrapper::read_note_input_port(&plugin) }.is_none(),
             "no clap.note-ports means no note input, per the spec's own rule"
         );
     }
@@ -8331,7 +8386,7 @@ mod tests {
 
         assert!(
             // SAFETY: a stack stub whose only callback is the sound `get_extension`.
-            !unsafe { ClapWrapper::reads_note_input_ports(&plugin) },
+            unsafe { ClapWrapper::read_note_input_port(&plugin) }.is_none(),
             "this host sends clap_event_note; a port that does not list the CLAP dialect cannot read them"
         );
     }
@@ -10922,5 +10977,288 @@ mod tests {
             HostedPluginRuntime::is_tail_active(&wrapper),
             "the portless process path reads the status too"
         );
+    }
+
+    // ── Channel messages follow the note port's dialects ────────────────
+
+    /// The dialects of each input note port the loaded fixture declares.
+    static DECLARED_NOTE_PORTS: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+    /// `(type, time, port_index)` of every MIDI-bearing event the last block
+    /// carried.
+    static PORT_EVENTS: std::sync::Mutex<Vec<(u16, u32, i32)>> = std::sync::Mutex::new(Vec::new());
+
+    unsafe extern "C" fn declared_note_port_count(
+        _plugin: *const clap_plugin,
+        is_input: bool,
+    ) -> u32 {
+        if is_input {
+            DECLARED_NOTE_PORTS.lock().unwrap().len() as u32
+        } else {
+            0
+        }
+    }
+
+    unsafe extern "C" fn declared_note_port_get(
+        _plugin: *const clap_plugin,
+        index: u32,
+        _is_input: bool,
+        info: *mut clap_note_port_info,
+    ) -> bool {
+        let Some(dialects) = DECLARED_NOTE_PORTS
+            .lock()
+            .unwrap()
+            .get(index as usize)
+            .copied()
+        else {
+            return false;
+        };
+        // SAFETY: the host passes a live, writable out-param.
+        unsafe {
+            *info = clap_note_port_info {
+                id: 100 + index,
+                supported_dialects: dialects,
+                preferred_dialect: 0,
+                name: [0; clap_sys::string_sizes::CLAP_NAME_SIZE],
+            }
+        };
+        true
+    }
+
+    static DECLARED_NOTE_PORTS_EXT: clap_plugin_note_ports = clap_plugin_note_ports {
+        count: Some(declared_note_port_count),
+        get: Some(declared_note_port_get),
+    };
+
+    unsafe extern "C" fn declared_ports_get_extension(
+        _plugin: *const clap_plugin,
+        id: *const i8,
+    ) -> *const c_void {
+        // SAFETY: the host only queries with a NUL-terminated `CLAP_EXT_*` id.
+        if unsafe { CStr::from_ptr(id) } == CLAP_EXT_NOTE_PORTS {
+            return &raw const DECLARED_NOTE_PORTS_EXT as *const c_void;
+        }
+        ptr::null()
+    }
+
+    unsafe extern "C" fn stub_process_reading_ports(
+        _plugin: *const clap_plugin,
+        process: *const clap_process,
+    ) -> i32 {
+        let mut read = PORT_EVENTS.lock().unwrap();
+        read.clear();
+        // SAFETY: the host hands a live process struct with a live input list.
+        let events = unsafe { &*(*process).in_events };
+        let (Some(size), Some(get)) = (events.size, events.get) else {
+            return CLAP_PROCESS_CONTINUE;
+        };
+        // SAFETY: the list's own `size`, on the live list.
+        for index in 0..unsafe { size(events) } {
+            // SAFETY: the list's own `get`, with `index < size`.
+            let header = unsafe { get(events, index) };
+            // SAFETY: a header the list returned is live for the call.
+            let (type_, time) = unsafe { ((*header).type_, (*header).time) };
+            let port = if type_ == CLAP_EVENT_MIDI {
+                // SAFETY: a MIDI-typed header heads a `clap_event_midi`.
+                i32::from(unsafe {
+                    (*header.cast::<clap_sys::events::clap_event_midi>()).port_index
+                })
+            } else {
+                // SAFETY: the only other events sent here are keys.
+                i32::from(unsafe { (*header.cast::<clap_event_note>()).port_index })
+            };
+            read.push((type_, time, port));
+        }
+        CLAP_PROCESS_CONTINUE
+    }
+
+    unsafe extern "C" fn dialect_create_plugin(
+        _factory: *const clap_plugin_factory,
+        _host: *const clap_host,
+        _plugin_id: *const i8,
+    ) -> *const clap_plugin {
+        Box::into_raw(Box::new(clap_plugin {
+            desc: ptr::null(),
+            plugin_data: ptr::null_mut(),
+            init: Some(dialect_plugin_init),
+            destroy: Some(dialect_plugin_destroy),
+            activate: Some(stub_activate),
+            deactivate: Some(stub_deactivate),
+            start_processing: Some(stub_start_processing),
+            stop_processing: Some(stub_stop_processing),
+            reset: None,
+            process: Some(stub_process_reading_ports),
+            get_extension: Some(declared_ports_get_extension),
+            on_main_thread: None,
+        }))
+    }
+
+    unsafe extern "C" fn dialect_plugin_init(_plugin: *const clap_plugin) -> bool {
+        true
+    }
+
+    unsafe extern "C" fn dialect_plugin_destroy(plugin: *const clap_plugin) {
+        // SAFETY: `plugin` came from `Box::into_raw` in `dialect_create_plugin`,
+        // and the host calls `destroy` once per instance.
+        drop(unsafe { Box::from_raw(plugin as *mut clap_plugin) });
+    }
+
+    static DIALECT_FACTORY: clap_plugin_factory = clap_plugin_factory {
+        get_plugin_count: None,
+        get_plugin_descriptor: None,
+        create_plugin: Some(dialect_create_plugin),
+    };
+
+    unsafe extern "C" fn dialect_get_factory(_factory_id: *const i8) -> *const c_void {
+        &raw const DIALECT_FACTORY as *const c_void
+    }
+
+    static DIALECT_ENTRY: clap_plugin_entry = clap_plugin_entry {
+        clap_version: clap_sys::version::CLAP_VERSION,
+        init: None,
+        deinit: None,
+        get_factory: Some(dialect_get_factory),
+    };
+
+    static DIALECT_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn dialect_guard() -> std::sync::MutexGuard<'static, ()> {
+        DIALECT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Load a plugin declaring these input note ports. Hold [`dialect_guard`].
+    fn load_with_note_ports(dialects: &[u32]) -> ClapWrapper {
+        *DECLARED_NOTE_PORTS.lock().unwrap() = dialects.to_vec();
+        // SAFETY: a static fake entry with no `init` to have run, live for the process.
+        unsafe {
+            ClapWrapper::load_initialized_entry(
+                &raw const DIALECT_ENTRY,
+                "org.sourdaw.test.note-dialects",
+                48_000.0,
+                ProcessMode::Realtime,
+            )
+        }
+        .expect("a plugin with note input ports loads")
+    }
+
+    fn channel_message(message: HostMidiMessage, frame_offset: u32) -> HostMidiEvent {
+        HostMidiEvent {
+            message,
+            ..host_note(0, 0, 0, false, frame_offset)
+        }
+    }
+
+    /// A key, a control change, a pitch bend, channel pressure and a second
+    /// key, one frame apart.
+    fn keys_around_channel_messages() -> [HostMidiEvent; 5] {
+        [
+            host_note(60, 100, 0, true, 0),
+            channel_message(
+                HostMidiMessage::ControlChange {
+                    controller: 64,
+                    value: 127,
+                },
+                1,
+            ),
+            channel_message(HostMidiMessage::PitchBend { value: 9000 }, 2),
+            channel_message(HostMidiMessage::ChannelPressure { value: 90 }, 3),
+            host_note(60, 0, 0, false, 4),
+        ]
+    }
+
+    fn events_received_with_note_ports(dialects: &[u32]) -> Vec<(u16, u32, i32)> {
+        let _guard = dialect_guard();
+        let mut wrapper = load_with_note_ports(dialects);
+        process_events(&mut wrapper, &keys_around_channel_messages(), &[]);
+        PORT_EVENTS.lock().unwrap().clone()
+    }
+
+    fn keys_only_on(port: i32) -> Vec<(u16, u32, i32)> {
+        vec![
+            (CLAP_EVENT_NOTE_ON, 0, port),
+            (CLAP_EVENT_NOTE_OFF, 4, port),
+        ]
+    }
+
+    fn everything_on(port: i32) -> Vec<(u16, u32, i32)> {
+        vec![
+            (CLAP_EVENT_NOTE_ON, 0, port),
+            (CLAP_EVENT_MIDI, 1, port),
+            (CLAP_EVENT_MIDI, 2, port),
+            (CLAP_EVENT_MIDI, 3, port),
+            (CLAP_EVENT_NOTE_OFF, 4, port),
+        ]
+    }
+
+    #[test]
+    fn a_port_speaking_only_the_clap_dialect_receives_notes_and_no_midi_events() {
+        use clap_sys::ext::note_ports::CLAP_NOTE_DIALECT_CLAP as CLAP;
+        assert_eq!(events_received_with_note_ports(&[CLAP]), keys_only_on(0));
+    }
+
+    #[test]
+    fn a_port_speaking_clap_and_midi_dialects_receives_both() {
+        use clap_sys::ext::note_ports::{
+            CLAP_NOTE_DIALECT_CLAP as CLAP, CLAP_NOTE_DIALECT_MIDI as MIDI,
+        };
+        assert_eq!(
+            events_received_with_note_ports(&[CLAP | MIDI]),
+            everything_on(0)
+        );
+    }
+
+    #[test]
+    fn a_port_speaking_clap_and_mpe_dialects_receives_both() {
+        use clap_sys::ext::note_ports::{
+            CLAP_NOTE_DIALECT_CLAP as CLAP, CLAP_NOTE_DIALECT_MIDI_MPE as MPE,
+        };
+        assert_eq!(
+            events_received_with_note_ports(&[CLAP | MPE]),
+            everything_on(0)
+        );
+    }
+
+    #[test]
+    fn events_go_to_the_first_port_speaking_the_clap_dialect() {
+        use clap_sys::ext::note_ports::{
+            CLAP_NOTE_DIALECT_CLAP as CLAP, CLAP_NOTE_DIALECT_MIDI as MIDI,
+        };
+        assert_eq!(
+            events_received_with_note_ports(&[MIDI, CLAP]),
+            keys_only_on(1)
+        );
+        assert_eq!(
+            events_received_with_note_ports(&[MIDI, CLAP | MIDI, CLAP]),
+            everything_on(1)
+        );
+    }
+
+    #[test]
+    fn withheld_channel_messages_are_counted_and_reported_once() {
+        let _guard = dialect_guard();
+        let _hint = PROCESS_REFUSAL_HINT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut wrapper =
+            load_with_note_ports(&[clap_sys::ext::note_ports::CLAP_NOTE_DIALECT_CLAP]);
+        take_pending_process_refusal_signal();
+
+        process_events(&mut wrapper, &keys_around_channel_messages(), &[]);
+
+        assert!(
+            take_pending_process_refusal_signal(),
+            "the loss asks the control path to report it"
+        );
+        process_events(&mut wrapper, &keys_around_channel_messages(), &[]);
+        let reports = wrapper.take_dropped_value_reports();
+        assert_eq!(reports.len(), 1, "{reports:?}");
+        assert!(
+            reports[0].contains("org.sourdaw.test.note-dialects")
+                && reports[0].contains("6 controller, pitch-bend and pressure messages"),
+            "{reports:?}"
+        );
+        process_events(&mut wrapper, &keys_around_channel_messages(), &[]);
+        assert_eq!(wrapper.take_dropped_value_reports(), Vec::<String>::new());
     }
 }
