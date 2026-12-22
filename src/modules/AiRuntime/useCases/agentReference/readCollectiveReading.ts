@@ -12,7 +12,7 @@ import { readCollectiveProtectionMember, type CollectiveTrackIds } from './readC
 import { CLOSER_WORDS, MEMBER_SEPARATOR, protectionSlots, type Range, type Slot } from './readProtectionSlots';
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
 import { RESERVED_SELECTION } from './readSelectionPhrases';
-import { findCollectiveMarker } from './refuseUnreadCollectiveMember';
+import { collectiveMarkers } from './refuseUnreadCollectiveMember';
 
 /**
  * How collective members are read, or null where they read as ordinary words. `rest` holds the tracks the rest
@@ -55,7 +55,7 @@ function findCollectiveProtectionEnd(masked: string, slot: Slot): number | null 
         return phraseEnd;
     }
     // Only a clause a protection verb opens has the backstop, so its marker words count too.
-    const collectiveEnd = phraseEnd ?? findCollectiveMarker(tokens)?.end;
+    const collectiveEnd = phraseEnd ?? collectiveMarkers.find(tokens)?.end;
     if (collectiveEnd === undefined) {
         return null;
     }
