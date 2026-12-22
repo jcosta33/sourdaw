@@ -1286,7 +1286,9 @@ export async function scheduleTrackClips({
                 ...liftPedalsHeldAt(controlEvents, droppedControlMoves, delayedRegionEndSeconds, dispatchControl)
             );
         }
-        pendingWorkletEvents.push(...controlEvents);
+        for (const controlEvent of controlEvents) {
+            pendingWorkletEvents.push(controlEvent);
+        }
     }
 
     if (instrumentControls && workletEvents.length > 0 && pendingWorkletEvents) {

@@ -415,6 +415,8 @@ type RunScheduleInput = {
     regionEndSeconds?: number;
     /** The render's frame scheduler, as every production root passes it. */
     scheduleFrame?: ScheduleCall;
+    /** Stands in for the stored-controller projection: the clip's moves are whatever this returns. */
+    projectControllers?: Parameters<typeof scheduleTrackClips>[0]['projections']['projectClipControllers'];
 };
 
 async function runSchedule({
@@ -444,6 +446,7 @@ async function runSchedule({
     midiFx,
     regionEndSeconds = 60,
     scheduleFrame,
+    projectControllers,
 }: RunScheduleInput = {}): Promise<PendingWorkletEvent[]> {
     const offlineCtx = makeOfflineCtx();
     const track = makeMidiTrack();
@@ -541,6 +544,11 @@ async function runSchedule({
     if (withStoredControl) {
         projections.projectClipControllers = projectClipControllerEvents;
     }
+    if (projectControllers) {
+        entry.strategy.controlChange = vi.fn();
+        midi.ccByClipId['clip-1'] = [];
+        projections.projectClipControllers = projectControllers;
+    }
 
     await scheduleTrackClips({
         offlineCtx,
@@ -595,6 +603,20 @@ describe('scheduleTrackClips — no event starts after the region end', () => {
     function noteEvents(events: readonly PendingWorkletEvent[]) {
         return events.filter(isPendingNoteWorkletEvent).map(({ type, time, pitch }) => ({ type, time, pitch }));
     }
+
+    it('queues every stored controller move of a strip that holds hundreds of thousands', async () => {
+        // More than one call can take as arguments.
+        const moveCount = 200_000;
+        const moves = Array.from({ length: moveCount }, (_, index) => ({
+            beat: (index % 4_000) / 1_000,
+            controller: 1,
+            value: index % 128,
+        }));
+
+        const events = await runSchedule({ projectControllers: () => moves });
+
+        expect(events.filter(isPendingControlWorkletEvent)).toHaveLength(moveCount);
+    });
 
     it('drops a note that starts after the region end', async () => {
         const events = await runSchedule({ regionEndSeconds: 0.4 });
