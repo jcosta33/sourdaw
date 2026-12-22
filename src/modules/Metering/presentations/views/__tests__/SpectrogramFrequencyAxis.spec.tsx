@@ -36,14 +36,6 @@ let rowLuminance: number[];
 
 const luminance = (r: number, g: number, b: number): number => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
-const parseRgb = (style: string): number => {
-    const match = /rgb\((\d+),\s*(\d+),\s*(\d+)\)/.exec(style);
-    if (!match) {
-        return 0;
-    }
-    return Number(match[1]) + Number(match[2]) + Number(match[3]);
-};
-
 /**
  * Centre of the brightest band in the painted column.
  *
@@ -90,8 +82,8 @@ const HEIGHT = 120;
 const WIDTH = 60;
 
 /**
- * Records canvas traffic. `fillRect` of a 1px-tall row is treated as painting
- * that row; `putImageData` rows are read out of the pixel buffer.
+ * Records canvas traffic. `fillRect` calls are counted only; `putImageData`
+ * rows are read out of the pixel buffer.
  */
 const createRecordingContext = () => {
     const context = {
@@ -112,12 +104,8 @@ const createRecordingContext = () => {
             context._shadowBlur = value;
             callLog.shadowBlurWrites++;
         },
-        fillRect: (_x: number, y: number, width: number, height: number) => {
+        fillRect: () => {
             callLog.fillRect++;
-            // The whole-canvas clear and the cursor line are not row paints.
-            if (height === 1 && width === 1) {
-                rowBrightness[y] = parseRgb(context._fillStyle);
-            }
         },
         createImageData: (width: number, height: number) => ({
             width,
@@ -234,13 +222,19 @@ describe('Spectrogram frequency axis', () => {
         expect(callLog.shadowBlurWrites).toBe(0);
     });
 
-    it('should paint a louder bin with higher luminance than a quiet one', () => {
-        paintOneFrame(1000, HEIGHT, -80);
-        const quietPeak = Math.max(...rowLuminance);
+    it('should keep brightness rising with level across every palette entry', () => {
+        // A heat map must never get darker as the level rises. The normalisation
+        // maps dB to one of 256 LUT entries; entry i is reached at the level
+        // -90 + i * 90 / 255, so stepping the level visits every entry, between
+        // stops as well as at them.
+        const entryCount = 256;
+        const peakLuminance = Array.from({ length: entryCount }, (_, index) => {
+            paintOneFrame(1000, HEIGHT, -90 + (index * 90) / (entryCount - 1));
+            return Math.max(...rowLuminance);
+        });
 
-        paintOneFrame(1000, HEIGHT, 0);
-        const loudPeak = Math.max(...rowLuminance);
-
-        expect(loudPeak).toBeGreaterThan(quietPeak);
+        for (let index = 1; index < entryCount; index++) {
+            expect(peakLuminance[index]).toBeGreaterThanOrEqual(peakLuminance[index - 1]!);
+        }
     });
 });

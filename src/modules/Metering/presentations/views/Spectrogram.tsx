@@ -90,8 +90,9 @@ const mixRgb = (from: Rgb, to: Rgb, amount: number): Rgb => ({
 
 /**
  * Builds the 256-entry RGB byte LUT from the screen palette: bed at 0, a
- * bed/trace midpoint at 0.3, trace at 0.5, then the meter safe, hot and lit
- * colours. Each entry interpolates linearly between its two neighbouring stops.
+ * bed/trace midpoint at 0.3, trace at 0.55, then meter hot and lit. Each entry
+ * interpolates linearly between its two neighbouring stops. The stops are
+ * luminance-monotonic, so a louder bin never paints darker.
  */
 const buildSpectrogramLut = (): Uint8ClampedArray => {
     const bed = parseHexColor(screenColor.bed());
@@ -99,9 +100,8 @@ const buildSpectrogramLut = (): Uint8ClampedArray => {
     const stops: RampStop[] = [
         { position: 0, color: bed },
         { position: 0.3, color: mixRgb(bed, trace, 0.5) },
-        { position: 0.5, color: trace },
-        { position: 0.68, color: parseHexColor(screenColor.meterSafe()) },
-        { position: 0.84, color: parseHexColor(screenColor.meterHot()) },
+        { position: 0.55, color: trace },
+        { position: 0.8, color: parseHexColor(screenColor.meterHot()) },
         { position: 1, color: parseHexColor(screenColor.lit()) },
     ];
 
