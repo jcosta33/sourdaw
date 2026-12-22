@@ -1266,7 +1266,7 @@ describe('branch edits across a reload', () => {
         ]);
     });
 
-    it("rolls a document transition back to the branch this tab holds, not another tab's unfinished fork", async () => {
+    it("recovers the root when a document transition fails, not giving it to another tab's unfinished fork", async () => {
         const { page, featureId } = await saveEditOnMainSinceItsSnapshot();
         const secondForkId = await dieMidFork(await reloadPage());
         // A dead tab's locks are released.
