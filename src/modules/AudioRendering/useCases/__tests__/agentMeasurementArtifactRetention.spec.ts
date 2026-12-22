@@ -24,7 +24,7 @@ function bufferOfBytes(byteSize: number): AudioBuffer {
 function bufferOfSamples(length: number, sample: (frame: number) => number): AudioBuffer {
     const buffer = new MockAudioBuffer({ length, numberOfChannels: 1, sampleRate: 100 });
     buffer.getChannelData(0).set(Array.from({ length }, (_unused, frame) => sample(frame)));
-    return buffer as unknown as AudioBuffer;
+    return buffer;
 }
 
 /** Quiet but for frames 500 to 800, or the same fraction of a shorter render. */
