@@ -175,3 +175,72 @@ describe('LUFSMeter — canvas backing follows the delivered box on resize', () 
         }
     });
 });
+
+const BAR_WIDTH_PX = 10;
+
+type DrawOp = { kind: 'fillRect'; x: number; width: number } | { kind: 'stroke'; dash: number[] };
+
+/** Renders one frame against a recording 2D context and returns the ops in paint order. */
+const drawFrame = (): { ops: DrawOp[]; shadowBlurWrites: number[] } => {
+    const ops: DrawOp[] = [];
+    const shadowBlurWrites: number[] = [];
+    let dash: number[] = [];
+    const context = {
+        fillStyle: '',
+        strokeStyle: '',
+        globalAlpha: 1,
+        lineWidth: 1,
+        font: '',
+        textAlign: 'left',
+        textBaseline: 'alphabetic',
+        setTransform: vi.fn(),
+        clearRect: vi.fn(),
+        beginPath: vi.fn(),
+        moveTo: vi.fn(),
+        lineTo: vi.fn(),
+        fillText: vi.fn(),
+        setLineDash: (segments: number[]) => {
+            dash = [...segments];
+        },
+        stroke: () => {
+            ops.push({ kind: 'stroke', dash });
+        },
+        fillRect: (x: number, _y: number, width: number) => {
+            ops.push({ kind: 'fillRect', x, width });
+        },
+        get shadowBlur(): number {
+            return 0;
+        },
+        set shadowBlur(value: number) {
+            shadowBlurWrites.push(value);
+        },
+    };
+    const originalGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = (() =>
+        context) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    try {
+        const { unmount } = render(<LUFSMeter />);
+        unmount();
+    } finally {
+        HTMLCanvasElement.prototype.getContext = originalGetContext;
+    }
+    return { ops, shadowBlurWrites };
+};
+
+describe('LUFSMeter — canvas painting', () => {
+    it('never writes shadowBlur while drawing', () => {
+        const { ops, shadowBlurWrites } = drawFrame();
+        expect(ops.length).toBeGreaterThan(0);
+        expect(shadowBlurWrites).toEqual([]);
+    });
+
+    it('strokes the dashed target line after the bars are painted', () => {
+        const { ops } = drawFrame();
+        const barIndices = ops.flatMap((op, index) =>
+            op.kind === 'fillRect' && op.width === BAR_WIDTH_PX ? [index] : []
+        );
+        const targetIndex = ops.findIndex((op) => op.kind === 'stroke' && op.dash.length === 2);
+        expect(barIndices.length).toBeGreaterThanOrEqual(3);
+        expect(targetIndex).toBeGreaterThan(Math.max(...barIndices));
+    });
+});
