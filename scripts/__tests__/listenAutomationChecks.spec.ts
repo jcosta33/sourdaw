@@ -4,13 +4,9 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { analyzeSignal } from '../listening/analyze.ts';
-import { measureAutomation } from '../listening/automationMetrics.ts';
-import { checkExpectations } from '../listening/checkExpectations.ts';
 import { measureClicks, measureDiscontinuities } from '../listening/clickMetrics.ts';
 import { writeWav } from '../listening/readWav.ts';
 import { analyzeCaptureFile, runListen } from '../listening/runListen.ts';
-import { parseScenario } from '../listening/scenario.ts';
 
 import { noise, SAMPLE_RATE, secondsToSample, sine } from './helpers/listenSignals.ts';
 
@@ -187,30 +183,14 @@ describe('windows that prove nothing never pass', () => {
         expect(result.message).toContain('frame');
     });
 
-    // Measured directly: the CLI's spectrogram renderer cannot draw a capture that holds NaN.
     it('fails a window holding a non-finite sample', () => {
         const signal = tone();
         signal[secondsToSample(1)] = Number.NaN;
-        const wav = { channels: [signal], length: signal.length, sampleRate: SAMPLE_RATE };
-        const parsed = parseScenario({
-            schema: 'sourdaw.listening-scenario/v1',
-            id: 'automation',
-            description: 'a non-finite sample inside a change window',
-            fixture: { kind: 'template', template: 'demo-amber-crumb' },
-            steps: EXPORT_STEPS,
-            expectations: [{ ...CHANGE, metric: 'levelDb', ...anyChange }],
-        });
-        if (!parsed.ok) {
-            throw new Error(parsed.errors.join('; '));
-        }
-        const report = analyzeSignal({ ...wav, inputPath: 'synthetic', inputSha256: '', title: null });
 
-        const [result] = checkExpectations(parsed.scenario, 'mix', report, {
-            automation: measureAutomation(wav, parsed.scenario, 'mix', undefined),
-        });
+        const result = judge([signal], { ...CHANGE, metric: 'levelDb', ...anyChange });
 
-        expect(result!.status).toBe('fail');
-        expect(result!.message).toContain('non-finite');
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('non-finite');
     });
 
     it.each(['levelDb', 'centroidOctaves'])('fails a %s step over digital silence', (metric) => {

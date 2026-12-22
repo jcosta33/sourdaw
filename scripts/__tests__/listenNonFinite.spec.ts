@@ -1,9 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { analyzeSignal, type ListenReport } from '../listening/analyze.ts';
 import { checkExpectations, nonFiniteResult, verdictExitCode } from '../listening/checkExpectations.ts';
 import { compareSignals } from '../listening/compareSignals.ts';
 import { amplitudeToDb } from '../listening/dsp.ts';
+import { writeWav } from '../listening/readWav.ts';
+import { runListen } from '../listening/runListen.ts';
 import { parseScenario, type Scenario } from '../listening/scenario.ts';
 
 import { noise, SAMPLE_RATE, secondsToSample, sine } from './helpers/listenSignals.ts';
@@ -144,5 +150,87 @@ describe('non-finite samples', () => {
 
         expect(failing).toMatchObject({ id: 'no-non-finite-samples', status: 'fail' });
         expect(verdictExitCode(failing === null ? [] : [failing])).toBe(1);
+    });
+});
+
+describe('listen command on a capture that holds non-finite samples', () => {
+    let work: string;
+
+    beforeEach(() => {
+        work = mkdtempSync(join(tmpdir(), 'listen-non-finite-'));
+        vi.spyOn(console, 'log').mockImplementation(() => undefined);
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        rmSync(work, { recursive: true, force: true });
+    });
+
+    const clean = () => noise(1, 0.3, 4);
+    const broken = () => withRun(clean(), 0.5, 200);
+
+    function writeCapture(name: string, signal: Float32Array): string {
+        const path = join(work, name);
+        writeFileSync(path, writeWav({ sampleRate: SAMPLE_RATE, channels: [signal], format: 'float32' }));
+        return path;
+    }
+
+    function run(capture: Float32Array, extra: string[] = []) {
+        const out = join(work, 'out');
+        const code = runListen([writeCapture('capture.wav', capture), '--out', out, ...extra]);
+        const written = existsSync(join(out, 'report.json'))
+            ? JSON.parse(readFileSync(join(out, 'report.json'), 'utf8'))
+            : null;
+        const images = ['spectrogram.png', 'difference-spectrogram.png'].filter((name) => existsSync(join(out, name)));
+        return { code, written, images };
+    }
+
+    it('draws the spectrogram and fails with no-non-finite-samples', () => {
+        const { code, written, images } = run(broken());
+
+        expect(code).toBe(1);
+        expect(written.expectations).toMatchObject([{ id: 'no-non-finite-samples', status: 'fail' }]);
+        expect(written.nonFinite.samples).toBe(200);
+        expect(images).toEqual(['spectrogram.png']);
+    });
+
+    it('draws both images and fails when the capture is compared with a reference', () => {
+        const { code, written, images } = run(broken(), ['--reference', writeCapture('reference.wav', clean())]);
+
+        expect(code).toBe(1);
+        expect(written.expectations).toMatchObject([{ id: 'no-non-finite-samples' }]);
+        expect(images).toEqual(['spectrogram.png', 'difference-spectrogram.png']);
+    });
+
+    it('draws both images and fails a null against a reference that holds NaN', () => {
+        const scenario = join(work, 'scenario.json');
+        writeFileSync(
+            scenario,
+            JSON.stringify({
+                ...BASE,
+                expectations: [
+                    { kind: 'null', id: 'repeatable', capture: 'live', reference: 'mix', maxResidualDb: -60 },
+                ],
+            })
+        );
+        const reference = writeCapture('reference.wav', broken());
+
+        const { code, written, images } = run(clean(), [
+            '--reference',
+            reference,
+            '--reference-capture',
+            'mix',
+            '--scenario',
+            scenario,
+            '--capture',
+            'live',
+        ]);
+
+        expect(code).toBe(1);
+        expect(written.expectations).toMatchObject([{ id: 'repeatable', status: 'fail' }]);
+        // The report still reads the raw reference, so no residual can pass as a number.
+        expect(written.comparison.nullResidualDb).toBeNull();
+        expect(images).toEqual(['spectrogram.png', 'difference-spectrogram.png']);
     });
 });
