@@ -26,7 +26,8 @@
  *
  * Runtime budget: the whole spec stays under about a minute on a laptop. Each pair renders one
  * 1.5 s pass-band sweep (shared with the imaging check) and, when downsampling, one 1.5 s alias
- * sweep; the converter evaluates a 128-tap kernel per output frame, which dominates the cost.
+ * sweep, plus the delivery rejection renders; the converter's windowed-sinc convolution (146 to 318
+ * taps per output frame, by rate pair) dominates the cost.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 
