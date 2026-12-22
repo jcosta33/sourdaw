@@ -384,22 +384,46 @@ describe('prepareCreativeInterpretationCatalog', () => {
             protectedIds: [],
         },
     ])('reads apostrophes in words as part of the word: $prompt', ({ prompt, selectedTrackId, protectedIds }) => {
-        const catalog = prepareCreativeInterpretationCatalog({
-            prompt,
-            context: projectWith(
-                [track('bass', 'Bass'), track('vocal', 'Vocal'), track('drums', 'Drums')],
-                selectedTrackId
-            ),
+        const context = projectWith(
+            [track('bass', 'Bass DI'), track('vocal', 'Vocal'), track('drums', 'Drums')],
+            selectedTrackId
+        );
+
+        const straight = prepareCreativeInterpretationCatalog({ prompt, context, projectRevision: REVISION });
+        const curly = prepareCreativeInterpretationCatalog({
+            prompt: prompt.replaceAll("'", '’'),
+            context,
             projectRevision: REVISION,
         });
 
-        expect(catalog.unresolvedExplicitReferences).toEqual([]);
-        expect(catalog.modes).not.toContain('unresolved');
+        expect({
+            unresolved: curly.unresolvedExplicitReferences,
+            modes: curly.modes,
+            targets: curly.targets,
+            constraints: curly.constraints,
+        }).toEqual({
+            unresolved: straight.unresolvedExplicitReferences,
+            modes: straight.modes,
+            targets: straight.targets,
+            constraints: straight.constraints,
+        });
+        expect(straight.unresolvedExplicitReferences).toEqual([]);
+        expect(straight.modes).toContain('edit');
         expect(
-            catalog.constraints.flatMap((constraint) =>
+            straight.constraints.flatMap((constraint) =>
                 constraint.kind === 'protect-object' ? [constraint.objectId] : []
             )
         ).toEqual(protectedIds);
+    });
+
+    it('keeps the selected Vocal as the target while the bass is left alone', () => {
+        const catalog = prepareCreativeInterpretationCatalog({
+            prompt: "Make it warmer, don't touch the bass, it's fine",
+            context: projectWith([track('bass', 'Bass DI'), track('vocal', 'Vocal'), track('drums', 'Drums')], 'vocal'),
+            projectRevision: REVISION,
+        });
+
+        expect(catalog.targets.map((target) => target.objectIds)).toEqual([['vocal']]);
     });
 
     it('reads no quoted name between two plural possessives', () => {
