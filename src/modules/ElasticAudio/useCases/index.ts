@@ -6,7 +6,7 @@ export { readClipTransientOnsets } from './elasticAudio/readClipTransientOnsets'
 export { detectTransientsForClip } from './elasticAudio/detectTransientsForClip';
 export { detectTransientsFromCommand } from './elasticAudio/detectTransientsFromCommand';
 export { describeTransientDetectionFailure } from './elasticAudio/describeTransientDetectionFailure';
-export { readProductTransientSourceLimitSeconds } from './elasticAudio/transientSourceLimits';
+export { readProductTransientSourceLimitSeconds } from './elasticAudio/readProductTransientSourceLimitSeconds';
 export { setElasticRootIdentityProvider } from './elasticAudio/setElasticRootIdentityProvider';
 export { markElasticDetectionComplete } from './elasticAudio/markElasticDetectionComplete';
 export { selectElasticMarkers } from './elasticAudio/selectElasticMarkers';

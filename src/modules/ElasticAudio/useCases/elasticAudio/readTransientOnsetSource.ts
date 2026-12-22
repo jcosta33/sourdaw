@@ -5,7 +5,8 @@ import { digest } from '#/utils/canonicalDigest';
 
 import { runTransientOnsetWorker } from '../../repositories/transientOnsetWorkerClient';
 
-import { MAX_SOURCE_SECONDS, transientSourceLimitSeconds } from './transientSourceLimits';
+import { MAX_SOURCE_SECONDS } from './transientSourceLimits';
+import { transientSourceLimitSeconds } from './transientSourceLimitSeconds';
 
 type SourceIdentity = {
     projectId: string;

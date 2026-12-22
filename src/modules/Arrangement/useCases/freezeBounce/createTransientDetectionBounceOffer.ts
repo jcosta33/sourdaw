@@ -8,8 +8,8 @@ import { TRACK_RENDER_CHANNEL_COUNT } from '#/utils/trackRenderChannelCount';
 
 import { trackStore } from '../../stores/trackStore';
 
-import { resolveBounceSpan } from './bounceTrack';
 import { AUTO_TAIL_SECONDS } from './renderOffline';
+import { resolveBounceSpan } from './resolveBounceSpan';
 
 /** The longest file a bounce renders that detection can still read. */
 function readLongestReadableBounceSeconds(): number {

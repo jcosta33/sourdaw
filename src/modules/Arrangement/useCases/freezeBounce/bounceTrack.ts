@@ -1,7 +1,7 @@
 import { captureAutomergeStorageTransactionScope } from '#/infra/store/storage/createAutomergeStorage';
 import { cacheAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { pushUndoEntry } from '#/modules/Command/useCases';
-import { DEFAULT_TEMPO_BPM, readBeatAtSamples, readSecondsAtBeat, transportStore } from '#/modules/Transport/stores';
+import { readBeatAtSamples, readSecondsAtBeat } from '#/modules/Transport/stores';
 import { type HandlerCommitValidation } from '#/utils/handlerContract';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -20,6 +20,7 @@ import { commitMixerAutomation, type CommittedMixerAutomation } from './commitMi
 import { detectSilentBake } from './detectSilentBake';
 import { renderTrackOffline, type RenderOfflineOptions, type RenderScheduleTally } from './renderOffline';
 import { resolveBouncedClipEndBeat } from './resolveBouncedClipEndBeat';
+import { resolveBounceSpan, type BounceSpan, type BounceTailHandling } from './resolveBounceSpan';
 
 /** Fader position of a track whose mixer moves now live in its bounced samples. */
 const COMMITTED_FADER_GAIN = 1;
@@ -48,7 +49,7 @@ export type BounceOptions = {
     includeSends: boolean;
     includeAutomation: boolean;
     normalization: 'off' | 'protection' | 'full';
-    tailHandling: 'auto' | 'manual' | 'off';
+    tailHandling: BounceTailHandling;
     destination: 'new-track' | 'replace';
     /**
      * Whether this bounce files its own callback undo entry. Defaults to `true`, because a
@@ -93,31 +94,6 @@ export type BounceOptions = {
     onCommitValidation?: (validation: HandlerCommitValidation) => void;
     withinOpenTransaction?: boolean;
 };
-
-type BounceSpan = {
-    startBeat: number;
-    endBeat: number;
-    finalEndBeat: number;
-};
-
-export function resolveBounceSpan(clips: readonly Clip[], tailHandling: BounceOptions['tailHandling']): BounceSpan {
-    let startBeat = Infinity;
-    let endBeat = -Infinity;
-    for (const clip of clips) {
-        if (clip.startBeat < startBeat) {
-            startBeat = clip.startBeat;
-        }
-        if (clip.endBeat > endBeat) {
-            endBeat = clip.endBeat;
-        }
-    }
-    let finalEndBeat = endBeat;
-    if (tailHandling === 'manual') {
-        const tempo = transportStore.value?.tempo ?? DEFAULT_TEMPO_BPM;
-        finalEndBeat += (5 * tempo) / 60;
-    }
-    return { startBeat, endBeat, finalEndBeat };
-}
 
 function resolveRenderOptions(
     options: BounceOptions,
