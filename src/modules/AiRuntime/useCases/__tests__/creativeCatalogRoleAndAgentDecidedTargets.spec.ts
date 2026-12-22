@@ -415,6 +415,335 @@ describe('creative catalog agent-decided targets', () => {
     });
 });
 
+const MIX_TRACK_NAMES = ['Drums', 'Bass', 'Vocals', 'Guitar', 'Master'];
+const EVERY_MIX_TRACK = MIX_TRACK_NAMES.map((name) => [`track-${name.toLowerCase()}`]);
+const EVERY_MIX_TRACK_BUT_BASS = EVERY_MIX_TRACK.filter(([id]) => id !== 'track-bass');
+
+/** The master beside one audio track per other name, Guitar selected and holding the only clip. */
+function mixContext(overrides: Partial<ProjectContext> = {}): ProjectContext {
+    const base = fixtureContext();
+    const tracks = MIX_TRACK_NAMES.map((name) => {
+        const id = `track-${name.toLowerCase()}`;
+        const kind = name === 'Master' ? 'master' : 'audio';
+        const riff = { id: 'clip-riff', name: 'Riff', type: 'audio' as const, startBeat: 0, endBeat: 4, noteCount: 0 };
+        const clips = [riff].filter(() => name === 'Guitar');
+        return {
+            ...base.tracks[0]!,
+            id,
+            name,
+            kind,
+            frozen: false,
+            clipCount: clips.length,
+            clips,
+            deviceCount: 0,
+            devices: [],
+            canonicalRole: getCanonicalTrackRole({
+                track: { id, name, kind, clips: [], devices: [] },
+            }),
+        };
+    });
+    return {
+        ...base,
+        tracks,
+        selectedTrackId: 'track-guitar',
+        selectedClipId: null,
+        selectedClipIds: [],
+        ...overrides,
+    };
+}
+
+describe('creative catalog whole-mix targets', () => {
+    it.each([
+        'make the mix warmer',
+        'make this mix warmer',
+        'make mix warmer',
+        'make the whole mix warmer',
+        'make the whole song brighter',
+        'make the entire project sound warmer',
+        'make the song feel dreamier',
+        'make the mix a bit brighter',
+        'make the mix airier',
+        'make the mix less muddy',
+        'make the mix more open',
+        'make the mix warmer and punchier',
+        'make the mix warmer and wider',
+        'make the mix warmer and a bit wider',
+        'make the mix warmer, please',
+        'please make the whole mix warmer',
+        'can you make the mix warmer?',
+        'can we make the mix warmer',
+        'could we make the mix warmer',
+    ])('offers every plannable track, not the selected one alone, for "%s"', (prompt) => {
+        const catalog = prepare(prompt, mixContext());
+
+        expect(provenances(catalog)).toEqual(['agent-decided']);
+        expect(targetIds(catalog)).toEqual(EVERY_MIX_TRACK);
+    });
+
+    it.each([
+        'make the whole mix warmer but leave the bass alone',
+        'make the mix warmer but leave the bass alone',
+        'make the mix warmer except the bass',
+    ])('offers every plannable track but the protected Bass for "%s"', (prompt) => {
+        const catalog = prepare(prompt, mixContext());
+
+        expect(provenances(catalog)).toEqual(['agent-decided']);
+        expect(targetIds(catalog)).toEqual(EVERY_MIX_TRACK_BUT_BASS);
+    });
+
+    it('offers every plannable track but a protected track of two words', () => {
+        const context = mixContext();
+        const tracks = context.tracks.map((track) => (track.name === 'Bass' ? { ...track, name: 'Bass DI' } : track));
+        const catalog = prepare('make the whole mix warmer but leave the Bass DI alone', { ...context, tracks });
+
+        expect(provenances(catalog)).toEqual(['agent-decided']);
+        expect(targetIds(catalog)).toEqual(EVERY_MIX_TRACK_BUT_BASS);
+    });
+
+    it('offers every plannable track but the Vocals the request keeps as they are', () => {
+        const catalog = prepare('make the mix punchier, keep the vocals as they are', mixContext());
+
+        expect(provenances(catalog)).toEqual(['agent-decided']);
+        expect(targetIds(catalog)).toEqual(EVERY_MIX_TRACK.filter(([id]) => id !== 'track-vocals'));
+    });
+
+    it("reads the song's bass as the Bass track it names", () => {
+        const catalog = prepare("make the song's bass louder", mixContext());
+
+        expect(provenances(catalog)).toEqual(['explicit-reference']);
+        expect(targetIds(catalog)).toEqual([['track-bass']]);
+    });
+
+    it.each([
+        'make the mix bus louder',
+        'make the mix sit better around it',
+        'make everything on it warmer',
+        'the mix is drowning it out',
+        'the mix is burying it, bring it up',
+        'the mix is dense, help it stand out',
+        'the mix is busy, give it some room',
+        'the mix is crowded, make it quieter',
+        'the mix is too busy. turn it down',
+        'the mix sounds great. make it warmer',
+        'the mix is dense, make what I have selected cut through',
+        'take everything off it',
+        'quantize everything it plays',
+        'make everything it plays softer',
+        'make everything about it bigger',
+        'match its level to the whole mix',
+        'bring its volume up to the whole mix',
+        'match volume to the whole mix',
+        'turn the mix up in the delay',
+        'push the mix to fully wet',
+        'turn the mix all the way up',
+        'fit the mix',
+        'support the song',
+        'make the mix wetter',
+        'make the mix louder than it',
+        'make the mix warmer around the solo',
+        'make everything louder than the solo',
+        'make everything warmer, selection only',
+        'make everything louder except solo',
+        'make the mix warmer? mute solo',
+        'make everything louder and solo quieter',
+        'make the mix quieter so solo stands out',
+        'make the mix louder, not really',
+        'make everything earlier',
+        'make everything warmer',
+        'make everything a bit warmer',
+        'make everything warmer except the bass',
+        'make everything more staccato',
+        'make everything more legato',
+        'make everything tighter',
+        'make everything softer',
+        'the mix is too muddy',
+        'warm up the mix',
+        'give the mix more punch',
+        'add warmth to the whole mix',
+        'I want the mix to be warmer',
+        'brighten the whole song',
+        'it sounds dull, make the whole mix warmer',
+        'clean up the low end of the entire mix',
+        'it sounds dull, make everything warmer',
+        'the whole mix needs more warmth',
+        'the mix needs to be warmer',
+        'the mix is muddy, clean it up',
+        'the mix sounds harsh. fix it',
+        'could you warm the mix up a bit',
+        'give the whole mix more punch',
+        'glue the mix together',
+        'make the whole mix warmer in the chorus',
+        'warm the whole mix, but not too much',
+        'make the mix sound like a rainy night',
+        'make the mix warmer without making it muddy',
+        'make the whole mix warmer, do not make it louder',
+        "I'd like the mix to be brighter",
+        'make it warmer',
+        'make it sit better in the mix',
+        'make it louder across the whole song',
+        'add some sparkle to the mix',
+        'bring out the low end of the mix',
+        'put more shimmer on the mix',
+        'turn it down to make the mix clearer',
+        'make the mix bus warmer',
+        'change the project tempo',
+        'change the song key',
+        'describe the project',
+        'explain everything',
+        'make the track warmer',
+        'make everything else warmer',
+        'make everything on the left warmer',
+        'make everything in the chorus warmer',
+        'make everything warmer in the chorus',
+        'make the selected track and the mix warmer',
+        'add a delay bus to the whole mix',
+        'turn up reverb mix',
+        'lower delay mix',
+        'mix the low end louder',
+        'in the chorus, make everything warmer',
+        'make everything warmer, in the chorus',
+        'make everything selected warmer',
+        'make everything I selected warmer',
+        'make everything that is selected warmer',
+        'make everything I highlighted warmer',
+        'make it quieter, the mix is getting crowded',
+        'turn it down. The song needs more space',
+        'warm up the solo but do not drown out the song',
+        'give the solo more presence without overpowering the mix',
+        'brighten without making the mix harsh',
+        'turn up the mix on the reverb',
+        'turn the mix down on the delay',
+        'turn up the mix knob',
+        'make the mix control higher',
+        'increase the mix on this delay',
+        'set the mix to 30%',
+        'make the solo fit the mix',
+        'make the hook match the song',
+        'make the song intro brighter',
+        'make the song chorus bigger',
+        'warm this up. the mix is too thin',
+        'do not make the mix louder, just add warmth',
+        'give the solo some room, the mix is busy',
+        'make this warmer, the song feels cold',
+        'help the solo stand out, the mix is dense',
+        'I love the mix. Make this brighter',
+        'the mix is great but make it brighter',
+        'automate the mix from dry to wet',
+        'match the solo to the whole mix',
+        'make the solo blend with the sound of the whole song',
+        'make the lead warmer than the whole mix',
+        'the lead is fighting the mix',
+        'raise the mix to 50 percent',
+        'keep the mix as it is and make this warmer',
+        'put the lead on top of the whole mix',
+    ])('keeps the selected track as the target of "%s"', (prompt) => {
+        const catalog = prepare(prompt, mixContext());
+
+        expect(provenances(catalog)).toEqual(['contextual-selection']);
+        expect(targetIds(catalog)).toEqual([['track-guitar']]);
+    });
+
+    /** The mix context with a device the user named Reverb on the selected Guitar. */
+    function reverbContext(): ProjectContext {
+        const context = mixContext();
+        const reverb = { id: 'device-reverb', name: 'Reverb', type: 'user-reverb', bypassed: false };
+        return {
+            ...context,
+            tracks: context.tracks.map((track) =>
+                track.name === 'Guitar' ? { ...track, deviceCount: 1, devices: [reverb] } : track
+            ),
+        };
+    }
+
+    it.each(['turn up the Reverb mix', 'turn up Reverb mix'])(
+        'keeps the selected track for "%s", whose mix is the named device\'s',
+        (prompt) => {
+            const catalog = prepare(prompt, reverbContext());
+
+            expect(provenances(catalog)).toEqual(['contextual-selection']);
+            expect(targetIds(catalog)).toEqual([['track-guitar']]);
+        }
+    );
+
+    it('still reads the whole mix beside a named device', () => {
+        expect(targetIds(prepare('make the whole mix warmer', reverbContext()))).toEqual(EVERY_MIX_TRACK);
+    });
+
+    it('leaves a request naming a family with no track as it was, beside a whole-mix phrase', () => {
+        const context = mixContext();
+        const withoutDrums = { ...context, tracks: context.tracks.filter((track) => track.name !== 'Drums') };
+        const prompt = 'make the drums and the whole mix warmer';
+
+        expect(targetIds(prepare(prompt, withoutDrums))).toEqual([['track-guitar']]);
+        expect(targetIds(prepare(prompt, { ...withoutDrums, selectedTrackId: null }))).toEqual([]);
+        expect(targetIds(prepare('make the whole mix warmer', withoutDrums))).toEqual(
+            EVERY_MIX_TRACK.filter(([id]) => id !== 'track-drums')
+        );
+    });
+
+    it('does not read "the master" as the whole mix', () => {
+        const context = mixContext();
+        const withoutMaster = { ...context, tracks: context.tracks.filter((track) => track.name !== 'Master') };
+
+        const named = prepare('make the master warmer', context);
+        expect(provenances(named)).toEqual(['explicit-reference']);
+        expect(targetIds(named)).toEqual([['track-master']]);
+        expect(targetIds(prepare('make the master warmer', withoutMaster))).toEqual([['track-guitar']]);
+    });
+
+    it.each(['make the Vocals warmer', 'make the Vocals warmer in the mix'])(
+        'keeps the named track of "%s", with a track or a clip selected',
+        (prompt) => {
+            const clipSelected = mixContext({ selectedClipId: 'clip-riff', selectedClipIds: ['clip-riff'] });
+
+            expect(targetIds(prepare(prompt, mixContext()))).toEqual([['track-vocals']]);
+            expect(targetIds(prepare(prompt, clipSelected))).toEqual([['track-vocals']]);
+        }
+    );
+
+    it('reads a selected clip as it reads a selected track', () => {
+        const clipSelected = mixContext({ selectedClipId: 'clip-riff', selectedClipIds: ['clip-riff'] });
+
+        expect(targetIds(prepare('make it warmer', clipSelected))).toEqual([['track-guitar'], ['clip-riff']]);
+        expect(targetIds(prepare('make the whole mix warmer', clipSelected))).toEqual(EVERY_MIX_TRACK);
+        expect(targetIds(prepare('make everything selected warmer', clipSelected))).toEqual([
+            ['track-guitar'],
+            ['clip-riff'],
+        ]);
+    });
+
+    it.each([
+        'make everything more staccato',
+        'make everything more legato',
+        'make everything tighter',
+        'make everything softer',
+    ])('offers the selected track and clip for "%s", whose everything is the clip\'s notes', (prompt) => {
+        const clipSelected = mixContext({ selectedClipId: 'clip-riff', selectedClipIds: ['clip-riff'] });
+        const catalog = prepare(prompt, clipSelected);
+
+        expect(provenances(catalog)).toEqual(['contextual-selection']);
+        expect(targetIds(catalog)).toEqual([['track-guitar'], ['clip-riff']]);
+    });
+
+    it('reaches every track for "make the mix tighter" with a clip selected', () => {
+        const clipSelected = mixContext({ selectedClipId: 'clip-riff', selectedClipIds: ['clip-riff'] });
+        const catalog = prepare('make the mix tighter', clipSelected);
+
+        expect(provenances(catalog)).toEqual(['agent-decided']);
+        expect(targetIds(catalog)).toEqual(EVERY_MIX_TRACK);
+    });
+
+    it.each(['make it warmer', 'make the mix warmer'])(
+        'offers every plannable track for "%s" when nothing is selected',
+        (prompt) => {
+            const catalog = prepare(prompt, mixContext({ selectedTrackId: null }));
+
+            expect(provenances(catalog)).toEqual(['agent-decided']);
+            expect(targetIds(catalog)).toEqual(EVERY_MIX_TRACK);
+        }
+    );
+});
+
 describe('creative target rank', () => {
     it('refuses a role-reference target the catalog published beside an explicit reference', () => {
         const prompt = 'make the kick punchier';
