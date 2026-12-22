@@ -4,7 +4,8 @@
  * Chromium has a Wayland display to pick and to run on.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { join } from 'node:path';
 
@@ -37,7 +38,10 @@ export type NestedCompositor = {
     readonly env: WaylandEnvironment;
     /** Everything Weston has written so far. */
     readonly output: () => string;
-    /** Ends the Weston process started here and removes its folder. Safe to call twice. */
+    /**
+     * Ends the Weston process started here and removes its folder. Safe to call
+     * twice. Until then, SIGINT or SIGTERM to this process does the same.
+     */
     readonly stop: () => Promise<void>;
 };
 
@@ -122,18 +126,56 @@ async function end(child: ChildProcess, watched: ReturnType<typeof watch>): Prom
     child.stderr?.destroy();
 }
 
+/**
+ * Runs `teardown` when the driver is interrupted or terminated, then lets the
+ * signal end the driver. While another listener remains, ending it is that
+ * listener's job: a second delivery would cut its own teardown short.
+ */
+function installTeardownOnSignals(teardown: () => void): () => void {
+    const signals = ['SIGINT', 'SIGTERM'] as const;
+    const remove = (): void => {
+        for (const signal of signals) {
+            process.off(signal, handle);
+        }
+    };
+    const handle = (signal: NodeJS.Signals): void => {
+        teardown();
+        remove();
+        if (process.listenerCount(signal) === 0) {
+            process.kill(process.pid, signal);
+        }
+    };
+    for (const signal of signals) {
+        process.on(signal, handle);
+    }
+    return remove;
+}
+
 export async function startNestedWaylandCompositor(options: CompositorOptions = {}): Promise<NestedCompositor> {
     const { command = { file: 'weston', args: [] }, readyTimeoutMs = READY_TIMEOUT_MS } = options;
+    let runtimeDir = '';
+    let child: ChildProcess | undefined;
+    const removeSignalTeardown = installTeardownOnSignals(() => {
+        // The driver is about to end, so there is no time for a graceful stop.
+        child?.kill('SIGKILL');
+        if (runtimeDir !== '') {
+            rmSync(runtimeDir, { recursive: true, force: true });
+        }
+    });
+    // Both calls are synchronous so that a signal cannot arrive between them and
+    // find a folder or a process the teardown does not know about.
     // mkdtemp creates the folder 0700, which Wayland requires of XDG_RUNTIME_DIR.
-    const runtimeDir = await mkdtemp(join(RUNTIME_ROOT, 'sd-wl-'));
-    const child = spawn(command.file, [...command.args, ...WESTON_ARGUMENTS], {
+    runtimeDir = mkdtempSync(join(RUNTIME_ROOT, 'sd-wl-'));
+    const spawned = spawn(command.file, [...command.args, ...WESTON_ARGUMENTS], {
         stdio: ['ignore', 'pipe', 'pipe'],
         env: { ...process.env, XDG_RUNTIME_DIR: runtimeDir },
     });
-    const watched = watch(child);
+    child = spawned;
+    const watched = watch(spawned);
     const stop = async (): Promise<void> => {
-        await end(child, watched);
+        await end(spawned, watched);
         await rm(runtimeDir, { recursive: true, force: true });
+        removeSignalTeardown();
     };
     const fail = async (reason: string): Promise<never> => {
         await stop();

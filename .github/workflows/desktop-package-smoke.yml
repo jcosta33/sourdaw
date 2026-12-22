@@ -26,7 +26,9 @@ on:
       - scripts/buildNativeAddon.ts
       - scripts/desktopLatencyDiagnostics.ts
       - scripts/desktopLatencyLaunch.ts
+      - scripts/desktopLatencyPlayStart.ts
       - scripts/desktopLatencyReadings.ts
+      - scripts/desktopLatencyRecord.ts
       - scripts/desktopLatencySleep.ts
       - scripts/desktopReleaseFile.ts
       - scripts/electronRuntimeContract.ts
