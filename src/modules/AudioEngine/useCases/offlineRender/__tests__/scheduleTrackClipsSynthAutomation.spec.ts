@@ -117,7 +117,7 @@ class FakeStereoPanner {
         graph.panners.push(this);
     }
     connect(destination: unknown) {
-        this.outputs.push(destination);
+        return this.outputs.push(destination);
     }
     disconnect() {}
 }

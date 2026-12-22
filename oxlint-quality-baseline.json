@@ -17033,7 +17033,7 @@
             "count": 1
         },
         "typescript/no-non-null-assertion": {
-            "count": 4
+            "count": 3
         }
     },
     "src/modules/Transport/useCases/scheduling/applyAutomation/reconcileVcaRuntimeGain.ts": {
