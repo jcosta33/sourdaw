@@ -706,11 +706,11 @@ describe('Yeast project-only mutations through registered actions', () => {
         await redo();
         expect(currentTrack().devices.map((device) => device.id)).toEqual(['eq', 'yeast', 'synth']);
 
-        const moveSynthToEnd = compileReorderDevicesAction(track.id, 'synth', 'eq');
-        if (!moveSynthToEnd) {
+        const moveSynthToStart = compileReorderDevicesAction(track.id, 'synth', 'eq');
+        if (!moveSynthToStart) {
             throw new Error('Expected a legal reorder moving Synth past Yeast');
         }
-        await expect(executeAppAction(moveSynthToEnd)).resolves.toBeUndefined();
+        await expect(executeAppAction(moveSynthToStart)).resolves.toBeUndefined();
         expect(currentTrack().devices.map((device) => device.id)).toEqual(['synth', 'eq', 'yeast']);
         await undo();
         expect(currentTrack().devices.map((device) => device.id)).toEqual(['eq', 'yeast', 'synth']);
