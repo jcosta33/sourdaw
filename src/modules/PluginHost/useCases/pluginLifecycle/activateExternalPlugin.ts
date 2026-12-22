@@ -1,6 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
 import { notifyUser } from '#/utils/Notification/notifyUser';
-import { parsePortablePluginId } from '#/utils/parsePortablePluginId';
 
 import { type PluginInstance } from '../../repositories/pluginBridge/types';
 import {
@@ -39,7 +38,8 @@ import {
     loadedExternalInstancePortableIds,
     loadedExternalInstances,
 } from './loadedExternalInstances';
-import { loadPlugin, SUPERSEDED_HOSTED_ACTIVATION } from './loadPlugin';
+import { loadOrTakeHeldInstance } from './loadOrTakeHeldInstance';
+import { type loadPlugin, SUPERSEDED_HOSTED_ACTIVATION } from './loadPlugin';
 import { markExternalPluginRestoreFailure } from './markExternalPluginRestoreFailure';
 import { pendingKeyedUnloadGenerations, pendingKeyedUnloads } from './pendingKeyedUnloads';
 import { PENDING_UNLOAD_WAIT_TIMEOUT_MS } from './pendingUnloadWaitTimeout';
@@ -87,41 +87,6 @@ const NO_ENGINE_MESSAGE = 'Loaded without a running native engine — this plugi
 
 function isRestoreFailure(outcome: ExternalPluginActivationResult | undefined): boolean {
     return outcome?.status === 'failed' && outcome.stage === 'restore';
-}
-
-/** The instance an overtaken load left, else a fresh load. */
-async function loadOrTakeHeldInstance(
-    pluginId: string,
-    instanceId: string,
-    heldInstance: PluginInstance | null,
-    identity: ActivationLoadIdentity,
-    readRetryId: (error: unknown) => string | undefined
-): Promise<PluginInstance> {
-    if (heldInstance !== null) {
-        return heldInstance;
-    }
-    return loadPlugin(pluginId, instanceId, identity, readRetryId);
-}
-
-/**
- * With no scanned row, the saved id is a path hash that stops resolving when the
- * plugin moves, so a refused load is asked for once more by descriptor id. A
- * removal or rebuild admitted meanwhile owns the instance, and a second load
- * would queue behind it and leave a plugin nothing holds.
- */
-function readSecondLoadId(
-    { pluginId, instanceId, portableId }: ActivateExternalPluginInput,
-    load: DevicePluginLoad,
-    attempt: ActivationAttempt
-): string | undefined {
-    const descriptorId = parsePortablePluginId(portableId)?.descriptorId;
-    if (load.isScanned || descriptorId === pluginId) {
-        return undefined;
-    }
-    if (pendingKeyedUnloads.has(instanceId) || !attempt.isCurrentActivation()) {
-        return undefined;
-    }
-    return descriptorId;
 }
 
 /** Publish what a loaded instance reports about itself; answers the pending attachment when no engine took it. */
@@ -512,17 +477,18 @@ async function runActivation(
         const target = heldLoad ?? resolved;
         let loadPluginId = target.loadPluginId;
         let instance: PluginInstance;
-        const retryBySecondId = (error: unknown): string | undefined => {
-            const secondLoadId = readSecondLoadId(input, resolved, attempt);
-            if (secondLoadId !== undefined) {
-                logger.warn(`External plugin ${pluginId} did not load by its saved id: ${String(error)}`);
-                loadPluginId = secondLoadId;
-            }
-            return secondLoadId;
-        };
+        function useSecondLoadId(secondLoadId: string): void {
+            loadPluginId = secondLoadId;
+        }
         try {
-            const held = heldLoad?.instance ?? null;
-            instance = await loadOrTakeHeldInstance(loadPluginId, instanceId, held, identity, retryBySecondId);
+            instance = await loadOrTakeHeldInstance({
+                device: input,
+                load: resolved,
+                heldInstance: heldLoad?.instance ?? null,
+                identity,
+                isCurrentActivation: attempt.isCurrentActivation,
+                onSecondLoadId: useSecondLoadId,
+            });
         } catch (error) {
             return settleRefusedDeviceLoad(input, attempt, resolved, error);
         }
