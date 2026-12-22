@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
 import { type ReactElement } from 'react';
+
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
