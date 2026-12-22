@@ -124,10 +124,9 @@ type RunProjectLoadTransactionOutput = ProjectLoadTransaction;
 
 async function prepareProjectTransition(
     transitionId: number,
-    yieldToInFlight: boolean,
     ticket: ProjectTransitionTicketState,
     revocation: AbortController,
-    keepsCollaborationSession: boolean
+    { yieldToInFlight, keepsCollaborationSession }: { yieldToInFlight: boolean; keepsCollaborationSession: boolean }
 ): Promise<boolean> {
     if (ticket.abandoned) {
         releasePreparingCount(ticket);
@@ -193,13 +192,10 @@ export function runProjectLoadTransaction({
 
     return {
         prepare: () => {
-            ticket.preparation ??= prepareProjectTransition(
-                transitionId,
+            ticket.preparation ??= prepareProjectTransition(transitionId, ticket, revocation, {
                 yieldToInFlight,
-                ticket,
-                revocation,
-                keepsCollaborationSession
-            );
+                keepsCollaborationSession,
+            });
             return ticket.preparation;
         },
         activate: () => {

@@ -26,6 +26,14 @@ function captureCurrentView(): ProjectWorkingView | null {
     return captureProjectWorkingView({ workspace, timeline });
 }
 
+/**
+ * An ordinary project open leaves the session first, so a session still
+ * enabled at a switch means the join made it and the panel reports it.
+ */
+function readKeptCollaborationPanelOpen(): boolean {
+    return collaborationStore.value?.isEnabled === true && workspaceStore.value?.collaborationPanelOpen === true;
+}
+
 export function initProjectWorkingViewPersistence(): () => void {
     let activeProjectId: string | null = null;
     let transitionKey: string | null = null;
@@ -102,10 +110,7 @@ export function initProjectWorkingViewPersistence(): () => void {
         flushActiveProject();
         activeProjectId = null;
         durableView = null;
-        // An ordinary project open leaves the session first, so a session still
-        // enabled here means the join made this switch and the panel reports it.
-        const collaborationPanelOpen =
-            collaborationStore.value?.isEnabled === true && workspaceStore.value?.collaborationPanelOpen === true;
+        const collaborationPanelOpen = readKeptCollaborationPanelOpen();
         resetSessionView(collaborationPanelOpen);
 
         if (disposed || project?.loading !== false || !settledProjectId) {

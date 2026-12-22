@@ -305,8 +305,8 @@ async function createHostThenOwn(input: CreateHostThenOwnInput = {}) {
     const hostId = await createProject('Host', HOST_CREATED_AT);
     await input.seedHost?.();
     runtime.storage.flushAutomergeStorageWrites();
-    if (input.saveHost) {
-        expect(await runtime.project.saveProject()).toBe(true);
+    if (input.saveHost && !(await runtime.project.saveProject())) {
+        throw new Error('Expected the host project to be saved');
     }
     const root = runtime.crdt.getCrdtDoc(runtime.crdt.DOC_PREFIX_ROOT);
     if (!root) {
@@ -341,10 +341,10 @@ async function savedProject(key: string) {
     if (json === null) {
         return null;
     }
-    const data = JSON.parse(json) as {
+    const data: {
         meta: { name: string };
         arrangement: { tracks: { name: string; clips: unknown[] }[] };
-    };
+    } = JSON.parse(json);
     return {
         name: data.meta.name,
         trackNames: data.arrangement.tracks.map((track) => track.name),

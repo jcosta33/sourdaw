@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { isSameAsOpenProject } from '../isSameAsOpenProject';
 import { type HydratableProjectData } from '../isHydratableProjectData';
+import { isSameAsOpenProject } from '../isSameAsOpenProject';
 
 const mocks = vi.hoisted(() => ({ buildProjectData: vi.fn() }));
 

@@ -71,6 +71,214 @@ function announceOpenedProject({ ownProjectSaved }: OpenedShared): void {
     notifyUser(ownProjectSaved ? `${entered} Your own project was saved and is in Recent.` : entered, 'info');
 }
 
+type HostProjectJoin = {
+    readonly owner: SessionOwner;
+    readonly hostPeerId: PeerId;
+    readonly joinAttempt: number;
+    readonly holding: ReturnType<typeof createHostProjectHolding>;
+    /** Everything the holding document does not take, in arrival order. */
+    readonly kept: { peerId: PeerId; message: PeerMessage }[];
+    phase: JoinPhase;
+};
+
+function isCurrent({ joinAttempt, owner }: HostProjectJoin): boolean {
+    return joinAttemptAuthority.isCurrent(joinAttempt) && runtime.canWrite(owner);
+}
+
+/** Leave a join that will not go live. Does nothing once something newer owns the session. */
+async function endJoin(join: HostProjectJoin, reason: string | null, { notify }: { notify: boolean }): Promise<void> {
+    await runtime.runLifecycle(async () => {
+        if (!isCurrent(join)) {
+            return;
+        }
+        join.phase = 'ended';
+        const peerManager = join.owner.peerManager;
+        const localPeerId = collaborationStore.value?.localPeerId ?? '';
+        if (peerManager) {
+            await Promise.all(
+                peerManager.getConnectedPeerIds().map((peerId) =>
+                    peerManager
+                        .sendCrdtSyncBuffered({ peerId, message: { type: 'peer-leave', peerId: localPeerId } })
+                        .catch((error: unknown) => {
+                            logger.warn('[Collaboration] Failed to tell a peer the join ended:', error);
+                        })
+                )
+            );
+        }
+        runtime.cleanup(join.owner);
+        collaborationStore.set({
+            isEnabled: false,
+            sessionId: null,
+            localPeerId: null,
+            localName: '',
+            localColor: '',
+            isHost: false,
+            peers: [],
+            connectionStatus: reason === null ? 'disconnected' : 'error',
+            error: reason,
+            quarantinedPeerIds: [],
+        });
+        if (reason !== null && notify) {
+            notifyUser(reason, 'error');
+        }
+        await runtime.settleRetainedTeardown();
+    });
+}
+
+function departedHostRemoval({ phase }: HostProjectJoin): (() => void) | null {
+    return typeof phase === 'object' ? phase.removeDepartedHost : null;
+}
+
+async function startLiveSession(join: HostProjectJoin): Promise<void> {
+    if (!isCurrent(join)) {
+        return;
+    }
+    const { owner, hostPeerId } = join;
+    const automergeSync = runtime.startSubsystems(owner, collaborationAssetOwnership.getOwnerId());
+    runtime.startPlayheadBroadcast();
+    const { document, syncState } = join.holding.read();
+    automergeSync.adoptPeer({ peerId: hostPeerId, syncState, receivedRoot: document });
+    await runtime.startBranchSync(false);
+    if (!isCurrent(join)) {
+        return;
+    }
+    const removeDepartedHost = departedHostRemoval(join);
+    join.phase = 'live';
+    owner.receiver = null;
+    // Applied while a departed host is still listed, so they count as the host's.
+    for (const delivery of join.kept.splice(0)) {
+        runtime.handlePeerMessage(owner, delivery);
+    }
+    if (removeDepartedHost) {
+        removeDepartedHost();
+        runtime.endSessionAfterHostDeparture();
+        return;
+    }
+    const hostConnected = owner.peerManager?.getConnectedPeerIds().includes(hostPeerId) ?? false;
+    collaborationStore.update((state) =>
+        state ? { ...state, connectionStatus: hostConnected ? 'connected' : 'disconnected' } : state
+    );
+}
+
+/**
+ * Say that the open project was replaced, however the join ends. Runs inside
+ * the go-live lifecycle step, so a Leave queued behind it speaks second.
+ */
+function reportOpenedProject(join: HostProjectJoin, shared: OpenedShared, received: Doc<unknown>): void {
+    if (!isOpenProject(received)) {
+        return;
+    }
+    if (isCurrent(join)) {
+        runtime.state.openedSharedProject = shared;
+    }
+    announceOpenedProject(shared);
+}
+
+/** `shared` is `null` when the open project was not replaced. */
+function goLive(join: HostProjectJoin, shared: OpenedShared | null, received: Doc<unknown>): Promise<void> {
+    join.phase = 'going-live';
+    return runtime.runLifecycle(async () => {
+        try {
+            await startLiveSession(join);
+        } finally {
+            if (shared) {
+                reportOpenedProject(join, shared, received);
+            }
+        }
+    });
+}
+
+/** Replace the open project with the host's. Returns `null` when there is nothing to go live with. */
+async function openHostProject(join: HostProjectJoin, received: Doc<unknown>): Promise<OpenedShared | null> {
+    const outcome = await sharedProjectOpening.openSharedProject({
+        document: save(sanitizeIncomingCrdtDocument(received)),
+        shouldContinue: () => isCurrent(join),
+    });
+    if (outcome === 'stayed' || outcome === 'superseded') {
+        await endJoin(join, null, { notify: false });
+        return null;
+    }
+    if (outcome === 'failed') {
+        // The opener has already told the user; only the panel still needs it.
+        await endJoin(join, COULD_NOT_OPEN_MESSAGE, { notify: false });
+        return null;
+    }
+    if (!isOpenProject(received)) {
+        logger.warn('[Collaboration] The opened project is not the one the host sent');
+        await endJoin(join, COULD_NOT_OPEN_MESSAGE, { notify: true });
+        return null;
+    }
+    return { ownProjectSaved: outcome === 'opened' };
+}
+
+/** Act on the host's complete root: merge it or open it, then go live. */
+async function settle(join: HostProjectJoin): Promise<void> {
+    flushAutomergeStorageWrites();
+    const received = join.holding.read().document;
+    const open = getCrdtDoc(DOC_PREFIX_ROOT);
+    const isRejoin = open !== undefined && areCopiesOfOneProject(open, received);
+    let shared: OpenedShared | null = null;
+    if (!isRejoin) {
+        shared = await openHostProject(join, received);
+        if (!shared) {
+            return;
+        }
+    }
+    try {
+        await goLive(join, shared, received);
+    } catch (error) {
+        logger.warn('[Collaboration] Failed to start the joined session:', error);
+        await endJoin(join, COULD_NOT_START_MESSAGE, { notify: true });
+    }
+}
+
+function reportSettleFailure(error: unknown): void {
+    logger.warn('[Collaboration] Failed to end the join:', error);
+}
+
+function receiveDelivery(join: HostProjectJoin, { peerId, message }: { peerId: PeerId; message: PeerMessage }): void {
+    if (message.type !== 'crdt-sync') {
+        return;
+    }
+    if (join.phase !== 'receiving' || peerId !== join.hostPeerId || message.docId !== DOC_PREFIX_ROOT) {
+        join.kept.push({ peerId, message });
+        return;
+    }
+    join.holding.receive(message.data);
+    if (!join.holding.isComplete()) {
+        return;
+    }
+    join.phase = 'opening';
+    void settle(join)
+        .catch(async (error: unknown) => {
+            logger.warn('[Collaboration] Failed to open the shared project:', error);
+            await endJoin(join, COULD_NOT_OPEN_MESSAGE, { notify: true });
+        })
+        .catch(reportSettleFailure);
+}
+
+function hostConnected(join: HostProjectJoin, peerId: PeerId): void {
+    if (peerId === join.hostPeerId && join.phase === 'receiving') {
+        join.holding.start();
+    }
+}
+
+function hostLost(join: HostProjectJoin, removeHost: () => void): void {
+    if (join.phase === 'going-live') {
+        join.phase = { removeDepartedHost: removeHost };
+        return;
+    }
+    if (typeof join.phase === 'object') {
+        return;
+    }
+    removeHost();
+    if (join.phase === 'live' || join.phase === 'ended') {
+        return;
+    }
+    const message = join.phase === 'receiving' ? HOST_LOST_WHILE_RECEIVING_MESSAGE : HOST_LOST_WHILE_OPENING_MESSAGE;
+    void endJoin(join, message, { notify: true }).catch(reportSettleFailure);
+}
+
 /**
  * Carry a joiner from its first connection to a live session. The host's root
  * is received apart from the open project. A copy of the open project is merged
@@ -86,206 +294,19 @@ export function receiveHostProject({
     hostPeerId: PeerId;
     joinAttempt: number;
 }): SessionReceiver {
-    const holding = createHostProjectHolding((message) =>
-        owner.peerManager?.sendCrdtSync({ peerId: hostPeerId, message })
-    );
-    /** Everything the holding document does not take, in arrival order. */
-    const kept: { peerId: PeerId; message: PeerMessage }[] = [];
-    let phase: JoinPhase = 'receiving';
-
-    function isCurrent(): boolean {
-        return joinAttemptAuthority.isCurrent(joinAttempt) && runtime.canWrite(owner);
-    }
-
-    /** Leave a join that will not go live. Does nothing once something newer owns the session. */
-    async function endJoin(reason: string | null, { notify }: { notify: boolean }): Promise<void> {
-        await runtime.runLifecycle(async () => {
-            if (!isCurrent()) {
-                return;
-            }
-            phase = 'ended';
-            const peerManager = owner.peerManager;
-            const localPeerId = collaborationStore.value?.localPeerId ?? '';
-            if (peerManager) {
-                await Promise.all(
-                    peerManager
-                        .getConnectedPeerIds()
-                        .map((peerId) =>
-                            peerManager
-                                .sendCrdtSyncBuffered({ peerId, message: { type: 'peer-leave', peerId: localPeerId } })
-                                .catch(() => undefined)
-                        )
-                );
-            }
-            runtime.cleanup(owner);
-            collaborationStore.set({
-                isEnabled: false,
-                sessionId: null,
-                localPeerId: null,
-                localName: '',
-                localColor: '',
-                isHost: false,
-                peers: [],
-                connectionStatus: reason === null ? 'disconnected' : 'error',
-                error: reason,
-                quarantinedPeerIds: [],
-            });
-            if (reason !== null && notify) {
-                notifyUser(reason, 'error');
-            }
-            await runtime.settleRetainedTeardown();
-        });
-    }
-
-    function departedHostRemoval(): (() => void) | null {
-        return typeof phase === 'object' ? phase.removeDepartedHost : null;
-    }
-
-    async function startLiveSession(): Promise<void> {
-        if (!isCurrent()) {
-            return;
-        }
-        const automergeSync = runtime.startSubsystems(owner, collaborationAssetOwnership.getOwnerId());
-        runtime.startPlayheadBroadcast();
-        const { document, syncState } = holding.read();
-        automergeSync.adoptPeer({ peerId: hostPeerId, syncState, receivedRoot: document });
-        await runtime.startBranchSync(false);
-        if (!isCurrent()) {
-            return;
-        }
-        const removeDepartedHost = departedHostRemoval();
-        phase = 'live';
-        owner.receiver = null;
-        // Applied while a departed host is still listed, so they count as the host's.
-        for (const delivery of kept.splice(0)) {
-            runtime.handlePeerMessage(owner, delivery);
-        }
-        if (removeDepartedHost) {
-            removeDepartedHost();
-            runtime.endSessionAfterHostDeparture();
-            return;
-        }
-        const hostConnected = owner.peerManager?.getConnectedPeerIds().includes(hostPeerId) ?? false;
-        collaborationStore.update((state) =>
-            state ? { ...state, connectionStatus: hostConnected ? 'connected' : 'disconnected' } : state
-        );
-    }
-
-    /**
-     * Say that the open project was replaced, however the join ends. Runs inside
-     * the go-live lifecycle step, so a Leave queued behind it speaks second.
-     */
-    function reportOpenedProject(shared: OpenedShared, received: Doc<unknown>): void {
-        if (!isOpenProject(received)) {
-            return;
-        }
-        if (isCurrent()) {
-            runtime.state.openedSharedProject = shared;
-        }
-        announceOpenedProject(shared);
-    }
-
-    /** `shared` is `null` when the open project was not replaced. */
-    function goLive(shared: OpenedShared | null, received: Doc<unknown>): Promise<void> {
-        phase = 'going-live';
-        return runtime.runLifecycle(async () => {
-            try {
-                await startLiveSession();
-            } finally {
-                if (shared) {
-                    reportOpenedProject(shared, received);
-                }
-            }
-        });
-    }
-
-    /** Replace the open project with the host's. Returns `null` when there is nothing to go live with. */
-    async function openHostProject(received: Doc<unknown>): Promise<OpenedShared | null> {
-        const outcome = await sharedProjectOpening.openSharedProject({
-            document: save(sanitizeIncomingCrdtDocument(received)),
-            shouldContinue: isCurrent,
-        });
-        if (outcome === 'stayed' || outcome === 'superseded') {
-            await endJoin(null, { notify: false });
-            return null;
-        }
-        if (outcome === 'failed') {
-            // The opener has already told the user; only the panel still needs it.
-            await endJoin(COULD_NOT_OPEN_MESSAGE, { notify: false });
-            return null;
-        }
-        if (!isOpenProject(received)) {
-            logger.warn('[Collaboration] The opened project is not the one the host sent');
-            await endJoin(COULD_NOT_OPEN_MESSAGE, { notify: true });
-            return null;
-        }
-        return { ownProjectSaved: outcome === 'opened' };
-    }
-
-    async function settle(): Promise<void> {
-        flushAutomergeStorageWrites();
-        const received = holding.read().document;
-        const open = getCrdtDoc(DOC_PREFIX_ROOT);
-        const isRejoin = open !== undefined && areCopiesOfOneProject(open, received);
-        let shared: OpenedShared | null = null;
-        if (!isRejoin) {
-            shared = await openHostProject(received);
-            if (!shared) {
-                return;
-            }
-        }
-        try {
-            await goLive(shared, received);
-        } catch (error) {
-            logger.warn('[Collaboration] Failed to start the joined session:', error);
-            await endJoin(COULD_NOT_START_MESSAGE, { notify: true });
-        }
-    }
-
-    function reportSettleFailure(error: unknown): void {
-        logger.warn('[Collaboration] Failed to end the join:', error);
-    }
-
+    const join: HostProjectJoin = {
+        owner,
+        hostPeerId,
+        joinAttempt,
+        holding: createHostProjectHolding((message) =>
+            owner.peerManager?.sendCrdtSync({ peerId: hostPeerId, message })
+        ),
+        kept: [],
+        phase: 'receiving',
+    };
     return {
-        receive({ peerId, message }) {
-            if (message.type !== 'crdt-sync') {
-                return;
-            }
-            if (phase !== 'receiving' || peerId !== hostPeerId || message.docId !== DOC_PREFIX_ROOT) {
-                kept.push({ peerId, message });
-                return;
-            }
-            holding.receive(message.data);
-            if (!holding.isComplete()) {
-                return;
-            }
-            phase = 'opening';
-            void settle()
-                .catch(async (error: unknown) => {
-                    logger.warn('[Collaboration] Failed to open the shared project:', error);
-                    await endJoin(COULD_NOT_OPEN_MESSAGE, { notify: true });
-                })
-                .catch(reportSettleFailure);
-        },
-        hostConnected(peerId) {
-            if (peerId === hostPeerId && phase === 'receiving') {
-                holding.start();
-            }
-        },
-        hostLost(removeHost) {
-            if (phase === 'going-live') {
-                phase = { removeDepartedHost: removeHost };
-                return;
-            }
-            if (typeof phase === 'object') {
-                return;
-            }
-            removeHost();
-            if (phase === 'live' || phase === 'ended') {
-                return;
-            }
-            const message = phase === 'receiving' ? HOST_LOST_WHILE_RECEIVING_MESSAGE : HOST_LOST_WHILE_OPENING_MESSAGE;
-            void endJoin(message, { notify: true }).catch(reportSettleFailure);
-        },
+        receive: (delivery) => receiveDelivery(join, delivery),
+        hostConnected: (peerId) => hostConnected(join, peerId),
+        hostLost: (removeHost) => hostLost(join, removeHost),
     };
 }

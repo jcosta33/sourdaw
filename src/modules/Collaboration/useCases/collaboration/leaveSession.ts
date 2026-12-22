@@ -61,10 +61,18 @@ export async function leaveSession({
             error: null,
             quarantinedPeerIds: [],
         });
-        if (openedShared && announceKeptProject) {
-            const left = `You left the session. "${projectStore.value?.name ?? ''}" is still open here.`;
-            notifyUser(openedShared.ownProjectSaved ? `${left} Your own project is in Recent.` : left, 'info');
-        }
+        announceSharedProjectKept(openedShared, announceKeptProject);
         await runtime.settleRetainedTeardown();
     });
+}
+
+/** Say that the host's project stays open after leaving, when the join had opened it. */
+function announceSharedProjectKept(
+    openedShared: typeof runtime.state.openedSharedProject,
+    announceKeptProject: boolean
+): void {
+    if (openedShared && announceKeptProject) {
+        const left = `You left the session. "${projectStore.value?.name ?? ''}" is still open here.`;
+        notifyUser(openedShared.ownProjectSaved ? `${left} Your own project is in Recent.` : left, 'info');
+    }
 }

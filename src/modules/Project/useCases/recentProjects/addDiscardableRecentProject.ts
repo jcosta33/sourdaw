@@ -15,7 +15,7 @@ function discardEntry(key: string, dropped: ReturnType<typeof getRecentProjects>
         recentProjectsStorage.set([...current, ...missing.slice(0, room)]);
         recentProjectChanges.notify();
     } catch (error) {
-        logger.warn(`Failed to remove from recent projects: ${error}`);
+        logger.warn(`Failed to remove from recent projects: ${String(error)}`);
     }
 }
 

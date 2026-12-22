@@ -3,13 +3,9 @@ import { countSettledTakes, isTransportIdle } from '#/modules/Transport/useCases
 import { projectStore } from '../../../stores/projectStore';
 
 import { hasOtherBranches } from './hasOtherBranches';
+import { otherBranchesNotice } from './otherBranchesNotice';
 import { type OutgoingProjectDisposition } from './replaceCrdtProjectWithTransportStopped';
 import { retainedProjectTransition } from './retainedProjectTransition';
-
-export function otherBranchesNotice(): string {
-    const name = projectStore.value?.name ?? 'this project';
-    return `Joining would delete the other branches of "${name}". Switch to Main, merge what you want to keep, then delete the other branches, or join from another project.`;
-}
 
 /**
  * Tell whether the open project is still what the join saved, up to the switch itself.

@@ -118,9 +118,16 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
             await operation({
                 persistCurrentProject: (expectedRootHeads) => {
                     const durable = { write: 'noop', authority: { epoch: 'test', revision: 1, rootLineage: 'main' } };
-                    result = expectedRootHeads
-                        ? { status: 'settled', mode: 'exact', expectedRootHeads: [...expectedRootHeads], durable }
-                        : { status: 'settled', mode: 'ordinary', durable };
+                    if (expectedRootHeads) {
+                        result = {
+                            status: 'settled',
+                            mode: 'exact',
+                            expectedRootHeads: [...expectedRootHeads],
+                            durable,
+                        };
+                    } else {
+                        result = { status: 'settled', mode: 'ordinary', durable };
+                    }
                     return Promise.resolve(result);
                 },
             });
@@ -317,11 +324,12 @@ function changeHashes(document: Doc<Root>): string[] {
 }
 
 function headsNamedToTheHost(): string[] {
-    return wire.sent.flatMap((message) =>
-        message.type === 'crdt-sync' && message.docId === 'root'
-            ? decodeSyncMessage(base64ToBytes(message.data)).heads.map(String)
-            : []
-    );
+    return wire.sent.flatMap((message) => {
+        if (message.type === 'crdt-sync' && message.docId === 'root') {
+            return decodeSyncMessage(base64ToBytes(message.data)).heads.map(String);
+        }
+        return [];
+    });
 }
 
 describe('joining with a project already open', () => {

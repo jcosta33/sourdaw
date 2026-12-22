@@ -15,7 +15,8 @@ import { type HydratableProjectData } from './isHydratableProjectData';
 function projectContent({ audioBuffers: _audio, meta, ...content }: ProjectData | HydratableProjectData): string {
     const { projectId: _projectId, createdAt: _createdAt, updatedAt: _updatedAt, ...namedMeta } = meta;
     // Through JSON first, as a stored snapshot has been: it drops keys that hold `undefined`.
-    const serialized: unknown = JSON.parse(JSON.stringify({ ...content, meta: namedMeta }));
+    const json = JSON.stringify({ ...content, meta: namedMeta });
+    const serialized: unknown = JSON.parse(json);
     return canonicalJson(serialized);
 }
 
