@@ -171,6 +171,7 @@ vi.mock('#/modules/Routing/useCases', async (importOriginal) => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
         isNativeProgrammeOutputOwned: () => false,
         requestNativeLiveClipMove: vi.fn(),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),

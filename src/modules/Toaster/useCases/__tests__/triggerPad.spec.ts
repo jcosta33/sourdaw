@@ -98,4 +98,20 @@ describe('pads played by hand under solo', () => {
 
         expect(noteOn).toHaveBeenCalledTimes(hits);
     });
+
+    it('stops a running repeat while another pad is soloed and resumes it when the solo clears', () => {
+        publish({});
+        startNoteRepeat('toaster-dev', 0, 100, 120, '1/4');
+        expect(noteOn).toHaveBeenCalledTimes(1);
+
+        publish({ soloed: ['pad-1'] });
+        noteOn.mockClear();
+        vi.advanceTimersToNextTimer();
+        vi.advanceTimersToNextTimer();
+        expect(noteOn).not.toHaveBeenCalled();
+
+        publish({});
+        vi.advanceTimersToNextTimer();
+        expect(noteOn).toHaveBeenCalledExactlyOnceWith(0, 100);
+    });
 });

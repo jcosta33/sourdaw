@@ -483,6 +483,18 @@ describe('playAuditionNote of a kit pad under solo', () => {
         expect(noteOn.mock.calls.map(([pad]) => pad)).toEqual(pads);
         expect(noteOff.mock.calls.map(([pad]) => pad)).toEqual(pads);
     });
+
+    it("starts only the soloed pad's key when previewing on the kit folder itself", async () => {
+        await publish(kitTracks({ soloed: ['pad-1'], soloSafe: [] }));
+
+        const stops = [playAuditionNote('kit', 36, 64), playAuditionNote('kit', 37, 64)];
+        for (const stop of stops) {
+            stop();
+        }
+
+        expect(noteOn.mock.calls.map(([pad]) => pad)).toEqual([1]);
+        expect(noteOff.mock.calls.map(([pad]) => pad)).toEqual([1]);
+    });
 });
 
 describe('playAuditionNote device dispatch', () => {

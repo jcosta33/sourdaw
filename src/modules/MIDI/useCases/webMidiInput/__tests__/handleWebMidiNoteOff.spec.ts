@@ -69,6 +69,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         scheduleDeviceKeyOff: vi.fn(),
     };
     return {
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
         AudioEngineToken: engine_double,
         readAudioEngine: () => engine_double,
         applyNoteExpression: () => {},

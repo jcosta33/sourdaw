@@ -42,17 +42,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getTrackStrip,
     };
     return {
-        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
-        findPadOutputHost: actual.findPadOutputHost,
-        hasPadOutputHost: actual.hasPadOutputHost,
-        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
-        findMidiTransformDevice: actual.findMidiTransformDevice,
-        isMidiTransformDevice: actual.isMidiTransformDevice,
-        isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
-        resolveDrumKitBy: actual.resolveDrumKitBy,
-        resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
-        resolveLiveNoteControls: actual.resolveLiveNoteControls,
-        resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
+        ...actual,
         builtinSynthVoice: { read: vi.fn() },
         writeNativeBuiltinParameters: vi.fn(),
         applyNoteExpression: vi.fn(),
@@ -246,6 +236,14 @@ const SOLO_CASES = [
     { name: 'the kit is Solo Safe', soloed: ['child-a-1'], soloSafe: ['parent-a'], pads: [0, 1] },
 ];
 
+/** A rack that plays back the key it was given. */
+const echo = async ({ note, channel, isNoteOn }: { note: number; channel: number; isNoteOn: boolean }) => [
+    {
+        kind: { type: isNoteOn ? ('noteOn' as const) : ('noteOff' as const), channel, note, velocity: 100 },
+        timeSamples: 0,
+    },
+];
+
 describe('Web MIDI Toaster note lifecycle', () => {
     beforeEach(() => {
         activeNotes.clear();
@@ -339,13 +337,6 @@ describe('Web MIDI Toaster note lifecycle', () => {
                 devices: [{ id: 'yeast-a', type: 'yeast' }, ...parentA.devices],
             };
             trackState.value.tracks = [yeastKit, childA0, childA1];
-            // The rack echoes the key it was given.
-            const echo = async ({ note, channel, isNoteOn }: { note: number; channel: number; isNoteOn: boolean }) => [
-                {
-                    kind: { type: isNoteOn ? ('noteOn' as const) : ('noteOff' as const), channel, note, velocity: 100 },
-                    timeSamples: 0,
-                },
-            ];
             const noteOff = handleWebMidiNoteOff._factory({
                 ...makeNoteOffDependencies(),
                 processRealtimeMidiInput: echo,
@@ -367,6 +358,33 @@ describe('Web MIDI Toaster note lifecycle', () => {
             expect(toasterANoteOff.mock.calls.map(([pad]) => pad)).toEqual(pads);
         }
     );
+
+    it('starts only the soloed pad from Yeast-generated notes of kit folder keys', async () => {
+        const { toasterANoteOn, toasterANoteOff } = installToasterStrips();
+        const yeastKit = {
+            ...parentA,
+            devices: [{ id: 'yeast-a', type: 'yeast' }, ...parentA.devices],
+        };
+        trackState.value.tracks = [yeastKit, childA0, childA1];
+        const noteOff = handleWebMidiNoteOff._factory({
+            ...makeNoteOffDependencies(),
+            processRealtimeMidiInput: echo,
+        });
+        const noteOn = handleWebMidiNoteOn._factory({
+            ...makeNoteOnDependencies(noteOff),
+            processRealtimeMidiInput: echo,
+        });
+        publishKitA({ soloed: ['child-a-1'] });
+        targetTrackId.value = 'parent-a';
+
+        await noteOn(1, 36, 100);
+        await noteOn(2, 37, 100);
+        await noteOff(1, 36);
+        await noteOff(2, 37);
+
+        expect(toasterANoteOn.mock.calls.map(([pad]) => pad)).toEqual([1]);
+        expect(toasterANoteOff.mock.calls.map(([pad]) => pad)).toEqual([1]);
+    });
 
     it('releases the exact resolved pad after selection changes and the source track is removed', async () => {
         const { toasterANoteOn, toasterANoteOff, toasterBNoteOff } = installToasterStrips();

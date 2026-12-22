@@ -609,4 +609,14 @@ describe('sequencer pads under solo', () => {
         expect(scheduledPads(OTHER)).toEqual([0, 1, 2]);
         expect(scheduledPads(DEVICE)).toEqual([0]);
     });
+
+    it("withholds a second kit's pads, pad 1 included, while this kit's pad 1 is soloed", () => {
+        publish({ soloed: ['kit-pad-1'] });
+
+        startSequencer(DEVICE, 120);
+        startSequencer(OTHER, 120);
+
+        expect(scheduledPads(DEVICE)).toEqual([1]);
+        expect(scheduledPads(OTHER)).toEqual([]);
+    });
 });
