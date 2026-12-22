@@ -43,11 +43,12 @@ function parseFingerprint(fingerprint: string): { valid: true; value: unknown } 
 
 /**
  * Whether a created track still matches the fingerprint its creation left, with every
- * device's save-written fields and the track's view fields set aside on both sides. A save
- * writes the device fields through the non-undoable `setExternalPluginState` capture, which
- * no user gesture authored and no undo entry protects; the same rule as `deviceMatches` in
- * `handleRestoreTrackClipStates`. View fields change with no undo entry either. Every other
- * field, device fields included, still counts.
+ * device's save-written fields, the track's view fields, and clip view fields
+ * (`isInlineEditing` on `track.clips` and `track.alternatives[*].clips`) set aside on both
+ * sides. A save writes the device fields through the non-undoable `setExternalPluginState`
+ * capture, which no user gesture authored and no undo entry protects; the same rule as
+ * `deviceMatches` in `handleRestoreTrackClipStates`. Track and clip view fields change with
+ * no undo entry either. Every other field, device fields included, still counts.
  */
 export function matchesCreatedTrackFingerprint(track: unknown, fingerprint: string): boolean {
     const parsed = parseFingerprint(fingerprint);

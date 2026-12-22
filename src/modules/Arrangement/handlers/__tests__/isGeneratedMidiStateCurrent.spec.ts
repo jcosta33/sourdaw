@@ -503,11 +503,7 @@ describe('isGeneratedMidiStateCurrent', () => {
 
     it.each([
         ['opened (false/omitted -> true)', generatedClip, { ...generatedClip, isInlineEditing: true }],
-        [
-            'closed (true -> false)',
-            { ...generatedClip, isInlineEditing: true },
-            { ...generatedClip, isInlineEditing: false },
-        ],
+        ['toggled open then closed (omitted -> false)', generatedClip, { ...generatedClip, isInlineEditing: false }],
         [
             'captured true, live false',
             { ...generatedClip, isInlineEditing: true },
