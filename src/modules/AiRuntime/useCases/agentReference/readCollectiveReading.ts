@@ -9,7 +9,6 @@ import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectR
 import { namesRole } from './namesRole';
 import { protectionObjectForms, type Token } from './protectionObjectForms';
 import { readCollectiveProtectionMember, type CollectiveTrackIds } from './readCollectiveProtectionMember';
-import { protectionMemberRanges } from './readProtectionMemberEnd';
 import { MEMBER_SEPARATOR, protectionSlots, type Range, type Slot } from './readProtectionSlots';
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
 import { RESERVED_SELECTION } from './readSelectionPhrases';
@@ -20,43 +19,6 @@ import { RESERVED_SELECTION } from './readSelectionPhrases';
  * inert (a refinement's text).
  */
 export type CollectiveReading = { rest: CollectiveTrackIds | null } | null;
-
-/** A member is read with the word before it, which is its verb when the slot starts after one. */
-function asksChange(masked: string, { start, end }: Range): boolean {
-    const wordBefore = masked.slice(0, start).search(/\S+\s*$/u);
-    return (
-        protectionSlots.statesAction(masked.slice(start, end)) ||
-        (wordBefore >= 0 && protectionSlots.statesAction(masked.slice(wordBefore, end)))
-    );
-}
-
-/**
- * What a slot states as a protection: all of one with opening words, and in one with none ("turn the Vocals
- * down and the rest stays unchanged") only the members that ask for no change.
- */
-function readStatedRanges(masked: string, slot: Slot): Range[] {
-    if (slot.lead !== null) {
-        return [slot];
-    }
-    return protectionMemberRanges.read(masked, slot).filter((member) => !asksChange(masked, member));
-}
-
-/** The text that states protections, with the excepted clauses the slots cut apart. */
-function readProtectionClauseRanges(masked: string, slots: readonly Slot[]): Range[] {
-    return [...slots.flatMap((slot) => readStatedRanges(masked, slot)), ...exceptedRestClauses.read(masked)];
-}
-
-/**
- * A protection with its opening and closing words, where a selection phrase ("as it is") points at nothing.
- * One with no opening words closes from where its subject ends, taking its stay verb with it.
- */
-function readWholeProtectionRanges(masked: string, slot: Slot): Range[] {
-    if (slot.lead !== null) {
-        return [slot.clause];
-    }
-    const closer = slot.closerRange === null ? [] : [{ start: slot.end, end: slot.closerRange.end }];
-    return [...readStatedRanges(masked, slot), ...closer];
-}
 
 /** Longer than any rest-of-mix or plural form with its controls ("the faders of the rest"). */
 const COLLECTIVE_PHRASE_WORDS = 6;
@@ -115,14 +77,10 @@ function readInstructionClauses(instruction: string): Range[] {
  */
 function pointsAtUnnamedTarget(
     masked: string,
-    slots: readonly Slot[],
+    protections: readonly Range[],
     references: Parameters<typeof readRequestTargetTrackIds>[0],
     context: ProjectContext
 ): boolean {
-    const protections = [
-        ...slots.flatMap((slot) => readWholeProtectionRanges(masked, slot)),
-        ...exceptedRestClauses.read(masked),
-    ];
     // A lane, marker, section or adjustment layer is nothing on a track, so its name is blanked. A quoted name
     // is already blank in `masked`, so each name of a track or its content is written back as glyphs.
     const trackNames = references.filter((reference) =>
@@ -156,9 +114,13 @@ export function readCollectiveReading(input: {
     readsRestOfMix: boolean | undefined;
 }): CollectiveReading {
     const { references, masked, slots, context, scanned } = input;
-    const clauses = readProtectionClauseRanges(masked, slots);
-    const { edited } = readRequestTargetTrackIds(references, clauses, context, scanned);
-    if (edited.size === 0 || pointsAtUnnamedTarget(masked, slots, references, context)) {
+    // A slot with no opening words ("and the rest stays unchanged") may hold the change too, so it is read as
+    // instructions.
+    const opened = slots.filter((slot) => slot.lead !== null);
+    const excepted = exceptedRestClauses.read(masked);
+    const { edited } = readRequestTargetTrackIds(references, [...opened, ...excepted], context, scanned);
+    const protections = [...opened.map((slot) => slot.clause), ...excepted];
+    if (edited.size === 0 || pointsAtUnnamedTarget(masked, protections, references, context)) {
         return null;
     }
     if (input.readsRestOfMix === false) {

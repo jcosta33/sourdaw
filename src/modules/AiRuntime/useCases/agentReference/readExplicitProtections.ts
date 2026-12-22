@@ -235,7 +235,7 @@ function parseSlotMember(input: {
     if (family !== null) {
         return { member: family, tokens, complete: true };
     }
-    if (slot.strict && reads !== null) {
+    if (slot.strict && slot.lead !== null && reads !== null) {
         const collective = readCollectiveProtectionMember(tokens.slice(countLeadingVerbs(tokens)), reads.rest);
         if (collective !== null) {
             return {

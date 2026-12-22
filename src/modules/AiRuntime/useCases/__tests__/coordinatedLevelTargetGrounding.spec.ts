@@ -3079,20 +3079,30 @@ describe('the rest of the mix stays protected beside a named target alone (#8573
     it.each([
         'turn the Vocals down 3 dB, everything else stays as it is',
         'turn the Vocals down 3 dB and the other tracks stay as they are',
-        "don't change it, turn the Vocals down 3 dB and keep everything else unchanged",
-    ])('grounds the Vocals cut and protects every other track in "%s"', (prompt) => {
-        for (const selectedTrackId of [bass.id, snare.id, null]) {
-            const context = { ...mix, selectedTrackId };
+    ])('grounds the Vocals cut and reads no protection in "%s", as on main', (prompt) => {
+        const result = bridge([vocalsCut], prompt, mix);
 
-            const result = bridge([vocalsCut], prompt, context);
-
-            expect(result.rejections).toEqual([]);
-            expect(result.actions).toEqual([gainAction(vocals.id, { deltaDb: -3 })]);
-            expect(
-                getApplicationProtectedObjects({ prompt, context, actions: [] }).map((object) => object.name)
-            ).toEqual(['Drums', 'Bass', 'Snare', 'Master']);
-        }
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([gainAction(vocals.id, { deltaDb: -3 })]);
+        expect(protectedNames(prompt)).toEqual([]);
     });
+
+    it.each(["don't change it, turn the Vocals down 3 dB and keep everything else unchanged"])(
+        'grounds the Vocals cut and protects every other track in "%s"',
+        (prompt) => {
+            for (const selectedTrackId of [bass.id, snare.id, null]) {
+                const context = { ...mix, selectedTrackId };
+
+                const result = bridge([vocalsCut], prompt, context);
+
+                expect(result.rejections).toEqual([]);
+                expect(result.actions).toEqual([gainAction(vocals.id, { deltaDb: -3 })]);
+                expect(
+                    getApplicationProtectedObjects({ prompt, context, actions: [] }).map((object) => object.name)
+                ).toEqual(['Drums', 'Bass', 'Snare', 'Master']);
+            }
+        }
+    );
 
     it('protects the Vocals alone when the stay clause asks for no change at all', () => {
         expect(protectedNames('Vocals and the other tracks stay as they are')).toEqual(['Vocals']);
@@ -3114,10 +3124,13 @@ describe('the rest of the mix stays protected beside a named target alone (#8573
     // A selection phrase in a protection clause, its closing words included, points at nothing to change.
     it.each([
         'turn the Vocals down 3 dB and keep the rest as it is',
-        'turn the Vocals down 3 dB. The rest stays as it is',
         'turn the Vocals down 3 dB, keep it simple and keep everything else unchanged',
     ])('keeps the selected Bass protected in "%s"', (prompt) => {
         expect(protectedNames(prompt)).toContain('Bass');
+    });
+
+    it('reads no protection in "turn the Vocals down 3 dB. The rest stays as it is", as on main', () => {
+        expect(protectedNames('turn the Vocals down 3 dB. The rest stays as it is')).toEqual([]);
     });
 
     it('keeps the selected track protected when the protection itself names it', () => {
@@ -3166,6 +3179,86 @@ describe('the rest of the mix stays protected beside a named target alone (#8573
             expect(result.actions).toEqual([]);
             expect(result.rejections).not.toEqual([]);
         });
+    });
+});
+
+describe('a stay clause with no opening words is read as on main (#8573)', () => {
+    const snare = createTrack({ id: 'track-snare', name: 'Snare' });
+    const mix = { ...projectContext, tracks: [drums, bass, vocals, snare, master] };
+    const protectedNames = (prompt: string) =>
+        getApplicationProtectedObjects({ prompt, context: mix, actions: [] }).map((object) => object.name);
+    const vocalsCut = gainCall(vocals.id, { deltaDb: -3 });
+    const bassCut = gainCall(bass.id, { deltaDb: -3 });
+    const panCall = (trackId: string, pan: number): ProviderCalls[number] => ({
+        name: 'setTrackPan',
+        arguments: { trackId, pan },
+    });
+    const cuts = 'turn the Vocals down 3 dB and the Bass down 3 dB';
+
+    it.each([
+        'turn the Vocals down 3 dB, and everything else stays unchanged',
+        'turn the Vocals down 3 dB, and the rest stays as it is',
+        'turn the Vocals down 3 dB, and everything else should not change',
+    ])('runs the Vocals cut in "%s"', (prompt) => {
+        const result = bridge([vocalsCut], prompt, mix);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([gainAction(vocals.id, { deltaDb: -3 })]);
+        expect(protectedNames(prompt)).toEqual([]);
+    });
+
+    it.each([
+        `${cuts}, everything else stays unchanged`,
+        `${cuts}, the rest unchanged`,
+        `${cuts}, the others stay unchanged`,
+        'turn the Vocals down 3 dB and turn the Bass down 3 dB so they are the same',
+        'turn the Vocals down 3 dB and turn the Bass down 3 dB so both are the same',
+    ])('runs both cuts in "%s"', (prompt) => {
+        const result = bridge([vocalsCut, bassCut], prompt, mix);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([gainAction(vocals.id, { deltaDb: -3 }), gainAction(bass.id, { deltaDb: -3 })]);
+        expect(protectedNames(prompt)).toEqual([]);
+    });
+
+    it('runs the Bass boost beside the Vocals cut and a stay clause', () => {
+        const prompt = 'turn the Vocals down 3 dB and the Bass up 2 dB, everything else stays unchanged';
+
+        const result = bridge([vocalsCut, gainCall(bass.id, { deltaDb: 2 })], prompt, mix);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([gainAction(vocals.id, { deltaDb: -3 }), gainAction(bass.id, { deltaDb: 2 })]);
+    });
+
+    it('runs both pans beside "everything else should not change"', () => {
+        const prompt = 'pan the Vocals 25% left and the Bass 25% right, everything else should not change';
+
+        const result = bridge([panCall(vocals.id, -25), panCall(bass.id, 25)], prompt, mix);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([
+            { type: 'setTrackPan', payload: { trackId: vocals.id, pan: -25 } },
+            { type: 'setTrackPan', payload: { trackId: bass.id, pan: 25 } },
+        ]);
+    });
+
+    it('runs a compiled list of both cuts beside a stay clause', () => {
+        const prompt = `${cuts}, everything else stays unchanged`;
+
+        const result = bridgeCompiledGainList(prompt, [vocals, bass], mix);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([gainAction(vocals.id, { deltaDb: -3 }), gainAction(bass.id, { deltaDb: -3 })]);
+    });
+
+    it('runs both cuts beside a kept rest and the Drums stating they stay', () => {
+        const prompt = `${cuts}, Drums stay unchanged, keep everything else unchanged`;
+
+        const result = bridge([vocalsCut, bassCut], prompt, mix);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([gainAction(vocals.id, { deltaDb: -3 }), gainAction(bass.id, { deltaDb: -3 })]);
+        expect(protectedNames(prompt)).toEqual(['Drums', 'Snare', 'Master']);
     });
 });
 

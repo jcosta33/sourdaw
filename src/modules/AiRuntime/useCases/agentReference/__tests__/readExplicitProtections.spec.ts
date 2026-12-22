@@ -2398,22 +2398,13 @@ describe('readExplicitProtections', () => {
                 ['keep the audio tracks and Bass locked', ['keep the audio tracks and Bass locked']],
                 ['keep the mix and Bass locked', ['keep the mix and Bass locked']],
                 ['keep all tracks and Bass frozen', ['keep all tracks and Bass frozen']],
+                ['lower Keys, the rest and Bass stay locked', ['lower Keys, the rest and Bass stay locked']],
                 ['Keys, everything else and Bass stay locked', ['Keys, everything else and Bass stay locked']],
             ])('refuses "%s" because a member holding a content word reads nothing', (prompt, clauses) => {
                 const read = readExplicitProtections(prompt, context);
 
                 expect(read.unreadHeldClauses).toEqual(clauses);
                 expect(read.unresolved).toEqual([]);
-            });
-
-            // "lower Keys" names a target, so the rest of the mix reads and the held state is consumed. Keys
-            // stays kept too, as a member of the stay clause's list (#8573).
-            it('reads "lower Keys, the rest and Bass stay locked" as every track kept', () => {
-                const read = readExplicitProtections('lower Keys, the rest and Bass stay locked', context);
-
-                expect(read.unresolved).toEqual([]);
-                expect(read.unreadHeldClauses).toEqual([]);
-                expect(read.protectedTrackIds.toSorted()).toEqual(context.tracks.map((track) => track.id).toSorted());
             });
 
             // A non-held closer ("alone", "unchanged") is consumed as before, whatever the members read.

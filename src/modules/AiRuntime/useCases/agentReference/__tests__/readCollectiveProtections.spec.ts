@@ -195,13 +195,22 @@ describe('a protection of the rest of the mix', () => {
         });
     });
 
-    // The stay clause's slot also holds the change, whose target the rest must still leave out.
-    it.each([
-        'turn the Vocals down 3 dB, everything else stays as it is',
-        'turn the Vocals down 3 dB and the other tracks stay as they are',
-    ])('protects every track but the request\'s target in "%s"', (prompt) => {
-        expect(readCore(prompt)).toEqual({ ...NOTHING, protectedTrackIds: REST_IDS });
-    });
+    // With no opening words the reader cannot tell which part of the sentence is the protection (#8573).
+    it.each([', and', ', but', ', then', ';', ',', ' and'])(
+        'reads a stay clause joined by "%s" as before',
+        (joiner) => {
+            for (const stay of [
+                'everything else stays as it is',
+                'everything else stays unchanged',
+                'the other tracks stay as they are',
+            ]) {
+                const prompt = `turn the Vocals down 3 dB${joiner} ${stay}`;
+
+                expect(readCore(prompt)).toEqual(NOTHING);
+                expect(readCore(prompt, bassSelected)).toEqual(NOTHING);
+            }
+        }
+    );
 
     it.each(['keep the faders of the rest unchanged', 'keep the fader of everything else unchanged'])(
         '"%s" protects only the gain operations of every other track',
@@ -425,6 +434,33 @@ describe('an instruction outside the protection that does not name its own targe
             ...NOTHING,
             protectedTrackIds: [drums.id, master.id],
         });
+    });
+});
+
+describe('a protection opening with words beside a second named target (#8573)', () => {
+    const snare = createTrack('track-snare', 'Snare');
+    const mix = { ...context, tracks: [drums, bass, vocals, snare, master] };
+    const cuts = 'turn the Vocals down 3 dB and the Bass down 3 dB';
+    const protectedIds = (prompt: string) => readCore(prompt, mix).protectedTrackIds.toSorted();
+
+    it.each([
+        `${cuts}, keep everything else unchanged`,
+        `${cuts}, Drums stay unchanged, keep everything else unchanged`,
+    ])('leaves the Bass out of the rest in "%s"', (prompt) => {
+        expect(protectedIds(prompt)).toEqual([drums.id, snare.id, master.id].toSorted());
+    });
+
+    // The piece "except Vocals ..." protects the Vocals on its own, as on main.
+    it('leaves the Bass unprotected when the excepted list names it', () => {
+        const prompt = `${cuts}, everything except Vocals and Bass stays the same`;
+
+        expect(protectedIds(prompt)).toEqual([drums.id, vocals.id, snare.id, master.id].toSorted());
+    });
+
+    it('keeps the Bass protected when its own stay clause stands beside a kept rest', () => {
+        const prompt = 'turn the Vocals down 3 dB, Bass stays unchanged, keep everything else unchanged';
+
+        expect(protectedIds(prompt)).toEqual([drums.id, bass.id, snare.id, master.id].toSorted());
     });
 });
 

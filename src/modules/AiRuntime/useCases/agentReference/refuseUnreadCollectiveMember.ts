@@ -71,8 +71,8 @@ function speaksOfTracksAlone(tokens: readonly Token[]): boolean {
 const POSSESSIVE_PRONOUNS: ReadonlySet<string> = new Set(['everyone', 'everybody', 'anything', 'everything']);
 
 /**
- * A narrow backstop behind the closed lists: a member of a closed preservation clause (a protection verb or
- * a stay clause that a closing word closes) that reads as protecting nothing yet names its objects
+ * A narrow backstop behind the closed lists: a member of a closed preservation clause (one a protection verb
+ * opens and a closing word closes) that reads as protecting nothing yet names its objects
  * collectively is reported unresolved, as "keep the other stuff unchanged" is. Plain wordings for the other
  * tracks that no closed form reads ("keep all of the others unchanged", "keep the remaining unchanged") are
  * left as ordinary words, so a request that states one runs. It never fires in a prohibition or a carve-out,
@@ -89,7 +89,7 @@ export function refuseUnreadCollectiveMember<Member extends { kind: string }>(
     const { tokens, original } = words;
     const onlyNames = 'onlyNames' in member && member.onlyNames === true;
     const protectsNothing = member.kind === 'ignore' || (member.kind === 'bound' && !onlyNames);
-    const outOfScope = !strict || rest === null || (lead !== 'verb' && lead !== null);
+    const outOfScope = !strict || rest === null || lead !== 'verb';
     if (outOfScope || !protectsNothing || !speaksOfTracksAlone(tokens)) {
         return member;
     }
