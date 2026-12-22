@@ -51,6 +51,7 @@ import { LfoSection } from '../components/LfoSection';
 import { MacroMatrixEditor } from '../components/MacroMatrixEditor';
 import { MacroStrip } from '../components/MacroStrip';
 import { ModulationSection } from '../components/ModulationSection';
+import { NoiseSection } from '../components/NoiseSection';
 import { OscillatorSection } from '../components/OscillatorSection';
 import { Oscilloscope } from '../components/Oscilloscope';
 import { OutputMeter } from '../components/OutputMeter';
@@ -252,18 +253,23 @@ function SectionContent({
                     coarse={patch.oscCoarse}
                     fine={patch.oscFine}
                     pulseWidth={patch.pulseWidth}
-                    noiseLevel={patch.noiseLevel}
-                    noiseColor={patch.noiseColor}
                     onEngineChange={(value) => onParam('oscEngine', value)}
                     onWaveformChange={(value) => onParam('oscWaveform', value)}
                     onLevelChange={(value) => onParam('oscLevel', value)}
                     onCoarseChange={(value) => onParam('oscCoarse', value)}
                     onFineChange={(value) => onParam('oscFine', value)}
                     onPulseWidthChange={(value) => onParam('pulseWidth', value)}
-                    onNoiseLevelChange={(value) => onParam('noiseLevel', value)}
-                    onNoiseColorChange={(value) => onParam('noiseColor', value)}
                 />
-                <div className="min-w-0 border-t border-border/15 pt-2">{renderEngineControls(patch, onParam)}</div>
+                <Stack gap={2} className="min-w-0 border-t border-border/15 pt-2">
+                    {renderEngineControls(patch, onParam)}
+                    <NoiseSection
+                        rotaryKnob={MidiLearnRotaryKnob}
+                        noiseLevel={patch.noiseLevel}
+                        noiseColor={patch.noiseColor}
+                        onNoiseLevelChange={(value) => onParam('noiseLevel', value)}
+                        onNoiseColorChange={(value) => onParam('noiseColor', value)}
+                    />
+                </Stack>
                 <div className="min-w-0 border-t border-border/15 pt-2 @min-[32rem]/inspector:col-span-2">
                     <WarpSection
                         warpMode={patch.warpMode}
