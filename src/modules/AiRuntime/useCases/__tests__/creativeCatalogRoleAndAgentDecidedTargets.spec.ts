@@ -456,39 +456,23 @@ describe('creative catalog whole-mix targets', () => {
     it.each([
         'make the mix warmer',
         'make this mix warmer',
-        'make the whole song brighter',
-        'warm up the mix',
-        'the mix is too muddy',
-        'add warmth to the whole mix',
-        'clean up the low end of the entire mix',
-        'make everything warmer',
-        'it sounds dull, make the whole mix warmer',
-        'it sounds dull, make everything warmer',
         'make mix warmer',
-        'brighten the whole song',
-        'the whole mix needs more warmth',
-        'the mix needs to be warmer',
-        'the mix is muddy, clean it up',
-        'the mix sounds harsh. fix it',
-        'make everything a bit warmer',
         'make the whole mix warmer',
+        'make the whole song brighter',
+        'make the entire project sound warmer',
+        'make the song feel dreamier',
+        'make the mix a bit brighter',
+        'make the mix airier',
+        'make the mix less muddy',
+        'make the mix more open',
+        'make the mix warmer and punchier',
+        'make the mix warmer and wider',
+        'make the mix warmer and a bit wider',
+        'make the mix warmer, please',
+        'make everything warmer',
+        'make everything a bit warmer',
         'please make the whole mix warmer',
         'can you make the mix warmer?',
-        'could you warm the mix up a bit',
-        'I want the mix to be warmer',
-        'give the mix more punch',
-        'give the whole mix more punch',
-        'make the entire project sound warmer',
-        'glue the mix together',
-        'make the whole mix warmer in the chorus',
-        'make the mix warmer and wider',
-        'warm the whole mix, but not too much',
-        'make the mix sound like a rainy night',
-        'make the mix warmer without making it muddy',
-        'make the whole mix warmer, do not make it louder',
-        "I'd like the mix to be brighter",
-        'make the song feel dreamier',
-        'make the mix airier',
         'can we make the mix warmer',
         'could we make the mix warmer',
     ])('offers every plannable track, not the selected one alone, for "%s"', (prompt) => {
@@ -509,7 +493,86 @@ describe('creative catalog whole-mix targets', () => {
         expect(targetIds(catalog)).toEqual(EVERY_MIX_TRACK_BUT_BASS);
     });
 
+    it('offers every plannable track but a protected track of two words', () => {
+        const context = mixContext();
+        const tracks = context.tracks.map((track) => (track.name === 'Bass' ? { ...track, name: 'Bass DI' } : track));
+        const catalog = prepare('make the whole mix warmer but leave the Bass DI alone', { ...context, tracks });
+
+        expect(provenances(catalog)).toEqual(['agent-decided']);
+        expect(targetIds(catalog)).toEqual(EVERY_MIX_TRACK_BUT_BASS);
+    });
+
+    it('offers every plannable track but the Vocals the request keeps as they are', () => {
+        const catalog = prepare('make the mix punchier, keep the vocals as they are', mixContext());
+
+        expect(provenances(catalog)).toEqual(['agent-decided']);
+        expect(targetIds(catalog)).toEqual(EVERY_MIX_TRACK.filter(([id]) => id !== 'track-vocals'));
+    });
+
+    it("reads the song's bass as the Bass track it names", () => {
+        const catalog = prepare("make the song's bass louder", mixContext());
+
+        expect(provenances(catalog)).toEqual(['explicit-reference']);
+        expect(targetIds(catalog)).toEqual([['track-bass']]);
+    });
+
     it.each([
+        'make the mix bus louder',
+        'make the mix sit better around it',
+        'make everything on it warmer',
+        'the mix is drowning it out',
+        'the mix is burying it, bring it up',
+        'the mix is dense, help it stand out',
+        'the mix is busy, give it some room',
+        'the mix is crowded, make it quieter',
+        'the mix is too busy. turn it down',
+        'the mix sounds great. make it warmer',
+        'the mix is dense, make what I have selected cut through',
+        'take everything off it',
+        'quantize everything it plays',
+        'make everything it plays softer',
+        'make everything about it bigger',
+        'match its level to the whole mix',
+        'bring its volume up to the whole mix',
+        'match volume to the whole mix',
+        'turn the mix up in the delay',
+        'push the mix to fully wet',
+        'turn the mix all the way up',
+        'fit the mix',
+        'support the song',
+        'make the mix wetter',
+        'make the mix louder than it',
+        'make the mix warmer around the solo',
+        'make everything louder than the solo',
+        'make everything warmer, selection only',
+        'make everything louder except solo',
+        'make the mix warmer? mute solo',
+        'make everything louder and solo quieter',
+        'make the mix quieter so solo stands out',
+        'make the mix louder, not really',
+        'make everything earlier',
+        'the mix is too muddy',
+        'warm up the mix',
+        'give the mix more punch',
+        'add warmth to the whole mix',
+        'I want the mix to be warmer',
+        'brighten the whole song',
+        'it sounds dull, make the whole mix warmer',
+        'clean up the low end of the entire mix',
+        'it sounds dull, make everything warmer',
+        'the whole mix needs more warmth',
+        'the mix needs to be warmer',
+        'the mix is muddy, clean it up',
+        'the mix sounds harsh. fix it',
+        'could you warm the mix up a bit',
+        'give the whole mix more punch',
+        'glue the mix together',
+        'make the whole mix warmer in the chorus',
+        'warm the whole mix, but not too much',
+        'make the mix sound like a rainy night',
+        'make the mix warmer without making it muddy',
+        'make the whole mix warmer, do not make it louder',
+        "I'd like the mix to be brighter",
         'make it warmer',
         'make it sit better in the mix',
         'make it louder across the whole song',

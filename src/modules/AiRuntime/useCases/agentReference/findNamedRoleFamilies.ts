@@ -1,12 +1,25 @@
 import { normalizeAgentReferenceText } from './normalizeAgentReferenceText';
 import { readRoleFamilyWords } from './roleFamilyWords';
 
+/** Predicate adjectives and comparatives: "make the drums punchier", "the bass is muddy". */
+export const PREDICATE_ADJECTIVES: ReadonlySet<string> = new Set([
+    ...['punchier', 'brighter', 'darker', 'warmer', 'cooler', 'louder', 'quieter', 'softer', 'tighter'],
+    ...['cleaner', 'fatter', 'thicker', 'thinner', 'wider', 'narrower', 'smoother', 'harsher', 'heavier'],
+    ...['lighter', 'fuller', 'bigger', 'smaller', 'stronger', 'weaker', 'deeper', 'higher', 'lower'],
+    ...['crisper', 'snappier', 'boomier', 'muddier', 'clearer', 'drier', 'wetter', 'busier', 'livelier'],
+    ...['muddy', 'thin', 'loud', 'quiet', 'harsh', 'dull', 'boomy', 'flat', 'weak', 'tight', 'punchy'],
+    ...['bright', 'dark', 'warm', 'thick', 'fat', 'clean', 'dry', 'wet', 'big', 'small', 'wide', 'narrow'],
+    ...['soft', 'hard', 'heavy', 'light', 'full', 'empty', 'busy', 'sharp', 'smooth', 'crisp', 'clear'],
+    ...['boxy', 'honky', 'sibilant', 'brittle', 'buried', 'lost', 'dominant', 'overpowering'],
+]);
+
 /**
  * Words that may follow a family word without continuing its noun phrase: determiners, pronouns,
- * prepositions, conjunctions, auxiliaries, linking and common predicate verbs, and adverbs. Any other
- * word after a family word is a noun it modifies ("drum machine", "bus compression", "bass boost").
+ * prepositions, conjunctions, auxiliaries, linking and common predicate verbs, adverbs and predicate
+ * adjectives. Any other word after a family word is a noun it modifies ("drum machine", "bus
+ * compression", "bass boost").
  */
-export const PHRASE_ENDERS: ReadonlySet<string> = new Set([
+const PHRASE_ENDERS: ReadonlySet<string> = new Set([
     ...['an', 'the', 'this', 'that', 'these', 'those', 'my', 'your', 'our', 'its', 'their', 'it', 'them'],
     ...['they', 'he', 'she', 'we', 'you', 'i', 'some', 'a', 'any', 'all', 'each', 'every', 'no', 'both', 'other'],
     ...['in', 'on', 'at', 'of', 'for', 'to', 'from', 'with', 'without', 'by', 'about', 'over', 'under', 'into'],
@@ -22,15 +35,7 @@ export const PHRASE_ENDERS: ReadonlySet<string> = new Set([
     ...['there', 'not', 'never', 'always', 'only', 'even', 'almost', 'slightly', 'much', 'more', 'less', 'most'],
     ...['few', 'many', 'bit', 'little', 'far', 'way', 'please', 'instead'],
     ...['alone', 'unchanged', 'untouched', 'intact', 'stay', 'out'],
-    // Predicate adjectives and comparatives: "make the drums punchier", "the bass is muddy".
-    ...['punchier', 'brighter', 'darker', 'warmer', 'cooler', 'louder', 'quieter', 'softer', 'tighter'],
-    ...['cleaner', 'fatter', 'thicker', 'thinner', 'wider', 'narrower', 'smoother', 'harsher', 'heavier'],
-    ...['lighter', 'fuller', 'bigger', 'smaller', 'stronger', 'weaker', 'deeper', 'higher', 'lower'],
-    ...['crisper', 'snappier', 'boomier', 'muddier', 'clearer', 'drier', 'wetter', 'busier', 'livelier'],
-    ...['muddy', 'thin', 'loud', 'quiet', 'harsh', 'dull', 'boomy', 'flat', 'weak', 'tight', 'punchy'],
-    ...['bright', 'dark', 'warm', 'thick', 'fat', 'clean', 'dry', 'wet', 'big', 'small', 'wide', 'narrow'],
-    ...['soft', 'hard', 'heavy', 'light', 'full', 'empty', 'busy', 'sharp', 'smooth', 'crisp', 'clear'],
-    ...['boxy', 'honky', 'sibilant', 'brittle', 'buried', 'lost', 'dominant', 'overpowering'],
+    ...PREDICATE_ADJECTIVES,
 ]);
 
 /** Nouns that are also verbs: a plural family word is their subject ("the drums sound thin"), a singular one their modifier. */

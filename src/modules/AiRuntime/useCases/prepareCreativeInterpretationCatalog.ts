@@ -182,7 +182,7 @@ type RoleFamilyReading = {
      * drum machine"). Either way the agent decides no target.
      */
     pointsAtObject: boolean;
-    /** The request asks to change the whole mix, song or project ("make the mix warmer"). */
+    /** The request opens by saying how the whole mix, song or project changes ("make the mix warmer"). */
     namesWholeProject: boolean;
 };
 
@@ -206,7 +206,9 @@ function readNamedRoleFamilies(positivePrompt: string, context: ProjectContext):
     const uncreated = maskRanges(unnamed, createdObjects);
     const outsideProtections = maskRanges(uncreated, slotRanges);
     const outside = findNamedRoleFamilies(outsideProtections, SEMANTIC_COMMAND_LIST_ROLE_FAMILIES);
-    const marked = maskRanges(markMaskedWords(positivePrompt, unnamed), [...createdObjects, ...slotRanges]);
+    // A protection that binds something is already blank in `positivePrompt`. Any other wording shaped
+    // like one ("except solo") stays visible, since it may narrow what the request changes.
+    const marked = maskRanges(markMaskedWords(positivePrompt, unnamed), createdObjects);
     return {
         named: outside.named,
         pointsAtObject: createdObjects.length > 0 || outside.modifying.length > 0,
@@ -281,10 +283,11 @@ function collectAgentDecidedTargets(
 
 /**
  * The targets a request reaches, strongest reference first: named objects alone, else the tracks of
- * the role families it names, else, when it asks to change the whole project, names no family and
- * points at neither the selection nor an object, every plannable source. Otherwise the selection, else,
- * when it names no family and points at no object of its own, every plannable source again. A plannable
- * source is one the request and the brief do not protect.
+ * the role families it names, else, when it takes the one form that certainly asks to change the whole
+ * project (`namesWholeProject`), names no family and points at neither the selection nor an object,
+ * every plannable source. Otherwise the selection, else, when it names no family and points at no
+ * object of its own, every plannable source again. A plannable source is one the request and the brief
+ * do not protect.
  */
 function collectRequestTargets(
     positivePrompt: string,
