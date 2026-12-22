@@ -1,6 +1,7 @@
 import { defaultPluginScanState, pluginScanStore } from '../../stores/pluginScanStore';
 import { buildPortablePluginId } from '../pluginScan/buildPortablePluginId';
-import { findScannedPluginForDevice, isRowAtSavedId } from '../pluginScan/findScannedPluginForDevice';
+import { findScannedPluginForDevice } from '../pluginScan/findScannedPluginForDevice';
+import { isRowAtSavedId } from '../pluginScan/isRowAtSavedId';
 
 /** The id to ask the native host for, and the portable id of the scanned row that supplied it. */
 export type DevicePluginLoad = Readonly<{
