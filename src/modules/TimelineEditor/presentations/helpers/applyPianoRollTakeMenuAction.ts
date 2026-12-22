@@ -130,7 +130,7 @@ function startOwnersByRow<Owner extends StartOwner>(
 
 /**
  * Strum the selected rows where their starts are displayed, one sounding span at a time, so a chord never
- * mixes takes, repeats or base gaps. A row whose start no view shows stays where it is.
+ * mixes takes, repeats, or take and base material. A row whose start no view shows stays where it is.
  */
 function strumTakeNotes(
     projection: PianoRollTakeNotes,
