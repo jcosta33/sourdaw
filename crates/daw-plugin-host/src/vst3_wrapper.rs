@@ -2734,23 +2734,47 @@ impl Vst3Wrapper {
             .state
             .add_dropped_controller_updates(self.output_parameter_changes.refused.get());
         for (param_id, reported) in self.output_parameter_changes.settled() {
-            let Some(value) = accepted_processor_report(reported) else {
+            let Some(value) = self.own_report(param_id, reported) else {
                 continue;
             };
-            // The host's own value in either form: a write past the range
-            // repeated as it was, or a report past the range against a write
-            // at its edge.
-            if self.parameter_changes.carries(param_id, reported)
-                || self.parameter_changes.carries(param_id, value)
-            {
-                continue;
-            }
             let observed = self.read_only_parameters.binary_search(&param_id).is_err();
             self.instance
                 .host
                 .record_processor_output(param_id, value, observed);
         }
         self.output_parameter_changes.reset();
+    }
+
+    /// The value a report of `reported` moves `param_id` to, or `None` when it
+    /// is unusable or only repeats what this call handed the processor.
+    fn own_report(&self, param_id: ParamID, reported: ParamValue) -> Option<ParamValue> {
+        let value = accepted_processor_report(reported)?;
+        // The host's own value in either form: a write past the range repeated
+        // as it was, or a report past the range against a write at its edge.
+        let repeated = self.parameter_changes.carries(param_id, reported)
+            || self.parameter_changes.carries(param_id, value);
+        (!repeated).then_some(value)
+    }
+
+    /// Put each parameter's last value from a block the processor failed back
+    /// in wait for the next one, except where something newer stands: a write
+    /// or edit already waiting, or a value of its own the processor reported
+    /// in the failed call. **RT-safe.**
+    fn restore_failed_block_writes(&self) {
+        for (param_id, value) in self.parameter_changes.settled() {
+            let moved_by_processor =
+                self.output_parameter_changes
+                    .settled()
+                    .any(|(reported_id, reported)| {
+                        reported_id == param_id && self.own_report(param_id, reported).is_some()
+                    });
+            if !moved_by_processor {
+                self.instance
+                    .host
+                    .state
+                    .restore_parameter_write(param_id, value);
+            }
+        }
     }
 
     /// The notes this instance's plugin produced, for the control path to
@@ -2913,6 +2937,10 @@ impl Vst3Wrapper {
     /// reach the plugin: a block it is not handed leaves the editor's gestures
     /// queued and queues the engine's writes behind them, so nothing is lost
     /// and nothing older is put back over a newer edit.
+    ///
+    /// A block the plugin is handed and fails puts each parameter's last value
+    /// back to lead the next one, behind anything newer. Its notes are not
+    /// redelivered, and the failure is latched.
     fn process_block(
         &mut self,
         inputs: &[&[f32]],
@@ -3066,10 +3094,14 @@ impl Vst3Wrapper {
             unsafe { processor.process(&mut data) != kResultOk }
         };
 
-        if !refused {
-            self.forward_processor_output();
+        if refused {
+            self.restore_failed_block_writes();
+        } else {
             self.output_events.commit(&mut self.output_note_producer);
         }
+        // Forwarded after a failed call too: a value the processor reports
+        // there stands over the held write, so the project has to hear it.
+        self.forward_processor_output();
 
         if refused {
             // The output scratch holds nothing the plugin stands behind, so it

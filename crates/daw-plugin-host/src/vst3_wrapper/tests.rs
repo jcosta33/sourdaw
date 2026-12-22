@@ -161,6 +161,8 @@ struct FakeState {
     /// A processor that refuses to render the block it was handed, answering a
     /// failure tresult without writing an output buffer.
     refuses_process: AtomicBool,
+    /// Edits the plugin's editor makes while a refused `process` call runs.
+    edits_during_refused_process: Mutex<Vec<(ParamID, f64)>>,
     /// A processor that refuses the state a project restores into it.
     refuses_set_state: AtomicBool,
     /// A processor that will not report its own state.
@@ -918,7 +920,25 @@ unsafe fn fake_process(state: &FakeState, data: *mut ProcessData) -> tresult {
     if state.refuses_process.load(Ordering::Acquire) {
         // Before touching a buffer: a processor that answers a failure has told
         // the host its output means nothing, and one that wrote first would let
-        // a host reading that output pass the test anyway.
+        // a host reading that output pass the test anyway. Parameter reports
+        // and editor edits are not buffers, and may still happen.
+        // SAFETY: `data` is non-null (checked above); `outputParameterChanges` is null or live.
+        if let Some(changes) = unsafe { ComRef::from_raw((*data).outputParameterChanges) } {
+            for &(id, value) in state.output_reports.lock().expect("report mutex").iter() {
+                let mut index = 0;
+                // SAFETY: `changes` is live; `id` and `index` are locals.
+                let queue = unsafe { changes.addParameterData(&id, &mut index) };
+                // SAFETY: `queue` is null or a queue owned by `changes`.
+                if let Some(queue) = unsafe { ComRef::from_raw(queue) } {
+                    // SAFETY: `queue` is live; `index` is a local.
+                    unsafe { queue.addPoint(0, value, &mut index) };
+                }
+            }
+        }
+        let edits = std::mem::take(&mut *state.edits_during_refused_process.lock().expect("edits"));
+        for (param_id, value) in edits {
+            state.perform_edit_on(param_id, value);
+        }
         return kResultFalse;
     }
     // SAFETY: `data` is non-null (checked above) and valid and unaliased per this fn's contract.

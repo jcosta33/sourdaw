@@ -428,6 +428,94 @@ fn a_mapped_value_on_a_later_refused_block_wins() {
     );
 }
 
+/// The last value of each parameter the first successful block carries, after
+/// one block whose `process` call failed.
+fn delivered_after_a_failed_process_call(
+    gesture_before: Option<(ParamID, f64)>,
+    gesture_during: Option<(ParamID, f64)>,
+    failed: Block,
+    next: &[HostParameterUpdate],
+) -> Vec<(ParamID, f64)> {
+    let _hint = PROCESS_REFUSAL_HINT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let state = mapped_instrument();
+    let mut wrapper = load(&state, INSTRUMENT_CID);
+    render(&mut wrapper, 0.0, 128);
+    if let Some((param_id, value)) = gesture_before {
+        state.perform_edit_on(param_id, value);
+    }
+    state
+        .edits_during_refused_process
+        .lock()
+        .expect("edits")
+        .extend(gesture_during);
+
+    state.refuses_process.store(true, Ordering::Release);
+    process(&mut wrapper, failed.0, failed.1);
+    state.refuses_process.store(false, Ordering::Release);
+    state.parameter_points.lock().expect("points").clear();
+    process(&mut wrapper, &[], next);
+
+    let mut received = points(&state);
+    received.sort_by_key(|(param, offset, _)| (*param, *offset));
+    let last: std::collections::BTreeMap<ParamID, f64> = received
+        .into_iter()
+        .map(|(param, _, value)| (param, value))
+        .collect();
+    last.into_iter().collect()
+}
+
+fn host_write(param_id: ParamID, value: f64, sample_offset: u32) -> HostParameterUpdate {
+    HostParameterUpdate {
+        param_id,
+        value,
+        sample_offset,
+    }
+}
+
+#[test]
+fn a_failed_process_call_loses_no_parameter_write() {
+    assert_eq!(
+        delivered_after_a_failed_process_call(
+            Some((2_000, 0.3)),
+            None,
+            (
+                &[message(2, control(1, 127), 40)],
+                &[host_write(1_000, 0.1, 0), host_write(1_000, 0.4, 90)]
+            ),
+            &[]
+        ),
+        vec![(MOD_WHEEL_PARAM, 1.0), (1_000, 0.4), (2_000, 0.3)]
+    );
+}
+
+#[test]
+fn a_write_in_the_next_block_wins_over_a_failed_blocks_write() {
+    assert_eq!(
+        delivered_after_a_failed_process_call(
+            None,
+            None,
+            (&[], &[host_write(1_000, 0.2, 0), host_write(1_001, 0.5, 0)]),
+            &[host_write(1_000, 0.8, 30)]
+        ),
+        vec![(1_000, 0.8), (1_001, 0.5)]
+    );
+}
+
+#[test]
+fn an_editor_edit_during_a_failed_process_call_wins_over_that_blocks_write() {
+    assert_eq!(
+        delivered_after_a_failed_process_call(
+            None,
+            Some((1_000, 0.9)),
+            (&[], &[host_write(1_000, 0.2, 0), host_write(1_001, 0.5, 0)]),
+            &[]
+        ),
+        vec![(1_000, 0.9), (1_001, 0.5)]
+    );
+}
+
 #[test]
 fn a_mapped_controller_on_a_block_refused_for_its_layout_lands_once_the_layout_routes() {
     let _guard = PROCESS_REFUSAL_HINT_TEST_LOCK

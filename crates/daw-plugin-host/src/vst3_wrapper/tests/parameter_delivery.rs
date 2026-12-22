@@ -434,3 +434,107 @@ fn a_component_with_no_controller_forwards_no_reports() {
     assert_eq!(host.drain_controller_updates(&mut updates), 0);
     assert_eq!(host.dropped_controller_updates(), 0);
 }
+
+/// Offer one block while the processor fails its `process` call.
+fn failed_block(wrapper: &mut Vst3Wrapper, state: &FakeState, updates: &[HostParameterUpdate]) {
+    state.refuses_process.store(true, Ordering::Release);
+    block(wrapper, state, updates);
+    state.refuses_process.store(false, Ordering::Release);
+}
+
+#[test]
+fn a_value_the_processor_reported_during_a_failed_block_is_not_overwritten() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    *state.output_reports.lock().expect("reports") = vec![(FIRST_ID, 0.6)];
+
+    failed_block(&mut wrapper, &state, &[write(0, 0.2, 0), write(1, 0.3, 0)]);
+    state.output_reports.lock().expect("reports").clear();
+
+    let next = block(&mut wrapper, &state, &[]);
+    assert_eq!(points_of(&next, 0), []);
+    assert_eq!(points_of(&next, 1), [(0, 0.3)]);
+    assert_eq!(
+        observed(&wrapper),
+        [PluginParameterEvent::value(FIRST_ID, 0.6)],
+        "the value that stands is the one the project hears of"
+    );
+}
+
+#[test]
+fn a_failed_blocks_write_the_processor_only_repeated_back_is_still_delivered() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    *state.output_reports.lock().expect("reports") = vec![(FIRST_ID, 0.2)];
+
+    failed_block(&mut wrapper, &state, &[write(0, 0.2, 0)]);
+    state.output_reports.lock().expect("reports").clear();
+
+    assert_eq!(points_of(&block(&mut wrapper, &state, &[]), 0), [(0, 0.2)]);
+}
+
+#[test]
+fn a_processor_that_keeps_failing_is_handed_one_value_per_parameter_when_it_recovers() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+
+    for _ in 0..3 {
+        failed_block(&mut wrapper, &state, &[write(0, 0.2, 0), write(0, 0.4, 9)]);
+    }
+
+    assert_eq!(points_of(&block(&mut wrapper, &state, &[]), 0), [(0, 0.4)]);
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+}
+
+#[test]
+fn restoring_state_clears_a_write_held_from_a_failed_block() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let saved = wrapper.get_state().expect("the fake reports its state");
+    failed_block(&mut wrapper, &state, &[write(0, 0.2, 0)]);
+    assert_eq!(waiting(&wrapper.host_state()), 1, "one write is held");
+
+    wrapper.set_state(&saved).expect("the fake takes its state");
+
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+}
+
+#[test]
+fn a_failed_blocks_write_the_store_has_no_room_for_is_counted() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    *state.edits_during_refused_process.lock().expect("edits") = (0..TABLE as ParamID)
+        .map(|index| (FIRST_ID + 100 + index, 0.5))
+        .collect();
+
+    failed_block(&mut wrapper, &state, &[write(0, 0.2, 0)]);
+
+    assert_eq!(wrapper.host_state().dropped_parameter_edits(), 1);
+}
+
+#[test]
+fn a_failed_block_allocates_nothing() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let updates = writes(TABLE);
+    // The fake's own locks allocate on their first use.
+    failed_block(&mut wrapper, &state, &updates);
+    state.refuses_process.store(true, Ordering::Release);
+    let inputs: [&[f32]; 2] = [&[0.0; FRAMES], &[0.0; FRAMES]];
+    let mut left = [0.0; FRAMES];
+    let mut right = [0.0; FRAMES];
+    let mut outputs: [&mut [f32]; 2] = [&mut left, &mut right];
+
+    let before = allocation_count();
+    wrapper.process_with_midi_and_parameters(&inputs, &mut outputs, FRAMES, &[], &updates);
+    let after = allocation_count();
+
+    assert_eq!(waiting(&wrapper.host_state()), TABLE);
+    assert_eq!(after - before, 0);
+}

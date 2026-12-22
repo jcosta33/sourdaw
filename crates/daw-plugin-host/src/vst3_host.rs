@@ -102,6 +102,10 @@ pub(crate) fn accepted_processor_report(value: ParamValue) -> Option<ParamValue>
 
 // ── Parameter gestures ──────────────────────────────────────────────────
 
+/// The stamp of a value put back after a failed block: older than any
+/// recorded one.
+const RESTORED_SEQUENCE: u64 = 0;
+
 struct GestureSlot {
     param_id: AtomicU32,
     value_bits: AtomicU64,
@@ -156,7 +160,7 @@ impl ParameterGestureQueue {
     fn new() -> Self {
         Self {
             slots: std::array::from_fn(|_| GestureSlot::new()),
-            next_sequence: AtomicU64::new(0),
+            next_sequence: AtomicU64::new(RESTORED_SEQUENCE + 1),
             dropped: AtomicU32::new(0),
         }
     }
@@ -261,6 +265,51 @@ impl ParameterGestureQueue {
             return true;
         }
         false
+    }
+
+    /// Put back a value a failed block carried, unless one for its parameter is
+    /// already waiting. Lock-free and allocation-free.
+    ///
+    /// Whatever else waits for the parameter was recorded after the block took
+    /// its writes, so it must win. A check before the store cannot promise
+    /// that, because a record may be publishing its slot beside this one.
+    /// The value therefore takes a slot of its own, never another's, stamped
+    /// older than any recorded value: a drain or peek that finds both picks
+    /// the recorded one.
+    fn restore(&self, param_id: ParamID, value: ParamValue) {
+        if self.is_waiting(param_id) {
+            return;
+        }
+        for slot in &self.slots {
+            if slot
+                .state
+                .compare_exchange(
+                    SLOT_EMPTY,
+                    SLOT_WRITING,
+                    Ordering::Acquire,
+                    Ordering::Relaxed,
+                )
+                .is_err()
+            {
+                continue;
+            }
+            slot.param_id.store(param_id, Ordering::Relaxed);
+            slot.value_bits.store(value.to_bits(), Ordering::Relaxed);
+            slot.sequence.store(RESTORED_SEQUENCE, Ordering::Relaxed);
+            slot.state.store(SLOT_READY, Ordering::Release);
+            return;
+        }
+        if !self.is_waiting(param_id) {
+            self.count_dropped(1);
+        }
+    }
+
+    /// Whether a published value waits for `param_id`.
+    fn is_waiting(&self, param_id: ParamID) -> bool {
+        self.slots.iter().any(|slot| {
+            slot.state.load(Ordering::Acquire) == SLOT_READY
+                && slot.param_id.load(Ordering::Relaxed) == param_id
+        })
     }
 
     /// Move every waiting gesture into `out`, one per parameter carrying the
@@ -736,6 +785,12 @@ impl Vst3HostState {
     /// project dirty and re-publishing a value the host is the one that set.
     pub fn queue_host_parameter_write(&self, param_id: ParamID, value: ParamValue) {
         self.gestures.record(param_id, value);
+    }
+
+    /// Put back a write from a block the processor failed, to lead the next
+    /// one, unless a newer value for the parameter is waiting. **RT-safe.**
+    pub(crate) fn restore_parameter_write(&self, param_id: ParamID, value: ParamValue) {
+        self.gestures.restore(param_id, value);
     }
 
     /// Drop every write waiting for the processor, host writes and editor
@@ -1652,6 +1707,19 @@ mod tests {
         // Overwrites the first ready slot for the parameter: slot 0, ahead of
         // the slot that holds the older 0.5.
         queue.record(EDITED, 0.75);
+
+        assert_eq!(drained_pairs(&queue), [(EDITED, 0.75)]);
+    }
+
+    /// A record still publishing when the put-back looks is one it cannot see.
+    #[test]
+    fn a_value_put_back_beside_one_still_being_published_loses_to_it() {
+        let queue = ParameterGestureQueue::new();
+        queue.record(EDITED, 0.75);
+        queue.slots[0].state.store(SLOT_WRITING, Ordering::Release);
+
+        queue.restore(EDITED, 0.25);
+        queue.slots[0].state.store(SLOT_READY, Ordering::Release);
 
         assert_eq!(drained_pairs(&queue), [(EDITED, 0.75)]);
     }
