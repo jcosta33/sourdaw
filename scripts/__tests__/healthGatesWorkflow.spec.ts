@@ -215,8 +215,6 @@ const VALIDATION_JOBS = [
     'static',
     'lint',
     'boundaries',
-    'unit',
-    'unit-coverage',
     'tooling-unit',
     'build',
     'rust',
@@ -276,6 +274,7 @@ const DEPLOY_WEB_NEEDS = [
     'lint',
     'boundaries',
     'unit',
+    'unit-coverage',
     'build',
     'rust',
     'e2e',
@@ -292,6 +291,7 @@ const NIGHTLY_REPORT_NEEDS = [
     'lint',
     'boundaries',
     'unit',
+    'unit-coverage',
     'build',
     'rust',
     'collab-server',
@@ -340,12 +340,12 @@ const RELEASE_SIDE_EFFECTS = [
     /release:propose/u,
     /release:cut/u,
 ] as const;
-// The unit suite reaches the required Gate through the reusable validation caller.
-const SUITE_JOB_WIRING: Record<string, Readonly<{ workflow: 'validation'; needs?: string; if: string }>> = {
+// The Nightly unit suite is the only hosted application unit matrix.
+const SUITE_JOB_WIRING: Record<string, Readonly<{ workflow: 'nightly'; needs?: string; if: string }>> = {
     unit: {
-        workflow: 'validation',
+        workflow: 'nightly',
         needs: 'decide',
-        if: "(needs.decide.outputs.web == 'true')",
+        if: "needs.decide.outputs.web == 'true'",
     },
 };
 // The four scope conditions no other pin reads. Each is the whole definition
@@ -2196,8 +2196,8 @@ function workflowByFile(set: WorkflowSet, file: string): UnknownRecord {
 }
 
 // A shrunk shard list still reports green: every shard that ran passed, and
-// the dropped shards never ran at all. The unit suite decides the required
-// Gate and the nightly e2e suite feeds the nightly report, so both pin their full inventory.
+// the dropped shards never ran at all. Nightly's unit suite feeds its coverage
+// gate and its e2e suite feeds the nightly report, so both pin their full inventory.
 function assertShardMatrices(set: WorkflowSet): void {
     for (const [file, jobId, shards] of SHARD_MATRIX_JOBS) {
         const matrix = recordAt(recordAt(jobAt(workflowByFile(set, file), jobId), 'strategy'), 'matrix');
@@ -2398,14 +2398,16 @@ function assertJobGraph(set: WorkflowSet): void {
     if (JSON.stringify(Object.keys(recordAt(set.validation, 'jobs'))) !== JSON.stringify([...VALIDATION_JOBS])) {
         throw new Error('validation.yml must hold exactly the pinned job list, in order');
     }
-    const coverage = jobAt(set.validation, 'unit-coverage');
+    const coverage = jobAt(set.nightly, 'unit-coverage');
     if (
+        coverage.name !== 'Nightly unit coverage' ||
         JSON.stringify(arrayAt(coverage, 'needs')) !== JSON.stringify(['decide', 'unit']) ||
         coverage.if !== BUILD_CONDITION ||
         coverage['continue-on-error'] !== undefined ||
-        stepNamed(coverage, 'Enforce PR coverage')['continue-on-error'] !== undefined
+        coverage.permissions !== undefined ||
+        stepNamed(coverage, 'Enforce Nightly coverage')['continue-on-error'] !== undefined
     ) {
-        throw new Error('unit coverage must require the unit matrix and block web validation on failure');
+        throw new Error('nightly unit coverage must require the unit matrix and block web validation on failure');
     }
     assertBlockingSuites(set);
     assertNightlySecurityGraph(set.nightly);
@@ -2493,8 +2495,8 @@ function assertSummaryMembership(set: WorkflowSet): void {
     }
 }
 
-function assertUnitProvenanceHistory(candidate: UnknownRecord): void {
-    const staticCheckout = stepNamed(jobAt(candidate, 'static'), 'Checkout');
+function assertUnitProvenanceHistory(validation: UnknownRecord, nightlyCandidate: UnknownRecord): void {
+    const staticCheckout = stepNamed(jobAt(validation, 'static'), 'Checkout');
     const staticOptions = recordAt(staticCheckout, 'with');
     if (staticOptions['fetch-depth'] !== 0) {
         throw new Error('static must retain complete history for release inventory provenance');
@@ -2502,12 +2504,12 @@ function assertUnitProvenanceHistory(candidate: UnknownRecord): void {
     if (staticOptions.ref !== '${{ github.sha }}') {
         throw new Error('static release inventory must inspect the current workflow revision');
     }
-    const unitCheckout = stepNamed(jobAt(candidate, 'unit'), 'Checkout');
+    const unitCheckout = stepNamed(jobAt(nightlyCandidate, 'unit'), 'Checkout');
     if (recordAt(unitCheckout, 'with')['fetch-depth'] !== 0) {
-        throw new Error('unit must retain complete history for immutable measurement provenance');
+        throw new Error('nightly unit must retain complete history for immutable measurement provenance');
     }
     for (const jobName of ['lint', 'boundaries']) {
-        const checkout = stepNamed(jobAt(candidate, jobName), 'Checkout');
+        const checkout = stepNamed(jobAt(validation, jobName), 'Checkout');
         const checkoutOptions = checkout.with;
         if (
             checkoutOptions !== undefined &&
@@ -4823,7 +4825,7 @@ describe('health gates workflow contract', () => {
         const permissiveNightlyUnit = cloneWorkflows('permissive nightly unit');
         stepNamed(jobAt(permissiveNightlyUnit.nightly, 'unit'), SUITE_SHARD_STEP)['continue-on-error'] = true;
         expect(() => assertJobGraph(permissiveNightlyUnit)).toThrow(
-            'nightly unit Run shard must not continue on error'
+            'unit shards must fail their job rather than report a warning'
         );
 
         // Mutation-kill: a census that may fail softly still reports a green
@@ -4880,8 +4882,16 @@ describe('health gates workflow contract', () => {
         // A leg dropped out of the shared lane leaves the required Gate without
         // failing anything: the summary still passes, on less evidence.
         const strippedLane = cloneWorkflows('stripped validation lane');
-        delete recordAt(strippedLane.validation, 'jobs').unit;
+        delete recordAt(strippedLane.validation, 'jobs').build;
         expect(() => assertJobGraph(strippedLane)).toThrow('validation.yml must hold exactly the pinned job list');
+
+        // The removed PR application unit matrix and coverage job must not
+        // return to validation; the Nightly train is their only owner.
+        for (const removed of ['unit', 'unit-coverage']) {
+            const reinstated = cloneWorkflows(`reinstated PR ${removed}`);
+            recordAt(reinstated.validation, 'jobs')[removed] = structuredClone(jobAt(nightly, removed));
+            expect(() => assertJobGraph(reinstated)).toThrow('validation.yml must hold exactly the pinned job list');
+        }
 
         const inlinedLane = cloneWorkflows('inlined lane');
         delete jobAt(inlinedLane.health, 'validation').uses;
@@ -4901,23 +4911,23 @@ describe('health gates workflow contract', () => {
         );
 
         const disconnectedUnit = cloneWorkflows('disconnected unit');
-        jobAt(disconnectedUnit.validation, 'unit').needs = 'static';
+        jobAt(disconnectedUnit.nightly, 'unit').needs = 'static';
         expect(() => assertJobGraph(disconnectedUnit)).toThrow(
             'unit must retain its current dependency and scope condition'
         );
 
         // Softening a shard step reports a failing suite as a passing summary —
         // the hole this change closed, in the other direction.
-        for (const [suite, wiring] of Object.entries(SUITE_JOB_WIRING)) {
+        for (const suite of Object.keys(SUITE_JOB_WIRING)) {
             const softenedStep = cloneWorkflows(`softened ${suite} step`);
-            stepNamed(jobAt(softenedStep[wiring.workflow], suite), SUITE_SHARD_STEP)['continue-on-error'] =
+            stepNamed(jobAt(softenedStep.nightly, suite), SUITE_SHARD_STEP)['continue-on-error'] =
                 "${{ github.event_name == 'pull_request' }}";
             expect(() => assertJobGraph(softenedStep)).toThrow(
                 `${suite} shards must fail their job rather than report a warning`
             );
 
             const softenedJob = cloneWorkflows(`softened ${suite} job`);
-            jobAt(softenedJob[wiring.workflow], suite)['continue-on-error'] = true;
+            jobAt(softenedJob.nightly, suite)['continue-on-error'] = true;
             expect(() => assertJobGraph(softenedJob)).toThrow(`${suite} must not use job-level continue-on-error`);
         }
     });
@@ -5010,7 +5020,7 @@ describe('health gates workflow contract', () => {
         }
         expect(validationStatic.map((step) => step.name)).toContain('Release inventory');
         expect(nightlyStatic.map((step) => step.name)).toContain('Release inventory');
-        expect(() => assertUnitProvenanceHistory(validationWorkflow)).not.toThrow();
+        expect(() => assertUnitProvenanceHistory(validationWorkflow, nightly)).not.toThrow();
 
         const droppedPr = cloneWorkflows('release inventory dropped from validation');
         removeStepNamed(jobAt(droppedPr.validation, 'static'), 'Release inventory');
@@ -5032,14 +5042,14 @@ describe('health gates workflow contract', () => {
 
         const shallowPr = cloneWorkflows('release inventory shallow validation checkout');
         recordAt(stepNamed(jobAt(shallowPr.validation, 'static'), 'Checkout'), 'with')['fetch-depth'] = 1;
-        expect(() => assertUnitProvenanceHistory(shallowPr.validation)).toThrow(
+        expect(() => assertUnitProvenanceHistory(shallowPr.validation, nightly)).toThrow(
             'static must retain complete history for release inventory provenance'
         );
 
         const baseRevision = cloneWorkflows('release inventory on pull request base');
         recordAt(stepNamed(jobAt(baseRevision.validation, 'static'), 'Checkout'), 'with').ref =
             '${{ github.event.pull_request.base.sha }}';
-        expect(() => assertUnitProvenanceHistory(baseRevision.validation)).toThrow(
+        expect(() => assertUnitProvenanceHistory(baseRevision.validation, nightly)).toThrow(
             'static release inventory must inspect the current workflow revision'
         );
 
@@ -5305,9 +5315,9 @@ describe('health gates workflow contract', () => {
         // Mutation-kill: a conditional Run shard step can skip, and a skipped
         // step fails nothing — the second review-found hole.
         const gatedShard = cloneWorkflows('gated unit shard step');
-        stepNamed(jobAt(gatedShard.validation, 'unit'), SUITE_SHARD_STEP).if = 'false';
+        stepNamed(jobAt(gatedShard.nightly, 'unit'), SUITE_SHARD_STEP).if = 'false';
         expect(() => assertUnconditionalSteps(gatedShard)).toThrow(
-            'validation.yml job unit step Run shard must stay unconditional'
+            'nightly.yml job unit step Run shard must stay unconditional'
         );
 
         // Mutation-kill: an added condition on a step that must always run.
@@ -5320,18 +5330,18 @@ describe('health gates workflow contract', () => {
         // Mutation-kill: an allowlisted reporter whose condition drifts from
         // its pin is the same hole wearing an allowlisted name.
         const widenedShardReport = cloneWorkflows('widened shard report condition');
-        stepNamed(jobAt(widenedShardReport.validation, 'unit'), 'Report shard failure').if = E2E_BLOB_UPLOAD_CONDITION;
+        stepNamed(jobAt(widenedShardReport.nightly, 'unit'), 'Report shard failure').if = E2E_BLOB_UPLOAD_CONDITION;
         expect(() => assertUnconditionalSteps(widenedShardReport)).toThrow(
-            'validation.yml job unit step Report shard failure must retain its pinned condition'
+            'nightly.yml job unit step Report shard failure must retain its pinned condition'
         );
 
         // Mutation-kill: an allowlist entry matching no live step leaves that
         // condition unpinned, so the sweep refuses the orphan rather than
         // letting the list rot beside the file.
         const orphanedPin = cloneWorkflows('orphaned shard report pin');
-        removeStepNamed(jobAt(orphanedPin.validation, 'unit'), 'Report shard failure');
+        removeStepNamed(jobAt(orphanedPin.nightly, 'unit'), 'Report shard failure');
         expect(() => assertUnconditionalSteps(orphanedPin)).toThrow(
-            'validation.yml job unit step Report shard failure must carry its pinned condition'
+            'nightly.yml job unit step Report shard failure must carry its pinned condition'
         );
 
         // Mutation-kill: the retry's condition drifting from its pin decides
@@ -5488,17 +5498,17 @@ describe('health gates workflow contract', () => {
 
         // A shrunk unit matrix can report green without running the terminal shard.
         const shrunkMatrix = cloneWorkflows('shrunk unit shard matrix');
-        recordAt(recordAt(jobAt(shrunkMatrix.validation, 'unit'), 'strategy'), 'matrix').shard = [1, 2, 3, 4, 5, 6, 7];
+        recordAt(recordAt(jobAt(shrunkMatrix.nightly, 'unit'), 'strategy'), 'matrix').shard = [1, 2, 3, 4, 5, 6, 7];
         expect(() => assertShardMatrices(shrunkMatrix)).toThrow(
-            'validation.yml job unit must shard across exactly 1, 2, 3, 4, 5, 6, 7, 8'
+            'nightly.yml job unit must shard across exactly 1, 2, 3, 4, 5, 6, 7, 8'
         );
 
         // Mutation-kill: a job-level permissions block widens one leg's token
         // away from the workflow-level pin — the second review-found hole.
         const widenedUnit = cloneWorkflows('widened unit job permissions');
-        jobAt(widenedUnit.validation, 'unit').permissions = { contents: 'write' };
+        jobAt(widenedUnit.nightly, 'unit').permissions = { contents: 'write' };
         expect(() => assertNoJobLevelPermissions(widenedUnit)).toThrow(
-            'validation.yml job unit must inherit the workflow-level permissions'
+            'nightly.yml job unit must inherit the workflow-level permissions'
         );
 
         // Mutation-kill: deleting the health-gate self-check step leaves the
@@ -5615,9 +5625,9 @@ describe('health gates workflow contract', () => {
         );
 
         const computedShardName = cloneWorkflows('matrix-driven name change');
-        jobAt(computedShardName.validation, 'unit').name = '${{ matrix.shard }}';
+        jobAt(computedShardName.nightly, 'unit').name = '${{ matrix.shard }}';
         expect(surface(computedShardName)).toThrow(
-            'validation.yml job unit must not compute its check name from an expression'
+            'nightly.yml job unit must not compute its check name from an expression'
         );
 
         const emptyNamedGate = cloneWorkflows('empty-named Gate-keyed nightly job');
@@ -5708,7 +5718,7 @@ describe('health gates workflow contract', () => {
             const candidate = loadWorkflow(file).parsed;
             callers += assertVerifiedPnpmCallers(candidate, file === 'wasm-artifacts.yml');
         }
-        expect(callers).toBe(24);
+        expect(callers).toBe(23);
 
         const oldBootstrap = structuredClone(validationWorkflow);
         stepNamed(jobAt(oldBootstrap, 'lint'), PNPM_SETUP_STEP).uses =
@@ -6163,56 +6173,47 @@ describe('health gates workflow contract', () => {
     });
 
     // The guard storage specs require an account with no uninspectable same-UID
-    // process; the hosted runner account has them, so every unit shard route,
-    // scheduled or required, enters the fresh unprivileged account.
-    it.each([
-        ['validation.yml', validationWorkflow, 'coverage-shard', 8],
-        ['nightly.yml', nightly, 'shard', 6],
-    ] as const)(
-        'runs %s unit install and shards through a fresh unprivileged identity',
-        (_file, workflow, phase, count) => {
-            const unit = jobAt(workflow, 'unit');
-            const prepare = stepNamed(unit, 'Prepare isolated unit account');
-            const install = stepNamed(unit, 'Install dependencies');
-            const shard = stepNamed(unit, 'Run shard');
-            const steps = arrayAt(unit, 'steps');
-            const tools = stepNamed(unit, 'Prepare unit tool directory');
-            expect(tools.id).toBe('unit_tools');
-            expect(steps.indexOf(tools)).toBeLessThan(steps.indexOf(stepNamed(unit, 'Set up pnpm')));
-            expect(recordAt(stepNamed(unit, 'Set up pnpm'), 'with').dest).toBe('${{ steps.unit_tools.outputs.root }}');
-            expect(recordAt(prepare, 'env').SOURDAW_UNIT_TOOL_ROOT).toBe('${{ steps.unit_tools.outputs.root }}');
-            expect(prepare.id).toBe('unit_isolation');
-            expect(stringAt(prepare, 'run')).toBe('node scripts/runIsolatedUnitShard.ts prepare');
-            expect(steps.indexOf(prepare)).toBeLessThan(steps.indexOf(install));
-            expect(stringAt(install, 'run')).toBe(
-                'node scripts/runIsolatedUnitShard.ts install --context "${{ steps.unit_isolation.outputs.context }}"'
-            );
-            expect(stringAt(shard, 'run')).toBe(
-                `node scripts/runIsolatedUnitShard.ts ${phase} --context "\${{ steps.unit_isolation.outputs.context }}" --shard=\${{ matrix.shard }}/${count}`
-            );
-            const strategy = recordAt(unit, 'strategy');
-            expect(recordAt(strategy, 'matrix').shard).toEqual(Array.from({ length: count }, (_, index) => index + 1));
-            for (const step of [prepare, install, shard]) {
-                expect(step.if).toBeUndefined();
-                expect(step['continue-on-error']).toBeUndefined();
-            }
-            expect(recordAt(stepNamed(unit, 'Checkout'), 'with')).toMatchObject({
-                'fetch-depth': 0,
-                'persist-credentials': false,
-            });
-            expect(recordAt(shard, 'env').VITEST_MAX_WORKERS).toBe(2);
-            // One shard's failure must not cancel the others' evidence.
-            expect(recordAt(unit, 'strategy')['fail-fast']).toBe(false);
+    // process; the hosted runner account has them, so the only hosted unit
+    // shard route, Nightly's coverage shards, enters the fresh unprivileged account.
+    it('runs the Nightly 8-shard coverage install and shards through a fresh unprivileged identity', () => {
+        const unit = jobAt(nightly, 'unit');
+        const prepare = stepNamed(unit, 'Prepare isolated unit account');
+        const install = stepNamed(unit, 'Install dependencies');
+        const shard = stepNamed(unit, 'Run shard');
+        const steps = arrayAt(unit, 'steps');
+        const tools = stepNamed(unit, 'Prepare unit tool directory');
+        expect(tools.id).toBe('unit_tools');
+        expect(steps.indexOf(tools)).toBeLessThan(steps.indexOf(stepNamed(unit, 'Set up pnpm')));
+        expect(recordAt(stepNamed(unit, 'Set up pnpm'), 'with').dest).toBe('${{ steps.unit_tools.outputs.root }}');
+        expect(recordAt(prepare, 'env').SOURDAW_UNIT_TOOL_ROOT).toBe('${{ steps.unit_tools.outputs.root }}');
+        expect(prepare.id).toBe('unit_isolation');
+        expect(stringAt(prepare, 'run')).toBe('node scripts/runIsolatedUnitShard.ts prepare');
+        expect(steps.indexOf(prepare)).toBeLessThan(steps.indexOf(install));
+        expect(stringAt(install, 'run')).toBe(
+            'node scripts/runIsolatedUnitShard.ts install --context "${{ steps.unit_isolation.outputs.context }}"'
+        );
+        expect(stringAt(shard, 'run')).toBe(
+            'node scripts/runIsolatedUnitShard.ts coverage-shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/8'
+        );
+        const strategy = recordAt(unit, 'strategy');
+        expect(recordAt(strategy, 'matrix').shard).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+        for (const step of [prepare, install, shard]) {
+            expect(step.if).toBeUndefined();
+            expect(step['continue-on-error']).toBeUndefined();
         }
-    );
+        expect(recordAt(stepNamed(unit, 'Checkout'), 'with')).toMatchObject({
+            'fetch-depth': 0,
+            'persist-credentials': false,
+        });
+        expect(recordAt(shard, 'env').VITEST_MAX_WORKERS).toBe(2);
+        // One shard's failure must not cancel the others' evidence.
+        expect(recordAt(unit, 'strategy')['fail-fast']).toBe(false);
+    });
 
     // Without the pinned build the real-render specs cold-start the image's full
     // Chrome under shard load, which outran a 120s warm-up (run 42099824047).
-    it.each([
-        ['validation.yml', validationWorkflow],
-        ['nightly.yml', nightly],
-    ])('installs the pinned Chromium into the %s unit account between install and the shard', (_file, workflow) => {
-        const unit = jobAt(workflow, 'unit');
+    it('installs the pinned Chromium into the Nightly unit account between install and the shard', () => {
+        const unit = jobAt(nightly, 'unit');
         const steps = arrayAt(unit, 'steps');
         const browsers = stepNamed(unit, 'Install Chromium');
         expect(stringAt(browsers, 'run')).toBe(
@@ -6226,13 +6227,13 @@ describe('health gates workflow contract', () => {
         expect(browsers.env).toBeUndefined();
     });
 
-    it('fetches provenance history in static validation and the unit matrix', () => {
-        expect(() => assertUnitProvenanceHistory(validationWorkflow)).not.toThrow();
+    it('fetches provenance history in static validation and the nightly coverage-shard unit matrix', () => {
+        expect(() => assertUnitProvenanceHistory(validationWorkflow, nightly)).not.toThrow();
 
-        const shallowUnit = asRecord(structuredClone(validationWorkflow), 'shallow unit validationWorkflow');
+        const shallowUnit = asRecord(structuredClone(nightly), 'shallow nightly unit');
         delete recordAt(stepNamed(jobAt(shallowUnit, 'unit'), 'Checkout'), 'with')['fetch-depth'];
-        expect(() => assertUnitProvenanceHistory(shallowUnit)).toThrow(
-            'unit must retain complete history for immutable measurement provenance'
+        expect(() => assertUnitProvenanceHistory(validationWorkflow, shallowUnit)).toThrow(
+            'nightly unit must retain complete history for immutable measurement provenance'
         );
 
         for (const jobName of ['lint', 'boundaries']) {
@@ -6241,7 +6242,9 @@ describe('health gates workflow contract', () => {
                 `${jobName} full-history validationWorkflow`
             );
             stepNamed(jobAt(broadened, jobName), 'Checkout').with = { 'fetch-depth': 0 };
-            expect(() => assertUnitProvenanceHistory(broadened)).toThrow(`${jobName} must not fetch complete history`);
+            expect(() => assertUnitProvenanceHistory(broadened, nightly)).toThrow(
+                `${jobName} must not fetch complete history`
+            );
         }
     });
 
@@ -6578,7 +6581,9 @@ describe('health gates workflow contract', () => {
         const missing = { ...results };
         delete missing['tooling-unit'];
         expect(run(missing)).not.toBe(0);
+        // The removed PR unit checks are unexpected keys, not selected jobs.
         expect(run({ ...results, unit: { result: 'success' } })).not.toBe(0);
+        expect(run({ ...results, 'unit-coverage': { result: 'success' } })).not.toBe(0);
         const broadScope = runScopeScript(assertScopeContract(validationWorkflow), 'pull_request', {
             RUST: 'true',
             SERVER: 'true',
@@ -6593,16 +6598,7 @@ describe('health gates workflow contract', () => {
         );
         full.decide = { result: 'success', outputs: broadScope };
         expect(run(full)).toBe(0);
-        const broadJobs = [
-            'unit',
-            'unit-coverage',
-            'build',
-            'rust',
-            'native-macos',
-            'native-windows',
-            'native-linux',
-            'native-windows-crate',
-        ];
+        const broadJobs = ['build', 'rust', 'native-macos', 'native-windows', 'native-linux', 'native-windows-crate'];
         for (const job of broadJobs) {
             for (const outcome of ['failure', 'cancelled', 'skipped']) {
                 expect(run({ ...full, [job]: { result: outcome } })).not.toBe(0);
@@ -6646,6 +6642,81 @@ describe('health gates workflow contract', () => {
             'required validation must consume the affected profile'
         );
     }, 370_000);
+
+    it('requires the Nightly unit coverage aggregate from the unit matrix and both web gates', () => {
+        const job = jobAt(nightly, 'unit-coverage');
+        expect(job.name).toBe('Nightly unit coverage');
+        expect(arrayAt(job, 'needs')).toEqual(['decide', 'unit']);
+        expect(job.if).toBe("(needs.decide.outputs.web == 'true')");
+        expect(job['runs-on']).toBe('ubuntu-latest');
+        expect(job['timeout-minutes']).toBe(10);
+        expect(jobAt(nightly, 'unit')['timeout-minutes']).toBe(55);
+        expect(job.permissions).toBeUndefined();
+        expect(job['continue-on-error']).toBeUndefined();
+        expect(jobSteps('nightly.yml', 'unit-coverage', job).map((step) => step.name)).toEqual([
+            'Checkout',
+            'Set up pnpm',
+            'Set up Node',
+            'Install dependencies',
+            'Download unit coverage shards',
+            'Enforce Nightly coverage',
+            'Upload unit coverage report',
+        ]);
+        expect(stepNamed(job, 'Checkout').with).toMatchObject({
+            ref: '${{ github.sha }}',
+            'fetch-depth': 0,
+            'persist-credentials': false,
+        });
+        expect(stepNamed(job, 'Download unit coverage shards').with).toEqual({
+            pattern: 'unit-coverage-shard-${{ github.run_attempt }}-*',
+            'merge-multiple': true,
+            path: '${{ runner.temp }}/unit-coverage-input/',
+        });
+        const enforce = stepNamed(job, 'Enforce Nightly coverage');
+        expect(enforce.id).toBe('enforce');
+        expect(enforce.env).toEqual({
+            COVERAGE_MODE: 'main',
+            COVERAGE_SHARDS: '${{ runner.temp }}/unit-coverage-input/',
+            COVERAGE_REPORT: '${{ runner.temp }}/unit-coverage-report/',
+        });
+        expect(enforce.run).toBe('node scripts/unitCoverageGate.ts');
+        expect(stepNamed(job, 'Upload unit coverage report').if).toBe(
+            "${{ !cancelled() && steps.enforce.outcome != 'skipped' }}"
+        );
+        expect(stepNamed(job, 'Upload unit coverage report').with).toEqual({
+            name: 'nightly-unit-coverage-${{ github.run_attempt }}',
+            path: '${{ runner.temp }}/unit-coverage-report/',
+            'if-no-files-found': 'error',
+            'retention-days': 7,
+        });
+
+        // Every Nightly shard uploads exactly its own coverage packet, after
+        // the shard-failure annotation the measured PR job placed before it.
+        const unitSteps = jobSteps('nightly.yml', 'unit', jobAt(nightly, 'unit')).map((step) => step.name);
+        expect(unitSteps.indexOf('Upload unit coverage shard')).toBe(unitSteps.indexOf('Report shard failure') + 1);
+        expect(stepNamed(jobAt(nightly, 'unit'), 'Upload unit coverage shard').with).toEqual({
+            name: 'unit-coverage-shard-${{ github.run_attempt }}-${{ matrix.shard }}',
+            path: '${{ runner.temp }}/unit-coverage-shard/',
+            'if-no-files-found': 'error',
+            'retention-days': 7,
+        });
+        expect(recordAt(jobAt(nightly, 'unit'), 'strategy')['fail-fast']).toBe(false);
+        expect(jobAt(nightly, 'unit')['continue-on-error']).toBeUndefined();
+
+        // Both web gates directly require the aggregate after the unit matrix.
+        for (const [gate, needs] of [
+            ['deploy-web', DEPLOY_WEB_NEEDS],
+            ['nightly-report', NIGHTLY_REPORT_NEEDS],
+        ] as const) {
+            expect(needs.indexOf('unit-coverage')).toBe(needs.indexOf('unit') + 1);
+            expect(arrayAt(jobAt(nightly, gate), 'needs')).toEqual([...needs]);
+        }
+
+        // Pull requests no longer run application unit shards or coverage.
+        expect(recordAt(validationWorkflow, 'jobs').unit).toBeUndefined();
+        expect(recordAt(validationWorkflow, 'jobs')['unit-coverage']).toBeUndefined();
+        expect(recordAt(validationWorkflow, 'jobs')['tooling-unit']).toBeDefined();
+    });
 
     it('runs a trusted, credentialless scanner over the untrusted target history', () => {
         expect(() => assertCredentiallessScanner(nightly)).not.toThrow();

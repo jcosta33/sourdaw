@@ -1,5 +1,6 @@
 import { projectStore, type ProjectStoreState } from '#/modules/Project/stores';
 
+import { defaultPianoRollGridState, pianoRollGridStore } from '../../../stores/pianoRollGridStore';
 import { defaultStepRecordState, stepRecordStore, type StepRecordState } from '../../../stores/stepRecordStore';
 
 const originalProjectState = projectStore.value;
@@ -30,5 +31,6 @@ export function makeProjectState(overrides: Partial<ProjectStoreState> = {}): Pr
 
 export function resetStepRecordNavigationStores(): void {
     stepRecordStore.set(makeStepRecordState());
+    pianoRollGridStore.set(defaultPianoRollGridState);
     projectStore.set(originalProjectState);
 }
