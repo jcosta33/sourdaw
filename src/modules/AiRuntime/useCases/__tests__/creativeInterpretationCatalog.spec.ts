@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { projectContext } from '../../__tests__/trackRoutingDeviceFixture';
 import { type ProjectContext, type ProjectContextClip, type ProjectContextTrack } from '../../models/ProjectContext';
 import { admitCreativeInterpretation } from '../admitCreativeInterpretation';
 import { bridgeGroundedLlmToolCalls } from '../agentReference/bridgeGroundedLlmToolCalls';
@@ -102,6 +103,22 @@ describe('prepareCreativeInterpretationCatalog', () => {
                 prohibitions: [{ kind: 'protect-object', objectId: 'bass' }],
             },
         });
+    });
+
+    it('keeps the bass out of the targets when the prohibition ends in please', () => {
+        const prompt = 'Make it warmer, do not touch the bass please';
+        const context: ProjectContext = {
+            ...projectContext,
+            tracks: [track('bass', 'Bass'), track('vocal', 'Vocal'), track('drums', 'Drums')],
+            selectedTrackId: 'vocal',
+        };
+        const catalog = prepareCreativeInterpretationCatalog({ prompt, context, projectRevision: REVISION });
+
+        expect(readExplicitProtections(prompt, context).protectedTrackIds).toEqual(['bass']);
+        expect(catalog.targets.map((target) => target.objectIds)).toEqual([['vocal']]);
+        expect(catalog.constraints).toContainEqual(
+            expect.objectContaining({ kind: 'protect-object', objectId: 'bass' })
+        );
     });
 
     it.each([
