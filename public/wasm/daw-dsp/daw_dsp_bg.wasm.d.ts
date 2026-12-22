@@ -1,4 +1,4 @@
-// @wasm-bindgen-dts crate-source: sha256:7d6e9934e6b5139cdd4deb5513314694ea425e2748bec60d551a4dbf78900563
+// @wasm-bindgen-dts crate-source: sha256:17096fed910974dcdfed1311d1bfeb4f1eafa5c94aeccebfe0061dca611603cd
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
@@ -213,7 +213,6 @@ export const levainzonetablebuilder_build_with_velocity_fallback: (a: number, b:
 export const levainzonetablebuilder_lut: (a: number) => [number, number];
 export const levainzonetablebuilder_mark_last_zone_release: (a: number) => void;
 export const levainzonetablebuilder_new: () => number;
-export const proofinstance_get_ab_gain_offset: (a: number) => number;
 export const proofinstance_get_correlation: (a: number) => number;
 export const proofinstance_get_dynamics_gr: (a: number, b: number) => number;
 export const proofinstance_get_input_left_ptr: (a: number) => number;

@@ -1,4 +1,4 @@
-// @wasm-bindgen-dts crate-source: sha256:7d6e9934e6b5139cdd4deb5513314694ea425e2748bec60d551a4dbf78900563
+// @wasm-bindgen-dts crate-source: sha256:17096fed910974dcdfed1311d1bfeb4f1eafa5c94aeccebfe0061dca611603cd
 /* tslint:disable */
 /* eslint-disable */
 
@@ -1028,7 +1028,6 @@ export class LevainZoneTableBuilder {
 export class ProofInstance {
     free(): void;
     [Symbol.dispose](): void;
-    get_ab_gain_offset(): number;
     get_correlation(): number;
     /**
      * Get per-band dynamics gain reduction. Returns 4 values.
@@ -1398,7 +1397,6 @@ export interface InitOutput {
     readonly levainzonetablebuilder_lut: (a: number) => [number, number];
     readonly levainzonetablebuilder_mark_last_zone_release: (a: number) => void;
     readonly levainzonetablebuilder_new: () => number;
-    readonly proofinstance_get_ab_gain_offset: (a: number) => number;
     readonly proofinstance_get_correlation: (a: number) => number;
     readonly proofinstance_get_dynamics_gr: (a: number, b: number) => number;
     readonly proofinstance_get_input_left_ptr: (a: number) => number;

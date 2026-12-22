@@ -21,6 +21,7 @@ import { AppActionCommittedError } from '../../errors/AppActionExecutionError';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { redo } from '../redo';
 import { REDO_NOT_APPLIED } from '../redoResult';
+import { undoRecordingSettlementPort } from '../undoRecordingSettlementPort';
 
 import type { ActionUndoEntry, CallbackUndoEntry, UndoEntry } from '../../models/UndoEntry';
 
@@ -601,5 +602,101 @@ describe('redo', () => {
         expect(doc.editingTool).toEqual({ tool: 'marquee' });
         expect(observedInAfterReplay).toEqual({ tool: 'marquee' });
         expect(countPendingAutomergeStorageWrites()).toBe(0);
+    });
+
+    it('waits for undoRecordingSettlementPort before reading undoStore and does not replay stale redo (#8337)', async () => {
+        const e0 = actionEntry({ id: 'e0', label: 'E0' });
+        const e1 = actionEntry({ id: 'e1', label: 'E1' });
+        const e2 = actionEntry({ id: 'e2', label: 'E2' });
+        const entered = Promise.withResolvers<void>();
+        const gate = Promise.withResolvers<void>();
+
+        undoRecordingSettlementPort.setProvider(async () => {
+            entered.resolve();
+            await gate.promise;
+        });
+
+        mocks.undoStoreValue.value = { past: [e0], future: [e1] };
+
+        let settled = false;
+        const redoPromise = redo().then(() => {
+            settled = true;
+            return undefined;
+        });
+        await entered.promise;
+
+        expect(settled).toBe(false);
+        expect(mocks.executeAppAction).not.toHaveBeenCalled();
+
+        mocks.undoStoreValue.value = { past: [e0, e2], future: [] };
+        gate.resolve();
+
+        await redoPromise;
+        expect(mocks.executeAppAction).not.toHaveBeenCalled();
+        expect(mocks.undoStoreValue.value).toEqual({ past: [e0, e2], future: [] });
+    });
+
+    it('waits for in-flight recording settlement before redoing when future starts empty (#8337)', async () => {
+        const e1 = actionEntry({ id: 'e1', label: 'E1' });
+        const entered = Promise.withResolvers<void>();
+        const gate = Promise.withResolvers<void>();
+
+        undoRecordingSettlementPort.setProvider(async () => {
+            entered.resolve();
+            await gate.promise;
+        });
+
+        mocks.undoStoreValue.value = { past: [], future: [] };
+
+        let settled = false;
+        const redoPromise = redo().then(() => {
+            settled = true;
+            return undefined;
+        });
+        await entered.promise;
+
+        expect(settled).toBe(false);
+        expect(mocks.executeAppAction).not.toHaveBeenCalled();
+
+        mocks.undoStoreValue.value = { past: [], future: [e1] };
+        gate.resolve();
+
+        await redoPromise;
+        expect(mocks.undoStoreValue.value.past).toEqual([e1]);
+        expect(mocks.undoStoreValue.value.future).toEqual([]);
+        expect(mocks.executeAppAction).toHaveBeenCalledExactlyOnceWith(
+            e1.action,
+            expect.objectContaining({ undoEntryId: e1.id })
+        );
+    });
+
+    it('propagates recording settlement rejection without wedging subsequent redo calls (#8337)', async () => {
+        const e1 = actionEntry({ id: 'e1', label: 'E1' });
+        const settlementError = new Error('recording settlement failed');
+        const entered = Promise.withResolvers<void>();
+        const gate = Promise.withResolvers<void>();
+
+        undoRecordingSettlementPort.setProvider(async () => {
+            entered.resolve();
+            await gate.promise;
+        });
+
+        mocks.undoStoreValue.value = { past: [], future: [e1] };
+
+        const firstRedo = redo();
+        await entered.promise;
+        gate.reject(settlementError);
+
+        await expect(firstRedo).rejects.toBe(settlementError);
+        expect(mocks.executeAppAction).not.toHaveBeenCalled();
+
+        undoRecordingSettlementPort.setProvider(() => undefined);
+        await redo();
+
+        expect(mocks.executeAppAction).toHaveBeenCalledExactlyOnceWith(
+            e1.action,
+            expect.objectContaining({ undoEntryId: e1.id })
+        );
+        expect(mocks.undoStoreValue.value).toEqual({ past: [e1], future: [] });
     });
 });

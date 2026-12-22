@@ -17,6 +17,7 @@ import { recordAction } from './macro/recording/recordAction';
 import { normalizeSingletonUndoGroups } from './normalizeSingletonUndoGroups';
 import { REDO_NOT_APPLIED } from './redoResult';
 import { runCallbackTransition } from './runCallbackTransition';
+import { runAfterPendingRecordingSettlement } from './undoRecordingSettlementPort';
 import { runUndoRedoExclusive } from './undoRedo';
 import { runPreparedUndoReplay } from './undoReplayPreparationPort';
 import { undoTreeMoveTo } from './undoTree/undoTreeMoveTo';
@@ -506,5 +507,7 @@ export type RedoOptions = {
 };
 
 export async function redo(options: RedoOptions = {}): Promise<void> {
-    await runUndoRedoExclusive(() => redoImpl(options.stepOverConflicts ?? true, options.onCommitted));
+    await runUndoRedoExclusive(() =>
+        runAfterPendingRecordingSettlement(() => redoImpl(options.stepOverConflicts ?? true, options.onCommitted))
+    );
 }

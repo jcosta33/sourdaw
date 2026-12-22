@@ -1,65 +1,163 @@
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction } from '#/utils/handlerContract';
 
-import { type TrackGroupMembershipSnapshot } from '../../events/arrangementTrackAppActions';
+import {
+    type FolderGroupTrackSnapshot,
+    type TrackParentMembershipSnapshot,
+} from '../../events/arrangementTrackAppActions';
+import { type Track } from '../../models/Track';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { groupTracks } from '../../useCases/toggleTrackState/groupTracks';
 
-type MutableGroupMembership = { trackId: string; groupId: string | null };
+import { pinCreationIdentity } from './pinTrackCreationInputs';
 
-// The group id this action assigns is minted inside the use case (`group-${Date.now()}`),
-// so `describe()` cannot know the post-state before `execute()` runs. Seed placeholders
-// carrying the prior groupId here and let `execute()` overwrite each with the id the
-// write actually produced — the same describe-then-finalize pattern `handleFreezeTrack`
-// uses to guard its own non-deterministic inverse. Keyed by action so concurrent grouping
-// commands cannot cross.
-const pendingGroupSnapshots = new WeakMap<object, MutableGroupMembership[]>();
+type MutableDescribeResult = {
+    label: string;
+    inverseAction: AppAction | null;
+    redoAction?: AppAction;
+};
 
-function captureNamedMemberships(trackIds: readonly string[]): TrackGroupMembershipSnapshot[] | null {
+type PendingGroupContext = {
+    result: MutableDescribeResult;
+    previousParents: TrackParentMembershipSnapshot[];
+    previousTrackOrder: string[];
+    identity: { color: string; initialAlternativeId: string };
+};
+
+const pendingGroupContexts = new WeakMap<object, PendingGroupContext>();
+
+function hasAncestorInSet(track: Track, targetIds: ReadonlySet<string>, byId: ReadonlyMap<string, Track>): boolean {
+    const visited = new Set<string>([track.id]);
+    let currentParentId = track.parentId;
+    while (currentParentId !== null) {
+        if (visited.has(currentParentId)) {
+            return false;
+        }
+        if (targetIds.has(currentParentId)) {
+            return true;
+        }
+        visited.add(currentParentId);
+        currentParentId = byId.get(currentParentId)?.parentId ?? null;
+    }
+    return false;
+}
+
+function captureTopLevelTargets(trackIds: readonly string[]): Track[] | null {
     const tracks = getTrackStoreState()?.tracks;
     if (!tracks) {
         return null;
     }
-    const named = tracks.filter((track) => trackIds.includes(track.id));
-    return named.length > 0 ? named.map((track) => ({ trackId: track.id, groupId: track.groupId })) : null;
+    const byId = new Map(tracks.map((track) => [track.id, track] as const));
+    const requestedIds = new Set(trackIds);
+    const eligible = tracks.filter((track) => requestedIds.has(track.id) && track.kind !== 'master');
+    const eligibleIds = new Set(eligible.map((track) => track.id));
+    const topLevel = eligible.filter((track) => !hasAncestorInSet(track, eligibleIds, byId));
+    return topLevel.length > 0 ? topLevel : null;
+}
+
+function captureFolderSnapshot(tracks: readonly Track[], folderId: string): FolderGroupTrackSnapshot | null {
+    const index = tracks.findIndex((track) => track.id === folderId);
+    if (index === -1) {
+        return null;
+    }
+    const folder = tracks[index];
+    if (!folder) {
+        return null;
+    }
+    return {
+        id: folder.id,
+        name: folder.name,
+        color: folder.color,
+        parentId: folder.parentId,
+        collapsed: folder.collapsed,
+        hidden: folder.hidden,
+        disabled: folder.disabled,
+        height: folder.height,
+        outputId: folder.outputId,
+        notes: folder.notes,
+        initialAlternativeId: folder.activeAlternativeId,
+        index,
+        muted: folder.muted,
+        soloed: folder.soloed,
+        gain: folder.gain,
+        pan: folder.pan,
+        soloSafe: folder.soloSafe,
+        automationMode: folder.automationMode,
+        vcaGroupId: folder.vcaGroupId,
+        midiOutputTrackId: folder.midiOutputTrackId,
+        followChordTrack: folder.followChordTrack,
+        groupId: folder.groupId,
+    };
 }
 
 export const handleGroupTracks = createHandler<'groupTracks'>({
     execute: (action) => {
-        groupTracks(action.payload.trackIds, action.payload.name);
-        const pending = pendingGroupSnapshots.get(action);
+        const pending = pendingGroupContexts.get(action);
+        const identity = pending?.identity ?? pinCreationIdentity({});
+        const folderId = groupTracks(action.payload.trackIds, action.payload.name, undefined, identity);
+        if (!folderId) {
+            return { status: 'no-write' };
+        }
+
         if (pending) {
             const tracks = getTrackStoreState()?.tracks ?? [];
-            for (const membership of pending) {
-                const track = tracks.find((candidate) => candidate.id === membership.trackId);
-                if (track) {
-                    membership.groupId = track.groupId;
-                }
+            const folderSnapshot = captureFolderSnapshot(tracks, folderId);
+            if (folderSnapshot) {
+                const settledParents: TrackParentMembershipSnapshot[] = pending.previousParents.map((entry) => ({
+                    trackId: entry.trackId,
+                    parentId: tracks.find((track) => track.id === entry.trackId)?.parentId ?? folderId,
+                }));
+                const settledTrackOrder = tracks.map((track) => track.id);
+                pending.result.inverseAction = {
+                    type: 'restoreTrackGroupMemberships',
+                    payload: {
+                        expected: [],
+                        replacement: [],
+                        removeFolderId: folderId,
+                        expectedParents: settledParents,
+                        replacementParents: pending.previousParents,
+                        expectedTrackOrder: settledTrackOrder,
+                        replacementTrackOrder: pending.previousTrackOrder,
+                    },
+                };
+                pending.result.redoAction = {
+                    type: 'restoreTrackGroupMemberships',
+                    payload: {
+                        expected: [],
+                        replacement: [],
+                        restoreFolder: folderSnapshot,
+                        expectedParents: pending.previousParents,
+                        replacementParents: settledParents,
+                        expectedTrackOrder: pending.previousTrackOrder,
+                        replacementTrackOrder: settledTrackOrder,
+                    },
+                };
             }
         }
+        return { status: 'written' };
     },
     describe: (action) => {
-        const previous = captureNamedMemberships(action.payload.trackIds);
-        if (!previous) {
-            return { label: `Group tracks: "${action.payload.name}"`, inverseAction: null };
+        const topLevelTargets = captureTopLevelTargets(action.payload.trackIds);
+        const label = `Group tracks: "${action.payload.name}"`;
+        if (!topLevelTargets) {
+            return { label, inverseAction: null };
         }
-        // Seeded with the prior groupId; `execute()` replaces each entry with the id the
-        // write actually assigns once it resolves.
-        const settled: MutableGroupMembership[] = previous.map((membership) => ({ ...membership }));
-        pendingGroupSnapshots.set(action, settled);
-        return {
-            label: `Group tracks: "${action.payload.name}"`,
-            inverseAction: {
-                type: 'restoreTrackGroupMemberships',
-                payload: { expected: settled, replacement: previous },
-            },
-            redoAction: {
-                type: 'restoreTrackGroupMemberships',
-                payload: { expected: previous, replacement: settled },
-            },
-        };
+        const tracks = getTrackStoreState()?.tracks ?? [];
+        const previousParents: TrackParentMembershipSnapshot[] = topLevelTargets.map((track) => ({
+            trackId: track.id,
+            parentId: track.parentId,
+        }));
+        const previousTrackOrder = tracks.map((track) => track.id);
+        const identity = pinCreationIdentity({});
+        const result: MutableDescribeResult = { label, inverseAction: null };
+        pendingGroupContexts.set(action, {
+            result,
+            previousParents,
+            previousTrackOrder,
+            identity,
+        });
+        return result;
     },
-    // Grouping always mints a fresh id, so the only case that changes nothing is when
-    // none of the named ids resolve to a live track.
-    isNoop: (action) => captureNamedMemberships(action.payload.trackIds) === null,
+    isNoop: (action) => captureTopLevelTargets(action.payload.trackIds) === null,
     undoable: true,
 });

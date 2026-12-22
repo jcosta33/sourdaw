@@ -95,6 +95,11 @@ shared Git publication in `trusted-script-delivery.md`.
    Command/CRDT Undo/Redo must preserve the complete project/native chains while Web Audio holds only
    persistent slots. Reverting the shared projection and each writer's use separately must redden its
    owning check.
+   In DAWproject import, `#5656` (`400cf9c872`) added a strict loop-end `>` comparison inside
+   `nestedTimingIsAffine`, and `#5678` (`2186c5d461`) later introduced `repeatsClipLoop` with
+   `LOOP_ROUNDOFF_TOLERANCE_BEATS` for `parseClip` without unifying `nestedTimingIsAffine`, so
+   decimal one-pass nested containers dropped both parent and playable children until `#5680`
+   unified both routes on `repeatsClipLoop`.
 9. **The record the real producer sends.** Admission checked against the acceptor's vocabulary rather
    than the producer's output fails live. Build what the producer ships for a freshly created object
    (Fermenter camelCase `parameterValues` vs snake_case engine keys) on a contributing and a

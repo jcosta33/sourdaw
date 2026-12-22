@@ -131,6 +131,7 @@ export const buildAutomationLaneHeaderProps = (lane: AutomationLane, view: Autom
     viewMin: view.geometry.vMin,
     viewMax: view.geometry.vMax,
     parameterUnit: view.parameterUnit,
+    parameterRange: { minValue: lane.minValue, maxValue: lane.maxValue },
 });
 
 export const buildAutomationLaneControlsProps = (

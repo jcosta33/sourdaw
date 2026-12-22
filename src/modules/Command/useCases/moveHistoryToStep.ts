@@ -4,6 +4,7 @@ import { undoStore } from '../stores/undoStore';
 
 import { redo } from './redo';
 import { undo } from './undo';
+import { runAfterPendingRecordingSettlement } from './undoRecordingSettlementPort';
 import { undoTreeMoveTo } from './undoTree/undoTreeMoveTo';
 
 function holds(entries: readonly UndoEntry[], entryId: string): boolean {
@@ -71,13 +72,15 @@ async function redoUntilApplied(entryId: string): Promise<void> {
  * entries undo or redo drop on the way cannot shift where the move stops.
  */
 export async function moveHistoryToStep(targetEntryId: string): Promise<void> {
-    const state = undoStore.value;
-    if (!state) {
-        return;
-    }
-    if (holds(state.past, targetEntryId)) {
-        await undoUntilNewest(targetEntryId);
-        return;
-    }
-    await redoUntilApplied(targetEntryId);
+    await runAfterPendingRecordingSettlement(async () => {
+        const state = undoStore.value;
+        if (!state) {
+            return;
+        }
+        if (holds(state.past, targetEntryId)) {
+            await undoUntilNewest(targetEntryId);
+            return;
+        }
+        await redoUntilApplied(targetEntryId);
+    });
 }
