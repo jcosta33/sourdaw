@@ -23,6 +23,8 @@ type FakeUpgradeObjectStore = {
 type InstallMultiDatabaseIndexedDbResult = {
     abortAudioWrites: () => void;
     allowAudioWrites: () => void;
+    /** Resolves once an audio write has been rejected, at once when one already was. */
+    audioWriteRejected: () => Promise<void>;
     /** Resolves once an audio write settlement is pending, at once when one already is. */
     audioWriteSettlementPending: () => Promise<void>;
     /** Every value a committed transaction stored under this key, oldest first. */
@@ -312,6 +314,7 @@ export function installMultiDatabaseIndexedDb(): InstallMultiDatabaseIndexedDbRe
     let pauseAudioSettlements = false;
     let pauseNamedProjectSettlements = false;
     let rejectedAudioWrites = 0;
+    const firstAudioWriteRejection = Promise.withResolvers<void>();
     const committedWriteLog: { databaseName: string; storeName: string; key: IDBValidKey; value: unknown }[] = [];
 
     function databaseState(name: string): DatabaseState {
@@ -387,7 +390,10 @@ export function installMultiDatabaseIndexedDb(): InstallMultiDatabaseIndexedDbRe
                         () => pauseAudioSettlements,
                         (settle) => holdSettlement(namedProjectSettlements, settle),
                         () => pauseNamedProjectSettlements,
-                        () => rejectedAudioWrites++,
+                        () => {
+                            rejectedAudioWrites++;
+                            firstAudioWriteRejection.resolve();
+                        },
                         (storeName, key, value) =>
                             committedWriteLog.push({ databaseName: name, storeName, key, value }),
                         () => {
@@ -468,6 +474,7 @@ export function installMultiDatabaseIndexedDb(): InstallMultiDatabaseIndexedDbRe
             rejectAudioWrites = false;
             pauseAudioSettlements = false;
         },
+        audioWriteRejected: () => firstAudioWriteRejection.promise,
         audioWriteSettlementPending: () => settlementPending(audioSettlements),
         committedWrites: (databaseName, storeName, key) =>
             committedWriteLog

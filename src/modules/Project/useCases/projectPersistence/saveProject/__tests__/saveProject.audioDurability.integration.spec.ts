@@ -235,10 +235,12 @@ describe('saveProject audio durability integration', () => {
 
         const importedClip = trackStore.value?.tracks.flatMap((track) => track.clips)[0];
         expect(importedClip).toBeDefined();
-        await vi.waitFor(() => expect(indexedDb.pendingAudioWriteSettlements()).toBe(1));
+        await indexedDb.audioWriteSettlementPending();
+        expect(indexedDb.pendingAudioWriteSettlements()).toBe(1);
         indexedDb.abortAudioWrites();
         indexedDb.releaseNextAudioWriteSettlement();
-        await vi.waitFor(() => expect(indexedDb.rejectedAudioWriteCount()).toBe(1));
+        await indexedDb.audioWriteRejected();
+        expect(indexedDb.rejectedAudioWriteCount()).toBe(1);
         indexedDb.resumeAudioWriteSettlements();
 
         const bufferId = importedClip?.audioBufferId;
