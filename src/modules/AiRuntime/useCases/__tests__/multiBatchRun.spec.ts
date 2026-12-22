@@ -594,7 +594,6 @@ describe('a whole-project vibe run of measured recipe batches (AC-003 of #4372)'
         ["make it warm, don't make it louder", ['warm']],
         ["make it warm, don't make it any louder", ['warm']],
         ["make it brighter but don't make it harsh", ['bright']],
-        ["don't make it any louder but make it punchier", ['punchy']],
     ] satisfies readonly (readonly [string, readonly string[]])[])(
         'grounds and previews the first batch of %j',
         async (prompt, descriptors) => {
@@ -655,6 +654,9 @@ describe('a whole-project vibe run of measured recipe batches (AC-003 of #4372)'
         "make it warm don't make it louder never mind",
         "make it warm, don't make it louder than the vocals",
         "make it warm, don't make it I changed my mind",
+        "don't make it any louder but make it punchier",
+        "make it warm, don't make it nevermind",
+        "make it warm, don't make it louder and stop",
     ])('refuses the first batch of %j', async (prompt) => {
         const brief = await proposeBriefFor(prompt, ['warm']);
 
