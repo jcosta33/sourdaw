@@ -346,13 +346,16 @@ function serializePlayback(playback: AudioGraphClipPlayback): NativeGraphWireCli
 }
 
 function serializeWindow(window: AudioGraphClipWindow): AudioGraphClipWindow {
-    return {
+    const wire: { -readonly [Key in keyof AudioGraphClipWindow]: AudioGraphClipWindow[Key] } = {
         fromFrame: window.fromFrame,
         toFrame: window.toFrame,
         atFrame: window.atFrame,
         sampleRate: window.sampleRate,
-        ...(window.closingFadeFrames !== undefined ? { closingFadeFrames: window.closingFadeFrames } : {}),
     };
+    if (window.closingFadeFrames !== undefined) {
+        wire.closingFadeFrames = window.closingFadeFrames;
+    }
+    return wire;
 }
 
 /** A channel message carries a `message` and a note does not: the shape `graph.rs` tells them apart by. */
