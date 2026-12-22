@@ -324,7 +324,7 @@ describe('captureExternalPluginStates', () => {
         });
     });
 
-    it.each(['committed','committed-with-warning', 'ambiguous'])(
+    it.each(['committed', 'committed-with-warning', 'ambiguous'])(
         'accepts %s as published project truth',
         async (status) => {
             setTrackDevices([device()]);
