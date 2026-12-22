@@ -43,6 +43,7 @@ import { readRequestPerceptualConstraints } from './perceptualConstraints/readRe
 import { promptPlanningResults } from './promptPlanning/promptPlanningResults';
 import { readPlanningMarkerSignatures } from './readPlanningMarkerSignatures';
 import { validateActions } from './validateActions';
+import { withProtectedTargets } from './withProtectedTargets';
 
 const { boundedProviderFragment } = promptPlanningResults;
 
@@ -308,18 +309,10 @@ function composeGroundedFields(
         };
     }
 
-    const protectedObjectIds = protectionFacts.protectedUnchanged.map((object) => object.id);
-    if (effectiveProviderProposal !== null && protectedObjectIds.length > 0) {
-        effectiveProviderProposal = {
-            ...effectiveProviderProposal,
-            scope: {
-                ...effectiveProviderProposal.scope,
-                protectedTargetIds: [
-                    ...new Set([...effectiveProviderProposal.scope.protectedTargetIds, ...protectedObjectIds]),
-                ],
-            },
-        };
-    }
+    effectiveProviderProposal = withProtectedTargets(
+        effectiveProviderProposal,
+        protectionFacts.protectedUnchanged.map((object) => object.id)
+    );
 
     const matchSelectorPredicates: SemanticCommandListMatchSelectorRecord[] = deriveMatchSelectorPredicates(
         input.compilerEvidence,

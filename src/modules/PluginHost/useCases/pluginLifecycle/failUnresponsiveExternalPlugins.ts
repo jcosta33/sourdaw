@@ -6,7 +6,7 @@ import {
     externalPluginActivationStore,
 } from '../../stores/externalPluginActivationStore';
 
-import { loadedExternalInstancePluginIds } from './loadedExternalInstances';
+import { loadedExternalInstancePluginIds, loadedExternalInstancePluginNames } from './loadedExternalInstances';
 import { letGoKeyedUnloadGenerations, pendingKeyedUnloadGenerations, pendingKeyedUnloads } from './pendingKeyedUnloads';
 import { pluginUnresponsiveMessage } from './pluginUnresponsiveMessage';
 
@@ -31,7 +31,7 @@ export function failUnresponsiveExternalPlugins(
     for (const instanceId of instanceIds) {
         letGoOfAdmittedUnload(instanceId, admittedUnloads.get(instanceId));
         const pluginId = loadedExternalInstancePluginIds.get(instanceId) ?? instanceId;
-        const message = pluginUnresponsiveMessage(pluginId);
+        const message = pluginUnresponsiveMessage(loadedExternalInstancePluginNames.get(instanceId));
         externalPluginActivationStore.update((state) => {
             const current = state ?? defaultExternalPluginActivationState;
             return {

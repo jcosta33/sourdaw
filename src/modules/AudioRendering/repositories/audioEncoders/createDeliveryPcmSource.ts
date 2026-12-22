@@ -218,6 +218,7 @@ export function createDeliveryPcmSource(input: {
         numberOfChannels: channels,
         sampleRate,
         gain: source.gain,
+        setPeak: source.setPeak,
         readChannels(start, count) {
             assertValidWindow(start, count, length);
             const output = Array.from({ length: channels }, () => new Float32Array(count));

@@ -227,7 +227,7 @@
             "uses": "dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d",
             "with": {
               "predicate-quantifier": "some-with-excludes",
-              "filters": "rust:\n  - 'crates/**'\n  - 'Cargo.toml'\n  - 'Cargo.lock'\n  - 'rust-toolchain.toml'\n  - 'scripts/health-gates-server.sh'\n  - 'scripts/health-gates-rust.sh'\n  - 'scripts/ensurePinnedRustToolchain.sh'\n  - 'scripts/guestKernelArchives.py'\n  - '.github/actions/guest-kernel-archives/action.yml'\n  - '.github/workflows/guest-kernel-cache.yml'\n  - '.github/workflows/validation.yml'\n  - '.github/workflows/cargo-dependency-seed.yml'\nserver:\n  - 'server/**'\n  - 'scripts/health-gates-server.sh'\n  - 'package.json'\n  - 'vite.config.ts'\n  - 'scripts/checkVitestCollectionScope.ts'\n  - '.github/workflows/health-gates.yml'\n  - '.github/workflows/nightly.yml'\ne2e:\n  - 'src/**'\n  - 'public/**'\n  - 'tests/e2e/**'\n  - 'playwright.config.ts'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\nweb:\n  - 'src/**'\n  - 'public/**'\n  - 'electron/**'\n  - 'scripts/**'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\n  - 'vite.config.ts'\n  - 'tsconfig*.json'\n# Everything the scopes above do not claim, minus the two places\n# that hold nothing but prose. Repository metadata is machine-read,\n# not documentation: issue templates, the pull-request template and\n# workflow definitions all land here and force the fast lane that\n# polices them. A path nobody has classified lands here too, which\n# is the point — an unknown path costs a full lane rather than\n# silently skipping the checks that would have observed it.\nunclassified:\n  - '**'\n  - '!docs/**'\n  - '!*.md'\n  - '!crates/**'\n  - '!Cargo.toml'\n  - '!Cargo.lock'\n  - '!rust-toolchain.toml'\n  - '!server/**'\n  - '!src/**'\n  - '!public/**'\n  - '!electron/**'\n  - '!scripts/**'\n  - '!tests/e2e/**'\n  - '!package.json'\n  - '!pnpm-lock.yaml'\n  - '!vite.config.ts'\n  - '!playwright.config.ts'\n  - '!tsconfig*.json'\n"
+              "filters": "rust:\n  - 'crates/**'\n  - 'Cargo.toml'\n  - 'Cargo.lock'\n  - 'rust-toolchain.toml'\n  - 'scripts/health-gates-server.sh'\n  - 'scripts/health-gates-rust.sh'\n  - 'scripts/ensurePinnedRustToolchain.sh'\n  - 'scripts/guestKernelArchives.py'\n  - '.github/actions/guest-kernel-archives/action.yml'\n  - '.github/workflows/guest-kernel-cache.yml'\n  - '.github/workflows/validation.yml'\n  - '.github/workflows/cargo-dependency-seed.yml'\nserver:\n  - 'server/**'\n  - 'scripts/health-gates-server.sh'\n  - 'package.json'\n  - 'vite.config.ts'\n  - 'scripts/checkVitestCollectionScope.ts'\n  - '.github/workflows/health-gates.yml'\n  - '.github/workflows/nightly.yml'\ne2e:\n  - 'src/**'\n  - 'public/**'\n  - 'tests/e2e/**'\n  - 'playwright.config.ts'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\nweb:\n  - 'src/**'\n  - 'public/**'\n  - 'electron/**'\n  - 'scripts/**'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\n  - 'vite.config.ts'\n  - 'tsconfig*.json'\n  - 'eslint-suppressions.json'\n  - 'oxlint-quality-baseline.json'\n  - '.dependency-cruiser-known-violations-contract-reexports.json'\n# Everything the scopes above do not claim, minus the two places\n# that hold nothing but prose. Repository metadata is machine-read,\n# not documentation: issue templates, the pull-request template and\n# workflow definitions all land here and force the fast lane that\n# polices them. A path nobody has classified lands here too, which\n# is the point — an unknown path costs a full lane rather than\n# silently skipping the checks that would have observed it.\nunclassified:\n  - '**'\n  - '!docs/**'\n  - '!*.md'\n  - '!crates/**'\n  - '!Cargo.toml'\n  - '!Cargo.lock'\n  - '!rust-toolchain.toml'\n  - '!server/**'\n  - '!src/**'\n  - '!public/**'\n  - '!electron/**'\n  - '!scripts/**'\n  - '!tests/e2e/**'\n  - '!package.json'\n  - '!pnpm-lock.yaml'\n  - '!vite.config.ts'\n  - '!playwright.config.ts'\n  - '!tsconfig*.json'\n  - '!eslint-suppressions.json'\n  - '!oxlint-quality-baseline.json'\n  - '!.dependency-cruiser-known-violations-contract-reexports.json'\n"
             }
           },
           {
@@ -244,7 +244,7 @@
             "uses": "dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d",
             "with": {
               "predicate-quantifier": "some-with-excludes",
-              "filters": "rust:\n  - 'crates/**'\n  - 'Cargo.toml'\n  - 'Cargo.lock'\n  - 'rust-toolchain.toml'\n  - 'scripts/health-gates-server.sh'\n  - 'scripts/health-gates-rust.sh'\n  - 'scripts/ensurePinnedRustToolchain.sh'\n  - 'scripts/guestKernelArchives.py'\n  - '.github/actions/guest-kernel-archives/action.yml'\n  - '.github/workflows/guest-kernel-cache.yml'\n  - '.github/workflows/validation.yml'\n  - '.github/workflows/cargo-dependency-seed.yml'\nserver:\n  - 'server/**'\n  - 'scripts/health-gates-server.sh'\n  - 'package.json'\n  - 'vite.config.ts'\n  - 'scripts/checkVitestCollectionScope.ts'\n  - '.github/workflows/health-gates.yml'\n  - '.github/workflows/nightly.yml'\ne2e:\n  - 'src/**'\n  - 'public/**'\n  - 'tests/e2e/**'\n  - 'playwright.config.ts'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\nweb:\n  - 'src/**'\n  - 'public/**'\n  - 'electron/**'\n  - 'scripts/**'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\n  - 'vite.config.ts'\n  - 'tsconfig*.json'\n# Everything the scopes above do not claim, minus the two places\n# that hold nothing but prose. Repository metadata is machine-read,\n# not documentation: issue templates, the pull-request template and\n# workflow definitions all land here and force the fast lane that\n# polices them. A path nobody has classified lands here too, which\n# is the point — an unknown path costs a full lane rather than\n# silently skipping the checks that would have observed it.\nunclassified:\n  - '**'\n  - '!docs/**'\n  - '!*.md'\n  - '!crates/**'\n  - '!Cargo.toml'\n  - '!Cargo.lock'\n  - '!rust-toolchain.toml'\n  - '!server/**'\n  - '!src/**'\n  - '!public/**'\n  - '!electron/**'\n  - '!scripts/**'\n  - '!tests/e2e/**'\n  - '!package.json'\n  - '!pnpm-lock.yaml'\n  - '!vite.config.ts'\n  - '!playwright.config.ts'\n  - '!tsconfig*.json'\n"
+              "filters": "rust:\n  - 'crates/**'\n  - 'Cargo.toml'\n  - 'Cargo.lock'\n  - 'rust-toolchain.toml'\n  - 'scripts/health-gates-server.sh'\n  - 'scripts/health-gates-rust.sh'\n  - 'scripts/ensurePinnedRustToolchain.sh'\n  - 'scripts/guestKernelArchives.py'\n  - '.github/actions/guest-kernel-archives/action.yml'\n  - '.github/workflows/guest-kernel-cache.yml'\n  - '.github/workflows/validation.yml'\n  - '.github/workflows/cargo-dependency-seed.yml'\nserver:\n  - 'server/**'\n  - 'scripts/health-gates-server.sh'\n  - 'package.json'\n  - 'vite.config.ts'\n  - 'scripts/checkVitestCollectionScope.ts'\n  - '.github/workflows/health-gates.yml'\n  - '.github/workflows/nightly.yml'\ne2e:\n  - 'src/**'\n  - 'public/**'\n  - 'tests/e2e/**'\n  - 'playwright.config.ts'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\nweb:\n  - 'src/**'\n  - 'public/**'\n  - 'electron/**'\n  - 'scripts/**'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\n  - 'vite.config.ts'\n  - 'tsconfig*.json'\n  - 'eslint-suppressions.json'\n  - 'oxlint-quality-baseline.json'\n  - '.dependency-cruiser-known-violations-contract-reexports.json'\n# Everything the scopes above do not claim, minus the two places\n# that hold nothing but prose. Repository metadata is machine-read,\n# not documentation: issue templates, the pull-request template and\n# workflow definitions all land here and force the fast lane that\n# polices them. A path nobody has classified lands here too, which\n# is the point — an unknown path costs a full lane rather than\n# silently skipping the checks that would have observed it.\nunclassified:\n  - '**'\n  - '!docs/**'\n  - '!*.md'\n  - '!crates/**'\n  - '!Cargo.toml'\n  - '!Cargo.lock'\n  - '!rust-toolchain.toml'\n  - '!server/**'\n  - '!src/**'\n  - '!public/**'\n  - '!electron/**'\n  - '!scripts/**'\n  - '!tests/e2e/**'\n  - '!package.json'\n  - '!pnpm-lock.yaml'\n  - '!vite.config.ts'\n  - '!playwright.config.ts'\n  - '!tsconfig*.json'\n  - '!eslint-suppressions.json'\n  - '!oxlint-quality-baseline.json'\n  - '!.dependency-cruiser-known-violations-contract-reexports.json'\n"
             }
           },
           {
@@ -787,7 +787,7 @@
             "name": "Install ALSA development headers",
             "shell": "bash",
             "timeout-minutes": 30,
-            "run": "set -euo pipefail\nsudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev'\n"
+            "run": "set -euo pipefail\nsudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev python3-apt'\n"
           },
           {
             "name": "Restore pinned Rust toolchain",
@@ -832,10 +832,22 @@
             "run": "cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input"
           },
           {
+            "name": "Prepare sequencer guest tools",
+            "id": "guest-tools",
+            "uses": "./.github/actions/guest-kernel-archives",
+            "with": {
+              "set": "tools"
+            },
+            "timeout-minutes": 15
+          },
+          {
             "name": "Install sequencer guest tools",
             "shell": "bash",
             "timeout-minutes": 15,
-            "run": "sudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- apt-get install -y --no-install-recommends qemu-system-x86 virtme-ng busybox-static python3-apt"
+            "env": {
+              "GUEST_TOOLS": "${{ steps.guest-tools.outputs.directory }}"
+            },
+            "run": "sudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- /usr/bin/python3 scripts/guestKernelArchives.py install --directory \"$GUEST_TOOLS\""
           },
           {
             "name": "Fetch a generic kernel with the ALSA sequencer",
@@ -1726,7 +1738,7 @@
             "name": "Install ALSA development headers",
             "shell": "bash",
             "timeout-minutes": 30,
-            "run": "set -euo pipefail\nsudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev'\n"
+            "run": "set -euo pipefail\nsudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev python3-apt'\n"
           },
           {
             "name": "Restore pinned Rust toolchain",
@@ -1771,10 +1783,22 @@
             "run": "cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input"
           },
           {
+            "name": "Prepare sequencer guest tools",
+            "id": "guest-tools",
+            "uses": "./.github/actions/guest-kernel-archives",
+            "with": {
+              "set": "tools"
+            },
+            "timeout-minutes": 15
+          },
+          {
             "name": "Install sequencer guest tools",
             "shell": "bash",
             "timeout-minutes": 15,
-            "run": "sudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- apt-get install -y --no-install-recommends qemu-system-x86 virtme-ng busybox-static python3-apt"
+            "env": {
+              "GUEST_TOOLS": "${{ steps.guest-tools.outputs.directory }}"
+            },
+            "run": "sudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- /usr/bin/python3 scripts/guestKernelArchives.py install --directory \"$GUEST_TOOLS\""
           },
           {
             "name": "Fetch a generic kernel with the ALSA sequencer",
@@ -3121,7 +3145,7 @@
             "name": "Install ALSA development headers",
             "shell": "bash",
             "timeout-minutes": 30,
-            "run": "set -euo pipefail\nsudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev'\n"
+            "run": "set -euo pipefail\nsudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev python3-apt'\n"
           },
           {
             "name": "Restore pinned Rust toolchain",
@@ -3228,7 +3252,7 @@
       "seed": {
         "if": "github.ref == 'refs/heads/main'",
         "runs-on": "ubuntu-latest",
-        "timeout-minutes": 20,
+        "timeout-minutes": 35,
         "steps": [
           {
             "name": "Checkout",
@@ -3238,12 +3262,22 @@
             }
           },
           {
-            "name": "Refresh signed Ubuntu package metadata",
+            "name": "Install ALSA development headers",
             "shell": "bash",
-            "run": "sudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y --no-install-recommends python3-apt'"
+            "timeout-minutes": 10,
+            "run": "set -euo pipefail\nsudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev python3-apt'\n"
+          },
+          {
+            "name": "Seed the guest tools archive cache",
+            "uses": "./.github/actions/guest-kernel-archives",
+            "with": {
+              "set": "tools",
+              "seed-cache": "true"
+            }
           },
           {
             "name": "Seed the generic guest kernel archive cache",
+            "if": "${{ !cancelled() }}",
             "uses": "./.github/actions/guest-kernel-archives",
             "with": {
               "seed-cache": "true"

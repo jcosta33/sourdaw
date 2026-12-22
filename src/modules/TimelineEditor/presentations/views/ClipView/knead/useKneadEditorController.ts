@@ -13,6 +13,8 @@ type KneadEditorControllerOptions = {
     canvasRef: RefObject<HTMLCanvasElement | null>;
     dragStartRef: RefObject<KneadDragState | null>;
     clipId: string;
+    audioBufferId: string | undefined;
+    fileId: string | undefined;
     hasKnead: boolean;
     kneadState: KneadClipState | undefined;
     contour: PitchContour | undefined;
@@ -47,6 +49,8 @@ export const useKneadEditorController = (
         kneadState: options.kneadState,
         contour: options.contour,
         clipId: options.clipId,
+        audioBufferId: options.audioBufferId,
+        fileId: options.fileId,
     });
     useKneadEditorRenderer({
         canvasRef: options.canvasRef,

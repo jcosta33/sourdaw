@@ -90,6 +90,7 @@ vi.mock('#/modules/MIDI/stores', async (importOriginal) => {
 });
 
 vi.mock('#/modules/Command/useCases', () => ({
+    isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     resetActionReplayAuthority: () => {

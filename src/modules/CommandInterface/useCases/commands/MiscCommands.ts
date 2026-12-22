@@ -1,5 +1,6 @@
 import { logger } from '#/infra/logger/appLogger';
 import { clipSelectionStore, trackStore } from '#/modules/Arrangement/stores';
+import { detectTransientsFromCommand } from '#/modules/ElasticAudio/useCases';
 import { chordTrackStore } from '#/modules/MIDI/stores';
 import { openPreferencesDialog } from '#/modules/WorkspaceShell/useCases';
 
@@ -285,7 +286,7 @@ export const miscCommands: CallableCommandEntry[] = [
         action: (onCommitted?: () => void) => {
             const clipId = getSelectedClipId();
             if (clipId) {
-                void executeCommandAction(onCommitted, { type: 'detectTransients', payload: { clipId } });
+                void detectTransientsFromCommand(clipId, onCommitted);
             }
         },
     },

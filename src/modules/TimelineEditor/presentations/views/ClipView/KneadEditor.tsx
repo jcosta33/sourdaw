@@ -44,11 +44,14 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
     // entry offset at the clip-start tempo and the clip's span integrated over
     // the tempo map; every Knead x coordinate is mapped relative to it.
     const clipWindow = resolveClipWindow(track, clipId, tempoChanges, transportState.tempo);
+    const clip = track?.clips.find((candidate) => candidate.id === clipId);
 
     const { handlePointerDown, handlePointerMove, handlePointerUp } = useKneadEditorController({
         canvasRef,
         dragStartRef,
         clipId,
+        audioBufferId: clip?.audioBufferId,
+        fileId: clip?.fileId,
         hasKnead,
         kneadState,
         contour,
