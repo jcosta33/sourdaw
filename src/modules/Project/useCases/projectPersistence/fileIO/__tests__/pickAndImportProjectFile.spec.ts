@@ -783,6 +783,7 @@ describe('pickAndImportProjectFile', () => {
     it.each([
         ['with no project yet', { initialized: false, loading: false }],
         ['while a load is in flight', { initialized: false, loading: true }],
+        ['while another project loads over an open one', { initialized: true, loading: true }],
     ])('imports without a save %s', async (_state, flags) => {
         mocks.pickFiles.mockResolvedValue([makeFile('{"version":1}')]);
         mocks.applyImportedProjectData.mockResolvedValue(true);

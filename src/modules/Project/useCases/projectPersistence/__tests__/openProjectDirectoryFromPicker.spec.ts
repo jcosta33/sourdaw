@@ -87,6 +87,7 @@ describe('openProjectDirectoryFromPicker', () => {
     it.each([
         ['with no project yet', { initialized: false, loading: false }],
         ['while a load is in flight', { initialized: false, loading: true }],
+        ['while another project loads over an open one', { initialized: true, loading: true }],
     ])('opens without a save %s', async (_state, flags) => {
         openProject.value = { dirty: false, ...flags };
 
