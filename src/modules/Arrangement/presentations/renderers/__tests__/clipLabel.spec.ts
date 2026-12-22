@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
     CLIP_LABEL_ASCENT_CSS_PX,
     CLIP_LABEL_BLOCK_HEIGHT_CSS_PX,
     CLIP_LABEL_DESCENT_CSS_PX,
     computeClipLabelLayout,
+    fitClipLabel,
 } from '../clipLabel';
 
 // This layout is the single contract the Canvas2D and WebGPU timeline backends
@@ -38,7 +39,7 @@ describe('computeClipLabelLayout', () => {
         );
     });
 
-    it('condenses the name into the shrinking clip as zoom decreases', () => {
+    it('gives the name less room as zoom decreases', () => {
         const wide = computeClipLabelLayout({ clipXCssPx: 0, clipWidthCssPx: 200, trackYCssPx: 0 });
         const narrow = computeClipLabelLayout({ clipXCssPx: 0, clipWidthCssPx: 40, trackYCssPx: 0 });
 
@@ -53,5 +54,34 @@ describe('computeClipLabelLayout', () => {
         expect(computeClipLabelLayout({ clipXCssPx: 0, clipWidthCssPx: 12, trackYCssPx: 0 }).visible).toBe(false);
         expect(computeClipLabelLayout({ clipXCssPx: 0, clipWidthCssPx: 4, trackYCssPx: 0 }).visible).toBe(false);
         expect(computeClipLabelLayout({ clipXCssPx: 0, clipWidthCssPx: 13, trackYCssPx: 0 }).visible).toBe(true);
+    });
+});
+
+describe('fitClipLabel', () => {
+    /** A context in which every character is 10 px wide. */
+    const measurer = (font: string) => ({
+        font,
+        measureText: vi.fn((text: string) => ({ width: text.length * 10 }) as TextMetrics),
+    });
+
+    it('leaves a name that fits', () => {
+        expect(fitClipLabel(measurer('fits'), 'Bass', 40)).toBe('Bass');
+    });
+
+    it('ends a long name in an ellipsis within the width', () => {
+        expect(fitClipLabel(measurer('long'), 'Lead Vocal', 70)).toBe('Lead V…');
+    });
+
+    it('gives nothing when not even the ellipsis fits', () => {
+        expect(fitClipLabel(measurer('tiny'), 'Lead Vocal', 8)).toBe('');
+    });
+
+    it('measures a name once for the same font and width', () => {
+        const context = measurer('cached');
+
+        fitClipLabel(context, 'Drums', 100);
+        fitClipLabel(context, 'Drums', 100);
+
+        expect(context.measureText).toHaveBeenCalledTimes(1);
     });
 });

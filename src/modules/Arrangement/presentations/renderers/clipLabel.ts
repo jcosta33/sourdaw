@@ -1,26 +1,63 @@
 /**
- * Clip name label typography and placement.
+ * Clip name label typography, fitting and placement.
  *
- * Both timeline backends draw the clip name from these values so a user
- * switching renderers reads the same thing in the same place. The Canvas2D
- * renderer (`clipDrawing.ts`) has always drawn the name with
- * `fillText(clip.name, x + 6, trackY + 14, w - 12)`; those three numbers are
- * the inset, the baseline and the twice-inset squeeze budget below, and the
- * WebGPU renderer rasterises against the same layout.
- *
- * Truncation rule: none. Canvas2D's `maxWidth` argument *condenses* the glyph
- * run to fit rather than clipping or ellipsising it, and a clip narrower than
- * the inset pair draws nothing at all (per the 2D spec, a non-positive
- * `maxWidth` makes `fillText` return without painting). The label is placed
- * relative to the clip's own left edge, so it scrolls out of view with the clip
- * rather than staying pinned to the viewport.
+ * Both timeline backends draw the clip name from these values so a user switching renderers reads
+ * the same thing in the same place. A name too long for its clip ends in an ellipsis; a clip
+ * narrower than the inset pair draws nothing. The label is placed relative to the clip's own left
+ * edge, so it scrolls out of view with the clip rather than staying pinned to the viewport.
  */
 
-/** Weight/size/family of the clip name, in Canvas 2D shorthand font syntax. */
-export const CLIP_LABEL_FONT = '500 10px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
+const LABEL_FONT_STACK = '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
 
-/** Fill colour of the clip name. */
-export const CLIP_LABEL_FILL_STYLE = 'rgba(255, 255, 255, 0.92)';
+/** Font of the clip name and of the lane, folder and take text, in Canvas 2D shorthand. */
+export const CLIP_LABEL_FONT = `450 11px ${LABEL_FONT_STACK}`;
+
+export const GENERATING_LABEL_FONT = `italic ${CLIP_LABEL_FONT}`;
+
+const ELLIPSIS = '\u2026';
+const MAX_FITTED_LABELS = 1024;
+
+const fittedLabels = new Map<string, string>();
+
+type TextMeasurer = Pick<CanvasRenderingContext2D, 'font' | 'measureText'>;
+
+function truncate(context: TextMeasurer, text: string, maxWidthCssPx: number): string {
+    if (context.measureText(text).width <= maxWidthCssPx) {
+        return text;
+    }
+    const characters = Array.from(text);
+    let fits = 0;
+    let overflows = characters.length;
+    while (overflows - fits > 1) {
+        const middle = Math.floor((fits + overflows) / 2);
+        if (context.measureText(characters.slice(0, middle).join('') + ELLIPSIS).width <= maxWidthCssPx) {
+            fits = middle;
+        } else {
+            overflows = middle;
+        }
+    }
+    const fitted = characters.slice(0, fits).join('').trimEnd() + ELLIPSIS;
+    return context.measureText(fitted).width <= maxWidthCssPx ? fitted : '';
+}
+
+/**
+ * `text` as it fits `maxWidthCssPx` in the context's current font. Cached, because measuring is
+ * too slow to repeat for every clip on every frame.
+ */
+export function fitClipLabel(context: TextMeasurer, text: string, maxWidthCssPx: number): string {
+    const width = Math.floor(maxWidthCssPx);
+    const key = `${context.font}\u0000${width}\u0000${text}`;
+    const cached = fittedLabels.get(key);
+    if (cached !== undefined) {
+        return cached;
+    }
+    const fitted = truncate(context, text, width);
+    if (fittedLabels.size >= MAX_FITTED_LABELS) {
+        fittedLabels.clear();
+    }
+    fittedLabels.set(key, fitted);
+    return fitted;
+}
 
 /** Horizontal gap between the clip's left edge and the first glyph, in CSS px. */
 export const CLIP_LABEL_INSET_CSS_PX = 6;
@@ -46,7 +83,7 @@ export type ClipLabelLayout = {
     baselineYCssPx: number;
     /** Top edge of the label's bounding block, in CSS px. */
     blockTopYCssPx: number;
-    /** Width the glyph run is condensed into, in CSS px. Non-positive means invisible. */
+    /** Width the name has to fit, in CSS px. Non-positive means invisible. */
     maxWidthCssPx: number;
 };
 
