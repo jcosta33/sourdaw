@@ -457,19 +457,15 @@ describe(`a whole-project request "${REQUEST}"`, () => {
             protectedTargetIds: ['track-bass', 'track-guitar'],
             targetIds: [],
         },
-    ])(
-        'refuses a brief that $label',
-        async ({ protectedTargetIds, targetIds }) => {
-            scriptVibeBriefRoute({ descriptors: ['warm'], protectedTargetIds, targetIds });
-            const before = projectState();
+    ])('refuses a brief that $label', async ({ protectedTargetIds, targetIds }) => {
+        scriptVibeBriefRoute({ descriptors: ['warm'], protectedTargetIds, targetIds });
+        const before = projectState();
 
-            await sendVibeMessage(REQUEST, (prompt) => sendChatMessage(prompt));
+        await sendVibeMessage(REQUEST, (prompt) => sendChatMessage(prompt));
 
-            expect(proposedVibeCards()).toEqual([]);
-            expect(chatStore.value?.messages.at(-1)?.error).toBe(SCOPE_REFUSAL);
-            expect(projectState()).toBe(before);
-            expect(projectStore.value?.productionBrief.revision).toBe(VIBE_BRIEF_REVISION);
-        },
-        RUN_TIMEOUT_MS
-    );
+        expect(proposedVibeCards()).toEqual([]);
+        expect(chatStore.value?.messages.at(-1)?.error).toBe(SCOPE_REFUSAL);
+        expect(projectState()).toBe(before);
+        expect(projectStore.value?.productionBrief.revision).toBe(VIBE_BRIEF_REVISION);
+    });
 });
