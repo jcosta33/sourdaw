@@ -37,9 +37,14 @@ const utilities = [
     'via',
 ].join('|');
 
-// A variant (`focus:`), an opacity (`/10`) and either `!` sit outside the matched utility name.
+// A variant (`focus:`), an opacity (`/10`) and either `!` sit outside the matched utility name. A
+// script reads the token by its quoted name; the theme's own CSS declarations are unquoted.
 const primaryUse = new RegExp(
-    `(?<![\\w-])(?:${utilities})-primary(?:-foreground)?(?![\\w-])|\\(--color-primary(?:-foreground)?(?![\\w-])`,
+    [
+        `(?<![\\w-])(?:${utilities})-primary(?:-foreground)?(?![\\w-])`,
+        `\\(--color-primary(?:-foreground)?(?![\\w-])`,
+        `['"\`]--color-primary(?:-foreground)?['"\`]`,
+    ].join('|'),
     'u'
 );
 
@@ -67,6 +72,13 @@ describe('primary colour use', () => {
     ])('reads %s as a use of primary', (className) => {
         expect(primaryUse.test(`className="${className}"`)).toBe(true);
     });
+
+    it.each(["resolveToken('--color-primary', '#000')", "resolveToken('--color-primary-foreground', '#000')"])(
+        'reads %s as a use of primary',
+        (source) => {
+            expect(primaryUse.test(source)).toBe(true);
+        }
+    );
 
     it.each(['text-text-primary', 'text-accent-primary', 'hover:bg-lit/10', '--color-primary: #cf9d58;'])(
         'does not read %s as a use of primary',

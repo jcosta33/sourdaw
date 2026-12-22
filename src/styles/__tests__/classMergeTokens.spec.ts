@@ -14,6 +14,21 @@ const namespaces = [
     { namespace: 'ease', utility: 'ease', stockPeer: 'ease-linear', beside: 'transition' },
 ];
 
+// Prefixes the merge needs no list for: tailwind-merge takes any colour or font name, and Tailwind
+// builds no utility from the others, so no two classes of theirs can compete.
+const prefixesWithoutMerging = [
+    'color',
+    'font',
+    'accent',
+    'surface',
+    'duration',
+    'drag',
+    'wheel',
+    'knob',
+    'slider',
+    'double',
+];
+
 const tokenClasses = namespaces.flatMap(({ namespace, utility, stockPeer, beside }) => {
     const prefix = `--${namespace}-`;
     return Array.from(darkDeclarations.keys())
@@ -26,6 +41,13 @@ describe('class merging of token names', () => {
         const found = new Set(tokenClasses.map(({ namespace }) => namespace));
 
         expect([...found].sort()).toEqual(namespaces.map(({ namespace }) => namespace).sort());
+    });
+
+    it('has a decision for every token prefix in the theme', () => {
+        const decided = new Set([...namespaces.map(({ namespace }) => namespace), ...prefixesWithoutMerging]);
+        const undecided = Array.from(darkDeclarations.keys()).filter((name) => !decided.has(name.split('-')[2] ?? ''));
+
+        expect(undecided).toEqual([]);
     });
 
     it.each(tokenClasses)('keeps $tokenClass beside $beside', ({ tokenClass, beside }) => {
