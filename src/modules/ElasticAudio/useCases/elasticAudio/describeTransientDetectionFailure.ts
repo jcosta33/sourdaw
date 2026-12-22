@@ -36,6 +36,10 @@ function nextStep(bounce: Bounce): string {
                 `Put the part you need, no longer than ${clockTime(bounce.longestPartSeconds)}, on its own track, ` +
                 'bounce that track to a new track, then detect on the bounced clip.'
             );
+        default: {
+            const exhaustive: never = bounce;
+            throw new Error(`Unsupported bounce offer: ${JSON.stringify(exhaustive)}`);
+        }
     }
 }
 
@@ -71,5 +75,9 @@ export function describeTransientDetectionFailure(failure: DescribedFailure): De
             return told('finish: the analysis took too long. Try again.');
         case 'analysis-failed':
             return told('finish: the audio analysis failed. Try again.');
+        default: {
+            const exhaustive: never = failure;
+            throw new Error(`Unsupported detection failure: ${JSON.stringify(exhaustive)}`);
+        }
     }
 }
