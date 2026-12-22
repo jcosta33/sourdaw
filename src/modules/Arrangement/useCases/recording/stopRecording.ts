@@ -215,6 +215,48 @@ type RecordingEnd = {
     midiPosition?: { beat: number; passIndex: number };
 };
 
+function catchUpMidiClipPasses(
+    trackId: string,
+    clip: Clip,
+    lane: TakeLane,
+    transportState: NonNullable<typeof transportStore.value>,
+    relativePassIndex: number
+): void {
+    const openTakes = lane.takes.filter((take) => take.clipId === clip.id && take.sourceOffsetBeats === undefined);
+    if (openTakes.length !== 1) {
+        return;
+    }
+    const openTake = openTakes[0]!;
+    if (openTake.recordingPassIndex === undefined || openTake.recordingPassIndex >= relativePassIndex) {
+        return;
+    }
+    for (let pass = openTake.recordingPassIndex; pass < relativePassIndex; pass++) {
+        const pending = playheadClockRef.pendingLoopSeam;
+        const matchesPending =
+            pending !== null &&
+            pending.generation === playheadClockRef.generation &&
+            pending.passIndex - activeRecordingRef.startWrapCount === pass + 1;
+        const startBeat = matchesPending ? pending.loopStart : transportState.loopStart;
+        const endBeat = matchesPending ? pending.loopEnd : transportState.loopEnd;
+        const loopLength = endBeat - startBeat;
+        const runUpBeats = Math.max(0, startBeat - clip.startBeat);
+        const startedInsideLoop = clip.startBeat > startBeat && clip.startBeat < endBeat;
+        const firstPassLength = startedInsideLoop ? endBeat - clip.startBeat : loopLength;
+        const sourceOffsetBeats = runUpBeats + (pass === 0 ? 0 : firstPassLength + (pass - 1) * loopLength);
+        const takeNum =
+            (takeLaneStore.value?.lanes.find((candidate) => candidate.trackId === trackId)?.takes.length ?? 0) + 1;
+        stageRecordingTake({
+            trackId,
+            clipId: clip.id,
+            name: `Take ${takeNum}`,
+            startBeat,
+            endBeat,
+            sourceOffsetBeats,
+            recordingPassIndex: pass,
+        });
+    }
+}
+
 function catchUpSoundedMidiPasses(
     clipIds: readonly string[],
     tracks: NonNullable<ReturnType<typeof getTrackState>>['tracks'],
@@ -245,42 +287,7 @@ function catchUpSoundedMidiPasses(
             ) {
                 continue;
             }
-            const openTakes = lane.takes.filter(
-                (take) => take.clipId === clip.id && take.sourceOffsetBeats === undefined
-            );
-            if (openTakes.length !== 1) {
-                continue;
-            }
-            const openTake = openTakes[0]!;
-            if (openTake.recordingPassIndex === undefined || openTake.recordingPassIndex >= relativePassIndex) {
-                continue;
-            }
-            for (let pass = openTake.recordingPassIndex; pass < relativePassIndex; pass++) {
-                const pending = playheadClockRef.pendingLoopSeam;
-                const matchesPending =
-                    pending !== null &&
-                    pending.generation === playheadClockRef.generation &&
-                    pending.passIndex - activeRecordingRef.startWrapCount === pass + 1;
-                const startBeat = matchesPending ? pending.loopStart : transportState.loopStart;
-                const endBeat = matchesPending ? pending.loopEnd : transportState.loopEnd;
-                const loopLength = endBeat - startBeat;
-                const runUpBeats = Math.max(0, startBeat - clip.startBeat);
-                const startedInsideLoop = clip.startBeat > startBeat && clip.startBeat < endBeat;
-                const firstPassLength = startedInsideLoop ? endBeat - clip.startBeat : loopLength;
-                const sourceOffsetBeats = runUpBeats + (pass === 0 ? 0 : firstPassLength + (pass - 1) * loopLength);
-                const takeNum =
-                    (takeLaneStore.value?.lanes.find((candidate) => candidate.trackId === track.id)?.takes.length ??
-                        0) + 1;
-                stageRecordingTake({
-                    trackId: track.id,
-                    clipId: clip.id,
-                    name: `Take ${takeNum}`,
-                    startBeat,
-                    endBeat,
-                    sourceOffsetBeats,
-                    recordingPassIndex: pass,
-                });
-            }
+            catchUpMidiClipPasses(track.id, clip, lane, transportState, relativePassIndex);
         }
     }
 }
