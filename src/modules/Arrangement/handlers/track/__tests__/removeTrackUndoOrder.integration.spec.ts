@@ -177,6 +177,32 @@ function remove(trackId: string): Promise<void> {
     return executeAppAction({ type: 'removeTrack', payload: { trackId } }, { source: 'manual' });
 }
 
+/** Seeds the named buses and a track `a` that sends to some of them, each at its own level. */
+function seedSendingTrack({ busIds, sentBusIds }: { busIds: string[]; sentBusIds: string[] }): void {
+    const sends = sentBusIds.map((busId, index) => ({ busId, level: (index + 1) / 10, preFader: false }));
+    trackStore.set({
+        tracks: [
+            ...busIds.map((id) => TrackDummy.create({ id, name: id, kind: 'bus' })),
+            TrackDummy.create({ id: 'a', name: 'a', kind: 'audio', sends }),
+        ],
+        selectedTrackId: null,
+        ghostClips: [],
+    });
+    flushAutomergeStorageWrites();
+}
+
+function sentBusIds() {
+    return trackStore.value?.tracks.find((track) => track.id === 'a')?.sends.map((send) => send.busId);
+}
+
+async function removeInOneBatch(...trackIds: string[]): Promise<void> {
+    const result = await executeAppActionBatch(
+        trackIds.map((trackId) => ({ type: 'removeTrack' as const, payload: { trackId } })),
+        { groupId: 'remove-together', groupLabel: 'Remove together' }
+    );
+    expect(result.status).toBe('committed');
+}
+
 /** A collaborator's write reaching this client: merged into the local root document as the sync route does. */
 function applyPeerChange(change: (doc: RootDocument) => void): void {
     const current = rootDocument();
@@ -353,6 +379,31 @@ describe('removeTrack undo returns removed rows to their places', () => {
         await undo();
 
         expect(laneOrder()).toEqual(inBoth('p1', 'p2', 'a1', 'c1', 'a2'));
+    });
+
+    it('keeps send order when a bus is removed together with the track sending to it', async () => {
+        seedSendingTrack({ busIds: ['x', 'y'], sentBusIds: ['x', 'y'] });
+        const before = projectDocument();
+
+        await removeInOneBatch('x', 'a');
+        await undo();
+
+        expect(sentBusIds()).toEqual(['x', 'y']);
+        expect(projectDocument()).toEqual(before);
+    });
+
+    it.each([
+        ['x', 'z'],
+        ['z', 'x'],
+    ])('keeps send order when buses %s and %s are removed before their sender', async (first, second) => {
+        seedSendingTrack({ busIds: ['x', 'z'], sentBusIds: ['x', 'z'] });
+        const before = projectDocument();
+
+        await removeInOneBatch(first, second, 'a');
+        await undo();
+
+        expect(sentBusIds()).toEqual(['x', 'z']);
+        expect(projectDocument()).toEqual(before);
     });
 
     it('still restores a payload recorded without the captured order, at the end', async () => {
