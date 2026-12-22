@@ -71,7 +71,7 @@ export async function discardProjectChanges(): Promise<boolean> {
     // the same turn. Cancel here is the user's answer, not a failure to report.
     if (
         getBranchesLostOnReplacement().lost.length > 0 &&
-        (await confirmBranchLoss({ shouldContinue: stillOwnsDiscard })) === 'stay'
+        (await confirmBranchLoss({ shouldContinue: stillOwnsDiscard, discardsUnsavedWork: true })) === 'stay'
     ) {
         return false;
     }

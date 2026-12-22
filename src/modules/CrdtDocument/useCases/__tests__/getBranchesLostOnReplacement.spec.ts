@@ -74,6 +74,7 @@ async function openProjectPage() {
         switchBranch,
         loadCrdtProject,
         lostNames: (): string[] => getBranchesLostOnReplacement().lost.map(({ name }) => name),
+        kept: () => getBranchesLostOnReplacement().kept,
         activeName(): string | undefined {
             const state = branchStore.value;
             return state?.branches.find(({ branchId }) => branchId === state.activeBranchId)?.name;
@@ -163,6 +164,29 @@ describe('getBranchesLostOnReplacement with the root the project really holds', 
         await page.forkProjectBranch('Idea');
 
         expect(page.lostNames()).toEqual(['Main']);
+    });
+
+    it('answers Main as the kept branch while Main is open', async () => {
+        const page = await openProjectPage();
+
+        expect(page.kept()).toEqual({ branchId: 'main', name: 'Main' });
+    });
+
+    it('answers the held branch as kept after a fork', async () => {
+        const page = await openProjectPage();
+
+        await page.forkProjectBranch('Idea');
+
+        expect(page.kept()).toEqual({ branchId: page.branchId('Idea'), name: 'Idea' });
+    });
+
+    it('answers no kept branch when the held branch is unknown', async () => {
+        const page = await openProjectPage();
+        await page.forkProjectBranch('Idea');
+
+        await page.loadCrdtProject({ shouldCommit: () => false });
+
+        expect(page.kept()).toBeNull();
     });
 
     it('names Main for a branch forked inside a session, during it and after leaving', async () => {

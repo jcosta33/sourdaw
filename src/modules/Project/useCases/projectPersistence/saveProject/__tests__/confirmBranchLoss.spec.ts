@@ -77,6 +77,58 @@ describe('confirmBranchLoss', () => {
         );
     });
 
+    const unsavedWorkSentence =
+        'Anything in "Main" that isn\'t in the project\'s last save will be lost too, ' +
+        'and that save may be from another branch. To keep it, cancel and save.';
+
+    it('warns that unsaved work on the open branch goes too when the route discards it', async () => {
+        branchStore.set(branchListFixture('Idea'));
+
+        await confirmBranchLoss({ discardsUnsavedWork: true });
+
+        expect(confirmUser).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                message:
+                    '"Idea" will be deleted. ' +
+                    "This can't be undone. To keep it, cancel, switch to it and use Export Project File. " +
+                    unsavedWorkSentence,
+            })
+        );
+    });
+
+    it('says nothing about unsaved work when the route saves first', async () => {
+        branchStore.set(branchListFixture('Idea'));
+
+        await confirmBranchLoss({ discardsUnsavedWork: false });
+
+        expect(vi.mocked(confirmUser).mock.calls[0]?.[0].message).not.toContain('last save');
+    });
+
+    it('says nothing about unsaved work when the open branch is unknown', async () => {
+        // The list shows a fork open while the root is still held for the default, so no branch is known to survive.
+        branchStore.set({ ...branchListFixture('Idea'), activeBranchId: 'idea' });
+
+        await confirmBranchLoss({ discardsUnsavedWork: true });
+
+        expect(vi.mocked(confirmUser).mock.calls[0]?.[0].message).toContain('"Main" and "Idea" will be deleted.');
+        expect(vi.mocked(confirmUser).mock.calls[0]?.[0].message).not.toContain('last save');
+    });
+
+    it('keeps the unsaved work warning when it asks again about a late branch', async () => {
+        branchStore.set(branchListFixture('Idea'));
+        vi.mocked(confirmUser)
+            .mockImplementationOnce(() => {
+                branchStore.set(branchListFixture('Idea', 'Late'));
+                return Promise.resolve(true);
+            })
+            .mockResolvedValueOnce(false);
+
+        await confirmBranchLoss({ discardsUnsavedWork: true });
+
+        expect(confirmUser).toHaveBeenCalledTimes(2);
+        expect(vi.mocked(confirmUser).mock.calls[1]?.[0].message).toContain(unsavedWorkSentence);
+    });
+
     it('stays when the user cancels', async () => {
         branchStore.set(branchListFixture('Idea'));
         vi.mocked(confirmUser).mockResolvedValue(false);

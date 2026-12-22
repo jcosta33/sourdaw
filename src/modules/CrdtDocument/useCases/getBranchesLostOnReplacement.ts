@@ -7,6 +7,8 @@ import { heldRootLineage } from './heldRootLineage';
 
 type BranchesLostOnReplacement = {
     lost: { branchId: string; name: string }[];
+    /** The listed branch the root holds, or `null` when it is unknown or not listed. */
+    kept: { branchId: string; name: string } | null;
 };
 
 /**
@@ -30,12 +32,12 @@ function findSurvivingBranchId(visibleActiveBranchId: string): string | null {
 /**
  * The branches a project replacement would delete: every one but the branch the
  * root holds. Stored branches belong to the one open project, so none of them
- * outlives it.
+ * outlives it. `kept` is that surviving branch.
  */
 export function getBranchesLostOnReplacement(): BranchesLostOnReplacement {
     const visible = branchStore.value;
     if (!visible) {
-        return { lost: [] };
+        return { lost: [], kept: null };
     }
 
     // A collaboration session shows its own list. A replacement leaves it first,
@@ -45,11 +47,14 @@ export function getBranchesLostOnReplacement(): BranchesLostOnReplacement {
     const heldAside = backup?.branches.filter(({ branchId }) => !visibleIds.has(branchId)) ?? [];
     const survivingBranchId = findSurvivingBranchId(visible.activeBranchId);
 
-    const lost = visible.branches
-        .concat(heldAside)
+    const listed = visible.branches.concat(heldAside);
+    const survivor = listed.find(({ branchId }) => branchId === survivingBranchId);
+    const kept = survivor ? { branchId: survivor.branchId, name: survivor.name } : null;
+
+    const lost = listed
         .filter(({ branchId }) => branchId !== survivingBranchId)
         .filter(({ note }) => !drumPreviewBranchNote.marksPreview(note))
         .map(({ branchId, name }) => ({ branchId, name }));
 
-    return { lost };
+    return { lost, kept };
 }
