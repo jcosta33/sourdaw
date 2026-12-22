@@ -112,13 +112,19 @@ function checkQuality(root: string, targets: string[]): void {
     }
 }
 
-function preflight(root: string, base: string, head: string): void {
-    if (!/^[a-f0-9]{40}$/u.test(base) || !/^[a-f0-9]{40}$/u.test(head)) {
-        throw new Error('Preflight requires immutable base/head SHAs');
+function recordFailure(failures: string[], stage: string, check: () => void): void {
+    try {
+        check();
+    } catch (error) {
+        failures.push(`${stage}: ${error instanceof Error ? error.message : String(error)}`);
     }
-    const targets = changedTargets(root, readCheckoutDiff(root, base, head).diff);
-    for (const batch of batches(targets)) {
+}
+
+function checkBatch(root: string, batch: string[], batchLabel: string, failures: string[]): void {
+    recordFailure(failures, `prettier${batchLabel}`, () => {
         run(root, ['exec', 'prettier', '--check', '--', ...batch]);
+    });
+    recordFailure(failures, `native oxlint${batchLabel}`, () => {
         const nativeTargets = expectedPluginFiles(batch, root, '.oxlintrc.json');
         if (nativeTargets.length > 0) {
             run(root, [
@@ -132,14 +138,36 @@ function preflight(root: string, base: string, head: string): void {
                 ...nativeTargets,
             ]);
         }
+    });
+    recordFailure(failures, `public oxlint${batchLabel}`, () => {
         const lintTargets = expectedPluginFiles(batch, root);
         if (lintTargets.length > 0) {
             run(root, buildPublicPluginsArgv(lintTargets));
         }
+    });
+    recordFailure(failures, `quality${batchLabel}`, () => {
         const qualityTargets = expectedPluginFiles(batch, root, '.oxlint-quality.json');
         if (qualityTargets.length > 0) {
             checkQuality(root, qualityTargets);
         }
+    });
+}
+
+function preflight(root: string, base: string, head: string): void {
+    if (!/^[a-f0-9]{40}$/u.test(base) || !/^[a-f0-9]{40}$/u.test(head)) {
+        throw new Error('Preflight requires immutable base/head SHAs');
+    }
+    const targetBatches = batches(changedTargets(root, readCheckoutDiff(root, base, head).diff));
+    const failures: string[] = [];
+    for (const [index, batch] of targetBatches.entries()) {
+        let batchLabel = '';
+        if (targetBatches.length > 1) {
+            batchLabel = ` (batch ${index + 1} of ${targetBatches.length})`;
+        }
+        checkBatch(root, batch, batchLabel, failures);
+    }
+    if (failures.length > 0) {
+        throw new Error(['preflight failed:', ...failures].join('\n'));
     }
 }
 
