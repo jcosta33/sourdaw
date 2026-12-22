@@ -1,5 +1,12 @@
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
+import {
+    beginAddClipCreate,
+    beginDuplicateClipCreate,
+    beginGlueClipsCreate,
+    beginPatternInstanceCreate,
+    beginSplitClipCreate,
+} from './MacroReplayClipCreate';
 import { type MacroReplayIdMappings } from './MacroReplayIdMappings';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
@@ -172,71 +179,6 @@ function beginScratchPadCapture(
         recordedId: isStringList(recorded) ? recorded : undefined,
         remember: (recorded, generated) => {
             mappings.scratchPadSectionIds.set(recorded, generated);
-        },
-    };
-}
-
-function beginAddClipCreate(action: ActionOf<'addClip'>, mappings: MacroReplayIdMappings): MacroReplayCreate {
-    const recordedId = action.payload.id;
-    delete action.payload.id;
-    return {
-        recordedId,
-        remember: (recorded, generated) => {
-            mappings.clipIds.set(recorded, generated);
-        },
-    };
-}
-
-function beginDuplicateClipCreate(
-    action: ActionOf<'duplicateClip' | 'duplicateClipToNextBar' | 'duplicateClipAt'>,
-    mappings: MacroReplayIdMappings
-): MacroReplayCreate {
-    action.payload.clipId = mappings.clipIds.get(action.payload.clipId) ?? action.payload.clipId;
-    const recordedId = action.payload.targetClipId;
-    delete action.payload.targetClipId;
-    return {
-        recordedId,
-        remember: (recorded, generated) => {
-            mappings.clipIds.set(recorded, generated);
-        },
-    };
-}
-
-function beginPatternInstanceCreate(
-    action: ActionOf<'createPatternInstance'>,
-    mappings: MacroReplayIdMappings
-): MacroReplayCreate {
-    action.payload.sourceClipId = mappings.clipIds.get(action.payload.sourceClipId) ?? action.payload.sourceClipId;
-    const recordedId = action.payload.targetClipId;
-    delete action.payload.targetClipId;
-    return {
-        recordedId,
-        remember: (recorded, generated) => {
-            mappings.clipIds.set(recorded, generated);
-        },
-    };
-}
-
-function beginSplitClipCreate(action: ActionOf<'splitClip'>, mappings: MacroReplayIdMappings): MacroReplayCreate {
-    action.payload.clipId = mappings.clipIds.get(action.payload.clipId) ?? action.payload.clipId;
-    const recordedId = action.payload.rightClipId;
-    delete action.payload.rightClipId;
-    return {
-        recordedId,
-        remember: (recorded, generated) => {
-            mappings.clipIds.set(recorded, generated);
-        },
-    };
-}
-
-function beginGlueClipsCreate(action: ActionOf<'glueClips'>, mappings: MacroReplayIdMappings): MacroReplayCreate {
-    action.payload.clipIds = action.payload.clipIds.map((clipId) => mappings.clipIds.get(clipId) ?? clipId);
-    const recordedId = action.payload.targetClipId;
-    delete action.payload.targetClipId;
-    return {
-        recordedId,
-        remember: (recorded, generated) => {
-            mappings.clipIds.set(recorded, generated);
         },
     };
 }
