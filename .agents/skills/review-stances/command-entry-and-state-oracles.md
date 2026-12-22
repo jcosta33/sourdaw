@@ -67,6 +67,11 @@ boundaries.
    by a guarded device action against the real registered route: prefix and committed values must obey the same
    parameter law and leaf-presence rules. The shared projector's retained case "plans numeric device values
    using the same clamp and deletion law as the actual writer" requires a 20 Hz cutoff after -100, independently of the helper.
+   `PunchRecordingControls` bypassed Command by calling `setPunchIn`/`setPunchOut` directly (`8efb45ea69`, 2026-04-21)
+   even though `handleSetPunchIn`/`handleSetPunchOut` carried `undoable: true` (`7de8489e3a`, 2026-04-10) and later
+   guarded restore actions (`90d444e5bb`). Verify the rendered In/Out fields against real Command history, coupled
+   bounds, refusal and Undo/Redo; reverting the dispatch to the direct setters must fail
+   `PunchRecordingControls.punchBoundaryUndo.spec.tsx`.
 3. **A multi-unit edit half-applies or a linked follower write never reaches the sampler (#4506; #931, #4392).**
    Failure: a generator or batch leaves partial items, or a follower point is stored where playback ignores it. Probe:
    a generator spanning pads or lanes submits one compensated batch bound to project and document identity: fail a

@@ -10,8 +10,9 @@ import { Input } from '#/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { useStore } from '#/infra/store/useStore';
+import { executeUserAppAction } from '#/modules/Command/useCases';
 import { transportStore } from '#/modules/Transport/stores';
-import { defaultTransportState, setPunchIn, setPunchOut } from '#/modules/Transport/useCases';
+import { defaultTransportState } from '#/modules/Transport/useCases';
 import { cn } from '#/utils/Styles/cn';
 
 import { punchRecordingStore, type PunchRecordingState } from '../../stores/punchRecordingStore';
@@ -116,7 +117,9 @@ export const PunchRecordingControls = ({ compact = false }: PunchRecordingContro
                 label="In"
                 value={transport.punchInBeat}
                 step={0.25}
-                onCommit={setPunchIn}
+                onCommit={(beat) => {
+                    void executeUserAppAction({ type: 'setPunchIn', payload: { beat } });
+                }}
                 tooltip="Punch-in beat"
                 ariaLabel="Punch-in beat"
                 testId="punch-in-beat"
@@ -125,7 +128,9 @@ export const PunchRecordingControls = ({ compact = false }: PunchRecordingContro
                 label="Out"
                 value={transport.punchOutBeat}
                 step={0.25}
-                onCommit={setPunchOut}
+                onCommit={(beat) => {
+                    void executeUserAppAction({ type: 'setPunchOut', payload: { beat } });
+                }}
                 tooltip="Punch-out beat"
                 ariaLabel="Punch-out beat"
                 testId="punch-out-beat"
