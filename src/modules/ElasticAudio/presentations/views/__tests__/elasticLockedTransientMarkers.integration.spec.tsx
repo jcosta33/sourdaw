@@ -485,6 +485,12 @@ describe('locked transient markers through the real Elastic editor', () => {
                 }
             });
         }
+        // Not in the case's `finally`: a case that times out on an event never reaches it.
+        setActionHistoryMetadataPort({
+            record: () => [],
+            markReverted: () => ({ status: 'unavailable' }),
+            clear: () => undefined,
+        });
         resetPreferences();
         cleanup();
         vi.restoreAllMocks();
@@ -540,7 +546,7 @@ describe('locked transient markers through the real Elastic editor', () => {
             });
             try {
                 await tasks.whenHeld(1);
-                expect(undoHistoryStore.value?.past).toHaveLength(1);
+                await waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
                 expect(rawWarpState().markers).toHaveLength(2);
                 expect(getWarpState(CLIP_ID)).toEqual(rawWarpState());
                 expect(samples).toEqual(originalPcm);
@@ -570,11 +576,6 @@ describe('locked transient markers through the real Elastic editor', () => {
                     task.deliver();
                 }
                 await execution;
-                setActionHistoryMetadataPort({
-                    record: () => [],
-                    markReverted: () => ({ status: 'unavailable' }),
-                    clear: () => undefined,
-                });
             }
         }
     );
@@ -604,7 +605,7 @@ describe('locked transient markers through the real Elastic editor', () => {
                 });
             }
             await tasks.whenHeld(1);
-            expect(tasks).toHaveLength(1);
+            await waitFor(() => expect(tasks).toHaveLength(1));
             expect(screen.getByRole('status')).toHaveTextContent('Detecting');
             expect(rawWarpState().markers).toHaveLength(2);
             act(() => {
@@ -694,7 +695,7 @@ describe('locked transient markers through the real Elastic editor', () => {
         render(<ElasticEditorPanel />);
         start(caller);
         await tasks.whenHeld(1);
-        expect(tasks).toHaveLength(1);
+        await waitFor(() => expect(tasks).toHaveLength(1));
         expect(elasticAudioStore.value?.detected).toBe(false);
         expect(notices).toEqual([]);
         hold = false;
@@ -831,7 +832,7 @@ describe('locked transient markers through the real Elastic editor', () => {
         const view = render(<ElasticEditorPanel />);
         fireEvent.click(screen.getByRole('button', { name: 'Detect' }));
         await tasks.whenHeld(1);
-        expect(tasks).toHaveLength(1);
+        await waitFor(() => expect(tasks).toHaveLength(1));
         view.unmount();
         const committed = JSON.stringify(getCrdtDoc('root'));
         await act(async () => {
@@ -882,7 +883,7 @@ describe('locked transient markers through the real Elastic editor', () => {
             settled = true;
         });
         await tasks.whenHeld(1);
-        expect(tasks).toHaveLength(1);
+        await waitFor(() => expect(tasks).toHaveLength(1));
         expect(settled).toBe(false);
         expect(rawWarpState().markers).toHaveLength(2);
         expect(undoHistoryStore.value?.past).toHaveLength(1);
@@ -1000,7 +1001,7 @@ describe('locked transient markers through the real Elastic editor', () => {
             );
             if (failure !== 'scheduling') {
                 await tasks.whenHeld(1);
-                expect(tasks).toHaveLength(1);
+                await waitFor(() => expect(tasks).toHaveLength(1));
                 if (failure === 'delivery') {
                     tasks[0]!.failDelivery();
                 } else {
@@ -1008,7 +1009,7 @@ describe('locked transient markers through the real Elastic editor', () => {
                 }
             }
             await tasks.whenHeld(2);
-            expect(tasks).toHaveLength(2);
+            await waitFor(() => expect(tasks).toHaveLength(2));
             expect(notices).toEqual([]);
             expect(rawWarpState().markers).toHaveLength(2);
             expect(undoHistoryStore.value?.past).toHaveLength(1);
@@ -1056,10 +1057,10 @@ describe('locked transient markers through the real Elastic editor', () => {
             );
             if (failure === 'notification') {
                 await tasks.whenHeld(1);
-                expect(tasks).toHaveLength(1);
+                await waitFor(() => expect(tasks).toHaveLength(1));
                 tasks[0]!.deliver();
                 await tasks.whenHeld(2);
-                expect(tasks).toHaveLength(2);
+                await waitFor(() => expect(tasks).toHaveLength(2));
                 tasks[1]!.deliver();
             }
             await rejected;
