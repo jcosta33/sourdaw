@@ -13,7 +13,7 @@ describe('applySoloLogic', () => {
         const result = applySoloLogic({
             tracks,
             soloMode: 'sip',
-            savedGains: new Map(),
+            unityHeldTrackIds: new Set(),
             liveStripTrackIds: new Set(['t1', 't2']),
         });
 
@@ -32,7 +32,7 @@ describe('applySoloLogic', () => {
         const result = applySoloLogic({
             tracks,
             soloMode: 'sip',
-            savedGains: new Map(),
+            unityHeldTrackIds: new Set(),
             liveStripTrackIds: new Set(['a', 'b']),
         });
 
@@ -54,7 +54,7 @@ describe('applySoloLogic', () => {
         const result = applySoloLogic({
             tracks,
             soloMode: 'sip',
-            savedGains: new Map(),
+            unityHeldTrackIds: new Set(),
             liveStripTrackIds: new Set(['bus', 'src', 'safe', 'other']),
         });
 
@@ -76,7 +76,7 @@ describe('applySoloLogic', () => {
         const result = applySoloLogic({
             tracks,
             soloMode: 'sip',
-            savedGains: new Map(),
+            unityHeldTrackIds: new Set(),
             liveStripTrackIds: new Set(['solo', 'a', 'b']),
         });
 
@@ -97,7 +97,7 @@ describe('applySoloLogic', () => {
         const result = applySoloLogic({
             tracks,
             soloMode: 'sip',
-            savedGains: new Map(),
+            unityHeldTrackIds: new Set(),
             liveStripTrackIds: new Set(['bus', 'disabled-routed', 'disabled-safe']),
         });
 
@@ -108,11 +108,7 @@ describe('applySoloLogic', () => {
         ]);
         expect(result.soloGatedTrackIds).toEqual(new Set(['disabled-routed', 'disabled-safe']));
 
-        const savedGains = new Map([
-            ['a', 0.4],
-            ['disabled-safe', 0.5],
-            ['disabled-routed', 0.6],
-        ]);
+        const unityHeldTrackIds = new Set(['a', 'disabled-safe', 'disabled-routed']);
         const pflTracks = [
             TrackDummy.create({ id: 'b', soloed: true }),
             TrackDummy.create({ id: 'bus', kind: 'bus', soloed: true }),
@@ -123,7 +119,7 @@ describe('applySoloLogic', () => {
         const pflResult = applySoloLogic({
             tracks: pflTracks,
             soloMode: 'pfl',
-            savedGains,
+            unityHeldTrackIds,
             liveStripTrackIds: new Set(['b', 'bus', 'a', 'disabled-safe', 'disabled-routed']),
         });
 
@@ -133,9 +129,9 @@ describe('applySoloLogic', () => {
         expect(pflResult.actions).toContainEqual({ type: 'setGain', trackId: 'disabled-safe', gain: 0.5 });
         expect(pflResult.actions).toContainEqual({ type: 'setMute', trackId: 'disabled-routed', muted: true });
         expect(pflResult.actions).toContainEqual({ type: 'setGain', trackId: 'disabled-routed', gain: 0.6 });
-        expect(pflResult.savedGains.has('a')).toBe(false);
-        expect(pflResult.savedGains.has('disabled-safe')).toBe(false);
-        expect(pflResult.savedGains.has('disabled-routed')).toBe(false);
+        expect(pflResult.unityHeldTrackIds.has('a')).toBe(false);
+        expect(pflResult.unityHeldTrackIds.has('disabled-safe')).toBe(false);
+        expect(pflResult.unityHeldTrackIds.has('disabled-routed')).toBe(false);
         expect(pflResult.soloGatedTrackIds).toEqual(new Set(['a', 'disabled-safe', 'disabled-routed']));
     });
 
@@ -148,7 +144,7 @@ describe('applySoloLogic', () => {
         const result = applySoloLogic({
             tracks,
             soloMode: 'sip',
-            savedGains: new Map(),
+            unityHeldTrackIds: new Set(),
             liveStripTrackIds: new Set(['a', 'b']),
         });
 
@@ -166,14 +162,14 @@ describe('applySoloLogic', () => {
         const busResult = applySoloLogic({
             tracks: busTracks,
             soloMode: 'sip',
-            savedGains: new Map(),
+            unityHeldTrackIds: new Set(),
             liveStripTrackIds: new Set(['live-solo', 'disabled-bus', 'feeder']),
         });
         expect(busResult.actions).toContainEqual({ type: 'setMute', trackId: 'feeder', muted: true });
     });
 
-    it('saves and restores PFL gains without mutating the input state', () => {
-        const savedGains = new Map<string, number>();
+    it('holds and restores PFL gains without mutating the input state', () => {
+        const unityHeldTrackIds = new Set<string>();
         const soloedTracks = [
             TrackDummy.create({ id: 't1', gain: 0.5, soloed: true }),
             TrackDummy.create({ id: 't2', gain: 0.8, muted: true }),
@@ -182,7 +178,7 @@ describe('applySoloLogic', () => {
         const soloedResult = applySoloLogic({
             tracks: soloedTracks,
             soloMode: 'pfl',
-            savedGains,
+            unityHeldTrackIds,
             liveStripTrackIds: new Set(['t1', 't2']),
         });
 
@@ -191,13 +187,13 @@ describe('applySoloLogic', () => {
             { type: 'setMute', trackId: 't1', muted: false },
             { type: 'setMute', trackId: 't2', muted: true },
         ]);
-        expect(savedGains).toEqual(new Map());
-        expect(soloedResult.savedGains).toEqual(new Map([['t1', 0.5]]));
+        expect(unityHeldTrackIds).toEqual(new Set());
+        expect(soloedResult.unityHeldTrackIds).toEqual(new Set(['t1']));
 
         const clearedResult = applySoloLogic({
             tracks: soloedTracks.map((track) => ({ ...track, soloed: false })),
             soloMode: 'pfl',
-            savedGains: soloedResult.savedGains,
+            unityHeldTrackIds: soloedResult.unityHeldTrackIds,
             liveStripTrackIds: new Set(['t1', 't2']),
         });
 
@@ -206,7 +202,7 @@ describe('applySoloLogic', () => {
             { type: 'setMute', trackId: 't1', muted: false },
             { type: 'setMute', trackId: 't2', muted: true },
         ]);
-        expect(clearedResult.savedGains).toEqual(new Map());
+        expect(clearedResult.unityHeldTrackIds).toEqual(new Set());
     });
 
     describe('kit pads', () => {
@@ -234,7 +230,7 @@ describe('applySoloLogic', () => {
             applySoloLogic({
                 tracks: session(input),
                 soloMode: 'sip',
-                savedGains: new Map(),
+                unityHeldTrackIds: new Set(),
                 liveStripTrackIds: liveIds,
             });
 
@@ -264,7 +260,7 @@ describe('applySoloLogic', () => {
         });
     });
 
-    describe('PFL saved gains', () => {
+    describe('PFL unity holds', () => {
         const liveIds = new Set(['a', 'b', 'other']);
         const session = ({ aSoloed = false, bSoloed = false, bSoloSafe = false }) => [
             TrackDummy.create({ id: 'a', gain: 0.8, soloed: aSoloed, outputId: 'b' }),
@@ -279,19 +275,19 @@ describe('applySoloLogic', () => {
             const first = applySoloLogic({
                 tracks: session({ aSoloed: true, bSoloSafe }),
                 soloMode: 'pfl',
-                savedGains: new Map(),
+                unityHeldTrackIds: new Set(),
                 liveStripTrackIds: liveIds,
             });
             const second = applySoloLogic({
                 tracks: session({ aSoloed: true, bSoloed: true }),
                 soloMode: 'pfl',
-                savedGains: first.savedGains,
+                unityHeldTrackIds: first.unityHeldTrackIds,
                 liveStripTrackIds: liveIds,
             });
             const third = applySoloLogic({
                 tracks: session({ aSoloed: true, bSoloSafe }),
                 soloMode: 'pfl',
-                savedGains: second.savedGains,
+                unityHeldTrackIds: second.unityHeldTrackIds,
                 liveStripTrackIds: liveIds,
             });
 
@@ -299,25 +295,25 @@ describe('applySoloLogic', () => {
                 { type: 'setGain', trackId: 'b', gain: 0.3 },
                 { type: 'setMute', trackId: 'b', muted: false },
             ]);
-            expect(third.savedGains).toEqual(new Map([['a', 0.8]]));
+            expect(third.unityHeldTrackIds).toEqual(new Set(['a']));
         });
 
         it('gives the fader gain back when the mode turns to SIP and the solo is cleared', () => {
             const soloed = applySoloLogic({
                 tracks: session({ aSoloed: true }),
                 soloMode: 'pfl',
-                savedGains: new Map(),
+                unityHeldTrackIds: new Set(),
                 liveStripTrackIds: liveIds,
             });
             const cleared = applySoloLogic({
                 tracks: session({}),
                 soloMode: 'sip',
-                savedGains: soloed.savedGains,
+                unityHeldTrackIds: soloed.unityHeldTrackIds,
                 liveStripTrackIds: liveIds,
             });
 
             expect(cleared.actions).toContainEqual({ type: 'setGain', trackId: 'a', gain: 0.8 });
-            expect(cleared.savedGains).toEqual(new Map());
+            expect(cleared.unityHeldTrackIds).toEqual(new Set());
         });
     });
 
@@ -330,7 +326,7 @@ describe('applySoloLogic', () => {
         const result = applySoloLogic({
             tracks,
             soloMode: 'sip',
-            savedGains: new Map(),
+            unityHeldTrackIds: new Set(),
             liveStripTrackIds: new Set(['toaster-1']),
         });
 
@@ -348,7 +344,7 @@ describe('applySoloLogic', () => {
         const result = applySoloLogic({
             tracks,
             soloMode: 'sip',
-            savedGains: new Map(),
+            unityHeldTrackIds: new Set(),
             liveStripTrackIds: new Set(['solo', 'orphan']),
         });
 
@@ -375,7 +371,7 @@ describe('applySoloLogic', () => {
             const result = applySoloLogic({
                 tracks,
                 soloMode: 'sip',
-                savedGains: new Map(),
+                unityHeldTrackIds: new Set(),
                 liveStripTrackIds: new Set(['bus', 'src', 'safe', 'other']),
             });
 
@@ -391,7 +387,7 @@ describe('applySoloLogic', () => {
             const result = applySoloLogic({
                 tracks,
                 soloMode: 'sip',
-                savedGains: new Map(),
+                unityHeldTrackIds: new Set(),
                 liveStripTrackIds: new Set(['t1', 't2']),
             });
 
@@ -408,7 +404,7 @@ describe('applySoloLogic', () => {
             const result = applySoloLogic({
                 tracks,
                 soloMode: 'sip',
-                savedGains: new Map(),
+                unityHeldTrackIds: new Set(),
                 liveStripTrackIds: new Set(['disabled', 'user-muted', 'active']),
             });
 
@@ -429,7 +425,7 @@ describe('applySoloLogic', () => {
             const result = applySoloLogic({
                 tracks,
                 soloMode: 'sip',
-                savedGains: new Map(),
+                unityHeldTrackIds: new Set(),
                 liveStripTrackIds: new Set(['solo', 'muted-and-gated']),
             });
 
@@ -446,7 +442,7 @@ describe('applySoloLogic', () => {
             const result = applySoloLogic({
                 tracks,
                 soloMode: 'pfl',
-                savedGains: new Map(),
+                unityHeldTrackIds: new Set(),
                 liveStripTrackIds: new Set(['t1', 't2']),
             });
 
@@ -463,7 +459,7 @@ describe('applySoloLogic', () => {
             const result = applySoloLogic({
                 tracks,
                 soloMode: 'pfl',
-                savedGains: new Map(),
+                unityHeldTrackIds: new Set(),
                 liveStripTrackIds: new Set(['bus', 'feeder', 'stranger']),
             });
 
@@ -476,7 +472,7 @@ describe('applySoloLogic', () => {
             const result = applySoloLogic({
                 tracks,
                 soloMode: 'sip',
-                savedGains: new Map(),
+                unityHeldTrackIds: new Set(),
                 liveStripTrackIds: new Set(['live-1']),
             });
 
@@ -499,7 +495,7 @@ describe('applySoloLogic', () => {
             const result = applySoloLogic({
                 tracks,
                 soloMode,
-                savedGains: new Map(),
+                unityHeldTrackIds: new Set(),
                 liveStripTrackIds: chainStripIds,
             });
             const mutes = Object.fromEntries(
@@ -546,7 +542,7 @@ describe('applySoloLogic', () => {
                 const result = applySoloLogic({
                     tracks,
                     soloMode,
-                    savedGains: new Map(),
+                    unityHeldTrackIds: new Set(),
                     liveStripTrackIds: new Set(['pad', 'folder', 'bus']),
                 });
 
@@ -574,7 +570,7 @@ describe('applySoloLogic', () => {
             const result = applySoloLogic({
                 tracks,
                 soloMode: 'sip',
-                savedGains: new Map(),
+                unityHeldTrackIds: new Set(),
                 liveStripTrackIds: new Set(['solo', 'a', 'b', 'unrelated']),
             });
 
@@ -594,7 +590,7 @@ describe('applySoloLogic', () => {
             const result = applySoloLogic({
                 tracks,
                 soloMode: 'sip',
-                savedGains: new Map(),
+                unityHeldTrackIds: new Set(),
                 liveStripTrackIds: new Set(tracks.map((track) => track.id)),
             });
 

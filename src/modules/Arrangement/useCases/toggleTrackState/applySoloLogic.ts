@@ -5,7 +5,7 @@ import { readLiveStripTrackIds } from '../../stores/liveStripTrackIds';
 import { soloModeStore } from '../../stores/soloModeStore';
 import { getTrackStoreState } from '../getTrackStoreState';
 
-let savedGains = new Map<string, number>();
+let unityHeldTrackIds: ReadonlySet<string> = new Set();
 
 type ApplySoloLogicUseCaseInput = {
     applyActions?: boolean;
@@ -19,7 +19,7 @@ export function applySoloLogic({
     trackId,
 }: ApplySoloLogicUseCaseInput = {}): void {
     if (resetSavedGains) {
-        savedGains = new Map();
+        unityHeldTrackIds = new Set();
     }
     const state = getTrackStoreState();
     if (!state) {
@@ -30,17 +30,16 @@ export function applySoloLogic({
     const result = calculateSoloLogic({
         tracks: state.tracks,
         soloMode: soloModeStore.value?.soloMode ?? 'sip',
-        savedGains,
+        unityHeldTrackIds,
         liveStripTrackIds,
     });
 
-    const nextSavedGains = new Map(result.savedGains);
+    const nextUnityHeldTrackIds = new Set(result.unityHeldTrackIds);
     for (const action of result.actions) {
         if (!applyActions || (trackId && action.trackId !== trackId)) {
             // A fader gain that was not written back is still owed.
-            const owedGain = savedGains.get(action.trackId);
-            if (action.type === 'setGain' && owedGain !== undefined) {
-                nextSavedGains.set(action.trackId, owedGain);
+            if (action.type === 'setGain' && unityHeldTrackIds.has(action.trackId)) {
+                nextUnityHeldTrackIds.add(action.trackId);
             }
             continue;
         }
@@ -67,5 +66,5 @@ export function applySoloLogic({
         }
     }
 
-    savedGains = nextSavedGains;
+    unityHeldTrackIds = nextUnityHeldTrackIds;
 }

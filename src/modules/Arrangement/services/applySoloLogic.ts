@@ -8,13 +8,14 @@ export type SoloLogicAction =
 export type ApplySoloLogicInput = {
     tracks: readonly Track[];
     soloMode: SoloMode;
-    savedGains: ReadonlyMap<string, number>;
+    /** The strips an earlier plan held at unity, each still owed its fader gain. */
+    unityHeldTrackIds: ReadonlySet<string>;
     liveStripTrackIds: ReadonlySet<string>;
 };
 
 export type ApplySoloLogicOutput = {
     actions: SoloLogicAction[];
-    savedGains: ReadonlyMap<string, number>;
+    unityHeldTrackIds: ReadonlySet<string>;
     /**
      * FX-8 — the tracks solo is silencing *because they are not being listened
      * to*, as opposed to the tracks the user muted by hand. `actions` cannot
@@ -111,11 +112,9 @@ function collectStripsPlayedThroughBySolos(
     return playedThrough;
 }
 
-function restoreSavedGain(trackId: string, savedGains: Map<string, number>, actions: SoloLogicAction[]): void {
-    const savedGain = savedGains.get(trackId);
-    if (savedGain !== undefined) {
-        actions.push({ type: 'setGain', trackId, gain: savedGain });
-        savedGains.delete(trackId);
+function releaseUnityHold(track: Track, unityHeldTrackIds: Set<string>, actions: SoloLogicAction[]): void {
+    if (unityHeldTrackIds.delete(track.id)) {
+        actions.push({ type: 'setGain', trackId: track.id, gain: track.gain });
     }
 }
 
@@ -126,10 +125,10 @@ function restoreSavedGain(trackId: string, savedGains: Map<string, number>, acti
 export function applySoloLogic({
     tracks,
     soloMode,
-    savedGains,
+    unityHeldTrackIds,
     liveStripTrackIds,
 }: ApplySoloLogicInput): ApplySoloLogicOutput {
-    const nextSavedGains = new Map(savedGains);
+    const nextUnityHeldTrackIds = new Set(unityHeldTrackIds);
     const actions: SoloLogicAction[] = [];
     const soloGatedTrackIds = new Set<string>();
     const withheldPadTrackIds = new Set<string>();
@@ -144,10 +143,10 @@ export function applySoloLogic({
             continue;
         }
 
-        // Only a strip this plan holds at unity keeps its fader gain saved.
+        // Only a strip this plan holds at unity stays owed its fader gain.
         const heldAtUnity = soloMode === 'pfl' && track.soloed && !track.soloSafe && !track.disabled;
         if (!heldAtUnity) {
-            restoreSavedGain(track.id, nextSavedGains, actions);
+            releaseUnityHold(track, nextUnityHeldTrackIds, actions);
         }
 
         if (track.disabled) {
@@ -174,9 +173,7 @@ export function applySoloLogic({
         }
 
         if (soloMode === 'pfl' && track.soloed) {
-            if (!nextSavedGains.has(track.id)) {
-                nextSavedGains.set(track.id, track.gain);
-            }
+            nextUnityHeldTrackIds.add(track.id);
             actions.push({ type: 'setGain', trackId: track.id, gain: 1.0 });
             actions.push({ type: 'setMute', trackId: track.id, muted: false });
         } else if (soloMode === 'pfl' && !track.soloed) {
@@ -199,5 +196,5 @@ export function applySoloLogic({
         }
     }
 
-    return { actions, savedGains: nextSavedGains, soloGatedTrackIds, withheldPadTrackIds };
+    return { actions, unityHeldTrackIds: nextUnityHeldTrackIds, soloGatedTrackIds, withheldPadTrackIds };
 }

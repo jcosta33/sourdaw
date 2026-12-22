@@ -67,14 +67,14 @@ export function deriveEffectiveAudibility({
     soloMode,
     stripTrackIds,
 }: EffectiveAudibilityInput): EffectiveAudibility {
-    // A fresh, stateless plan: solo-in-place gain bookkeeping (PFL saved gains) is
-    // a live-only concern, so audibility is derived from a plan with no carried
-    // gain state. Each eligible strip track receives exactly one `setMute`, whose
-    // negation is that track's audibility.
+    // A fresh, stateless plan: which strips PFL holds at unity is a live-only
+    // concern, so audibility is derived from a plan with no carried hold. Each
+    // eligible strip track receives exactly one `setMute`, whose negation is
+    // that track's audibility.
     const { actions, soloGatedTrackIds, withheldPadTrackIds } = applySoloLogic({
         tracks,
         soloMode,
-        savedGains: new Map(),
+        unityHeldTrackIds: new Set(),
         liveStripTrackIds: stripTrackIds,
     });
 
