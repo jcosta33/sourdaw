@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { setDefaultOutput } from '../listening/runner/audioDevices.ts';
 import {
     clearPendingRestore,
     clearPendingRestoreIfOwned,
@@ -138,5 +139,43 @@ describe('the real pending-restore record under Vitest (#8651)', () => {
         expect(readdirSync(sandbox.directory)).toEqual(['.live-capture.restore.json']);
         clearPendingRestore(LIVE_CAPTURE_RESTORE);
         expect(readdirSync(sandbox.directory)).toEqual([]);
+    });
+});
+
+describe('the real device switch under Vitest (#8651)', () => {
+    beforeEach(() => {
+        // Stops the case before it could reach the host if the child-process double were missing.
+        expect(vi.isMockFunction(execFileSync)).toBe(true);
+        interlock.broken = false;
+    });
+
+    afterEach(() => {
+        interlock.broken = false;
+        vi.mocked(execFileSync).mockReset();
+    });
+
+    it('refuses the switch and starts nothing', () => {
+        expect(() => setDefaultOutput('Built-in Speakers')).toThrow(/refused under Vitest/u);
+
+        for (const start of [execFile, execFileSync, spawn, spawnSync]) {
+            expect(start).not.toHaveBeenCalled();
+        }
+    });
+
+    it('never leaves the child-process double when the refusal is broken', () => {
+        interlock.broken = true;
+        vi.mocked(execFileSync).mockReturnValue('Built-in Speakers\n');
+
+        expect(setDefaultOutput('Built-in Speakers')).toBe('Built-in Speakers');
+
+        expect(execFileSync).toHaveBeenNthCalledWith(
+            1,
+            'SwitchAudioSource',
+            ['-s', 'Built-in Speakers', '-t', 'output'],
+            expect.anything()
+        );
+        for (const start of [execFile, spawn, spawnSync]) {
+            expect(start).not.toHaveBeenCalled();
+        }
     });
 });

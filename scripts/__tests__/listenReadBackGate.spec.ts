@@ -98,7 +98,9 @@ describe('a switch only counts when it reads back (#8651)', () => {
 
         const failure = clearAfterRestore(path, settled, () => undefined, PENDING);
 
-        expect(settled).toMatchObject({ held: false, restore: { ok: false } });
+        // A hold would be swallowed into its own failed result, so pin the injected restore itself.
+        expect(restore.ok).toBe(false);
+        expect(settled).toEqual({ held: false, restore });
         expect(failure).toBeNull();
         expect(readPendingRestore(path).kind).toBe('pending');
     });
