@@ -34,10 +34,11 @@ does not guard this boundary.
    dependency policy stay intact.
 
 4. **A workflow comment about where a check runs must match every workflow (#3170, #4854).** A comment that
-   describes CodeQL as absent from pull requests contradicts scope-selected CodeQL in the required Health gates
-   workflow. Compare each such comment with the active triggers, job conditions and required `Gate` dependencies
-   in every workflow that supplies the check; a comment describing one workflow must not imply the check is
-   absent from the others.
+   describes CodeQL as scope-selected in Health gates contradicts the retired pull-request CodeQL job:
+   Nightly's security-extended analysis is the only CodeQL producer, so pull-request findings are detected
+   after merge. Compare each such comment with the active triggers, job conditions and required `Gate`
+   dependencies in every workflow that supplies the check; a comment describing one workflow must not imply
+   the check runs in another.
 
 5. **CI's declared worker limit must reach the isolated child (#3170, #3119, #5274).** The unit workflows
    declared four workers despite the repository's two-worker policy, and the isolated launcher separately

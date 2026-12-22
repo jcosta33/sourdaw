@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
+    getHeldClips: (await importOriginal<typeof import('#/modules/Arrangement/stores')>()).getHeldClips,
     sanitizeTrackSnapshot: (await importOriginal<typeof import('#/modules/Arrangement/stores')>())
         .sanitizeTrackSnapshot,
     isFrozenTrackRefusingRecording: vi.fn(() => false),

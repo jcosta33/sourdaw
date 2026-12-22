@@ -157,7 +157,6 @@ describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')('export conforman
     });
 
     describe('MP3', () => {
-        // The length is not asserted: an MP3 decoder returns codec delay and padding.
         const MPEG1 = 3;
         const LAYER_III = 1;
         const BITRATE_INDEX = { 128: 9, 192: 11 } as const;
@@ -182,6 +181,9 @@ describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')('export conforman
                 expect(frame.bitrateIndex).toBe(BITRATE_INDEX[kbps]);
                 // Mode 3 is a single channel; 0 stereo, 1 joint stereo and 2 dual channel are not.
                 expect(frame.channelMode === 3).toBe(channels === 1);
+                const decoded = decodeBytes(decoder, bytes);
+                expect(decoded.totalFrames).toBe(rate / 2);
+                expect(decoded.frames).toBe(rate / 2);
             }
         );
     });
