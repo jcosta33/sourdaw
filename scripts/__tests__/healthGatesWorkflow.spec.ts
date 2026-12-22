@@ -5850,6 +5850,7 @@ describe('health gates workflow contract', () => {
         );
     });
 
+    // Timeout: 11 spawns x SPAWN_CEILING_MS.
     it('runs focused lint only for a plan bound to the checkout and keeps lint failures visible', () => {
         const git = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' });
         expect(git.status, git.stderr).toBe(0);
@@ -5898,7 +5899,7 @@ describe('health gates workflow contract', () => {
         } finally {
             rmSync(directory, { recursive: true, force: true });
         }
-    });
+    }, 110_000);
 
     it('lets a refused or stalled setup-node cache restore fall through to an uncached install', () => {
         expect(() => assertCacheRestoreFallsThrough(workflowSet())).not.toThrow();
