@@ -1,16 +1,9 @@
 import { type ProjectContextTrack } from '../../models/ProjectContext';
-import { SEMANTIC_COMMAND_LIST_ROLE_FAMILIES } from '../../models/SemanticCommandList';
 
-import { findAgentReferenceNameSpans } from './findAgentReferenceNameSpans';
-import { findNamedRoleFamilies } from './findNamedRoleFamilies';
 import { listNameWords } from './listNameWords';
-import { PHRASED_ROLES } from './phrasedRoles';
-import { STATED_NAME_FORMS } from './readStatedNaming';
+import { namesRole } from './namesRole';
 import { refinementRequestReading } from './refinementRequestReading';
-
-function statesPhrase(masked: string, phrase: string): boolean {
-    return findAgentReferenceNameSpans(masked, phrase, STATED_NAME_FORMS, []).length > 0;
-}
+import { statesPhrase } from './statesPhrase';
 
 /**
  * A word of a name the request's ordinary language shares states no track: a single character ("2" of
@@ -26,20 +19,6 @@ function isStopWord(word: string): boolean {
  */
 function statesTrackWord(masked: string, track: ProjectContextTrack): boolean {
     return listNameWords(track.name).some((word) => !isStopWord(word) && statesPhrase(masked, word));
-}
-
-/** Whether a family word heads its phrase or modifies the next word: "the drums", "the drum tracks". */
-function statesRoleFamily(masked: string): boolean {
-    const uses = findNamedRoleFamilies(masked, SEMANTIC_COMMAND_LIST_ROLE_FAMILIES);
-    return uses.named.length > 0 || uses.modifying.length > 0;
-}
-
-/**
- * Whether text with every object name masked states a role, in either number: a canonical role phrase
- * ("the lead vocal") or a role family word ("the drums", "the drum tracks").
- */
-export function namesRole(masked: string): boolean {
-    return PHRASED_ROLES.some((role) => statesPhrase(masked, role)) || statesRoleFamily(masked);
 }
 
 /**

@@ -2,7 +2,7 @@ import { type ProjectContext } from '../../models/ProjectContext';
 
 import { exceptedRestClauses } from './addExceptedRestProtection';
 import { blankRanges } from './blankRanges';
-import { namesRole } from './namesTrackSelectorForm';
+import { namesRole } from './namesRole';
 import { protectionMemberRanges } from './readProtectionMemberEnd';
 import { protectionSlots, type Range, type Slot } from './readProtectionSlots';
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
