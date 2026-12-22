@@ -46,6 +46,11 @@ function phraseBuffer(samples: Float32Array): AudioBuffer {
     return buffer;
 }
 
+/** The first 3 s phrase and the 2 s gap after it, so that a case reads 5 s of audio and not 25 s. */
+function onePhrase(samples: Float32Array): Float32Array {
+    return samples.slice(0, 5 * PHRASE_SAMPLE_RATE);
+}
+
 function fullScopeEntries(full: ReturnType<typeof measureAgentObjectiveBuffer>['measurements']) {
     const onsets = full.onsetTimes;
     let onsetCount: AgentObjectiveMetricEntry;
@@ -176,12 +181,13 @@ describe('measureAgentScopeRender', () => {
     });
 
     it('reads a compressed track with silent gaps as less dynamic through both producers', () => {
-        const dry = phraseBuffer(phrasesWithGaps(2));
-        const wet = phraseBuffer(compress(phrasesWithGaps(2)));
+        const phrase = onePhrase(phrasesWithGaps(2));
+        const dry = phraseBuffer(phrase);
+        const wet = phraseBuffer(compress(phrase));
 
         for (const [buffer, expected] of [
-            [dry, 13.04],
-            [wet, 10.54],
+            [dry, 13.03],
+            [wet, 6.65],
         ] as const) {
             expect(scalar(measureAgentObjectiveBuffer(buffer).measurements.dynamicRangeEstimate)).toBeCloseTo(
                 expected,
@@ -195,16 +201,18 @@ describe('measureAgentScopeRender', () => {
     });
 
     it('reads only the dynamic range against the baseline render it is given', () => {
-        const dry = applyGain(phrasesWithFades(0.15, 2), -16);
+        const dry = applyGain(onePhrase(phrasesWithFades(0.15, 2)), -16);
         const baseline = phraseBuffer(dry);
         const changed = phraseBuffer(applyGain(compress(dry), 9));
         const metrics = getAgentMeasurementMetricIds();
 
+        const { dynamicRangeEstimate: before } = measureAgentScopeRender(baseline, ['dynamicRangeEstimate']);
         const { dynamicRangeEstimate: alone, ...otherAlone } = measureAgentScopeRender(changed, metrics);
         const { dynamicRangeEstimate: against, ...otherAgainst } = measureAgentScopeRender(changed, metrics, baseline);
 
-        expect(scalar(alone)).toBeCloseTo(28.78, 1);
-        expect(scalar(against)).toBeCloseTo(20.85, 1);
+        expect(scalar(before)).toBeCloseTo(25.12, 1);
+        expect(scalar(alone)).toBeCloseTo(28.32, 1);
+        expect(scalar(against)).toBeCloseTo(20.29, 1);
         expect(otherAgainst).toEqual(otherAlone);
     });
 
