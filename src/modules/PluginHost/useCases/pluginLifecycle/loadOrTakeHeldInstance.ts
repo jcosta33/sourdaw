@@ -1,8 +1,7 @@
 import { logger } from '#/infra/logger/appLogger';
 import { parsePortablePluginId } from '#/utils/parsePortablePluginId';
 
-import { type PluginInstance } from '../../repositories/pluginBridge/types';
-
+import { type HeldPluginLoad } from './externalPluginActivationTasks';
 import { loadPlugin } from './loadPlugin';
 import { pendingKeyedUnloads } from './pendingKeyedUnloads';
 import { type DevicePluginLoad } from './resolveDevicePluginLoad';
@@ -10,11 +9,9 @@ import { type DevicePluginLoad } from './resolveDevicePluginLoad';
 type HeldOrFreshLoad = {
     device: { pluginId: string; portableId?: string; instanceId: string };
     load: DevicePluginLoad;
-    heldInstance: PluginInstance | null;
+    heldLoad: HeldPluginLoad | null;
     identity: Parameters<typeof loadPlugin>[2];
     isCurrentActivation: () => boolean;
-    /** Told the id a second attempt is about to ask for. */
-    onSecondLoadId: (loadPluginId: string) => void;
 };
 
 /**
@@ -34,19 +31,21 @@ function readSecondLoadId({ device, load, isCurrentActivation }: HeldOrFreshLoad
     return descriptorId;
 }
 
-/** The instance an overtaken load left, else a fresh load. */
-export async function loadOrTakeHeldInstance(request: HeldOrFreshLoad): Promise<PluginInstance> {
-    const { device, load, heldInstance, identity, onSecondLoadId } = request;
-    if (heldInstance !== null) {
-        return heldInstance;
+/** The load an overtaken activation left, else a fresh one, with the id it asked for. */
+export async function loadOrTakeHeldInstance(request: HeldOrFreshLoad): Promise<HeldPluginLoad> {
+    const { device, load, heldLoad, identity } = request;
+    if (heldLoad !== null) {
+        return heldLoad;
     }
+    let loadPluginId = load.loadPluginId;
     function retryBySecondId(error: unknown): string | undefined {
         const secondLoadId = readSecondLoadId(request);
         if (secondLoadId !== undefined) {
             logger.warn(`External plugin ${device.pluginId} did not load by its saved id: ${String(error)}`);
-            onSecondLoadId(secondLoadId);
+            loadPluginId = secondLoadId;
         }
         return secondLoadId;
     }
-    return loadPlugin(load.loadPluginId, device.instanceId, identity, retryBySecondId);
+    const instance = await loadPlugin(loadPluginId, device.instanceId, identity, retryBySecondId);
+    return { instance, loadPluginId, portableId: load.portableId };
 }

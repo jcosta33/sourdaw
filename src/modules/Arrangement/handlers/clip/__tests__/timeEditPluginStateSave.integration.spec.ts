@@ -292,7 +292,7 @@ describe('undo of a time edit after a save captured plugin state', () => {
             editDevices(edit);
             const edited = keysTrack().devices;
 
-            await undo().catch(() => undefined);
+            await Promise.allSettled([undo()]);
 
             expect(clipSpans()).toEqual(after);
             expect(keysTrack().devices).toEqual(edited);

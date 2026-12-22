@@ -88,13 +88,18 @@ describe('activating a plugin by its portable id', () => {
         mocks.loadPluginRepo.mockReturnValueOnce(firstLoad.promise).mockReturnValueOnce(secondLoad.promise);
         // A failed assertion must not leave the instance's lifecycle turn held for the cases after it.
         onTestFinished(() => secondLoad.resolve({ instance_id: INSTANCE, parameters: [] }));
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        onTestFinished(() => {
+            vi.useRealTimers();
+        });
         const activation = activate();
         await vi.waitFor(() => expect(mocks.loadPluginRepo).toHaveBeenCalledTimes(1));
         const teardown = unloadPluginsBeforeProjectSwitch();
 
         firstLoad.reject(new Error('not in registry'));
         await vi.waitFor(() => expect(mocks.loadPluginRepo).toHaveBeenCalledTimes(2));
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        // Run everything the refusal set off, without reaching the teardown read's deadline.
+        await vi.advanceTimersByTimeAsync(0);
 
         expect(mocks.unloadPluginRepo).not.toHaveBeenCalled();
 

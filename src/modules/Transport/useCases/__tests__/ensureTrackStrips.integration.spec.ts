@@ -36,22 +36,6 @@ import { sendTargetStripProjection } from '#/modules/Routing/useCases';
 import { createMockAudioContext } from '../../../../helpers/__tests__/audioContext.mock';
 import { ensureTrackStrips } from '../ensureTrackStrips';
 
-// The desktop bridge is the boundary with the native host. It is off except where a case turns it on.
-const host = vi.hoisted(() => ({
-    isDesktop: false,
-    invoke: vi.fn<(command: string, args?: { pluginId?: string; instanceId?: string }) => Promise<unknown>>(),
-}));
-
-vi.mock('#/utils/desktopBridge', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('#/utils/desktopBridge')>();
-    return {
-        ...actual,
-        isDesktopRuntime: () => host.isDesktop || actual.isDesktopRuntime(),
-        desktopInvoke: (command: string, args?: { pluginId?: string; instanceId?: string }) =>
-            host.isDesktop ? host.invoke(command, args) : actual.desktopInvoke(command, args),
-    };
-});
-
 fillAudioEngineToken();
 const audioEngine = readAudioEngine();
 
@@ -603,30 +587,31 @@ describe('project strip initialization before bus facade and send publication', 
     });
 
     it('loads a plugin by its scanned row id after a first activation that no row could serve', async () => {
-        host.isDesktop = true;
         hostedPluginProjectIdentity.setProvider(() => 'project-1');
-        onTestFinished(() => {
-            host.isDesktop = false;
-            pluginScanStore.set(defaultPluginScanState);
-        });
-        const requestedIds: Array<string | undefined> = [];
-        host.invoke.mockImplementation((command, args) => {
+        const requestedIds: unknown[] = [];
+        // The preload's bridge is the boundary with the native host; it takes arguments positionally.
+        function invoke(command: string, [pluginId, instanceId]: unknown[]): Promise<unknown> {
             if (command !== 'load_plugin') {
                 return Promise.resolve(undefined);
             }
-            requestedIds.push(args?.pluginId);
-            if (args?.pluginId !== 'new-path') {
+            requestedIds.push(pluginId);
+            if (pluginId !== 'new-path') {
                 return Promise.reject(new Error('not in registry'));
             }
             return Promise.resolve({
-                instance_id: args.instanceId,
-                plugin_id: args.pluginId,
+                instance_id: instanceId,
+                plugin_id: pluginId,
                 parameters: [],
                 latency_ms: 0,
                 tail_samples: 0,
                 tail_sequence: 0,
                 engine_plugin_id: null,
             });
+        }
+        vi.stubGlobal('sourdaw', { invoke, listen: () => () => {} });
+        onTestFinished(() => {
+            vi.unstubAllGlobals();
+            pluginScanStore.set(defaultPluginScanState);
         });
         const track = createTrack({ id: 'audio', name: 'Audio', kind: 'audio', withoutDefaultDevice: true });
         track.devices = [

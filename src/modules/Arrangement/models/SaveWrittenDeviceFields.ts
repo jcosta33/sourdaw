@@ -10,7 +10,7 @@ const SAVE_WRITTEN_DEVICE_FIELDS = ['externalStateChunk', 'externalPluginPortabl
  * list order, whichever of them `device` already held.
  */
 export function withSaveWrittenDeviceFieldsFrom<TDevice extends object>(device: TDevice, source: object): TDevice {
-    const next = { ...device };
+    const next = structuredClone(device);
     for (const field of SAVE_WRITTEN_DEVICE_FIELDS) {
         Reflect.deleteProperty(next, field);
     }

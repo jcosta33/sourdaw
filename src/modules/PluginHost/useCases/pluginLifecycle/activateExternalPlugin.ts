@@ -89,6 +89,13 @@ function isRestoreFailure(outcome: ExternalPluginActivationResult | undefined): 
     return outcome?.status === 'failed' && outcome.stage === 'restore';
 }
 
+/** What a capture writes beside this instance's state, when a scanned row supplied it. */
+function recordLoadedPortableId(instanceId: string, portableId: string | undefined): void {
+    if (portableId !== undefined) {
+        loadedExternalInstancePortableIds.set(instanceId, portableId);
+    }
+}
+
 /** Publish what a loaded instance reports about itself; answers the pending attachment when no engine took it. */
 function publishLoadedInstance(
     pluginId: string,
@@ -474,33 +481,25 @@ async function runActivation(
         const identity = reloadIdentity && { ...reloadIdentity, stateChunk };
         const { heldLoad } = previous;
         const resolved = resolveDevicePluginLoad(input);
-        const target = heldLoad ?? resolved;
-        let loadPluginId = target.loadPluginId;
-        let instance: PluginInstance;
-        function useSecondLoadId(secondLoadId: string): void {
-            loadPluginId = secondLoadId;
-        }
+        let loaded: HeldPluginLoad;
         try {
-            instance = await loadOrTakeHeldInstance({
+            loaded = await loadOrTakeHeldInstance({
                 device: input,
                 load: resolved,
-                heldInstance: heldLoad?.instance ?? null,
+                heldLoad,
                 identity,
                 isCurrentActivation: attempt.isCurrentActivation,
-                onSecondLoadId: useSecondLoadId,
             });
         } catch (error) {
             return settleRefusedDeviceLoad(input, attempt, resolved, error);
         }
+        const { instance } = loaded;
         requireMatchingHeldAdoption(input, previous, identity, instance);
         if (!attempt.isCurrentActivation()) {
-            const unpublished = { instance, loadPluginId, portableId: target.portableId };
-            return retainUnpublishedLoad(input, unpublished, identity, attempt);
+            return retainUnpublishedLoad(input, loaded, identity, attempt);
         }
 
-        if (target.portableId !== undefined) {
-            loadedExternalInstancePortableIds.set(instanceId, target.portableId);
-        }
+        recordLoadedPortableId(instanceId, loaded.portableId);
         attachment = publishLoadedInstance(pluginId, instanceId, instance, onLatencyMs);
         if (instance.disposition === 'adopted') {
             attempt.restoredCarry = takeCarriedState(instanceId, pluginId);
