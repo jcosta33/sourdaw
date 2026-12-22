@@ -1,8 +1,9 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess, type ChildProcessByStdio } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { type Readable } from 'node:stream';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -28,6 +29,64 @@ function startRunner(directory: string, mode: 'slow' | 'fast' | 'unconfirmed'): 
         ['--no-warnings', '--import', import.meta.resolve('tsx'), FIXTURE, directory, mode],
         { cwd: REPOSITORY_ROOT, stdio: ['ignore', 'pipe', 'pipe'] }
     );
+    return whenReady(child);
+}
+
+/** The `listen:run` command of package.json, split, with the runner script replaced by the fixture. */
+function listenRunOverFixture(): { command: string; args: string[] } {
+    const manifest: unknown = JSON.parse(readFileSync(join(REPOSITORY_ROOT, 'package.json'), 'utf8'));
+    if (!declaresListenRun(manifest)) {
+        throw new Error('package.json declares no listen:run command');
+    }
+    const words = manifest.scripts['listen:run'].split(' ');
+    expect(words.at(-1)).toBe('scripts/listenRun.ts');
+    const [command = '', ...args] = words.slice(0, -1);
+    return { command, args: [...args, FIXTURE] };
+}
+
+function declaresListenRun(manifest: unknown): manifest is { scripts: { 'listen:run': string } } {
+    return (
+        typeof manifest === 'object' &&
+        manifest !== null &&
+        'scripts' in manifest &&
+        typeof manifest.scripts === 'object' &&
+        manifest.scripts !== null &&
+        'listen:run' in manifest.scripts &&
+        typeof manifest.scripts['listen:run'] === 'string'
+    );
+}
+
+/**
+ * Starts the fixture through the launcher `pnpm listen:run` uses, found as pnpm finds it, as the
+ * leader of its own process group.
+ */
+function startDeclaredRunner(directory: string, onSpawned: (leader: number) => void): Promise<Runner> {
+    const { command, args } = listenRunOverFixture();
+    const path = [join(REPOSITORY_ROOT, 'node_modules', '.bin'), process.env.PATH].join(delimiter);
+    const child = spawn(command, [...args, directory, 'slow'], {
+        cwd: REPOSITORY_ROOT,
+        env: { ...process.env, PATH: path },
+        stdio: ['ignore', 'pipe', 'pipe'],
+        detached: true,
+    });
+    if (child.pid !== undefined) {
+        onSpawned(child.pid);
+    }
+    return whenReady(child);
+}
+
+/** Kills what is left of a detached runner's group, which can outlive its launcher. */
+function killGroup(leader: number): void {
+    try {
+        process.kill(-leader, 'SIGKILL');
+    } catch (error) {
+        if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) {
+            throw error;
+        }
+    }
+}
+
+function whenReady(child: ChildProcessByStdio<null, Readable, Readable>): Promise<Runner> {
     const errors: string[] = [];
     child.stderr.setEncoding('utf8');
     const cleanupStarted = new Promise<void>((resolve) => {
@@ -57,7 +116,11 @@ function startRunner(directory: string, mode: 'slow' | 'fast' | 'unconfirmed'): 
 }
 
 describe('a live run killed the way the resource guard kills it (#8651)', () => {
-    const state: { directory: string; running: ChildProcess | null } = { directory: '', running: null };
+    const state: { directory: string; running: ChildProcess | null; group: number | null } = {
+        directory: '',
+        running: null,
+        group: null,
+    };
 
     beforeEach(() => {
         state.directory = mkdtempSync(join(tmpdir(), 'listen-guard-kill-'));
@@ -65,6 +128,10 @@ describe('a live run killed the way the resource guard kills it (#8651)', () => 
 
     afterEach(() => {
         state.running?.kill('SIGKILL');
+        if (state.group !== null) {
+            killGroup(state.group);
+            state.group = null;
+        }
         rmSync(state.directory, { recursive: true, force: true });
     });
 
@@ -132,6 +199,24 @@ describe('a live run killed the way the resource guard kills it (#8651)', () => 
             deviceRestore: { ok: true, readBack: 'Built-in Speakers' },
             appTree: { confirmed: true },
         });
+    });
+
+    it('finishes the emergency cleanup under the listen:run launcher when a second SIGTERM arrives', async () => {
+        const runner = await startDeclaredRunner(state.directory, (leader) => {
+            state.group = leader;
+        });
+
+        // The guard signals the process group and every tracked pid, so the launcher hears it twice.
+        process.kill(-runner.pid, 'SIGTERM');
+        await runner.cleanupStarted;
+        runner.child.kill('SIGTERM');
+        const exit = await runner.exited;
+
+        expect(readOutput()).toBe('Built-in Speakers');
+        expect(readPendingRestore(recordFile())).toEqual({ kind: 'none' });
+        const written: unknown = JSON.parse(readFileSync(join(state.directory, 'run.json'), 'utf8'));
+        expect(written).toMatchObject({ exitCode: 2, outputHeld: false });
+        expect(exit).toEqual({ code: 2, signal: null });
     });
 
     it('keeps the output on BlackHole and the record when the app tree is not confirmed gone', async () => {
