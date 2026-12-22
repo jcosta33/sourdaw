@@ -1,7 +1,7 @@
 import { type ProjectContext } from '../../models/ProjectContext';
 import { scanPromptQuotedText } from '../../transformers/promptParser/promptQuotedText';
 
-import { addExceptedRestProtection, exceptedRestClauses, type ExceptedRest } from './addExceptedRestProtection';
+import { addExceptedRestProtection, exceptedRestClauses } from './addExceptedRestProtection';
 import { blankRanges } from './blankRanges';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { protectionAccumulator, type Accumulator } from './protectionAccumulator';
@@ -600,18 +600,10 @@ function readProtectionClauses(
     const closerReads: { consumed: Range[]; withheld: Range[] }[] = [];
     const skippedStretches = heldCloserConsumption.skippedStretches(prompt, scanned, masked);
     const excepted = readExceptedRest(masked, references, context, collective);
-    for (const clause of excepted.clauses) {
-        const kept = createAccumulator();
-        addExceptedRestProtection(kept, clause, excepted.restTrackIds);
-        readings.push(kept);
-        excepted.kept.push({ end: clause.end, found: kept });
-        resolvedTrackClauses.push({ start: clause.start, end: clause.end });
-        closerReads.push({ consumed: [clause], withheld: [] });
-    }
-    const readSlots = slots.filter(
-        (slot) => !excepted.clauses.some((clause) => exceptedRestClauses.isClosedPieceOf(slot, clause))
-    );
-    for (const slot of readSlots) {
+    readings.push(...excepted.protections);
+    resolvedTrackClauses.push(...excepted.ranges);
+    closerReads.push({ consumed: excepted.ranges, withheld: [] });
+    for (const slot of slots.filter((candidate) => !excepted.holdsPiece(candidate))) {
         if (!slot.exempts) {
             found = createAccumulator();
             readings.push(found);
@@ -641,9 +633,7 @@ function readProtectionClauses(
         if (slot.exempts) {
             exemptControls(found, carvedFrom, reading.controls);
             exemptRestMembers(found, reading.bound);
-            for (const clause of excepted.kept.filter(({ end }) => end <= slot.start)) {
-                exemptRestMembers(clause.found, reading.bound);
-            }
+            excepted.carveOut(slot.start, reading.bound);
         } else if (slot.strict) {
             // "Leave the Drums alone otherwise" keeps everything but the request's own targets.
             protectBoundMembers(reading.bound, found, targetTrackIds, slot.otherwise);
@@ -679,17 +669,41 @@ function readProtectionClauses(
     return { reading: composeProtectionReading(readings, resolvedTrackClauses, heldClauses), inertClauses };
 }
 
+/** What the excepted clauses read as the rest of the mix protect, and how the slots around them are read. */
+type ExceptedRestReading = {
+    protections: Accumulator[];
+    ranges: Range[];
+    /** Whether a slot is a piece of one of those clauses, which is not read on its own. */
+    holdsPiece: (slot: Slot) => boolean;
+    /** Leaves what a carve-out after a clause names out of that clause's rest of the mix. */
+    carveOut: (from: number, members: readonly BoundMember[]) => void;
+};
+
 /** The excepted clauses to read as the rest of the mix: none where the rest of the mix reads nothing. */
 function readExceptedRest(
     masked: string,
     references: readonly NamedRange[],
     context: ProjectContext,
     collective: CollectiveReading
-): { clauses: ExceptedRest[]; restTrackIds: readonly string[]; kept: { end: number; found: Accumulator }[] } {
+): ExceptedRestReading {
     const restTrackIds = collective?.restTrackIds ?? null;
     const trackIds = new Set(context.tracks.map((track) => track.id));
     const clauses = restTrackIds === null ? [] : exceptedRestClauses.readResolved(masked, references, trackIds);
-    return { clauses, restTrackIds: restTrackIds ?? [], kept: [] };
+    const kept = clauses.map((clause) => {
+        const found = createAccumulator();
+        addExceptedRestProtection(found, clause, restTrackIds ?? []);
+        return { clause, found };
+    });
+    return {
+        protections: kept.map(({ found }) => found),
+        ranges: clauses.map(({ start, end }) => ({ start, end })),
+        holdsPiece: (slot) => clauses.some((clause) => exceptedRestClauses.isClosedPieceOf(slot, clause)),
+        carveOut: (from, members) => {
+            for (const { found } of kept.filter(({ clause }) => clause.end <= from)) {
+                exemptRestMembers(found, members);
+            }
+        },
+    };
 }
 
 /** The protection reading every clause's accumulated protections add up to. */
