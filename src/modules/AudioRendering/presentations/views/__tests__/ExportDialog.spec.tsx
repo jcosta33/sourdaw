@@ -4053,6 +4053,28 @@ describe('ExportDialog', () => {
             ]);
         });
 
+        it('names the lowered files of a mixdown sent to two delivery targets with one format each', async () => {
+            mocks.renderOffline.mockResolvedValueOnce(createPodcastFixture(48000));
+            mocks.resolveOverGain.mockReturnValue(gainFor(3));
+            render(<ExportDialog open onClose={() => {}} />);
+            fireEvent.click(screen.getByRole('checkbox', { name: 'Export YouTube audio master for video' }));
+            fireEvent.click(screen.getByRole('checkbox', { name: 'Export Game Audio PCM' }));
+            // The YouTube preset normalises, and only an As mixed target can be turned down.
+            fireEvent.change(screen.getByRole('combobox', { name: 'Delivery preset' }), {
+                target: { value: 'youtube-audio-master' },
+            });
+            fireEvent.click(screen.getByRole('button', { name: 'As mixed' }));
+
+            fireEvent.click(screen.getByTestId('export-start'));
+            await completed();
+
+            expect(summary().textContent).toBe("2 files were turned down so their peaks don't clip.");
+            expect(listedFiles()).toEqual([
+                expect.stringMatching(/__youtube-audio-master\.wav3\.0 dB$/),
+                expect.stringMatching(/__game-audio-pcm\.wav3\.0 dB$/),
+            ]);
+        });
+
         it('keeps one status region, empty before the export and holding only the summary after it', async () => {
             mocks.resolveOverGain.mockReturnValueOnce(gainFor(5.8));
             setProjectTracks([{ id: 'Kick', name: 'Kick', kind: 'audio', clips: [] }]);
