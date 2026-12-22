@@ -50,10 +50,9 @@ export function takeCarriedState(
 function reportEditsLeftBehind(instanceId: string, carried: CarriedExternalPluginState, deviceName: string): void {
     const scanned = (pluginScanStore.value ?? defaultPluginScanState).scannedPlugins;
     // A row with no descriptor id has no portable id either, so a carry without one must match none.
-    const producer =
-        carried.portableId === undefined
-            ? undefined
-            : scanned.find((plugin) => buildPortablePluginId(plugin) === carried.portableId);
+    const producer = scanned.find(
+        (plugin) => carried.portableId !== undefined && buildPortablePluginId(plugin) === carried.portableId
+    );
     const lostName = producer?.name ?? 'another plugin';
     logger.warn(
         `External plugin ${carried.pluginId} instance ${instanceId} dropped carried live state from another plugin.`
