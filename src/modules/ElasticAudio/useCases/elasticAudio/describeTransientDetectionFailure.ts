@@ -24,7 +24,7 @@ function nextStep(bounce: Bounce): string {
         case 'offered':
             return 'Bounce the track to a new track, then detect on the bounced clip.';
         case 'muted':
-            return 'Unmute the clip, then detect again to bounce it.';
+            return "A muted clip can't be bounced: unmute it, then detect again.";
         case 'own-track':
             return (
                 `Put the part you need, no longer than ${clockTime(bounce.longestPartSeconds)}, on its own track, ` +

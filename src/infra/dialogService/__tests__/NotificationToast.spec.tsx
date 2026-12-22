@@ -180,6 +180,44 @@ describe('NotificationToast', () => {
         expect(within(toast).getByRole('status')).toHaveTextContent('The clip has changed.');
     });
 
+    it('runs the newest action of a repeated notice from the toast', async () => {
+        const first = vi.fn<() => boolean>(() => true);
+        const second = vi.fn<() => boolean>(() => true);
+        const toast = await showNotice({ label: 'Bounce to new track', isValid: () => true, execute: first });
+        act(() => {
+            notifyHandlerRef.current!({
+                message: 'Too long to detect',
+                level: 'error',
+                action: { label: 'Bounce to new track', isValid: () => true, execute: second },
+            });
+        });
+
+        await act(async () => {
+            fireEvent.click(within(toast).getByRole('button', { name: 'Bounce to new track' }));
+        });
+
+        expect(first).not.toHaveBeenCalled();
+        expect(second).toHaveBeenCalledOnce();
+    });
+
+    it('gives a fresh button when a stale offer is repeated', async () => {
+        const toast = await showNotice({ label: 'Bounce to new track', isValid: () => false, execute: () => true });
+        await act(async () => {
+            fireEvent.click(within(toast).getByRole('button', { name: 'Bounce to new track' }));
+        });
+        expect(within(toast).getByRole('button', { name: 'Bounce to new track' })).toBeDisabled();
+
+        act(() => {
+            notifyHandlerRef.current!({
+                message: 'Too long to detect',
+                level: 'error',
+                action: { label: 'Bounce to new track', isValid: () => true, execute: () => true },
+            });
+        });
+
+        expect(within(toast).getByRole('button', { name: 'Bounce to new track' })).toBeEnabled();
+    });
+
     it('shows only the dismiss button for a notice with no action', async () => {
         const toast = await showNotice();
 

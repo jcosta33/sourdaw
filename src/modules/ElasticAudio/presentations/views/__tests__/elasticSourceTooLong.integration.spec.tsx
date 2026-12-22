@@ -1,8 +1,10 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
+import { NotificationToast } from '#/infra/dialogService/NotificationToast';
+import { onNotification } from '#/infra/dialogService/onNotification';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { clipSelectionStore, defaultClipSelectionState, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
@@ -52,7 +54,7 @@ function ownTrackFirst(longest: string): string {
     );
 }
 
-const UNMUTE = `${LEAD} Unmute the clip, then detect again to bounce it.`;
+const UNMUTE = `${LEAD} A muted clip can't be bounced: unmute it, then detect again.`;
 
 let notices: NotifyPayload[] = [];
 const bounce = vi.fn<(trackId: string) => HandlerExecutionResult>();
@@ -96,11 +98,16 @@ function compOver(startBeat: number, endBeat: number): void {
     });
 }
 
-async function detectFromPane(): Promise<void> {
+function pullTrackFaderDown(): void {
+    const tracks = trackStore.value?.tracks ?? [];
+    trackStore.set({ tracks: tracks.map((track) => ({ ...track, gain: 0 })), selectedTrackId: 'audio-track' });
+}
+
+async function detectFromPane(pane: HTMLElement = document.body): Promise<void> {
     await act(async () => {
-        fireEvent.click(screen.getByTestId('elastic-detect-button'));
+        fireEvent.click(within(pane).getByTestId('elastic-detect-button'));
     });
-    await waitFor(() => expect(screen.getByRole('status')).not.toHaveTextContent('Detecting'));
+    await waitFor(() => expect(within(pane).getByRole('status')).not.toHaveTextContent('Detecting'));
 }
 
 async function offeredAction(): Promise<NotificationAction> {
@@ -128,6 +135,7 @@ describe('Elastic editor on a source that is too long to read', () => {
         bus.on('ui.notify', (payload) => {
             notices.push(payload);
         });
+        injectDependencies(onNotification, { eventBus: bus });
         configureAutomergeStoragePort(null);
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
@@ -223,6 +231,7 @@ describe('Elastic editor on a source that is too long to read', () => {
         ],
         ['the clip is muted', () => setClips([{ ...audioClip('clip-1', 0, 16), muted: true }])],
         ['a comp takes over part of the clip', () => compOver(4, 8)],
+        ['the track fader is pulled to zero', () => pullTrackFaderDown()],
     ])('withdraws the offer once %s', async (_change, apply) => {
         const action = await offeredAction();
 
@@ -271,6 +280,42 @@ describe('Elastic editor on a source that is too long to read', () => {
 
         expect(notices.map((notice) => notice.message)).toEqual([ownTrackFirst('1:55')]);
         expect(notices[0]?.action).toBeUndefined();
+    });
+
+    it('asks for an own track when the fader is at zero, which a bounce would print as silence', async () => {
+        pullTrackFaderDown();
+
+        await setElasticSensitivity(0.8);
+
+        expect(notices.map((notice) => notice.message)).toEqual([ownTrackFirst('1:55')]);
+        expect(notices[0]?.action).toBeUndefined();
+    });
+
+    it('bounces the second clip from the toast after detecting two clips with the same notice', async () => {
+        const first = createTrack({ id: 'audio-track', name: 'Audio', kind: 'audio', withoutDefaultDevice: true });
+        const second = createTrack({ id: 'second-track', name: 'Second', kind: 'audio', withoutDefaultDevice: true });
+        trackStore.set({
+            tracks: [
+                { ...first, clips: [audioClip('clip-1', 0, 16)] },
+                { ...second, clips: [{ ...audioClip('clip-2', 0, 16), trackId: second.id }] },
+            ],
+            selectedTrackId: first.id,
+        });
+        render(<NotificationToast />);
+        const pane = render(<ElasticEditorPanel />).container;
+        await detectFromPane(pane);
+        act(() => {
+            clipSelectionStore.set({ ...defaultClipSelectionState, selectedClipId: 'clip-2' });
+        });
+        await detectFromPane(pane);
+        expect(notices.map((notice) => notice.message)).toEqual([BOUNCE, BOUNCE]);
+
+        const toast = screen.getByTestId('notification-toast');
+        await act(async () => {
+            fireEvent.click(within(toast).getByRole('button', { name: 'Bounce to new track' }));
+        });
+
+        await waitFor(() => expect(bounce).toHaveBeenCalledExactlyOnceWith('second-track'));
     });
 
     it('still offers a bounce when the comp starts where the clip ends', async () => {

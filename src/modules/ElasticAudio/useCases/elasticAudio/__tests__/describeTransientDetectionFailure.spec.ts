@@ -86,7 +86,7 @@ describe('describeTransientDetectionFailure', () => {
 
         expect(reason).toBe(
             `Transient detection can't read this clip: its source recording is ${shown}, ` +
-                'however short the clip is. Unmute the clip, then detect again to bounce it.'
+                "however short the clip is. A muted clip can't be bounced: unmute it, then detect again."
         );
     });
 });

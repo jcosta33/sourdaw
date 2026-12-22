@@ -26,8 +26,9 @@ type ReadableBounce = { kind: 'readable'; trackId: string; clip: Clip };
 
 /**
  * Whether bouncing the clip's track would print the clip into a file detection can read. A bounce
- * leaves out a muted clip and prints the chosen take where a comp covers the clip. It prints the
- * active lane from its first clip to its last, and its tail can add to that.
+ * leaves out a muted clip and prints the chosen take where a comp covers the clip. It bakes the
+ * track fader, so a fader at zero prints silence. It prints the active lane from its first clip to
+ * its last, and its tail can add to that.
  */
 function findReadableBounce(clipId: string): ReadableBounce | { kind: 'muted' } | { kind: 'unreadable' } {
     const track = trackStore.value?.tracks.find((candidate) => candidate.clips.some((clip) => clip.id === clipId));
@@ -37,6 +38,9 @@ function findReadableBounce(clipId: string): ReadableBounce | { kind: 'muted' } 
     }
     if (clip.muted) {
         return { kind: 'muted' };
+    }
+    if (track.gain <= 0) {
+        return { kind: 'unreadable' };
     }
     const compRegions = getTakeLaneForTrack(track.id)?.activeCompRegions ?? [];
     if (compRegions.some((region) => regionsOverlap(region, clip))) {

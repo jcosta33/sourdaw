@@ -82,11 +82,16 @@ export function useNotificationQueue(): {
                 actionStatus: 'idle',
             };
             setState((previous) => {
-                if (previous.items.some((existing) => existing.message === notification.message)) {
+                const queued = previous.items.find((existing) => existing.message === notification.message);
+                // A repeat that has an action replaces the queued copy, whose action belongs to the earlier notice.
+                if (queued && !notification.action) {
                     return previous;
                 }
+                const items = queued
+                    ? previous.items.map((existing) => (existing === queued ? notification : existing))
+                    : [...previous.items, notification];
                 return {
-                    items: [...previous.items, notification],
+                    items,
                     history: [notification, ...previous.history].slice(0, HISTORY_LIMIT),
                 };
             });
