@@ -22,8 +22,8 @@ type CreateOfflineSynthAutomationInput = {
     lanes: readonly SynthAutomationLane[];
     params: AutomatedNoteInput['params'];
     deviceParameterLaw: OfflineDeviceAutomationLaw;
-    evaluateAutomationValue: OfflineAutomationValueEvaluator | undefined;
-    beatAtSecondsFromAnchor: OfflineBeatAtSecondsFromAnchor | undefined;
+    evaluateAutomationValue: OfflineAutomationValueEvaluator | null;
+    beatAtSecondsFromAnchor: OfflineBeatAtSecondsFromAnchor | null | undefined;
     changes: Parameters<OfflinePpqEndpointProjector>[0]['changes'];
     defaultTempo: number;
     /** Where the render's time 0 stands on the timeline, as the note starts are placed against it. */
