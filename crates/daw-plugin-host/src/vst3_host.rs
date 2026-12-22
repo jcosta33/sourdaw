@@ -689,9 +689,9 @@ impl Vst3HostState {
     }
 
     /// Writes and editor edits the processor will never take. Each
-    /// refused write counts, not each distinct parameter; what an offline or
-    /// inactive instance still holds when it drops counts once per waiting
-    /// parameter.
+    /// refused write counts, not each distinct parameter; what an offline,
+    /// inactive or layout-refused instance still holds when it drops counts
+    /// once per waiting parameter.
     pub fn dropped_parameter_edits(&self) -> u32 {
         self.gestures.dropped.load(Ordering::Acquire)
     }

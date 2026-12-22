@@ -5008,9 +5008,11 @@ impl Drop for ClapWrapper {
         self.force_stop_processing_off_audio_thread();
         // An offline render has no block after its last one, and an inactive
         // instance has no call left to take a value, so what still waits is lost.
-        if self.offline || !self.activated {
+        // An earlier loss line does not include it, so the total is said again.
+        if (self.offline || !self.activated) && !self.held_host_writes.is_empty() {
             let waiting = u32::try_from(self.held_host_writes.len()).unwrap_or(u32::MAX);
             self.held_host_writes.dropped = self.held_host_writes.dropped.saturating_add(waiting);
+            self.held_host_writes.dropped_reported = false;
         }
         self.report_dropped_values();
 
@@ -12460,6 +12462,45 @@ mod tests {
                 said.matches("2 parameter writes").count(),
                 times,
                 "{mode}: {said}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_drop_reports_the_total_again_when_it_counts_more_after_an_earlier_line() {
+        const CHILD: &str = "SOURDAW_CLAP_LATE_LOSS_CHILD";
+        let name = "clap_wrapper::tests::a_drop_reports_the_total_again_when_it_counts_more_after_an_earlier_line";
+        if let Ok(case) = std::env::var(CHILD) {
+            let mut wrapper = failing_recording_wrapper();
+            failed_block(&mut wrapper, &[write(5, 0, 0.2)]);
+            handed(&mut wrapper, &[]);
+            failed_block(&mut wrapper, &[]);
+            assert_one_loss_reported(&mut wrapper, "1 parameter writes");
+            switch_off(&mut wrapper);
+            if case == "waiting" {
+                handed(&mut wrapper, &[write(5, 0, 0.3), write(6, 0, 0.4)]);
+            }
+            drop(wrapper);
+            return;
+        }
+
+        for (case, lines) in [("waiting", 1), ("empty", 0)] {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([name, "--exact", "--nocapture"])
+                .env(CHILD, case)
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "{said}");
+            assert_eq!(
+                said.matches("parameter writes so far").count(),
+                lines,
+                "{case}: {said}"
+            );
+            assert_eq!(
+                said.matches("3 parameter writes").count(),
+                lines,
+                "{case}: {said}"
             );
         }
     }

@@ -3201,10 +3201,15 @@ impl Drop for Vst3Wrapper {
         // plugin that created its view is still initialised.
         self.close_editor();
         self.force_stop_processing_off_audio_thread();
-        // An offline print has no block after its last one, and an inactive
-        // instance has no call left to take a value, so what still waits is lost.
-        if self.process_mode == ProcessModes_::kOffline as int32 || !self.activated {
+        // An offline print has no block after its last one, and an inactive or
+        // layout-refused instance has no block left to take a value, so what
+        // still waits is lost.
+        if self.process_mode == ProcessModes_::kOffline as int32
+            || !self.activated
+            || self.layout_refusal.is_some()
+        {
             let state = &self.instance.host.state;
+            let counted_before = state.dropped_parameter_edits();
             // An edit waiting beside a failed write of its parameter is one
             // loss, not two.
             let edits = state.peek_parameter_edits(self.gesture_scratch.as_mut_slice());
@@ -3214,6 +3219,11 @@ impl Drop for Vst3Wrapper {
             let failed = u32::try_from(self.failed_writes.len()).unwrap_or(u32::MAX);
             state.add_dropped_parameter_edits(failed);
             state.drop_waiting_parameter_edits();
+            // An earlier loss line does not include these, so the total is
+            // said again.
+            if state.dropped_parameter_edits() != counted_before {
+                self.dropped_edits_reported = false;
+            }
         }
         self.report_dropped_values();
 

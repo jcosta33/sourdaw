@@ -699,6 +699,98 @@ fn an_offline_or_inactive_instance_counts_waiting_writes_as_lost_when_it_drops()
 }
 
 #[test]
+fn a_drop_reports_the_total_again_when_it_counts_more_after_an_earlier_line() {
+    const CHILD: &str = "SOURDAW_VST3_LATE_LOSS_CHILD";
+    let name = "vst3_wrapper::tests::parameter_delivery::a_drop_reports_the_total_again_when_it_counts_more_after_an_earlier_line";
+    if let Ok(case) = std::env::var(CHILD) {
+        let state = FakeState::new();
+        let mut wrapper = running(&state);
+        failed_block(&mut wrapper, &state, &[write(0, 0.2, 0)]);
+        block(&mut wrapper, &state, &[]);
+        failed_block(&mut wrapper, &state, &[]);
+        let earlier = wrapper.take_dropped_value_reports();
+        assert_eq!(earlier.len(), 1, "{earlier:?}");
+        assert!(earlier[0].contains("1 parameter edits"), "{earlier:?}");
+        switch_off(&mut wrapper, &state);
+        if case == "waiting" {
+            block(&mut wrapper, &state, &[write(1, 0.3, 0), write(2, 0.4, 0)]);
+        }
+        drop(wrapper);
+        return;
+    }
+
+    for (case, lines) in [("waiting", 1), ("empty", 0)] {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([name, "--exact", "--nocapture"])
+            .env(CHILD, case)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{said}");
+        assert_eq!(
+            said.matches("parameter edits so far").count(),
+            lines,
+            "{case}: {said}"
+        );
+        assert_eq!(
+            said.matches("3 parameter edits").count(),
+            lines,
+            "{case}: {said}"
+        );
+    }
+}
+
+/// Run a component restart the plugin's refusal to deactivate cannot finish,
+/// which leaves the instance active and out of service.
+fn refuse_restart(wrapper: &mut Vst3Wrapper, state: &FakeState) {
+    state.refuses_deactivation.store(true, Ordering::Release);
+    state.request_restart(RestartFlags_::kIoChanged);
+    assert!(wrapper.apply_component_restart().is_err());
+    state.refuses_deactivation.store(false, Ordering::Release);
+    assert!(wrapper.is_activated());
+}
+
+#[test]
+fn an_instance_a_refused_restart_left_out_of_service_counts_its_waiting_writes_when_it_drops() {
+    let _service = service_change_hint_test_guard();
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    refuse_restart(&mut wrapper, &state);
+    assert_eq!(
+        block(&mut wrapper, &state, &[write(0, 0.2, 0), write(1, 0.3, 0)]),
+        []
+    );
+    let host = wrapper.host_state();
+
+    drop(wrapper);
+
+    assert_eq!(host.dropped_parameter_edits(), 2);
+}
+
+#[test]
+fn a_refused_restart_a_later_one_clears_delivers_its_writes_and_counts_nothing() {
+    let _service = service_change_hint_test_guard();
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    refuse_restart(&mut wrapper, &state);
+    block(&mut wrapper, &state, &[write(0, 0.2, 0), write(1, 0.3, 0)]);
+
+    state.request_restart(RestartFlags_::kIoChanged);
+    wrapper
+        .apply_component_restart()
+        .expect("the fake deactivates again");
+
+    let next = block(&mut wrapper, &state, &[]);
+    assert_eq!(points_of(&next, 0), [(0, 0.2)]);
+    assert_eq!(points_of(&next, 1), [(0, 0.3)]);
+    let host = wrapper.host_state();
+    drop(wrapper);
+    assert_eq!(host.dropped_parameter_edits(), 0);
+}
+
+#[test]
 fn a_processor_that_keeps_failing_is_handed_one_value_per_parameter_when_it_recovers() {
     let _hint = refusal_hint_guard();
     let state = FakeState::new();

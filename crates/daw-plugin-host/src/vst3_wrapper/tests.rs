@@ -161,6 +161,8 @@ struct FakeState {
     refuses_processing_start: AtomicBool,
     /// A component that refuses to become active again.
     refuses_activation: AtomicBool,
+    /// A component that refuses to stop being active.
+    refuses_deactivation: AtomicBool,
     /// A processor that refuses to render the block it was handed, answering a
     /// failure tresult without writing an output buffer.
     refuses_process: AtomicBool,
@@ -1278,6 +1280,9 @@ macro_rules! fake_component_impls {
             unsafe fn setActive(&self, state: u8) -> tresult {
                 self.state.set_active_calls.fetch_add(1, Ordering::AcqRel);
                 if state != 0 && self.state.refuses_activation.load(Ordering::Acquire) {
+                    return kResultFalse;
+                }
+                if state == 0 && self.state.refuses_deactivation.load(Ordering::Acquire) {
                     return kResultFalse;
                 }
                 self.state.active.store(state != 0, Ordering::Release);
