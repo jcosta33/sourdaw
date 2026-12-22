@@ -5075,6 +5075,20 @@ describe('health gates workflow contract', () => {
         });
     });
 
+    it('runs every full-tree lint without ESLint worker threads so no worker duplicates the type-aware program', () => {
+        const fullLintSteps: ReadonlyArray<readonly [string, UnknownRecord]> = [
+            ['validation.yml', stepNamed(jobAt(validationWorkflow, 'lint'), 'Lint')],
+            ['nightly.yml', stepNamed(jobAt(nightly, 'lint'), 'Lint')],
+            ['ledger-measurement.yml', stepNamed(jobAt(ledgerMeasurement, 'measure'), 'Lint')],
+        ];
+        for (const [workflow, step] of fullLintSteps) {
+            expect(recordAt(step, 'env'), workflow).toMatchObject({
+                SOURDAW_LINT_CONCURRENCY: 'off',
+                SOURDAW_LINT_THREADS: '0',
+            });
+        }
+    });
+
     it('enforces robust time budgets and transport limits on scope and decide jobs', () => {
         const { health, validation } = workflowSet();
         expect(() => assertScopeTimeBudgets(health)).not.toThrow();
