@@ -5767,11 +5767,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/presentations/hooks/__tests__/useTimelineInteractions.selectionDrag.spec.tsx": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 2
-        }
-    },
     "src/modules/Arrangement/presentations/hooks/__tests__/useTimelineInteractions.spec.tsx": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
