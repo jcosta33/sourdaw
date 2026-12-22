@@ -3208,7 +3208,10 @@ impl ClapWrapper {
         }
 
         let withheld = fill_midi_scratch(&mut self.midi_scratch, midi_events, self.note_port);
-        self.count_withheld_midi(withheld);
+        // An inactive instance is handed nothing, so its port withholds nothing.
+        if self.activated {
+            self.count_withheld_midi(withheld);
+        }
         self.parameter_scratch.clear();
         let block_writes = &parameter_updates[..parameter_updates.len().min(MAX_PARAMETER_EVENTS)];
         self.held_host_writes.discard_superseded(block_writes);
@@ -12388,6 +12391,8 @@ mod tests {
             plugin.stop_processing = Some(counted_stop_processing);
             plugin.process = Some(counted_process);
             INACTIVE_PLUGIN_CALLS.store(0, Ordering::Relaxed);
+            // A recovery asks even an inactive instance to start again.
+            wrapper.processing.request_start();
 
             let before = crate::allocation_counter::allocation_count();
             process_one_block_with_updates(&mut wrapper, &[write(5, 0, 0.9)]);
@@ -12397,6 +12402,20 @@ mod tests {
             assert_eq!(INACTIVE_PLUGIN_CALLS.load(Ordering::Relaxed), 0);
             assert_eq!(wrapper.held_host_writes.len(), 1);
         }
+    }
+
+    #[test]
+    fn an_inactive_instance_counts_no_channel_message_as_withheld() {
+        let _guard = held_write_test_guard();
+        let _dialects = dialect_guard();
+        let _hint = refusal_hint_guard();
+        let mut wrapper =
+            load_with_note_ports(&[clap_sys::ext::note_ports::CLAP_NOTE_DIALECT_CLAP]);
+        switch_off(&mut wrapper);
+
+        process_events(&mut wrapper, &keys_around_channel_messages(), &[]);
+
+        assert_eq!(wrapper.take_dropped_value_reports(), Vec::<String>::new());
     }
 
     #[test]
