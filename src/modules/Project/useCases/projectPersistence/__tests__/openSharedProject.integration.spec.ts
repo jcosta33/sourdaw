@@ -5,7 +5,9 @@
  * Project, CrdtDocument, Command, Arrangement and Transport run for real over fake IndexedDB.
  * The folder links are held in memory, because directory handles cannot be cloned into it.
  */
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange, IDBObjectStore as FakeObjectStore } from 'fake-indexeddb';
+import { createElement } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
@@ -105,6 +107,7 @@ async function boot() {
         audio,
         automerge,
         storage,
+        { BranchManagerDialog },
     ] = await Promise.all([
         import('#/app/__tests__/fillCommandRegisteredPorts'),
         import('#/app/__tests__/fillCrdtDocumentRegisteredPorts'),
@@ -122,6 +125,7 @@ async function boot() {
         import('#/modules/AudioEngine/useCases'),
         import('@automerge/automerge'),
         import('#/infra/store/storage/createAutomergeStorage'),
+        import('#/modules/CrdtDocument/presentations/views'),
     ]);
     const [
         { projectOriginalMediaPort },
@@ -137,8 +141,6 @@ async function boot() {
         { recentProjectsStorage },
         { defaultMissingMediaStoreState },
         { runProjectLoadTransaction },
-        { forkProjectBranch },
-        { switchBranch },
     ] = await Promise.all([
         import('../../../ports/projectOriginalMediaPort'),
         import('../openSharedProject'),
@@ -153,8 +155,6 @@ async function boot() {
         import('../../recentProjects/helpers'),
         import('../../../stores/missingMediaStore'),
         import('../helpers/runProjectLoadTransaction'),
-        import('#/modules/CrdtDocument/useCases/crdtBranching/forkProjectBranch'),
-        import('#/modules/CrdtDocument/useCases/crdtBranching/switchBranch'),
     ]);
     fillCommandRegisteredPorts();
     fillCrdtDocumentRegisteredPorts();
@@ -218,8 +218,7 @@ async function boot() {
         recentProjectsStorage,
         defaultMissingMediaStoreState,
         runProjectLoadTransaction,
-        forkProjectBranch,
-        switchBranch,
+        BranchManagerDialog,
         branchStore: crdtStores.branchStore,
         async dispose() {
             stopActiveAutoSave();
@@ -1105,6 +1104,50 @@ describe('openSharedProject', () => {
     });
 });
 
+function openBranchDialog() {
+    return render(createElement(runtime.BranchManagerDialog, { onClose: () => undefined }));
+}
+
+/** Fork through the dialog. The name field empties once the fork has finished. */
+async function forkInDialog(name: string): Promise<string> {
+    const dialog = openBranchDialog();
+    try {
+        const nameField = screen.getByRole('textbox', { name: 'New branch name' });
+        fireEvent.change(nameField, { target: { value: name } });
+        fireEvent.click(screen.getByRole('button', { name: 'Fork' }));
+        await waitFor(
+            () => {
+                expect(runtime.branchStore.value?.activeBranchId).not.toBe('main');
+                expect(nameField).toHaveValue('');
+            },
+            { timeout: 10_000 }
+        );
+        const forkId = runtime.branchStore.value?.activeBranchId;
+        if (!forkId) {
+            throw new Error('Expected the new branch to be active');
+        }
+        return forkId;
+    } finally {
+        dialog.unmount();
+    }
+}
+
+/** Click a branch row and wait until that branch is the open one and `expectTracks` holds. */
+async function switchInDialog(name: string, branchId: string, expectTracks: () => void): Promise<void> {
+    const rowName = `Switch to branch ${name}`;
+    fireEvent.click(screen.getByRole('button', { name: rowName }));
+    await waitFor(
+        () => {
+            expect(runtime.branchStore.value?.activeBranchId).toBe(branchId);
+            expect(screen.getByRole('button', { name: rowName })).toHaveAttribute('aria-current', 'true');
+            expectTracks();
+        },
+        { timeout: 10_000 }
+    );
+    // The switch goes on saving after the list names the branch.
+    await runtime.crdt.persistCrdtProject();
+}
+
 // Restarting replaces the running app and a fork outlives the between-case reset, so each of
 // these cases has its own runtime.
 describe('openSharedProject across a restart', () => {
@@ -1123,7 +1166,7 @@ describe('openSharedProject across a restart', () => {
         const { document } = await createHostThenOwn();
         runtime.crdt.initBranchState();
         await runtime.crdt.whenBranchStateSettled();
-        const forkId = await runtime.forkProjectBranch('Idea');
+        const forkId = await forkInDialog('Idea');
         await runtime.command.executeAppAction({ type: 'addTrack', payload: { name: 'Fork track', kind: 'midi' } });
         runtime.storage.flushAutomergeStorageWrites();
         await runtime.crdt.persistCrdtProject();
@@ -1145,11 +1188,18 @@ describe('openSharedProject across a restart', () => {
 
         await startUpFrom(await captureDisk());
         expect(trackNames()).toContain('Fork track');
-        await runtime.switchBranch('main');
-        expect(trackNames()).toContain('Own track');
-        expect(trackNames()).not.toContain('Fork track');
-        await runtime.switchBranch(forkId);
-        expect(trackNames()).toContain('Fork track');
+        const dialog = openBranchDialog();
+        try {
+            await switchInDialog('Main', 'main', () => {
+                expect(trackNames()).toContain('Own track');
+                expect(trackNames()).not.toContain('Fork track');
+            });
+            await switchInDialog('Idea', forkId, () => {
+                expect(trackNames()).toContain('Fork track');
+            });
+        } finally {
+            dialog.unmount();
+        }
     });
 
     // Longer than the default: the case loads the whole app three more times.

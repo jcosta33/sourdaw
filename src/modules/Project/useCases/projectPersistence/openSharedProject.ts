@@ -209,7 +209,8 @@ async function switchToSharedProject({
         folderCopyName: null,
         restore: () => Promise.resolve(),
     };
-    let switched = false;
+    // A property, because a `let` set only inside the callback below reads as always false.
+    const replacement = { switched: false };
     let loaded = false;
     try {
         if (!isStillWanted()) {
@@ -227,7 +228,7 @@ async function switchToSharedProject({
                     shared.commitDocument({
                         ...input,
                         onAuthorityReplaced: () => {
-                            switched = true;
+                            replacement.switched = true;
                             input?.onAuthorityReplaced?.();
                         },
                     }),
@@ -240,7 +241,7 @@ async function switchToSharedProject({
             shouldProceed: () => isStillWanted() && watch.isUnchanged(),
         });
     } finally {
-        if (!switched) {
+        if (!replacement.switched) {
             await undoPreparation(kept, folder.restore);
         } else if (!loaded) {
             // What opened cannot be compared, so the copy stays and the user hears of it.
@@ -249,7 +250,7 @@ async function switchToSharedProject({
     }
 
     if (!loaded) {
-        const stopNotice = switched ? null : watch.stopNotice();
+        const stopNotice = replacement.switched ? null : watch.stopNotice();
         return explainUnloaded({ stopNotice, transaction, isStillWanted, failureBefore });
     }
     await settleKeptVersion(kept, folder.folderCopyName);

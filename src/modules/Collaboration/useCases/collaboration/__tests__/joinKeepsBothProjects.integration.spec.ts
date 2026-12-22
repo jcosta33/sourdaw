@@ -282,19 +282,27 @@ const opener = {
     gate: null as Promise<void> | null,
     /** Holds the answer back once the switch has happened. */
     returnGate: null as Promise<void> | null,
-    open: vi.fn(async ({ document, shouldContinue }: { document: Uint8Array; shouldContinue: () => boolean }) => {
-        await opener.gate;
-        if (!shouldContinue()) {
-            return 'superseded' as const;
+    open: vi.fn(
+        async ({
+            document,
+            shouldContinue,
+        }: {
+            document: Uint8Array;
+            shouldContinue: () => boolean;
+        }): Promise<OpenOutcome | 'superseded'> => {
+            await opener.gate;
+            if (!shouldContinue()) {
+                return 'superseded';
+            }
+            if (opener.outcome === 'opened' || opener.outcome === 'opened-without-saving') {
+                const shared = load<Root>(document);
+                replaceCrdtDocInLineage({ id: 'root', doc: shared });
+                publishOpenProject(shared.projectMeta!.projectId, shared.projectMeta!.name);
+            }
+            await opener.returnGate;
+            return opener.outcome;
         }
-        if (opener.outcome === 'opened' || opener.outcome === 'opened-without-saving') {
-            const shared = load<Root>(document);
-            replaceCrdtDocInLineage({ id: 'root', doc: shared });
-            publishOpenProject(shared.projectMeta!.projectId, shared.projectMeta!.name);
-        }
-        await opener.returnGate;
-        return opener.outcome;
-    }),
+    ),
 };
 
 async function join(): Promise<void> {

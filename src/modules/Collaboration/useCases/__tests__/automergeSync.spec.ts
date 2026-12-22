@@ -163,7 +163,7 @@ function createAmDoc(): Doc<unknown> {
 type SeededDoc = {
     actionHistory?: { entries: { id: string }[] };
     projectId?: string;
-    projectMeta?: { projectId: string; name?: string };
+    projectMeta?: { projectId?: string; name?: string };
     /** A slot with no store projection — stands in for ordinary project truth. */
     peerProbe?: string;
 };

@@ -336,6 +336,8 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     projectBranchSession: crdtMock.projectBranchSession,
     endBranchSession: crdtMock.endBranchSession,
     replaceCrdtDocInLineage: crdtMock.replaceCrdtDocInLineage,
+    readDocumentOrigins: vi.fn(() => []),
+    sanitizeIncomingCrdtDocument: vi.fn((document: unknown) => document),
 }));
 
 vi.mock('#/modules/CrdtDocument/stores', () => ({
@@ -349,6 +351,8 @@ vi.mock('#/modules/Transport/stores', () => ({ transportStore: transportStoreMoc
 vi.mock('#/modules/Project/stores', () => ({
     getSettledProjectId: () => projectMock.settledId,
     getSettledProjectIdentity: () => ({ projectId: projectMock.settledId }),
+    projectStore: { value: null },
+    readSettledProjectId: () => undefined,
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({

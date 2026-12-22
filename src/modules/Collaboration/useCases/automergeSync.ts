@@ -759,7 +759,14 @@ export class AutomergeSync {
             peerId,
             docId,
             generation: this.lifecycleGeneration,
-            decode: (doc, syncState) => receiveSyncMessage(clone(doc), syncState, base64ToBytes(syncMessageBase64)),
+            decode: (doc, syncState) => {
+                const [nextDoc, nextState] = receiveSyncMessage(
+                    clone(doc),
+                    syncState,
+                    base64ToBytes(syncMessageBase64)
+                );
+                return [nextDoc, nextState];
+            },
             acceptance: {
                 senderIsHost: captured?.senderIsHost ?? false,
                 protectedProjectIdentity:
