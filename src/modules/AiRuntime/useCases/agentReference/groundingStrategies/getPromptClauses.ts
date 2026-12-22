@@ -44,13 +44,19 @@ function isBeatDurationValueSeparator({
     );
 }
 
+/** The coordinating and sequential words a clause is cut at, as a regular-expression source. */
+export const PROMPT_CLAUSE_CONNECTOR_SOURCE = '(?:and then|then|and|but)';
+
 /**
  * Where one request clause ends: a coordinating or sequential connector, a comma, a semicolon, a newline or
  * a sentence period. A connector starts where its whitespace run starts, or right after a newline
  * separator; without that lookbehind every position inside a long whitespace run rescans the whole run,
  * which is quadratic in its length.
  */
-export const PROMPT_CLAUSE_SEPARATOR = /(?<![^\S\n])\s+(?:and then|then|and|but)\s+|[;,\n]+|\.(?!\d)/giu;
+export const PROMPT_CLAUSE_SEPARATOR = new RegExp(
+    String.raw`(?<![^\S\n])\s+${PROMPT_CLAUSE_CONNECTOR_SOURCE}\s+|[;,\n]+|\.(?!\d)`,
+    'giu'
+);
 
 export function getPromptClauses(prompt: string, maskedPrompt: string): PromptClauseSpan[] {
     const clauses: PromptClauseSpan[] = [];
