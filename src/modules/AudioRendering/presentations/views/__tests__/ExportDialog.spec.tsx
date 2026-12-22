@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto';
 
 import { type ReactNode } from 'react';
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { asBaseAudioContext, createMockAudioContext, MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
@@ -117,6 +117,8 @@ type ExportDialogMocks = {
     encodeFlac: ReturnType<typeof vi.fn<EncodeFlac>>;
     encodeVorbis: ReturnType<typeof vi.fn<EncodeOgg>>;
     encodeOpus: ReturnType<typeof vi.fn<EncodeOgg>>;
+    /** The gain the next WAV, MP3 or FLAC writer says it applied to keep its file from clipping. */
+    resolveOverGain: ReturnType<typeof vi.fn<() => number>>;
     commit: ReturnType<typeof vi.fn<Commit>>;
     getAudioContext: ReturnType<typeof vi.fn<() => BaseAudioContext | null>>;
     getAutoDetectedTailSeconds: ReturnType<typeof vi.fn>;
@@ -180,6 +182,7 @@ const mocks = vi.hoisted((): ExportDialogMocks => {
             await writer.write(new Uint8Array([11]));
             return { overGain: 1 };
         }),
+        resolveOverGain: vi.fn<() => number>(() => 1),
         commit: vi.fn<Commit>(async () => {}),
         getAudioContext: vi.fn<() => BaseAudioContext | null>(() => null),
         getAutoDetectedTailSeconds: vi.fn(() => ({ seconds: 2, uncappedSeconds: 2, clamped: false })),
@@ -506,7 +509,7 @@ vi.mock('../../../repositories/audioEncoders/wavEncoder', () => ({
         writer?.checkCancelled?.();
         if (writer) {
             await writer.write(bytes);
-            return { overGain: 1 };
+            return { overGain: mocks.resolveOverGain() };
         }
         return bytes.buffer;
     },
@@ -524,7 +527,7 @@ vi.mock('../../../useCases/audioBufferToMp3', () => ({
         writer?.checkCancelled?.();
         if (writer) {
             await writer.write(bytes);
-            return { overGain: 1 };
+            return { overGain: mocks.resolveOverGain() };
         }
         return bytes;
     },
@@ -541,7 +544,7 @@ vi.mock('../../../repositories/audioEncoders/flacEncoder', () => ({
         writer?.checkCancelled?.();
         if (writer) {
             await writer.write(bytes);
-            return { overGain: 1 };
+            return { overGain: mocks.resolveOverGain() };
         }
         return bytes;
     },
@@ -847,6 +850,7 @@ describe('ExportDialog', () => {
         mocks.encodeWav.mockResolvedValue(new Uint8Array([1, 2, 3]));
         mocks.encodeMp3.mockResolvedValue(new Uint8Array([4, 5, 6]));
         mocks.encodeFlac.mockResolvedValue(new Uint8Array([7, 8, 9]));
+        mocks.resolveOverGain.mockReset().mockReturnValue(1);
         initializeNativeWriterMocks();
         mocks.selectNativeAudioExportDirectory.mockResolvedValue('/tmp/sourdaw-stems');
         mocks.automationStore.value = { lanes: [] };
@@ -3999,6 +4003,297 @@ describe('ExportDialog', () => {
             expect(ceiling).toHaveValue(-3);
             expect(ceiling).toHaveAccessibleDescription(/dBTP/);
             expect(ceiling).toHaveAccessibleDescription(/applies only when loudness normalization is selected/);
+        });
+    });
+
+    describe('files turned down to avoid clipping', () => {
+        const HINT = 'To keep the original level, export a 32-bit WAV with loudness set to As mixed.';
+        const gainFor = (decibels: number): number => 10 ** (-decibels / 20);
+        const summary = (): HTMLElement => screen.getByTestId('export-lowered-summary');
+
+        // jsdom has no scrollIntoView of its own.
+        const originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+        const scrollIntoView = vi.fn<HTMLElement['scrollIntoView']>();
+        beforeEach(() => {
+            Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+                configurable: true,
+                value: scrollIntoView,
+            });
+        });
+        afterEach(() => {
+            if (originalScrollIntoView) {
+                Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScrollIntoView);
+            } else {
+                Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+            }
+        });
+        const listedFiles = (): (string | null)[] =>
+            within(screen.getByRole('list', { name: 'Files turned down' }))
+                .getAllByRole('listitem')
+                .map((item) => item.textContent);
+
+        const expectNoNotice = (): void => {
+            expect(summary()).toHaveTextContent('');
+            expect(screen.queryByRole('list', { name: 'Files turned down' })).not.toBeInTheDocument();
+            expect(screen.queryByText(HINT)).not.toBeInTheDocument();
+        };
+
+        const startStems = (names: readonly string[], onClose: () => void = vi.fn()) => {
+            setProjectTracks(names.map((name) => ({ id: name, name, kind: 'audio', clips: [] })));
+            const buffer = MockAudioBuffer.create(2, 128, 44100);
+            mocks.exportStems.mockResolvedValue(new Map(names.map((name) => [name, buffer])));
+            const view = render(<ExportDialog open onClose={onClose} />);
+            fireEvent.click(screen.getByTestId('export-mode-stems'));
+            fireEvent.click(screen.getByRole('button', { name: /export stems/i }));
+            return view;
+        };
+
+        const startMixdown = (onClose: () => void = vi.fn()) => {
+            const view = render(<ExportDialog open onClose={onClose} />);
+            fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+            return view;
+        };
+
+        const completed = () => waitFor(() => expect(screen.getByText('Export complete.')).toBeInTheDocument());
+
+        /** Fake timers must be installed before the export arms its auto-close. */
+        const completeUnderFakeTimers = async (onClose: () => void): Promise<void> => {
+            startMixdown(onClose);
+            await vi.waitFor(async () => {
+                await act(async () => {
+                    await vi.advanceTimersByTimeAsync(0);
+                });
+                expect(screen.getByText('Export complete.')).toBeInTheDocument();
+            });
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(2600);
+            });
+        };
+
+        it('lists each lowered stem and its amount, leaving out the untouched one', async () => {
+            mocks.resolveOverGain.mockReturnValueOnce(gainFor(5.8)).mockReturnValueOnce(1);
+            mocks.resolveOverGain.mockReturnValueOnce(gainFor(2));
+
+            startStems(['Kick', 'Snare', 'Hat']);
+            await completed();
+
+            expect(summary().textContent).toBe("2 files were turned down so their peaks don't clip.");
+            expect(listedFiles()).toEqual(['Kick.wav5.8 dB', 'Hat.wav2.0 dB']);
+            expect(screen.getByText(HINT)).toBeInTheDocument();
+        });
+
+        it('counts a single lowered stem in the singular', async () => {
+            mocks.resolveOverGain.mockReturnValueOnce(gainFor(5.8));
+
+            startStems(['Kick', 'Snare']);
+            await completed();
+
+            expect(summary().textContent).toBe("1 file was turned down so its peaks don't clip.");
+            expect(listedFiles()).toEqual(['Kick.wav5.8 dB']);
+        });
+
+        it.each([
+            { gain: gainFor(4.8), amount: '4.8 dB' },
+            { gain: 0.999999, amount: 'less than 0.1 dB' },
+        ])('describes a single-file mixdown lowered by $amount without naming it', async ({ gain, amount }) => {
+            mocks.resolveOverGain.mockReturnValueOnce(gain);
+
+            startMixdown();
+            await completed();
+
+            expect(summary().textContent).toBe(`This export was turned down by ${amount} so its peaks don't clip.`);
+            expect(screen.queryByRole('list', { name: 'Files turned down' })).not.toBeInTheDocument();
+            expect(screen.queryByText(/Sourdaw_Mixdown/)).not.toBeInTheDocument();
+            expect(screen.getByText(HINT)).toBeInTheDocument();
+        });
+
+        it('names the lowered files of a mixdown written in two formats', async () => {
+            vi.mocked(loadExportSettings).mockReturnValueOnce({
+                formats: ['wav', 'mp3'],
+                sampleRate: 44100,
+                bitDepth: 24,
+                mp3BitRate: 128,
+                dither: 'random',
+                normalization: 'off',
+            });
+            mocks.resolveOverGain.mockReturnValue(gainFor(3));
+
+            startMixdown();
+            await completed();
+
+            expect(summary().textContent).toBe("2 files were turned down so their peaks don't clip.");
+            expect(listedFiles()).toEqual([
+                expect.stringMatching(/^Sourdaw_Mixdown_\d+\.wav3\.0 dB$/),
+                expect.stringMatching(/^Sourdaw_Mixdown_\d+\.mp33\.0 dB$/),
+            ]);
+        });
+
+        it('names the lowered files of a mixdown sent to two delivery targets with one format each', async () => {
+            mocks.renderOffline.mockResolvedValueOnce(createPodcastFixture(48000));
+            mocks.resolveOverGain.mockReturnValue(gainFor(3));
+            render(<ExportDialog open onClose={() => {}} />);
+            fireEvent.click(screen.getByRole('checkbox', { name: 'Export YouTube audio master for video' }));
+            fireEvent.click(screen.getByRole('checkbox', { name: 'Export Game Audio PCM' }));
+            // The YouTube preset normalises, and only an As mixed target can be turned down.
+            fireEvent.change(screen.getByRole('combobox', { name: 'Delivery preset' }), {
+                target: { value: 'youtube-audio-master' },
+            });
+            fireEvent.click(screen.getByRole('button', { name: 'As mixed' }));
+
+            fireEvent.click(screen.getByTestId('export-start'));
+            await completed();
+
+            expect(summary().textContent).toBe("2 files were turned down so their peaks don't clip.");
+            expect(listedFiles()).toEqual([
+                expect.stringMatching(/__youtube-audio-master\.wav3\.0 dB$/),
+                expect.stringMatching(/__game-audio-pcm\.wav3\.0 dB$/),
+            ]);
+        });
+
+        it('keeps one status region, empty before the export and holding only the summary after it', async () => {
+            mocks.resolveOverGain.mockReturnValueOnce(gainFor(5.8));
+            setProjectTracks([{ id: 'Kick', name: 'Kick', kind: 'audio', clips: [] }]);
+            mocks.exportStems.mockResolvedValue(new Map([['Kick', MockAudioBuffer.create(2, 128, 44100)]]));
+            render(<ExportDialog open onClose={vi.fn()} />);
+            const region = summary();
+            expect(region).toHaveAttribute('role', 'status');
+            expectNoNotice();
+
+            fireEvent.click(screen.getByTestId('export-mode-stems'));
+            fireEvent.click(screen.getByRole('button', { name: /export stems/i }));
+            await completed();
+
+            expect(summary()).toBe(region);
+            expect(region.textContent).toBe("1 file was turned down so its peaks don't clip.");
+        });
+
+        it('shows nothing until the export has been committed', async () => {
+            mocks.resolveOverGain.mockReturnValueOnce(gainFor(4.8));
+            const committing = createDeferred<void>();
+            mocks.commit.mockReturnValueOnce(committing.promise);
+
+            startMixdown();
+            await waitFor(() => expect(mocks.commit).toHaveBeenCalledTimes(1));
+            expectNoNotice();
+            await act(async () => committing.resolve());
+
+            expect(summary()).toHaveTextContent('turned down by 4.8 dB');
+        });
+
+        it('shows nothing and still closes itself when nothing was lowered', async () => {
+            vi.useFakeTimers();
+            try {
+                const onClose = vi.fn();
+                await completeUnderFakeTimers(onClose);
+
+                expectNoNotice();
+                expect(onClose).toHaveBeenCalledTimes(1);
+            } finally {
+                vi.clearAllTimers();
+                vi.useRealTimers();
+            }
+        });
+
+        it('stays open for the reader when a file was lowered', async () => {
+            mocks.resolveOverGain.mockReturnValueOnce(gainFor(4.8));
+            vi.useFakeTimers();
+            try {
+                const onClose = vi.fn();
+                await completeUnderFakeTimers(onClose);
+
+                expect(onClose).not.toHaveBeenCalled();
+                expect(summary()).toHaveTextContent('turned down by 4.8 dB');
+                expect(mocks.notifyUser).toHaveBeenCalledWith('Audio exported', 'success');
+            } finally {
+                vi.clearAllTimers();
+                vi.useRealTimers();
+            }
+        });
+
+        it('scrolls the notice into view once when a file was lowered, leaving focus where it was', async () => {
+            mocks.resolveOverGain.mockReturnValueOnce(gainFor(4.8));
+            const view = render(<ExportDialog open onClose={vi.fn()} />);
+            const focused = screen.getByRole('checkbox', { name: /auto-detect/i });
+            focused.focus();
+            expect(scrollIntoView).not.toHaveBeenCalled();
+
+            fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+            await completed();
+            view.rerender(<ExportDialog open onClose={vi.fn()} />);
+
+            expect(scrollIntoView).toHaveBeenCalledTimes(1);
+            expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+            expect(scrollIntoView.mock.contexts[0]).toBe(summary().parentElement);
+            expect(document.activeElement).toBe(focused);
+        });
+
+        it('does not scroll when nothing was lowered', async () => {
+            startMixdown();
+            await completed();
+
+            expect(scrollIntoView).not.toHaveBeenCalled();
+        });
+
+        it('shows nothing when the export is cancelled after a file was lowered', async () => {
+            mocks.resolveOverGain.mockReturnValueOnce(gainFor(4.8));
+            const writingSecond = createDeferred<void>();
+            mocks.writeNativeAudioStemFile.mockResolvedValueOnce(undefined).mockReturnValueOnce(writingSecond.promise);
+
+            startStems(['Kick', 'Snare']);
+            await waitFor(() => expect(mocks.writeNativeAudioStemFile).toHaveBeenCalledTimes(2));
+            fireEvent.click(screen.getByRole('button', { name: /cancel export/i }));
+            await act(async () => writingSecond.resolve());
+
+            await waitFor(() => expect(screen.getByText('Export cancelled.')).toBeInTheDocument());
+            expectNoNotice();
+        });
+
+        it.each([
+            {
+                failing: 'a later file',
+                arrange: () =>
+                    mocks.writeNativeAudioStemFile
+                        .mockResolvedValueOnce(undefined)
+                        .mockRejectedValueOnce(new Error('disk full')),
+            },
+            { failing: 'the commit', arrange: () => mocks.commit.mockRejectedValueOnce(new Error('disk full')) },
+        ])('shows nothing when $failing fails after a file was lowered', async ({ arrange }) => {
+            mocks.resolveOverGain.mockReturnValueOnce(gainFor(4.8));
+            arrange();
+
+            startStems(['Kick', 'Snare']);
+
+            await waitFor(() => expect(screen.getByText('Export failed.')).toBeInTheDocument());
+            expectNoNotice();
+        });
+
+        it('clears the notice on reopen, and a following export shows none of it', async () => {
+            mocks.resolveOverGain.mockReturnValueOnce(gainFor(4.8));
+            const view = startMixdown();
+            await completed();
+            expect(summary()).toHaveTextContent('turned down by 4.8 dB');
+
+            view.rerender(<ExportDialog open={false} onClose={vi.fn()} />);
+            view.rerender(<ExportDialog open onClose={vi.fn()} />);
+            expectNoNotice();
+
+            fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+            await completed();
+            expectNoNotice();
+        });
+
+        it('does not show a closed session its files after the dialog is reopened', async () => {
+            mocks.resolveOverGain.mockReturnValueOnce(gainFor(4.8));
+            const committing = createDeferred<void>();
+            mocks.commit.mockReturnValueOnce(committing.promise);
+            const view = startMixdown();
+            await waitFor(() => expect(mocks.commit).toHaveBeenCalledTimes(1));
+
+            view.rerender(<ExportDialog open={false} onClose={vi.fn()} />);
+            view.rerender(<ExportDialog open onClose={vi.fn()} />);
+            await act(async () => committing.resolve());
+
+            expectNoNotice();
         });
     });
 });
