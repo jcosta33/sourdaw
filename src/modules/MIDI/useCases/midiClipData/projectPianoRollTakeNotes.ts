@@ -5,12 +5,14 @@ import { type MidiCC, type MidiNote } from '../../models/MidiNote';
 import { SAME_BEAT_TOLERANCE } from '../../models/SameBeatTolerance';
 import { type SourceLocatedMidiPitchBend } from '../../services/projectMidiClipWindow';
 import {
+    frozenMidiTakeRepeat,
     frozenMidiTakeRepeatAt,
     frozenMidiTakeRepeats,
     type FrozenMidiTakeFragment,
 } from '../../stores/frozenMidiTakeRepeats';
 import { isFrozenMidiTakeSource } from '../../stores/isFrozenMidiTakeSource';
 import { projectFrozenMidiTakeWindow } from '../../stores/projectFrozenMidiTakeWindow';
+import { resolveClipSoundingEndBeat } from '../../transformers/resolveClipSoundingEndBeat';
 
 import {
     type BaseGapPianoRollNoteOwner,
@@ -81,6 +83,8 @@ export type FrozenPianoRollNoteOwner = {
     readonly occurrenceIndex: number;
     readonly displayedStartBeat: number;
     readonly displayedDuration: number;
+    /** Where the take repeat holding this view stops sounding, in displayed clip beats. */
+    readonly soundingEndBeat: number;
 };
 
 export type FrozenPianoRollInsertOwner = {
@@ -212,6 +216,7 @@ function projectBaseGapNotes(
         gaps.push({ startBeat: cursor, endBeat: clip.endBeat });
     }
     const notes: MidiNote[] = [];
+    const clipEndBeat = resolveClipSoundingEndBeat(clip);
     for (const [gapIndex, gap] of gaps.entries()) {
         if (gap.startBeat >= gap.endBeat) {
             continue;
@@ -240,6 +245,7 @@ function projectBaseGapNotes(
                 row: original,
                 displayedStartBeat: note.startBeat,
                 displayedDuration: note.duration,
+                soundingEndBeat: Math.min(sourceEnd, clipEndBeat),
             });
         }
     }
@@ -321,6 +327,9 @@ function appendProjectedNotes(
 ): void {
     const { source } = region;
     const segmentsByRowId = new Map<string, number>();
+    const repeat = frozenMidiTakeRepeat(source, region.fragment, occurrenceIndex);
+    const readEndBeat = (source.readEndBeat ?? Infinity) + (repeat.passHeadBeat - source.sourceEntryBeat);
+    const soundingEndBeat = Math.min(repeat.endBeat, readEndBeat) - clip.startBeat + (clip.midiOffsetBeats ?? 0);
     for (const note of projected.notes) {
         const original = source.rows.notes.value.find((row) => row.id === note.id);
         if (!original) {
@@ -345,6 +354,7 @@ function appendProjectedNotes(
             occurrenceIndex,
             displayedStartBeat,
             displayedDuration: note.duration,
+            soundingEndBeat,
         });
     }
 }

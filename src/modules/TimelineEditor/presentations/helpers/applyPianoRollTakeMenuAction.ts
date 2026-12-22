@@ -16,6 +16,11 @@ type PianoRollTakeNotes = ReturnType<typeof projectPianoRollTakeNotes>;
 type FrozenPianoRollNoteOwner = NonNullable<ReturnType<PianoRollTakeNotes['ownersByViewId']['get']>>;
 
 type SelectedOccurrence = { display: MidiNote; owner: FrozenPianoRollNoteOwner };
+type BaseGapPianoRollNoteOwner = NonNullable<ReturnType<PianoRollTakeNotes['baseOwnersByViewId']['get']>>;
+type MenuTransform = Parameters<typeof projectMidiNoteMenuTransform>[1];
+type StrumTransform = Extract<MenuTransform, { kind: 'strum' }>;
+/** A take strum finds each chord's end on its owner, so its caller names none. */
+type TakeNoteTransform = Exclude<MenuTransform, StrumTransform> | Omit<StrumTransform, 'endBeat'>;
 
 function originalKey(owner: FrozenPianoRollNoteOwner): string {
     return JSON.stringify([owner.sourceClipId, owner.row.id]);
@@ -39,7 +44,10 @@ function uniqueOccurrences(projection: PianoRollTakeNotes, selectedNoteIds: Read
     });
 }
 
-function uniqueBaseRows(projection: PianoRollTakeNotes, selectedNoteIds: ReadonlySet<string>): MidiNote[] {
+function uniqueBaseOwners(
+    projection: PianoRollTakeNotes,
+    selectedNoteIds: ReadonlySet<string>
+): BaseGapPianoRollNoteOwner[] {
     const seen = new Set<string>();
     return projection.baseNotes.flatMap((note) => {
         if (selectedNoteIds.size > 0 && !selectedNoteIds.has(note.id)) {
@@ -54,8 +62,12 @@ function uniqueBaseRows(projection: PianoRollTakeNotes, selectedNoteIds: Readonl
             return [];
         }
         seen.add(row.id);
-        return [row];
+        return [owner];
     });
+}
+
+function uniqueBaseRows(projection: PianoRollTakeNotes, selectedNoteIds: ReadonlySet<string>): MidiNote[] {
+    return uniqueBaseOwners(projection, selectedNoteIds).map((owner) => owner.row);
 }
 
 function everySelectedOwnerIsKnown(projection: PianoRollTakeNotes, selectedNoteIds: ReadonlySet<string>): boolean {
@@ -75,16 +87,57 @@ function editedSourceRow(owner: FrozenPianoRollNoteOwner, transformed: MidiNote)
     return { ...resized, startBeat, duration, pitch: transformed.pitch, velocity: transformed.velocity };
 }
 
+/**
+ * Strum the selected views where they are displayed, one sounding span at a time, so a chord never mixes
+ * takes, repeats or base gaps. Each delay then moves the view's own stored row.
+ */
+function strumTakeNotes(
+    projection: PianoRollTakeNotes,
+    clipId: string,
+    selectedNoteIds: ReadonlySet<string>,
+    transform: Omit<StrumTransform, 'endBeat'>
+): (RowAction | BaseRowAction)[] {
+    const views = [
+        ...uniqueOccurrences(projection, selectedNoteIds).map(({ owner }) => ({
+            owner,
+            action: (startBeat: number) => rowAction(owner, { ...owner.row, startBeat }),
+        })),
+        ...uniqueBaseOwners(projection, selectedNoteIds).map((owner) => ({
+            owner,
+            action: (startBeat: number) => baseRowAction(clipId, owner.row, { ...owner.row, startBeat }),
+        })),
+    ];
+    const spans = Map.groupBy(views, (view) => view.owner.soundingEndBeat);
+    return [...spans].flatMap(([endBeat, span]) => {
+        const displayed = span.map(({ owner }) => ({ ...owner.row, startBeat: owner.displayedStartBeat }));
+        const strummed = projectMidiNoteMenuTransform(displayed, { ...transform, endBeat });
+        return span.map(({ owner, action }, index) => {
+            const delay = (strummed[index]?.startBeat ?? owner.displayedStartBeat) - owner.displayedStartBeat;
+            return action(owner.row.startBeat + delay);
+        });
+    });
+}
+
+function executeChangedRows(actions: readonly (RowAction | BaseRowAction)[], label: string): Promise<boolean> {
+    return executeRows(
+        actions.filter((action) => !valuesEqual(action.payload.expected, action.payload.replacement)),
+        label
+    );
+}
+
 /** Transform each original row once on the recorded source/pass grid, then project all aliases from it. */
 export async function transformPianoRollTakeNotes(
     projection: PianoRollTakeNotes,
     clipId: string,
     selectedNoteIds: ReadonlySet<string>,
-    transform: Parameters<typeof projectMidiNoteMenuTransform>[1],
+    transform: TakeNoteTransform,
     label: string
 ): Promise<boolean> {
     if (!everySelectedOwnerIsKnown(projection, selectedNoteIds)) {
         return false;
+    }
+    if (transform.kind === 'strum') {
+        return executeChangedRows(strumTakeNotes(projection, clipId, selectedNoteIds, transform), label);
     }
     const selected = uniqueOccurrences(projection, selectedNoteIds);
     const localNotes = selected.map(({ owner }) => ({
@@ -124,10 +177,7 @@ export async function transformPianoRollTakeNotes(
             })
         );
     }
-    return executeRows(
-        actions.filter((action) => !valuesEqual(action.payload.expected, action.payload.replacement)),
-        label
-    );
+    return executeChangedRows(actions, label);
 }
 
 function selectedUniquePianoRollNotes(

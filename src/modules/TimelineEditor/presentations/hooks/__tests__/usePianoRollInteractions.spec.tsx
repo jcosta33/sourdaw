@@ -338,6 +338,7 @@ describe('usePianoRollInteractions', () => {
                         occurrenceIndex: 0,
                         displayedStartBeat: 2,
                         displayedDuration: 2,
+                        soundingEndBeat: 16,
                     },
                 ],
                 [
@@ -351,6 +352,7 @@ describe('usePianoRollInteractions', () => {
                         occurrenceIndex: 1,
                         displayedStartBeat: 6,
                         displayedDuration: 2,
+                        soundingEndBeat: 16,
                     },
                 ],
                 [
@@ -364,6 +366,7 @@ describe('usePianoRollInteractions', () => {
                         occurrenceIndex: 1,
                         displayedStartBeat: 4,
                         displayedDuration: 1,
+                        soundingEndBeat: 16,
                     },
                 ],
             ]),
@@ -460,8 +463,8 @@ describe('usePianoRollInteractions', () => {
             baseNotes: [first, second],
             ownersByViewId: new Map(),
             baseOwnersByViewId: new Map([
-                [first.id, { row: original, displayedStartBeat: 0, displayedDuration: 2 }],
-                [second.id, { row: original, displayedStartBeat: 4, displayedDuration: 2 }],
+                [first.id, { row: original, displayedStartBeat: 0, displayedDuration: 2, soundingEndBeat: 16 }],
+                [second.id, { row: original, displayedStartBeat: 4, displayedDuration: 2, soundingEndBeat: 16 }],
             ]),
             coveredWindows: [{ startBeat: 2, endBeat: 4 }],
             insertOwnerAtBeat: () => null,
@@ -2201,6 +2204,7 @@ describe('usePianoRollInteractions', () => {
                             occurrenceIndex: 0,
                             displayedStartBeat: redisplayed,
                             displayedDuration: 1 / 3,
+                            soundingEndBeat: 16,
                         },
                     ],
                 ]),

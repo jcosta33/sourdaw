@@ -1103,4 +1103,180 @@ describe('selected piano roll Command callbacks', () => {
         expect(midiStore.value?.notesByClipId.clip).toEqual([baseGapRow]);
         expect(undoStore.value?.past.length).toBe(historyLength);
     });
+
+    function chordRows(ids: readonly string[], pitches: readonly number[], startBeat: number) {
+        return ids.map((id, index) => ({ id, pitch: pitches[index] ?? 60, startBeat, duration: 0.5, velocity: 80 }));
+    }
+
+    function setSourceNotes(sourceClipId: string, notes: ReturnType<typeof chordRows>): void {
+        const lane = takeLaneStore.value?.lanes[0];
+        if (!lane) {
+            throw new Error('Expected take lane');
+        }
+        takeLaneStore.set({
+            lanes: [
+                {
+                    ...lane,
+                    takes: lane.takes.map((take) => {
+                        if (take.midiSource?.sourceClipId !== sourceClipId) {
+                            return take;
+                        }
+                        const rows = { ...take.midiSource.rows, notes: { present: true as const, value: notes } };
+                        return { ...take, midiSource: { ...take.midiSource, rows } };
+                    }),
+                },
+            ],
+        });
+        flushAutomergeStorageWrites();
+    }
+
+    function takeStarts(takeIndex: number): number[] {
+        return (rows()?.[takeIndex] ?? []).map((note) => note.startBeat);
+    }
+
+    async function expectTakeStarts(takeIndex: number, expected: readonly number[]): Promise<void> {
+        await waitFor(() => {
+            const actual = takeStarts(takeIndex);
+            expect(actual).toHaveLength(expected.length);
+            for (const [index, beat] of expected.entries()) {
+                expect(actual[index]).toBeCloseTo(beat, 9);
+            }
+        });
+    }
+
+    it('strums chords of two takes with equal row ids separately', async () => {
+        const lane = takeLaneStore.value?.lanes[0];
+        if (!lane) {
+            throw new Error('Expected take lane');
+        }
+        takeLaneStore.set({
+            lanes: [
+                {
+                    ...lane,
+                    activeCompRegions: [
+                        { startBeat: 0, endBeat: 4, takeId: 'selected' },
+                        { startBeat: 4, endBeat: 8, takeId: 'unselected' },
+                    ],
+                    takes: lane.takes.map((take) => {
+                        const sourceClipId = take.id === 'selected' ? 'source' : 'other-source';
+                        const midiSource = take.midiSource && { ...take.midiSource, sourceClipId };
+                        return { ...take, clipId: 'clip', recordingPassIndex: undefined, midiSource };
+                    }),
+                },
+            ],
+        });
+        setSourceNotes('source', chordRows(['x', 'y'], [60, 67], 6));
+        setSourceNotes('other-source', chordRows(['x', 'y'], [62, 69], 6));
+        const before = structuredClone(rows());
+        const projection = projectPianoRollTakeNotes(
+            { id: 'clip', startBeat: 0, endBeat: 8 },
+            'track',
+            takeLaneStore.value
+        );
+        renderTakeMenu(projection, new Set(projection.notes.map((note) => note.id)), 1);
+
+        fireEvent.click(screen.getByText('↑ Up'));
+
+        await expectTakeStarts(0, [6, 6.04]);
+        await expectTakeStarts(1, [6, 6.04]);
+        const after = structuredClone(rows());
+        await undo();
+        expect(rows()).toEqual(before);
+        await redo();
+        expect(rows()).toEqual(after);
+    });
+
+    it('keeps a take chord that ends before the loop seam inside its repeat', async () => {
+        const lane = takeLaneStore.value?.lanes[0];
+        if (!lane) {
+            throw new Error('Expected take lane');
+        }
+        takeLaneStore.set({
+            lanes: [{ ...lane, activeCompRegions: [{ startBeat: 0, endBeat: 12, takeId: 'selected' }] }],
+        });
+        // Short enough to end before the seam: a note that wraps is also shown at the repeat start.
+        const shortChord = chordRows(['x', 'y'], [60, 67], 8.98).map((note) => ({ ...note, duration: 0.01 }));
+        setSourceNotes('source', shortChord);
+        const before = structuredClone(rows());
+        const projection = projectPianoRollTakeNotes(loopingClip, 'track', takeLaneStore.value);
+        renderTakeMenu(projection, new Set(projection.notes.map((note) => note.id)), 1);
+
+        fireEvent.click(screen.getByText('↑ Up'));
+
+        await expectTakeStarts(0, [8.98, 8.99]);
+        const after = structuredClone(rows());
+        await undo();
+        expect(rows()).toEqual(before);
+        await redo();
+        expect(rows()).toEqual(after);
+    });
+
+    it('keeps a base gap chord before the take window that follows it', async () => {
+        mixedGapProjection();
+        const gapChord = chordRows(['base-low', 'base-high'], [60, 67], 7.98);
+        midiStore.set({ ccByClipId: {}, pitchBendByClipId: {}, notesByClipId: { clip: gapChord } });
+        const projection = projectPianoRollTakeNotes(
+            { id: 'clip', startBeat: 0, endBeat: 12 },
+            'track',
+            takeLaneStore.value,
+            gapChord
+        );
+        renderTakeMenu(projection, new Set(['base-low', 'base-high']), 5);
+
+        fireEvent.click(screen.getByText('↑ Up'));
+
+        const baseStarts = () => (midiStore.value?.notesByClipId.clip ?? []).map((note) => note.startBeat);
+        await waitFor(() => expect(baseStarts()[1]).toBeCloseTo(7.99, 9));
+        expect(baseStarts()[0]).toBe(7.98);
+        await undo();
+        expect(baseStarts()).toEqual([7.98, 7.98]);
+        await redo();
+        expect(baseStarts()[1]).toBeCloseTo(7.99, 9);
+    });
+
+    it('keeps frozen and base gap chords before their own ends in one strum', async () => {
+        mixedGapProjection();
+        setSourceNotes('source', chordRows(['x', 'y'], [60, 67], 8.98));
+        const gapChord = chordRows(['base-low', 'base-high'], [60, 67], 7.98);
+        midiStore.set({ ccByClipId: {}, pitchBendByClipId: {}, notesByClipId: { clip: gapChord } });
+        const projection = projectPianoRollTakeNotes(
+            { id: 'clip', startBeat: 0, endBeat: 12 },
+            'track',
+            takeLaneStore.value,
+            gapChord
+        );
+        const selected = [...projection.baseNotes, ...projection.notes].filter(
+            (note) =>
+                projection.baseOwnersByViewId.has(note.id) ||
+                projection.ownersByViewId.get(note.id)?.takeId === 'selected'
+        );
+        renderTakeMenu(projection, new Set(selected.map((note) => note.id)), 1);
+
+        fireEvent.click(screen.getByText('↑ Up'));
+
+        await expectTakeStarts(0, [8.98, 8.99]);
+        await waitFor(() => expect(midiStore.value?.notesByClipId.clip?.[1]?.startBeat).toBeCloseTo(7.99, 9));
+    });
+
+    it('records no history entry when no strummed note would move', () => {
+        mixedGapProjection();
+        const single = [
+            { id: 'base-low', pitch: 60, startBeat: 5, duration: 0.5, velocity: 80 },
+            { id: 'base-high', pitch: 67, startBeat: 6, duration: 0.5, velocity: 80 },
+        ];
+        midiStore.set({ ccByClipId: {}, pitchBendByClipId: {}, notesByClipId: { clip: single } });
+        const projection = projectPianoRollTakeNotes(
+            { id: 'clip', startBeat: 0, endBeat: 12 },
+            'track',
+            takeLaneStore.value,
+            single
+        );
+        renderTakeMenu(projection, new Set(['base-low', 'base-high']), 5);
+        const historyLength = undoStore.value?.past.length;
+
+        fireEvent.click(screen.getByText('↑ Up'));
+
+        expect(undoStore.value?.past.length).toBe(historyLength);
+        expect(midiStore.value?.notesByClipId.clip).toEqual(single);
+    });
 });

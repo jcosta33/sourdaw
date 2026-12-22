@@ -23,6 +23,8 @@ export type BaseGapPianoRollNoteOwner = {
     readonly row: MidiNote;
     readonly displayedStartBeat: number;
     readonly displayedDuration: number;
+    /** Where the gap holding this view stops sounding, in displayed clip beats. */
+    readonly soundingEndBeat: number;
 };
 
 export type BaseOccurrence = {
