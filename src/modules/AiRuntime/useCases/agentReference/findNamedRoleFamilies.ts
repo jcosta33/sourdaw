@@ -37,7 +37,7 @@ const PHRASE_ENDERS: ReadonlySet<string> = new Set([
 const PLURAL_SUBJECT_VERBS: ReadonlySet<string> = new Set(['sound', 'feel']);
 
 /** A boundary the normalization would erase: a family word before one never continues into the next clause. */
-const CLAUSE_BOUNDARY = /[,;.!?:()\n]/u;
+export const CLAUSE_BOUNDARY = /[,;.!?:()\n]/u;
 
 type FamilyWordUse = 'head' | 'modifier';
 
