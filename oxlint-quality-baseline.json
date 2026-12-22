@@ -9816,9 +9816,6 @@
         }
     },
     "src/modules/AudioRendering/repositories/audioEncoders/mp3Encoder.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 2
         },
