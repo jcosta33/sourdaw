@@ -112,6 +112,9 @@ jobs:
               - 'pnpm-lock.yaml'
               - 'vite.config.ts'
               - 'tsconfig*.json'
+              - 'eslint-suppressions.json'
+              - 'oxlint-quality-baseline.json'
+              - '.dependency-cruiser-known-violations-contract-reexports.json'
             # Everything the scopes above do not claim, minus the two places
             # that hold nothing but prose. Repository metadata is machine-read,
             # not documentation: issue templates, the pull-request template and
@@ -138,6 +141,9 @@ jobs:
               - '!vite.config.ts'
               - '!playwright.config.ts'
               - '!tsconfig*.json'
+              - '!eslint-suppressions.json'
+              - '!oxlint-quality-baseline.json'
+              - '!.dependency-cruiser-known-violations-contract-reexports.json'
 
       # A retry fired at once lands inside the same upstream outage as the
       # first attempt and fails with it (#8045), so it waits first.
@@ -202,6 +208,9 @@ jobs:
               - 'pnpm-lock.yaml'
               - 'vite.config.ts'
               - 'tsconfig*.json'
+              - 'eslint-suppressions.json'
+              - 'oxlint-quality-baseline.json'
+              - '.dependency-cruiser-known-violations-contract-reexports.json'
             # Everything the scopes above do not claim, minus the two places
             # that hold nothing but prose. Repository metadata is machine-read,
             # not documentation: issue templates, the pull-request template and
@@ -228,6 +237,9 @@ jobs:
               - '!vite.config.ts'
               - '!playwright.config.ts'
               - '!tsconfig*.json'
+              - '!eslint-suppressions.json'
+              - '!oxlint-quality-baseline.json'
+              - '!.dependency-cruiser-known-violations-contract-reexports.json'
 
       - name: Resolve scope
         id: scope

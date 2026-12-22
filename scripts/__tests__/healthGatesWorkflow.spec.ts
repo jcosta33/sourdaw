@@ -1,7 +1,7 @@
 import { type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, delimiter, dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { basename, delimiter, dirname, extname, join, matchesGlob, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
@@ -825,6 +825,31 @@ function scopeFilterPatterns(candidate: UnknownRecord, scope: string): string[] 
 
 function unclassifiedPatterns(candidate: UnknownRecord): string[] {
     return scopeFilterPatterns(candidate, 'unclassified');
+}
+
+// The pinned paths-filter action matches hidden files with any wildcard;
+// `matchesGlob` has no such option, so both sides spell the leading dot out.
+function withVisibleDots(value: string): string {
+    return value.replaceAll(/(^|\/)\./gu, '$1dot-');
+}
+
+// The verdicts `Resolve scope` reads for a pull request changing `paths`, under
+// the `some-with-excludes` rule `scopeFilterPatterns` requires: a path counts
+// when a plain pattern matches it and no negated pattern does.
+function pathFilterVerdicts(paths: readonly string[]): Record<string, string> {
+    return Object.fromEntries(
+        PATHS_FILTER_VERDICT_ENV.map(([variable, scope]) => {
+            const patterns = scopeFilterPatterns(validationWorkflow, scope);
+            const matches = (path: string, pattern: string) =>
+                matchesGlob(withVisibleDots(path), withVisibleDots(pattern));
+            const claimed = paths.some(
+                (path) =>
+                    patterns.some((pattern) => !pattern.startsWith('!') && matches(path, pattern)) &&
+                    !patterns.some((pattern) => pattern.startsWith('!') && matches(path, pattern.slice(1)))
+            );
+            return [variable, String(claimed)];
+        })
+    );
 }
 
 // A gate script no decide scope claims is invisible to the classifier, so a
@@ -4571,6 +4596,58 @@ describe('health gates workflow contract', () => {
             'the rust scope must claim the rust and collaboration server gate scripts'
         );
     });
+
+    // Lint and boundaries police the TypeScript debt ledgers; no Rust, server or
+    // native job reads one. Timeout: 6 spawns x SPAWN_CEILING_MS.
+    it('selects the web scope and no Rust or native job for a lint or boundary ledger change', () => {
+        const scopeScript = assertScopeContract(validationWorkflow);
+        for (const ledger of [
+            'eslint-suppressions.json',
+            'oxlint-quality-baseline.json',
+            '.dependency-cruiser-known-violations-contract-reexports.json',
+        ]) {
+            for (const [paths, e2e] of [
+                [[ledger], 'false'],
+                [[ledger, 'src/app/bootstrap.ts'], 'true'],
+            ] as const) {
+                const scope = runScopeScript(scopeScript, 'pull_request', pathFilterVerdicts(paths));
+                expect(scope, paths.join(' + ')).toEqual({
+                    heavy: 'false',
+                    rust: 'false',
+                    server: 'false',
+                    e2e,
+                    web: 'true',
+                    code: 'true',
+                    tooling: 'false',
+                });
+                expect(selectedPrValidationJobs(scope), paths.join(' + ')).toEqual([
+                    'decide',
+                    'static',
+                    'lint',
+                    'boundaries',
+                    'build',
+                    'dependency-review',
+                    'pr-secrets',
+                ]);
+            }
+        }
+    }, 60_000);
+
+    // Timeout: 4 spawns x SPAWN_CEILING_MS.
+    it('forces every scope for a root file no filter names, alone or beside a ledger', () => {
+        const scopeScript = assertScopeContract(validationWorkflow);
+        for (const paths of [
+            ['unclaimed-baseline.json'],
+            ['.unclaimed-rc'],
+            ['eslint-suppressions.json', 'unclaimed-baseline.json'],
+            ['config/eslint-suppressions.json'],
+        ]) {
+            expect(
+                runScopeScript(scopeScript, 'pull_request', pathFilterVerdicts(paths)),
+                paths.join(' + ')
+            ).toMatchObject({ rust: 'true', server: 'true', e2e: 'true', web: 'true', code: 'true' });
+        }
+    }, 40_000);
 
     it('uses the affected profile to skip app jobs for known tooling and agent documentation', () => {
         const scopeScript = assertScopeContract(validationWorkflow);
