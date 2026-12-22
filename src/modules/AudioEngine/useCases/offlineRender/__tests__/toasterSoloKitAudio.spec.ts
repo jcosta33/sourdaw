@@ -290,8 +290,8 @@ describe('exported Toaster kit under solo', () => {
         const soloed = await renderKit({ soloed: ['pad-c'] });
         const alone = await renderKit({ playing: ['pad-c'] });
 
-        expectSameAudio(soloed.buffer, alone.buffer);
         expect(soloed.pads).toEqual([2]);
+        expectSameAudio(soloed.buffer, alone.buffer);
     });
 
     it.each(['toaster', 'drums'])('plays every pad when %s is soloed', async (soloedId) => {
