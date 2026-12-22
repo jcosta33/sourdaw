@@ -109,11 +109,11 @@ function restoreLine(record: RunRecord): string {
         return `- Restore: none; the output already read BlackHole 2ch and no pending-restore record says what to restore. Set the real output by hand, then run again (\`${RESTORE_COMMAND}\` has nothing to restore)`;
     }
     if (stop === 'held') {
-        return `- Restore: HELD on BlackHole, ${heldCause(record)} (${restore}); run \`${RESTORE_COMMAND}\` once it is safe, or reset the output by hand`;
+        return `- Restore: HELD on BlackHole, ${heldCause(record)} (${restore}); once no app process is alive, run \`${RESTORE_COMMAND}\` or reset the output by hand`;
     }
     if (stop === 'not-confirmed-held') {
         const why = record.refusedAtStart ? 'the start was refused and ' : '';
-        return `- Restore: ${why}the output is not confirmed held on BlackHole 2ch (${restore}), so it may be audible: mute it, then run \`${RESTORE_COMMAND}\` or reset it by hand`;
+        return `- Restore: ${why}the output is not confirmed held on BlackHole 2ch (${restore}), so it may be audible: mute it; once no app process is alive, run \`${RESTORE_COMMAND}\` or reset it by hand`;
     }
     return `- Restore: ${restore}`;
 }

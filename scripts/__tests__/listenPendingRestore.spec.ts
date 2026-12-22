@@ -419,7 +419,7 @@ describe('the pending-restore record and the next run recovering from it (#8651)
             const { deps } = host({ restore: () => ({ ok: false, readBack: 'BlackHole 2ch', error: null }) });
 
             expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(
-                /restoring it failed.*may no longer exist.*stays held on BlackHole 2ch.*pnpm listen:restore/su
+                /restoring it failed.*may no longer exist.*stays held on BlackHole 2ch.*Once that is fixed and no app process of that run is alive, run `pnpm listen:restore`/su
             );
             expect(readPendingRestore(recordPath()).kind).toBe('pending');
         });
@@ -430,7 +430,7 @@ describe('the pending-restore record and the next run recovering from it (#8651)
             const { deps, restores } = host();
 
             expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(
-                /not a valid pending-restore record\. Reset the default output to the real device by hand, then remove the record/u
+                /not a valid pending-restore record\. Once no app process of that run is alive, reset the default output to the real device by hand, then remove the record/u
             );
             expect(restores).toEqual([]);
         });

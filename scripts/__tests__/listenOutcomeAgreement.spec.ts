@@ -327,7 +327,7 @@ type Expectation = { headline: RegExp; line: RegExp; failure: RegExp; forbidden:
 const EXPECTED: Record<OutputOutcome, Expectation> = {
     held: {
         headline: /is held on BlackHole.*pnpm listen:restore/u,
-        line: /HELD on BlackHole.*pnpm listen:restore/u,
+        line: /HELD on BlackHole.*once no app process is alive, run `pnpm listen:restore` or reset/u,
         failure: /held|left on BlackHole/u,
         forbidden: /may be audible|mute it|restored the default|FAILED/u,
     },
@@ -341,7 +341,7 @@ const EXPECTED: Record<OutputOutcome, Expectation> = {
     },
     'not-confirmed-held': {
         headline: /not confirmed held on BlackHole and may be audible: mute it.*pnpm listen:restore/u,
-        line: /not confirmed held on BlackHole 2ch.*may be audible: mute it.*pnpm listen:restore/u,
+        line: /not confirmed held on BlackHole 2ch.*may be audible: mute it; once no app process is alive, run `pnpm listen:restore` or reset/u,
         failure: /(may be audible|NOT confirmed held).*mute/iu,
         forbidden: /HELD on|was left on BlackHole|restored the default/u,
     },

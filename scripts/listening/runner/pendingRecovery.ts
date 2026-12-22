@@ -102,7 +102,7 @@ const PID_REUSE_NOTE =
 
 function refuse(pending: PendingRestore, reason: string, outputHeld: boolean): never {
     throw new RecoveryRefusal(
-        `A previous live run (pid ${String(pending.runnerPid)}, scenario "${pending.scenario}", ${pending.runDir}) left the default output on ${BLACKHOLE_DEVICE}; ${reason} ${outputHeld ? `The output stays held on ${BLACKHOLE_DEVICE} and the record stays.` : `The record stays, but the output is NOT confirmed held on ${BLACKHOLE_DEVICE}: check it and mute it by hand.`} Once that is fixed run \`${RESTORE_COMMAND}\`, or reset the output to "${pending.restoreTo}" by hand and delete the pending-restore record.`,
+        `A previous live run (pid ${String(pending.runnerPid)}, scenario "${pending.scenario}", ${pending.runDir}) left the default output on ${BLACKHOLE_DEVICE}; ${reason} ${outputHeld ? `The output stays held on ${BLACKHOLE_DEVICE} and the record stays.` : `The record stays, but the output is NOT confirmed held on ${BLACKHOLE_DEVICE}: check it and mute it by hand.`} Once that is fixed and no app process of that run is alive, run \`${RESTORE_COMMAND}\`, or reset the output to "${pending.restoreTo}" by hand and delete the pending-restore record.`,
         outputHeld
     );
 }
@@ -189,12 +189,13 @@ export function recoverPendingRestore(
     if (state.kind === 'unreadable') {
         const hold = holdOutputOnRefusal(deps);
         throw new RecoveryRefusal(
-            `${path} exists but is not a valid pending-restore record.${hold.note} Reset the default output to the real device by hand, then remove the record.`,
+            `${path} exists but is not a valid pending-restore record.${hold.note} Once no app process of that run is alive, reset the default output to the real device by hand, then remove the record.`,
             hold.held
         );
     }
     const { pending } = state;
-    // This process is running now, so a record naming its pid is from a dead run whose pid was reused.
+    // A record naming this pid has no other live runner: it is a dead run whose pid was reused, or this
+    // process's own earlier scenario, in the same batch, whose restore failed.
     if (pending.runnerPid !== process.pid && deps.isAlive(pending.runnerPid)) {
         refuseWhileAlive(
             pending,
