@@ -4,13 +4,20 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { branchStore } from '#/modules/CrdtDocument/stores';
+
 import { createProjectId } from '../../../models/ProjectData';
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
+import { defaultProjectStoreState, projectStore } from '../../../stores/projectStore';
+import { recentProjectsStorage } from '../../recentProjects/helpers';
+import { getProjectSnapshotKey } from '../getProjectSnapshotKey';
+import { retainedProjectTransition } from '../helpers/retainedProjectTransition';
 import { openSharedProject } from '../openSharedProject';
+import { markDirty } from '../saveProject/markDirty';
 
 const mocks = vi.hoisted(() => ({
     notifyUser: vi.fn(),
-    loadProject: vi.fn<() => Promise<boolean>>(),
+    loadProject: vi.fn<(input: { shouldProceed?: () => boolean }) => Promise<boolean>>(),
     packageRootDocument: vi.fn(),
 }));
 
@@ -48,16 +55,31 @@ function join() {
     return openSharedProject({ document: new Uint8Array(), shouldContinue: () => true });
 }
 
-describe('openSharedProject when the load does not happen', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-        projectLoadFailureStore.set(null);
-        mocks.packageRootDocument.mockReturnValue({
-            projectMeta: { projectId: createProjectId(), name: 'Host', createdAt: 1 },
-            sdaw: new Uint8Array(),
-        });
-    });
+const OWN_CREATED_AT = 2;
 
+const initialBranches = branchStore.value;
+
+/** The user's own project, open and listed in Recent as its save leaves it. */
+beforeEach(() => {
+    vi.clearAllMocks();
+    retainedProjectTransition.commitAuthority();
+    branchStore.set(initialBranches);
+    projectLoadFailureStore.set(null);
+    projectStore.set({
+        ...structuredClone(defaultProjectStoreState),
+        name: 'Own',
+        createdAt: OWN_CREATED_AT,
+        loading: false,
+        initialized: true,
+    });
+    recentProjectsStorage.set([{ name: 'Own', key: getProjectSnapshotKey(OWN_CREATED_AT), updatedAt: 1 }]);
+    mocks.packageRootDocument.mockReturnValue({
+        projectMeta: { projectId: createProjectId(), name: 'Host', createdAt: 1 },
+        sdaw: new Uint8Array(),
+    });
+});
+
+describe('openSharedProject when the load does not happen', () => {
     it('tells the user once', async () => {
         mocks.loadProject.mockResolvedValue(false);
 
@@ -76,5 +98,43 @@ describe('openSharedProject when the load does not happen', () => {
         expect(await join()).toBe('failed');
 
         expect(mocks.notifyUser).not.toHaveBeenCalled();
+    });
+});
+
+/** `loadProject` stands in for the load up to the switch, where it asks whether to go on. */
+describe('openSharedProject when work lands between the save and the switch', () => {
+    it('stays when a branch was made', async () => {
+        mocks.loadProject.mockImplementation(({ shouldProceed }) => {
+            const state = branchStore.value!;
+            const main = state.branches[0]!;
+            const idea = { ...main, branchId: 'idea', name: 'Idea', rootDocId: 'branch_idea' };
+            branchStore.set({ ...state, branches: [main, idea] });
+            return Promise.resolve(shouldProceed?.() ?? true);
+        });
+
+        expect(await join()).toBe('stayed');
+
+        expect(mocks.notifyUser).toHaveBeenCalledOnce();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            expect.stringContaining('Joining would delete the other branches of "Own".'),
+            'warning'
+        );
+    });
+
+    it('stays when an edit is made while the project reads as loading', async () => {
+        mocks.loadProject.mockImplementation(({ shouldProceed }) => {
+            retainedProjectTransition.claimLoading(projectStore.value!, { loading: true });
+            // `markDirty` leaves a loading project clean and only records the edit.
+            markDirty();
+            return Promise.resolve(shouldProceed?.() ?? true);
+        });
+
+        expect(await join()).toBe('stayed');
+
+        expect(mocks.notifyUser).toHaveBeenCalledOnce();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Joining stopped because your project changed while the shared project was opening. Your project is still open.',
+            'warning'
+        );
     });
 });

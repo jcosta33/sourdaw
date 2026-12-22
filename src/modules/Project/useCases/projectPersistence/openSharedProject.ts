@@ -5,6 +5,8 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { isCanonicalProjectId } from '../../models/ProjectData';
 import { projectLoadFailureStore, type ProjectLoadFailureState } from '../../stores/projectLoadFailureStore';
+import { projectStore } from '../../stores/projectStore';
+import { getRecentProjects } from '../recentProjects/helpers';
 
 import { getProjectSnapshotKey } from './getProjectSnapshotKey';
 import { detachSharedProjectFolder } from './helpers/detachSharedProjectFolder';
@@ -140,6 +142,17 @@ type PreparedOutgoingProject =
           kept: Exclude<KeptOwnVersion, { status: 'failed' }>;
       };
 
+/** A save only logs a failed Recent write, and an unlisted project is one the user cannot reopen. */
+function unlistedOpenProjectName(): string | null {
+    const project = projectStore.value;
+    if (!project) {
+        return null;
+    }
+    const key = getProjectSnapshotKey(project.createdAt);
+    const listed = getRecentProjects().some((entry) => entry.key === key);
+    return listed ? null : project.name;
+}
+
 /** Save the open project and copy what the shared one would overwrite, or say why not to go on. */
 async function prepareOutgoingProject(
     sharedCreatedAt: number,
@@ -160,6 +173,14 @@ async function prepareOutgoingProject(
         return { outcome: 'superseded' };
     }
     if (outgoingProject === 'stay') {
+        return { outcome: 'stayed' };
+    }
+    const unlistedName = outgoingProject === 'save-closed-takes' ? unlistedOpenProjectName() : null;
+    if (unlistedName !== null) {
+        notifyUser(
+            `Joining stopped: "${unlistedName}" was saved but could not be added to Recent. Your project is still open.`,
+            'error'
+        );
         return { outcome: 'stayed' };
     }
     const kept = await keepOwnSavedVersion(sharedCreatedAt);
@@ -193,7 +214,11 @@ async function switchToSharedProject({
         if (!isStillWanted()) {
             return 'superseded';
         }
-        folder = await detachSharedProjectFolder(shared.projectId, getProjectSnapshotKey(shared.createdAt));
+        folder = await detachSharedProjectFolder(
+            shared.projectId,
+            getProjectSnapshotKey(shared.createdAt),
+            shared.projectName
+        );
         loaded = await loadProject({
             directory: {
                 ...shared,

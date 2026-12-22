@@ -14,6 +14,8 @@ import {
 } from '#/helpers/__tests__/nativePreparationWorker';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 
+import { RECENT_PROJECTS_KEY } from '../../../models/ProjectData';
+
 type FolderLink = { projectId: string; recentKey: string; root: { name: string } };
 
 const mocks = vi.hoisted(() => ({
@@ -24,6 +26,7 @@ const mocks = vi.hoisted(() => ({
     failWriteOf: null as ((key: string) => boolean) | null,
     beforeWrite: null as ((key: string) => void) | null,
     beforeFolderClear: null as (() => Promise<void>) | null,
+    failLinkRestore: false,
     links: new Map<string, FolderLink>(),
 }));
 
@@ -64,6 +67,9 @@ vi.mock('../../../repositories/project/projectDirectoryBinding', () => ({
             return {
                 removedProjectLink: previous.some(({ key }) => key !== 'last'),
                 restore: () => {
+                    if (mocks.failLinkRestore) {
+                        return Promise.reject(new Error('The link could not be written'));
+                    }
                     for (const { key, link } of previous) {
                         if (!mocks.links.has(key)) {
                             mocks.links.set(key, link);
@@ -507,6 +513,7 @@ function resetMocks(): void {
     mocks.failWriteOf = null;
     mocks.beforeWrite = null;
     mocks.beforeFolderClear = null;
+    mocks.failLinkRestore = false;
     mocks.links.clear();
 }
 
@@ -791,6 +798,78 @@ describe('openSharedProject', () => {
             'Your own copy of "Host folder" in its folder was not changed. Use Open Project Folder to open it.',
             'info'
         );
+    });
+
+    it('names the shared project when a full Recent list dropped its folder entry', async () => {
+        const { document, hostId, hostKey } = await createHostThenOwn();
+        const link = { projectId: hostId, recentKey: hostKey, root: { name: 'host-folder' } };
+        mocks.links.set(hostId, link);
+        mocks.links.set(`recent:${hostKey}`, link);
+        const others = Array.from({ length: 9 }, (_, index) => ({
+            name: `Other ${index}`,
+            key: `sourdaw:project:${index}`,
+            updatedAt: index,
+        }));
+        runtime.recentProjectsStorage.set([...others, { name: 'Host folder', key: hostKey, updatedAt: 1 }]);
+
+        expect(await join(document)).toBe('opened');
+
+        expect(recentNames()).not.toContain('Host folder');
+        expect(mocks.notifyUser).toHaveBeenCalledOnce();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Your own copy of "Host" in its folder was not changed. Use Open Project Folder to open it.',
+            'info'
+        );
+    });
+
+    it('tells the user when a removed folder link cannot be restored', async () => {
+        const { document, hostId, hostKey } = await createHostThenOwn();
+        const link = { projectId: hostId, recentKey: hostKey, root: { name: 'host-folder' } };
+        mocks.links.set(hostId, link);
+        mocks.links.set(`recent:${hostKey}`, link);
+        runtime.recentProjectsStorage.set([{ name: 'Host folder', key: hostKey, updatedAt: 1 }]);
+        mocks.failLinkRestore = true;
+        let wanted = true;
+        mocks.beforeFolderClear = () => {
+            wanted = false;
+            return Promise.resolve();
+        };
+
+        expect(await join(document, () => wanted)).toBe('superseded');
+
+        expect(mocks.notifyUser).toHaveBeenCalledOnce();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'The folder link of "Host folder" could not be restored. Use Open Project Folder to open it again.',
+            'warning'
+        );
+    });
+
+    it('stays in the open project when its save cannot be added to Recent', async () => {
+        const { document } = await createHostThenOwn();
+        const setItem = Storage.prototype.setItem;
+        spies.push(
+            vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+                this: Storage,
+                key: string,
+                value: string
+            ) {
+                if (key === RECENT_PROJECTS_KEY) {
+                    throw new DOMException('Recent is full', 'QuotaExceededError');
+                }
+                setItem.call(this, key, value);
+            })
+        );
+
+        expect(await join(document)).toBe('stayed');
+
+        expect(mocks.notifyUser).toHaveBeenCalledOnce();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Joining stopped: "Own" was saved but could not be added to Recent. Your project is still open.',
+            'error'
+        );
+        expect(openName()).toBe('Own');
+        expect(trackNames()).toContain('Own track');
+        expect(trackNames()).not.toContain('Host track');
     });
 
     it('stays in the open project when it is edited after the save', async () => {
