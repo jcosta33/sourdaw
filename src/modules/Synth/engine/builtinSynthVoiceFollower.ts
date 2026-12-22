@@ -92,7 +92,15 @@ type CreateBuiltinSynthVoiceFollowerInput = {
     frequency: number;
     pressure: number | undefined;
     onReleaseLatched: (releaseEnd: number) => void;
+    /** The context's clock. */
+    now: () => number;
 };
+
+/**
+ * The provisional ending of the envelope, written so that the note ends on time if no further advance
+ * comes: the audio plays it from `reachedAt`, and `cancelScheduledValues(cancelFrom)` removes it.
+ */
+type ProvisionalEnding = { reachedAt: number; cancelFrom: number; release: number };
 
 type BuiltinSynthVoiceFollower = {
     advance: BuiltinSynthAdvance;
@@ -122,6 +130,7 @@ export function createBuiltinSynthVoiceFollower({
     frequency,
     pressure,
     onReleaseLatched,
+    now,
 }: CreateBuiltinSynthVoiceFollowerInput): BuiltinSynthVoiceFollower {
     const releaseStart = startTime + duration;
     const vibratoDelay = params.vibratoDelay ?? DEFAULT_VIBRATO_DELAY_SECONDS;
@@ -130,6 +139,17 @@ export function createBuiltinSynthVoiceFollower({
     let previousPoint: number | null = null;
     let gridIndex = 1;
     let ended = false;
+    let provisionalEnding: ProvisionalEnding | null = null;
+
+    /** A stored 0 is below the declared range, and a stage of no length would have no points of its own. */
+    function readStageTime(read: Read, param: 'attack' | 'decay' | 'release', time: number): number {
+        return Math.max(MIN_STAGE_SECONDS, read(param, time));
+    }
+
+    function latchRelease(release: number): void {
+        latched.release = release;
+        onReleaseLatched(releaseStart + release);
+    }
 
     function velocityAttack(attack: number): number {
         return attack * (1.5 - velocity / MAX_MIDI_DATA_7BIT);
@@ -166,22 +186,17 @@ export function createBuiltinSynthVoiceFollower({
     }
 
     function latchStages(time: number, read: Read): void {
-        /** A stored 0 is below the declared range, and a stage of no length would have no points of its own. */
-        const readStageTime = (param: 'attack' | 'decay' | 'release', at: number): number =>
-            Math.max(MIN_STAGE_SECONDS, read(param, at));
-
-        latched.attack ??= readStageTime('attack', startTime);
+        latched.attack ??= readStageTime(read, 'attack', startTime);
         const attackEnd = startTime + velocityAttack(latched.attack);
         const filterAttackEnd = startTime + latched.attack;
         if (latched.amp === null && releaseStart > attackEnd && time >= attackEnd) {
-            latched.amp = { decay: readStageTime('decay', attackEnd), sustain: read('sustain', attackEnd) };
+            latched.amp = { decay: readStageTime(read, 'decay', attackEnd), sustain: read('sustain', attackEnd) };
         }
         if (latched.filterDecay === null && targets.has('filterFrequency') && time >= filterAttackEnd) {
-            latched.filterDecay = readStageTime('decay', filterAttackEnd);
+            latched.filterDecay = readStageTime(read, 'decay', filterAttackEnd);
         }
         if (latched.release === null && time >= releaseStart) {
-            latched.release = readStageTime('release', releaseStart);
-            onReleaseLatched(releaseStart + latched.release);
+            latchRelease(readStageTime(read, 'release', releaseStart));
         }
     }
 
@@ -302,14 +317,57 @@ export function createBuiltinSynthVoiceFollower({
         }
     }
 
+    function writeProvisionalEnding(read: Read): void {
+        const envelope = targets.get('envelope');
+        const last = written.get('envelope');
+        if (!envelope || !last || previousPoint === null) {
+            return;
+        }
+        if (latched.release === null) {
+            const release = readStageTime(read, 'release', releaseStart);
+            envelope.setValueAtTime(last.value, releaseStart);
+            envelope.linearRampToValueAtTime(0, releaseStart + release);
+            provisionalEnding = { reachedAt: releaseStart, cancelFrom: releaseStart, release };
+        } else if (last.value !== 0) {
+            // A ramp starts at the event before it, which on a flat stretch lies well before the last point: hold
+            // the level up to that point first. It stays, being the anchor the next change would have written.
+            if (last.time < previousPoint) {
+                envelope.setValueAtTime(last.value, previousPoint);
+                written.set('envelope', { value: last.value, time: previousPoint });
+            }
+            const releaseEnd = releaseStart + latched.release;
+            envelope.linearRampToValueAtTime(0, releaseEnd);
+            provisionalEnding = { reachedAt: previousPoint, cancelFrom: releaseEnd, release: latched.release };
+        }
+    }
+
+    /** Ends the voice if the audio is already playing the provisional ending, else removes that ending. */
+    function takeBackProvisionalEnding(): void {
+        if (ended || !provisionalEnding) {
+            return;
+        }
+        const { reachedAt, cancelFrom, release } = provisionalEnding;
+        provisionalEnding = null;
+        if (now() < reachedAt) {
+            targets.get('envelope')?.cancelScheduledValues(cancelFrom);
+            return;
+        }
+        if (latched.release === null) {
+            latchRelease(release);
+        }
+        ended = true;
+    }
+
     function advance({ valueAt, untilTime }: BuiltinSynthAutomationSlice): boolean {
         const read: Read = (param, time) => (followedParams.has(param) ? valueAt(param, time) : params[param]);
+        takeBackProvisionalEnding();
         while (!ended) {
             const time = nextPoint();
             if (latched.release !== null && time > releaseStart + latched.release + SAME_POINT_SECONDS) {
                 return true;
             }
             if (time >= untilTime) {
+                writeProvisionalEnding(read);
                 return false;
             }
             latchStages(time, read);

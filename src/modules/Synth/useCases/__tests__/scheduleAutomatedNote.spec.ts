@@ -8,8 +8,16 @@ type ParamEvent = { method: string; value: number; time: number };
 
 function makeParam() {
     const events: ParamEvent[] = [];
+    const cancels: number[] = [];
     return {
         events,
+        cancels,
+        // As Web Audio does: every event at or after the time goes.
+        cancelScheduledValues: (time: number) => {
+            cancels.push(time);
+            const kept = events.filter((event) => event.time < time);
+            events.splice(0, events.length, ...kept);
+        },
         set value(value: number) {
             events.push({ method: 'value', value, time: -1 });
         },
@@ -60,7 +68,11 @@ function makeFakeContext() {
         return { ...makeNode(), type: 'lowpass', frequency: makeParam(), Q: makeParam() };
     }
 
+    const clock = { now: 0 };
     const ctx = {
+        get currentTime() {
+            return clock.now;
+        },
         sampleRate: 48000,
         createGain: () => {
             const node = makeGain();
@@ -97,7 +109,7 @@ function makeFakeContext() {
     }
     vi.stubGlobal('StereoPannerNode', FakeStereoPanner);
 
-    return { ctx, oscillators, gains, filters, bufferSources, panners };
+    return { ctx, clock, oscillators, gains, filters, bufferSources, panners };
 }
 
 type Graph = ReturnType<typeof makeFakeContext>;
@@ -463,6 +475,117 @@ describe('scheduleAutomatedNote continuous parameters', () => {
     });
 });
 
+/** baseParams at velocity 127: peak 0.4, sustain 0.2, note-off at 0.4, release end at 0.5. */
+describe('scheduleAutomatedNote when no further advance comes', () => {
+    const steady: ValueAt = (param) => (param === 'release' ? 0.1 : 0.4);
+
+    it.each([
+        { stage: 'before the note-off', followed: 'gain', untilTime: 0.2 },
+        { stage: 'during the release', followed: 'gain', untilTime: 0.45 },
+        { stage: 'before the note-off, following release', followed: 'release', untilTime: 0.2 },
+    ] as const)('ends the envelope on time when the last advance stops $stage', ({ followed, untilTime }) => {
+        const { graph, advance } = playAutomated({ followed: [followed] });
+
+        expect(advance({ valueAt: steady, untilTime })).toBe(false);
+
+        const envelope = envelopeOf(graph);
+        expect(levelAt(envelope, 0.3)).toBeCloseTo(0.2, 9);
+        expect(levelAt(envelope, 0.45)).toBeCloseTo(0.1, 9);
+        expect(levelAt(envelope, 0.5)).toBe(0);
+        expect(levelAt(envelope, 5)).toBe(0);
+    });
+
+    it('ends the envelope on time when the last advance stops during the attack', () => {
+        const { graph, advance } = playAutomated({ followed: ['gain'], params: { attack: 0.4 } });
+
+        advance({ valueAt: steady, untilTime: 0.1 });
+
+        expect(levelAt(envelopeOf(graph), 0.3)).toBeGreaterThan(0);
+        expect(levelAt(envelopeOf(graph), 0.5)).toBe(0);
+        expect(levelAt(envelopeOf(graph), 5)).toBe(0);
+    });
+
+    it('keeps the full sustain up to note-off when a slice ends within one step after it', () => {
+        const { graph, advance } = playAutomated({ followed: ['release'] });
+
+        advance({ valueAt: steady, untilTime: 0.402 });
+
+        const envelope = envelopeOf(graph);
+        expect(levelAt(envelope, 0.3)).toBeCloseTo(0.2, 9);
+        expect(levelAt(envelope, 0.4)).toBeCloseTo(0.2, 9);
+        expect(levelAt(envelope, 0.45)).toBeCloseTo(0.1, 9);
+        expect(levelAt(envelope, 0.5)).toBe(0);
+    });
+
+    it.each([
+        { stage: 'before the note-off', untilTime: 0.2, resumedAt: 0.42 },
+        { stage: 'during the release', untilTime: 0.45, resumedAt: 0.46 },
+    ])(
+        'writes nothing more when an advance arrives after the ending written $stage has begun',
+        ({ untilTime, resumedAt }) => {
+            const { graph, advance } = playAutomated({
+                followed: ['gain', 'filterCutoff', 'release'],
+                params: { osc2Mix: 0.5 },
+            });
+            advance({ valueAt: steady, untilTime });
+            const written = allParams(graph).map((param) => [...param.events]);
+            graph.clock.now = resumedAt;
+
+            const finished = advance({ valueAt: () => 4000, untilTime: resumedAt + 0.1 });
+
+            expect(finished).toBe(true);
+            expect(advance({ valueAt: () => 4000, untilTime: 2 })).toBe(true);
+            expect(allParams(graph).map((param) => param.events)).toEqual(written);
+            for (const oscillator of graph.oscillators) {
+                expect(oscillator.stops.at(-1)).toBeCloseTo(0.51, 9);
+            }
+        }
+    );
+
+    it('resumes the lane when an advance arrives before the written ending has begun', () => {
+        const rising: ValueAt = (_param, time) => 0.4 + time;
+        const whole = playAutomated({ followed: ['gain'] });
+        renderAll(whole.advance, rising);
+        const late = playAutomated({ followed: ['gain'] });
+        late.advance({ valueAt: rising, untilTime: 0.2 });
+        late.graph.clock.now = 0.35;
+
+        expect(renderAll(late.advance, rising)).toBe(true);
+
+        expect(envelopeOf(late.graph).events).toEqual(envelopeOf(whole.graph).events);
+    });
+
+    it('writes the same calls in two advances as in one with a followed release and no sustain', () => {
+        const params = { sustain: 0 };
+        const whole = playAutomated({ followed: ['release'], params });
+        renderAll(whole.advance, steady);
+
+        for (const untilTime of [0.2, 0.402, 0.41, 0.45]) {
+            const split = playAutomated({ followed: ['release'], params });
+            split.advance({ valueAt: steady, untilTime });
+            renderAll(split.advance, steady);
+
+            expect(envelopeOf(split.graph).events, `split at ${untilTime} s`).toEqual(envelopeOf(whole.graph).events);
+        }
+    });
+
+    it('writes the same calls wherever a slice boundary falls across a note-off with gain moving after it', () => {
+        const moving: ValueAt = (_param, time) => (time <= 0.4 ? 0.4 : 0.4 + 2 * (time - 0.4));
+        const whole = playAutomated({ followed: ['gain'] });
+        renderAll(whole.advance, moving);
+        const boundaries = Array.from({ length: 61 }, (_unused, index) => 0.39 + index * 0.0005);
+
+        for (const boundary of boundaries) {
+            const split = playAutomated({ followed: ['gain'] });
+            split.advance({ valueAt: moving, untilTime: boundary });
+            split.advance({ valueAt: moving, untilTime: boundary + 0.0025 });
+            renderAll(split.advance, moving);
+
+            expect(envelopeOf(split.graph).events, `boundary at ${boundary} s`).toEqual(envelopeOf(whole.graph).events);
+        }
+    });
+});
+
 describe('scheduleAutomatedNote stored stage times of zero', () => {
     // Attack and decay floored together shift the decay end by both: 0.5 ms of attack at this velocity, 1 ms of decay.
     it.each([
@@ -598,10 +721,14 @@ describe('scheduleAutomatedNote advancing', () => {
         const stepped = playAutomated({ followed: everyParam });
         let finished = false;
         for (let slice = 1; slice <= 400 && !finished; slice++) {
+            // The clock trails each slice, as a scheduler that keeps up does.
+            stepped.graph.clock.now = slice * 0.0035 - 0.01;
             finished = stepped.advance({ valueAt: wobble, untilTime: slice * 0.0035 });
         }
 
         expect(finished).toBe(true);
+        expect(envelopeOf(stepped.graph).cancels.length).toBeGreaterThan(50);
+        // The fake applies each cancel, so what is left is what the audio engine would play.
         expect(allParams(stepped.graph).map((param) => param.events)).toEqual(
             allParams(whole.graph).map((param) => param.events)
         );
@@ -609,6 +736,14 @@ describe('scheduleAutomatedNote advancing', () => {
             whole.graph.oscillators.map((oscillator) => oscillator.stops)
         );
         expect(envelopeOf(whole.graph).events.length).toBeGreaterThan(50);
+    });
+
+    it('never cancels anything when one advance reaches the end', () => {
+        const { graph, advance } = playAutomated({ followed: everyParam });
+
+        expect(renderAll(advance, wobble)).toBe(true);
+
+        expect(allParams(graph).flatMap((param) => param.cancels)).toEqual([]);
     });
 
     it('writes nothing at or past the slice end', () => {

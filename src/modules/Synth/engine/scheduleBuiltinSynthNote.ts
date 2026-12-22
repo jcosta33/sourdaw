@@ -348,6 +348,7 @@ export function scheduleBuiltinSynthNote({
               clipGain,
               frequency,
               pressure: mpe?.pressure,
+              now: () => ctx.currentTime,
               onReleaseLatched: (latchedReleaseEnd) => {
                   for (const source of sources) {
                       source.stop(latchedReleaseEnd + SOURCE_STOP_PADDING_SECONDS);

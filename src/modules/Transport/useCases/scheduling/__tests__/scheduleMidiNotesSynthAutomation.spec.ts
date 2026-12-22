@@ -99,6 +99,11 @@ function makeParam() {
     const events: ParamEvent[] = [];
     return {
         events,
+        // As Web Audio does: every event at or after the time goes.
+        cancelScheduledValues: (time: number) => {
+            const kept = events.filter((event) => event.time < time);
+            events.splice(0, events.length, ...kept);
+        },
         set value(value: number) {
             events.push({ method: 'value', value, time: -1 });
         },
@@ -125,6 +130,9 @@ function makeGraph() {
     const filters: { outputs: unknown[]; frequency: FakeParam; Q: FakeParam }[] = [];
     const ctx = {
         sampleRate: 48_000,
+        get currentTime() {
+            return now;
+        },
         createGain: () => ({ ...makeNode(), gain: makeParam() }),
         createOscillator: () => ({ ...makeSource(), type: 'sine', frequency: makeParam(), detune: makeParam() }),
         createBiquadFilter: () => {
@@ -379,6 +387,30 @@ describe('scheduleMidiNotes with automation on the built-in synth', () => {
 
         expect(cutoffOf().events[0]!.value).toBeCloseTo(2500, 1);
         expect(lastEvent(cutoffOf()).value).toBeCloseTo(2500 + 1000 * lastEvent(cutoffOf()).time, 1);
+    });
+
+    it('ends a note on time when the ticks across its note-off are missed', async () => {
+        setLanes(
+            lane({
+                parameterId: 'synth-1:gain',
+                points: [
+                    { beat: 0, value: 0.4, curve: 'linear', tension: 0 },
+                    { beat: 8, value: 0.4, curve: 'linear', tension: 0 },
+                ],
+                minValue: 0,
+                maxValue: 1,
+            })
+        );
+        setNotes(note('short', 0, 0.8));
+        await playWindows(0, 2);
+
+        // Note-off at 0.4 s and the release end at 0.7 s both fall in the stall.
+        expect(lastEvent(envelopeOf())).toMatchObject({ value: 0, time: expect.closeTo(0.7, 6) });
+        const scheduled = [...envelopeOf().events];
+        now = 1;
+        await play(2, 2.2, 2, true);
+
+        expect(envelopeOf().events).toEqual(scheduled);
     });
 
     it('follows the next pass of a loop on a note held across the seam', async () => {
