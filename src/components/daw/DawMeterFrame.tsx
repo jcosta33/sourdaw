@@ -8,11 +8,9 @@ type DawMeterFrameProps = HTMLAttributes<HTMLDivElement> & {
 };
 
 const OVERLAY_STYLES: Record<NonNullable<DawMeterFrameProps['overlay']>, string> = {
-    horizontal:
-        'linear-gradient(90deg, var(--color-bg-panelInset) 0%, transparent 3%, transparent 97%, var(--color-bg-panelInset) 100%)',
-    vertical:
-        'linear-gradient(180deg, var(--color-bg-panelInset) 0%, transparent 3%, transparent 97%, var(--color-bg-panelInset) 100%)',
-    radial: 'radial-gradient(ellipse at center, transparent 60%, color-mix(in srgb, var(--color-bg-panelInset) 80%, transparent) 100%)',
+    horizontal: 'linear-gradient(90deg, rgba(10,10,10,1) 0%, transparent 3%, transparent 97%, rgba(10,10,10,1) 100%)',
+    vertical: 'linear-gradient(180deg, rgba(10,10,10,1) 0%, transparent 3%, transparent 97%, rgba(10,10,10,1) 100%)',
+    radial: 'radial-gradient(ellipse at center, transparent 60%, rgba(10,10,10,0.8) 100%)',
 };
 
 export const DawMeterFrame = ({
