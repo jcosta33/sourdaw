@@ -5,7 +5,12 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
-import { resolveToken } from '#/utils/UI/resolveToken';
+import { DawMeterFrame } from '#/components/daw/DawMeterFrame';
+
+import { SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
+
+/** Fill under each frame is drawn at this fraction of the stroke alpha (40 of 255). */
+const FILL_ALPHA_SCALE = 40 / 255;
 
 type Wavetable3DProps = {
     /** Wavetable data: array of waveform frames (each frame is Float32Array of samples) */
@@ -35,7 +40,7 @@ export const Wavetable3D = ({
     frames: inputFrames,
     width = 200,
     height = 150,
-    color = resolveToken('--color-palette-steel', '#4a7090'),
+    color,
 }: Wavetable3DProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const frames = inputFrames ?? generateDefaultFrames();
@@ -50,10 +55,12 @@ export const Wavetable3D = ({
             return;
         }
 
+        ctx.globalAlpha = 1;
         ctx.clearRect(0, 0, width, height);
-        ctx.fillStyle = resolveToken('--color-bg-tray', '#0a0a0a');
+        ctx.fillStyle = screenColor.bed();
         ctx.fillRect(0, 0, width, height);
 
+        const traceColor = color ?? screenColor.trace();
         const frameCount = frames.length;
         const depthStep = (height * 0.5) / frameCount;
         const xShift = (width * 0.15) / frameCount;
@@ -75,9 +82,8 @@ export const Wavetable3D = ({
                     ctx.lineTo(x, y);
                 }
             }
-            ctx.strokeStyle = `${color}${Math.round(alpha * 255)
-                .toString(16)
-                .padStart(2, '0')}`;
+            ctx.globalAlpha = alpha;
+            ctx.strokeStyle = traceColor;
             ctx.lineWidth = 1;
             ctx.stroke();
 
@@ -85,26 +91,30 @@ export const Wavetable3D = ({
             ctx.lineTo(xOffset + waveWidth, yBase + depthStep);
             ctx.lineTo(xOffset, yBase + depthStep);
             ctx.closePath();
-            ctx.fillStyle = `${color}${Math.round(alpha * 40)
-                .toString(16)
-                .padStart(2, '0')}`;
+            ctx.globalAlpha = alpha * FILL_ALPHA_SCALE;
+            ctx.fillStyle = traceColor;
             ctx.fill();
         }
+        ctx.globalAlpha = 1;
 
-        // Labels
-        ctx.fillStyle = resolveToken('--color-text-tertiary', '#666');
-        ctx.font = '8px monospace';
-        ctx.fillText(`${frameCount} frames`, 4, height - 4);
+        // Labels sit in the bottom-left corner, clear of the traces.
+        ctx.fillStyle = screenColor.label();
+        ctx.font = SCREEN_LABEL_FONT;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(`${frameCount} frames`, 4, height - 3);
     }, [frames, width, height, color]);
 
     return (
-        <canvas
-            ref={canvasRef}
-            width={width}
-            height={height}
-            className="rounded border border-border/30"
-            aria-label="Wavetable 3D display"
-            role="img"
-        />
+        <DawMeterFrame>
+            <canvas
+                ref={canvasRef}
+                width={width}
+                height={height}
+                className="block rounded"
+                aria-label="Wavetable 3D display"
+                role="img"
+            />
+        </DawMeterFrame>
     );
 };
