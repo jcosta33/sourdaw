@@ -29,3 +29,9 @@ export const undoRecordingSettlementPort = {
         await undoRecordingSettlementPort.read('undoRecordingSettlementPort.waitUntilSettled')();
     },
 };
+
+/** Waits for any in-flight recording settlement before starting `operation`, avoiding an extra microtask when idle. */
+export function runAfterPendingRecordingSettlement<TResult>(operation: () => Promise<TResult>): Promise<TResult> {
+    const settlement = undoRecordingSettlementPort.waitIfSettling();
+    return settlement ? settlement.then(operation) : operation();
+}
