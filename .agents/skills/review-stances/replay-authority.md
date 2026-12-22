@@ -70,6 +70,13 @@ boundaries.
    projection during preparation and terminal projection, and throw from trailing reads after one document publishes.
    A stale continuation settles against the retained newer baseline (publication order, not author revision order);
    the old identity stays inert and claims release.
+   In #6883 (introduced by #4962, `5a2f81045f`, historical private review draws unknown), `reconcileCrdtSlot`
+   treated an unreadable or partially duplicated captured `documentPresence` array as proven absence
+   (`identifyRows` returned `null` → empty `snapshotRowByIdentity`), resurrecting peer-deleted writer-unchanged
+   rows. Probe uniquely held `a` beside duplicated `b` (and unidentifiable or non-array collection presence),
+   paired with truly absent `a` and unknown-snapshot controls, plus the real `createAutomergeStorage` +
+   deduplicating `fromCrdt` capture route; reverting to `identifyRows(presenceRows, identify)` must fail
+   `reconcileCrdtSlot.spec.ts` and `createAutomergeStorage.committedWritePresence.spec.ts`.
 4. **Captured root and project identity must survive every wait (#5517, #5556, #5849, #5091, #5789, #5780).** Failure:
    an await, queue or deferred effect resumes against a replacement project reusing IDs, or trusts the optimistic
    projection over the committed root. Probe: capture the root at entry, hold the real snapshot wait, queue, effect or

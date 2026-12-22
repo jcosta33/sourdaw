@@ -531,15 +531,11 @@ function reconcileCollection(input: ReconcileCollectionInput): void {
     const desiredIdentitySet = new Set(desiredIdentities);
     const baseRowByIdentity = rowsByIdentity(baseRows, baseIdentities);
 
-    // The snapshot's rows, indexed the same way. A collection is a seed
-    // witness only where the snapshot could actually be read row by row; a
-    // snapshot shaped differently from the store's own wire form reads as
-    // though it held nothing, which lands the seed.
-    const presenceRows = Array.isArray(presence) ? presence : null;
-    const snapshotRowByIdentity = rowsByIdentity(
-        presenceRows,
-        presenceRows ? identifyRows(presenceRows, identify) : null
-    );
+    // Index captured rows without discarding uniquely identifiable members when
+    // another row in the snapshot is duplicated or unidentifiable (#6883).
+    // Ambiguous, unidentifiable, or non-array snapshots stay uncertain rather
+    // than reading as proven absence, so peer-deleted rows are not resurrected.
+    const capturedPresence = indexCapturedCollectionPresence(presence, identify);
 
     // Rows this actor saw and then dropped are genuine deletions. Rows it never
     // saw are another actor's, or content its own projection rejected, and are
@@ -575,10 +571,7 @@ function reconcileCollection(input: ReconcileCollectionInput): void {
         if (currentIndex === undefined) {
             continue;
         }
-        let rowPresence: unknown = snapshotRowByIdentity.get(identity);
-        if (presence === uncapturedDocumentPresence) {
-            rowPresence = uncapturedDocumentPresence;
-        }
+        const rowPresence = capturedRowPresence(capturedPresence, identity);
         reconcileChild({
             container: current,
             field: currentIndex,
@@ -600,9 +593,65 @@ function reconcileCollection(input: ReconcileCollectionInput): void {
         desiredIdentitySet,
         baseIdentitySet,
         baseRowByIdentity,
-        presence,
-        snapshotRowByIdentity,
+        capturedPresence,
     });
+}
+
+type CapturedCollectionPresence = {
+    readonly uniqueRowByIdentity: ReadonlyMap<string, unknown>;
+    readonly duplicateIdentities: ReadonlySet<string>;
+    readonly absenceProven: boolean;
+};
+
+function indexCapturedCollectionPresence(presence: unknown, identify: CrdtEntityIdentity): CapturedCollectionPresence {
+    const uniqueRowByIdentity = new Map<string, unknown>();
+    const duplicateIdentities = new Set<string>();
+    if (presence === undefined) {
+        return { uniqueRowByIdentity, duplicateIdentities, absenceProven: true };
+    }
+    if (presence === uncapturedDocumentPresence || !Array.isArray(presence)) {
+        return { uniqueRowByIdentity, duplicateIdentities, absenceProven: false };
+    }
+    let absenceProven = true;
+    for (const row of presence) {
+        if (!isUnknownRecord(row)) {
+            absenceProven = false;
+            continue;
+        }
+        const identity = identify(row);
+        if (identity === null) {
+            absenceProven = false;
+            continue;
+        }
+        if (duplicateIdentities.has(identity)) {
+            continue;
+        }
+        if (uniqueRowByIdentity.has(identity)) {
+            uniqueRowByIdentity.delete(identity);
+            duplicateIdentities.add(identity);
+            continue;
+        }
+        uniqueRowByIdentity.set(identity, row);
+    }
+    return { uniqueRowByIdentity, duplicateIdentities, absenceProven };
+}
+
+function capturedRowPresence(collectionPresence: CapturedCollectionPresence, identity: string): unknown {
+    if (collectionPresence.uniqueRowByIdentity.has(identity)) {
+        return collectionPresence.uniqueRowByIdentity.get(identity);
+    }
+    if (collectionPresence.duplicateIdentities.has(identity) || !collectionPresence.absenceProven) {
+        return uncapturedDocumentPresence;
+    }
+    return undefined;
+}
+
+function wasRowCapturedOrUncertain(collectionPresence: CapturedCollectionPresence, identity: string): boolean {
+    return (
+        !collectionPresence.absenceProven ||
+        collectionPresence.uniqueRowByIdentity.has(identity) ||
+        collectionPresence.duplicateIdentities.has(identity)
+    );
 }
 
 function indexCollection(rows: readonly unknown[], identify: CrdtEntityIdentity): Map<string, number> {
@@ -678,9 +727,7 @@ type PlaceRowsInput = {
     desiredIdentitySet: ReadonlySet<string>;
     baseIdentitySet: ReadonlySet<string>;
     baseRowByIdentity: ReadonlyMap<string, unknown>;
-    /** The snapshot's version of this collection, or the undecided sentinel. */
-    presence: unknown;
-    snapshotRowByIdentity: ReadonlyMap<string, unknown>;
+    capturedPresence: CapturedCollectionPresence;
 };
 
 /**
@@ -724,8 +771,7 @@ function placeRows(input: PlaceRowsInput): void {
         desiredIdentitySet,
         baseIdentitySet,
         baseRowByIdentity,
-        presence,
-        snapshotRowByIdentity,
+        capturedPresence,
     } = input;
 
     const writerReordered = !(
@@ -811,8 +857,7 @@ function placeRows(input: PlaceRowsInput): void {
                 currentIndexByIdentity,
                 baseIdentitySet,
                 baseRowByIdentity,
-                presence,
-                snapshotRowByIdentity,
+                capturedPresence,
             })
         ) {
             continue;
@@ -836,9 +881,7 @@ type PeerDeletedUnchangedRowInput = {
     currentIndexByIdentity: ReadonlyMap<string, number>;
     baseIdentitySet: ReadonlySet<string>;
     baseRowByIdentity: ReadonlyMap<string, unknown>;
-    /** The snapshot's version of this collection, or the undecided sentinel. */
-    presence: unknown;
-    snapshotRowByIdentity: ReadonlyMap<string, unknown>;
+    capturedPresence: CapturedCollectionPresence;
 };
 
 /**
@@ -848,21 +891,14 @@ type PeerDeletedUnchangedRowInput = {
  * this write never saw, and re-inserting the unchanged copy would resurrect
  * it — the row-membership form of the law that skips a field whose desired
  * value equals its base. The base-capture snapshot decides which absence this
- * is: a row the snapshot held stands, one the snapshot provably lacked is the
- * writer's own stranded seed and is inserted. A row the base lacks is this
- * writer's own add; a row whose content differs from its base carries this
- * writer's change. All three insert.
+ * is: a row the snapshot held, duplicated, or could not prove absent stands,
+ * while one the snapshot provably lacked is the writer's own stranded seed and
+ * is inserted. A row the base lacks is this writer's own add; a row whose
+ * content differs from its base carries this writer's change. All three insert.
  */
 function isPeerDeletedUnchangedRow(input: PeerDeletedUnchangedRowInput): boolean {
-    const {
-        desiredRow,
-        identity,
-        currentIndexByIdentity,
-        baseIdentitySet,
-        baseRowByIdentity,
-        presence,
-        snapshotRowByIdentity,
-    } = input;
+    const { desiredRow, identity, currentIndexByIdentity, baseIdentitySet, baseRowByIdentity, capturedPresence } =
+        input;
     if (currentIndexByIdentity.has(identity)) {
         return false;
     }
@@ -872,7 +908,7 @@ function isPeerDeletedUnchangedRow(input: PeerDeletedUnchangedRowInput): boolean
     if (!isSameValue(baseRowByIdentity.get(identity), desiredRow)) {
         return false;
     }
-    return presence === uncapturedDocumentPresence || snapshotRowByIdentity.has(identity);
+    return wasRowCapturedOrUncertain(capturedPresence, identity);
 }
 
 /**
