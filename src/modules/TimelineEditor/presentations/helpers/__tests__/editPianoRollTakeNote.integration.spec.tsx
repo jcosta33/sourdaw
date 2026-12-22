@@ -1251,6 +1251,68 @@ describe('selected piano roll Command callbacks', () => {
         expect(soundingRowIds()).toEqual(before);
     });
 
+    it('keeps a loosely played take chord before the end of its region', async () => {
+        const loose = chordRows(['x', 'y'], [60, 67], 8.96).map((note, index) => ({
+            ...note,
+            startBeat: index === 0 ? 8.96 : 8.99,
+        }));
+        setSourceNotes('source', loose);
+        const projection = projectPianoRollTakeNotes(
+            { id: 'clip', startBeat: 0, endBeat: 4 },
+            'track',
+            takeLaneStore.value
+        );
+        renderTakeMenu(projection, new Set(projection.notes.map((note) => note.id)), 1);
+
+        fireEvent.click(screen.getByText('↑ Up'));
+
+        await expectTakeStarts(0, [8.96, 8.995]);
+        expect(takeStarts(0)[0]).toBe(8.96);
+    });
+
+    it('does not strum notes of two takes as one chord across their region boundary', async () => {
+        const lane = takeLaneStore.value?.lanes[0];
+        if (!lane) {
+            throw new Error('Expected take lane');
+        }
+        takeLaneStore.set({
+            lanes: [
+                {
+                    ...lane,
+                    activeCompRegions: [
+                        { startBeat: 0, endBeat: 4, takeId: 'selected' },
+                        { startBeat: 4, endBeat: 8, takeId: 'unselected' },
+                    ],
+                    takes: lane.takes.map((take) => {
+                        const sourceClipId = take.id === 'selected' ? 'source' : 'other-source';
+                        const midiSource = take.midiSource && { ...take.midiSource, sourceClipId };
+                        return { ...take, clipId: 'clip', recordingPassIndex: undefined, midiSource };
+                    }),
+                },
+            ],
+        });
+        setSourceNotes('source', chordRows(['x'], [60], 8.97));
+        setSourceNotes('other-source', chordRows(['y'], [67], 5));
+        const before = structuredClone(rows());
+        const projection = projectPianoRollTakeNotes(
+            { id: 'clip', startBeat: 0, endBeat: 8 },
+            'track',
+            takeLaneStore.value
+        );
+        expect(projection.notes.map((note) => Math.round(note.startBeat * 100) / 100)).toEqual([3.97, 4]);
+
+        const completed = await transformPianoRollTakeNotes(
+            projection,
+            'clip',
+            new Set(projection.notes.map((note) => note.id)),
+            { kind: 'strum', direction: 'up', amount: 0.04 },
+            'Strum MIDI take notes up'
+        );
+
+        expect(completed).toBe(true);
+        expect(rows()).toEqual(before);
+    });
+
     it('leaves a base note held through a covered window and keeps the gap chord on its onset', async () => {
         mixedGapProjection();
         const gapRows = [

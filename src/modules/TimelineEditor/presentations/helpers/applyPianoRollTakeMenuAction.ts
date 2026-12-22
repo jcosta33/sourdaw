@@ -21,7 +21,7 @@ type BaseGapPianoRollNoteOwner = NonNullable<ReturnType<PianoRollTakeNotes['base
 type MenuTransform = Parameters<typeof projectMidiNoteMenuTransform>[1];
 type StrumTransform = Extract<MenuTransform, { kind: 'strum' }>;
 /** A take strum finds each chord's end on its owner, so its caller names none. */
-type TakeNoteTransform = Exclude<MenuTransform, StrumTransform> | Omit<StrumTransform, 'endBeatAt'>;
+type TakeNoteTransform = Exclude<MenuTransform, StrumTransform> | Omit<StrumTransform, 'soundingEndBeats'>;
 
 function originalKey(owner: FrozenPianoRollNoteOwner): string {
     return JSON.stringify([owner.sourceClipId, owner.row.id]);
@@ -126,7 +126,7 @@ function strumTakeNotes(
     projection: PianoRollTakeNotes,
     clipId: string,
     selectedNoteIds: ReadonlySet<string>,
-    transform: Omit<StrumTransform, 'endBeatAt'>
+    transform: Omit<StrumTransform, 'soundingEndBeats'>
 ): (RowAction | BaseRowAction)[] {
     const takeStarts = startOwnersByRow(projection.notes, projection.ownersByViewId, originalKey);
     const baseStarts = startOwnersByRow(projection.baseNotes, projection.baseOwnersByViewId, (owner) => owner.row.id);
@@ -146,16 +146,15 @@ function strumTakeNotes(
                 return [];
             }
             const action = (startBeat: number) => baseRowAction(clipId, selected.row, { ...selected.row, startBeat });
-            // Base gaps share one span: a chord's end then follows its onset, wherever the loop cuts.
+            // Base gaps share one span, so a chord stays whole where its notes are cut at different beats.
             return [{ owner, action, span: 'base' }];
         }),
     ];
     const spans = Map.groupBy(views, (view) => view.span);
     return [...spans.values()].flatMap((span) => {
         const displayed = span.map(({ owner }) => ({ ...owner.row, startBeat: owner.displayedStartBeat }));
-        const endBeatAt = (chordOnsetBeat: number) =>
-            span.find(({ owner }) => owner.displayedStartBeat === chordOnsetBeat)?.owner.soundingEndBeat ?? Infinity;
-        const strummed = projectMidiNoteMenuTransform(displayed, { ...transform, endBeatAt });
+        const soundingEndBeats = span.map(({ owner }) => owner.soundingEndBeat);
+        const strummed = projectMidiNoteMenuTransform(displayed, { ...transform, soundingEndBeats });
         return span.map(({ owner, action }, index) => {
             const delay = (strummed[index]?.startBeat ?? owner.displayedStartBeat) - owner.displayedStartBeat;
             return action(owner.row.startBeat + delay);

@@ -11,9 +11,13 @@ const progression = [
 
 function delaysOf(
     notes: readonly { pitch: number; startBeat: number }[],
-    { direction = 'up', amount = 0.04, end = 16 }: { direction?: 'up' | 'down'; amount?: number; end?: number } = {}
+    {
+        direction = 'up',
+        amount = 0.04,
+        soundingEndBeats = notes.map(() => 16),
+    }: { direction?: 'up' | 'down'; amount?: number; soundingEndBeats?: number[] } = {}
 ): number[] {
-    return strumMidiNotes({ notes, direction, amount, endBeatAt: () => end });
+    return strumMidiNotes({ notes, direction, amount, soundingEndBeats });
 }
 
 describe('strumMidiNotes', () => {
@@ -52,18 +56,21 @@ describe('strumMidiNotes', () => {
                 { pitch: 60, startBeat: 16 },
                 { pitch: 64, startBeat: 16 },
             ],
-            { amount: 0.04 }
+            { amount: 0.04, soundingEndBeats: [Infinity, Infinity] }
         );
 
         expect(delays).toEqual([0, 0.04]);
     });
 
-    it('ignores a note already past the end when sizing a chord that straddles it', () => {
-        const delays = delaysOf([
-            { pitch: 60, startBeat: 15.98 },
-            { pitch: 64, startBeat: 15.98 },
-            { pitch: 67, startBeat: 16.01 },
-        ]);
+    it('sizes a chord that straddles the end by each note’s own end', () => {
+        const delays = delaysOf(
+            [
+                { pitch: 60, startBeat: 15.98 },
+                { pitch: 64, startBeat: 15.98 },
+                { pitch: 67, startBeat: 16.01 },
+            ],
+            { soundingEndBeats: [16, 16, Infinity] }
+        );
 
         expect(delays[0]).toBe(0);
         expect(delays[1]).toBeCloseTo(0.01, 9);

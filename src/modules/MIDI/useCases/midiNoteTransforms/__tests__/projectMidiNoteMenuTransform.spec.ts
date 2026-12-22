@@ -34,7 +34,7 @@ describe('projectMidiNoteMenuTransform', () => {
             kind: 'strum',
             direction: 'up',
             amount: 0.04,
-            endBeatAt: () => 4,
+            soundingEndBeats: [4, 4],
         });
 
         expect(result[0]).toEqual(chord[0]);

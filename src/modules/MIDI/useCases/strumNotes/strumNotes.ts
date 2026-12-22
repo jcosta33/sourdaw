@@ -33,7 +33,7 @@ export function strumNotes(
         notes: targetNotes,
         direction,
         amount: strumAmount,
-        endBeatAt: (onsetBeat) => resolveClipSoundingEndBeat(clip, onsetBeat, coveredWindows),
+        soundingEndBeats: targetNotes.map((note) => resolveClipSoundingEndBeat(clip, note.startBeat, coveredWindows)),
     });
     if (delays.every((delay) => delay === 0)) {
         return null;

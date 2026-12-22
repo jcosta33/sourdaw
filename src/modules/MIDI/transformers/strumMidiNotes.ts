@@ -7,15 +7,20 @@ type StrumMidiNotesInput = {
     readonly notes: readonly StrumNote[];
     readonly direction: 'up' | 'down';
     readonly amount: number;
-    /** Where the material holding a chord onset stops sounding, in the notes' own coordinates. */
-    readonly endBeatAt: (chordOnsetBeat: number) => number;
+    /** Where each note stops sounding, aligned with `notes` and in their coordinates. */
+    readonly soundingEndBeats: readonly number[];
 };
 
-type ChordNote = StrumNote & { readonly index: number };
+type ChordNote = StrumNote & { readonly index: number; readonly endBeat: number };
 
-function groupChords(notes: readonly StrumNote[]): ChordNote[][] {
+function groupChords(notes: readonly StrumNote[], soundingEndBeats: readonly number[]): ChordNote[][] {
     const byStart = notes
-        .map(({ startBeat, pitch }, index) => ({ startBeat, pitch, index }))
+        .map(({ startBeat, pitch }, index) => ({
+            startBeat,
+            pitch,
+            index,
+            endBeat: soundingEndBeats[index] ?? Infinity,
+        }))
         .toSorted((first, second) => first.startBeat - second.startBeat);
     const chords: ChordNote[][] = [];
     let previousStartBeat = -Infinity;
@@ -31,23 +36,22 @@ function groupChords(notes: readonly StrumNote[]): ChordNote[][] {
     return chords;
 }
 
-/** The chord's step, shrunk so that no note sounding before the end is delayed to or past it. */
-function chordStep(chord: readonly ChordNote[], amount: number, endBeat: number): number {
+/** The chord's step, shrunk so that no note is delayed to or past its own end. */
+function chordStep(chord: readonly ChordNote[], amount: number): number {
     const limits = chord.flatMap((note, position) =>
-        position > 0 && note.startBeat < endBeat ? [(endBeat - note.startBeat) / (position + 1)] : []
+        position > 0 ? [(note.endBeat - note.startBeat) / (position + 1)] : []
     );
     return Math.min(amount, ...limits);
 }
 
 /** The delay in beats for each note, aligned with `notes` so that repeated ids cannot collide. */
-export function strumMidiNotes({ notes, direction, amount, endBeatAt }: StrumMidiNotesInput): number[] {
+export function strumMidiNotes({ notes, direction, amount, soundingEndBeats }: StrumMidiNotesInput): number[] {
     const delays = notes.map(() => 0);
-    for (const chord of groupChords(notes)) {
-        const onsetBeat = Math.min(...chord.map((note) => note.startBeat));
+    for (const chord of groupChords(notes, soundingEndBeats)) {
         const ordered = chord.toSorted((first, second) =>
             direction === 'up' ? first.pitch - second.pitch : second.pitch - first.pitch
         );
-        const step = chordStep(ordered, amount, endBeatAt(onsetBeat));
+        const step = chordStep(ordered, amount);
         for (const [position, note] of ordered.entries()) {
             delays[note.index] = position * step;
         }
