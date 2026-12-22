@@ -193,6 +193,14 @@ function isSchedulerWorkerTick(value: unknown, receivedAtMs: number): value is S
  */
 const REEMIT_EPSILON_BEATS = 0.0001;
 
+function resolveClosedMidiPassIndex(boundary: { planned?: boolean; laterClosedPasses?: number }): number {
+    const countedPasses = playheadWrapCountRef.current - activeRecordingRef.startWrapCount;
+    if (boundary.planned) {
+        return countedPasses;
+    }
+    return countedPasses - 1 - (boundary.laterClosedPasses ?? 0);
+}
+
 function applyMidiPassIdentity(input: {
     stagedTake: Parameters<typeof stageRecordingTake>[0];
     lane:
@@ -207,13 +215,10 @@ function applyMidiPassIdentity(input: {
     // a late wrap, or a jump), so the wrap count names the closed pass
     // less any later passes closed on the same tick. If a pass take
     // already exists for that index, retime it instead of doubling it.
-    const countedPasses = playheadWrapCountRef.current - activeRecordingRef.startWrapCount;
     // A late wrap that crossed several seams counted them all before
     // staging its passes in order, so the earlier ones close the
     // passes before the last counted.
-    const closedPassIndex = input.boundary.planned
-        ? countedPasses
-        : countedPasses - 1 - (input.boundary.laterClosedPasses ?? 0);
+    const closedPassIndex = resolveClosedMidiPassIndex(input.boundary);
     const stagedPassTake = input.lane?.takes.find(
         (take) =>
             take.clipId === input.clipId &&

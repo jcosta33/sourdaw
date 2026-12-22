@@ -296,6 +296,13 @@ function isCatchUpMidiClip(clip: Clip, clipIds: readonly string[]): boolean {
     return clip.type === 'midi' && clipIds.includes(clip.id) && recordingPassTiming.isCurrent(clip.id, clip.type);
 }
 
+function findMidiTrackLane(trackId: string, kind: string): TakeLane | undefined {
+    if (kind !== 'midi') {
+        return undefined;
+    }
+    return takeLaneStore.value?.lanes.find((candidate) => candidate.trackId === trackId);
+}
+
 function catchUpSoundedMidiPasses(input: {
     clipIds: readonly string[];
     tracks: NonNullable<ReturnType<typeof getTrackState>>['tracks'];
@@ -313,10 +320,7 @@ function catchUpSoundedMidiPasses(input: {
         return;
     }
     for (const track of input.tracks) {
-        const lane =
-            track.kind === 'midi'
-                ? takeLaneStore.value?.lanes.find((candidate) => candidate.trackId === track.id)
-                : undefined;
+        const lane = findMidiTrackLane(track.id, track.kind);
         if (!lane) {
             continue;
         }
