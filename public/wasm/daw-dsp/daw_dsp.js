@@ -2168,13 +2168,6 @@ export class ProofInstance {
     /**
      * @returns {number}
      */
-    get_ab_gain_offset() {
-        const ret = wasm.proofinstance_get_ab_gain_offset(this.__wbg_ptr);
-        return ret;
-    }
-    /**
-     * @returns {number}
-     */
     get_correlation() {
         const ret = wasm.proofinstance_get_correlation(this.__wbg_ptr);
         return ret;

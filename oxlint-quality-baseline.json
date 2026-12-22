@@ -5462,11 +5462,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/handlers/track/groupTracks.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/handlers/track/handleClearMidiOutput.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 2

@@ -109,6 +109,7 @@ export const IrBrowser = ({ onFileDrop, onIrLoaded }: IrBrowserProps): ReactElem
     return (
         <Stack gap={1}>
             <span className="text-[8px] text-muted-foreground/50 uppercase tracking-wider">Impulse Response</span>
+            <span className="text-[10px] text-muted-foreground">Preview only — does not affect the sound.</span>
             <Row wrap gap={1}>
                 <DawPluginChip caps={false} onClick={() => fileInputRef.current?.click()}>
                     Choose impulse response

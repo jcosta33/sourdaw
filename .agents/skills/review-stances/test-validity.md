@@ -211,7 +211,15 @@ src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts` and
    the cold SDK span exceeds the relative allowance. Match observer long tasks to exactly one
    qualified trace task and keep the full 100 ms frame-gap predicate.
    Save-only checkpoints (#6240): `ai-request-authority.md` probe 7.
-   (#4068, #805, #5199, #4987, #2078, #4897, #5209, #4986, #2055, #5858, #2079, #4128, #5274, #4630, #939, #6240)
+   In `#5656` (`400cf9c872`) / `#5680`, the original nested-container positive fixture
+   (`time="8" duration="8" loopStart="0" loopEnd="8"`) used integer zero-offset bounds and never
+   challenged the strict decimal loop-end comparison inside `nestedTimingIsAffine`. Restoring the
+   strict `>` comparison must fail
+   `keeps a decimal one-pass nested container and its child while omitting a genuinely repeating container`
+   and the decimal `duration`, `seconds`, and mixed-unit variants of `preserves a decimal one-pass nested container for $label` in
+   `src/modules/DawInterchange/useCases/__tests__/parseProjectXml.spec.ts`. Historical raw private
+   reviewer prompts are not preserved in the public record; do not infer them.
+   (#4068, #805, #5199, #4987, #2078, #4897, #5209, #4986, #2055, #5858, #2079, #4128, #5274, #4630, #939, #6240, #5656, #5680)
 
 8. **A spec or report diff launders behavior or strands its sites.**
    Probe: for a spec-only red-to-green diff, read the product code each hunk observes and decide stale
