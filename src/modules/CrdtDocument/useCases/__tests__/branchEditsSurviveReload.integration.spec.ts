@@ -1821,6 +1821,26 @@ describe('branch edits across a reload', () => {
         expect(notifyUser).not.toHaveBeenCalled();
     });
 
+    it('hands a failed lock request to its caller, then requests again with no late busy notice', async () => {
+        const manager = createControlledLockManager();
+        const { page, featureId } = await saveEditOnForkedBranch({ locks: manager.locks });
+        const failure = new DOMException('The lock request was aborted', 'AbortError');
+        const request = vi.spyOn(manager.locks, 'request').mockImplementationOnce(() => Promise.reject(failure));
+        notifyUser.mockClear();
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+        await expect(page.switchBranch('main')).rejects.toBe(failure);
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect(request.mock.calls[0]?.[0]).toBe(BRANCH_TRANSITION_LOCK_NAME);
+        expect(notifyUser).not.toHaveBeenCalled();
+        expect(page.branchState().activeBranchId).toBe(featureId);
+        const requested = manager.nextRequest(BRANCH_TRANSITION_LOCK_NAME);
+        await page.switchBranch('main');
+        await requested;
+        expect(page.branchState().activeBranchId).toBe('main');
+    });
+
     it('stores neither lineage nor documents while the list cannot be read', async () => {
         const { page: writer } = await saveEditOnForkedBranch();
         await writer.commitBranchList({ ...writer.branchState(), activeBranchId: 'main' });

@@ -1,4 +1,4 @@
-import { change, init, save } from '@automerge/automerge';
+import { change, init } from '@automerge/automerge';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
