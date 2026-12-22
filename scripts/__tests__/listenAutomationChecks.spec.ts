@@ -286,7 +286,7 @@ describe('step in level', () => {
         expect(result.message).toContain('failed: offset');
     });
 
-    /** A ramp from 1 to 2 lasting `length` seconds, centred on beat 4. */
+    /** A ramp from 1 to 2 lasting `length` seconds, centred on beat 2.8. */
     const shortRamp = (length: number) => (seconds: number) =>
         1 + Math.min(1, Math.max(0, (seconds - 2) / length + 0.5));
 
@@ -356,6 +356,7 @@ describe('beat windows on a capture', () => {
         const signal = noise(4, 0.02, 3);
         signal[secondsToSample(0.5)] = 0.9;
         signal[secondsToSample(2.5)] = 0.9;
+        signal[secondsToSample(3.5)] = 0.9;
 
         const result = judge([signal], {
             kind: 'report',
@@ -369,6 +370,7 @@ describe('beat windows on a capture', () => {
         expect(result.message).toContain('1 discontinuity(ies)');
         expect(result.message).toContain('2.500 s');
         expect(result.message).not.toContain('0.500 s (');
+        expect(result.message).not.toContain('3.500 s (');
         expect(result.timestamps).toHaveLength(1);
     });
 });
@@ -452,6 +454,21 @@ describe('a constant offset is not sound', () => {
 
     it('passes a real step carrying a constant DC offset', () => {
         const signal = Float32Array.from(shaped(tone(), stepGain(2)), (value) => value + 0.1);
+
+        const result = judge([signal], {
+            ...STEP,
+            metric: 'levelDb',
+            expected: 6.02,
+            tolerance: 0.3,
+            maxOffsetMs: 30,
+        });
+
+        expect(result.status).toBe('pass');
+    });
+
+    it('places a quiet step on an offset far louder than it', () => {
+        const quiet = shaped(sine(4, 440, 0.01), stepGain(2));
+        const signal = Float32Array.from(quiet, (value) => value + 0.2);
 
         const result = judge([signal], {
             ...STEP,
