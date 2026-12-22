@@ -287,6 +287,12 @@ async function liveSession(
         if (failure !== null) {
             record.failure = failure;
         }
+        // The output is settled: a run killed during analysis must not leave run.json saying it is held.
+        try {
+            writeRunRecord(runDir, record);
+        } catch (error) {
+            record.failure ??= describeError(error);
+        }
     } catch (error) {
         record.failure = describeError(error);
     } finally {
@@ -357,7 +363,7 @@ function treeMayBeAlive(record: RunRecord): boolean {
 export function describeProblems(record: RunRecord): string | null {
     const trip = record.watchdog;
     if (trip === null) {
-        return describeOtherProblems(record);
+        return describeRunProblems(record);
     }
     if (record.deviceRestore === null && outputStopOf(record) === null) {
         return trip.message;
@@ -370,9 +376,25 @@ function describeSettledOutput(record: RunRecord): string {
     if (outputOutcomeOf(record) === 'restored') {
         return `The end-of-run settle restored the default output (read back "${String(record.deviceRestore?.readBack ?? null)}").`;
     }
-    const text = describeOtherProblems(record) ?? `the default output was left on ${BLACKHOLE_DEVICE}`;
-    // The trip note is appended as a new sentence, so this one must end in terminal punctuation.
+    return asSentence(describeRunProblems(record) ?? `the default output was left on ${BLACKHOLE_DEVICE}`);
+}
+
+/** Another sentence follows, so this one must end in terminal punctuation. */
+function asSentence(text: string): string {
     return /[.!?]$/u.test(text) ? text : `${text}.`;
+}
+
+/** The run's cause, plus a restore that did not read back, which no earlier cause may hide. */
+function describeRunProblems(record: RunRecord): string | null {
+    const cause = describeOtherProblems(record);
+    if (outputOutcomeOf(record) !== 'restore-failed') {
+        return cause;
+    }
+    const restore = `the default output was not restored; the pending-restore record stays, so run \`${RESTORE_COMMAND}\` or reset it by hand.`;
+    if (cause === null) {
+        return restore;
+    }
+    return `${asSentence(cause)} ${restore.charAt(0).toUpperCase()}${restore.slice(1)}`;
 }
 
 function describeOtherProblems(record: RunRecord): string | null {
@@ -399,9 +421,6 @@ function describeOtherProblems(record: RunRecord): string | null {
     }
     if (registry !== null && registry.problemCount > 0) {
         return `real application locations changed (${registry.problemCount}): ${registry.problems.join('; ')}`;
-    }
-    if (record.deviceRestore !== null && !record.deviceRestore.ok) {
-        return `the default output was not restored; the pending-restore record stays, so run \`${RESTORE_COMMAND}\` or reset it by hand.`;
     }
     const broken = record.analyses.find((analysis) => analysis.error !== null);
     if (broken !== undefined) {

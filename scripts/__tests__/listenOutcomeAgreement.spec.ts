@@ -74,7 +74,8 @@ const REFUSED_AUDIBLE =
 const REFUSED_NO_RECORD =
     'The default output is already BlackHole 2ch and no pending-restore record says what to restore. Set the real output device by hand (`pnpm listen:restore` has nothing to restore), then run again.';
 
-type Row = { name: string; cls: OutputOutcome; build: () => RunRecord };
+/** `cause` is what the failure text must still say about why the run failed, beside the outcome. */
+type Row = { name: string; cls: OutputOutcome; build: () => RunRecord; cause?: RegExp };
 
 /** Every outcome that ends a run, built the way the runner would leave the record. */
 const ROWS: Row[] = [
@@ -267,6 +268,42 @@ const ROWS: Row[] = [
                 exitCode: 2,
             }),
     },
+    {
+        name: 'failed restore after a drive failure',
+        cls: 'restore-failed',
+        build: () =>
+            Object.assign(newRecord(), {
+                appTree: GONE,
+                deviceRestore: RESTORE_FAILED,
+                failure: 'the export dialog never closed',
+                exitCode: 2,
+            }),
+        cause: /^the export dialog never closed\. The default output was not restored;/u,
+    },
+    {
+        name: 'failed restore after a progress failure',
+        cls: 'restore-failed',
+        build: () =>
+            Object.assign(newRecord(), {
+                appTree: GONE,
+                deviceRestore: RESTORE_FAILED,
+                failure: 'progress.log could not be appended.',
+                exitCode: 2,
+            }),
+        cause: /^progress\.log could not be appended\. The default output was not restored;/u,
+    },
+    {
+        name: 'watchdog held, drive failure, settle restore failed',
+        cls: 'restore-failed',
+        build: () =>
+            Object.assign(withTrip(newRecord(), true, TRIP_HELD), {
+                appTree: GONE,
+                deviceRestore: RESTORE_FAILED,
+                failure: 'the export dialog never closed',
+                exitCode: 2,
+            }),
+        cause: /^the export dialog never closed\. The default output was not restored;/u,
+    },
 ];
 
 /** An outcome that does not stop the batch prints no headline. */
@@ -335,7 +372,7 @@ describe('every outcome reads the same on the batch headline, summary.md and run
         return errors.join('\n');
     }
 
-    it.each(ROWS)('$name', async ({ cls, build }) => {
+    it.each(ROWS)('$name', async ({ cls, build, cause }) => {
         const record = build();
         const expected = EXPECTED[cls];
         const headline = await headlineOf(record);
@@ -355,6 +392,8 @@ describe('every outcome reads the same on the batch headline, summary.md and run
         expect(line).not.toMatch(expected.forbidden);
         expect(failure ?? '').toMatch(expected.failure);
         expect(failure ?? '').not.toMatch(expected.forbidden);
+        // A row with no cause of its own matches any text.
+        expect(failure ?? '').toMatch(cause ?? /^/u);
         // A tripped watchdog is named as its own sentence, with the observed output, after a full stop.
         expect(failure ?? '').toMatch(tripSentence(record));
         expect(failure ?? '').not.toMatch(/[^.] The output watchdog tripped/u);
