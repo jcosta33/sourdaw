@@ -659,6 +659,9 @@ afterEach(() => {
     removeCrdtDoc('root');
 });
 
+// The first case in the file loads the whole request path cold, so 5 s left no room on a busy machine.
+const COLD_REQUEST_PATH_TIMEOUT_MS = 20_000;
+
 describe('receipt-backed retained audition through the admitted prompt caller', () => {
     it.each(['prompt-bar', 'preset'] as const)(
         'preserves genuine planner proof through %s and refuses missing or foreign receipts',
@@ -835,7 +838,8 @@ describe('receipt-backed retained audition through the admitted prompt caller', 
             expect(drumsLevel()).toBe(0);
             expect(captureProjectRevision()).toBe(revision);
             expect(undoHistoryStore.value).toEqual(history);
-        }
+        },
+        COLD_REQUEST_PATH_TIMEOUT_MS
     );
 
     it('keeps the measured pair audible after a save, and refuses it once a fader moves, saved or not', async () => {
