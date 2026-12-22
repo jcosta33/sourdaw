@@ -461,3 +461,78 @@ describe('StepPatternEditor — add step button', () => {
         expect(onLengthChange).toHaveBeenCalledWith(3);
     });
 });
+
+describe('StepPatternEditor — note selector and step type controls', () => {
+    it('renders the note selector with legible sizing, full-opacity muted foreground, usable target, and cycles next → previous', () => {
+        const onStepChange = vi.fn();
+        renderEditor([makeStep({ noteSelector: { type: 'next' } })], { onStepChange });
+
+        const selector = screen.getByRole('button', { name: 'Step 1 note selector' });
+        expect(selector).toHaveTextContent('→');
+        expect(selector.querySelector('.text-nano')).not.toBeNull();
+        expect(selector.className).toContain('text-muted-foreground');
+        expect(selector.className).not.toContain('text-[6px]');
+        expect(selector.className).not.toContain('text-muted-foreground/50');
+        expect(selector.className).not.toContain('text-muted-foreground/40');
+        expect(selector.className).toContain('min-h-6');
+        expect(selector.className).toContain('w-full');
+
+        fireEvent.click(selector);
+        expect(onStepChange).toHaveBeenCalledWith(0, expect.objectContaining({ noteSelector: { type: 'previous' } }));
+    });
+
+    it('renders the step type button with legible sizing, full-opacity muted foreground, usable target, and cycles note → rest', () => {
+        const onStepChange = vi.fn();
+        renderEditor([makeStep({ stepType: 'note' }), makeStep({ stepType: 'note' })], {
+            currentStep: 1,
+            onStepChange,
+        });
+
+        const step1Type = screen.getByRole('button', { name: 'Step 1 type' });
+        expect(step1Type).toHaveTextContent('1');
+        expect(step1Type).toHaveTextContent('♪');
+        expect(step1Type.querySelectorAll('.text-nano')).toHaveLength(2);
+        expect(step1Type.className).toContain('text-muted-foreground');
+        expect(step1Type.className).not.toContain('text-[6px]');
+        expect(step1Type.className).not.toContain('text-muted-foreground/40');
+        expect(step1Type.className).toContain('min-h-6');
+        expect(step1Type.className).toContain('w-full');
+
+        const step2Type = screen.getByRole('button', { name: 'Step 2 type' });
+        expect(step2Type.className).toContain('text-[var(--color-accent-peach)]');
+
+        fireEvent.click(step1Type);
+        expect(onStepChange).toHaveBeenCalledWith(0, expect.objectContaining({ stepType: 'rest' }));
+    });
+
+    it('dims only the velocity bar on a disabled step while keeping note selector and step type legible and clickable', () => {
+        const onStepChange = vi.fn();
+        renderEditor([makeStep({ active: false, noteSelector: { type: 'next' }, stepType: 'note' })], {
+            onStepChange,
+        });
+
+        const selector = screen.getByRole('button', { name: 'Step 1 note selector' });
+        const stepType = screen.getByRole('button', { name: 'Step 1 type' });
+        const velocityBar = screen.getByRole('button', { name: 'Step 1' });
+
+        expect(velocityBar.style.opacity).toBe('0.2');
+
+        let ancestor: HTMLElement | null = selector;
+        while (ancestor) {
+            expect(ancestor.style.opacity).not.toBe('0.2');
+            ancestor = ancestor.parentElement;
+        }
+
+        ancestor = stepType;
+        while (ancestor) {
+            expect(ancestor.style.opacity).not.toBe('0.2');
+            ancestor = ancestor.parentElement;
+        }
+
+        fireEvent.click(selector);
+        expect(onStepChange).toHaveBeenCalledWith(0, expect.objectContaining({ noteSelector: { type: 'previous' } }));
+
+        fireEvent.click(stepType);
+        expect(onStepChange).toHaveBeenCalledWith(0, expect.objectContaining({ stepType: 'rest' }));
+    });
+});
