@@ -14,6 +14,7 @@ import { captureActiveBranchReference } from '../captureActiveBranchReference';
 import { whenProjectLoadsSettled } from '../inFlightProjectLoads';
 
 import { branchSwitchTransport } from './branchSwitchTransport';
+import { getBranchBackingDocId } from './getBranchBackingDocId';
 import { runBranchLineageTransition } from './runBranchLineageTransition';
 import { runInBranchTransitionLock } from './runInBranchTransitionLock';
 import { saveActiveBranchSnapshot } from './saveActiveBranchSnapshot';
@@ -162,8 +163,7 @@ async function switchAsPlanned(branchId: string): Promise<void> {
         throw createBranchError(`Branch document not found: ${branch.rootDocId}`);
     }
 
-    const outgoingDocId =
-        activeBranch.rootDocId === DOC_PREFIX_ROOT ? `branch_${activeBranch.branchId}` : activeBranch.rootDocId;
+    const outgoingDocId = getBranchBackingDocId(activeBranch);
     // `apply()` below clears undo history. Recovery may restore these snapshots or
     // reload a different durable lineage, so retain both witnesses and reinstall
     // outgoing undo only when recovered branch/document truth matches exactly.

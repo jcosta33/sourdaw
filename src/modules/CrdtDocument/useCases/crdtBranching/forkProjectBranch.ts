@@ -8,6 +8,7 @@ import { automergeRepository } from '../../repositories/automergeRepository';
 import { branchStore, type BranchRecord } from '../../stores/branchStore';
 import { whenProjectLoadsSettled } from '../inFlightProjectLoads';
 
+import { getBranchBackingDocId } from './getBranchBackingDocId';
 import { runBranchLineageTransition } from './runBranchLineageTransition';
 import { runInBranchTransitionLock } from './runInBranchTransitionLock';
 import { saveActiveBranchSnapshot } from './saveActiveBranchSnapshot';
@@ -43,8 +44,7 @@ function forkActiveBranch(name: string, note: string): Promise<string> {
     if (!activeBranch) {
         throw createBranchError(`Active branch not found: ${state.activeBranchId}`);
     }
-    const sourceBackingDocId =
-        activeBranch.rootDocId === DOC_PREFIX_ROOT ? `branch_${activeBranch.branchId}` : activeBranch.rootDocId;
+    const sourceBackingDocId = getBranchBackingDocId(activeBranch);
 
     const forkedDoc = cloneDoc(sourceDoc);
     return runBranchLineageTransition({
