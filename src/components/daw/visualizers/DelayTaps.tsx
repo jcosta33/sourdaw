@@ -57,13 +57,15 @@ const readDelayTapsPalette = (): DelayTapsPalette => ({
     dryBarColor: resolveToken('--color-meter-peakHold', 'rgba(255, 255, 255, 0.4)'),
 });
 
-const traceDecayEnvelope = (
-    ctx: CanvasRenderingContext2D,
-    layout: DelayTapsLayout,
-    time: number,
-    feedback: number,
-    mix: number
-): void => {
+type DelayTapsRenderParams = {
+    layout: DelayTapsLayout;
+    time: number;
+    feedback: number;
+    mix: number;
+};
+
+const traceDecayEnvelope = (ctx: CanvasRenderingContext2D, params: DelayTapsRenderParams): void => {
+    const { layout, time, feedback, mix } = params;
     const { pad, plotW, plotH, maxTaps, totalDuration, barWidth } = layout;
     ctx.beginPath();
     ctx.moveTo(pad + barWidth, pad + plotH - mix * plotH);
@@ -81,12 +83,9 @@ const traceDecayEnvelope = (
 
 const drawDelayTapsBars = (
     ctx: CanvasRenderingContext2D,
-    layout: DelayTapsLayout,
-    time: number,
-    feedback: number,
-    mix: number,
-    accentCyan: string
+    params: DelayTapsRenderParams & { accentCyan: string }
 ): void => {
+    const { layout, time, feedback, mix, accentCyan } = params;
     const { pad, plotW, plotH, maxTaps, totalDuration, barWidth } = layout;
     for (let tap = 1; tap <= maxTaps; tap++) {
         const amplitude = mix * feedback ** (tap - 1);
@@ -163,15 +162,16 @@ const drawDelayTaps = (
     ctx.textAlign = 'center';
     ctx.fillText('D', pad + barWidth / 2, pad + plotH - dryBarH - 2);
 
-    drawDelayTapsBars(ctx, layout, time, feedback, mix, palette.accentCyan);
+    const renderParams: DelayTapsRenderParams = { layout, time, feedback, mix };
+    drawDelayTapsBars(ctx, { ...renderParams, accentCyan: palette.accentCyan });
 
     // Decay envelope — glow then sharp dashed line
-    traceDecayEnvelope(ctx, layout, time, feedback, mix);
+    traceDecayEnvelope(ctx, renderParams);
     ctx.strokeStyle = `${palette.accentCyan}33`;
     ctx.lineWidth = 4;
     ctx.stroke();
 
-    traceDecayEnvelope(ctx, layout, time, feedback, mix);
+    traceDecayEnvelope(ctx, renderParams);
     ctx.strokeStyle = `${palette.accentCyan}cc`;
     ctx.lineWidth = 1;
     ctx.setLineDash([2, 2]);
