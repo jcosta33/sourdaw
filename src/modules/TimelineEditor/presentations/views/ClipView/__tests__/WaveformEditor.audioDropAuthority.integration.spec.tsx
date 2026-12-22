@@ -265,7 +265,8 @@ describe('WaveformEditor audio drop authority integration', () => {
             previousAudioEngine = Container.get(AudioEngineToken);
             hadPreviousAudioEngine = true;
         } catch {
-            // AudioEngineToken is unregistered in clean test environments.
+            previousAudioEngine = undefined;
+            hadPreviousAudioEngine = false;
         }
         decodeAudioDataMock.mockReset();
         registerAudioEngine({
@@ -782,7 +783,7 @@ describe('WaveformEditor audio drop authority integration', () => {
 
         await act(async () => {
             decodeX2.reject(new Error('decode failed'));
-            await decodeX2.promise.catch(() => undefined);
+            await expect(decodeX2.promise).rejects.toThrow('decode failed');
         });
 
         await waitFor(() => {

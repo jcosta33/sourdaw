@@ -44,10 +44,12 @@ function collectReplacedClipIds(
     try {
         for (const track of state.tracks) {
             for (const clip of track.clips) {
-                const matches =
-                    expectedSource !== undefined
-                        ? clip.id === clipId
-                        : clip.id === clipId || clip.audioBufferId === clipId;
+                let matches = false;
+                if (expectedSource !== undefined) {
+                    matches = clip.id === clipId;
+                } else {
+                    matches = clip.id === clipId || clip.audioBufferId === clipId;
+                }
                 if (!matches) {
                     continue;
                 }

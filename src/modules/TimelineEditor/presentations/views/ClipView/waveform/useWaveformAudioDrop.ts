@@ -74,6 +74,71 @@ const relinkDroppedAudio = async (input: RelinkDroppedAudioInput): Promise<boole
     }
 };
 
+type ApplyDecodedWaveformAudioInput = {
+    bufferId: string;
+    clipId: string;
+    fileName: string;
+    sourceBufferId: string;
+    sourceIsMissing: boolean;
+    capturedOwner: CapturedClipSourceOwner | null;
+    isAuthorityCurrent: () => boolean;
+    isLatestDrop: () => boolean;
+    onBufferReplaced: () => void;
+};
+
+const performWaveformBufferUpdate = async (input: ApplyDecodedWaveformAudioInput): Promise<boolean | null> => {
+    if (input.sourceIsMissing) {
+        return relinkDroppedAudio({
+            sourceBufferId: input.sourceBufferId,
+            replacementBufferId: input.bufferId,
+            fileName: input.fileName,
+            isCurrent: () => input.isAuthorityCurrent() && input.isLatestDrop(),
+        });
+    }
+    if (!input.capturedOwner) {
+        discardDecodedAudioFile(input.bufferId);
+        return null;
+    }
+    return replaceClipAudioBuffer(input.clipId, input.bufferId, input.capturedOwner);
+};
+
+const applyDecodedWaveformAudio = async (input: ApplyDecodedWaveformAudioInput): Promise<void> => {
+    let committed = false;
+    try {
+        if (!input.isAuthorityCurrent() || !input.isLatestDrop()) {
+            discardDecodedAudioFile(input.bufferId);
+            return;
+        }
+        const repaired = await performWaveformBufferUpdate(input);
+        if (repaired === null) {
+            return;
+        }
+        committed = repaired;
+        if (!input.isAuthorityCurrent()) {
+            if (!repaired) {
+                discardDecodedAudioFile(input.bufferId);
+            }
+            return;
+        }
+        if (repaired) {
+            verifyAudioBufferReferences();
+            if (input.isLatestDrop()) {
+                input.onBufferReplaced();
+            }
+            return;
+        }
+        discardDecodedAudioFile(input.bufferId);
+    } catch {
+        if (committed) {
+            return;
+        }
+        discardDecodedAudioFile(input.bufferId);
+        if (input.isAuthorityCurrent() && input.isLatestDrop()) {
+            notifyUser(`Failed to replace audio with "${input.fileName}"`, 'error');
+        }
+    }
+};
+
 const importDroppedWaveformAudio = async (input: WaveformDroppedAudioInput): Promise<void> => {
     const { file, clipId, audioBufferId, isLatestDrop, onBufferReplaced } = input;
     const authority = captureArrangementMediaAuthority();
@@ -91,55 +156,17 @@ const importDroppedWaveformAudio = async (input: WaveformDroppedAudioInput): Pro
             }
             return;
         }
-        let committed = false;
-        try {
-            if (!authority.isCurrent() || !isLatestDrop()) {
-                discardDecodedAudioFile(bufferId);
-                return;
-            }
-            let repaired: boolean | null;
-            if (sourceIsMissing) {
-                repaired = await relinkDroppedAudio({
-                    sourceBufferId,
-                    replacementBufferId: bufferId,
-                    fileName: file.name,
-                    isCurrent: () => authority.isCurrent() && isLatestDrop(),
-                });
-                if (repaired === null) {
-                    return;
-                }
-            } else {
-                if (!capturedOwner) {
-                    discardDecodedAudioFile(bufferId);
-                    return;
-                }
-                repaired = replaceClipAudioBuffer(clipId, bufferId, capturedOwner);
-            }
-            if (repaired) {
-                committed = true;
-            }
-            if (!authority.isCurrent()) {
-                if (!repaired) {
-                    discardDecodedAudioFile(bufferId);
-                }
-                return;
-            }
-            if (repaired) {
-                verifyAudioBufferReferences();
-                if (isLatestDrop()) {
-                    onBufferReplaced();
-                }
-                return;
-            }
-            discardDecodedAudioFile(bufferId);
-        } catch {
-            if (!committed) {
-                discardDecodedAudioFile(bufferId);
-                if (authority.isCurrent() && isLatestDrop()) {
-                    notifyUser(`Failed to replace audio with "${file.name}"`, 'error');
-                }
-            }
-        }
+        await applyDecodedWaveformAudio({
+            bufferId,
+            clipId,
+            fileName: file.name,
+            sourceBufferId,
+            sourceIsMissing,
+            capturedOwner,
+            isAuthorityCurrent: authority.isCurrent,
+            isLatestDrop,
+            onBufferReplaced,
+        });
     } finally {
         authority.dispose();
     }
