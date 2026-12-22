@@ -235,11 +235,12 @@ function stageMissedMidiPass(input: {
     const expectedPassIndex = input.pass + 1;
     const pending = playheadClockRef.pendingLoopSeam;
     const sounded = soundedLoopSeamRef.current;
-    const matchedSeam = matchesSoundedPass(pending, expectedPassIndex)
-        ? pending
-        : matchesSoundedPass(sounded, expectedPassIndex)
-          ? sounded
-          : null;
+    let matchedSeam: { loopStart: number; loopEnd: number } | null = null;
+    if (matchesSoundedPass(pending, expectedPassIndex)) {
+        matchedSeam = pending;
+    } else if (matchesSoundedPass(sounded, expectedPassIndex)) {
+        matchedSeam = sounded;
+    }
     const startBeat = matchedSeam ? matchedSeam.loopStart : input.transportState.loopStart;
     const endBeat = matchedSeam ? matchedSeam.loopEnd : input.transportState.loopEnd;
     if (endBeat <= startBeat) {
