@@ -1,12 +1,8 @@
 import {
     type Doc,
     type Heads,
-    type Patch,
     type SyncState,
-    change,
     clone,
-    diff,
-    getConflicts,
     getHeads,
     initSyncState,
     generateSyncMessage,
@@ -29,7 +25,6 @@ import {
     readDocumentOrigins,
     persistCrdtProject,
     runCrdtPersistenceBarrier,
-    sanitizeIncomingCrdtDocument,
     waitForCrdtDocumentTransition,
     DOC_PREFIX_ROOT,
     DOC_BRANCHES,
@@ -38,6 +33,13 @@ import { readSettledProjectId, type SettledProjectIdentity } from '#/modules/Pro
 import { base64ToBytes, bytesToBase64 } from '#/utils/base64';
 
 import { type PeerId, type PeerMessage } from '../models/CollaborationTypes';
+
+import { type PeerSyncChannel, peerSyncChannel } from './peerSyncChannel';
+import { syncDocumentRules } from './syncDocumentRules';
+
+const { awaitsDependencies, channelDocument } = peerSyncChannel;
+const { bringsAnotherProjectId, haveSameHeads, protectProjectIdentity, sanitizeWithRetries, touchesActionHistory } =
+    syncDocumentRules;
 
 type PeerSyncTransport = {
     getConnectedPeerIds: () => PeerId[];
@@ -56,39 +58,6 @@ type PeerSyncTransport = {
 const DOC_PREFIX_BRANCH = 'branch_';
 
 /**
- * Top-level slot of the root document that backs the action-replay capability
- * table. `actionHistoryStore` is built with
- * `createAutomergeStorage(DOC_PREFIX_ROOT, 'actionHistory')`, and
- * `createAutomergeStorage` writes each slot as a top-level document key — so no
- * other document and no other slot can invalidate a replay capability.
- */
-const ACTION_HISTORY_SLOT = 'actionHistory';
-
-/**
- * Why sanitation gets retried at all.
- *
- * Sanitation failure is a property of the *moment*, not of the content.
- * `sanitizeIncomingCrdtDocument` can only throw out of Automerge's `save`,
- * `load` and `change`: the shape check it wraps,
- * `sanitize_action_history_state`, contains no `throw` at all and returns a
- * value for every hostile shape it is handed. So what fails here is a wasm
- * allocation during a full serialize-plus-deserialize of the entire project
- * document — a fault whose likelihood rises with project size and memory
- * pressure, and which the same bytes can survive on a later try. Closing the
- * channel on the first one let one allocation spike cost a peer for the rest
- * of the session.
- *
- * The two bounds below cover the two shapes that has:
- *
- * Attempts per delivery — the merged document is already in hand, so the
- * cheapest retry is right here. `save()` claims a buffer the size of the
- * whole document; when that claim fails the partial work is released, so a
- * second attempt runs against a heap the first one just freed. A third
- * against the same bytes in the same tick buys nothing, so two.
- */
-const SANITATION_ATTEMPTS_PER_DELIVERY = 2;
-
-/**
  * Deliveries in a row that failed every attempt, before the channel is
  * closed. Any delivery that sanitizes clears the streak, so faults separated
  * by working traffic — an isolated one now and another an hour later — never
@@ -101,55 +70,6 @@ const SANITATION_ATTEMPTS_PER_DELIVERY = 2;
  * project-sized save/load attempts before the exchange stops.
  */
 const MAX_SANITATION_FAILURES = 3;
-
-function haveSameHeads(left: readonly string[], right: readonly string[]): boolean {
-    if (left.length !== right.length) {
-        return false;
-    }
-    const sorted_left = [...left].sort();
-    const sorted_right = [...right].sort();
-    return sorted_left.every((hash, index) => hash === sorted_right[index]);
-}
-
-type TouchesActionHistoryInput = {
-    docId: string;
-    beforeHeads: Heads;
-    syncedDoc: Doc<unknown>;
-};
-
-/**
- * CC-3 — how much replay authority a received sync is allowed to invalidate.
- *
- * The previous behaviour cleared every capability and tombstone on every
- * inbound message, so a peer's unrelated edit (or an empty sync round) made
- * every history-panel revert inert for the rest of the session. Replay
- * authority can only be affected by a change to the root document's
- * `actionHistory` slot, so that is the only thing worth reacting to.
- */
-function touchesActionHistory({ docId, beforeHeads, syncedDoc }: TouchesActionHistoryInput): boolean {
-    if (docId !== DOC_PREFIX_ROOT) {
-        return false;
-    }
-
-    const after_heads = getHeads(syncedDoc);
-    if (haveSameHeads(beforeHeads, after_heads)) {
-        // A no-op sync round moved nothing.
-        return false;
-    }
-
-    let patches: Patch[];
-    try {
-        patches = diff(syncedDoc, beforeHeads, after_heads);
-    } catch (error) {
-        // The document cannot span both head sets (a peer replaced the
-        // lineage wholesale). No slot evidence is available, so reconcile
-        // conservatively against whatever history the sync leaves behind.
-        logger.warn('[AutomergeSync] Could not diff a received root sync; reconciling all replay entries', error);
-        return true;
-    }
-
-    return patches.some((patch) => patch.path[0] === ACTION_HISTORY_SLOT);
-}
 
 /**
  * Optional hooks supplied by the session layer so AutomergeSync can enforce
@@ -303,71 +223,6 @@ function toError(error: unknown): Error {
     return error instanceof Error ? error : new Error(String(error));
 }
 
-function protectProjectIdentity(document: Doc<unknown>, identity: SettledProjectIdentity | undefined): Doc<unknown> {
-    if (!identity) {
-        return document;
-    }
-    const projectMeta = (document as Doc<Record<string, unknown>>).projectMeta;
-    if (readSettledProjectId(projectMeta) === identity.projectId) {
-        return document;
-    }
-    return change(document as Doc<Record<string, unknown>>, 'Preserve host project identity', (draft) => {
-        const current = draft.projectMeta;
-        if (typeof current === 'object' && current !== null && !Array.isArray(current)) {
-            (current as Record<string, unknown>).projectId = identity.projectId;
-            delete (current as Record<string, unknown>).identityMigrationPending;
-        } else {
-            draft.projectMeta = { projectId: identity.projectId };
-        }
-    });
-}
-
-/** Every project ID the root holds, including the ones that lost a concurrent write. */
-function readProjectIdValues(document: Doc<unknown>): Set<string> {
-    const root = document as Doc<Record<string, unknown>>;
-    const winner = root.projectMeta;
-    const values = new Set<string>();
-    for (const projectMeta of [winner, ...Object.values(getConflicts(root, 'projectMeta') ?? {})]) {
-        if (typeof projectMeta !== 'object' || projectMeta === null) {
-            continue;
-        }
-        const projectId = (projectMeta as Record<string, unknown>).projectId;
-        if (typeof projectId === 'string') {
-            values.add(projectId);
-        }
-    }
-    if (typeof winner === 'object' && winner !== null) {
-        const conflicts = getConflicts(winner as Doc<Record<string, unknown>>, 'projectId') ?? {};
-        for (const projectId of Object.values(conflicts)) {
-            if (typeof projectId === 'string') {
-                values.add(projectId);
-            }
-        }
-    }
-    return values;
-}
-
-/**
- * Whether a delivery adds a project ID this node's project has never held.
- * Two projects can share their first change — a duplicate, or two built from
- * one document — and still be different songs.
- */
-function bringsAnotherProjectId(
-    before: Doc<unknown>,
-    after: Doc<unknown>,
-    identity: SettledProjectIdentity | undefined
-): boolean {
-    if (!identity) {
-        return false;
-    }
-    const held = readProjectIdValues(before);
-    if (held.size === 0) {
-        return false;
-    }
-    held.add(identity.projectId);
-    return [...readProjectIdValues(after)].some((projectId) => !held.has(projectId));
-}
-
 /**
  * Whether `docId` names a document this node is willing to host. We only
  * accept syncs for the root project doc, the session branch-metadata doc,
@@ -378,7 +233,7 @@ function isKnownDocId(docId: string): boolean {
 }
 
 // Sync state is per-peer per-doc: each document requires its own Automerge SyncState.
-type PerDocSyncStateMap = Map<string, SyncState>;
+type PerDocSyncStateMap = Map<string, PeerSyncChannel>;
 type SyncStateMap = Map<PeerId, PerDocSyncStateMap>;
 
 /**
@@ -797,7 +652,7 @@ export class AutomergeSync {
         receivedRoot: Doc<unknown>;
     }): void {
         const docId = DOC_PREFIX_ROOT;
-        this.syncStates.set(peerId, new Map([[docId, syncState]]));
+        this.syncStates.set(peerId, new Map([[docId, { syncState }]]));
         const captured = this.hooks.captureSyncAcceptance?.({ peerId, docId });
         if (captured && !captured.accepted) {
             return;
@@ -853,15 +708,15 @@ export class AutomergeSync {
             doc = getCrdtDoc(docId)!;
         }
 
-        const peerStates = this.syncStates.get(peerId) ?? new Map<string, SyncState>();
-        const syncState = peerStates.get(docId) ?? initSyncState();
+        const peerStates: PerDocSyncStateMap = this.syncStates.get(peerId) ?? new Map();
+        const channel = peerStates.get(docId);
         // Captured before the merge so the applied change set can be measured.
         const before_heads = getHeads(doc);
 
         let newDoc: Doc<unknown>;
         let newSyncState: SyncState;
         try {
-            [newDoc, newSyncState] = decode(doc, syncState);
+            [newDoc, newSyncState] = decode(channelDocument(doc, channel), channel?.syncState ?? initSyncState());
         } catch (error) {
             logger.warn('[AutomergeSync] Malformed sync message from peer', peerId, error);
             return;
@@ -880,34 +735,20 @@ export class AutomergeSync {
             return;
         }
 
-        // A failed `sanitizeIncomingCrdtDocument` leaves `newDoc` untouched —
-        // it throws out of `save`, out of `load`, or out of a `change` against
-        // the freshly loaded copy — so the merged document in hand is still
-        // the right input for a second attempt.
-        let sanitized_doc: Doc<unknown> | null = null;
-        let sanitation_error: unknown = null;
-        for (let attempt = 0; attempt < SANITATION_ATTEMPTS_PER_DELIVERY; attempt++) {
-            try {
-                sanitized_doc = sanitizeIncomingCrdtDocument(newDoc);
-                break;
-            } catch (error) {
-                sanitation_error = error;
-            }
-        }
-
-        if (sanitized_doc === null) {
+        const sanitation = sanitizeWithRetries(newDoc);
+        if (sanitation.status === 'failed') {
             this.handleSanitationFailure({
                 peerId,
                 docId,
                 peerStates,
                 mergedDoc: newDoc,
                 beforeHeads: before_heads,
-                error: sanitation_error,
+                error: sanitation.error,
             });
             return;
         }
-        sanitized_doc = protectProjectIdentity(
-            sanitized_doc,
+        const sanitized_doc = protectProjectIdentity(
+            sanitation.document,
             docId === DOC_PREFIX_ROOT ? acceptance.protectedProjectIdentity : undefined
         );
 
@@ -928,6 +769,15 @@ export class AutomergeSync {
         const converged = Boolean(
             newSyncState.theirHeads && haveSameHeads(getHeads(sanitized_doc), newSyncState.theirHeads)
         );
+        // A change that waits for a dependency moves no head, yet the sync state
+        // counts it as delivered and the peer never sends it again.
+        if (!documentChanged && !converged && awaitsDependencies(sanitized_doc)) {
+            const waiting = { document: sanitized_doc, liveHeads: before_heads };
+            peerStates.set(docId, { syncState: newSyncState, waiting });
+            this.syncStates.set(peerId, peerStates);
+            this.scheduleAcceptedSyncProgress({ peerId, docId, documentChanged, generation });
+            return;
+        }
         const rootHeads =
             docId === DOC_PREFIX_ROOT ? [...getHeads(sanitized_doc)].map(String).toSorted() : ([] as string[]);
         const projectId =
@@ -953,7 +803,7 @@ export class AutomergeSync {
                     return Boolean(currentRoot && haveSameHeads(rootHeads, getHeads(currentRoot)));
                 },
                 publish: () => {
-                    peerStates.set(docId, newSyncState);
+                    peerStates.set(docId, { syncState: newSyncState });
                     this.syncStates.set(peerId, peerStates);
                     if (converged) {
                         this.hooks.onSyncConverged?.({ peerId, docId });
@@ -966,7 +816,7 @@ export class AutomergeSync {
             return;
         }
         if (!documentChanged && this.hooks.prepareSyncPersistence !== undefined) {
-            peerStates.set(docId, newSyncState);
+            peerStates.set(docId, { syncState: newSyncState });
             this.syncStates.set(peerId, peerStates);
             if (converged) {
                 this.hooks.onSyncConverged?.({ peerId, docId });
@@ -976,14 +826,15 @@ export class AutomergeSync {
         }
 
         const publish = () => {
-            peerStates.set(docId, newSyncState);
-            this.syncStates.set(peerId, peerStates);
             this.isApplyingRemoteSync = true;
             try {
                 replaceCrdtDocInLineage({ id: docId, doc: sanitized_doc });
             } finally {
                 this.isApplyingRemoteSync = false;
             }
+            // After the replace, so a refused one leaves the sync state where it was.
+            peerStates.set(docId, { syncState: newSyncState });
+            this.syncStates.set(peerId, peerStates);
             if (documentChanged) {
                 this.hooks.onSyncApplied?.({ peerId, docId });
             }
@@ -1618,14 +1469,17 @@ export class AutomergeSync {
             return;
         }
 
-        const peerStates = this.syncStates.get(peerId) ?? new Map<string, SyncState>();
-        const syncState = peerStates.get(docId) ?? initSyncState();
+        const peerStates: PerDocSyncStateMap = this.syncStates.get(peerId) ?? new Map();
+        const channel = peerStates.get(docId);
 
-        const [newSyncState, syncMessage] = generateSyncMessage(doc, syncState);
+        const [newSyncState, syncMessage] = generateSyncMessage(
+            channelDocument(doc, channel),
+            channel?.syncState ?? initSyncState()
+        );
 
         if (!syncMessage) {
             // Nothing to deliver, so there is no delivery to order against.
-            peerStates.set(docId, newSyncState);
+            peerStates.set(docId, { ...peerStates.get(docId), syncState: newSyncState });
             this.syncStates.set(peerId, peerStates);
             return;
         }
@@ -1648,7 +1502,8 @@ export class AutomergeSync {
             return;
         }
 
-        peerStates.set(docId, newSyncState);
+        // Whatever waits now is kept: a delivery may have held more during the send.
+        peerStates.set(docId, { ...peerStates.get(docId), syncState: newSyncState });
         this.syncStates.set(peerId, peerStates);
     }
 
