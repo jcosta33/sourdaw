@@ -103,15 +103,14 @@ reviewer prompts and tiers are unestablished unless a probe says otherwise. Repo
     checks at the fixed commit that `.gitleaksignore` gains only that commit/path/rule/line fingerprint, that
     `.gitleaks.toml` gains no path or rule allowlist, and that every byte-exact reader of the configuration
     (`scripts/test-health-gate-scripts.sh`) is unchanged.
-11. **The PR security scan must cover every main comparison configuration (#3170, #4854).** Moving
-    the main CodeQL producer between workflows leaves the older main configuration in analysis history, and a PR
-    scan under one workflow's default identity is distinct from another workflow's main category; successful
-    scans and Gate do not prove every main configuration was compared. The reviewer paginates all main analysis
-    configurations with read-only `gh api repos/:owner/:repo/code-scanning/analyses`, not just the newest results,
-    and compares their identities and scan scope with the `category` the `health-gates.yml` analysis step uploads
-    and the hosted PR summary. Before any authorized retirement inspect alert continuity and the documented
-    deletion and historical-data consequences. The author mutates or omits the PR category, re-records the
-    workflow snapshot with `pnpm test:health-gates:record`, and requires `pnpm test:health-gates` to fail.
+11. **Retiring the pull-request CodeQL job must leave one truthful producer (#3170, #4854).** Pull-request
+    CodeQL is retired in favor of the Nightly security-extended analysis; there is no per-pull-request
+    introduced-alert comparison and findings are detected after merge. The reviewer checks that
+    `health-gates.yml` has no `codeql` job and its `Gate` requires only `scope` and `validation`, while
+    `nightly.yml` retains the sole CodeQL job with `needs: decide`, the
+    `needs.decide.outputs.heavy == 'true'` condition, pinned actions, `javascript-typescript` and
+    `security-extended`. Guidance must state that tradeoff without claiming pull-request CodeQL coverage.
+    Reintroducing a pull-request CodeQL job or a scope output fails `pnpm test:health-gates`.
 12. **Accepted NAM dimensions must not exceed the runtime input width (#5209).** The LSTM loader
     sized deeper cells to `hidden_size` while rendering passed a one-element input to every cell, a contradiction
     for `num_layers > 1 && hidden_size > 1`; the missing obligation was the layer/width cross-product. The author
