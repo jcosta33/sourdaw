@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { trackStore, type Clip } from '#/modules/Arrangement/stores';
-import { updateKneadClipAudio, updateKneadClipState } from '#/modules/Arrangement/useCases';
+import { findClipWriteRefusal, updateKneadClipAudio, updateKneadClipState } from '#/modules/Arrangement/useCases';
 
 import { getPitchHandlers } from '../../../useCases/getPitchHandlers';
 import { kneadClipOperations } from '../../../useCases/kneadClipOperations';
@@ -18,6 +18,7 @@ describe('Command Pitch Handlers', () => {
         kneadClipOperations.configure({
             updateAudio: updateKneadClipAudio,
             updateState: updateKneadClipState,
+            findWriteRefusal: findClipWriteRefusal,
             captureRootIdentity,
         });
         const pitchClip = {

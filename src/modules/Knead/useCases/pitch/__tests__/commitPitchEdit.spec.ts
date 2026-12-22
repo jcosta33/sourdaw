@@ -10,10 +10,10 @@ import {
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore, type Clip, type Track, type TrackStoreState } from '#/modules/Arrangement/stores';
-import { updateKneadClipAudio, updateKneadClipState } from '#/modules/Arrangement/useCases';
+import { findClipWriteRefusal, updateKneadClipAudio, updateKneadClipState } from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
-import { clearUndoHistory, executeAppAction, redo, undo } from '#/modules/Command/useCases';
+import { clearUndoHistory, executeAppAction, executeUserAppAction, redo, undo } from '#/modules/Command/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -146,6 +146,7 @@ const MISSING_AUDIO_MESSAGE =
     "Can't commit the pitch edit: the clip's audio is missing. It has no source file and no loaded audio.";
 const SOURCE_CHANGED_MESSAGE =
     "The pitch edit wasn't committed: the clip's audio changed while it was rendering. Try again.";
+const PROJECT_CHANGED_MESSAGE = "The pitch edit wasn't committed: the project changed while it was rendering.";
 // Pinned so existing renders of clips with a file keep their names.
 const IDENTITY_WITH_FILE = 'pitch-edits/v2/069a7cb0a440576054f9ee0a3b17caeeac12db7388c21b7e9e87ea0f08713fbe.wav';
 const OUTPUT_PATH = expect.stringMatching(/^pitch-edits\/v2\/[a-f0-9]{64}\.wav$/);
@@ -190,6 +191,7 @@ describe('commitPitchEdit through action dispatch', () => {
         kneadClipOperations.configure({
             updateAudio: updateKneadClipAudio,
             updateState: updateKneadClipState,
+            findWriteRefusal: findClipWriteRefusal,
             captureRootIdentity: captureTestRootIdentity,
         });
         fillActionDispatchRegisteredPorts();
@@ -509,7 +511,7 @@ describe('commitPitchEdit through action dispatch', () => {
         rejectRender(new Error('obsolete render failed'));
         await expect(pending).rejects.toMatchObject({
             name: 'AppActionConflictError',
-            reason: SOURCE_CHANGED_MESSAGE,
+            reason: PROJECT_CHANGED_MESSAGE,
         });
         expect(trackStore.value).toEqual(successorTrackState);
         expect(getFirstClipFileId()).toBe('test.wav');
@@ -533,12 +535,112 @@ describe('commitPitchEdit through action dispatch', () => {
         const newContour = { ...storedContour, sample_rate: 96000 };
         kneadStore.set({ ...defaultKneadState, contours: { c1: newContour }, clips: { c1: storedClipState } });
         finishRender({ renderedAudioBufferId: RENDERED_BUFFER_ID });
-        await expect(pending).rejects.toThrow(SOURCE_CHANGED_MESSAGE);
+        await expect(pending).rejects.toThrow(PROJECT_CHANGED_MESSAGE);
         expect(getFirstClipFileId()).toBe('test.wav');
         expect(getFirstClipAudioBufferId()).toBe('buffer-c1');
         expect(kneadStore.value?.contours.c1).toEqual(newContour);
         expect(kneadStore.value?.clips.c1?.blobs).toEqual([storedBlob]);
         expect(undoStore.value?.past).toHaveLength(0);
+    });
+
+    describe('on a protected or vanished clip', () => {
+        const LOCKED_REASON = 'Clip "Clip 1" (c1) on track "Track 1" is locked';
+        const FROZEN_REASON = 'Track "Track 1" is frozen';
+
+        function patchTrack(patch: Partial<Track>): void {
+            const state = trackStore.value!;
+            trackStore.set({ ...state, tracks: [{ ...state.tracks[0]!, ...patch }] });
+        }
+
+        function lockClip(): void {
+            const clips = trackStore.value!.tracks[0]!.clips;
+            patchTrack({ clips: clips.map((clip) => (clip.id === 'c1' ? { ...clip, locked: true } : clip)) });
+        }
+
+        function freezeTrack(): void {
+            patchTrack({ frozen: true });
+        }
+
+        function removeClip(): void {
+            const clips = trackStore.value!.tracks[0]!.clips;
+            patchTrack({ clips: clips.filter((clip) => clip.id !== 'c1') });
+        }
+
+        function replaceProject(): void {
+            testRootIdentity = 'root-b';
+        }
+
+        async function holdRender(): Promise<{ pending: Promise<void>; finish: () => void }> {
+            let finishRender!: (value: { renderedAudioBufferId: string }) => void;
+            commitPitchEditMock.mockImplementationOnce(
+                () =>
+                    new Promise((resolve) => {
+                        finishRender = resolve;
+                    })
+            );
+            const pending = executeAppAction(commitAction('c1'));
+            await vi.waitFor(() => expect(commitPitchEditMock).toHaveBeenCalledOnce());
+            return { pending, finish: () => finishRender({ renderedAudioBufferId: RENDERED_BUFFER_ID }) };
+        }
+
+        it.each([
+            ['a locked clip', lockClip, LOCKED_REASON],
+            ['a clip on a frozen track', freezeTrack, FROZEN_REASON],
+        ])('refuses %s before rendering and changes nothing', async (_label, protect, reason) => {
+            protect();
+            const before = trackStore.value;
+
+            await expect(executeAppAction(commitAction('c1'))).rejects.toMatchObject({ reason });
+
+            expect(commitPitchEditMock).not.toHaveBeenCalled();
+            expect(trackStore.value).toBe(before);
+            expect(kneadStore.value?.contours.c1).toEqual(storedContour);
+            expect(undoStore.value?.past).toHaveLength(0);
+        });
+
+        it('warns once, naming the protection, when a person commits a locked clip', async () => {
+            lockClip();
+
+            await executeUserAppAction(commitAction('c1'));
+
+            expect(mockNotificationEventBus.emit).toHaveBeenCalledExactlyOnceWith('ui.notify', {
+                message: `Commit pitch edit was refused: ${LOCKED_REASON}.`,
+                level: 'warning',
+            });
+        });
+
+        it.each([
+            ['the clip is locked', lockClip, `The pitch edit wasn't committed: ${LOCKED_REASON}.`],
+            ['the track is frozen', freezeTrack, `The pitch edit wasn't committed: ${FROZEN_REASON}.`],
+            ['the clip is deleted', removeClip, MISSING_CLIP_MESSAGE],
+            ['the project is replaced', replaceProject, PROJECT_CHANGED_MESSAGE],
+        ])('writes nothing and says why when %s during rendering', async (_label, change, reason) => {
+            const { pending, finish } = await holdRender();
+            change();
+            const changed = trackStore.value;
+
+            finish();
+
+            await expect(pending).rejects.toMatchObject({ reason });
+            expect(trackStore.value).toBe(changed);
+            expect(kneadStore.value?.contours.c1).toEqual(storedContour);
+            expect(undoStore.value?.past).toHaveLength(0);
+        });
+
+        it('undoes a commit on a clip locked afterwards, and redo applies it again', async () => {
+            await executeAppAction(commitAction('c1'));
+            lockClip();
+
+            await undo();
+
+            expect(getFirstClipFileId()).toBe('test.wav');
+            expect(getFirstClipAudioBufferId()).toBe('buffer-c1');
+
+            await redo();
+
+            expect(getFirstClipAudioBufferId()).toBe(RENDERED_BUFFER_ID);
+            expect(trackStore.value?.tracks[0]?.clips[0]?.locked).toBe(true);
+        });
     });
 
     it('refuses an inverse for a non-audio target without clearing its analysis', async () => {
@@ -659,6 +761,7 @@ describe('commitPitchEdit on a clip with no source file', () => {
         kneadClipOperations.configure({
             updateAudio: updateKneadClipAudio,
             updateState: updateKneadClipState,
+            findWriteRefusal: findClipWriteRefusal,
             captureRootIdentity: captureTestRootIdentity,
         });
         fillActionDispatchRegisteredPorts();
@@ -828,6 +931,7 @@ describe('commitPitchEdit storage transaction scope (audit CC-10)', () => {
         kneadClipOperations.configure({
             updateAudio: updateKneadClipAudio,
             updateState: updateKneadClipState,
+            findWriteRefusal: findClipWriteRefusal,
             captureRootIdentity: captureTestRootIdentity,
         });
         fillActionDispatchRegisteredPorts();
@@ -945,6 +1049,7 @@ describe('commitPitchEdit native output path (#3406)', () => {
         kneadClipOperations.configure({
             updateAudio: updateKneadClipAudio,
             updateState: updateKneadClipState,
+            findWriteRefusal: findClipWriteRefusal,
             captureRootIdentity: captureTestRootIdentity,
         });
         fillActionDispatchRegisteredPorts();

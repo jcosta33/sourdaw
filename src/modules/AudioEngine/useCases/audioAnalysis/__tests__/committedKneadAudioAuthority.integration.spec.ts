@@ -191,6 +191,7 @@ beforeAll(async () => {
     runtime.knead.kneadClipOperations.configure({
         updateAudio: runtime.arrangement.updateKneadClipAudio,
         updateState: runtime.arrangement.updateKneadClipState,
+        findWriteRefusal: runtime.arrangement.findClipWriteRefusal,
         captureRootIdentity: runtime.crdt.captureProjectRootIdentity,
     });
     runtime.projections.registerProjectSlotProjections();
@@ -360,13 +361,22 @@ describe('Knead committed pitch audio and project authority', () => {
         expect('assetHash' in projectedClip()).toBe(false);
         expect(rawClips().find((clip) => clip.id === sibling.id)).toEqual(sibling);
         // Every fragment of the edited clip (before beat 1) sounds the render at its old offsets.
-        expect(comped()).toEqual(
-            compedBefore.map((fragment) =>
-                fragment.startBeat < 1
-                    ? { ...fragment, audioBufferId: renderedId, assetHash: undefined, kneadState: expect.anything() }
-                    : fragment
-            )
+        const compedAfter = comped();
+        const isEditedFragment = (fragment: { startBeat: number }): boolean => fragment.startBeat < 1;
+        const isUnchangedFragment = (fragment: { startBeat: number }): boolean => !isEditedFragment(fragment);
+        const editedBefore = compedBefore.filter(isEditedFragment);
+        const unchangedBefore = compedBefore.filter(isUnchangedFragment);
+        expect(editedBefore).not.toHaveLength(0);
+        expect(unchangedBefore).not.toHaveLength(0);
+        expect(compedAfter.filter(isEditedFragment)).toEqual(
+            editedBefore.map((fragment) => ({
+                ...fragment,
+                audioBufferId: renderedId,
+                assetHash: undefined,
+                kneadState: expect.anything(),
+            }))
         );
+        expect(compedAfter.filter(isUnchangedFragment)).toEqual(unchangedBefore);
 
         await runtime.command.undo();
         expect(rawClips()).toStrictEqual(before);

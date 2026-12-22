@@ -2,10 +2,13 @@ import { createHandler } from '#/utils/createHandler';
 
 import { type KneadPitchBlobSnapshot } from '../../events/kneadAppActions';
 import { kneadStore } from '../../stores/kneadStore';
+import { kneadClipOperations } from '../../useCases/kneadClipOperations';
 import { commitPitchEdit } from '../../useCases/pitch/commitPitchEdit';
 import { findPitchEditClip } from '../../useCases/pitch/findPitchEditClip';
 
 export const handleCommitPitchEdit = createHandler<'commitPitchEdit'>({
+    admitForwardDispatch: (action) =>
+        kneadClipOperations.read('commitPitchEdit').findWriteRefusal(action.payload.clipId),
     execute: (action) => commitPitchEdit(action.payload),
     describe: (action) => {
         // Capture the pre-edit state BEFORE execute consumes it. When the clip is

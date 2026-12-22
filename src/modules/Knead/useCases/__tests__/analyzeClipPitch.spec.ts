@@ -70,11 +70,12 @@ vi.mock('#/modules/Arrangement/stores', () => ({ trackStore: analysisTrackStore 
 
 const updateState = vi.fn<ReturnType<typeof kneadClipOperations.read>['updateState']>(() => true);
 const updateAudio = vi.fn<ReturnType<typeof kneadClipOperations.read>['updateAudio']>(() => true);
+const findWriteRefusal = vi.fn<ReturnType<typeof kneadClipOperations.read>['findWriteRefusal']>(() => null);
 const captureRootIdentity = (): string => rootState.value;
 
 describe('analyzeClipPitch', () => {
     beforeEach(() => {
-        kneadClipOperations.configure({ updateAudio, updateState, captureRootIdentity });
+        kneadClipOperations.configure({ updateAudio, updateState, findWriteRefusal, captureRootIdentity });
         vi.clearAllMocks();
         rootState.value = 'test-root';
         analysisTrackStore.value.tracks = [];

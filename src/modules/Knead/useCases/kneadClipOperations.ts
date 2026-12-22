@@ -19,6 +19,8 @@ type Operations = {
               }
     ) => boolean;
     updateState: (clipId: string, state: ClipKneadState) => boolean;
+    /** Why Arrangement protects the clip from writes, or null. */
+    findWriteRefusal: (clipId: string) => string | null;
     captureRootIdentity: () => string;
 };
 let registered: Operations | null = null;
@@ -33,6 +35,7 @@ export const kneadClipOperations = {
         if (
             registered.updateAudio !== operations.updateAudio ||
             registered.updateState !== operations.updateState ||
+            registered.findWriteRefusal !== operations.findWriteRefusal ||
             registered.captureRootIdentity !== operations.captureRootIdentity
         ) {
             throw new Error('kneadClipOperations.configure: operations differ from the registered ones');
