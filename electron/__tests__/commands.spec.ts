@@ -425,7 +425,7 @@ const COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
     ['list_midi_inputs', []],
     ['load_cached_whisper_model', []],
     ['load_plugin', ['plugin_id', 'instance_id', 'reload']],
-    ['load_sample', ['instance_id', 'file_path']],
+    ['load_sample', ['instance_id', 'file_path', 'expected_incarnation']],
     ['map_graph_batch', ['prior', 'batch', 'sample_rate', 'session']],
     ['open_midi_input', ['port_index']],
     ['open_plugin_gui', ['instance_id']],

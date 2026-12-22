@@ -68,5 +68,6 @@ export function initDeviceStateReconciliation(): () => void {
         unsubscribe();
         disposeSamplePush();
         disposeSampleAccess();
+        sampleAccess.dispose();
     };
 }

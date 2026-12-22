@@ -1662,9 +1662,20 @@ impl SourdawNative {
     }
 
     #[napi]
-    pub async fn load_sample(&self, instance_id: String, file_path: String) -> Result<Value> {
+    pub async fn load_sample(
+        &self,
+        instance_id: String,
+        file_path: String,
+        expected_incarnation: String,
+    ) -> Result<Value> {
         json(reason(
-            commands::crumbs::load_sample(instance_id, file_path, &self.singletons.crumbs).await,
+            commands::crumbs::load_sample(
+                instance_id,
+                file_path,
+                expected_incarnation,
+                &self.singletons.crumbs,
+            )
+            .await,
         )?)
     }
 

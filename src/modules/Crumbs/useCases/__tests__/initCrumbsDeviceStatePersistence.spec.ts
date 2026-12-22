@@ -15,7 +15,7 @@ vi.mock('../commitCrumbsDeviceState', () => ({
 
 // The paired-reconcile hold is the real module: the subscriber reads it, and
 // these cases drive it directly to pin the suppression contract.
-import { beginCrumbsPairedReconcile, endCrumbsPairedReconcile } from '../../stores/sampleLoadGate';
+import { beginCrumbsPairedReconcile } from '../../stores/sampleLoadGate';
 import { initCrumbsDeviceStatePersistence } from '../initCrumbsDeviceStatePersistence';
 
 function makeState(mode = 'sampler', filePath?: string, sampleId?: string) {
@@ -146,8 +146,8 @@ describe('initCrumbsDeviceStatePersistence', () => {
             'dev-1': makeState('sampler', 'a.wav', 's1'),
             'dev-2': makeState('sampler', 'a.wav', 's1'),
         });
-        beginCrumbsPairedReconcile('dev-1');
-        beginCrumbsPairedReconcile('dev-2');
+        const release1 = beginCrumbsPairedReconcile('dev-1');
+        const release2 = beginCrumbsPairedReconcile('dev-2');
         vi.clearAllMocks();
 
         // The paired mode applies: new modes beside the still-stale samples.
@@ -157,7 +157,7 @@ describe('initCrumbsDeviceStatePersistence', () => {
         });
         expect(mocks.commitCrumbsDeviceState).not.toHaveBeenCalled();
 
-        endCrumbsPairedReconcile('dev-2');
+        release2();
         notify({
             'dev-1': makeState('slicer', 'a.wav', 's1'),
             'dev-2': makeState('slicer', 'a.wav', 's1'),
@@ -166,7 +166,7 @@ describe('initCrumbsDeviceStatePersistence', () => {
         expect(mocks.commitCrumbsDeviceState).toHaveBeenCalledTimes(1);
         expect(mocks.commitCrumbsDeviceState).toHaveBeenCalledWith('dev-2', expect.anything());
 
-        endCrumbsPairedReconcile('dev-1');
+        release1();
         notify({
             'dev-1': makeState('slicer', 'a.wav', 's1'),
             'dev-2': makeState('slicer', 'a.wav', 's1'),

@@ -280,7 +280,11 @@ describe('desktopBridge', () => {
             installBridge();
 
             await expect(
-                desktopInvoke('load_sample', { instanceId: new Uint8Array([1]), filePath: '/kick.wav' })
+                desktopInvoke('load_sample', {
+                    instanceId: new Uint8Array([1]),
+                    filePath: '/kick.wav',
+                    expectedIncarnation: '1',
+                })
             ).rejects.toThrow('load_sample may carry bytes only as its final argument');
         });
     });
