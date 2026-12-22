@@ -20,7 +20,9 @@ export type ChordListMember = { beat: number; root: number; quality: string };
  * list, in order. `refused` is a list the reader recognises but cannot pair exactly. `none` is no list.
  */
 export type ChordListReading =
-    { kind: 'list'; members: readonly ChordListMember[] } | { kind: 'refused'; reason: string } | { kind: 'none' };
+    | { kind: 'list'; members: readonly ChordListMember[]; positionsAreBars: boolean }
+    | { kind: 'refused'; reason: string }
+    | { kind: 'none' };
 
 const NONE: ChordListReading = { kind: 'none' };
 const UNPAIRED: ChordListReading = { kind: 'refused', reason: CHORD_LIST_REASON };
@@ -110,7 +112,8 @@ function readListRefusal(
 
 function pairMembers(
     roots: readonly (readonly [number, string])[],
-    positions: readonly (number | null)[]
+    positions: readonly (number | null)[],
+    unit: string
 ): ChordListReading {
     const beats = positions.filter((position): position is number => position !== null);
     if (roots.length < 2 || roots.length !== positions.length || beats.length !== positions.length) {
@@ -121,6 +124,7 @@ function pairMembers(
     }
     return {
         kind: 'list',
+        positionsAreBars: unit.startsWith('bar'),
         members: beats.flatMap((beat, index) => {
             const named = roots[index];
             return named === undefined ? [] : [{ root: named[0], quality: named[1], beat }];
@@ -168,7 +172,8 @@ function readRootsThenPositions(
     }
     return pairMembers(
         pitchClasses.map((pitchClass) => [pitchClass, 'major'] as const),
-        figures.map((figure) => resolvePosition(unit, figure, context))
+        figures.map((figure) => resolvePosition(unit, figure, context)),
+        unit
     );
 }
 
@@ -207,13 +212,15 @@ function readNamedMembers(
         const quality = readQualityName(qualityText, phrases);
         return root === null || quality === null ? [] : [{ root, quality, unit, figure: Number(figure) }];
     });
-    const unitCount = new Set(members.map((member) => member.unit)).size;
-    if (unitCount !== 1 || members.length !== found.length) {
+    const units = [...new Set(members.map((member) => member.unit))];
+    const [unit] = units;
+    if (unit === undefined || units.length !== 1 || members.length !== found.length) {
         return UNPAIRED;
     }
     return pairMembers(
         members.map((member) => [member.root, member.quality] as const),
-        members.map((member) => resolvePosition(member.unit, member.figure, context))
+        members.map((member) => resolvePosition(member.unit, member.figure, context)),
+        unit
     );
 }
 

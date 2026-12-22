@@ -19,7 +19,7 @@ import { maskQuotedLabels } from './maskQuotedLabels';
 import { normalizePromptText } from './normalizePromptText';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
 import { type ChordClauseReading, readChordClause } from './readChordClause';
-import { readChordList } from './readChordList';
+import { type ChordListReading, readChordList } from './readChordList';
 import { splitChordClauses } from './splitChordClauses';
 
 export const commandScopeOverrideActionNames = [
@@ -306,6 +306,50 @@ function refusedChordScope(prompt: string, reason: string): CommandScopeOverride
     };
 }
 
+const METER_COMMAND_NAMES: readonly string[] = [
+    'setTimeSignature',
+    'addTimeSignatureChange',
+    'removeTimeSignatureChange',
+];
+const BAR_WORD = /\bbars?\b/iu;
+
+/** A bar is read against the project's meter as it stands, which a meter change in the same batch replaces. */
+const CHORD_BARS_BESIDE_METER_REASON =
+    'This request changes the meter, which moves the bars; state the chord in beats or change the meter in its own request';
+
+/** One call of a chord list takes the list member at its own ordinal. */
+function resolveChordListScope({
+    actionOrdinal,
+    changesMeter,
+    list,
+    prompt,
+    sameActionCallCount,
+}: Pick<CommandScopeOverrideInput, 'actionOrdinal' | 'prompt' | 'sameActionCallCount'> & {
+    changesMeter: boolean;
+    list: Extract<ChordListReading, { kind: 'list' }>;
+}): CommandScopeOverride {
+    if (changesMeter && list.positionsAreBars) {
+        return refusedChordScope(prompt, CHORD_BARS_BESIDE_METER_REASON);
+    }
+    const member = list.members[actionOrdinal];
+    if (member === undefined) {
+        return refusedChordScope(prompt, CHORD_LIST_REASON);
+    }
+    const chordReading = {
+        readsWhole: list.members.length === sameActionCallCount,
+        refusal: null,
+        beat: member.beat,
+        roots: [member.root],
+        qualities: [member.quality],
+        namesBassNote: false,
+        length: { stated: false },
+    } satisfies ChordClauseReading;
+    return {
+        status: 'resolved',
+        scope: { text: prompt, masked: prompt, directional: false, matchedIntentPhrase: 'add chord', chordReading },
+    };
+}
+
 /**
  * A chord add is read from its own chord clause: the chord phrase to the next chord or the sentence
  * end, so a trailing name or length binds to the chord before it and only that one. A request holding
@@ -321,28 +365,13 @@ function resolveChordClauseScope({
     CommandScopeOverrideInput,
     'actionOrdinal' | 'context' | 'plannedActionNames' | 'prompt' | 'sameActionCallCount'
 >): CommandScopeOverride {
+    const changesMeter = plannedActionNames.some((name) => METER_COMMAND_NAMES.includes(name));
     const list = readChordList(prompt, context, plannedActionNames);
     if (list.kind === 'refused') {
         return refusedChordScope(prompt, list.reason);
     }
     if (list.kind === 'list') {
-        const member = list.members[actionOrdinal];
-        if (member === undefined) {
-            return refusedChordScope(prompt, CHORD_LIST_REASON);
-        }
-        const chordReading = {
-            readsWhole: list.members.length === sameActionCallCount,
-            refusal: null,
-            beat: member.beat,
-            roots: [member.root],
-            qualities: [member.quality],
-            namesBassNote: false,
-            length: { stated: false },
-        } satisfies ChordClauseReading;
-        return {
-            status: 'resolved',
-            scope: { text: prompt, masked: prompt, directional: false, matchedIntentPhrase: 'add chord', chordReading },
-        };
+        return resolveChordListScope({ actionOrdinal, changesMeter, list, prompt, sameActionCallCount });
     }
     const clauses = splitChordClauses(prompt, context);
     const clause = clauses[actionOrdinal];
@@ -355,6 +384,9 @@ function resolveChordClauseScope({
     }
     if (outside !== null) {
         return refusedChordScope(prompt, outside);
+    }
+    if (changesMeter && BAR_WORD.test(clause.masked)) {
+        return refusedChordScope(prompt, CHORD_BARS_BESIDE_METER_REASON);
     }
     const chordReading = readChordClause(clause, context, clauses.length === sameActionCallCount);
     return {

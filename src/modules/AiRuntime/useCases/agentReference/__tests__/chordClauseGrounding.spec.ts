@@ -1383,7 +1383,7 @@ describe('round 7: a segment outside the chord is owned only by a call the batch
         it('keeps a time signature in an owned command whole', () => {
             const result = groundWith(
                 [call(cAtBar1), { name: 'setTimeSignature', arguments: { numerator: 3, denominator: 4 } }],
-                'Add a C major chord at bar 1 and set the time signature to 3/4'
+                'Add a C major chord at beat 0 and set the time signature to 3/4'
             );
 
             expect(result.rejections).toEqual([]);
@@ -2805,5 +2805,65 @@ describe('a plan with no chord call is refused only for a worded chord add it le
 
     it('reads no request in a chord add the prompt takes back', () => {
         expect(promptRequestsChords('Add a chord at bar 3, never mind', band, ['muteTrack'])).toBe(false);
+    });
+});
+
+describe('a chord stated in bars is refused beside a meter change, which moves the bars', () => {
+    const MOVED_BARS =
+        'This request changes the meter, which moves the bars; state the chord in beats or change the meter in its own request';
+    const meter: PlannedCall = { name: 'setTimeSignature', arguments: { numerator: 3, denominator: 4 } };
+    const meterAtBarNine: PlannedCall = {
+        name: 'addTimeSignatureChange',
+        arguments: { range: { startBar: 9, endBar: 9 }, numerator: 3, denominator: 4 },
+    };
+    const cAt = (beat: number) => call({ beat, root: 0, quality: 'major' });
+    const listed = [
+        call({ beat: 0, root: 0, quality: 'major' }),
+        call({ beat: 4, root: 5, quality: 'major' }),
+        call({ beat: 8, root: 7, quality: 'major' }),
+    ];
+
+    it.each([
+        { prompt: 'Set the time signature to 3/4 and add a C major chord at bar 3', calls: [meter, cAt(8)] },
+        { prompt: 'Set the time signature to 3/4 and add a C major chord at bar 3', calls: [meter, cAt(6)] },
+        { prompt: 'Add a C major chord at bar 3 and set the time signature to 3/4', calls: [cAt(8), meter] },
+        { prompt: 'Add a C major chord at bar 1 and set the time signature to 3/4', calls: [cAt(0), meter] },
+        {
+            prompt: 'Add a C major chord at beat 4 lasting 1 bar and set the time signature to 3/4',
+            calls: [call({ beat: 4, root: 0, quality: 'major', duration: 4 }), meter],
+        },
+        {
+            prompt: 'Set the time signature to 3/4. Add C, F and G chords at bars 1, 2 and 3.',
+            calls: [meter, ...listed],
+        },
+        {
+            prompt: 'Add a time signature change to 3/4 at bar 9 and add a C major chord at bar 3',
+            calls: [meterAtBarNine, cAt(8)],
+        },
+    ])('refuses "$prompt"', ({ prompt, calls }) => {
+        const result = ground(calls, prompt);
+        const chordReasons = result.rejections
+            .filter((rejection) => rejection.name === 'addChordEvent')
+            .map((rejection) => rejection.reason);
+
+        expect(chordReasons).toEqual(calls.filter(({ name }) => name === 'addChordEvent').map(() => MOVED_BARS));
+        expect(result.actions.filter((action) => action.type === 'addChordEvent')).toEqual([]);
+    });
+
+    it('grounds a chord stated in beats beside a meter change', () => {
+        const result = ground([meter, cAt(8)], 'Set the time signature to 3/4 and add a C major chord at beat 8');
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions.map((action) => action.type)).toContain('addChordEvent');
+    });
+
+    // The meter call is refused by the time-phrase guard, so only the chord call's own outcome is observed.
+    it('refuses no chord stated in beats for a bar the meter command names', () => {
+        const result = ground(
+            [meterAtBarNine, cAt(8)],
+            'Add a time signature change to 3/4 at bar 9 and add a C major chord at beat 8'
+        );
+
+        expect(result.rejections.filter((rejection) => rejection.name === 'addChordEvent')).toEqual([]);
     });
 });
