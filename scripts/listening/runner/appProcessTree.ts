@@ -50,14 +50,17 @@ function parseRows(text: string): ProcessRow[] {
         if (pid === undefined || ppid === undefined || pgid === undefined || stat === undefined) {
             continue;
         }
-        const start = startTokens.join(' ');
-        rows.push({
+        const row: ProcessRow = {
             pid: Number.parseInt(pid, 10),
             ppid: Number.parseInt(ppid, 10),
             pgid: Number.parseInt(pgid, 10),
             zombie: stat.startsWith('Z'),
-            ...(start === '' ? {} : { start }),
-        });
+        };
+        const start = startTokens.join(' ');
+        if (start !== '') {
+            row.start = start;
+        }
+        rows.push(row);
     }
     return rows;
 }
@@ -180,9 +183,8 @@ export function isAnotherProcess(knownStart: string | undefined, listedStart: st
 }
 
 /**
- * Updates `known` from one listing and returns the members still alive. A pid that is now another
- * process is forgotten, except the root's: its entry stays, so later listings and stops still see
- * that the root pid and the group of that id belong to someone else.
+ * Updates `known` from one listing and returns the members still alive. A reused pid is forgotten; the root's
+ * entry is kept, so while its new holder is listed outside the tree, that process and its group are left alone.
  */
 function observeTree(
     rows: readonly ProcessRow[],
@@ -196,10 +198,14 @@ function observeTree(
             known.delete(row.pid);
         }
     }
-    const seeds = [...known.keys()].filter((pid) => !(rootReused && pid === root));
+    const seeds = new Set(known.keys());
+    if (rootReused) {
+        seeds.delete(root);
+    }
     const members = treeMembers(rows, rootReused ? null : root, seeds);
     for (const row of rows) {
-        if (members.has(row.pid) && known.get(row.pid) === undefined) {
+        // A listed start replaces the old one (a member may now hold the root's pid); a missing one never does.
+        if (members.has(row.pid) && (row.start !== undefined || !known.has(row.pid))) {
             known.set(row.pid, row.start);
         }
     }

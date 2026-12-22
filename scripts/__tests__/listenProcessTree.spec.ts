@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     listProcesses,
     stopAppTree,
+    stopLaunchedApp,
     type ProcessRow,
     type TreeDependencies,
 } from '../listening/runner/appProcessTree.ts';
@@ -151,6 +152,32 @@ describe('stopAppTree', () => {
 
         expect(stop).toMatchObject({ confirmed: false, survivors: [102] });
         expect(host.clock).toBeGreaterThanOrEqual(500);
+    });
+
+    it('keeps counting an app process that took the old root pid, once its parent is gone (#8965)', () => {
+        const first = 'Tue Dec 22 10:00:00 2026';
+        const later = 'Tue Dec 22 10:05:00 2026';
+        // The root (10) has exited; the helper that left its group (13) forked a child given that pid.
+        const host: FakeHost = {
+            rows: [
+                { pid: 13, ppid: 1, pgid: 13, zombie: false, start: first },
+                { pid: 10, ppid: 13, pgid: 13, zombie: false, start: later },
+                SELF_ROW,
+            ],
+            signals: [],
+            clock: 0,
+        };
+        const dependencies = fakeDependencies(host, { immortal: [10] });
+        const known = new Map([
+            [10, first],
+            [13, first],
+        ]);
+        expect(stopAppTree(10, dependencies, 100, known)).toMatchObject({ confirmed: false, survivors: [10] });
+        host.rows = [{ pid: 10, ppid: 1, pgid: 13, zombie: false, start: later }, SELF_ROW];
+
+        const stop = stopAppTree(10, dependencies, 100, known);
+
+        expect(stop).toMatchObject({ confirmed: false, survivors: [10] });
     });
 
     it('records a kill the host refused and leaves that member unconfirmed', () => {
@@ -318,6 +345,29 @@ describe('stopping the launched app before the output is restored', () => {
         expect(isAlive(helperPid)).toBe(false);
         // The default stop wrote what it saw into the run's state, with the real listing's start time.
         expect(state.known.get(helperPid)).toEqual(expect.any(String));
+    });
+
+    // The end-of-run stop passes no stop of its own, so the default must hand the run's list on.
+    it('stops a process the run already saw through the default stop, though nothing links it to the app', async () => {
+        const survivor = spawn('/bin/sleep', ['30'], { detached: true, stdio: 'ignore' });
+        const app = spawn('/usr/bin/true', { stdio: 'ignore' });
+        const appExited = new Promise((resolve) => app.once('exit', resolve));
+        const survivorExited = new Promise((resolve) => survivor.once('exit', resolve));
+        const survivorPid = survivor.pid;
+        const appPid = app.pid;
+        if (survivorPid === undefined || appPid === undefined) {
+            throw new Error('a child has no pid');
+        }
+        spawned.push(survivorPid);
+        await appExited;
+        const start = listProcesses().find((row) => row.pid === survivorPid)?.start;
+
+        const stop = stopLaunchedApp({ appPid, launchStarted: true, known: new Map([[survivorPid, start]]) });
+
+        expect(stop).toMatchObject({ confirmed: true });
+        expect(stop?.members).toContain(survivorPid);
+        await survivorExited;
+        expect(isAlive(survivorPid)).toBe(false);
     });
 
     it('keeps the output on BlackHole and fails the run when a member cannot be confirmed dead', () => {

@@ -4,6 +4,13 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+    stopAppTree,
+    type KnownProcesses,
+    type ProcessRow,
+    type TreeDependencies,
+    type TreeStop,
+} from '../listening/runner/appProcessTree.ts';
 import { installEmergencyHandlers } from '../listening/runner/deviceSession.ts';
 import { assembleLiveRun, launchInOrder, type LaunchHooks } from '../listening/runner/liveRunAssembly.ts';
 import { createLiveWiring, type LiveWiring } from '../listening/runner/liveSessionWiring.ts';
@@ -12,13 +19,6 @@ import { readPendingRestore } from '../listening/runner/pendingRestore.ts';
 import { createRunRecord } from '../listening/runner/runRecord.ts';
 import { createTripHandler } from '../listening/runner/watchdogTrip.ts';
 
-import {
-    stopAppTree,
-    type KnownProcesses,
-    type ProcessRow,
-    type TreeDependencies,
-    type TreeStop,
-} from '../listening/runner/appProcessTree.ts';
 import type { OutputWatch } from '../listening/runner/outputGuard.ts';
 
 const SNAPSHOT = { output: 'Built-in Speakers', input: 'Built-in Microphone' };
