@@ -171,3 +171,18 @@ wall-clock) prove ordering, ownership and cleanup; they never establish physical
     during the last await while the awaited call still resolves and prove through the registered action pipeline
     that the aborted transaction restores the prior state (a unit test with a mocked repository cannot show the
     rollback).
+13. **Reentrant writes during pending device promotion (#5769).** Iterating `pendingLoad.parameterWrites` once
+    while the placeholder still owns the slot drops any immediate write that coalesces into an already-visited
+    index during synchronous replay, clears nothing if replay disposes or removes the strip mid-loop, and leaves
+    post-swap `onDeviceLoaded` writes marked pending because `pendingLoad.resolved` is still false. Drain
+    descriptor `parameterReceipts` once before replay/bypass so reentered unapplied writes on a descriptor-owned
+    placeholder cannot stamp applied truth, then drain `parameterWrites` before `bypassed` in a bounded pass loop
+    that snapshots each batch with `splice(0)`, discards remaining spliced writes on mid-batch throw, and checks
+    currentness before every replay step and before swapping the placeholder. Narrow `updateParam`, `updateBypass`,
+    `updatePatch`, and `applyGrinderPreset` to `dn === pendingLoad.placeholder`, and guard rollback invalidation
+    with `expectedPendingLoad` (skipping duplicate removal/teardown when a published node was already removed).
+    Test generic placeholder reentry (same-param, scheduled, different-param, and bypass), post-swap
+    `onDeviceLoaded` writes (scalar, patch, and preset), mid-replay `dispose()` / `removeDevice()`, mid-batch
+    throw discarding trailing preset promises, same-ID replacement survival across rollback, descriptor-owned
+    reentry leaving applied sequences unchanged, and unbounded self-reentry rolling back to the placeholder with
+    `failed` state and `finalDn` destroyed.
