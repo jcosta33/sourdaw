@@ -6668,9 +6668,11 @@ mod tests {
     /// whole timeout. The shell's thread now spends only a try per hop, the
     /// caller waits off it, and the refusal arrives at the caller's own timeout.
     /// The scheduler can pause any one hop, so the median is judged, not the
-    /// slowest; the total catches a single hop that waits. Mutation: poll the
-    /// seam inside `ControlVisit::hop`'s landed closure, on every hop (the
-    /// median fails) or on the first alone (the total fails).
+    /// slowest; the total catches fewer, longer waits once they reach half the
+    /// timeout. Shorter ones look like a scheduler pause and pass. Mutation:
+    /// poll the seam inside `ControlVisit::hop`'s landed closure, for 20 ms on
+    /// every hop (the median fails) or 200 ms on the first alone (the total
+    /// fails).
     #[test]
     fn a_hop_that_finds_the_seam_held_frees_the_shell_thread_and_refuses_at_the_timeout() {
         let (_slot, shared, _notes) = seam_recording_slot();
