@@ -1,4 +1,4 @@
-import { getAgentMeasurementArtifact } from '#/modules/AudioRendering/useCases';
+import { getAgentAuditionPair } from '#/modules/AudioRendering/useCases';
 import { parseVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
 import { dbToGain } from '#/utils/audioLevelLaw';
 import { digest } from '#/utils/canonicalDigest';
@@ -12,7 +12,7 @@ import { digestCommandBatchContent } from './digestCommandBatchContent';
 import { getAgentApprovalView } from './getAgentApprovalView';
 import { metricGoalStateCodec } from './metricGoalStateCodec';
 
-type RetainedArtifact = NonNullable<ReturnType<typeof getAgentMeasurementArtifact>>;
+type RetainedArtifact = NonNullable<ReturnType<typeof getAgentAuditionPair>>['baseline'];
 
 function renderAddress(value: unknown, route: string): { render: Record<string, unknown>; address: string } | null {
     if (
@@ -53,16 +53,26 @@ function hasExactGeometry(value: Record<string, unknown>, artifact: RetainedArti
     );
 }
 
-function retained(value: unknown, route: string, revision: string) {
-    const identity = renderAddress(value, route);
-    if (identity === null) {
+function isCurrentSide(render: Record<string, unknown>, artifact: RetainedArtifact, revision: string): boolean {
+    return artifact.sourceRevision === revision && hasExactGeometry(render, artifact);
+}
+
+/** Both sides of the pair the proof names, each still of this revision and of the measured geometry. */
+function retainedPair(baselineRender: unknown, previewRender: unknown, route: string, revision: string) {
+    const baseline = renderAddress(baselineRender, route);
+    const preview = renderAddress(previewRender, route);
+    if (baseline === null || preview === null) {
         return null;
     }
-    const artifact = getAgentMeasurementArtifact(identity.address);
-    if (artifact === null || artifact.sourceRevision !== revision || !hasExactGeometry(identity.render, artifact)) {
+    const pair = getAgentAuditionPair({ baselineAddress: baseline.address, previewAddress: preview.address });
+    if (
+        pair === null ||
+        !isCurrentSide(baseline.render, pair.baseline, revision) ||
+        !isCurrentSide(preview.render, pair.preview, revision)
+    ) {
         return null;
     }
-    return artifact;
+    return pair;
 }
 
 function sameRender(value: unknown, route: string, contentAddress: string): boolean {
@@ -74,16 +84,6 @@ function sameRender(value: unknown, route: string, contentAddress: string): bool
     );
 }
 
-/** Both kept sides cover the same fraction of their own measured render, each end to within a frame. */
-function coversSameStretch(baseline: RetainedArtifact, proposed: RetainedArtifact): boolean {
-    const ratio = proposed.frameCount / baseline.frameCount;
-    const startDrift = baseline.firstFrame * ratio - proposed.firstFrame;
-    const baselineEnd = baseline.firstFrame + baseline.buffer.length;
-    const proposedEnd = proposed.firstFrame + proposed.buffer.length;
-    const endDrift = baselineEnd * ratio - proposedEnd;
-    return Math.abs(startDrift) <= 1 && Math.abs(endDrift) <= 1;
-}
-
 /** How long the kept stretch is when it is not the whole measured render. */
 function readExcerptSeconds(baseline: RetainedArtifact): number | null {
     if (baseline.firstFrame === 0 && baseline.buffer.length === baseline.frameCount) {
@@ -92,7 +92,25 @@ function readExcerptSeconds(baseline: RetainedArtifact): number | null {
     return baseline.buffer.length / baseline.sampleRate;
 }
 
+/** The figures the gains match on: the measured range's when the pair is whole, else the excerpt's own. */
+function readHeardLoudness(
+    pair: { baseline: RetainedArtifact; preview: RetainedArtifact },
+    measured: { baselineLufs: number; proposedLufs: number }
+) {
+    if (readExcerptSeconds(pair.baseline) === null) {
+        return measured;
+    }
+    const baselineLufs = pair.baseline.excerptLoudness;
+    const proposedLufs = pair.preview.excerptLoudness;
+    if (baselineLufs === null || proposedLufs === null) {
+        return null;
+    }
+    return { baselineLufs, proposedLufs };
+}
+
 const unavailable = (reason: string) => ({ status: 'unavailable' as const, reason });
+
+const NOTHING_TO_COMPARE = 'Nothing to compare here: this part is silent or too quiet, before or after the change.';
 
 type AuditionInput = { confirmationId: string; targetId: string; selectedIntentGroupIds?: readonly string[] };
 type GoalState = NonNullable<ReturnType<typeof metricGoalStateCodec>>;
@@ -329,24 +347,31 @@ function resolveProof(proof: Proof, context: ProofContext) {
     }
     const { target, source, audition } = resolved;
     const route = target.targetKind === 'master' ? 'mixdown' : 'isolated-subgraph';
-    const baseline = retained(audition.baseline, route, context.revision);
-    const proposed = retained(audition.preview, route, context.revision);
+    const pair = retainedPair(audition.baseline, audition.preview, route, context.revision);
     const baselineLufs = readAuditionLoudness(audition.baselineIntegratedLoudness);
     const proposedLufs = readAuditionLoudness(audition.previewIntegratedLoudness);
     if (
-        baseline === null ||
-        proposed === null ||
-        !coversSameStretch(baseline, proposed) ||
+        pair === null ||
         baselineLufs === null ||
         proposedLufs === null ||
-        !sameRender(source.baseline, route, baseline.contentAddress) ||
-        !sameRender(source.preview, route, proposed.contentAddress) ||
-        !sameRender(receiptTarget.baselineRender, route, baseline.contentAddress) ||
-        !sameRender(receiptTarget.previewRender, route, proposed.contentAddress)
+        !sameRender(source.baseline, route, pair.baseline.contentAddress) ||
+        !sameRender(source.preview, route, pair.preview.contentAddress) ||
+        !sameRender(receiptTarget.baselineRender, route, pair.baseline.contentAddress) ||
+        !sameRender(receiptTarget.previewRender, route, pair.preview.contentAddress)
     ) {
         return null;
     }
-    return matchedPair({ baseline, proposed, baselineLufs, proposedLufs, context, receiptDigest: proof.receiptDigest });
+    const heard = readHeardLoudness(pair, { baselineLufs, proposedLufs });
+    if (heard === null) {
+        return unavailable(NOTHING_TO_COMPARE);
+    }
+    return matchedPair({
+        baseline: pair.baseline,
+        proposed: pair.preview,
+        ...heard,
+        context,
+        receiptDigest: proof.receiptDigest,
+    });
 }
 
 /** Why no proof resolved: the target was never loud enough to match, or its audio is gone. */
@@ -361,7 +386,7 @@ function describeUnplayableTarget(proofs: readonly Proof[], context: ProofContex
     if (matchable) {
         return 'The audio for this comparison is no longer kept. You can still confirm, or ask for the change again to hear it.';
     }
-    return 'Nothing to compare here: this part is silent or too quiet, before or after the change.';
+    return NOTHING_TO_COMPARE;
 }
 
 /** Resolve only canonical receipt-backed resources; caller figures and addresses are never inputs. */
@@ -370,11 +395,16 @@ export function resolveMeasuredPreviewAudition(input: AuditionInput) {
     if (proposal.status === 'unavailable') {
         return proposal;
     }
+    let silentExcerpt: ReturnType<typeof unavailable> | null = null;
     for (const proof of [...proposal.state.proofs].reverse()) {
-        const pair = resolveProof(proof, proposal.context);
-        if (pair !== null) {
-            return pair;
+        const resolved = resolveProof(proof, proposal.context);
+        if (resolved === null) {
+            continue;
         }
+        if (resolved.status === 'available') {
+            return resolved;
+        }
+        silentExcerpt = resolved;
     }
-    return unavailable(describeUnplayableTarget(proposal.state.proofs, proposal.context));
+    return silentExcerpt ?? unavailable(describeUnplayableTarget(proposal.state.proofs, proposal.context));
 }

@@ -44,8 +44,11 @@ function pair(name: string, baseline: AudioBuffer, preview: AudioBuffer) {
     };
 }
 
+/** Stands in for the measuring module: each excerpt's figure is its length, so a row can tell which was read. */
+const readLoudness = vi.fn<Parameters<typeof retainAgentAuditionPair>[0]['readLoudness']>();
+
 function retain(candidates: Parameters<typeof retainAgentAuditionPair>[0]['candidates'], pairsSharing = 1, now = 1) {
-    retainAgentAuditionPair({ candidates, sourceRevision: 'rev-1', pairsSharing, now });
+    retainAgentAuditionPair({ candidates, sourceRevision: 'rev-1', pairsSharing, readLoudness, now });
 }
 
 function artifacts() {
@@ -63,6 +66,7 @@ function retainedBytes(): number {
 describe('agent measurement audition retention', () => {
     beforeEach(() => {
         vi.stubGlobal('AudioBuffer', MockAudioBuffer);
+        readLoudness.mockReset().mockImplementation((buffer) => -buffer.length);
     });
 
     afterEach(() => {
@@ -85,6 +89,8 @@ describe('agent measurement audition retention', () => {
         expect(artifacts().map((artifact) => artifact.firstFrame)).toEqual([0, 0]);
         expect(artifacts()[0]?.buffer).toBe(longBaseline);
         expect(artifacts()[1]?.buffer).toBe(longPreview);
+        expect(artifacts().map((artifact) => artifact.excerptLoudness)).toEqual([null, null]);
+        expect(readLoudness).not.toHaveBeenCalled();
     });
 
     it('fits each pair into its share of the byte limit', () => {
@@ -136,6 +142,9 @@ describe('agent measurement audition retention', () => {
         expect(keptPreview?.buffer.length).toBe(170);
         expect(keptPreview?.buffer.getChannelData(0)).toEqual(preview.getChannelData(0).slice(250, 420));
         expect(retainedBytes()).toBeLessThanOrEqual(2048);
+        // Each kept side is read once, on its own samples.
+        expect(readLoudness.mock.calls).toEqual([[keptBaseline?.buffer], [keptPreview?.buffer]]);
+        expect(artifacts().map((artifact) => artifact.excerptLoudness)).toEqual([-340, -170]);
     });
 
     it('cuts the shortest of the ranges when none fits', () => {
@@ -160,6 +169,45 @@ describe('agent measurement audition retention', () => {
         retain([candidate], 1, 2);
 
         expect(contentAddresses()).toEqual(['again-baseline', 'again-preview']);
+    });
+
+    it('leaves an earlier pair whole when a later one keeps less of the same baseline', () => {
+        const shared = { contentAddress: 'track', buffer: ramp(1000) };
+
+        retain([{ baseline: shared, preview: { contentAddress: 'first-change', buffer: ramp(1000) } }]);
+        retain(
+            [{ baseline: shared, preview: { contentAddress: 'second-change', buffer: ramp(1000) } }],
+            SMALL_SHARE_SHARING,
+            2
+        );
+
+        expect(artifacts().map((artifact) => [artifact.contentAddress, artifact.buffer.length])).toEqual([
+            ['track', 1000],
+            ['first-change', 1000],
+            ['track', 256],
+            ['second-change', 256],
+        ]);
+    });
+
+    it('leaves an earlier pair whole beside a later one whose change left the baseline as it was', () => {
+        const shared = { contentAddress: 'track', buffer: ramp(1000) };
+
+        retain([{ baseline: shared, preview: { contentAddress: 'first-change', buffer: ramp(1000) } }]);
+        retain([{ baseline: shared, preview: shared }], SMALL_SHARE_SHARING, 2);
+
+        expect(artifacts().map((artifact) => [artifact.contentAddress, artifact.buffer.length])).toEqual([
+            ['track', 1000],
+            ['first-change', 1000],
+            ['track', 512],
+        ]);
+    });
+
+    it('evicts both sides of the oldest pair even when one side would free enough', () => {
+        retain([pair('first', bufferOfBytes(MAX_BYTES * 0.21), bufferOfBytes(MAX_BYTES * 0.21))], 1, 1);
+        retain([pair('second', bufferOfBytes(MAX_BYTES * 0.21), bufferOfBytes(MAX_BYTES * 0.21))], 1, 2);
+        retain([pair('third', bufferOfBytes(MAX_BYTES * 0.1), bufferOfBytes(MAX_BYTES * 0.1))], 1, 3);
+
+        expect(contentAddresses()).toEqual(['second-baseline', 'second-preview', 'third-baseline', 'third-preview']);
     });
 
     it('keeps nothing and evicts nothing without a candidate', () => {
@@ -233,7 +281,9 @@ describe('agent measurement audition retention', () => {
             frameCount: 1,
             channelCount: 1,
             durationSeconds: 1,
+            pairId: 'pair',
             firstFrame: 0,
+            excerptLoudness: null,
             byteSize: 4,
             buffer: {} as AudioBuffer,
         } as const;

@@ -30,6 +30,7 @@ import { hasAuditionLoudness } from './auditionProofValues';
 import { beginMeasurementRun } from './beginMeasurementRun';
 import { compilePreviewMeasurementProposal } from './compilePreviewMeasurementProposal';
 import { digestCommandBatchContent } from './digestCommandBatchContent';
+import { measureAuditionLoudness } from './measureAuditionLoudness';
 import { measuredPreviewRead } from './measuredPreviewRead';
 import { measurePreviewTarget, type RenderedPreviewTarget } from './measurePreviewTarget';
 import { type parseAnalysisMeasureArguments } from './parseAnalysisMeasureArguments';
@@ -368,6 +369,7 @@ function retainAuditionPairs(input: ExecutePreviewMeasurementInput, whole: Measu
             ],
             sourceRevision: input.projectRevision,
             pairsSharing: ANALYSIS_MEASURE_MAX_TARGETS,
+            readLoudness: measureAuditionLoudness,
         });
     }
 }

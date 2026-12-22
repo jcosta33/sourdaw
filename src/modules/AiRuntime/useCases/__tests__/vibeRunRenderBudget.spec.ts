@@ -523,6 +523,7 @@ describe('a measurement unit that does not finish', () => {
             candidates: [{ baseline: render, preview: render }],
             sourceRevision: captureProjectRevision(),
             pairsSharing: 1,
+            readLoudness: () => null,
         });
         expect(readRetained()).toHaveLength(1);
         return readRetained();

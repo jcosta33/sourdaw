@@ -18,6 +18,7 @@ import { beginMeasurementRun } from './beginMeasurementRun';
 import { compilePreviewPrefix, type CompiledPrefix } from './compilePreviewPrefix';
 import { countMeasurementUnitWork } from './countMeasurementUnitWork';
 import { type ExecutePreviewMeasurementInput } from './executePreviewMeasurement';
+import { measureAuditionLoudness } from './measureAuditionLoudness';
 import { measurePreviewTarget, type RenderedPreviewTarget } from './measurePreviewTarget';
 import { type MeasurementUnitProgress } from './measureProjectUnit';
 import { type MeasurementRenderGroup, type MeasurementUnit } from './planMetricMeasurementRequests';
@@ -339,6 +340,7 @@ export async function measurePreviewUnit(input: PreviewUnitInput): Promise<Previ
             candidates,
             sourceRevision: input.projectRevision,
             pairsSharing: input.audition.pairsSharing,
+            readLoudness: measureAuditionLoudness,
         });
         return {
             status: 'measured',

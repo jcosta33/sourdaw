@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -16,7 +17,11 @@ import {
 } from '#/modules/Arrangement/useCases';
 import * as audioAnalysisUseCases from '#/modules/AudioAnalysis/useCases';
 import { agentMeasurementArtifactStore } from '#/modules/AudioRendering/stores';
-import { clearAgentMeasurementArtifacts, getAgentMeasurementArtifact } from '#/modules/AudioRendering/useCases';
+import {
+    clearAgentMeasurementArtifacts,
+    getAgentAuditionPair,
+    retainAgentAuditionPair,
+} from '#/modules/AudioRendering/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -62,6 +67,7 @@ import { getAgentApprovalView } from '../getAgentApprovalView';
 import { getMeasuredPreviewAuditionView } from '../getMeasuredPreviewAuditionView';
 import { getProjectContext } from '../getProjectContext';
 import { generateToolPlanningOutcome } from '../llmOrchestration/inference';
+import { measureAuditionLoudness } from '../measureAuditionLoudness';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { parsePromptToActions } from '../parsePromptToActions';
 import { prepareCreativeInterpretationCatalog } from '../prepareCreativeInterpretationCatalog';
@@ -800,12 +806,16 @@ describe('receipt-backed retained audition through the admitted prompt caller', 
                 expect(getAgentApprovalView({ confirmationId: result.confirmationId })?.freshness.status).toBe(
                     'current'
                 );
-                const retainedAddress =
-                    goals.proofs.at(-1)?.preview.targets[0]?.audition?.baseline.artifact.contentAddress;
-                if (retainedAddress === undefined) {
-                    throw new Error('Missing genuine retained baseline address.');
+                const retained = goals.proofs.at(-1)?.preview.targets[0]?.audition;
+                if (retained === undefined) {
+                    throw new Error('Missing genuine retained audition pair.');
                 }
-                expect(getAgentMeasurementArtifact(retainedAddress)).toBeNull();
+                expect(
+                    getAgentAuditionPair({
+                        baselineAddress: retained.baseline.artifact.contentAddress,
+                        previewAddress: retained.preview.artifact.contentAddress,
+                    })
+                ).toBeNull();
                 await expect(
                     startMeasuredPreviewAudition({ ...input, side: 'preview', surface: 'agent-workspace' })
                 ).resolves.toMatchObject({
@@ -866,8 +876,59 @@ const NO_LONGER_KEPT = {
     reason: 'The audio for this comparison is no longer kept. You can still confirm, or ask for the change again to hear it.',
 };
 
-async function proposeAuditionedDrums() {
-    scriptMeasureThenAdoptTurns(captureProjectRevision(), proposalOf(lowerGain(DRUMS_GAIN_ID, -6)));
+/** A 1 kHz sine holding `verse` for four seconds, then `chorus` for the last two. */
+function verseThenChorus(verse: number, chorus: number): AudioBuffer {
+    const unit = sineBuffer(1, SAMPLE_RATE, 6).getChannelData(0);
+    const channel = unit.map((sample, frame) => sample * (frame < 4 * SAMPLE_RATE ? verse : chorus));
+    return {
+        sampleRate: SAMPLE_RATE,
+        length: channel.length,
+        numberOfChannels: 2,
+        duration: 6,
+        getChannelData: () => channel,
+    } as unknown as AudioBuffer;
+}
+
+/** The integrated loudness of one side as it plays: its kept samples at its gain. */
+function playedLoudness(side: { buffer: AudioBuffer; gain: number }): number {
+    const channels = Array.from({ length: side.buffer.numberOfChannels }, (_unused, channel) =>
+        side.buffer.getChannelData(channel).map((sample) => sample * side.gain)
+    );
+    const loudness = measureAuditionLoudness({
+        sampleRate: side.buffer.sampleRate,
+        length: side.buffer.length,
+        numberOfChannels: side.buffer.numberOfChannels,
+        duration: side.buffer.duration,
+        getChannelData: (channel: number) => channels[channel],
+    } as unknown as AudioBuffer);
+    if (loudness === null) {
+        throw new Error('The played side has no finite loudness.');
+    }
+    return loudness;
+}
+
+/** Keeps a card's pair again as a preview of many more targets would: `seconds` of each stereo side. */
+function keepAsExcerpt(input: { confirmationId: string; targetId: string }, seconds: number): void {
+    const whole = keptPair(input);
+    const kept = agentMeasurementArtifactStore.value?.artifacts ?? [];
+    const render = (buffer: AudioBuffer) => {
+        const artifact = kept.find((candidate) => candidate.buffer === buffer);
+        if (artifact === undefined) {
+            throw new Error('The resolved buffer is not a kept artifact.');
+        }
+        return { contentAddress: artifact.contentAddress, buffer };
+    };
+    const bytes = 2 * seconds * SAMPLE_RATE * 2 * Float32Array.BYTES_PER_ELEMENT;
+    retainAgentAuditionPair({
+        candidates: [{ baseline: render(whole.baseline.buffer), preview: render(whole.preview.buffer) }],
+        sourceRevision: whole.revision,
+        pairsSharing: (256 * 1024 * 1024) / bytes,
+        readLoudness: measureAuditionLoudness,
+    });
+}
+
+async function proposeAuditionedDrums(level = -6) {
+    scriptMeasureThenAdoptTurns(captureProjectRevision(), proposalOf(lowerGain(DRUMS_GAIN_ID, level)));
     const result = await submitAdmittedPromptRequest({
         prompt: PROMPT,
         source: 'prompt-bar',
@@ -902,13 +963,70 @@ function cutKeptRender(buffer: AudioBuffer, firstFrame: number, frameCount: numb
 }
 
 describe('what a measured comparison can still play', () => {
-    it('plays an excerpt cut alike from both sides and states how much it holds', async () => {
-        const input = await proposeAuditionedDrums();
-        const whole = keptPair(input);
-        expect(whole.excerptSeconds).toBeNull();
+    beforeEach(() => {
+        vi.stubGlobal('AudioBuffer', MockAudioBuffer);
+    });
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
 
-        cutKeptRender(whole.baseline.buffer, 24_000, 48_000);
-        cutKeptRender(whole.preview.buffer, 24_000, 48_000);
+    it('keeps an earlier card playable when a later card keeps an excerpt of the same baseline', async () => {
+        const first = await proposeAuditionedDrums();
+        const second = await proposeAuditionedDrums(-3);
+
+        keepAsExcerpt(second, 1);
+
+        expect(keptPair(first).excerptSeconds).toBeNull();
+        expect(keptPair(second).excerptSeconds).toBe(1);
+    });
+
+    it('matches an excerpt on what it holds when the proposal lifts only the chorus', async () => {
+        engine.renderTrackSubgraphOffline
+            .mockReset()
+            .mockResolvedValueOnce(verseThenChorus(0.25, 0.4))
+            .mockResolvedValueOnce(verseThenChorus(0.25, 0.6));
+        const input = await proposeAuditionedDrums();
+
+        keepAsExcerpt(input, 2);
+
+        const heard = keptPair(input);
+        expect(heard.excerptSeconds).toBe(2);
+        expect(Math.abs(playedLoudness(heard.baseline) - playedLoudness(heard.preview))).toBeLessThan(0.1);
+    });
+
+    it('says there is nothing to compare when the kept part of one side is silent', async () => {
+        engine.renderTrackSubgraphOffline
+            .mockReset()
+            .mockResolvedValueOnce(verseThenChorus(0.25, 0.4))
+            .mockResolvedValueOnce(verseThenChorus(0.25, 0));
+        const input = await proposeAuditionedDrums();
+
+        keepAsExcerpt(input, 2);
+
+        expect(resolveMeasuredPreviewAudition(input)).toEqual({
+            status: 'unavailable',
+            reason: 'Nothing to compare here: this part is silent or too quiet, before or after the change.',
+        });
+    });
+
+    it('plays a whole pair matched on the measured range’s own figures', async () => {
+        const input = await proposeAuditionedDrums();
+
+        const heard = keptPair(input);
+
+        expect(heard.excerptSeconds).toBeNull();
+        expect(
+            getPendingActionConfirmation(input.confirmationId)?.approvalSnapshot.measuredPreview?.targets[0]?.audition
+        ).toMatchObject({
+            baselineIntegratedLoudness: { value: heard.baseline.lufs },
+            previewIntegratedLoudness: { value: heard.preview.lufs },
+        });
+    });
+
+    it('plays an excerpt and states how much it holds', async () => {
+        const input = await proposeAuditionedDrums();
+
+        keepAsExcerpt(input, 1);
 
         expect(keptPair(input).excerptSeconds).toBe(1);
         expect(getMeasuredPreviewAuditionView({ confirmationId: input.confirmationId }).targets[0]).toMatchObject({
@@ -917,33 +1035,23 @@ describe('what a measured comparison can still play', () => {
         });
     });
 
-    it.each([
-        { label: 'starts elsewhere', firstFrame: 48_000, frameCount: 48_000 },
-        { label: 'ends elsewhere', firstFrame: 24_000, frameCount: 24_000 },
-        { label: 'runs past the measured render', firstFrame: 72_000, frameCount: 48_000 },
-    ])('refuses an excerpt pair whose proposal side $label', async ({ firstFrame, frameCount }) => {
+    it('refuses an excerpt that runs past the measured render', async () => {
         const input = await proposeAuditionedDrums();
         const whole = keptPair(input);
 
-        cutKeptRender(whole.baseline.buffer, 24_000, 48_000);
-        cutKeptRender(whole.preview.buffer, firstFrame, frameCount);
+        cutKeptRender(whole.preview.buffer, 72_000, 48_000);
 
         expect(resolveMeasuredPreviewAudition(input)).toEqual(NO_LONGER_KEPT);
     });
 
-    it('plays two renders of different lengths whole, or cut to the same fraction of each', async () => {
+    it('plays two whole renders of different lengths', async () => {
         engine.renderTrackSubgraphOffline
             .mockReset()
             .mockResolvedValueOnce(sineBuffer(0.5, 48_000, 2, 2))
             .mockResolvedValueOnce(sineBuffer(0.25, 44_100, 1.5, 1));
         const input = await proposeAuditionedDrums();
-        const whole = keptPair(input);
-        expect(whole.excerptSeconds).toBeNull();
 
-        cutKeptRender(whole.baseline.buffer, 24_000, 48_000);
-        cutKeptRender(whole.preview.buffer, 16_538, 33_075);
-
-        expect(keptPair(input).excerptSeconds).toBe(1);
+        expect(keptPair(input).excerptSeconds).toBeNull();
     });
 
     it('says a part with no finite loudness on one side has nothing to compare', async () => {
@@ -1045,8 +1153,12 @@ describe('analysis.measure of a proposal preview', () => {
             baselineIntegratedLoudness: { status: 'measured', unit: 'LUFS' },
             previewIntegratedLoudness: { status: 'measured', unit: 'LUFS' },
         });
-        expect(getAgentMeasurementArtifact(pair.baseline.artifact.contentAddress)?.buffer).toBe(baseline);
-        expect(getAgentMeasurementArtifact(pair.preview.artifact.contentAddress)?.buffer).toBe(proposed);
+        const kept = getAgentAuditionPair({
+            baselineAddress: pair.baseline.artifact.contentAddress,
+            previewAddress: pair.preview.artifact.contentAddress,
+        });
+        expect(kept?.baseline.buffer).toBe(baseline);
+        expect(kept?.preview.buffer).toBe(proposed);
         expect(saved?.provenance).toMatchObject({ origin: 'planner', callId: 'measure-1', runId: expect.any(String) });
         expect(Object.keys(saved?.targets[0]?.baseline ?? {})).toEqual(['rms']);
         expect(Object.keys(saved?.targets[0]?.preview ?? {})).toEqual(['rms']);
@@ -2415,8 +2527,12 @@ describe('real caller sequential measurement opportunity', () => {
             if (pair === undefined) {
                 throw new TypeError('Expected retained original and candidate renders');
             }
-            const baseline = getAgentMeasurementArtifact(pair.baseline.artifact.contentAddress);
-            const candidate = getAgentMeasurementArtifact(pair.preview.artifact.contentAddress);
+            const kept = getAgentAuditionPair({
+                baselineAddress: pair.baseline.artifact.contentAddress,
+                previewAddress: pair.preview.artifact.contentAddress,
+            });
+            const baseline = kept?.baseline;
+            const candidate = kept?.preview;
             expect(baseline?.sourceRevision).toBe(before.revision);
             expect(candidate?.sourceRevision).toBe(before.revision);
             expect(audition.baseline.buffer).toBe(baseline?.buffer);

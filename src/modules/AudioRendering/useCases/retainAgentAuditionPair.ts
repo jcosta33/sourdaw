@@ -4,6 +4,7 @@ import { agentMeasurementArtifactStore } from '../stores/agentMeasurementArtifac
 
 import { findLoudestExcerptStart } from './findLoudestExcerptStart';
 import { pruneExpiredAgentMeasurementArtifacts } from './pruneExpiredAgentMeasurementArtifacts';
+import { readAgentAuditionPairId } from './readAgentAuditionPairId';
 import { scheduleAgentMeasurementArtifactExpiry } from './scheduleAgentMeasurementArtifactExpiry';
 
 const PCM_SAMPLE_BYTE_SIZE = Float32Array.BYTES_PER_ELEMENT;
@@ -24,7 +25,10 @@ type KeptRender = {
     measured: AudioBuffer;
     buffer: AudioBuffer;
     firstFrame: number;
+    excerptLoudness: number | null;
 };
+
+type ReadLoudness = (buffer: AudioBuffer) => number | null;
 
 function frameBytes(buffer: AudioBuffer): number {
     return buffer.numberOfChannels * PCM_SAMPLE_BYTE_SIZE;
@@ -45,7 +49,13 @@ function wholeBytes(candidate: AuditionCandidate): number {
 }
 
 function whole(render: MeasuredRender): KeptRender {
-    return { contentAddress: render.contentAddress, measured: render.buffer, buffer: render.buffer, firstFrame: 0 };
+    return {
+        contentAddress: render.contentAddress,
+        measured: render.buffer,
+        buffer: render.buffer,
+        firstFrame: 0,
+        excerptLoudness: null,
+    };
 }
 
 /** Copied into a buffer of its own, so the whole render can be freed. */
@@ -64,7 +74,13 @@ function excerpt(render: MeasuredRender, firstFrame: number, frameCount: number)
             channel
         );
     }
-    return { contentAddress: render.contentAddress, measured: render.buffer, buffer, firstFrame };
+    return {
+        contentAddress: render.contentAddress,
+        measured: render.buffer,
+        buffer,
+        firstFrame,
+        excerptLoudness: null,
+    };
 }
 
 /**
@@ -72,7 +88,7 @@ function excerpt(render: MeasuredRender, firstFrame: number, frameCount: number)
  * renders of different lengths still compare the same stretch. Where the tempo map changes inside
  * the song that fraction is only approximately the same music.
  */
-function cutToShare(candidate: AuditionCandidate, share: number): KeptRender[] | null {
+function cutToShare(candidate: AuditionCandidate, share: number, readLoudness: ReadLoudness): KeptRender[] | null {
     const { baseline, preview } = candidate;
     const baselineFrames = baseline.buffer.length;
     const ratio = preview.buffer.length / baselineFrames;
@@ -96,15 +112,20 @@ function cutToShare(candidate: AuditionCandidate, share: number): KeptRender[] |
     if (previewEnd <= previewFirst) {
         return null;
     }
-    const keptBaseline = excerpt(baseline, first, frames);
-    if (isOneRender(candidate)) {
-        return [keptBaseline];
+    const sides = [excerpt(baseline, first, frames)];
+    if (!isOneRender(candidate)) {
+        sides.push(excerpt(preview, previewFirst, previewEnd - previewFirst));
     }
-    return [keptBaseline, excerpt(preview, previewFirst, previewEnd - previewFirst)];
+    // The measured figures describe the whole range; the gains have to match what is heard.
+    return sides.map((side) => ({ ...side, excerptLoudness: readLoudness(side.buffer) }));
 }
 
 /** The longest candidate that fits the share, whole; when none does, an excerpt of the shortest. */
-function chooseSides(candidates: readonly AuditionCandidate[], share: number): KeptRender[] | null {
+function chooseSides(
+    candidates: readonly AuditionCandidate[],
+    share: number,
+    readLoudness: ReadLoudness
+): KeptRender[] | null {
     const byLength = [...candidates].sort(
         (left, right) => left.baseline.buffer.duration - right.baseline.buffer.duration
     );
@@ -114,41 +135,59 @@ function chooseSides(candidates: readonly AuditionCandidate[], share: number): K
         return isOneRender(longestFitting) ? sides : [...sides, whole(longestFitting.preview)];
     }
     const [shortest] = byLength;
-    return shortest === undefined ? null : cutToShare(shortest, share);
+    return shortest === undefined ? null : cutToShare(shortest, share, readLoudness);
 }
 
-function toArtifact(render: KeptRender, sourceRevision: string, renderedAt: number): AgentMeasurementArtifact {
+function toArtifact(
+    render: KeptRender,
+    pair: { pairId: string; sourceRevision: string; renderedAt: number }
+): AgentMeasurementArtifact {
     const { measured, buffer } = render;
     return {
         owner: 'agent-measurement',
         retention: 'session',
         contentAddress: render.contentAddress,
-        sourceRevision,
-        renderedAt,
+        pairId: pair.pairId,
+        sourceRevision: pair.sourceRevision,
+        renderedAt: pair.renderedAt,
         sampleRate: measured.sampleRate,
         frameCount: measured.length,
         channelCount: measured.numberOfChannels,
         durationSeconds: measured.duration,
         firstFrame: render.firstFrame,
+        excerptLoudness: render.excerptLoudness,
         byteSize: buffer.length * frameBytes(buffer),
         buffer,
     };
 }
 
-/** Writes both sides at once, evicting the oldest of the others until they fit the byte limit. */
-function storeArtifacts(incoming: readonly AgentMeasurementArtifact[], now: number): void {
+/** The other kept pairs, each whole, oldest first. */
+function otherPairs(pairId: string): AgentMeasurementArtifact[][] {
+    const pairs = new Map<string, AgentMeasurementArtifact[]>();
+    for (const artifact of agentMeasurementArtifactStore.value?.artifacts ?? []) {
+        if (artifact.pairId === pairId) {
+            continue;
+        }
+        pairs.set(artifact.pairId, [...(pairs.get(artifact.pairId) ?? []), artifact]);
+    }
+    return [...pairs.values()].sort((left, right) => left[0]!.renderedAt - right[0]!.renderedAt);
+}
+
+function totalBytes(artifacts: readonly AgentMeasurementArtifact[]): number {
+    return artifacts.reduce((total, artifact) => total + artifact.byteSize, 0);
+}
+
+/** Writes both sides at once, evicting the oldest of the other pairs until everything fits the byte limit. */
+function storePair(pairId: string, incoming: readonly AgentMeasurementArtifact[], now: number): void {
     pruneExpiredAgentMeasurementArtifacts(now);
-    const replaced = new Set(incoming.map((artifact) => artifact.contentAddress));
-    const others = (agentMeasurementArtifactStore.value?.artifacts ?? [])
-        .filter((artifact) => !replaced.has(artifact.contentAddress))
-        .sort((left, right) => left.renderedAt - right.renderedAt);
-    let bytes = [...others, ...incoming].reduce((total, artifact) => total + artifact.byteSize, 0);
+    const others = otherPairs(pairId);
+    let bytes = totalBytes([...others.flat(), ...incoming]);
     let evicted = 0;
     while (evicted < others.length && bytes > AGENT_MEASUREMENT_RETENTION_POLICY.maxPcmBytes) {
-        bytes -= others[evicted]!.byteSize;
+        bytes -= totalBytes(others[evicted]!);
         evicted++;
     }
-    agentMeasurementArtifactStore.set({ artifacts: [...others.slice(evicted), ...incoming] });
+    agentMeasurementArtifactStore.set({ artifacts: [...others.slice(evicted).flat(), ...incoming] });
     scheduleAgentMeasurementArtifactExpiry(now);
 }
 
@@ -162,16 +201,20 @@ export function retainAgentAuditionPair(input: {
     candidates: readonly AuditionCandidate[];
     sourceRevision: string;
     pairsSharing: number;
+    /** The integrated loudness of a kept excerpt, which only a measuring module can read. */
+    readLoudness: ReadLoudness;
     now?: number;
 }): void {
     const share = Math.floor(AGENT_MEASUREMENT_RETENTION_POLICY.maxPcmBytes / input.pairsSharing);
-    const sides = chooseSides(input.candidates, share);
+    const sides = chooseSides(input.candidates, share, input.readLoudness);
     if (sides === null) {
         return;
     }
     const now = input.now ?? Date.now();
-    storeArtifacts(
-        sides.map((side) => toArtifact(side, input.sourceRevision, now)),
+    const pairId = readAgentAuditionPairId(sides[0]!.contentAddress, sides.at(-1)!.contentAddress);
+    storePair(
+        pairId,
+        sides.map((side) => toArtifact(side, { pairId, sourceRevision: input.sourceRevision, renderedAt: now })),
         now
     );
 }

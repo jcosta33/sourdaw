@@ -947,6 +947,7 @@ function seedArtifacts(count: number): string[] {
             candidates: [{ baseline: render, preview: render }],
             sourceRevision: 'seed-revision',
             pairsSharing: FULL_STORE_SHARES,
+            readLoudness: () => null,
         });
     }
     return addresses;
