@@ -3318,9 +3318,9 @@ describe('prepareMidiClipFanOutState', () => {
             })
         ).toBeNull();
 
-        // 2. Sub-SAME_BEAT_TOLERANCE trailing repeat (> LOOP_MODULO_NOISE_TOLERANCE) emitting controls:
+        // 2. Sub-SAME_BEAT_TOLERANCE trailing repeat (longer than the 4e-11 rounding limit) emitting controls:
         // [0.2, 1.1 + 5e-10) loopLength 0.3 has Repeat 3 starting at 1.1 < 1.1 + 5e-10.
-        // Because countPasses uses LOOP_MODULO_NOISE_TOLERANCE, both pre-flatten and post-flatten keep Repeat 3
+        // The shared countClipLoopPasses takes only a remainder up to 4e-11 for rounding, so pre- and post-flatten keep Repeat 3
         // and emit carried CC 64 at [0.2, 0.5, 0.8, 1.1] identically -> lossless flatten.
         const overshootEmittingSource = {
             sourceClipId: 'orig-overshoot-emit',
@@ -7821,8 +7821,8 @@ describe('prepareMidiClipFanOutState', () => {
             })
         ).toBeNull();
 
-        // 3. Finding 2 (`resolvePreFlattenClosingLine`: `Math.abs(lastRepeat.endBeat - fragmentEndBeat) <= LOOP_MODULO_NOISE_TOLERANCE`):
-        // Repeat 2 [1.2, 1.2 + 5e-10) (> 1e-12, <= 1e-9) is dropped; Repeat 1 ends at 1.2 (> 1e-12 from fragmentEndBeat)
+        // 3. Finding 2 (`resolvePreFlattenClosingLine`: `lastRepeat.endsFragment`):
+        // Repeat 2 [1.2, 1.2 + 5e-10) (> 4e-11, <= 1e-9) is dropped; Repeat 1 ends at 1.2 and does not end the fragment,
         // while `lastVisibleEnd + beatOffset === 101.2 + (-100)` is within SAME_BEAT_TOLERANCE of fragmentEndBeat. Must strip lift and succeed.
         midiStore.set({ notesByClipId: { 'clip-src': [] }, ccByClipId: {}, pitchBendByClipId: {} });
         const endBeatPlan = prepareMidiClipFanOutState({

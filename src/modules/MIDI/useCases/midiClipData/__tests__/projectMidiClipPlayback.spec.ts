@@ -291,7 +291,7 @@ describe('projectMidiClipPlayback', () => {
         expect(headAnchoredDecimal.controlChanges.map((cc) => cc.beat)).toEqual([0.3, 0.6]);
     });
 
-    it('keeps (1e-12, 1e-9] trailing loop passes for both notes and controllers on unanchored and headOnSeam clips', () => {
+    it('keeps (4e-11, 1e-9] trailing loop passes for both notes and controllers on unanchored and headOnSeam clips', () => {
         const unanchoredTrailing = projectMidiClipPlayback({
             notes: [kick(0, 0.1)],
             controlChanges: [{ id: 'cc', controller: 1, value: 64, beat: 0, channel: 0 }],

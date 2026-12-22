@@ -1582,7 +1582,7 @@ describe('projectClipControllerEvents — a head row sits on the clip start bit 
         expect(noteBeatsOf(clipB, contentBeatB)).toEqual([0.9, 1.25, 1.6]);
     });
 
-    it('keeps (1e-12, 1e-9] trailing loop passes identically across notes and controllers on unanchored and headOnSeam clips', () => {
+    it('keeps (4e-11, 1e-9] trailing loop passes identically across notes and controllers on unanchored and headOnSeam clips', () => {
         const projection = getGrooveProjection({ templates: [], assignments: [] });
         const noteBeatsOf = (clip: Clip, startBeat: number, duration: number): number[] => {
             const loopLengthBeats = clip.loopLength ?? clip.endBeat - clip.startBeat;
