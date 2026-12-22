@@ -68,4 +68,33 @@ describe('PhaseCorrelationDisplay', () => {
         expect(Array.from(left)).toEqual(leftSamples);
         expect(Array.from(right)).toEqual(rightSamples);
     });
+
+    it('should never set shadowBlur while drawing', () => {
+        const shadowBlurWrites: number[] = [];
+        const originalGetContext = HTMLCanvasElement.prototype.getContext;
+        const fillRect = vi.fn();
+        HTMLCanvasElement.prototype.getContext = (() => ({
+            fillRect,
+            fillText: vi.fn(),
+            fillStyle: '',
+            font: '',
+            textAlign: 'left',
+            textBaseline: 'alphabetic',
+            globalAlpha: 1,
+            get shadowBlur(): number {
+                return 0;
+            },
+            set shadowBlur(value: number) {
+                shadowBlurWrites.push(value);
+            },
+        })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+
+        try {
+            renderWithTooltip(<PhaseCorrelationDisplay />);
+            expect(fillRect).toHaveBeenCalled();
+            expect(shadowBlurWrites).toEqual([]);
+        } finally {
+            HTMLCanvasElement.prototype.getContext = originalGetContext;
+        }
+    });
 });
