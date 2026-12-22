@@ -2,10 +2,12 @@
  * PianoRoll context menu — right-click actions for note editing,
  * quantize, transpose, humanize, strum, AI, and groove operations.
  */
-import { type ReactElement, useRef, useState } from 'react';
+import { type ReactElement, useRef } from 'react';
 
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
-import { type projectPianoRollTakeNotes } from '#/modules/MIDI/useCases';
+import { useStore } from '#/infra/store/useStore';
+import { defaultGrooveTemplateState, grooveTemplateStore } from '#/modules/MIDI/stores';
+import { listApplicableGrooveTemplates, type projectPianoRollTakeNotes } from '#/modules/MIDI/useCases';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { type MidiNote } from '../../../models/MidiNoteViewTypes';
@@ -49,7 +51,7 @@ export const PianoRollContextMenu = ({
 }: PianoRollContextMenuProps): ReactElement => {
     const ref = useRef<HTMLDivElement>(null);
     useContextMenuDismiss(ref, onClose);
-    const [grooveTemplateId, setGrooveTemplateId] = useState<string | null>(null);
+    const grooveState = useStore(grooveTemplateStore, defaultGrooveTemplateState);
     const hasFrozenSelection = [...selectedNoteIds].some((id) => takeProjection?.ownersByViewId.has(id));
     const usesFrozenRows = Boolean(
         takeProjection &&
@@ -62,11 +64,9 @@ export const PianoRollContextMenu = ({
         selectedNoteIds,
         takeProjection,
         usesFrozenRows,
-        grooveTemplateId,
         onClose,
         onSelectAll,
         onClearSelection,
-        setGrooveTemplateId,
     });
     const showDuplicate = Boolean(usesFrozenRows && takeProjection && selectedNoteIds.size > 0);
 
@@ -86,7 +86,7 @@ export const PianoRollContextMenu = ({
             <PianoRollContextMenuStrumSection handlers={handlers} disabled={selectedNoteIds.size < 2} />
             <PianoRollContextMenuGrooveSection
                 handlers={handlers}
-                grooveTemplateId={grooveTemplateId}
+                grooves={listApplicableGrooveTemplates(grooveState.templates)}
                 deleteDisabled={selectedNoteIds.size === 0}
             />
         </DawContextMenuSurface>

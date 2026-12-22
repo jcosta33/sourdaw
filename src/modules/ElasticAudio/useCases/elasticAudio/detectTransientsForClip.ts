@@ -3,8 +3,6 @@ import { preferencesStore } from '#/modules/Preferences/stores';
 import { getSettledProjectId } from '#/modules/Project/stores';
 import { transportStore } from '#/modules/Transport/stores';
 
-import { elasticAudioStore } from '../../stores/elasticAudio';
-
 import { cancelTransientDetection } from './cancelTransientDetection';
 import { elasticRootIdentityProviderState } from './elasticRootIdentityProviderState';
 import { readProductTransientOnsets } from './readProductTransientOnsets';
@@ -87,17 +85,9 @@ function createDetectionAuthority(
     const projectId = getSettledProjectId();
     const root = captureRootIdentity();
     const tempo = transportStore.value?.tempo;
-    const editorClip = elasticAudioStore.value?.openClipId;
     const preference = preferencesStore.value?.elasticTransientSensitivity;
     const unsubscribePreference = preferencesStore.subscribe((state) => {
         if (state?.elasticTransientSensitivity !== preference) {
-            abort();
-        }
-    });
-    let editorChanged = false;
-    const unsubscribe = elasticAudioStore.subscribe((state) => {
-        if (state?.openClipId !== editorClip) {
-            editorChanged = true;
             abort();
         }
     });
@@ -114,8 +104,6 @@ function createDetectionAuthority(
         !controller.signal.aborted &&
         !expired() &&
         transientDetectionLifecycle.owns(clipId, controller) &&
-        !editorChanged &&
-        elasticAudioStore.value?.openClipId === editorClip &&
         preferencesStore.value?.elasticTransientSensitivity === preference &&
         elasticRootIdentityProviderState.captureRootIdentity === captureRootIdentity &&
         captureRootIdentity() === root &&
@@ -127,7 +115,6 @@ function createDetectionAuthority(
         }
         window.removeEventListener('pagehide', abort);
         signal?.removeEventListener('abort', abort);
-        unsubscribe();
         unsubscribePreference();
         unsubscribeSource?.();
     };

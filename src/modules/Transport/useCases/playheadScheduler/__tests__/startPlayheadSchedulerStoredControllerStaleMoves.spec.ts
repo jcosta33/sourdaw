@@ -172,6 +172,7 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
     return {
+        getHeldClips: actual.getHeldClips,
         sanitizeTrackSnapshot: actual.sanitizeTrackSnapshot,
         readSoloWithheldPadTrackIds: () => new Set<string>(),
         isFrozenTrackRefusingRecording: actual.isFrozenTrackRefusingRecording,
