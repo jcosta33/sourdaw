@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
     hasUnresolvedExternalPluginRestoreFailure: vi.fn<(instanceId: string) => boolean>(),
     shouldWarnExternalPluginRestoreFailure: vi.fn<(instanceId: string) => boolean>(),
     notifyUser: vi.fn<(message: string, level?: 'info' | 'success' | 'warning' | 'error') => void>(),
+    warn: vi.fn<(message: string) => void>(),
 }));
 
 vi.mock('#/modules/Arrangement/stores', () => ({ trackStore: mocks.trackStore }));
@@ -51,6 +52,7 @@ vi.mock('#/modules/PluginHost/useCases', () => ({
     shouldWarnExternalPluginRestoreFailure: mocks.shouldWarnExternalPluginRestoreFailure,
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
+vi.mock('#/infra/logger/appLogger', () => ({ logger: { warn: mocks.warn } }));
 
 function device(extra: Partial<MockDevice> = {}): MockDevice {
     return {
@@ -437,6 +439,29 @@ describe('captureExternalPluginStates', () => {
                 },
             ])
         );
+    });
+
+    it('logs a refused id-only write without reporting it, and tries the id again on the next save', async () => {
+        setTrackDevices([device({ externalPluginId: 'serum', externalStateChunk: 'local' })]);
+        mocks.readExternalPluginStateForCapture.mockResolvedValue(capturedWithPortableId('local'));
+        mocks.executeAppActionBatch.mockResolvedValue({ status: 'rejected' });
+
+        await expect(captureExternalPluginStates()).resolves.toEqual({ rejectedPlugins: [] });
+        await expect(captureExternalPluginStates()).resolves.toEqual({ rejectedPlugins: [] });
+
+        expect(mocks.executeAppActionBatch).toHaveBeenCalledTimes(2);
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+        expect(mocks.warn).toHaveBeenCalledWith('Plugin id write for device d1 was not accepted: rejected.');
+    });
+
+    it('still reports a refused write of a changed chunk', async () => {
+        setTrackDevices([device({ externalPluginId: 'serum', externalStateChunk: 'before' })]);
+        mocks.readExternalPluginStateForCapture.mockResolvedValue(capturedWithPortableId('local'));
+        mocks.executeAppActionBatch.mockResolvedValue({ status: 'rejected' });
+
+        await expect(captureExternalPluginStates()).resolves.toEqual({ rejectedPlugins: ['serum'] });
+
+        expect(mocks.notifyUser).toHaveBeenCalledOnce();
     });
 
     it.each(['committed', 'committed-with-warning', 'ambiguous'])(

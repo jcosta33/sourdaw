@@ -1,3 +1,4 @@
+import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { isExternalPluginDeviceType } from '#/modules/Arrangement/useCases';
 import { executeAppActionBatch } from '#/modules/Command/useCases';
@@ -234,6 +235,11 @@ export async function captureExternalPluginStates(): Promise<ExternalPluginCaptu
 
             if (isAcceptedBatchStatus(result.status)) {
                 recordAcceptedCapture(instanceId, read.stateChunk, read.authorityToken);
+                continue;
+            }
+            // An id-only write carries the chunk already stored, so no state is unsaved and the next Save retries it.
+            if (read.stateChunk === witness.stateChunk) {
+                logger.warn(`Plugin id write for device ${witness.deviceId} was not accepted: ${result.status}.`);
                 continue;
             }
             rejectOrPreserve(rejection, preservedPlugins, rejectedCaptures);

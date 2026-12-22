@@ -87,14 +87,15 @@ function deviceStateMatches(
  * churn, and restoring a stale pair would point a live device at the wrong plugin
  * instance.
  *
- * `externalStateChunk` is the one exclusion, and it is preserved rather than restored:
- * `restoredDevices` keeps the live chunk on the written device, so this guard is not
- * being asked about a value the write replaces. Comparing it instead would refuse
+ * `externalStateChunk` and `externalPluginPortableId`, which Save writes, are the
+ * exclusions, and they are preserved rather than restored: `restoredDevices` keeps the
+ * live values on the written device, so this guard is not being asked about a value the
+ * write replaces. Comparing the chunk instead would refuse
  * undos against churn no user authored — a plugin's opaque chunk can change with no
  * gesture behind it — and that trade is never worth making, because a refused undo is
  * silent and costs the whole stack.
  *
- * Skipping the comparison is only sound *because* the write skips the field too. It
+ * Skipping the comparison is only sound *because* the write skips the fields too. It
  * cannot be made sound by the save path: `captureExternalPluginStates` compares each
  * host read against `capturedNativePluginStateCache` — this peer's own last read —
  * and skips before it ever looks at the store, so a chunk rolled back in the store
@@ -378,10 +379,11 @@ function liveClipsById(track: Track): Map<string, Clip> {
  * overwrite; skipping a write for a field the guard did compare is a silent failure to
  * restore. The two halves are one rule — a field this write replaces must be a field the
  * guard compared — and `restoredDevices` is that rule applied to the only other
- * uncompared field the write touches, `Device.externalStateChunk`. It differs only in
- * which value survives: this one leaves live state alone because the snapshot has
- * nothing there to restore, while that one leaves live state alone because the snapshot's
- * value has no authority over a field nothing checked.
+ * uncompared fields the write touches, `Device.externalStateChunk` and
+ * `Device.externalPluginPortableId`. It differs only in which value survives: this one
+ * leaves live state alone because the snapshot has nothing there to restore, while that
+ * one leaves live state alone because the snapshot's values have no authority over fields
+ * nothing checked.
  */
 function restoredClips(
     clips: readonly ClipStateSnapshot[],
