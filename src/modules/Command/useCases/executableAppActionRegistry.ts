@@ -418,7 +418,14 @@ export const executableAppActionDescriptors = [
         description: 'Trim the start of an existing clip to an absolute beat.',
         intentPhrases: ['trim clip start', 'trim start'],
         targetRules: editableClipTargetRules,
-        valueRules: [{ argument: 'newStartBeat', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [
+            {
+                argument: 'newStartBeat',
+                kind: 'number-if-present',
+                requiredInPrompt: true,
+                unit: 'beat-or-bar-position',
+            },
+        ],
         parameters: {
             properties: { clipId: { type: 'string' }, newStartBeat: { type: 'number', description: 'Absolute beat' } },
             required: ['clipId', 'newStartBeat'],
@@ -430,7 +437,14 @@ export const executableAppActionDescriptors = [
         description: 'Trim the end of an existing clip to an absolute beat.',
         intentPhrases: ['trim clip end', 'trim end'],
         targetRules: editableClipTargetRules,
-        valueRules: [{ argument: 'newEndBeat', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [
+            {
+                argument: 'newEndBeat',
+                kind: 'number-if-present',
+                requiredInPrompt: true,
+                unit: 'beat-or-bar-position',
+            },
+        ],
         parameters: {
             properties: { clipId: { type: 'string' }, newEndBeat: { type: 'number', description: 'Absolute beat' } },
             required: ['clipId', 'newEndBeat'],
@@ -442,7 +456,9 @@ export const executableAppActionDescriptors = [
         description: 'Move an existing clip by an explicit number of beats.',
         intentPhrases: ['nudge clip', 'nudge'],
         targetRules: editableClipTargetRules,
-        valueRules: [{ argument: 'beats', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [
+            { argument: 'beats', kind: 'number-if-present', requiredInPrompt: true, unit: 'beat-or-bar-delta' },
+        ],
         parameters: {
             properties: { clipId: { type: 'string' }, beats: { type: 'number', description: 'Signed beat delta' } },
             required: ['clipId', 'beats'],
