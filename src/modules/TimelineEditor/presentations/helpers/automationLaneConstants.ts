@@ -133,14 +133,19 @@ export const formatParameterValue = (
     return formatDeclaredUnitValue(value, unit);
 };
 
+export type ParameterDisplayOptions = {
+    unit?: string;
+    parameterRange?: ParameterDisplayRange;
+};
+
 /** Format a Y-axis view range in the parameter's unit, preserving the unitless percentage fallback. */
 export const formatParameterRange = (
     min: number,
     max: number,
     parameterId: string,
-    unit?: string,
-    parameterRange?: ParameterDisplayRange
+    options?: ParameterDisplayOptions
 ): string => {
+    const { unit, parameterRange } = options ?? {};
     if (
         parameterId !== 'gain' &&
         parameterId !== 'pan' &&

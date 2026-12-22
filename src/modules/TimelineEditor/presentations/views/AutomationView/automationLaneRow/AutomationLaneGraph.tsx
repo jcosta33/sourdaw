@@ -345,12 +345,11 @@ const BreakpointValueTooltip = ({ cx, cy, value }: BreakpointValueTooltipProps):
 );
 
 type BreakpointNodesProps = {
+    lane: Pick<AutomationLane, 'parameterId' | 'minValue' | 'maxValue'>;
     visiblePoints: AutomationPoint[];
     geometry: LaneGeometry;
     curveColor: string;
-    parameterId: string;
     parameterUnit: string | undefined;
-    parameterRange: ParameterDisplayRange;
     dragPointBeat: number | null;
     hoveredBeat: number | null;
     selectedSet: Set<number>;
@@ -358,36 +357,38 @@ type BreakpointNodesProps = {
 };
 
 const BreakpointNodes = ({
+    lane,
     visiblePoints,
     geometry,
     curveColor,
-    parameterId,
     parameterUnit,
-    parameterRange,
     dragPointBeat,
     hoveredBeat,
     selectedSet,
     handlers,
-}: BreakpointNodesProps): ReactElement => (
-    <>
-        {visiblePoints.map((point, ptIdx) => (
-            <BreakpointNode
-                key={`pt-${String(ptIdx)}-${point.beat}`}
-                point={point}
-                cx={geometry.beatToX(point.beat)}
-                cy={geometry.valueToY(point.value)}
-                isDragging={dragPointBeat === point.beat}
-                isHovered={hoveredBeat === point.beat}
-                isSelected={selectedSet.has(point.beat)}
-                curveColor={curveColor}
-                parameterId={parameterId}
-                parameterUnit={parameterUnit}
-                parameterRange={parameterRange}
-                handlers={handlers}
-            />
-        ))}
-    </>
-);
+}: BreakpointNodesProps): ReactElement => {
+    const parameterRange: ParameterDisplayRange = { minValue: lane.minValue, maxValue: lane.maxValue };
+    return (
+        <>
+            {visiblePoints.map((point, ptIdx) => (
+                <BreakpointNode
+                    key={`pt-${String(ptIdx)}-${point.beat}`}
+                    point={point}
+                    cx={geometry.beatToX(point.beat)}
+                    cy={geometry.valueToY(point.value)}
+                    isDragging={dragPointBeat === point.beat}
+                    isHovered={hoveredBeat === point.beat}
+                    isSelected={selectedSet.has(point.beat)}
+                    curveColor={curveColor}
+                    parameterId={lane.parameterId}
+                    parameterUnit={parameterUnit}
+                    parameterRange={parameterRange}
+                    handlers={handlers}
+                />
+            ))}
+        </>
+    );
+};
 
 type SelectionHandlesProps = { overlay: SelectionOverlay; curveColor: string };
 
@@ -470,12 +471,11 @@ export const AutomationLaneGraph = (props: AutomationLaneGraphProps): ReactEleme
                 onTensionMouseDown={handlers.onTensionMouseDown}
             />
             <BreakpointNodes
+                lane={lane}
                 visiblePoints={visiblePoints}
                 geometry={geometry}
                 curveColor={curveColor}
-                parameterId={lane.parameterId}
                 parameterUnit={parameterUnit}
-                parameterRange={{ minValue: lane.minValue, maxValue: lane.maxValue }}
                 dragPointBeat={dragPointBeat}
                 hoveredBeat={hoveredBeat}
                 selectedSet={selectedSet}

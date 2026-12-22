@@ -179,17 +179,17 @@ describe('formatParameterValue — builtin descriptor precision', () => {
 describe('formatParameterRange', () => {
     it('keeps the existing unitless percentage range shape', () => {
         expect(formatParameterRange(0.2, 0.8, 'volume')).toBe('20–80%');
-        expect(formatParameterRange(0.2, 0.8, 'volume', '')).toBe('20–80%');
+        expect(formatParameterRange(0.2, 0.8, 'volume', { unit: '' })).toBe('20–80%');
     });
 
     it('formats both range endpoints in a declared unit', () => {
-        expect(formatParameterRange(20, 20000, 'device-filter:filter-cutoff', 'Hz')).toBe('20 Hz–20.0 kHz');
-        expect(formatParameterRange(20, 80, 'device-comp:mix', '%')).toBe('20%–80%');
+        expect(formatParameterRange(20, 20000, 'device-filter:filter-cutoff', { unit: 'Hz' })).toBe('20 Hz–20.0 kHz');
+        expect(formatParameterRange(20, 80, 'device-comp:mix', { unit: '%' })).toBe('20%–80%');
     });
 
     it('keeps fractional percent precision in the unitless and declared-percent range fallbacks', () => {
         expect(formatParameterRange(0.004, 0.126, 'volume')).toBe('0.4–12.6%');
-        expect(formatParameterRange(0.6, 50.4, 'device-comp:mix', '%')).toBe('0.6%–50.4%');
+        expect(formatParameterRange(0.6, 50.4, 'device-comp:mix', { unit: '%' })).toBe('0.6%–50.4%');
     });
 
     it('formats gain and pan ranges through their own units even when no descriptor unit is supplied', () => {
@@ -198,11 +198,21 @@ describe('formatParameterRange', () => {
     });
 
     it('formats unitless non-normalized ranges without multiplying by 100 or appending %', () => {
-        expect(formatParameterRange(2, 8, 'device-grinder:gain', '', { minValue: 0, maxValue: 10 })).toBe('2–8');
+        expect(
+            formatParameterRange(2, 8, 'device-grinder:gain', {
+                unit: '',
+                parameterRange: { minValue: 0, maxValue: 10 },
+            })
+        ).toBe('2–8');
     });
 
     it('keeps percentage range formatting for unitless normalized ranges', () => {
-        expect(formatParameterRange(0.2, 0.8, 'volume', '', { minValue: 0, maxValue: 1 })).toBe('20–80%');
+        expect(
+            formatParameterRange(0.2, 0.8, 'volume', {
+                unit: '',
+                parameterRange: { minValue: 0, maxValue: 1 },
+            })
+        ).toBe('20–80%');
     });
 });
 

@@ -63,7 +63,7 @@ export const AutomationLaneHeader = ({
         ) : null}
         {isYZoomed ? (
             <DawMicroBadge tone="cyan" className="font-mono text-[var(--color-accent-cyan)]/80">
-                Y:{formatParameterRange(viewMin, viewMax, parameterId, parameterUnit, parameterRange)}
+                Y:{formatParameterRange(viewMin, viewMax, parameterId, { unit: parameterUnit, parameterRange })}
             </DawMicroBadge>
         ) : null}
     </Row>
