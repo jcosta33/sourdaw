@@ -55,8 +55,14 @@ export type ScheduleOfflineClipSourceInput = {
     startSec: number;
     /** Where playback enters the source material, in source seconds. */
     bufferOffsetSec: number;
-    /** How long the clip sounds, measured on the destination timeline. */
+    /** How long the uncut clip sounds, measured on the destination timeline. */
     playDuration: number;
+    /**
+     * Seconds after `startSec` at which a region end stops the playback. The
+     * fades and the envelope keep the uncut clip's shape, and a closing ramp on
+     * a node of its own multiplies them down to zero there.
+     */
+    cutAfterSec?: number;
     /**
      * Source frames consumed per destination frame. Left off the node entirely
      * at `1`, because assigning it is not free and the default already is one.
@@ -97,6 +103,7 @@ export function scheduleOfflineClipSource(input: ScheduleOfflineClipSourceInput)
         startSec,
         bufferOffsetSec,
         playDuration,
+        cutAfterSec,
         playbackRate,
         clipGainValue,
         fadeIn,
@@ -122,7 +129,16 @@ export function scheduleOfflineClipSource(input: ScheduleOfflineClipSourceInput)
     const envelopeGain = context.createGain();
     source.connect(envelopeGain);
     envelopeGain.connect(fadeGain);
-    sum.connect(fadeGain, destinationNode);
+    if (cutAfterSec === undefined) {
+        sum.connect(fadeGain, destinationNode);
+    } else {
+        const cutGain = context.createGain();
+        const cutSec = startSec + cutAfterSec;
+        cutGain.gain.setValueAtTime(1, Math.max(startSec, cutSec - microFadeSeconds));
+        cutGain.gain.linearRampToValueAtTime(0, cutSec);
+        fadeGain.connect(cutGain);
+        sum.connect(cutGain, destinationNode);
+    }
 
     if (envelope && envelope.length > 0) {
         // Folded to where this playback's sound begins — the same hold the
@@ -176,6 +192,6 @@ export function scheduleOfflineClipSource(input: ScheduleOfflineClipSourceInput)
     // as the live scheduler does. The caller clamps `playDuration` to
     // `(buffer.duration - bufferOffsetSec) / playbackRate`, so the scaled value
     // never reaches past the end of the material.
-    source.start(startSec, bufferOffsetSec, playDuration * playbackRate);
+    source.start(startSec, bufferOffsetSec, (cutAfterSec ?? playDuration) * playbackRate);
     return source;
 }

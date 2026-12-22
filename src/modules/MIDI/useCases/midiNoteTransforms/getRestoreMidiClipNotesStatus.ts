@@ -1,4 +1,4 @@
-import { trackStore } from '#/modules/Arrangement/stores';
+import { getHeldClips, trackStore } from '#/modules/Arrangement/stores';
 import { transportStore } from '#/modules/Transport/stores';
 
 import { type MidiAppAction } from '../../events/midiAppActions';
@@ -38,10 +38,11 @@ export type GetRestoreMidiClipNotesStatusInput = {
 
 type NoteTransformReplayTarget = NonNullable<GetRestoreMidiClipNotesStatusInput['projectedNoteTransformReplayTarget']>;
 
+/** The clip may sit in an inactive track alternative; a second held match names no target. */
 function readLiveNoteTransformReplayTarget(trackId: string, clipId: string): NoteTransformReplayTarget | undefined {
     let target: NoteTransformReplayTarget | undefined;
     for (const track of trackStore.value?.tracks ?? []) {
-        for (const clip of track.clips) {
+        for (const clip of getHeldClips(track)) {
             if (clip.id !== clipId) {
                 continue;
             }
