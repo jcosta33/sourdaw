@@ -235,7 +235,7 @@ function parseSlotMember(input: {
     if (family !== null) {
         return { member: family, tokens, complete: true };
     }
-    if (slot.strict && slot.lead !== null && reads !== null) {
+    if (slot.strict && reads !== null) {
         const collective = readCollectiveProtectionMember(tokens.slice(countLeadingVerbs(tokens)), reads.rest);
         if (collective !== null) {
             return {
@@ -429,7 +429,7 @@ function readSlotMembers(input: {
             range,
             objects,
             familyTrackIds,
-            collective,
+            collective: slot.lead === null ? null : collective,
         });
         const before = readingSignature(state);
         const parkedBefore = reading.unreadContinuations.length;
