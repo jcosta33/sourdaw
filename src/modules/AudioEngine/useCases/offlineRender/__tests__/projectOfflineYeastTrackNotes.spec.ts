@@ -717,3 +717,114 @@ describe('projectOfflineYeastTrackNotes — the anchored loop window on routed r
         expect(notes.map((note) => [note.pitch, note.startBeat])).toEqual([[61, 4.15]]);
     });
 });
+
+describe('projectOfflineYeastTrackNotes — held-chord arpeggiator downbeat alignment (#8868)', () => {
+    const SAMPLE_RATE = 44_100;
+    const BPM = 126;
+    const SAMPLES_PER_BEAT = 21_000;
+    const LOOP_LENGTH_SAMPLES = SAMPLES_PER_BEAT * 16;
+    const CHORD_UNSORTED = [64, 57, 50, 60, 53] as const;
+    const CHORD_ASCENDING = [50, 53, 57, 60, 64] as const;
+
+    function projectEndpointsAt126({ startPpq, endPpq, sampleRate }: Parameters<OfflinePpqEndpointProjector>[0]) {
+        const spb = (sampleRate * 60) / BPM;
+        const secondsPerBeat = 60 / BPM;
+        return {
+            startSamples: Math.round(startPpq * spb),
+            endSamples: Math.round(endPpq * spb),
+            durationSamples: Math.round((endPpq - startPpq) * spb),
+            startSeconds: startPpq * secondsPerBeat,
+            endSeconds: endPpq * secondsPerBeat,
+            durationSeconds: (endPpq - startPpq) * secondsPerBeat,
+        };
+    }
+
+    function projectChordWithArp(params: Record<string, number>) {
+        const processYeastMidi = createOfflineYeastMidiProcessor({
+            resolvePpqPosition: ({ samples, sampleRate }) => samples / ((sampleRate * 60) / BPM),
+            resolveMusicalPosition: (ppqPosition) => ({
+                bpm: BPM,
+                barIndex: Math.floor(ppqPosition / 4),
+                beatInBar: ppqPosition % 4,
+                timeSigNum: 4,
+                timeSigDen: 4,
+                loopEnabled: false,
+                loopStartPpq: 0,
+                loopEndPpq: 0,
+            }),
+            processors: [
+                {
+                    id: 'arp',
+                    type: 'arpeggiator',
+                    name: 'Arpeggiator',
+                    bypassed: false,
+                    params,
+                },
+            ],
+        });
+
+        return projectOfflineYeastTrackNotes({
+            trackId: 'track-1',
+            iterations: [
+                {
+                    sourceNotes: CHORD_UNSORTED.map((pitch, index) => ({
+                        id: `chord-${index}`,
+                        pitch,
+                        startBeat: 0,
+                        duration: 3,
+                        velocity: 100,
+                    })),
+                    clipId: 'clip-1',
+                    clipStartBeat: 0,
+                    clipEndBeat: 16,
+                    iterationStartBeat: 0,
+                    loopLengthBeats: 16,
+                    midiOffsetBeats: 0,
+                    loopEnabled: false,
+                },
+            ],
+            sampleRate: SAMPLE_RATE,
+            blockStartSamples: 0,
+            blockEndSamples: LOOP_LENGTH_SAMPLES,
+            defaultTempo: BPM,
+            changes: [],
+            projectMidiEvents: (input) => input.events,
+            projectPpqEndpoints: projectEndpointsAt126,
+            processYeastMidi,
+            projectPitch: ({ pitch }) => pitch,
+        });
+    }
+
+    it('projects Up 1/8 downbeat at startSamples 0 with ascending chord order', () => {
+        const notes = projectChordWithArp({
+            mode: 0,
+            rate_denom: 8,
+            rate_type: 0,
+            gate: 0.8,
+            swing: 0,
+            restart_mode: 1,
+        });
+
+        expect(notes.filter((note) => note.startSamples === 0)).toHaveLength(1);
+        expect(notes.map((note) => note.startSamples)).toEqual([0, 10_500, 21_000, 31_500, 42_000, 52_500]);
+        expect(notes.map((note) => note.pitch)).toEqual([...CHORD_ASCENDING, 50]);
+    });
+
+    it('projects Pattern 1/16 downbeat at startSamples 0 independent of step rate', () => {
+        const notes = projectChordWithArp({
+            mode: 7,
+            rate_denom: 16,
+            rate_type: 0,
+            gate: 0.8,
+            swing: 0,
+            restart_mode: 1,
+            pattern_len: 1,
+        });
+
+        expect(notes.filter((note) => note.startSamples === 0)).toHaveLength(1);
+        expect(notes.map((note) => note.startSamples)).toEqual(Array.from({ length: 12 }, (_, i) => i * 5_250));
+        expect(notes.map((note) => note.pitch)).toEqual(
+            Array.from({ length: 12 }, (_, i) => CHORD_ASCENDING[i % CHORD_ASCENDING.length])
+        );
+    });
+});
