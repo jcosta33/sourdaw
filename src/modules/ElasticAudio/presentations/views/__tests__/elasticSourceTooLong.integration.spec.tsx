@@ -55,7 +55,7 @@ function ownTrackFirst(longest: string): string {
 }
 
 const UNMUTE = `${LEAD} A muted clip can't be bounced: unmute it, then detect again.`;
-const RAISE_FADER = `${LEAD} The track's fader is at zero, so its bounce would be silent: raise it, then detect again.`;
+const RAISE_FADER = `${LEAD} The track's fader is at zero, so a bounce can come out silent: raise it, then detect again.`;
 
 let notices: NotifyPayload[] = [];
 const bounce = vi.fn<(trackId: string) => HandlerExecutionResult>();
@@ -102,6 +102,14 @@ function compOver(startBeat: number, endBeat: number): void {
 function pullTrackFaderDown(): void {
     const tracks = trackStore.value?.tracks ?? [];
     trackStore.set({ tracks: tracks.map((track) => ({ ...track, gain: 0 })), selectedTrackId: 'audio-track' });
+}
+
+function moveClipToAnotherTrack(): void {
+    const track = createTrack({ id: 'second-track', name: 'Second', kind: 'audio', withoutDefaultDevice: true });
+    trackStore.set({
+        tracks: [{ ...track, clips: [{ ...audioClip('clip-1', 0, 16), trackId: track.id }] }],
+        selectedTrackId: track.id,
+    });
 }
 
 async function detectFromPane(pane: HTMLElement = document.body): Promise<void> {
@@ -233,6 +241,7 @@ describe('Elastic editor on a source that is too long to read', () => {
         ['the clip is muted', () => setClips([{ ...audioClip('clip-1', 0, 16), muted: true }])],
         ['a comp takes over part of the clip', () => compOver(4, 8)],
         ['the track fader is pulled to zero', () => pullTrackFaderDown()],
+        ['the clip moves to another track', () => moveClipToAnotherTrack()],
     ])('withdraws the offer once %s', async (_change, apply) => {
         const action = await offeredAction();
 

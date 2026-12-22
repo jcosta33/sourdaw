@@ -30,7 +30,7 @@ function nextStep(bounce: Bounce): string {
         case 'muted':
             return "A muted clip can't be bounced: unmute it, then detect again.";
         case 'fader-zero':
-            return "The track's fader is at zero, so its bounce would be silent: raise it, then detect again.";
+            return "The track's fader is at zero, so a bounce can come out silent: raise it, then detect again.";
         case 'own-track':
             return (
                 `Put the part you need, no longer than ${clockTime(bounce.longestPartSeconds)}, on its own track, ` +
