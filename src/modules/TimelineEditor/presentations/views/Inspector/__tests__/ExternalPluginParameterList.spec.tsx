@@ -282,6 +282,18 @@ describe('ExternalPluginParameterList', () => {
         expect(slider).toHaveValue('0.5');
     });
 
+    it('renders the parameters of a moved plugin that only its portable id finds', () => {
+        seed([parameter({ id: 7, name: 'Decay' })]);
+
+        render(
+            <ExternalPluginParameterList
+                device={{ ...device, externalPluginId: 'old-path', externalPluginPortableId: 'clap:com.vendor.reverb' }}
+            />
+        );
+
+        expect(screen.getByRole('slider', { name: 'Decay' })).toBeInTheDocument();
+    });
+
     it.each([
         { format: 'vst3', expected: '0.004' },
         { format: 'VST3', expected: '0.004' },

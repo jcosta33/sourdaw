@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
@@ -10,6 +10,7 @@ import { defaultSoloModeState, soloModeStore, trackStore, type Track } from '#/m
 import {
     createTrack,
     ensureSendTargetLiveStrip,
+    hostedPluginProjectIdentity,
     projectTrackToLiveStrip,
     restoreTrackSnapshot,
     runtimeGraphTopology,
@@ -28,11 +29,28 @@ import {
     mutateCrdtDoc,
     removeCrdtDoc,
 } from '#/modules/CrdtDocument/useCases';
+import { defaultPluginScanState, pluginScanStore } from '#/modules/PluginHost/stores';
 import { sidechainStore } from '#/modules/Routing/stores';
 import { sendTargetStripProjection } from '#/modules/Routing/useCases';
 
 import { createMockAudioContext } from '../../../../helpers/__tests__/audioContext.mock';
 import { ensureTrackStrips } from '../ensureTrackStrips';
+
+// The desktop bridge is the boundary with the native host. It is off except where a case turns it on.
+const host = vi.hoisted(() => ({
+    isDesktop: false,
+    invoke: vi.fn<(command: string, args?: { pluginId?: string; instanceId?: string }) => Promise<unknown>>(),
+}));
+
+vi.mock('#/utils/desktopBridge', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/utils/desktopBridge')>();
+    return {
+        ...actual,
+        isDesktopRuntime: () => host.isDesktop || actual.isDesktopRuntime(),
+        desktopInvoke: (command: string, args?: { pluginId?: string; instanceId?: string }) =>
+            host.isDesktop ? host.invoke(command, args) : actual.desktopInvoke(command, args),
+    };
+});
 
 fillAudioEngineToken();
 const audioEngine = readAudioEngine();
@@ -582,5 +600,77 @@ describe('project strip initialization before bus facade and send publication', 
         });
         expect(audioEngine.getTrackStrip(bus.id)).toBe(replacement);
         expect(privateConstruction).toHaveLength(6);
+    });
+
+    it('loads a plugin by its scanned row id after a first activation that no row could serve', async () => {
+        host.isDesktop = true;
+        hostedPluginProjectIdentity.setProvider(() => 'project-1');
+        onTestFinished(() => {
+            host.isDesktop = false;
+            pluginScanStore.set(defaultPluginScanState);
+        });
+        const requestedIds: Array<string | undefined> = [];
+        host.invoke.mockImplementation((command, args) => {
+            if (command !== 'load_plugin') {
+                return Promise.resolve(undefined);
+            }
+            requestedIds.push(args?.pluginId);
+            if (args?.pluginId !== 'new-path') {
+                return Promise.reject(new Error('not in registry'));
+            }
+            return Promise.resolve({
+                instance_id: args.instanceId,
+                plugin_id: args.pluginId,
+                parameters: [],
+                latency_ms: 0,
+                tail_samples: 0,
+                tail_sequence: 0,
+                engine_plugin_id: null,
+            });
+        });
+        const track = createTrack({ id: 'audio', name: 'Audio', kind: 'audio', withoutDefaultDevice: true });
+        track.devices = [
+            {
+                id: 'hosted',
+                name: 'Moved CLAP',
+                type: 'external-plugin',
+                bypassed: false,
+                parameterValues: {},
+                externalPluginId: 'old-path',
+                externalPluginPortableId: 'clap:com.vendor.moved',
+                externalInstanceId: 'hosted-instance',
+            },
+        ];
+        installTracks([track]);
+        async function activationsOfRebuild() {
+            const result = ensureTrackStrips({ collectExternalPluginActivations: true });
+            if (result.status !== 'ready') {
+                throw new Error(result.reason);
+            }
+            return Promise.all(result.externalPluginActivations);
+        }
+        await expect(activationsOfRebuild()).resolves.toMatchObject([{ status: 'failed' }]);
+        pluginScanStore.set({
+            ...defaultPluginScanState,
+            scannedPlugins: [
+                {
+                    id: 'new-path',
+                    descriptor_id: 'com.vendor.moved',
+                    name: 'Moved CLAP',
+                    vendor: 'Vendor',
+                    format: 'clap',
+                    category: 'effect',
+                    path: '/plugins/moved.clap',
+                    version: '1.0',
+                    num_inputs: 2,
+                    num_outputs: 2,
+                    num_parameters: 0,
+                    has_custom_ui: false,
+                },
+            ],
+        });
+
+        await expect(activationsOfRebuild()).resolves.toMatchObject([{ status: 'active' }]);
+        expect(requestedIds).toEqual(['old-path', 'com.vendor.moved', 'new-path']);
     });
 });

@@ -1372,6 +1372,14 @@ const DEVICE_DATA_COUNTS = {
         // executeAppAction, the same shape as setExternalPluginState above.
         'src/modules/Arrangement/useCases/device/setDeviceState.ts': 1,
         'src/modules/Arrangement/useCases/device/updateMidiFxParam.ts': 1,
+        // Count provenance: new file entry, measured 1 — `devices:` on the replacement
+        // tracks a time-operation restore publishes, the snapshot's chain keeping each
+        // live device's save-written fields. The registered restore action applies it.
+        'src/modules/Arrangement/useCases/timeOperations/prepareTimeOperationStateRestore.ts': 1,
+        // Count provenance: new file entry, measured 1 — `devices:` on the track copies
+        // with the save-written fields set aside, compared against the restore's
+        // expected snapshot. A pure comparison; nothing is published.
+        'src/modules/Arrangement/useCases/timeOperations/timeOperationStateCodec.ts': 1,
         'src/modules/Arrangement/useCases/duplicateTrack.ts': 1,
         'src/modules/Arrangement/useCases/freezeBounce/bounceTrack.ts': 2,
         'src/modules/Arrangement/useCases/freezeBounce/flattenTrack.ts': 1,

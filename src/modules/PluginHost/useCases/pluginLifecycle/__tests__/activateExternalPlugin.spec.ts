@@ -180,6 +180,40 @@ describe('activateExternalPlugin', () => {
         expect(externalPluginActivationStore.value?.byInstanceId['inst-1']).toBeUndefined();
     });
 
+    it('completes a held adoption of a moved plugin loaded under its new row id', async () => {
+        pluginScanStore.set({
+            ...defaultPluginScanState,
+            scannedPlugins: [ScannedPluginDummy.create({ id: 'path-new' })],
+        });
+        onTestFinished(() => pluginScanStore.set(defaultPluginScanState));
+        const nativeLoad = Promise.withResolvers<unknown>();
+        onTestFinished(() => nativeLoad.resolve({}));
+        mocks.loadPluginRepo.mockReturnValueOnce(nativeLoad.promise);
+        const input = {
+            pluginId: 'path-old',
+            portableId: 'clap:com.vendor.reverb',
+            instanceId: 'inst-1',
+            reloadIdentity: { projectId: 'project', deviceId: 'device', isCurrent: () => true },
+            stateChunk: SAVED_CHUNK,
+        };
+        const activation = activateExternalPlugin(input);
+        await vi.waitFor(() => expect(mocks.loadPluginRepo).toHaveBeenCalledOnce());
+
+        mocks.unloadPluginRepo.mockRejectedValueOnce(new Error('rebuild unload refused'));
+        const rebuild = expect(resetExternalPluginRuntimeForGraphRebuild()).rejects.toThrow(/rebuild unload refused/u);
+        nativeLoad.resolve({
+            instance_id: 'inst-1',
+            plugin_id: 'path-new',
+            disposition: 'adopted',
+            engine_plugin_id: 19,
+            parameters: [],
+        });
+        await expect(activation).resolves.toMatchObject({ status: 'failed', stage: 'attach' });
+        await rebuild;
+
+        await expect(activateExternalPlugin(input)).resolves.toEqual({ status: 'active' });
+    });
+
     it('refuses a held adoption after a rebuild leaves it behind and the saved chunk changes', async () => {
         const nativeLoad = Promise.withResolvers<unknown>();
         onTestFinished(() => nativeLoad.resolve({}));

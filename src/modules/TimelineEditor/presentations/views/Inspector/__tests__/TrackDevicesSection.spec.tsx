@@ -505,6 +505,34 @@ describe('TrackDevicesSection', () => {
         expect(screen.getByLabelText('Open editor for Persisted CLAP')).toBeInTheDocument();
     });
 
+    it('keeps a slot available when its plugin moved and only its portable id finds it', () => {
+        mockGetPlatformCapabilities.mockReturnValue({ hasNativePlugins: true });
+        mockScanState.mockReturnValue({
+            scannedPlugins: [{ id: 'new-path', descriptor_id: 'com.vendor.moved', name: 'Moved', format: 'clap' }],
+        });
+        mockActivationState.mockReturnValue({ byInstanceId: { 'moved-instance': { status: 'active' } } });
+        const trackWithMovedPlugin: Track = {
+            ...mockTrack,
+            devices: [
+                {
+                    id: 'moved-slot',
+                    name: 'Moved CLAP',
+                    type: 'external-plugin',
+                    bypassed: false,
+                    parameterValues: {},
+                    externalPluginId: 'old-path',
+                    externalPluginPortableId: 'clap:com.vendor.moved',
+                    externalInstanceId: 'moved-instance',
+                },
+            ],
+        };
+
+        render(<TrackDevicesSection track={trackWithMovedPlugin} onSelectDevice={mockOnSelectDevice} />);
+
+        expect(screen.queryByText('Unavailable')).not.toBeInTheDocument();
+        expect(screen.getByLabelText('Bypass Moved CLAP')).toBeEnabled();
+    });
+
     it('surfaces activation failure and retries without changing project state', () => {
         mockGetPlatformCapabilities.mockReturnValue({ hasNativePlugins: true });
         mockScanState.mockReturnValue({
