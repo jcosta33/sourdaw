@@ -21,6 +21,12 @@ import {
 } from './reconstructReviewRounds.ts';
 import { reviewBundlePath } from './reviewBundleLocator.ts';
 import { changedReviewPaths, formatReviewDiffSummary, summarizeReviewDiff } from './reviewDiffSummary.ts';
+import {
+    REVIEW_DIFF_MAX_BYTES,
+    reviewDiffGitArgs,
+    reviewNumstatGitArgs,
+    verifyReviewRangeObjects,
+} from './reviewGitDiff.ts';
 import { readGeneralReviewPolicy } from './reviewPolicyMarker.ts';
 import { planReviewRisk } from './reviewRiskPolicy.ts';
 import {
@@ -46,6 +52,7 @@ export type PrepareReviewPort = {
     pullRequest: (number: number) => ReviewPullRequest;
     fetchShas: (baseSha: string, headSha: string) => void;
     mergeBase: (baseSha: string, headSha: string) => string;
+    verifyRange?: (baseSha: string, headSha: string) => ReadonlySet<string>;
     generalReviewPolicy?: (baseSha: string) => boolean;
     diff: (baseSha: string, headSha: string) => string | Buffer;
     numstat: (baseSha: string, headSha: string) => Buffer;
@@ -165,7 +172,11 @@ function readRequestChangesRounds(
 export function prepareReview(number: number, port: PrepareReviewPort): string {
     const pullRequest = port.pullRequest(number);
     port.fetchShas(pullRequest.baseRefOid, pullRequest.headRefOid);
+    const verifiedCommits = port.verifyRange?.(pullRequest.baseRefOid, pullRequest.headRefOid);
     const baseSha = port.mergeBase(pullRequest.baseRefOid, pullRequest.headRefOid);
+    if (verifiedCommits !== undefined && !verifiedCommits.has(baseSha)) {
+        fail('review merge base is not a verified commit');
+    }
     // One numstat read feeds both the size summary and the risk plan, so the sizes the plan reasons
     // about are the exact sizes the bundle reports, and git is not spawned twice for the same diff.
     const numstat = port.numstat(baseSha, pullRequest.headRefOid);
@@ -378,6 +389,17 @@ export function installBundleAtomically(
     }
 }
 
+function reviewPolicyPin(primaryRoot: string, session: GhSession): string {
+    try {
+        return spawnCapture('git', ['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}'], {
+            cwd: primaryRoot,
+            env: session.env,
+        });
+    } catch {
+        return '';
+    }
+}
+
 export function shellPort(session: GhSession, cwd: string = process.cwd()): PrepareReviewPort {
     const primaryRoot = resolvePrimaryRoot(
         (command, args, directory) => spawnCapture(command, args, { cwd: directory, env: githubAuthorizationGitEnv() }),
@@ -418,6 +440,19 @@ export function shellPort(session: GhSession, cwd: string = process.cwd()): Prep
                 cwd: primaryRoot,
                 env: session.env,
             }),
+        verifyRange: (baseSha, headSha) =>
+            verifyReviewRangeObjects(
+                baseSha,
+                headSha,
+                (args, input) =>
+                    spawnCaptureBytes('git', args, {
+                        cwd: primaryRoot,
+                        env: session.env,
+                        maxBufferBytes: REVIEW_DIFF_MAX_BYTES,
+                        input,
+                    }),
+                { policyPin: reviewPolicyPin(primaryRoot, session) }
+            ),
         generalReviewPolicy: (baseSha) => {
             const pin = spawnCapture('git', ['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}'], {
                 cwd: primaryRoot,
@@ -426,15 +461,15 @@ export function shellPort(session: GhSession, cwd: string = process.cwd()): Prep
             return readGeneralReviewPolicy(primaryRoot, baseSha, pin, spawnCapture);
         },
         diff: (baseSha, headSha) =>
-            spawnCaptureBytes('git', ['diff', `${baseSha}...${headSha}`], {
+            spawnCaptureBytes('git', reviewDiffGitArgs(baseSha, headSha), {
                 cwd: primaryRoot,
                 env: session.env,
                 // Complete source diffs can exceed 256 MiB; keep this exceptional allowance local.
-                maxBufferBytes: 512 * 1024 * 1024,
+                maxBufferBytes: REVIEW_DIFF_MAX_BYTES,
             }),
         numstat: (baseSha, headSha) =>
             Buffer.from(
-                spawnCapture('git', ['diff', '--numstat', '-z', `${baseSha}...${headSha}`], {
+                spawnCapture('git', reviewNumstatGitArgs(baseSha, headSha), {
                     cwd: primaryRoot,
                     env: session.env,
                     trim: false,

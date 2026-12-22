@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { deflateSync } from 'node:zlib';
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -11,8 +12,11 @@ import {
     gitCredentialHelperPath,
     gitCredentialHelperValue,
     spawnCapture,
+    spawnCaptureBytes,
 } from '../githubAppIdentity.ts';
+import { shellPort as prepareShellPort } from '../prepareReview.ts';
 import { shellPort } from '../publishReview.ts';
+import { reviewDiffGitArgs, reviewNumstatGitArgs } from '../reviewGitDiff.ts';
 import { GENERAL_REVIEW_POLICY_MARKER, readGeneralReviewPolicy } from '../reviewPolicyMarker.ts';
 import { writeLaneStack, type LaneStack } from '../stackedLanes.ts';
 
@@ -25,6 +29,14 @@ const FIXTURE_TOKEN = ['ghs', 'fixture'].join('_');
  */
 function removeFixture(root: string): void {
     rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+}
+
+function plantForgedCommit(root: string, oid: string, content: Buffer): void {
+    const object = Buffer.concat([Buffer.from(`commit ${String(content.length)}\0`, 'latin1'), content]);
+    const objectPath = join(root, '.git', 'objects', oid.slice(0, 2), oid.slice(2));
+    mkdirSync(dirname(objectPath), { recursive: true });
+    rmSync(objectPath, { force: true });
+    writeFileSync(objectPath, deflateSync(object));
 }
 
 function fixture(parentMergedAt: string | null = '2026-09-13', env: NodeJS.ProcessEnv = { GH_TOKEN: FIXTURE_TOKEN }) {
@@ -227,7 +239,14 @@ describe('real shell live review comparison', () => {
     it('threads an explicit raw capture through shellPort without decoding or falling back', () => {
         const f = fixture();
         const patch = Buffer.from([0xff, 0xfe, 0x0a]);
-        const captureBytes = vi.fn<typeof githubAppIdentity.spawnCaptureBytes>().mockReturnValue(patch);
+        const captureBytes = vi
+            .fn<typeof githubAppIdentity.spawnCaptureBytes>()
+            .mockImplementation((command, args, options) => {
+                if (args[0] === 'diff' && !args.includes('--raw') && !args.includes('--numstat')) {
+                    return patch;
+                }
+                return githubAppIdentity.spawnCaptureBytes(command, args, options);
+            });
         const session = { configDir: f.root, env: { GH_TOKEN: FIXTURE_TOKEN }, dispose: () => undefined };
         try {
             const port = shellPort(
@@ -247,15 +266,50 @@ describe('real shell live review comparison', () => {
                 captureBytes
             );
             expect(port.liveReviewComparison?.(42, f.head).patch).toBe(patch);
-            expect(captureBytes).toHaveBeenCalledExactlyOnceWith('git', ['diff', `${f.base}...${f.head}`], {
-                cwd: f.root,
-                env: session.env,
-                maxBufferBytes: 512 * 1024 * 1024,
-            });
-            captureBytes.mockImplementationOnce(() => {
-                throw new Error('raw capture refused');
+            expect(captureBytes).toHaveBeenCalledWith(
+                'git',
+                [
+                    'diff',
+                    '--no-ext-diff',
+                    '--no-textconv',
+                    '--text',
+                    '--ignore-submodules=none',
+                    '--no-relative',
+                    `${f.base}...${f.head}`,
+                ],
+                {
+                    cwd: f.root,
+                    env: session.env,
+                    maxBufferBytes: 512 * 1024 * 1024,
+                }
+            );
+            captureBytes.mockImplementation((command, args, options) => {
+                if (args[0] === 'diff' && !args.includes('--raw') && !args.includes('--numstat')) {
+                    throw new Error('raw capture refused');
+                }
+                return githubAppIdentity.spawnCaptureBytes(command, args, options);
             });
             expect(() => port.liveReviewComparison?.(42, f.head)).toThrow('raw capture refused');
+        } finally {
+            removeFixture(f.root);
+        }
+    });
+
+    it('refuses a forged non-ancestor base tip before computing the live merge base', () => {
+        const f = fixture();
+        try {
+            const original = spawnCaptureBytes('git', ['cat-file', 'commit', f.advancedMain], {
+                cwd: f.root,
+            }).toString('utf8');
+            const split = original.indexOf('\n');
+            expect(split).toBeGreaterThan(0);
+            const forged = `${original.slice(0, split)}\nparent ${f.head}${original.slice(split)}`;
+            expect(forged).not.toBe(original);
+            plantForgedCommit(f.root, f.advancedMain, Buffer.from(forged));
+            expect(f.git(['merge-base', f.advancedMain, f.head])).toBe(f.head);
+            f.live.baseRefOid = f.advancedMain;
+            expect(() => compare(f)).toThrow(/hash mismatch|hashes to/u);
+            expect(f.read).toThrow(/hash mismatch|hashes to/u);
         } finally {
             removeFixture(f.root);
         }
@@ -290,18 +344,104 @@ describe('real shell live review comparison', () => {
             const live = compare(f);
             expect(live.mergeBase).toBe(f.base);
             expect(live.patch).toEqual(
-                Buffer.from(spawnCapture('git', ['diff', `${f.base}...${f.head}`], { cwd: f.root, trim: false }))
+                Buffer.from(spawnCapture('git', reviewDiffGitArgs(f.base, f.head), { cwd: f.root, trim: false }))
             );
             expect(live.patch.toString()).toContain('+++ b/child');
             expect(live.numstat.toString('utf8')).toBe('1\t0\tchild\0');
-            expect(captureBytes).toHaveBeenCalledExactlyOnceWith('git', ['diff', `${f.base}...${f.head}`], {
+            expect(captureBytes).toHaveBeenCalledWith('git', reviewDiffGitArgs(f.base, f.head), {
                 cwd: f.root,
                 env: { GH_TOKEN: FIXTURE_TOKEN },
                 maxBufferBytes: 512 * 1024 * 1024,
             });
+            expect(
+                captureBytes.mock.calls.filter(([, args]) => args[0] === 'diff' && !args.includes('--raw'))
+            ).toHaveLength(1);
         } finally {
             captureBytes.mockRestore();
             removeFixture(f.root);
+        }
+    });
+
+    it('compares binary and gitlink diffs with the shared review diff flags', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-live-diff-'));
+        try {
+            const git = (args: string[]) => spawnCapture('git', args, { cwd: root });
+            git(['init', '-b', 'main']);
+            git(['config', 'user.name', 'Fixture']);
+            git(['config', 'user.email', 'fixture@example.test']);
+            writeFileSync(join(root, 'base.txt'), 'base\n');
+            git(['add', 'base.txt']);
+            git(['commit', '-m', 'base']);
+            const base = git(['rev-parse', 'HEAD']);
+            git(['checkout', '-b', 'agent/binary']);
+            writeFileSync(join(root, 'base.txt'), 'changed\n');
+            writeFileSync(join(root, 'binary.bin'), Buffer.from([0, 1, 2, 3, 0, 255]));
+            git(['add', 'base.txt', 'binary.bin']);
+            git(['commit', '-m', 'binary change']);
+            const gitlink = 'f'.repeat(40);
+            git(['update-index', '--add', '--cacheinfo', `160000,${gitlink},submodule`]);
+            git(['commit', '-m', 'add gitlink']);
+            const head = git(['rev-parse', 'HEAD']);
+            writeFileSync(join(root, '.git', 'info', 'attributes'), '* -diff\n');
+            git(['config', 'diff.ignoreSubmodules', 'all']);
+            const live = {
+                number: 42,
+                state: 'OPEN',
+                headRefOid: head,
+                headRefName: 'agent/binary',
+                baseRefName: 'main',
+                baseRefOid: base,
+            };
+            const session = { configDir: root, env: { GH_TOKEN: FIXTURE_TOKEN }, dispose: () => undefined };
+            const captureBytes = vi.spyOn(githubAppIdentity, 'spawnCaptureBytes');
+            const gitCalls: string[][] = [];
+            try {
+                const port = shellPort(
+                    session,
+                    root,
+                    (command, args, options) => {
+                        if (command === 'gh') {
+                            return JSON.stringify(live);
+                        }
+                        if (command === 'git') {
+                            gitCalls.push(args);
+                        }
+                        if (args.includes('fetch')) {
+                            return '';
+                        }
+                        return spawnCapture(command, args, options);
+                    },
+                    undefined,
+                    undefined,
+                    captureBytes
+                );
+                if (port.liveReviewComparison === undefined) {
+                    throw new Error('missing real-shell live comparison reader');
+                }
+                const comparison = port.liveReviewComparison(42, head);
+                expect(comparison.mergeBase).toBe(base);
+                expect(comparison.patch.toString('utf8')).toContain('+changed');
+                expect(Buffer.from(comparison.patch).includes(Buffer.from([0, 1, 2, 3, 0, 255]))).toBe(true);
+                expect(comparison.patch.toString('utf8')).toContain(`Subproject commit ${gitlink}`);
+                expect(comparison.numstat.toString('utf8')).toContain('binary.bin');
+                expect(comparison.numstat.toString('utf8')).toContain('submodule');
+                expect(captureBytes).toHaveBeenCalledWith('git', reviewDiffGitArgs(base, head), {
+                    cwd: root,
+                    env: { GH_TOKEN: FIXTURE_TOKEN },
+                    maxBufferBytes: 512 * 1024 * 1024,
+                });
+                expect(
+                    captureBytes.mock.calls.filter(([, args]) => args[0] === 'diff' && !args.includes('--raw'))
+                ).toHaveLength(1);
+                expect(gitCalls).toContainEqual(reviewNumstatGitArgs(base, head));
+                const prepared = prepareShellPort(session, root);
+                expect(prepared.diff(base, head)).toEqual(comparison.patch);
+                expect(prepared.numstat(base, head)).toEqual(comparison.numstat);
+            } finally {
+                captureBytes.mockRestore();
+            }
+        } finally {
+            removeFixture(root);
         }
     });
 

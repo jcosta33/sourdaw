@@ -51,10 +51,11 @@ export function shellPort(
         readBundleDiff: (path) => readFileSync(path),
         writeBundleText: (path, contents) => writeFileSync(path, contents),
         assertApprovalContext: (number, head, bundle) =>
-            readLiveApprovalContext(primaryRoot, number, head, bundle, session, capture),
+            readLiveApprovalContext(primaryRoot, number, head, bundle, session, capture, captureBytes),
         liveReviewComparison: (number, head) =>
             readLiveReviewComparison(primaryRoot, number, head, session, capture, captureBytes),
-        liveReviewMergeBase: (number, head) => readLiveReviewMergeBase(primaryRoot, number, head, session, capture),
+        liveReviewMergeBase: (number, head) =>
+            readLiveReviewMergeBase(primaryRoot, number, head, session, capture, captureBytes),
         liveReviewBaseRefName: (number, head) => readLiveReviewBaseRefName(primaryRoot, number, head, session, capture),
         sameModelBlindSessionsPolicy: (base) => readSameModelBlindSessionsPolicy(primaryRoot, base, capture),
         generalReviewPolicy: (base) =>

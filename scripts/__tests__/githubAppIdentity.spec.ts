@@ -106,7 +106,7 @@ describe('orchestrator authentication', () => {
                         expect(options.env[key]).toBeUndefined();
                     }
                     // The inherited count is replaced by the helper's own repository-program overrides.
-                    expect(options.env.GIT_CONFIG_COUNT).toBe('12');
+                    expect(options.env.GIT_CONFIG_COUNT).toBe('13');
                     return 'stored-token';
                 }
                 expect(args).toEqual(['api', '--hostname', 'github.com', 'user']);
@@ -492,6 +492,7 @@ describe('installation mint', () => {
             PATH: '/usr/bin',
             GIT_CONFIG_GLOBAL: '/dev/null',
             GIT_CONFIG_SYSTEM: '/dev/null',
+            GIT_GRAFT_FILE: '/dev/null',
             GIT_TERMINAL_PROMPT: '0',
             GIT_SSH_COMMAND: '/usr/bin/false',
             GIT_SSH: '/usr/bin/false',
@@ -1430,7 +1431,7 @@ describe('isolated gh sessions', () => {
         expect(auth.session.env.GIT_CONFIG_SYSTEM).toBe('/dev/null');
         expect(auth.session.env.GIT_TERMINAL_PROMPT).toBe('0');
         // The inherited `insteadof` entry is replaced by the helper's own repository-program overrides.
-        expect(auth.session.env.GIT_CONFIG_COUNT).toBe('12');
+        expect(auth.session.env.GIT_CONFIG_COUNT).toBe('13');
         expect(auth.session.env.GIT_CONFIG_KEY_0).toBe('core.hooksPath');
         expect(auth.session.env.GIT_CONFIG_VALUE_0).toBe('/dev/null');
         expect(auth.session.env.GIT_CONFIG_PARAMETERS).toBeUndefined();
@@ -1760,7 +1761,8 @@ describe('sterile Git child environments', () => {
             }
             expect(env).toMatchObject({
                 GIT_NO_REPLACE_OBJECTS: '1',
-                GIT_CONFIG_COUNT: '12',
+                GIT_GRAFT_FILE: '/dev/null',
+                GIT_CONFIG_COUNT: '13',
                 GIT_CONFIG_KEY_0: 'core.hooksPath',
                 GIT_CONFIG_VALUE_0: '/dev/null',
                 GIT_CONFIG_KEY_1: 'core.fsmonitor',
@@ -2044,6 +2046,7 @@ describe('sterile Git child environments', () => {
             ['protocol.file.allow', 'always'],
             ['protocol.git.allow', 'never'],
             ['protocol.ssh.allow', 'never'],
+            ['core.commitGraph', 'false'],
         ]);
         expect(env[`GIT_CONFIG_KEY_${String(count)}`]).toBeUndefined();
     });
