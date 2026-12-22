@@ -293,6 +293,18 @@ const ROWS: Row[] = [
         cause: /^progress\.log could not be appended\. The default output was not restored;/u,
     },
     {
+        name: 'failed restore after a failure that ends in a newline',
+        cls: 'restore-failed',
+        build: () =>
+            Object.assign(newRecord(), {
+                appTree: GONE,
+                deviceRestore: RESTORE_FAILED,
+                failure: 'locator.click: Timeout exceeded.\nCall log:\n  - waiting for the export button\n',
+                exitCode: 2,
+            }),
+        cause: /waiting for the export button\. The default output was not restored;/u,
+    },
+    {
         name: 'watchdog held, drive failure, settle restore failed',
         cls: 'restore-failed',
         build: () =>

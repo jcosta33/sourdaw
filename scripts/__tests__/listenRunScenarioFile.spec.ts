@@ -147,6 +147,33 @@ describe('a live run through runScenarioFile (#8651)', () => {
         });
     });
 
+    it('still analyzes, and only reports it, when run.json cannot be written before analysis', async () => {
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const wire = vi.mocked(createLiveWiring).getMockImplementation();
+        vi.mocked(createLiveWiring).mockImplementation((init) => {
+            const wiring = wire!(init);
+            return {
+                ...wiring,
+                settle: (tree) => {
+                    wiring.settle(tree);
+                    // A directory in the record's place makes the write after the settle throw.
+                    const path = join(init.runDir, 'run.json');
+                    rmSync(path);
+                    mkdirSync(path);
+                },
+            };
+        });
+        vi.mocked(analyzeCaptures).mockImplementation((runDir) => {
+            rmSync(join(runDir, 'run.json'), { recursive: true });
+        });
+
+        const outcome = await runScenarioFile(SCENARIO, state.out);
+
+        expect(analyzeCaptures).toHaveBeenCalledTimes(1);
+        expect(outcome.failure).toBeNull();
+        expect(errors).toHaveBeenCalledWith(expect.stringContaining(`run.json in ${state.runDir}: EISDIR`));
+    });
+
     it('reports the drive failure when the quit note fails too', async () => {
         vi.mocked(executeSteps).mockImplementation(({ runDir }) => {
             // A directory in the log's place makes every later progress note throw.

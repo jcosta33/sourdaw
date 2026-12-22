@@ -291,7 +291,8 @@ async function liveSession(
         try {
             writeRunRecord(runDir, record);
         } catch (error) {
-            record.failure ??= describeError(error);
+            // Not the run's failure: the analysis still runs, and the write that concludes the run decides.
+            console.error(`Could not write the settled run.json in ${runDir}: ${describeError(error)}`);
         }
     } catch (error) {
         record.failure = describeError(error);
@@ -381,7 +382,8 @@ function describeSettledOutput(record: RunRecord): string {
 
 /** Another sentence follows, so this one must end in terminal punctuation. */
 function asSentence(text: string): string {
-    return /[.!?]$/u.test(text) ? text : `${text}.`;
+    const trimmed = text.trimEnd();
+    return /[.!?]$/u.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
 /** The run's cause, plus a restore that did not read back, which no earlier cause may hide. */
