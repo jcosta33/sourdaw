@@ -134,7 +134,7 @@ describe('audioBufferToWav', () => {
         expect(chunks[1]!.offset).toBe(44);
     });
 
-    it('pads an odd-sized 24-bit data chunk to an even RIFF length', async () => {
+    it('sizes an odd 24-bit data chunk with its pad in the RIFF and total lengths', async () => {
         const buffer = createMockAudioBuffer(1, 3, 48000);
         buffer.getChannelData(0).fill(-1);
 
@@ -145,8 +145,62 @@ describe('audioBufferToWav', () => {
 
         expect(data).toMatchObject({ id: 'data', size: 9, offset: 44 });
         expect(bytes.length).toBe(44 + 9 + 1);
-        expect(bytes[bytes.length - 1]).toBe(0);
         expect(new DataView(bytes.buffer).getUint32(4, true)).toBe(bytes.length - 8);
+    });
+
+    it('streams the pad byte of odd-sized data to the writer', async () => {
+        const buffer = createMockAudioBuffer(1, 3, 48000);
+        buffer.getChannelData(0).fill(-1);
+        const written: number[] = [];
+
+        await audioBufferToWav(
+            buffer,
+            24,
+            undefined,
+            { mode: 'none' },
+            {
+                write: async (bytes) => {
+                    written.push(...bytes);
+                },
+            }
+        );
+        const collected = new Uint8Array(await audioBufferToWav(buffer, 24, undefined, { mode: 'none' }));
+
+        expect(written).toEqual([...collected]);
+        expect(written).toHaveLength(54);
+        expect(new DataView(new Uint8Array(written).buffer).getUint32(4, true)).toBe(54 - 8);
+    });
+
+    /** A silent source of any length: the declared peak keeps the encoder from reading it. */
+    function declaredSource(length: number) {
+        return {
+            length,
+            numberOfChannels: 1,
+            sampleRate: 48000,
+            samplePeak: 0,
+            getChannelData: () => new Float32Array(0),
+        };
+    }
+
+    // The writer refuses the header, so an admitted file stops before any PCM is read.
+    const refusingWriter = { write: () => Promise.reject(new Error('writer reached')) };
+
+    it.each([
+        // 58 header bytes + 4 * 1_073_741_812 is over the limit only once `fact` is counted.
+        [32, 1_073_741_812],
+        // 44 header bytes + 3 * 1_431_655_753 is exactly the limit; the pad byte goes over it.
+        [24, 1_431_655_753],
+    ] as const)('refuses a %i-bit mono file of %i frames as over RIFF32', async (bitDepth, length) => {
+        await expect(
+            audioBufferToWav(declaredSource(length), bitDepth, undefined, { mode: 'none' }, refusingWriter)
+        ).rejects.toThrow('exceeds RIFF32');
+    });
+
+    it('admits the longest 32-bit mono file whose RIFF size still fits', async () => {
+        // 58 + 4 * 1_073_741_811 - 8 = 0xffff_fffe.
+        await expect(
+            audioBufferToWav(declaredSource(1_073_741_811), 32, undefined, { mode: 'none' }, refusingWriter)
+        ).rejects.toThrow('writer reached');
     });
 
     it('should call onProgress during encoding', async () => {

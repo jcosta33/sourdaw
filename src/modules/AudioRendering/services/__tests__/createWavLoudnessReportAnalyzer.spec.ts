@@ -61,6 +61,13 @@ function riff(chunks: readonly Uint8Array[], sizeError = 0): Uint8Array {
     return join([ascii('RIFF'), uint32(body.length + sizeError), body]);
 }
 
+/** A copy with one byte replaced; the original stays intact. */
+function withByte(bytes: Uint8Array, offset: number, value: number): Uint8Array {
+    const copy = bytes.slice();
+    copy[offset] = value;
+    return copy;
+}
+
 function analyse(bytes: Uint8Array, blockSize: number) {
     const analyzer = createWavLoudnessReportAnalyzer(createIncrementalMd5());
     for (let offset = 0; offset < bytes.length; offset += blockSize) {
@@ -102,6 +109,14 @@ describe('emitted WAV chunk layout', () => {
         ['data before fmt', ({ fmt, data }) => riff([data, fmt]), 'Missing WAV fmt chunk.'],
         ['no fmt', ({ data }) => riff([data]), 'Missing WAV fmt chunk.'],
         ['two fmt chunks', ({ fmt, data }) => riff([fmt, fmt, data]), 'Duplicate WAV fmt chunk.'],
+        // Offsets are into the whole `fmt ` chunk: an 8-byte chunk header, then the body.
+        [
+            'a float fmt with a nonzero extension size',
+            ({ fmt, data }) => riff([withByte(fmt, 24, 2), data]),
+            'Malformed WAV extension.',
+        ],
+        ['a wrong blockAlign', ({ fmt, data }) => riff([withByte(fmt, 20, 8), data]), 'Unsupported WAV report shape.'],
+        ['a wrong byteRate', ({ fmt, data }) => riff([withByte(fmt, 16, 1), data]), 'Unsupported WAV report shape.'],
         [
             'a fact chunk that disagrees with data',
             ({ fmt, data, frames }) => riff([fmt, chunk('fact', uint32(frames + 1)), data]),
