@@ -56,8 +56,9 @@ const HEAP_FLAG = /--max[-_]old[-_]space[-_]size(?:=|\s+)(\d+)/;
  * and needs more heap than Node's default gives it on a small machine, so the
  * run aborts with an OOM mark-compact failure instead of reporting lint results
  * — a crash a caller tells from a pass only by reading the output.
- * The single-worker CI full lint exhausted the 6144 MiB cap on 00494f9ba5
- * (job 156971988586), so this default ceiling is 8192 MiB.
+ * A single-process full lint (SOURDAW_LINT_CONCURRENCY=off) exhausted the
+ * previous 6144 MiB ceiling in CI (job 156971988586), so the default ceiling
+ * is 8192 MiB (#8927).
  *
  * An ancestor that already set `--max-old-space-size` is obeyed rather than
  * overridden. `pnpm guard` is such an ancestor, and V8 honours the last

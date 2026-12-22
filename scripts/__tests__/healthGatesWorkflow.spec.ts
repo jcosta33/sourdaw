@@ -224,7 +224,6 @@ const VALIDATION_JOBS = [
     'native-windows',
     'native-linux',
     'native-windows-crate',
-    'native-parity',
     'dependency-review',
     'pr-secrets',
     'validation-gate',
@@ -297,6 +296,7 @@ const NIGHTLY_REPORT_NEEDS = [
     'rust',
     'collab-server',
     'native-macos',
+    'native-parity',
     'native-windows',
     'desktop-measure',
     'e2e',
@@ -675,7 +675,6 @@ function selectedPrValidationJobs(outputs: UnknownRecord, candidate: UnknownReco
         "needs.decide.outputs.tooling == 'true'": tooling,
         [RUST_CONDITION]: rust || server,
         [NATIVE_MACOS_CONDITION]: rust,
-        [NATIVE_PARITY_CONDITION]: rust || web,
         [PULL_REQUEST_PAYLOAD_CONDITION]: true,
     };
     return Object.entries(recordAt(candidate, 'jobs'))
@@ -1548,6 +1547,9 @@ function assertNativeParityJob(candidate: UnknownRecord): void {
     if (job.needs !== 'decide' || job.if !== NATIVE_PARITY_CONDITION) {
         throw new Error('native parity must answer to both the Rust and the web scopes');
     }
+    if (job['timeout-minutes'] !== 60) {
+        throw new Error('native parity must keep its 60-minute timeout');
+    }
     if (job['continue-on-error'] !== undefined) {
         throw new Error('native parity must not continue on error');
     }
@@ -1576,6 +1578,33 @@ function assertNativeParityJob(candidate: UnknownRecord): void {
         if (!command.includes(spec)) {
             throw new Error(`native parity must run ${spec}`);
         }
+    }
+}
+
+/**
+ * The macOS native parity proof belongs to Nightly's `native-parity` job. It
+ * left the required pull-request Gate on purpose (#8938): it is hosted macOS
+ * evidence, not a merge gate. The ordinary job-graph pins hold validation.yml
+ * to VALIDATION_JOBS and the gate to its exact needs and key set; this names
+ * the move itself so a job restored or re-wired into validation fails with a
+ * message about parity rather than only "job list drifted".
+ */
+function assertNativeParityNightlyOnly(set: WorkflowSet): void {
+    if (!Object.hasOwn(recordAt(set.nightly, 'jobs'), NATIVE_PARITY_JOB)) {
+        throw new Error('nightly.yml must carry the native parity job');
+    }
+    if (Object.hasOwn(recordAt(set.validation, 'jobs'), NATIVE_PARITY_JOB)) {
+        throw new Error('validation.yml must not carry the native parity job');
+    }
+    if (arrayAt(jobAt(set.validation, 'validation-gate'), 'needs').includes(NATIVE_PARITY_JOB)) {
+        throw new Error('validation-gate must not need the native parity job');
+    }
+    const gateScript = stringAt(
+        stepNamed(jobAt(set.validation, 'validation-gate'), 'Require selected validation jobs to succeed'),
+        'run'
+    );
+    if (gateScript.includes(NATIVE_PARITY_JOB)) {
+        throw new Error('the validation gate script must not expect a native parity result');
     }
 }
 
@@ -2399,6 +2428,7 @@ function assertJobGraph(set: WorkflowSet): void {
     assertNightlyReportCoverage(set);
     assertDeviceWriteBoundaryCensus(set);
     assertSummaryMembership(set);
+    assertNativeParityNightlyOnly(set);
 }
 
 // Both trains run the census once, in their static contract job, and a
@@ -5107,6 +5137,20 @@ describe('health gates workflow contract', () => {
         });
     });
 
+    it('runs every full-tree lint without ESLint worker threads so no worker duplicates the type-aware program', () => {
+        const fullLintSteps: ReadonlyArray<readonly [string, UnknownRecord]> = [
+            ['validation.yml', stepNamed(jobAt(validationWorkflow, 'lint'), 'Lint')],
+            ['nightly.yml', stepNamed(jobAt(nightly, 'lint'), 'Lint')],
+            ['ledger-measurement.yml', stepNamed(jobAt(ledgerMeasurement, 'measure'), 'Lint')],
+        ];
+        for (const [workflow, step] of fullLintSteps) {
+            expect(recordAt(step, 'env'), workflow).toMatchObject({
+                SOURDAW_LINT_CONCURRENCY: 'off',
+                SOURDAW_LINT_THREADS: '0',
+            });
+        }
+    });
+
     it('enforces robust time budgets and transport limits on scope and decide jobs', () => {
         const { health, validation } = workflowSet();
         expect(() => assertScopeTimeBudgets(health)).not.toThrow();
@@ -5752,44 +5796,52 @@ describe('health gates workflow contract', () => {
     });
 
     it('limits the native parity job to two Vitest workers', () => {
-        const run = stepNamed(jobAt(validationWorkflow, NATIVE_PARITY_JOB), NATIVE_PARITY_RUN_STEP);
+        const run = stepNamed(jobAt(nightly, NATIVE_PARITY_JOB), NATIVE_PARITY_RUN_STEP);
         expect(recordAt(run, 'env').VITEST_MAX_WORKERS).toBe(2);
     });
 
     // Timeout: ADDON_DISCOVERY_CEILING_MS plus 6 spawns x SPAWN_CEILING_MS (two
-    // presence-guard runs for each of the three workflows that reach them).
+    // presence-guard runs for each of the three candidate assertions that reach them).
     it('builds the native addon and runs every spec that loads it, unsoftened', { timeout: 90_000 }, () => {
-        expect(() => assertNativeParityJob(validationWorkflow)).not.toThrow();
+        expect(() => assertNativeParityJob(nightly)).not.toThrow();
         expect(addonLoadingSpecs(join(repositoryRoot, 'src'))).toContain(
             'src/modules/AudioEngine/useCases/livePlayback/__tests__/projectLiveGraphProgrammeParity.spec.ts'
         );
 
-        const softenedJob = asRecord(structuredClone(validationWorkflow), 'softened native parity job');
+        const softenedJob = asRecord(structuredClone(nightly), 'softened native parity job');
         jobAt(softenedJob, NATIVE_PARITY_JOB)['continue-on-error'] = true;
         expect(() => assertNativeParityJob(softenedJob)).toThrow('native parity must not continue on error');
 
-        const softenedRun = asRecord(structuredClone(validationWorkflow), 'softened native parity run');
+        const softenedRun = asRecord(structuredClone(nightly), 'softened native parity run');
         stepNamed(jobAt(softenedRun, NATIVE_PARITY_JOB), NATIVE_PARITY_RUN_STEP)['continue-on-error'] = true;
         expect(() => assertNativeParityJob(softenedRun)).toThrow('native parity must not continue on error');
 
-        const forkedBuild = asRecord(structuredClone(validationWorkflow), 'forked native addon build');
+        const forkedBuild = asRecord(structuredClone(nightly), 'forked native addon build');
         stepNamed(jobAt(forkedBuild, NATIVE_PARITY_JOB), NATIVE_PARITY_BUILD_STEP).run =
             'cargo build --release --package sourdaw-native --features napi-addon';
         expect(() => assertNativeParityJob(forkedBuild)).toThrow(
             'native parity must build the addon through the builder the desktop chain ships'
         );
 
-        const narrowedScope = asRecord(structuredClone(validationWorkflow), 'narrowed native parity scope');
+        const shortenedTimeout = asRecord(structuredClone(nightly), 'shortened native parity timeout');
+        jobAt(shortenedTimeout, NATIVE_PARITY_JOB)['timeout-minutes'] = 15;
+        expect(() => assertNativeParityJob(shortenedTimeout)).toThrow('native parity must keep its 60-minute timeout');
+
+        const narrowedScope = asRecord(structuredClone(nightly), 'narrowed native parity scope');
         jobAt(narrowedScope, NATIVE_PARITY_JOB).if = "needs.decide.outputs.rust == 'true'";
         expect(() => assertNativeParityJob(narrowedScope)).toThrow(
             'native parity must answer to both the Rust and the web scopes'
         );
 
-        const droppedSpec = asRecord(structuredClone(validationWorkflow), 'dropped parity spec workflow');
+        const droppedSpec = asRecord(structuredClone(nightly), 'dropped parity spec workflow');
         const runStep = stepNamed(jobAt(droppedSpec, NATIVE_PARITY_JOB), NATIVE_PARITY_RUN_STEP);
         const dropped = addonLoadingSpecs(join(repositoryRoot, 'src'))[0] ?? '';
         runStep.run = stringAt(runStep, 'run').replace(dropped, '');
         expect(() => assertNativeParityJob(droppedSpec)).toThrow(`native parity must run ${dropped}`);
+
+        const missingGuard = asRecord(structuredClone(nightly), 'missing native parity addon guard');
+        removeStepNamed(jobAt(missingGuard, NATIVE_PARITY_JOB), NATIVE_PARITY_ADDON_STEP);
+        expect(() => assertNativeParityJob(missingGuard)).toThrow(`missing workflow step: ${NATIVE_PARITY_ADDON_STEP}`);
     });
 
     // Timeout: 3 spawns x SPAWN_CEILING_MS (both refusals come from the presence
@@ -5798,14 +5850,14 @@ describe('health gates workflow contract', () => {
         // Executed, not read: each of these bodies names the artifact exactly as
         // the real step does, and each would let the parity specs skip on every
         // hosted run while a substring pin reported the leg intact.
-        const namingGuard = asRecord(structuredClone(validationWorkflow), 'path-naming native parity guard');
+        const namingGuard = asRecord(structuredClone(nightly), 'path-naming native parity guard');
         stepNamed(jobAt(namingGuard, NATIVE_PARITY_JOB), NATIVE_PARITY_ADDON_STEP).run =
             `echo ${NATIVE_ADDON_ARTIFACT}; true`;
         expect(() => assertNativeParityJob(namingGuard)).toThrow(
             'native parity must fail a run whose addon the parity specs would not find'
         );
 
-        const misdirectedGuard = asRecord(structuredClone(validationWorkflow), 'misdirected native parity guard');
+        const misdirectedGuard = asRecord(structuredClone(nightly), 'misdirected native parity guard');
         stepNamed(jobAt(misdirectedGuard, NATIVE_PARITY_JOB), NATIVE_PARITY_ADDON_STEP).run =
             `test -f ${NATIVE_ADDON_ARTIFACT}.built`;
         expect(() => assertNativeParityJob(misdirectedGuard)).toThrow(
@@ -5813,8 +5865,55 @@ describe('health gates workflow contract', () => {
         );
     });
 
+    it('keeps the macOS native parity proof in Nightly and out of the required pull-request Gate', () => {
+        expect(() => assertNativeParityNightlyOnly(workflowSet())).not.toThrow();
+        expect(jobAt(nightly, NATIVE_PARITY_JOB).name).toBe(NATIVE_PARITY_JOB_NAME);
+        expect(Object.hasOwn(recordAt(validationWorkflow, 'jobs'), NATIVE_PARITY_JOB)).toBe(false);
+        expect(arrayAt(jobAt(validationWorkflow, 'validation-gate'), 'needs')).not.toContain(NATIVE_PARITY_JOB);
+
+        const broadScope = runScopeScript(assertScopeContract(validationWorkflow), 'pull_request', {
+            RUST: 'true',
+            SERVER: 'true',
+            E2E: 'true',
+            WEB: 'true',
+        });
+        expect(selectedPrValidationJobs(broadScope)).not.toContain(NATIVE_PARITY_JOB);
+
+        const dropped = cloneWorkflows('native parity dropped from nightly');
+        delete recordAt(dropped.nightly, 'jobs')[NATIVE_PARITY_JOB];
+        expect(() => assertNativeParityNightlyOnly(dropped)).toThrow('nightly.yml must carry the native parity job');
+
+        const restored = cloneWorkflows('native parity restored to validation');
+        recordAt(restored.validation, 'jobs')[NATIVE_PARITY_JOB] = structuredClone(
+            jobAt(restored.nightly, NATIVE_PARITY_JOB)
+        );
+        expect(() => assertNativeParityNightlyOnly(restored)).toThrow(
+            'validation.yml must not carry the native parity job'
+        );
+        expect(() => assertJobGraph(restored)).toThrow(
+            'validation.yml must hold exactly the pinned job list, in order'
+        );
+
+        const gated = cloneWorkflows('native parity added to validation gate needs');
+        arrayAt(jobAt(gated.validation, 'validation-gate'), 'needs').push(NATIVE_PARITY_JOB);
+        expect(() => assertNativeParityNightlyOnly(gated)).toThrow(
+            'validation-gate must not need the native parity job'
+        );
+
+        const expected = cloneWorkflows('native parity added to validation gate expectations');
+        const gateStep = stepNamed(
+            jobAt(expected.validation, 'validation-gate'),
+            'Require selected validation jobs to succeed'
+        );
+        gateStep.run = `${stringAt(gateStep, 'run')}\n# native-parity`;
+        expect(() => assertNativeParityNightlyOnly(expected)).toThrow(
+            'the validation gate script must not expect a native parity result'
+        );
+    });
+
     it('scopes every cargo registry index cache key and restore key to its own job', () => {
         expect(() => assertCargoIndexCacheKeysJobScoped(validationWorkflow)).not.toThrow();
+        expect(() => assertCargoIndexCacheKeysJobScoped(nightly)).not.toThrow();
 
         // The pre-#5136 shared forms. The recorded escape: revert a native job
         // to these and re-record the snapshot — the snapshot leg greens in
@@ -5839,24 +5938,43 @@ describe('health gates workflow contract', () => {
             'the native-macos cargo-index restore keys must embed ${{ github.job }}'
         );
 
-        // Both macOS jobs on the shared key is the poisoning race itself: the
-        // cross-job equality clauses refuse it before the expression checks run.
+        // Two jobs on the shared key in one workflow is the poisoning race
+        // itself: the cross-job equality clauses refuse it before the
+        // expression checks run. Validation keeps two such jobs after the move.
         const collidingJobs = asRecord(structuredClone(validationWorkflow), 'colliding cargo-index keys');
-        for (const jobId of ['native-macos', 'native-parity'] as const) {
+        for (const jobId of ['native-macos', 'native-windows'] as const) {
             const collidingStep = stepNamed(jobAt(collidingJobs, jobId), 'Cache the cargo registry index');
             recordAt(collidingStep, 'with').key = sharedKey;
             recordAt(collidingStep, 'with')['restore-keys'] = sharedRestoreKeys;
         }
         expect(() => assertCargoIndexCacheKeysJobScoped(collidingJobs)).toThrow(
-            'the native-macos and native-parity cargo-index cache keys must differ per job'
+            'the native-macos and native-windows cargo-index cache keys must differ per job'
+        );
+
+        // Nightly's moved job carries the same per-job key scope; reverting it
+        // to an unscoped key must fail against the nightly workflow alone.
+        const sharedNightlyKey = asRecord(structuredClone(nightly), 'nightly shared cargo-index key');
+        const sharedNightlyStep = stepNamed(
+            jobAt(sharedNightlyKey, NATIVE_PARITY_JOB),
+            'Cache the cargo registry index'
+        );
+        recordAt(sharedNightlyStep, 'with').key = sharedKey;
+        recordAt(sharedNightlyStep, 'with')['restore-keys'] = sharedRestoreKeys;
+        expect(() => assertCargoIndexCacheKeysJobScoped(sharedNightlyKey)).toThrow(
+            'the native-parity cargo-index cache key must embed ${{ github.job }}'
         );
 
         // A removed layer must vacate this pin loudly rather than guard nothing.
         const emptiedJobs = asRecord(structuredClone(validationWorkflow), 'emptied cargo-index layer');
-        for (const jobId of ['native-macos', 'native-windows', 'native-parity'] as const) {
+        for (const jobId of ['native-macos', 'native-windows'] as const) {
             removeStepNamed(jobAt(emptiedJobs, jobId), 'Cache the cargo registry index');
         }
         expect(() => assertCargoIndexCacheKeysJobScoped(emptiedJobs)).toThrow(
+            'the cargo registry index cache layer must keep a keyed actions/cache step'
+        );
+        const emptiedNightly = asRecord(structuredClone(nightly), 'emptied nightly cargo-index layer');
+        removeStepNamed(jobAt(emptiedNightly, NATIVE_PARITY_JOB), 'Cache the cargo registry index');
+        expect(() => assertCargoIndexCacheKeysJobScoped(emptiedNightly)).toThrow(
             'the cargo registry index cache layer must keep a keyed actions/cache step'
         );
     });
@@ -6541,7 +6659,6 @@ describe('health gates workflow contract', () => {
             'native-windows',
             'native-linux',
             'native-windows-crate',
-            'native-parity',
         ];
         for (const job of broadJobs) {
             for (const outcome of ['failure', 'cancelled', 'skipped']) {
