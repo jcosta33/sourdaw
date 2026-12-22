@@ -197,6 +197,7 @@ describe('Elastic editor on a source that is too long to read', () => {
     it.each([
         ['the clip is removed', () => setClips([])],
         ['the clip is trimmed', () => setClips([audioClip('clip-1', 0, 8)])],
+        ['the clip start is trimmed', () => setClips([audioClip('clip-1', 4, 16)])],
         ['the clip takes another source', () => setClips([{ ...audioClip('clip-1', 0, 16), audioBufferId: 'other' }])],
         ['the track grows past the limit', () => setClips([audioClip('clip-1', 0, 16), audioClip('clip-2', 236, 240)])],
         [
