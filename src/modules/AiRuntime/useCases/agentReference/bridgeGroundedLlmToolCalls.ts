@@ -181,7 +181,6 @@ import { groundPostScopeAdmission } from './groundingStrategies/postScopeAdmissi
 import { groundPostTargetEvidenceAdmission } from './groundingStrategies/postTargetEvidenceAdmissionStrategy';
 import { groundPostTargetScopeAdmission } from './groundingStrategies/postTargetScopeAdmissionStrategy';
 import { groundPreScopeAdmission } from './groundingStrategies/preScopeAdmissionStrategy';
-import { promptRequestsChords } from './groundingStrategies/promptRequestsChords';
 import { type ActionPromptScope, type PromptClause } from './groundingStrategies/promptScope';
 import { readClauseLengthExpectation } from './groundingStrategies/readClauseLengthExpectation';
 import { readsAsLevelClause } from './groundingStrategies/readsAsLevelClause';
@@ -7588,22 +7587,6 @@ function bridgeApplicationExpandedBatch({
     return null;
 }
 
-/** Why the batch leaves out a command or a chord the request explicitly asks for, or null when it omits none. */
-function getOmittedRequestedCommandReason(
-    calls: readonly ToolCallResult[],
-    requiresCompoundLoop: boolean,
-    promptRequestsChordEvents: () => boolean
-): string | null {
-    const names = new Set(calls.map((call) => call.name));
-    if (requiresCompoundLoop && !(names.has('setLoopRegion') && names.has('setLoopEnabled'))) {
-        return 'Provider omitted an explicit loop command from the compound request';
-    }
-    if (calls.length > 0 && !names.has('addChordEvent') && promptRequestsChordEvents()) {
-        return 'The request asks for chords the plan does not add';
-    }
-    return null;
-}
-
 function bridgeUnrefinedLlmToolCalls(
     input: BridgeGroundedLlmToolCallsInput,
     catalog: GroundingCatalog
@@ -8133,15 +8116,17 @@ function bridgeUnrefinedLlmToolCalls(
     const promptRequestsLoopRegion = hasExplicitPromptIntent(prompt, catalog, 'setLoopRegion');
     const promptRequestsLoopEnabled = hasExplicitPromptIntent(prompt, catalog, 'setLoopEnabled');
     const requiresCompoundLoop = promptRequestsLoopRegion && promptRequestsLoopEnabled;
-    const omittedCommandReason = getOmittedRequestedCommandReason(effectiveCalls, requiresCompoundLoop, () =>
-        promptRequestsChords(
-            prompt,
-            context,
-            effectiveCalls.map((call) => call.name)
-        )
-    );
-    if (omittedCommandReason !== null) {
-        return { actions: [], rejections: [rejection(0, '<batch>', omittedCommandReason)] };
+    if (requiresCompoundLoop) {
+        const hasLoopRegionCall = effectiveCalls.some((call) => call.name === 'setLoopRegion');
+        const hasLoopEnabledCall = effectiveCalls.some((call) => call.name === 'setLoopEnabled');
+        if (!hasLoopRegionCall || !hasLoopEnabledCall) {
+            return {
+                actions: [],
+                rejections: [
+                    rejection(0, '<batch>', 'Provider omitted an explicit loop command from the compound request'),
+                ],
+            };
+        }
     }
     if (
         (compilerActionCommandGraph !== undefined || transformCalls.length > 0) &&

@@ -1,4 +1,4 @@
-import { SEGMENT_SEPARATOR } from './splitChordSegmentSpans';
+import { SEGMENT_SEPARATOR } from './splitChordSegments';
 
 /**
  * What the segment split throws away: the text of every separator it cuts at, trimmed and lowercased, in
