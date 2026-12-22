@@ -362,9 +362,14 @@ export const handleRemoveTrack = createHandler<'removeTrack'>({
             pendingInverseCaptures.delete(action);
             return { status: 'conflict' };
         }
+        const removedTrack = getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId);
+        // A replay that removed nothing would return the entry to `past` with the first removal's snapshot.
+        if (!removedTrack && context?.replaysRecordedHistory === true) {
+            pendingInverseCaptures.delete(action);
+            return { status: 'conflict' };
+        }
         // A redo runs under the entry's id. If its fresh snapshot is not installed, Undo
         // restores an older one, which a save may have moved the plugin state past.
-        const removedTrack = getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId);
         if (removedTrack && context?.undoEntryId !== undefined) {
             recordDiscardedPluginStates(context.undoEntryId, [removedTrack]);
         }

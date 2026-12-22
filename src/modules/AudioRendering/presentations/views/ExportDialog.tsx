@@ -69,10 +69,13 @@ import { renderToClip } from '../../useCases/renderToClip';
 import { resolveDeliveryTargets } from '../../useCases/resolveDeliveryTargets';
 import { saveExportSettings } from '../../useCases/saveExportSettings';
 
+import { BROWSER_EXPORT_UNAVAILABLE_ID, BrowserExportUnavailableNotice } from './BrowserExportUnavailableNotice';
 import { deriveStemFileBaseNames } from './deriveStemFileBaseNames';
 import { ExportFidelityLoudness } from './ExportFidelityLoudness';
+import { LoweredFilesNotice } from './LoweredFilesNotice';
 import { resolveExportBitDepths } from './resolveExportBitDepths';
 import { resolveExportDither } from './resolveExportDither';
+import { useLoweredFilesNotice } from './useLoweredFilesNotice';
 
 type ExportMode = 'mixdown' | 'stems' | 'render-to-clip';
 type ExportRange = 'project' | 'loop' | 'marquee';
@@ -85,9 +88,6 @@ type TailDetectionSnapshot = {
 };
 
 const DEFAULT_EXPORT_TAIL_SECONDS = 2;
-const BROWSER_EXPORT_UNAVAILABLE_ID = 'export-browser-unavailable';
-const BROWSER_EXPORT_UNAVAILABLE_DESCRIPTION =
-    'Audio export needs a browser with the Save File picker and writable file storage. Open Sourdaw in Chrome with file saving enabled. Export Project File still works in this browser.';
 const deliveryPresets = getDeliveryPresets();
 type DeliveryDraft = { settings: ReturnType<typeof applyDeliveryPreset>; dither: ExportDither };
 
@@ -121,27 +121,6 @@ const getBrowserExportDescriptionId = (browserExportUnavailable: boolean): strin
     }
     return BROWSER_EXPORT_UNAVAILABLE_ID;
 };
-
-const BrowserExportUnavailableNotice = ({ unavailable }: { unavailable: boolean }): ReactElement => (
-    <Stack
-        id={BROWSER_EXPORT_UNAVAILABLE_ID}
-        gap={1}
-        role="status"
-        aria-live="polite"
-        aria-atomic="true"
-        shrink={false}
-        className={unavailable ? 'animate-in fade-in duration-300' : 'sr-only'}
-    >
-        {unavailable ? (
-            <>
-                <span className="text-xs font-medium text-amber-300">Audio export unavailable in this browser</span>
-                <Row className="rounded-lg border border-amber-900/30 bg-amber-950/20 px-3 text-xs text-amber-300">
-                    {BROWSER_EXPORT_UNAVAILABLE_DESCRIPTION}
-                </Row>
-            </>
-        ) : null}
-    </Stack>
-);
 
 const clearTimers = (timers: Set<ReturnType<typeof setTimeout>>): void => {
     for (const timer of timers) {
@@ -283,6 +262,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     const [progress, setProgress] = useState(0);
     const [statusText, setStatusText] = useState('');
     const [errorText, setErrorText] = useState('');
+    const lowered = useLoweredFilesNotice(open);
     // The success auto-close timers must belong to the export session that armed
     // them: the props each timer closes over come from the render that started
     // the export — `open` always true — so a user closing and reopening within
@@ -562,6 +542,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
         }
         cancelledRef.current = false;
         commitStartedRef.current = false;
+        const loweredRun = lowered.startExport({ mode: exportMode, targets: targetPlan });
         const cancellation = new AbortController();
         const activeExport = { session, cancellation };
         activeExportRef.current = activeExport;
@@ -788,7 +769,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 const passes = targetPlan.flatMap((target) =>
                     target.formats.map((format) => ({ id: target.id, format }))
                 );
-                await output.writeAudio({
+                const written = await output.writeAudio({
                     source: buffer,
                     name,
                     stemId,
@@ -807,6 +788,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                             'warning'
                         ),
                 });
+                loweredRun.add(written.lowered);
             };
 
             // ── ACTUAL PROCESS ORCHESTRATION ──
@@ -956,8 +938,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 notifyUser('Audio exported', 'success');
             }
 
-            // Auto-close after 2.5s, only if this export's session still owns the dialog
-            scheduleForSession(session, 2500, onClose);
+            // Auto-close after 2.5s unless a lowered file is left to read, and only if this session still owns the dialog
+            loweredRun.publish(() => scheduleForSession(session, 2500, onClose));
         } catch (error) {
             // A Cancel's own failure is reported by the finally below.
             if (!endedCancelled() && currentSession()) {
@@ -1658,6 +1640,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                             {renderExportStatus()}
                         </div>
                     </DawDialogSection>
+
+                    <LoweredFilesNotice {...lowered.notice} />
 
                     {unbakedToasterPatterns.length > 0 ? (
                         <Stack gap={1.5}>

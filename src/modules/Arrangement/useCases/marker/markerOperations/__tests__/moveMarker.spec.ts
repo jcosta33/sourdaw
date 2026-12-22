@@ -25,7 +25,7 @@ vi.mock('../../../../stores/markerStore', () => ({
 describe('moveMarker', () => {
     beforeEach(() => vi.clearAllMocks());
 
-    it('updates marker beat and rounds to nearest integer', () => {
+    it('stores a fractional beat as given', () => {
         mocks.markerStoreValue.value = {
             markers: [{ id: 'm1', beat: 0 }],
         };
@@ -33,7 +33,7 @@ describe('moveMarker', () => {
         moveMarker('m1', 4.7);
 
         expect(mocks.markerStoreSet).toHaveBeenCalledWith({
-            markers: [{ id: 'm1', beat: 5 }],
+            markers: [{ id: 'm1', beat: 4.7 }],
         });
     });
 

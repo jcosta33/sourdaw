@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { getCanonicalTrackRole } from '#/modules/Project/useCases';
+
 import { type ProjectContext, type ProjectContextTrack } from '../../../models/ProjectContext';
 import { inertProtectionClauses, readExplicitProtections } from '../readExplicitProtections';
 
@@ -2887,6 +2889,99 @@ describe('readExplicitProtections', () => {
                 expect(read.unreadHeldClauses).toEqual([]);
             });
         });
+    });
+});
+
+describe('courtesy words after a protected name', () => {
+    const vocal = createTrack('track-vocal', 'Vocal');
+    // "the bass" reaches this track through its role, which the real classifier reads from the name.
+    const bassDi = createTrack('track-bass-di', 'Bass DI', {
+        canonicalRole: getCanonicalTrackRole({
+            track: { id: 'track-bass-di', name: 'Bass DI', kind: 'audio', clips: [], devices: [] },
+        }),
+    });
+    const thanks = createTrack('track-thanks', 'Thanks');
+    const please = createTrack('track-please', 'Please');
+    const band: ProjectContext = { ...context, tracks: [bass, vocal, drums], vcaGroups: [] };
+    const bandWithDi: ProjectContext = { ...band, tracks: [bassDi, vocal, drums] };
+
+    it.each([
+        'Make it warmer, do not touch the bass please',
+        'Make it warmer, do not touch the bass, please',
+        'Make it warmer, do not touch the bass thanks',
+        'Make it warmer, do not touch the bass, thank you',
+        'Make it warmer, do not touch the bass ok',
+        'Make it warmer, do not touch the bass okay',
+        'Make it warmer, do not touch the bass please thanks',
+        "Make it warmer, don't change the bass please",
+        'Make it warmer without touching the bass please',
+    ])('protects the bass in "%s"', (prompt) => {
+        for (const [project, protectedId] of [
+            [band, bass.id],
+            [bandWithDi, bassDi.id],
+        ] as const) {
+            const read = readExplicitProtections(prompt, project);
+
+            expect(read.protectedTrackIds).toEqual([protectedId]);
+            expect(read.unresolved).toEqual([]);
+            expect(read.unreadHeldClauses).toEqual([]);
+        }
+    });
+
+    it('protects every member of a list that ends in please', () => {
+        const project: ProjectContext = { ...band, tracks: [bass, drums, vocals] };
+        const read = readExplicitProtections('do not touch the bass, drums and vocals please', project);
+
+        expect(read.protectedTrackIds.toSorted()).toEqual([bass.id, drums.id, vocals.id].toSorted());
+        expect(read.unresolved).toEqual([]);
+    });
+
+    it('leaves the track a following instruction changes unprotected', () => {
+        const read = readExplicitProtections('do not touch the bass please and lower Vocal 2 dB', band);
+
+        expect(read.protectedTrackIds).toEqual([bass.id]);
+        expect(read.unresolved).toEqual([]);
+    });
+
+    it('protects a carved-out bass the request asks for politely', () => {
+        const read = readExplicitProtections('lower everything except the bass please', band);
+
+        expect(read.protectedTrackIds).toEqual([bass.id]);
+        expect(read.unresolved).toEqual([]);
+    });
+
+    it.each([
+        ['do not touch Thanks', thanks],
+        ['do not touch Please', please],
+        ['do not touch the bass and Thanks', thanks],
+        ['do not touch the bass, Please', please],
+    ])('protects a track named like a courtesy word in "%s"', (prompt, named) => {
+        const project: ProjectContext = { ...band, tracks: [bass, named, drums] };
+
+        expect(readExplicitProtections(prompt, project).protectedTrackIds).toContain(named.id);
+    });
+
+    it.each([
+        'please do not touch the bass',
+        'keep the bass locked please',
+        'do not touch the bass',
+        'lower everything except the bass',
+    ])('still protects the bass in "%s"', (prompt) => {
+        const read = readExplicitProtections(prompt, band);
+
+        expect(read.protectedTrackIds).toEqual([bass.id]);
+        expect(read.unreadHeldClauses).toEqual([]);
+    });
+
+    it('still refuses a held state it cannot read before please', () => {
+        const read = readExplicitProtections('keep the bass locked to the grid please', band);
+
+        expect(read.protectedTrackIds).toEqual([]);
+        expect(read.unreadHeldClauses).toEqual(['keep the bass locked']);
+    });
+
+    it('protects a quoted name that please follows', () => {
+        expect(readExplicitProtections('do not touch "Bass" please', band).protectedTrackIds).toEqual([bass.id]);
     });
 });
 

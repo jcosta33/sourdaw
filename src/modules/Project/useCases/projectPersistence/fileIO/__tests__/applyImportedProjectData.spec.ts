@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
     replaceProjectData: vi.fn(),
     clearLastProjectDirectoryBinding: vi.fn(),
+    notifyUser: vi.fn(),
 }));
+
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 
 vi.mock('../../helpers/replaceProjectData', () => ({ replaceProjectData: mocks.replaceProjectData }));
 vi.mock('../../helpers/normalizeLegacyProjectData', () => ({ normalizeLegacyProjectData: (value: unknown) => value }));
@@ -29,6 +32,18 @@ describe('applyImportedProjectData', () => {
         await expect(applyImportedProjectData({ data: importedProject })).resolves.toBe(true);
 
         expect(mocks.clearLastProjectDirectoryBinding).toHaveBeenCalledExactlyOnceWith('imported-project');
+    });
+
+    it('keeps the import and warns when the previous folder cannot be forgotten', async () => {
+        mocks.replaceProjectData.mockResolvedValue({ status: 'committed' });
+        mocks.clearLastProjectDirectoryBinding.mockRejectedValue(new Error('IndexedDB unavailable'));
+
+        await expect(applyImportedProjectData({ data: importedProject })).resolves.toBe(true);
+
+        expect(mocks.notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Project imported, but this browser could not update its startup folder.',
+            'warning'
+        );
     });
 
     it.each(['failed', 'aborted'])('leaves the folder binding alone when the replacement is %s', async (status) => {

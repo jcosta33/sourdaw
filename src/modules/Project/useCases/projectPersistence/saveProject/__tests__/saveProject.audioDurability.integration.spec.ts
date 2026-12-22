@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
     installNativePreparationWorker,
@@ -11,7 +11,7 @@ import { createControlledLockManager } from '#/infra/testing/createControlledLoc
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { installMultiDatabaseIndexedDb } from './multiDatabaseIndexedDb';
+import { installMultiDatabaseIndexedDb, releaseHeldIndexedDbWrites } from './multiDatabaseIndexedDb';
 
 import type { ProjectData } from '../../../../models/ProjectData';
 
@@ -21,6 +21,7 @@ const PCM = new Float32Array([0, 1, -1, 0]);
 const IMPORTED_SOURCE_PCM = new Float32Array([0.8]);
 const PREVIOUS_PCM = new Float32Array([0.2]);
 const IMPORTED_BUFFER_ID = 'imported-replacement';
+const MODULE_LOAD_TIMEOUT_MS = 180_000;
 
 function makeMonoWave(samples: Float32Array, sampleRate = 48_000): File {
     const bytesPerSample = Int16Array.BYTES_PER_ELEMENT;
@@ -115,7 +116,41 @@ function encodeFloat32(values: Float32Array): string {
     return btoa(binary);
 }
 
+function loadProjectModules() {
+    return Promise.all([
+        import('../../fileIO/buildProjectData'),
+        import('#/modules/AudioEngine/useCases'),
+        import('#/modules/AudioEngine/stores'),
+        import('#/modules/Arrangement/useCases'),
+        import('#/modules/Project/useCases'),
+        import('#/modules/Project/stores'),
+        import('#/modules/Arrangement/stores'),
+        import('#/modules/CrdtDocument/useCases'),
+        import('../../helpers/resetModuleStoresToDefault'),
+        import('../../../createFreshProjectMetadata'),
+        import('#/modules/Collaboration/ports'),
+        import('#/infra/storage/withProjectAudioStorageLock'),
+        import('#/app/registerProjectLifecycle'),
+        import('#/app/registerDeviceEnginePorts'),
+        import('#/app/registerSupportingServicePorts'),
+        import('#/app/configureProjectOriginalMediaPort'),
+        import('#/app/__tests__/fillCommandRegisteredPorts'),
+        import('#/app/__tests__/fillCrdtDocumentRegisteredPorts'),
+        import('#/app/__tests__/fillTransportRegisteredPorts'),
+    ]);
+}
+
 describe('saveProject audio durability integration', () => {
+    let indexedDb: ReturnType<typeof installMultiDatabaseIndexedDb>;
+
+    // The cold load took 31 s on a loaded Mac, longer than the case may (#9045).
+    beforeAll(async () => {
+        // Some modules read these as they load and keep the result: project storage keeps its database handle.
+        indexedDb = installMultiDatabaseIndexedDb();
+        vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
+        await loadProjectModules();
+    }, MODULE_LOAD_TIMEOUT_MS);
+
     beforeEach(() => {
         installNativePreparationWorker();
         clearHandlerRegistry();
@@ -125,6 +160,7 @@ describe('saveProject audio durability integration', () => {
     });
 
     afterEach(async () => {
+        releaseHeldIndexedDbWrites();
         await settleNativePreparationWorkers();
         const { stopActiveAutoSave } = await import('../../helpers/stopActiveAutoSave');
         stopActiveAutoSave();
@@ -135,20 +171,8 @@ describe('saveProject audio durability integration', () => {
     });
 
     it('refuses failed PCM writes, retries exact sources, and reopens both save paths', async () => {
-        const indexedDb = installMultiDatabaseIndexedDb();
-        const buildProjectDataModule = await import('../../fileIO/buildProjectData');
-        const realBuildProjectData = buildProjectDataModule.buildProjectData;
-        let queuedSnapshotEdit: (() => void) | undefined;
-        vi.spyOn(buildProjectDataModule, 'buildProjectData').mockImplementation((...args) => {
-            const built = realBuildProjectData(...args);
-            const edit = queuedSnapshotEdit;
-            if (edit) {
-                queuedSnapshotEdit = undefined;
-                queueMicrotask(edit);
-            }
-            return built;
-        });
         const [
+            buildProjectDataModule,
             {
                 clearRuntimeCachedAudioBuffers,
                 configureDurableAudioBufferOwnership,
@@ -173,26 +197,18 @@ describe('saveProject audio durability integration', () => {
             { fillCommandRegisteredPorts },
             { fillCrdtDocumentRegisteredPorts },
             { fillTransportRegisteredPorts },
-        ] = await Promise.all([
-            import('#/modules/AudioEngine/useCases'),
-            import('#/modules/AudioEngine/stores'),
-            import('#/modules/Arrangement/useCases'),
-            import('#/modules/Project/useCases'),
-            import('#/modules/Project/stores'),
-            import('#/modules/Arrangement/stores'),
-            import('#/modules/CrdtDocument/useCases'),
-            import('../../helpers/resetModuleStoresToDefault'),
-            import('../../../createFreshProjectMetadata'),
-            import('#/modules/Collaboration/ports'),
-            import('#/infra/storage/withProjectAudioStorageLock'),
-            import('#/app/registerProjectLifecycle'),
-            import('#/app/registerDeviceEnginePorts'),
-            import('#/app/registerSupportingServicePorts'),
-            import('#/app/configureProjectOriginalMediaPort'),
-            import('#/app/__tests__/fillCommandRegisteredPorts'),
-            import('#/app/__tests__/fillCrdtDocumentRegisteredPorts'),
-            import('#/app/__tests__/fillTransportRegisteredPorts'),
-        ]);
+        ] = await loadProjectModules();
+        const realBuildProjectData = buildProjectDataModule.buildProjectData;
+        let queuedSnapshotEdit: (() => void) | undefined;
+        vi.spyOn(buildProjectDataModule, 'buildProjectData').mockImplementation((...args) => {
+            const built = realBuildProjectData(...args);
+            const edit = queuedSnapshotEdit;
+            if (edit) {
+                queuedSnapshotEdit = undefined;
+                queueMicrotask(edit);
+            }
+            return built;
+        });
         registerDeviceEnginePorts();
         const context = readAudioEngine().context as AudioContext & {
             createBuffer: typeof createAudioBuffer;
@@ -234,10 +250,12 @@ describe('saveProject audio durability integration', () => {
 
         const importedClip = trackStore.value?.tracks.flatMap((track) => track.clips)[0];
         expect(importedClip).toBeDefined();
-        await vi.waitFor(() => expect(indexedDb.pendingAudioWriteSettlements()).toBe(1));
+        await indexedDb.audioWriteSettlementPending();
+        expect(indexedDb.pendingAudioWriteSettlements()).toBe(1);
         indexedDb.abortAudioWrites();
         indexedDb.releaseNextAudioWriteSettlement();
-        await vi.waitFor(() => expect(indexedDb.rejectedAudioWriteCount()).toBe(1));
+        await indexedDb.audioWriteRejected();
+        expect(indexedDb.rejectedAudioWriteCount()).toBe(1);
         indexedDb.resumeAudioWriteSettlements();
 
         const bufferId = importedClip?.audioBufferId;
@@ -295,7 +313,13 @@ describe('saveProject audio durability integration', () => {
         });
         indexedDb.pauseNamedProjectWriteSettlements();
         const savingBeforeRename = project.saveProject();
-        await vi.waitFor(() => expect(indexedDb.pendingNamedProjectWriteSettlements()).toBe(1));
+        await Promise.race([
+            indexedDb.namedProjectWriteSettlementPending(),
+            savingBeforeRename.then(() => {
+                throw new Error('the save settled without leaving a named-project write pending');
+            }),
+        ]);
+        expect(indexedDb.pendingNamedProjectWriteSettlements()).toBe(1);
 
         const revisionBeforeRename = captureProjectRevision();
         project.renameProject('Renamed during save');
