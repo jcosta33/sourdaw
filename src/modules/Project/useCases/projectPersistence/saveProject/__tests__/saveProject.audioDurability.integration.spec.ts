@@ -11,7 +11,7 @@ import { createControlledLockManager } from '#/infra/testing/createControlledLoc
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { installMultiDatabaseIndexedDb } from './multiDatabaseIndexedDb';
+import { installMultiDatabaseIndexedDb, releaseHeldIndexedDbWrites } from './multiDatabaseIndexedDb';
 
 import type { ProjectData } from '../../../../models/ProjectData';
 
@@ -125,6 +125,7 @@ describe('saveProject audio durability integration', () => {
     });
 
     afterEach(async () => {
+        releaseHeldIndexedDbWrites();
         await settleNativePreparationWorkers();
         const { stopActiveAutoSave } = await import('../../helpers/stopActiveAutoSave');
         stopActiveAutoSave();
@@ -295,7 +296,8 @@ describe('saveProject audio durability integration', () => {
         });
         indexedDb.pauseNamedProjectWriteSettlements();
         const savingBeforeRename = project.saveProject();
-        await vi.waitFor(() => expect(indexedDb.pendingNamedProjectWriteSettlements()).toBe(1));
+        await indexedDb.namedProjectWriteSettlementPending();
+        expect(indexedDb.pendingNamedProjectWriteSettlements()).toBe(1);
 
         const revisionBeforeRename = captureProjectRevision();
         project.renameProject('Renamed during save');

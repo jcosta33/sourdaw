@@ -8,7 +8,7 @@ import {
 import { createControlledLockManager, type ControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { isRecord } from '#/utils/structuralEquality';
 
-import { installMultiDatabaseIndexedDb } from './multiDatabaseIndexedDb';
+import { installMultiDatabaseIndexedDb, releaseHeldIndexedDbWrites } from './multiDatabaseIndexedDb';
 
 import type { ProjectData } from '../../../../models/ProjectData';
 
@@ -181,18 +181,22 @@ async function openProjectWithCachedStereoClip() {
 
 type OpenedProject = Awaited<ReturnType<typeof openProjectWithCachedStereoClip>>;
 
-/** Resolves once the save asks for the storage lock; fails by name when the save ends without asking. */
-async function awaitStorageLockRequest(lockRequested: Promise<void>, saving: Promise<boolean>): Promise<void> {
+/** Resolves on `event`; fails by name when the save ends without reaching it. */
+async function awaitBeforeSaveSettles(event: Promise<void>, saving: Promise<boolean>, missed: string): Promise<void> {
     const outcome = await Promise.race([
-        lockRequested.then(() => 'requested' as const),
+        event.then(() => 'reached' as const),
         saving.then(
             () => 'settled' as const,
             () => 'settled' as const
         ),
     ]);
     if (outcome === 'settled') {
-        throw new Error(`the save settled without requesting the ${STORAGE_LOCK_NAME} lock`);
+        throw new Error(`the save settled without ${missed}`);
     }
+}
+
+async function awaitStorageLockRequest(lockRequested: Promise<void>, saving: Promise<boolean>): Promise<void> {
+    await awaitBeforeSaveSettles(lockRequested, saving, `requesting the ${STORAGE_LOCK_NAME} lock`);
 }
 
 /** Holds the project audio storage lock, then starts a save that has not yet reached its own lock request. */
@@ -244,6 +248,7 @@ async function stubSlowMaterializationWorker(
     const signals: AbortSignal[] = [];
     const materializedAttempts: number[] = [];
     let attempts = 0;
+    const requestAborted = Promise.withResolvers<void>();
     vi.spyOn(arrangementStoreModule, 'prepareArrangementStoreState').mockImplementation((...args) => {
         const plan = prepare(...args);
         if (!plan) {
@@ -268,6 +273,7 @@ async function stubSlowMaterializationWorker(
             ...plan,
             requestMaterialization: (signal: AbortSignal) => {
                 signals.push(signal);
+                signal.addEventListener('abort', () => requestAborted.resolve(), { once: true });
                 return behaviour({
                     attempt,
                     signal,
@@ -279,7 +285,12 @@ async function stubSlowMaterializationWorker(
             materialize,
         };
     });
-    return { signals, attempts: () => attempts, materializedAttempts: () => materializedAttempts };
+    return {
+        signals,
+        requestAborted: requestAborted.promise,
+        attempts: () => attempts,
+        materializedAttempts: () => materializedAttempts,
+    };
 }
 
 /** Counts the live subscriptions a save's preparation holds to watch for edits: CRDT changes and the project store. */
@@ -343,11 +354,14 @@ async function traceSnapshotWork(): Promise<{ events: string[]; markSettled: (sa
 /** Holds the named-project snapshot write, the last durable step after both durability receipts. */
 async function startSaveHeldAtSnapshotWrite(
     opened: OpenedProject,
-    indexedDb: IndexedDbFixture
+    indexedDb: IndexedDbFixture,
+    options?: Parameters<OpenedProject['project']['saveProject']>[0]
 ): Promise<{ release: () => void; saving: Promise<boolean> }> {
     indexedDb.pauseNamedProjectWriteSettlements();
-    const saving = opened.project.saveProject();
-    await vi.waitFor(() => expect(indexedDb.pendingNamedProjectWriteSettlements()).toBe(1));
+    const writePending = indexedDb.namedProjectWriteSettlementPending();
+    const saving = opened.project.saveProject(options);
+    await awaitBeforeSaveSettles(writePending, saving, 'leaving a named-project write pending');
+    expect(indexedDb.pendingNamedProjectWriteSettlements()).toBe(1);
     return {
         release: () => {
             indexedDb.resumeNamedProjectWriteSettlements();
@@ -357,12 +371,41 @@ async function startSaveHeldAtSnapshotWrite(
     };
 }
 
-function savedTrackNames(indexedDb: IndexedDbFixture, opened: OpenedProject): string[] {
-    const json = indexedDb.get('sourdaw-projects', 'projects', opened.project.getProjectSnapshotKey(CREATED_AT));
+/**
+ * Starts a save whose Worker preparation answers only after the retired polling window, and resolves once its
+ * named-project write is pending. The window is real time, because that poll's limit was.
+ */
+async function startSaveSlowerThanRetiredPoll(
+    opened: OpenedProject,
+    indexedDb: IndexedDbFixture,
+    options?: Parameters<OpenedProject['project']['saveProject']>[0]
+) {
+    const preparation = holdNextNativePreparation();
+    const held = startSaveHeldAtSnapshotWrite(opened, indexedDb, options);
+    await preparation.requested;
+    const windowElapsed = new Promise<'window elapsed'>((resolve) => {
+        setTimeout(() => resolve('window elapsed'), RETIRED_POLL_WINDOW_MS * 1.5);
+    });
+    expect(await Promise.race([held.then(() => 'write pending' as const), windowElapsed])).toBe('window elapsed');
+    preparation.release();
+    return held;
+}
+
+function trackNames(json: unknown): string[] {
     if (typeof json !== 'string') {
         throw new TypeError('expected a saved project snapshot');
     }
     return (JSON.parse(json) as ProjectData).arrangement.tracks.map((track) => track.name);
+}
+
+/** The track names of each named-project snapshot written, oldest first. */
+function writtenTrackNames(indexedDb: IndexedDbFixture, opened: OpenedProject): string[][] {
+    const key = opened.project.getProjectSnapshotKey(CREATED_AT);
+    return indexedDb.committedWrites('sourdaw-projects', 'projects', key).map(trackNames);
+}
+
+function savedTrackNames(indexedDb: IndexedDbFixture, opened: OpenedProject): string[] {
+    return trackNames(indexedDb.get('sourdaw-projects', 'projects', opened.project.getProjectSnapshotKey(CREATED_AT)));
 }
 
 function savedWarpEnabled(indexedDb: IndexedDbFixture, opened: OpenedProject): boolean | undefined {
@@ -389,6 +432,7 @@ describe('saveProject snapshot continuation', () => {
     });
 
     afterEach(async () => {
+        releaseHeldIndexedDbWrites();
         await settleNativePreparationWorkers();
         const [{ stopActiveAutoSave }, { clearHandlerRegistry }, { Container }] = await Promise.all([
             import('../../helpers/stopActiveAutoSave'),
@@ -531,7 +575,8 @@ describe('saveProject snapshot continuation', () => {
             const indexedDb = installMultiDatabaseIndexedDb();
             indexedDb.pauseAudioWriteSettlements();
             const opened = await openProjectWithCachedStereoClip();
-            await vi.waitFor(() => expect(indexedDb.pendingAudioWriteSettlements()).toBe(1));
+            await indexedDb.audioWriteSettlementPending();
+            expect(indexedDb.pendingAudioWriteSettlements()).toBe(1);
 
             const lockRequested = lockManager.nextRequest(STORAGE_LOCK_NAME);
             const saving = opened.project.saveProject();
@@ -632,7 +677,8 @@ describe('saveProject snapshot continuation', () => {
 
             const saving = opened.project.saveProject();
             // The Worker has not answered, so only the edit itself can have told the save to stop waiting for it.
-            await vi.waitFor(() => expect(worker.signals[0]?.aborted).toBe(true));
+            await awaitBeforeSaveSettles(worker.requestAborted, saving, 'abandoning its Worker request');
+            expect(worker.signals[0]?.aborted).toBe(true);
             workerFinished.resolve();
 
             expect(await saving).toBe(true);
@@ -755,7 +801,8 @@ describe('saveProject snapshot continuation', () => {
             });
 
             const saving = opened.project.saveProject();
-            await vi.waitFor(() => expect(worker.signals[0]?.aborted).toBe(true));
+            await awaitBeforeSaveSettles(worker.requestAborted, saving, 'abandoning its Worker request');
+            expect(worker.signals[0]?.aborted).toBe(true);
             workerFinished.resolve();
 
             expect(await saving).toBe(true);
@@ -773,6 +820,7 @@ describe('saveProject snapshot continuation', () => {
             const opened = await openProjectWithCachedStereoClip();
             const workerFinished = Promise.withResolvers<void>();
             let abortedOneTaskLater: boolean | undefined;
+            const checkedOneTaskLater = Promise.withResolvers<void>();
             const worker = await stubSlowMaterializationWorker(async ({ signal, afterTask }) => {
                 afterTask(() => {
                     // `dirty` is not stored in the document, so no document change announces this edit.
@@ -780,13 +828,14 @@ describe('saveProject snapshot continuation', () => {
                     opened.projectStore.set({ ...current, dirty: !current.dirty });
                     afterTask(() => {
                         abortedOneTaskLater = signal.aborted;
+                        checkedOneTaskLater.resolve();
                     });
                 });
                 await Promise.race([workerFinished.promise, rejectWhenAborted(signal)]);
             });
 
             const saving = opened.project.saveProject();
-            await vi.waitFor(() => expect(abortedOneTaskLater).toBeDefined());
+            await checkedOneTaskLater.promise;
             workerFinished.resolve();
 
             expect(abortedOneTaskLater).toBe(true);
@@ -836,7 +885,8 @@ describe('saveProject snapshot continuation', () => {
             });
 
             const saving = opened.project.saveProject();
-            await vi.waitFor(() => expect(worker.signals[0]?.aborted).toBe(true));
+            await awaitBeforeSaveSettles(worker.requestAborted, saving, 'abandoning its Worker request');
+            expect(worker.signals[0]?.aborted).toBe(true);
             workerFinished.resolve();
 
             expect(await saving).toBe(true);
@@ -899,6 +949,46 @@ describe('saveProject snapshot continuation', () => {
             expect(worker.signals[0]?.aborted).toBe(true);
             expect(worker.attempts()).toBe(2);
             expect(subscriptions.active()).toBe(before);
+        },
+        CASE_TIMEOUT_MS
+    );
+
+    it(
+        'writes the named snapshot once when the save reaches that write later than the retired poll window',
+        async () => {
+            const indexedDb = installMultiDatabaseIndexedDb();
+            const opened = await openProjectWithCachedStereoClip();
+
+            const save = await startSaveSlowerThanRetiredPoll(opened, indexedDb);
+            expect(writtenTrackNames(indexedDb, opened)).toEqual([]);
+            save.release();
+
+            expect(await save.saving).toBe(true);
+            expect(writtenTrackNames(indexedDb, opened)).toEqual([['Close Drums']]);
+            expect(opened.projectStore.value?.dirty).toBe(false);
+            expect(opened.persistenceFailures()).toEqual([]);
+        },
+        CASE_TIMEOUT_MS
+    );
+
+    it(
+        'keeps an edit made while a late explicit Save writes, and writes it once with the next save',
+        async () => {
+            const indexedDb = installMultiDatabaseIndexedDb();
+            const opened = await openProjectWithCachedStereoClip();
+
+            const save = await startSaveSlowerThanRetiredPoll(opened, indexedDb, { requestFolderSelection: true });
+            opened.renameTrack(opened.track.id, 'Edited during the late save');
+            save.release();
+
+            expect(await save.saving).toBe(false);
+            expect(opened.notifications).toContainEqual({ message: SAVE_FAILED_NOTICE, level: 'error' });
+            expect(opened.projectStore.value?.dirty).toBe(true);
+            expect(writtenTrackNames(indexedDb, opened)).toEqual([['Close Drums']]);
+
+            expect(await opened.project.saveProject()).toBe(true);
+            expect(opened.projectStore.value?.dirty).toBe(false);
+            expect(writtenTrackNames(indexedDb, opened)).toEqual([['Close Drums'], ['Edited during the late save']]);
         },
         CASE_TIMEOUT_MS
     );
@@ -990,14 +1080,11 @@ describe('saveProject snapshot continuation', () => {
             const indexedDb = installMultiDatabaseIndexedDb();
             const opened = await openProjectWithCachedStereoClip();
 
-            indexedDb.pauseNamedProjectWriteSettlements();
-            const saving = opened.project.saveProject({ requestFolderSelection: true });
-            await vi.waitFor(() => expect(indexedDb.pendingNamedProjectWriteSettlements()).toBe(1));
+            const save = await startSaveHeldAtSnapshotWrite(opened, indexedDb, { requestFolderSelection: true });
             opened.renameTrack(opened.track.id, 'Edited during the explicit save');
-            indexedDb.resumeNamedProjectWriteSettlements();
-            indexedDb.releaseNextNamedProjectWriteSettlement();
+            save.release();
 
-            expect(await saving).toBe(false);
+            expect(await save.saving).toBe(false);
             expect(opened.projectStore.value?.dirty).toBe(true);
             expect(opened.notifications).toContainEqual({ message: SAVE_FAILED_NOTICE, level: 'error' });
             expect(opened.persistenceFailures()).toEqual([`${REFUSAL_PREFIX}: the project revision moved`]);
