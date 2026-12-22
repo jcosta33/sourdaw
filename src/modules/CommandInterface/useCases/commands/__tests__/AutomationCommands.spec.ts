@@ -65,6 +65,11 @@ function foldSelectedTrackAway(): void {
     });
 }
 
+function hideSelectedTrack(): void {
+    const track = createTrack({ id: 'track-b', name: 'track-b', kind: 'midi', withoutDefaultDevice: true });
+    trackStore.set({ ...defaultTrackState, tracks: [{ ...track, hidden: true }], selectedTrackId: track.id });
+}
+
 function findCommand(id: string): (typeof automationCommands)[number] {
     const command = automationCommands.find((entry) => entry.id === id);
     if (!command) {
@@ -159,20 +164,20 @@ const refusalCases = [
         name: 'several lanes on the selected track are all collapsed',
         selectedTrackId: 'track-b',
         lanes: [lane('lane-b1', 'track-b', { collapsed: true }), lane('lane-b2', 'track-b', { collapsed: true })],
-        reason: 'Show only the automation lane you want to change.',
+        reason: 'Expand only the automation lane you want to change.',
     },
     {
         name: 'two lanes on the selected track are expanded',
         selectedTrackId: 'track-b',
         lanes: [lane('lane-b1', 'track-b'), lane('lane-b2', 'track-b')],
-        reason: 'Show only the automation lane you want to change.',
+        reason: 'Expand only the automation lane you want to change.',
     },
     {
         name: 'one lane is expanded in the panel and inline automation also draws a collapsed one',
         selectedTrackId: 'track-b',
         lanes: onePanelExpandedLane,
         editing: inlineAutomation,
-        reason: 'Show only the automation lane you want to change.',
+        reason: 'Turn off Inline automation and expand only the lane you want to change.',
     },
 ];
 
@@ -230,6 +235,19 @@ describe('automationCommands', () => {
                 type,
                 payload: { laneId: 'lane-b2', ...extraPayload },
             });
+        });
+
+        it('counts the inline lanes of a hidden track while hidden tracks are shown', () => {
+            timelineEditingStore.set({ ...inlineAutomation, showHiddenTracks: true });
+            hideSelectedTrack();
+            automationStore.set({ lanes: [otherTrackLane, ...onePanelExpandedLane] });
+
+            expect(getCommandInapplicabilityReason(findCommand(id))).toBe(
+                'Turn off Inline automation and expand only the lane you want to change.'
+            );
+            runAction(id);
+
+            expect(executeUserAppAction).not.toHaveBeenCalled();
         });
 
         it('resolves the lane again at execution, after the displayed context was built', () => {

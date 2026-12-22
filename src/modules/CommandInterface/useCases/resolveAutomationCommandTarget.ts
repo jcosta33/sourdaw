@@ -28,8 +28,9 @@ export function resolveAutomationCommandTarget({
         return { status: 'unavailable', reason: 'Create an automation lane on the selected track first.' };
     }
     let candidates = trackLanes;
+    let inlineLaneIds: ReadonlySet<string> = new Set();
     if (trackLanes.length > 1) {
-        const inlineLaneIds = getInlineAutomationLaneIds({
+        inlineLaneIds = getInlineAutomationLaneIds({
             tracks: tracks.tracks,
             lanes: trackLanes,
             editing: timelineEditing ?? null,
@@ -37,8 +38,15 @@ export function resolveAutomationCommandTarget({
         candidates = trackLanes.filter((lane) => !lane.collapsed || inlineLaneIds.has(lane.id));
     }
     const [target, ...others] = candidates;
-    if (!target || others.length > 0) {
-        return { status: 'unavailable', reason: 'Show only the automation lane you want to change.' };
+    if (target && others.length === 0) {
+        return { status: 'available', laneId: target.id };
     }
-    return { status: 'available', laneId: target.id };
+    // Collapsing a lane in the panel leaves it drawn inline, so that case names the other control first.
+    if (candidates.some((lane) => inlineLaneIds.has(lane.id))) {
+        return {
+            status: 'unavailable',
+            reason: 'Turn off Inline automation and expand only the lane you want to change.',
+        };
+    }
+    return { status: 'unavailable', reason: 'Expand only the automation lane you want to change.' };
 }

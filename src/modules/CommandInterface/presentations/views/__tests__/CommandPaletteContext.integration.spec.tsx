@@ -172,7 +172,7 @@ describe('CommandPalette live context', () => {
 
         act(() => timelineEditingStore.set({ ...defaultTimelineEditingState, automationVisibility: 'overlay' }));
         expect(option).toHaveAttribute('aria-disabled', 'true');
-        expect(option).toHaveAccessibleName(/Show only the automation lane you want to change/);
+        expect(option).toHaveAccessibleName(/Turn off Inline automation and expand only the lane you want to change/);
 
         act(() => timelineEditingStore.set(defaultTimelineEditingState));
         expect(option).toHaveAttribute('aria-disabled', 'false');

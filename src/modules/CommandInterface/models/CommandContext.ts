@@ -6,7 +6,8 @@ export type AutomationCommandTarget =
           readonly reason:
               | 'Select a track first.'
               | 'Create an automation lane on the selected track first.'
-              | 'Show only the automation lane you want to change.';
+              | 'Expand only the automation lane you want to change.'
+              | 'Turn off Inline automation and expand only the lane you want to change.';
       };
 
 /** Immutable read model for palette availability; never mutation authority. */

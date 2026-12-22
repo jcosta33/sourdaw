@@ -92,7 +92,7 @@ describe('palette context snapshots', () => {
 
         expect(inline.automationTarget).toEqual({
             status: 'unavailable',
-            reason: 'Show only the automation lane you want to change.',
+            reason: 'Turn off Inline automation and expand only the lane you want to change.',
         });
     });
 
