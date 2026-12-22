@@ -49,7 +49,7 @@ function withNavigatorPlatform(platform: string, run: () => void): void {
         if (ownDescriptor) {
             Object.defineProperty(navigator, 'platform', ownDescriptor);
         } else {
-            delete (navigator as { platform?: string }).platform;
+            Reflect.deleteProperty(navigator, 'platform');
         }
     }
 }

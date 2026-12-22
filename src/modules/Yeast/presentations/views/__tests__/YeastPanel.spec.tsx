@@ -657,18 +657,18 @@ describe('YeastPanel', () => {
                 fireEvent.pointerUp(step1, { button: 2 });
 
                 await waitFor(() => {
-                    expect(runtimeMocks.applyProjection).toHaveBeenCalled();
+                    const applied = runtimeMocks.applyProjection.mock.calls
+                        .at(-1)?.[0]
+                        .find((processor) => processor.id === 'arp-1');
+                    expect(decodeArpPatternParams(applied?.params)).toEqual([
+                        { ...defaultStep(), active: false },
+                        { ...defaultStep(), active: false },
+                        { ...defaultStep(), velocity: 40, velocityOverride: true },
+                    ]);
                 });
-                const applied = runtimeMocks.applyProjection.mock.calls
-                    .at(-1)?.[0]
-                    .find((processor) => processor.id === 'arp-1');
-                // The edit is the whole point: step 1 is now inactive in the
-                // projection the Worker receives, and step 3's velocity survived.
-                expect(decodeArpPatternParams(applied?.params)).toEqual([
-                    { ...defaultStep(), active: false },
-                    { ...defaultStep(), active: false },
-                    { ...defaultStep(), velocity: 40, velocityOverride: true },
-                ]);
+                // FIFO dispatches mean any spurious pointerDown velocity paint
+                // has already landed before the active: false toggle above.
+                expect(runtimeMocks.applyProjection).toHaveBeenCalledTimes(1);
             } finally {
                 rect.mockRestore();
             }
