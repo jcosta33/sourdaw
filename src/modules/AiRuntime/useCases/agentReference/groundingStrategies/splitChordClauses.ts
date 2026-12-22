@@ -8,11 +8,7 @@ import { maskChordPrompt } from './maskChordPrompt';
 import { maskMidiTransformPhrases } from './maskMidiTransformPhrases';
 import { maskQuotedLabels } from './maskQuotedLabels';
 import { type ChordClause } from './readChordClause';
-
-const TRAILING_CONNECTIVE = /[\s,]*(?:\b(?:and|then)\b)?[\s,]*$/iu;
-
-/** An elided chord ("an F minor chord") continues the request only straight after a bare coordinator. */
-const BARE_COORDINATOR = /(?:,|\b(?:and|then))[\s,]*$/iu;
+import { readTrailingConnective } from './readTrailingConnective';
 
 /**
  * A chord clause starts at its intent phrase ("add a chord", "add chords"), at an elided repeat ("a chord",
@@ -47,11 +43,12 @@ export function splitChordClauses(prompt: string, context: ProjectContext): Chor
     let previousStart: number | null = null;
     const starts: number[] = [];
     for (const match of maskMidiTransformPhrases(masked).matchAll(buildChordStart())) {
+        // An elided chord ("an F minor chord") continues the request only straight after a bare coordinator.
         const elided = /^an?\s/iu.test(match[0]);
         const continuesSentence =
             previousStart !== null &&
             !SENTENCE_END.test(masked.slice(previousStart, match.index)) &&
-            BARE_COORDINATOR.test(masked.slice(0, match.index));
+            readTrailingConnective(masked.slice(0, match.index)).joins;
         if (elided && !continuesSentence) {
             continue;
         }
@@ -64,7 +61,7 @@ export function splitChordClauses(prompt: string, context: ProjectContext): Chor
         const sentenceEnd = Math.min(nextStart, sentence === null ? masked.length : start + sentence.index);
         const end = findCommandBoundary(projectMasked, start, sentenceEnd);
         const body = masked.slice(start, end);
-        const trimmedEnd = start + body.search(TRAILING_CONNECTIVE);
+        const trimmedEnd = start + readTrailingConnective(body).start;
         const sentenceStart = Math.max(
             ...Array.from(masked.slice(0, start).matchAll(new RegExp(SENTENCE_END, 'gu')), (end) => end.index + 1),
             0

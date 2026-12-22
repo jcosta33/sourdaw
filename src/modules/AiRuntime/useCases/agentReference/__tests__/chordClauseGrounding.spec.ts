@@ -2886,6 +2886,14 @@ describe('a chord stated in bars is refused beside a meter change, which moves t
     });
 });
 
+describe('a run of spaces inside a chord clause changes nothing', () => {
+    it('grounds the chord across 2000 spaces', () => {
+        const args = { beat: 4, root: 0, quality: 'major' };
+
+        expect(observe([args], `Add a C major chord${' '.repeat(2000)}at beat 4`)).toMatchObject(admittedAs(args));
+    });
+});
+
 describe('a track or bus named with "chord" grounds its own command', () => {
     const named: ProjectContext = {
         ...fourFour,
