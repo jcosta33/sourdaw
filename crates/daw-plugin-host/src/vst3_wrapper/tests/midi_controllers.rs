@@ -429,8 +429,8 @@ fn a_mapped_value_on_a_later_refused_block_wins() {
     );
 }
 
-/// The last value of each parameter the first successful block carries, after
-/// one block whose `process` call failed.
+/// The last value of each parameter across the first successful block and the
+/// one after it, which carries the writes of a block whose `process` call failed.
 fn delivered_after_a_failed_process_call(
     gesture_before: Option<(ParamID, f64)>,
     gesture_during: Option<(ParamID, f64)>,
@@ -459,9 +459,8 @@ fn delivered_after_a_failed_process_call(
     process(&mut wrapper, &[], next);
     process(&mut wrapper, &[], &[]);
 
-    let mut received = points(&state);
-    received.sort_by_key(|(param, offset, _)| (*param, *offset));
-    let last: std::collections::BTreeMap<ParamID, f64> = received
+    // In delivery order, so an older value delivered later is the one kept.
+    let last: std::collections::BTreeMap<ParamID, f64> = points(&state)
         .into_iter()
         .map(|(param, _, value)| (param, value))
         .collect();

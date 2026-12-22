@@ -255,8 +255,9 @@ pub struct ClapWrapper {
     /// go, once the plugin states a newer value for its parameter: one of its
     /// own during a failed call, any in a successful call or through `flush`.
     /// Notes are not held: one that sounds blocks after it was played is wrong,
-    /// not late. Nor are the writes of a block that arrives while the wrapper
-    /// is not activated: those are ignored, as they always were.
+    /// not late. The writes of a block that arrives while the wrapper is not
+    /// activated are held too, and `Drop` counts them as lost if the instance
+    /// never comes back.
     ///
     /// Holds at most `MAX_PARAMETER_EVENTS` distinct parameters; the ones past
     /// that are counted as lost.
@@ -11562,8 +11563,9 @@ mod tests {
         unsafe { stub_process_recording_and_echoing_values(plugin, process) }
     }
 
-    /// The last value of each parameter the first successful block carries,
-    /// after one failed block of `failed` writes, under both `process` paths.
+    /// The last value of each parameter across the first successful block and
+    /// the one after it, which carries the writes of one failed block of
+    /// `failed`, under both `process` paths.
     fn delivered_after_a_failed_block(
         failed: &[HostParameterUpdate],
         reported_during_failure: &[PluginParameterEvent],
@@ -11603,7 +11605,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_blocks_host_writes_reach_the_next_successful_block() {
+    fn a_failed_blocks_host_writes_reach_the_block_after_the_first_success() {
         assert_eq!(
             delivered_after_a_failed_block(
                 &[write(5, 0, 0.2), write(5, 6, 0.7), write(6, 4, 0.3)],
@@ -11705,6 +11707,8 @@ mod tests {
         failed_block(&mut wrapper, &[write(5, 0, 0.2)]);
 
         AudioPlugin::set_state(&mut wrapper, &[]).expect("a stub with no state extension loads");
+        // A failed call's write is released only in the block after a success.
+        process_one_block_with_updates(&mut wrapper, &[]);
         process_one_block_with_updates(&mut wrapper, &[]);
 
         assert_eq!(received_parameter_values(), Vec::new());
