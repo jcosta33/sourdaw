@@ -1,4 +1,4 @@
-import { type ExportAudioSource, type ExportByteWriter } from '../../models/ExportAudioSource';
+import { type ExportAudioSource, type ExportByteWriter, type ExportEncodeResult } from '../../models/ExportAudioSource';
 
 import { type PcmDitherOptions } from './convertFloatChannelsToPcm';
 import { createPcmBlockReader } from './createPcmBlockReader';
@@ -96,6 +96,11 @@ function packWavBlock(
     return bytes;
 }
 
+/** A float WAV holds peaks above full scale; a normalised export still scales them down. */
+function keepsOvers(buffer: ExportAudioSource, bitDepth: 16 | 24 | 32): boolean {
+    return bitDepth === 32 && !buffer.normalized;
+}
+
 function joinChunks(chunks: readonly Uint8Array[], totalLength: number): ArrayBuffer {
     const result = new Uint8Array(totalLength);
     let offset = 0;
@@ -112,7 +117,7 @@ export function audioBufferToWav(
     onProgress: ((frac: number) => void) | undefined,
     dither: PcmDitherOptions | undefined,
     writer: ExportByteWriter
-): Promise<void>;
+): Promise<ExportEncodeResult>;
 export function audioBufferToWav(
     buffer: ExportAudioSource,
     bitDepth?: 16 | 24 | 32,
@@ -126,7 +131,7 @@ export async function audioBufferToWav(
     onProgress?: (frac: number) => void,
     dither?: PcmDitherOptions,
     writer?: ExportByteWriter
-): Promise<ArrayBuffer | void> {
+): Promise<ArrayBuffer | ExportEncodeResult> {
     const bytesPerSample = bitDepth / 8;
     const blockAlign = buffer.numberOfChannels * bytesPerSample;
     const dataLength = buffer.length * blockAlign;
@@ -148,7 +153,7 @@ export async function audioBufferToWav(
         dataLength,
         layout,
     });
-    const pcm = createPcmBlockReader({ source: buffer, bitDepth, dither });
+    const pcm = createPcmBlockReader({ source: buffer, bitDepth, dither, keepOvers: keepsOvers(buffer, bitDepth) });
     await destination.write(header);
     for (let start = 0; start < buffer.length; start += 4096) {
         destination.checkCancelled?.();
@@ -168,5 +173,5 @@ export async function audioBufferToWav(
     if (!writer) {
         return joinChunks(chunks, layout.totalLength);
     }
-    return undefined;
+    return { overGain: pcm.gain };
 }

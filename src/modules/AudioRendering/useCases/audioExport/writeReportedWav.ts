@@ -1,4 +1,4 @@
-import { type ExportAudioSource } from '../../models/ExportAudioSource';
+import { type ExportAudioSource, type ExportEncodeResult } from '../../models/ExportAudioSource';
 import { type WavLoudnessReport } from '../../models/ExportLoudnessReport';
 import { type PcmDitherOptions } from '../../models/PcmDitherOptions';
 import { createIncrementalMd5 } from '../../repositories/audioEncoders/createIncrementalMd5';
@@ -20,7 +20,7 @@ export async function writeReportedWav(input: {
     destination: ReportDestination;
     checkCancelled: () => void;
     signal?: AbortSignal;
-}): Promise<void> {
+}): Promise<ExportEncodeResult> {
     const checkCancelled = () => {
         input.checkCancelled();
         if (input.signal?.aborted) {
@@ -52,7 +52,7 @@ export async function writeReportedWav(input: {
     const threshold = first.finish();
     const entry = await complete(() => input.destination.beginFile(input.audioName));
     const second = createWavLoudnessReportAnalyzer(createIncrementalMd5(), threshold.relativeGatePower);
-    await complete(() =>
+    const emitted = await complete(() =>
         audioBufferToWav(input.source, input.bitDepth, input.progress, dither, {
             checkCancelled,
             write: async (bytes) => {
@@ -87,4 +87,5 @@ export async function writeReportedWav(input: {
     await complete(() => reportEntry.finish());
     checkCancelled();
     input.destination.registerReportPair(input.audioName, reportName);
+    return emitted;
 }
