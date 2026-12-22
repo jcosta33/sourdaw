@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { transportStore } from '#/modules/Transport/stores';
+import { defaultTransportState } from '#/modules/Transport/useCases';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 import { type Rgba } from '#/utils/UI/signalInk';
 
@@ -10,6 +12,7 @@ import {
     resolveMidiPitchWindow,
     type InlineMidiGeometryClip,
 } from '../../../models/InlineMidiGeometry';
+import { type TakeLane } from '../../../models/TakeLane';
 import {
     type ClipRenderModel,
     type TimelineRenderModel,
@@ -18,6 +21,7 @@ import {
 import { drawClip } from '../clipDrawing';
 import { createWebGpuRenderer } from '../createWebGpuRenderer';
 import { CLIP_LABEL_ASCENT_CSS_PX, CLIP_LABEL_INSET_CSS_PX } from '../clipLabel';
+import { COMP_REGION_ALPHA, LOOP_TINT_ALPHA, TAKE_BORDER_ALPHA, TAKE_FILL_ALPHA } from '../timelineRows';
 import { readTimelinePalette } from '../timelinePalette';
 
 type GetCachedAudioBufferMock = (input: { bufferId: string }) => AudioBuffer | null;
@@ -29,16 +33,32 @@ type GetCachedAudioBufferWaveformPeaksMock = (input: {
     endSample?: number;
 }) => Float32Array;
 
-const mocks = vi.hoisted(() => ({
-    getCachedAudioBuffer: vi.fn<GetCachedAudioBufferMock>(),
-    getCachedAudioBufferWaveformPeaks: vi.fn<GetCachedAudioBufferWaveformPeaksMock>(),
-}));
+const mocks = vi.hoisted(
+    (): {
+        getCachedAudioBuffer: ReturnType<typeof vi.fn<GetCachedAudioBufferMock>>;
+        getCachedAudioBufferWaveformPeaks: ReturnType<typeof vi.fn<GetCachedAudioBufferWaveformPeaksMock>>;
+        takeLanes: { lanes: TakeLane[] };
+    } => ({
+        takeLanes: { lanes: [] },
+        getCachedAudioBuffer: vi.fn<GetCachedAudioBufferMock>(),
+        getCachedAudioBufferWaveformPeaks: vi.fn<GetCachedAudioBufferWaveformPeaksMock>(),
+    })
+);
 
 // The timeline grid reaches Transport's barrel, which needs the rest of this one.
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     getCachedAudioBuffer: mocks.getCachedAudioBuffer,
     getCachedAudioBufferWaveformPeaks: mocks.getCachedAudioBufferWaveformPeaks,
+}));
+
+vi.mock('../../../stores/takeLaneStore', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../stores/takeLaneStore')>()),
+    takeLaneStore: {
+        get value() {
+            return mocks.takeLanes;
+        },
+    },
 }));
 
 const original_device_pixel_ratio = window.devicePixelRatio;
@@ -2463,5 +2483,124 @@ describe('createWebGpuRenderer frame composition', () => {
             expect.objectContaining({ x1: 0, y1: 0, x2: 1600, y2: 26 })
         );
         expect(handles.labelFillText).toHaveBeenCalledWith('DRUMS', 0, CLIP_LABEL_ASCENT_CSS_PX, 10);
+    });
+
+    /** Where a quad sits and how opaque it is. */
+    const box_of = ({ x1, y1, x2, y2, alpha }: DecodedRect) => [x1, y1, x2, y2, Math.round(alpha * 1000) / 1000];
+
+    describe('transport loop range', () => {
+        const previous_transport = transportStore.value;
+        const set_loop = (isLooping: boolean) => {
+            transportStore.set({ ...defaultTransportState, isLooping, loopStart: 6, loopEnd: 14 });
+        };
+        // At 25 px a beat from beat 2: the clip spans x 0 to 400, the loop 100 to 300, the playhead 50.
+        const render_loop = () =>
+            render([track_of('t', 0, [clip_at('c', 2, 18)])], 96, { viewportStartBeat: 2, playheadPosition: 4 });
+
+        afterEach(() => {
+            transportStore.set(previous_transport!);
+        });
+
+        it('draws nothing in the lit ink but the playhead while not looping', async () => {
+            set_loop(false);
+
+            const { rects } = await render_loop();
+
+            const lit = rects_in(rects, readTimelinePalette().lit.rgba);
+            expect(lit).toHaveLength(2);
+            expect(box_of(lit[0]!)).toEqual([50, 0, 51, 96, 1]);
+        });
+
+        it('tints the loop range and dashes both of its ends, all under the clips', async () => {
+            set_loop(true);
+
+            const { rects } = await render_loop();
+
+            const palette = readTimelinePalette();
+            const lit = rects_in(rects, palette.lit.rgba);
+            const loop = lit.slice(0, -2);
+            const [tint, ...dashes] = loop;
+            expect(box_of(tint!)).toEqual([100, 0, 300, 96, LOOP_TINT_ALPHA]);
+            for (const end of [100, 300]) {
+                const column = dashes.filter((rect) => rect.x1 === end);
+                expect(column.map(box_of)).toEqual(
+                    Array.from({ length: 12 }, (_unused, index) => [end, index * 8, end + 1, index * 8 + 4, 1])
+                );
+            }
+            expect(dashes).toHaveLength(24);
+            const body = rects.indexOf(rects_in(rects, palette.clipInk('#336699', 'rest').edge.rgba)[0]!);
+            expect(Math.max(...loop.map((rect) => rects.indexOf(rect)))).toBeLessThan(body);
+        });
+    });
+
+    describe('take lanes and comping', () => {
+        const take = (name: string, startBeat: number, endBeat: number, selected: boolean) => ({
+            id: name,
+            clipId: 'c',
+            name,
+            startBeat,
+            endBeat,
+            selected,
+        });
+        const lane_on = (trackId: string): TakeLane => ({
+            id: `lane-${trackId}`,
+            trackId,
+            takes: [take('Take A', 2, 6, true), take('Take B', 6, 10, false)],
+            activeCompRegions: [{ startBeat: 3, endBeat: 8, takeId: 'Take A' }],
+        });
+        // Rows of 48 and 64: the second spans y 48 to 112.
+        const tracks = () => [track_of('above', 0, []), { ...track_of('t', 1, [clip_at('c', 0, 12)]), height: 64 }];
+
+        afterEach(() => {
+            mocks.takeLanes = { lanes: [] };
+        });
+
+        it('stacks named takes up from the foot of the row, the selected one more opaque', async () => {
+            mocks.takeLanes = { lanes: [lane_on('t')] };
+
+            const { handles, rects } = await render(tracks(), 160);
+
+            // Takes are 15 px tall in 16 px slots, the first 2 px above the foot of the row.
+            const slot = (left: number, right: number, top: number, state: 'selected' | 'unselected') => {
+                const bottom = top + 15;
+                const border = TAKE_BORDER_ALPHA[state];
+                return [
+                    [left, top, right, bottom, TAKE_FILL_ALPHA[state]],
+                    [left, top, right, top + 1, border],
+                    [left, bottom - 1, right, bottom, border],
+                    [left, top, left + 1, bottom, border],
+                    [right - 1, top, right, bottom, border],
+                ];
+            };
+            const drawn = rects_in(rects, readTimelinePalette().textPrimary.rgba);
+            expect(drawn.map(box_of)).toEqual([...slot(50, 150, 94, 'selected'), ...slot(150, 250, 78, 'unselected')]);
+            const names = handles.labelFillText.mock.calls.map(([text]) => text);
+            expect(names).toEqual(expect.arrayContaining(['Take A', 'Take B']));
+        });
+
+        it('draws an active comp region in the comp ink over its beats, after the clips', async () => {
+            mocks.takeLanes = { lanes: [lane_on('t')] };
+
+            const { rects } = await render(tracks(), 160);
+
+            const palette = readTimelinePalette();
+            const comp = rects_in(rects, palette.comp.rgba);
+            expect(comp.map(box_of)).toEqual([[75, 48, 200, 112, COMP_REGION_ALPHA]]);
+            const body = rects.indexOf(rects_in(rects, palette.clipInk('#336699', 'rest').edge.rgba)[0]!);
+            expect(rects.indexOf(comp[0]!)).toBeGreaterThan(body);
+        });
+
+        it('draws nothing for a lane whose track is not in the model', async () => {
+            mocks.takeLanes = { lanes: [lane_on('gone')] };
+
+            const { handles, rects } = await render(tracks(), 160);
+
+            const palette = readTimelinePalette();
+            expect(rects_in(rects, palette.textPrimary.rgba)).toEqual([]);
+            expect(rects_in(rects, palette.comp.rgba)).toEqual([]);
+            const names = handles.labelFillText.mock.calls.map(([text]) => text);
+            expect(names).not.toContain('Take A');
+            expect(names).not.toContain('Take B');
+        });
     });
 });
