@@ -11305,8 +11305,10 @@ mod tests {
     ) -> i32 {
         let mut read = PORT_EVENTS.lock().unwrap();
         read.clear();
-        // SAFETY: the host hands a live process struct with a live input list.
-        let events = unsafe { &*(*process).in_events };
+        // SAFETY: the host hands a live process struct.
+        let in_events = unsafe { (*process).in_events };
+        // SAFETY: and that struct's input list is live for the call.
+        let events = unsafe { &*in_events };
         let (Some(size), Some(get)) = (events.size, events.get) else {
             return CLAP_PROCESS_CONTINUE;
         };
@@ -11315,7 +11317,9 @@ mod tests {
             // SAFETY: the list's own `get`, with `index < size`.
             let header = unsafe { get(events, index) };
             // SAFETY: a header the list returned is live for the call.
-            let (type_, time) = unsafe { ((*header).type_, (*header).time) };
+            let type_ = unsafe { (*header).type_ };
+            // SAFETY: the same live header.
+            let time = unsafe { (*header).time };
             let port = if type_ == CLAP_EVENT_MIDI {
                 // SAFETY: a MIDI-typed header heads a `clap_event_midi`.
                 i32::from(unsafe {
@@ -11576,8 +11580,10 @@ mod tests {
         process: *const clap_process,
     ) -> i32 {
         if FAILS_PROCESS.load(Ordering::Relaxed) {
+            // SAFETY: the host hands a live process struct.
+            let out_events = unsafe { (*process).out_events };
             // SAFETY: the host's live output list for this `process` call.
-            unsafe { emit_staged_events((*process).out_events) };
+            unsafe { emit_staged_events(out_events) };
             return CLAP_PROCESS_ERROR;
         }
         stage_emitted_events(Vec::new());

@@ -923,8 +923,10 @@ unsafe fn fake_process(state: &FakeState, data: *mut ProcessData) -> tresult {
         // the host its output means nothing, and one that wrote first would let
         // a host reading that output pass the test anyway. Parameter reports
         // and editor edits are not buffers, and may still happen.
-        // SAFETY: `data` is non-null (checked above); `outputParameterChanges` is null or live.
-        if let Some(changes) = unsafe { ComRef::from_raw((*data).outputParameterChanges) } {
+        // SAFETY: `data` is non-null (checked above).
+        let output_changes = unsafe { (*data).outputParameterChanges };
+        // SAFETY: `outputParameterChanges` is null or live.
+        if let Some(changes) = unsafe { ComRef::from_raw(output_changes) } {
             for &(id, value) in state.output_reports.lock().expect("report mutex").iter() {
                 let mut index = 0;
                 // SAFETY: `changes` is live; `id` and `index` are locals.
