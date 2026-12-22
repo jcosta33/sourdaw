@@ -65,6 +65,16 @@ describe('isWritingAutomation', () => {
         expect(isWritingAutomation()).toBe(false);
     });
 
+    it.each(['write', 'latch', 'touch'] as const)('is false for a %s gesture on a parameter with no lane', (mode) => {
+        playTrackIn(mode);
+        automationStore.set({ lanes: [] });
+        startAutomationRecording();
+
+        moveControl();
+
+        expect(isWritingAutomation()).toBe(false);
+    });
+
     it('is false for a gesture in Read', () => {
         playTrackIn('read');
 
