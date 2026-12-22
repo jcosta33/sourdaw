@@ -70,7 +70,7 @@ describe('handleRestoreTrackGroupMemberships — execute (legacy)', () => {
         });
 
         expect(result).toEqual({ status: 'written' });
-        expect(mocks.getTrackStoreState()?.tracks.map((t) => [t.id, t.groupId])).toEqual([
+        expect(mocks.getTrackStoreState()?.tracks.map((t: Track) => [t.id, t.groupId])).toEqual([
             ['t1', null],
             ['t2', null],
             ['t3', null],
