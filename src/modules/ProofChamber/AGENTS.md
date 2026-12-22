@@ -21,7 +21,7 @@ Public surface: `presentations/views/index.ts`. The store lives in `stores/chamb
 
 ## Verification
 
-PR CI owns broader unit and crate suites. Locally run only the exact changed spec or filtered Rust test.
+Nightly owns the complete unit suite and its coverage; PR CI owns the broader crate suites. Locally run only the exact changed spec or filtered Rust test.
 
 - `pnpm guard --profile focused -- pnpm test:run <changed-spec>`
 - `pnpm guard --profile focused -- pnpm cargo:test --package proof-chamber <filter>`

@@ -52,12 +52,10 @@ export const WORKFLOW_SNAPSHOT_PATH = 'scripts/__tests__/fixtures/health-gate-wo
 
 export const WORKFLOW_FILE_INVENTORY_KEY = 'workflowFileInventory';
 
-const PR_UNIT_SHARDS = Array.from({ length: unitCoverageShardCount }, (_, index) => index + 1);
-const NIGHTLY_UNIT_SHARDS = [1, 2, 3, 4, 5, 6] as const;
+const NIGHTLY_UNIT_SHARDS = Array.from({ length: unitCoverageShardCount }, (_, index) => index + 1);
 export const E2E_SHARDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 
 export const SHARD_MATRIX_JOBS: ReadonlyArray<readonly [string, string, readonly number[]]> = [
-    ['validation.yml', 'unit', PR_UNIT_SHARDS],
     ['nightly.yml', 'unit', NIGHTLY_UNIT_SHARDS],
     ['nightly.yml', 'e2e', E2E_SHARDS],
 ];
@@ -75,8 +73,8 @@ const SHARDED_BROWSER_STEPS = [
     'Report shard failure',
     'Upload blob report',
 ] as const;
-// The required and nightly unit shards both run in a fresh unprivileged account,
-// which installs the pinned Chromium the real-render specs launch.
+// The nightly unit shards run in a fresh unprivileged account, which installs
+// the pinned Chromium the real-render specs launch.
 const ISOLATED_UNIT_STEPS = [
     'Checkout',
     'Prepare unit tool directory',
@@ -109,6 +107,13 @@ const NATIVE_LINUX_STEPS = [
     'Lint the native crate',
     'Test the native crate',
 ] as const;
+const NATIVE_LINUX_GUEST_STEPS = [
+    'Install sequencer guest tools',
+    'Fetch a generic kernel with the ALSA sequencer',
+    'Unpack the verified guest kernel',
+    'Enable KVM for the sequencer guest',
+    'Test the ALSA sequencer paths under the generic kernel',
+] as const;
 // The seed and the required Windows native-crate leg run the same ordered
 // steps, for the reason the Linux pair above records.
 const NATIVE_WINDOWS_CRATE_STEPS = [
@@ -119,6 +124,9 @@ const NATIVE_WINDOWS_CRATE_STEPS = [
     'Lint the native crate',
     'Test the native crate',
 ] as const;
+const HOSTED_INSTALLER_SYSTEMD_STEP = 'Hosted installer systemd proof';
+const SIZE_BASELINE_BASE_STEP = 'Resolve the Nightly size baseline base';
+const SIZE_BASELINE_STEP = 'Size baseline only shrinks';
 const STATIC_SUITE_STEPS = [
     'Artifact freshness',
     'App types',
@@ -138,9 +146,9 @@ const STATIC_SUITE_STEPS = [
 ] as const;
 const VALIDATION_STATIC_SUITE_STEPS = [
     STATIC_SUITE_STEPS[0],
-    'Hosted installer systemd proof',
+    HOSTED_INSTALLER_SYSTEMD_STEP,
     'Campaign fixture freshness',
-    'Size baseline only shrinks',
+    SIZE_BASELINE_STEP,
     ...STATIC_SUITE_STEPS.slice(1),
     'List surviving processes',
 ] as const;
@@ -149,7 +157,11 @@ const VALIDATION_STATIC_SUITE_STEPS = [
 // The export conformance suites, also nightly-only, run last.
 const NIGHTLY_PROPERTY_WALK_INDEX = STATIC_SUITE_STEPS.indexOf('Device write boundary census') + 1;
 const NIGHTLY_STATIC_SUITE_STEPS = [
-    ...STATIC_SUITE_STEPS.slice(0, NIGHTLY_PROPERTY_WALK_INDEX),
+    STATIC_SUITE_STEPS[0],
+    HOSTED_INSTALLER_SYSTEMD_STEP,
+    SIZE_BASELINE_BASE_STEP,
+    SIZE_BASELINE_STEP,
+    ...STATIC_SUITE_STEPS.slice(1, NIGHTLY_PROPERTY_WALK_INDEX),
     'Edit and undo property walks',
     ...STATIC_SUITE_STEPS.slice(NIGHTLY_PROPERTY_WALK_INDEX),
     'Export conformance',
@@ -249,13 +261,6 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         static: [...SETUP_NODE, ...VALIDATION_STATIC_SUITE_STEPS],
         lint: [...SETUP_NODE, 'Lint'],
         boundaries: [...SETUP_NODE, 'Validate the dependency graph'],
-        unit: [...ISOLATED_UNIT_STEPS, 'Upload unit coverage shard'],
-        'unit-coverage': [
-            ...SETUP_NODE,
-            'Download unit coverage shards',
-            'Enforce PR coverage',
-            'Upload unit coverage report',
-        ],
         'tooling-unit': [...SETUP_NODE, 'Run script suite'],
         build: [...SETUP_NODE, 'Build'],
         rust: [
@@ -283,14 +288,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Test the audio crates',
             'Test the plugin host crate',
         ],
-        'native-linux': [
-            ...NATIVE_LINUX_STEPS,
-            'Install sequencer guest tools',
-            'Fetch a generic kernel with the ALSA sequencer',
-            'Unpack the verified guest kernel',
-            'Enable KVM for the sequencer guest',
-            'Test the ALSA sequencer paths under the generic kernel',
-        ],
+        'native-linux': [...NATIVE_LINUX_STEPS, ...NATIVE_LINUX_GUEST_STEPS],
         'native-windows-crate': NATIVE_WINDOWS_CRATE_STEPS,
         'dependency-review': ['Review dependency changes'],
         'pr-secrets': [
@@ -308,7 +306,13 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         static: [...SETUP_PNPM_NODE, ...NIGHTLY_STATIC_SUITE_STEPS],
         lint: [...SETUP_PNPM_NODE, 'Lint'],
         boundaries: [...SETUP_PNPM_NODE, 'Validate the dependency graph'],
-        unit: ISOLATED_UNIT_STEPS,
+        unit: [...ISOLATED_UNIT_STEPS, 'Upload unit coverage shard'],
+        'unit-coverage': [
+            ...SETUP_NODE,
+            'Download unit coverage shards',
+            'Enforce Nightly coverage',
+            'Upload unit coverage report',
+        ],
         build: [...SETUP_PNPM_NODE, 'Build'],
         rust: [
             'Checkout',
@@ -329,6 +333,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Install the pinned Rust toolchain',
             'Cache cargo build',
             'Test the audio crates',
+            'Lint the native crate',
             'Test the native crate',
             'Native render invariance',
         ],
@@ -348,8 +353,12 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Checkout',
             'Install the pinned Rust toolchain',
             'Cache cargo build',
+            'Lint the Windows audio crates',
             'Test the audio crates',
+            'Test the plugin host crate',
         ],
+        'native-linux': [...NATIVE_LINUX_STEPS, ...NATIVE_LINUX_GUEST_STEPS],
+        'native-windows-crate': NATIVE_WINDOWS_CRATE_STEPS,
         e2e: SHARDED_BROWSER_STEPS,
         'browser-ai-webgpu': [...SETUP_PNPM_NODE, 'Install Chromium', 'Run Browser AI WebGPU admission'],
         'desktop-measure': DESKTOP_MEASURE_STEPS,
@@ -465,13 +474,6 @@ export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
         'Retry changed-paths filter after a transient API failure',
         "steps.filter.outcome == 'failure'"
     ),
-    pin('validation.yml', 'unit', 'Report shard failure', SHARD_FAIL),
-    pin(
-        'validation.yml',
-        'unit-coverage',
-        'Upload unit coverage report',
-        "${{ !cancelled() && steps.enforce.outcome != 'skipped' }}"
-    ),
     ...[
         'App types',
         'Test types',
@@ -483,6 +485,12 @@ export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
         'Device write boundary census',
     ].map((step) => pin('validation.yml', 'static', step, PRODUCT_SCOPE)),
     pin('nightly.yml', 'unit', 'Report shard failure', SHARD_FAIL),
+    pin(
+        'nightly.yml',
+        'unit-coverage',
+        'Upload unit coverage report',
+        "${{ !cancelled() && steps.enforce.outcome != 'skipped' }}"
+    ),
     ...DESKTOP_MEASURE_CONDITIONAL_STEPS.map(([step, condition]) =>
         pin('nightly.yml', 'desktop-measure', step, condition)
     ),

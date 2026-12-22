@@ -454,6 +454,7 @@ describe('switchBranch', () => {
         mocks.runCrdtPersistenceOperation.mockRejectedValueOnce(persistenceFailure);
         mocks.loadCrdtProject.mockImplementationOnce(() => {
             docs.root = TARGET_SNAPSHOT;
+            mocks.storeValue = { ...mocks.storeValue, activeBranchId: 'other' };
             return Promise.resolve(true);
         });
 
@@ -476,6 +477,10 @@ describe('switchBranch', () => {
         const capturedDocumentHeads = Object.fromEntries(Object.keys(docs).map((id) => [id, mocks.getHeads(id)]));
         mocks.undoHistory = outgoingSnapshot;
         mocks.runCrdtPersistenceOperation.mockRejectedValueOnce(persistenceFailure);
+        mocks.loadCrdtProject.mockImplementationOnce(() => {
+            mocks.storeValue = { ...mocks.storeValue, activeBranchId: 'other' };
+            return Promise.resolve(true);
+        });
 
         await expect(switchBranch('other')).rejects.toBe(persistenceFailure);
 

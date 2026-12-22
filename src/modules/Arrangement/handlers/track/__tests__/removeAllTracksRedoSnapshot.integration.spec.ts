@@ -12,7 +12,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { automationStore } from '#/modules/Automation/stores';
 import { setModulationDependencies } from '#/modules/Automation/useCases';
-import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
+import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
@@ -43,8 +43,9 @@ beforeEach(() => {
     fillCommandRegisteredPorts();
 });
 
+const notifyUserMock = vi.hoisted(() => vi.fn());
 vi.mock('#/utils/Notification/notifyUser', () => ({
-    notifyUser: vi.fn(),
+    notifyUser: notifyUserMock,
 }));
 
 class NoopArrangementEventBus extends ArrangementEventBus {
@@ -227,6 +228,7 @@ const collaboratorEdits = [
 
 describe('removeAllTracks redo snapshot after a collaborator edit', () => {
     beforeEach(() => {
+        notifyUserMock.mockClear();
         fillAudioEngineToken();
         fillCrdtDocumentRegisteredPorts();
         initInputMonitoringProjectAccess();
@@ -318,6 +320,45 @@ describe('removeAllTracks redo snapshot after a collaborator edit', () => {
         await redoThenUndo();
 
         expect(projectDocument()).toEqual(beforeSecondRedo);
+    });
+
+    it('leaves only the master track when a collaborator deleted every other track before the redo', async () => {
+        await removeAllTracks();
+        await undo();
+        applyPeerChange((doc) => {
+            for (let index = doc.tracks.tracks.length - 1; index >= 0; index--) {
+                if (doc.tracks.tracks[index]?.kind !== 'master') {
+                    doc.tracks.tracks.splice(index, 1);
+                }
+            }
+        });
+        expect(documentTrackIds()).toEqual(['master']);
+
+        await redo();
+        expect(notifyUserMock).toHaveBeenCalledWith(expect.stringContaining('Cannot redo'), 'warning');
+        expect(undoHistoryStore.value?.past).toEqual([]);
+        expect(undoHistoryStore.value?.future).toMatchObject([{ action: { type: 'removeAllTracks' } }]);
+
+        await undo();
+
+        expect(documentTrackIds()).toEqual(['master']);
+    });
+
+    it('keeps a track a collaborator deleted before the redo absent, and restores the rest', async () => {
+        await removeAllTracks();
+        await undo();
+        applyPeerChange((doc) => {
+            const index = doc.tracks.tracks.findIndex((candidate) => candidate.id === 'keys');
+            if (index < 0) {
+                throw new Error('Expected the document to hold track keys');
+            }
+            doc.tracks.tracks.splice(index, 1);
+        });
+        expect(documentTrackIds()).toEqual(['drums', 'bus', 'master']);
+
+        await redoThenUndo();
+
+        expect(documentTrackIds()).toEqual(['drums', 'bus', 'master']);
     });
 
     it('returns the original project after undo, redo and undo with no collaborator edit', async () => {

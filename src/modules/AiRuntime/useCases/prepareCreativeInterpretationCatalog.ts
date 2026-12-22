@@ -28,7 +28,7 @@ import { getExplicitClipProtection } from './agentReference/getExplicitlyProtect
 import { hasExplicitTrackSelection } from './agentReference/hasExplicitTrackSelection';
 import { normalizeAgentReferenceText } from './agentReference/normalizeAgentReferenceText';
 import { readExplicitProtections } from './agentReference/readExplicitProtections';
-import { protectionSlots, type Range } from './agentReference/readProtectionSlots';
+import { protectionSlots, type Range, type Slot } from './agentReference/readProtectionSlots';
 import { resolveWorkflowTrackIds } from './agentReference/resolveWorkflowTrackIds';
 import { findPlannableTrackExclusion } from './findPlannableTrackExclusion';
 import { maskTrackReferences } from './maskTrackReferences';
@@ -78,7 +78,24 @@ function hasAmbiguousProtectedName(text: string, objects: readonly { id: string;
     );
 }
 
-/** Only consumed, resolved clauses may disappear from positive name lookup. */
+function slotRange(slot: Slot): Range {
+    return slot.completeRange ?? { start: slot.start, end: slot.end };
+}
+
+/** A family counts as protected only when it has tracks and the protections keep every one of them. */
+function namesUnprotectedRoleFamily(
+    text: string,
+    context: ProjectContext,
+    protectedTrackIds: readonly string[]
+): boolean {
+    const { named, modifying } = findNamedRoleFamilies(text, SEMANTIC_COMMAND_LIST_ROLE_FAMILIES);
+    return [...named, ...modifying].some((family) => {
+        const trackIds = resolveRoleFamilyTrackIds(context, family);
+        return trackIds.length === 0 || trackIds.some((id) => !protectedTrackIds.includes(id));
+    });
+}
+
+/** Positive name lookup loses only consumed, resolved clauses and the names of tracks protected whole. */
 function readMutationProtections(prompt: string, context: ProjectContext) {
     const reading = readExplicitProtections(prompt, context);
     const unique = readExplicitProtections(prompt, context, { requireUniqueTrackOwners: true });
@@ -99,7 +116,8 @@ function readMutationProtections(prompt: string, context: ProjectContext) {
     }
     const clipRanges: Range[] = [];
     const protectedTracks = context.tracks.filter((track) => reading.protectedTrackIds.includes(track.id));
-    for (const slot of protectionSlots.read(scanPromptQuotedText(prompt).maskedText)) {
+    const slots = protectionSlots.read(scanPromptQuotedText(prompt).maskedText);
+    for (const slot of slots) {
         const range = slot.completeRange;
         if (range === null || !slot.strict) {
             continue;
@@ -114,8 +132,22 @@ function readMutationProtections(prompt: string, context: ProjectContext) {
             }
         }
     }
+    const unnamed = maskTrackReferences(prompt, context, ' ');
+    const slotRanges = slots.map(slotRange);
+    const blankedNames = reading.protectedNameRanges.filter(
+        (name) =>
+            !slotRanges.some(
+                ({ start, end }) =>
+                    start <= name.start &&
+                    name.end <= end &&
+                    namesUnprotectedRoleFamily(unnamed.slice(start, end), context, reading.protectedTrackIds)
+            )
+    );
     return {
-        positivePrompt: maskRanges(trackMasked, clipRanges),
+        // Words after a protected name can leave its clause unconsumed, so the name is blanked on its own. It stays
+        // readable where that clause also names an unprotected role family: the protected name then outranks the
+        // family, rather than leaving the request to the selection or to every track.
+        positivePrompt: maskRanges(trackMasked, [...clipRanges, ...blankedNames]),
         objectIds: [...new Set([...reading.protectedTrackIds, ...clips.clips.map((clip) => clip.id)])],
         unresolved,
         unreadHeldClauses: reading.unreadHeldClauses,
@@ -184,9 +216,7 @@ function readNamedRoleFamilies(positivePrompt: string, context: ProjectContext):
     if (hasExplicitTrackSelection(positivePrompt)) {
         return { named: [], pointsAtObject: true };
     }
-    const slotRanges = protectionSlots
-        .read(scanPromptQuotedText(positivePrompt).maskedText)
-        .map((slot) => slot.completeRange ?? { start: slot.start, end: slot.end });
+    const slotRanges = protectionSlots.read(scanPromptQuotedText(positivePrompt).maskedText).map(slotRange);
     const unnamed = maskTrackReferences(positivePrompt, context, ' ');
     const createdObjects = findIntroducedObjectRanges(unnamed, CREATED_OBJECT_NOUN);
     const uncreated = maskRanges(unnamed, createdObjects);

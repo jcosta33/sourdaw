@@ -21,6 +21,7 @@ import { type MidiNote } from '../../../../models/MidiNoteViewTypes';
 import { editPianoRollTakeNote } from '../../../helpers/editPianoRollTakeNote';
 import { PITCH_RAIL_WIDTH, RULER_HEIGHT, getPianoRollRowTop } from '../../../helpers/pianoRollConstants';
 import { NotePropertyLane } from '../../AutomationLane/NotePropertyLane';
+import { type NotePropertyWriter } from '../../AutomationLane/notePropertyLane/notePropertyLaneModel';
 import { PianoRollCanvas } from '../PianoRollCanvas';
 import { PianoRollContextMenu } from '../PianoRollContextMenu';
 import { PianoRollNoteNavigator } from '../PianoRollNoteNavigator';
@@ -135,19 +136,26 @@ function readExpressionCurve(node: MidiNote, lane: PianoRollExpressionLaneName) 
     return undefined;
 }
 
-function writeExpressionValue(cid: string, nid: string, val: number, lane: PianoRollExpressionLaneName): void {
-    if (lane === 'velocity') {
-        setNoteVelocity(cid, nid, val);
+function writePitchBend(cid: string, nid: string, val: number | undefined): void {
+    let pitchBend: number | undefined;
+    if (val !== undefined) {
+        pitchBend = Math.round((val / MAX_MIDI_DATA_7BIT) * HIGH_RESOLUTION_MAX) - PITCH_BEND_CENTER;
     }
+    setNotePitchBend(cid, nid, pitchBend);
+}
+
+function expressionWriter(lane: PianoRollExpressionLaneName): NotePropertyWriter {
+    if (lane === 'velocity') {
+        return { setValue: setNoteVelocity };
+    }
+    const hasValue = (node: MidiNote): boolean => node[lane] !== undefined;
     if (lane === 'pressure') {
-        setNotePressure(cid, nid, val);
+        return { hasValue, setValue: setNotePressure };
     }
     if (lane === 'slide') {
-        setNoteSlide(cid, nid, val);
+        return { hasValue, setValue: setNoteSlide };
     }
-    if (lane === 'pitchBend') {
-        setNotePitchBend(cid, nid, Math.round((val / MAX_MIDI_DATA_7BIT) * HIGH_RESOLUTION_MAX) - PITCH_BEND_CENTER);
-    }
+    return { hasValue, setValue: writePitchBend };
 }
 
 function PianoRollExpressionLane({
@@ -183,7 +191,7 @@ function PianoRollExpressionLane({
                         scrollRef={expressionScrollRef}
                         getValue={(node) => readExpressionValue(node, activeExpressionLane)}
                         getCurve={(node) => readExpressionCurve(node, activeExpressionLane)}
-                        setValue={(cid, nid, val) => writeExpressionValue(cid, nid, val, activeExpressionLane)}
+                        {...expressionWriter(activeExpressionLane)}
                         label={activeExpressionLane}
                         undoLabel={`Change ${activeExpressionLane}`}
                     />
