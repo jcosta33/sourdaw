@@ -12555,11 +12555,6 @@
             "count": 3
         }
     },
-    "src/modules/Crust/presentations/hooks/useCrustParameterGesture.ts": {
-        "sourdaw-craft/no-positional-boolean-flags": {
-            "count": 1
-        }
-    },
     "src/modules/Crust/presentations/views/CrustPanel.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
