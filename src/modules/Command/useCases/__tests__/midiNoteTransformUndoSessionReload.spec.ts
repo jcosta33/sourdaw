@@ -1,5 +1,5 @@
 import * as Automerge from '@automerge/automerge';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
@@ -53,6 +53,9 @@ import { undo } from '../undo';
  * restores: undo restores the notes the transform read and redo reapplies the notes it wrote,
  * each after a fresh boot loads the saved document and history.
  */
+
+// A conflicted undo tells the user; the notification bus is not part of this harness.
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
 const UNDO_SESSION_KEY = 'sourdaw-undo-session';
 const PROJECT_ID = 'midi-note-transform-session-undo';
@@ -459,6 +462,69 @@ describe('MIDI note transform undo entries in the history a project reload resto
         expect(clipNotes()).toEqual(transposed);
         await redo();
         expect(clipNotes()).toEqual(arpeggiated);
+    });
+
+    /** Makes an empty alternative active, so the track holds the clip only in an inactive one. */
+    async function switchAwayFromClip(): Promise<void> {
+        await executeAppAction(
+            {
+                type: 'createTrackAlternative',
+                payload: { trackId: TRACK_ID, name: 'Alternative 2', duplicateActive: false },
+            },
+            { skipUndo: true }
+        );
+        expect(trackStore.value?.tracks[0]?.clips).toEqual([]);
+    }
+
+    it('arpeggiates a clip held only by an inactive alternative and steps it back and forth', async () => {
+        primeProject({ [CLIP_ID]: EXPRESSIVE_CHORD_NOTES });
+        const original = clipNotes();
+        await switchAwayFromClip();
+
+        await executeAppAction({ type: 'arpeggiate', payload: { clipId: CLIP_ID } });
+        const arpeggiated = clipNotes();
+        expect(arpeggiated.map((note) => note.pitch).slice(0, 4)).toEqual([60, 64, 67, 60]);
+
+        reloadSavedProject();
+        expect((await undo()).headConsumed).toBe(true);
+        expect(clipNotes()).toEqual(original);
+        await redo();
+        expect(clipNotes()).toEqual(arpeggiated);
+    });
+
+    it('undoes a quantize on a clip that has since moved into an inactive alternative', async () => {
+        primeProject({ [CLIP_ID]: MELODY_NOTES });
+        const original = clipNotes();
+        await executeAppAction({
+            type: 'quantizeNotes',
+            payload: { clipId: CLIP_ID, gridSize: 0.25, strength: 1, swing: 0 },
+        });
+        expect(clipNotes()).not.toEqual(original);
+        await switchAwayFromClip();
+
+        expect((await undo()).headConsumed).toBe(true);
+        expect(clipNotes()).toEqual(original);
+    });
+
+    it('refuses to undo a quantize over a held clip whose notes changed since', async () => {
+        primeProject({ [CLIP_ID]: MELODY_NOTES });
+        await executeAppAction({
+            type: 'quantizeNotes',
+            payload: { clipId: CLIP_ID, gridSize: 0.25, strength: 1, swing: 0 },
+        });
+        await switchAwayFromClip();
+        const changed = clipNotes().map((note) => ({ ...note, velocity: 1 }));
+        midiStore.set({
+            probabilitySeed: 1,
+            notesByClipId: { [CLIP_ID]: changed },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        flushAutomergeStorageWrites();
+
+        await undo();
+
+        expect(clipNotes()).toEqual(changed);
     });
 
     it('records no history entry when there are no notes to arpeggiate', async () => {

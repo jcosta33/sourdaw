@@ -72,6 +72,9 @@ describe('projectArpeggio', () => {
         const chord = [60, 62, 64, 65, 67].map((pitch) => chordNote(pitch));
         const input = { notes: chord, pattern: 'random', rate: 16, octaves: 1, gatePercent: 100, seed: 12345 } as const;
 
-        expect(pitchesOf(projectArpeggio(input))).toEqual(pitchesOf(projectArpeggio(input)));
+        const shuffled = pitchesOf(projectArpeggio(input));
+
+        expect(shuffled).toEqual(pitchesOf(projectArpeggio(input)));
+        expect(shuffled.slice(0, 5)).not.toEqual([60, 62, 64, 65, 67]);
     });
 });

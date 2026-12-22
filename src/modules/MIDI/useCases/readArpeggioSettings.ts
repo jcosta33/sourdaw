@@ -1,6 +1,6 @@
 import { ARP_PATTERNS, ARP_RATES, type ArpeggioSettings } from '../transformers/arpeggioSteps';
 
-/** The settings an `arpeggiate` request names, or null for an unknown pattern or rate. */
+/** The settings an `arpeggiate` request names, or null for an unknown or out-of-range one. */
 export function readArpeggioSettings(request: {
     pattern?: string;
     rate?: number;
@@ -12,5 +12,12 @@ export function readArpeggioSettings(request: {
     if (pattern === undefined || rate === undefined) {
         return null;
     }
-    return { pattern, rate, octaves: request.octaves ?? 1, gatePercent: request.gate ?? 80 };
+    const octaves = request.octaves ?? 1;
+    const gatePercent = request.gate ?? 80;
+    const octavesInRange = Number.isInteger(octaves) && octaves >= 1 && octaves <= 4;
+    const gateInRange = Number.isFinite(gatePercent) && gatePercent >= 1 && gatePercent <= 100;
+    if (!octavesInRange || !gateInRange) {
+        return null;
+    }
+    return { pattern, rate, octaves, gatePercent };
 }

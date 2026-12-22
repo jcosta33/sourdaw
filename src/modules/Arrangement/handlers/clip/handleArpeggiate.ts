@@ -7,6 +7,7 @@ import {
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerExecutionResult } from '#/utils/handlerContract';
 
+import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { trackStore } from '../../stores/trackStore';
 
 import { isArpeggiateSessionEntry } from './isArpeggiateSessionEntry';
@@ -76,7 +77,9 @@ function restoreNotesAction(
 }
 
 function findOwningTrackId(clipId: string): string | null {
-    const owners = (trackStore.value?.tracks ?? []).filter((track) => track.clips.some((clip) => clip.id === clipId));
+    const owners = (trackStore.value?.tracks ?? []).filter((track) =>
+        getHeldClips(track).some((clip) => clip.id === clipId)
+    );
     const [owner] = owners;
     if (owner === undefined || owners.length !== 1) {
         return null;
