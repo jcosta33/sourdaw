@@ -5,6 +5,7 @@ import { describeBeatReport, describeReport } from './reportExpectation';
 
 import type { ListenReport } from './analyze';
 import type { AutomationResult } from './automationMetrics';
+import type { NonFiniteMetrics } from './nonFiniteMetrics';
 import type { PeriodicResult } from './periodic';
 import type { ReferenceEvents } from './reportExpectation';
 import type { AbsentEvent, Scenario, ScenarioExpectation } from './scenarioTypes';
@@ -94,17 +95,25 @@ const EVENT_LABELS: Record<AbsentEvent, string> = {
  * without a scenario, because no level, null or click measure of such a capture can be trusted.
  */
 export function nonFiniteResult(report: ListenReport): ExpectationResult | null {
-    const { count, samples, events } = report.nonFinite;
+    return failNonFinite('no-non-finite-samples', report.nonFinite);
+}
+
+/** The same verdict for a `--reference` file: nothing compared with broken audio can be trusted. */
+export function nonFiniteReferenceResult(metrics: NonFiniteMetrics): ExpectationResult | null {
+    return failNonFinite('no-non-finite-reference-samples', metrics);
+}
+
+function failNonFinite(id: string, { count, samples, events }: NonFiniteMetrics): ExpectationResult | null {
     if (count === 0) {
         return null;
     }
     const listed = events.map((entry) => entry.timeSeconds);
     return {
-        id: 'no-non-finite-samples',
+        id,
         kind: 'absent',
         status: 'fail',
         passed: false,
-        message: `no-non-finite-samples: ${samples} non-finite sample(s) in ${count} run(s) at ${describeTimes(listed)}`,
+        message: `${id}: ${samples} non-finite sample(s) in ${count} run(s) at ${describeTimes(listed)}`,
         timestamps: listed,
     };
 }

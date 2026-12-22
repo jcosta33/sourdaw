@@ -203,34 +203,79 @@ describe('listen command on a capture that holds non-finite samples', () => {
         expect(images).toEqual(['spectrogram.png', 'difference-spectrogram.png']);
     });
 
-    it('draws both images and fails a null against a reference that holds NaN', () => {
+    /** `--reference` and `--scenario` arguments for one expectation on the live capture. */
+    function against(reference: Float32Array, expectation: object): string[] {
         const scenario = join(work, 'scenario.json');
-        writeFileSync(
-            scenario,
-            JSON.stringify({
-                ...BASE,
-                expectations: [
-                    { kind: 'null', id: 'repeatable', capture: 'live', reference: 'mix', maxResidualDb: -60 },
-                ],
-            })
-        );
-        const reference = writeCapture('reference.wav', broken());
-
-        const { code, written, images } = run(clean(), [
+        writeFileSync(scenario, JSON.stringify({ ...BASE, expectations: [expectation] }));
+        return [
             '--reference',
-            reference,
+            writeCapture('reference.wav', reference),
             '--reference-capture',
             'mix',
             '--scenario',
             scenario,
             '--capture',
             'live',
-        ]);
+        ];
+    }
+
+    it('draws both images and fails a null against a reference that holds NaN', () => {
+        const repeatable = { kind: 'null', id: 'repeatable', capture: 'live', reference: 'mix', maxResidualDb: -60 };
+
+        const { code, written, images } = run(clean(), against(broken(), repeatable));
 
         expect(code).toBe(1);
-        expect(written.expectations).toMatchObject([{ id: 'repeatable', status: 'fail' }]);
+        expect(written.expectations).toMatchObject([
+            { id: 'repeatable', status: 'fail' },
+            { id: 'no-non-finite-reference-samples', status: 'fail' },
+        ]);
         // The report still reads the raw reference, so no residual can pass as a number.
         expect(written.comparison.nullResidualDb).toBeNull();
         expect(images).toEqual(['spectrogram.png', 'difference-spectrogram.png']);
+    });
+
+    it('fails a clean capture compared with a reference that holds NaN, listing its times', () => {
+        const { code, written } = run(clean(), ['--reference', writeCapture('reference.wav', broken())]);
+
+        expect(code).toBe(1);
+        expect(written.expectations).toMatchObject([{ id: 'no-non-finite-reference-samples', status: 'fail' }]);
+        expect(written.expectations[0].message).toContain('200 non-finite sample(s) in 1 run(s) at 0:00.500');
+        expect(written.expectations[0].timestamps).toEqual([0.5]);
+    });
+
+    it('fails a report cross-check whose reference holds NaN', () => {
+        const hits = {
+            kind: 'report',
+            id: 'seam-hits',
+            capture: 'live',
+            event: 'discontinuities',
+            reference: 'mix',
+            aroundSeam: { periodBeats: 1, bpm: 120, index: 1, halfWidthSeconds: 0.1 },
+        };
+
+        const { code, written } = run(clean(), against(broken(), hits));
+
+        expect(code).toBe(1);
+        expect(written.expectations).toMatchObject([
+            { id: 'seam-hits', status: 'informational' },
+            { id: 'no-non-finite-reference-samples', status: 'fail' },
+        ]);
+    });
+
+    it('names both when the capture and the reference hold NaN', () => {
+        const { code, written } = run(broken(), ['--reference', writeCapture('reference.wav', broken())]);
+
+        expect(code).toBe(1);
+        expect(written.expectations.map((result: { id: string }) => result.id)).toEqual([
+            'no-non-finite-samples',
+            'no-non-finite-reference-samples',
+        ]);
+    });
+
+    it('passes a clean capture compared with a clean reference', () => {
+        const { code, written } = run(clean(), ['--reference', writeCapture('reference.wav', clean())]);
+
+        expect(code).toBe(0);
+        expect(written.expectations).toEqual([]);
     });
 });

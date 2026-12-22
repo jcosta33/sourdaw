@@ -9,6 +9,7 @@ import { measureAutomation } from './automationMetrics';
 import {
     checkExpectations,
     noApplicableMessage,
+    nonFiniteReferenceResult,
     nonFiniteResult,
     statusLabel,
     verdictExitCode,
@@ -18,6 +19,7 @@ import { measureClicks, measureDiscontinuities } from './clickMetrics';
 import { compareSignals, type Comparison, type SignalData } from './compareSignals';
 import { parseListenArgs, UsageError, type ListenArgs } from './listenArgs';
 import { isPathInside, resolveRealPath } from './outputDirectory';
+import { measureNonFinite } from './nonFiniteMetrics';
 import { analyzePeriodic, type PeriodicResult } from './periodic';
 import { readWav } from './readWav';
 import { renderDifferencePng, renderSpectrogramPng } from './renderImages';
@@ -204,12 +206,15 @@ export function analyzeCaptureFile(args: ListenArgs, context: CaptureContext = {
         report.comparison = { ...comparison, referencePath: args.reference };
         images.set('difference-spectrogram.png', renderDifferencePng(capture, reference, comparison));
     }
-    const broken = nonFiniteResult(report);
+    const referenceNonFinite =
+        reference === null ? null : measureNonFinite(reference.channels, reference.length, reference.sampleRate);
+    const broken = [
+        nonFiniteResult(report),
+        referenceNonFinite === null ? null : nonFiniteReferenceResult(referenceNonFinite),
+    ];
     const referenceEvents = referenceEventsFor(scenario, args.capture, reference);
     const results = evaluate(args, scenario, report, capture, { ...context, referenceEvents });
-    if (broken !== null) {
-        results.push(broken);
-    }
+    results.push(...broken.filter((result) => result !== null));
     writeOutputs(out, report, results, images);
     return {
         report,
