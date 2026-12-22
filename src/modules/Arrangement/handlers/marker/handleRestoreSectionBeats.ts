@@ -36,8 +36,9 @@ function satisfiesGuard(
 export const handleRestoreSectionBeats = createHandler<'restoreSectionBeats'>({
     canReportConflict: true,
     canReapplyAfterDivergence: (action) =>
-        action.payload.sections.some(
-            (section) => section.expectedStartBeat !== undefined || section.expectedEndBeat !== undefined
+        action.payload.sections.length > 0 &&
+        action.payload.sections.every(
+            (section) => section.expectedStartBeat !== undefined && section.expectedEndBeat !== undefined
         ),
     validate: (action, context) => satisfiesGuard(action, context),
     execute: (action) => {

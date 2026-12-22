@@ -1,8 +1,5 @@
+import { clampMarkerBeat } from '../../../models/MarkerSectionBeats';
 import { markerStore } from '../../../stores/markerStore';
-
-export function clampMarkerBeat(beat: number): number {
-    return Math.max(0, beat);
-}
 
 export function moveMarker(markerId: string, newBeat: number): void {
     const state = markerStore.value;

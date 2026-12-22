@@ -1,11 +1,13 @@
 import { type HandlerValidationContext } from '#/utils/handlerContract';
 
+import {
+    applyRestoredSectionBeats,
+    clampMarkerBeat,
+    clampSectionStartBeat,
+    computeReorderedSectionPair,
+    computeResizedSectionSpan,
+} from '../../models/MarkerSectionBeats';
 import { type MarkerStoreState } from '../../stores/markerStore';
-import { clampMarkerBeat } from '../../useCases/marker/markerOperations/moveMarker';
-import { clampSectionStartBeat } from '../../useCases/marker/sectionOperations/moveSection';
-import { computeReorderedSectionPair } from '../../useCases/marker/sectionOperations/reorderSection';
-import { computeResizedSectionSpan } from '../../useCases/marker/sectionOperations/resizeSection';
-import { applyRestoredSectionBeats } from '../../useCases/marker/sectionOperations/restoreSectionBeats';
 import { getMarkerState } from '../../useCases/timelineQueries';
 
 export function getPlannedMarkerState(context?: HandlerValidationContext): MarkerStoreState | null {

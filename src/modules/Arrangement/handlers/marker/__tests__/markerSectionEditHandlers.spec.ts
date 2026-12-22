@@ -4,18 +4,15 @@ vi.mock('../../../useCases/marker/markerOperations/renameMarker', () => ({
     renameMarker: vi.fn(),
 }));
 
-vi.mock('../../../useCases/marker/markerOperations/moveMarker', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('../../../useCases/marker/markerOperations/moveMarker')>()),
+vi.mock('../../../useCases/marker/markerOperations/moveMarker', () => ({
     moveMarker: vi.fn(),
 }));
 
-vi.mock('../../../useCases/marker/sectionOperations/moveSection', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('../../../useCases/marker/sectionOperations/moveSection')>()),
+vi.mock('../../../useCases/marker/sectionOperations/moveSection', () => ({
     moveSection: vi.fn(),
 }));
 
-vi.mock('../../../useCases/marker/sectionOperations/resizeSection', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('../../../useCases/marker/sectionOperations/resizeSection')>()),
+vi.mock('../../../useCases/marker/sectionOperations/resizeSection', () => ({
     resizeSection: vi.fn(),
 }));
 
@@ -23,13 +20,11 @@ vi.mock('../../../useCases/marker/sectionOperations/setSectionColor', () => ({
     setSectionColor: vi.fn(),
 }));
 
-vi.mock('../../../useCases/marker/sectionOperations/reorderSection', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('../../../useCases/marker/sectionOperations/reorderSection')>()),
+vi.mock('../../../useCases/marker/sectionOperations/reorderSection', () => ({
     reorderSection: vi.fn(),
 }));
 
-vi.mock('../../../useCases/marker/sectionOperations/restoreSectionBeats', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('../../../useCases/marker/sectionOperations/restoreSectionBeats')>()),
+vi.mock('../../../useCases/marker/sectionOperations/restoreSectionBeats', () => ({
     restoreSectionBeats: vi.fn(),
 }));
 
@@ -242,6 +237,66 @@ describe('handleRestoreSectionBeats', () => {
 
     it('declares canReportConflict', () => {
         expect(handleRestoreSectionBeats.canReportConflict).toBe(true);
+    });
+
+    it('only allows reapply after divergence when every section carries both expected bounds', () => {
+        expect(
+            handleRestoreSectionBeats.canReapplyAfterDivergence?.({
+                type: 'restoreSectionBeats',
+                payload: { sections: [] },
+            })
+        ).toBe(false);
+        expect(
+            handleRestoreSectionBeats.canReapplyAfterDivergence?.({
+                type: 'restoreSectionBeats',
+                payload: {
+                    sections: [
+                        {
+                            sectionId: 's1',
+                            startBeat: 0,
+                            endBeat: 8,
+                            index: 0,
+                            expectedStartBeat: 0,
+                            expectedEndBeat: 8,
+                        },
+                        { sectionId: 's2', startBeat: 8, endBeat: 16, index: 1 },
+                    ],
+                },
+            })
+        ).toBe(false);
+        expect(
+            handleRestoreSectionBeats.canReapplyAfterDivergence?.({
+                type: 'restoreSectionBeats',
+                payload: {
+                    sections: [{ sectionId: 's1', startBeat: 0, endBeat: 8, index: 0, expectedStartBeat: 0 }],
+                },
+            })
+        ).toBe(false);
+        expect(
+            handleRestoreSectionBeats.canReapplyAfterDivergence?.({
+                type: 'restoreSectionBeats',
+                payload: {
+                    sections: [{ sectionId: 's1', startBeat: 0, endBeat: 8, index: 0, expectedEndBeat: 8 }],
+                },
+            })
+        ).toBe(false);
+        expect(
+            handleRestoreSectionBeats.canReapplyAfterDivergence?.({
+                type: 'restoreSectionBeats',
+                payload: {
+                    sections: [
+                        {
+                            sectionId: 's1',
+                            startBeat: 0,
+                            endBeat: 8,
+                            index: 0,
+                            expectedStartBeat: 0,
+                            expectedEndBeat: 8,
+                        },
+                    ],
+                },
+            })
+        ).toBe(true);
     });
 
     it('refuses with conflict when any expected section span diverges', async () => {

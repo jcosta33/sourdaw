@@ -1,6 +1,7 @@
 import { createHandler } from '#/utils/createHandler';
 
-import { computeReorderedSectionPair, reorderSection } from '../../useCases/marker/sectionOperations/reorderSection';
+import { computeReorderedSectionPair } from '../../models/MarkerSectionBeats';
+import { reorderSection } from '../../useCases/marker/sectionOperations/reorderSection';
 
 import { getPlannedMarkerState } from './getPlannedMarkerState';
 

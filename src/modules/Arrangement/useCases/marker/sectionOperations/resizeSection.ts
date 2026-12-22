@@ -1,11 +1,5 @@
+import { computeResizedSectionSpan } from '../../../models/MarkerSectionBeats';
 import { markerStore } from '../../../stores/markerStore';
-
-const MIN_DURATION = 4;
-
-export function computeResizedSectionSpan(startBeat: number, endBeat: number): { startBeat: number; endBeat: number } {
-    const clampedStart = Math.max(0, startBeat);
-    return { startBeat: clampedStart, endBeat: Math.max(clampedStart + MIN_DURATION, endBeat) };
-}
 
 export function resizeSection(sectionId: string, newStartBeat: number, newEndBeat: number): void {
     const state = markerStore.value;

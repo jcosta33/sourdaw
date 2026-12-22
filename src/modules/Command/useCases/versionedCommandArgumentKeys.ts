@@ -3577,6 +3577,7 @@ const schemaDefinitions = [
         type: 'object',
         properties: {
             beat: 0,
+            expectedBeat: 0,
             markerId: 1,
         },
         required: ['beat', 'markerId'],
@@ -3585,6 +3586,7 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
+            expectedStartBeat: 0,
             sectionId: 1,
             startBeat: 0,
         },
@@ -5802,6 +5804,8 @@ const schemaDefinitions = [
         type: 'object',
         properties: {
             endBeat: 0,
+            expectedEndBeat: 0,
+            expectedStartBeat: 0,
             index: 0,
             sectionId: 1,
             startBeat: 0,

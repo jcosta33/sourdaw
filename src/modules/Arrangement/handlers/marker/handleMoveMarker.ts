@@ -1,6 +1,7 @@
 import { createHandler } from '#/utils/createHandler';
 
-import { clampMarkerBeat, moveMarker } from '../../useCases/marker/markerOperations/moveMarker';
+import { clampMarkerBeat } from '../../models/MarkerSectionBeats';
+import { moveMarker } from '../../useCases/marker/markerOperations/moveMarker';
 
 import { getPlannedMarkerState } from './getPlannedMarkerState';
 

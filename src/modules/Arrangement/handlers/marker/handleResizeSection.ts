@@ -1,6 +1,7 @@
 import { createHandler } from '#/utils/createHandler';
 
-import { computeResizedSectionSpan, resizeSection } from '../../useCases/marker/sectionOperations/resizeSection';
+import { computeResizedSectionSpan } from '../../models/MarkerSectionBeats';
+import { resizeSection } from '../../useCases/marker/sectionOperations/resizeSection';
 
 import { getPlannedMarkerState } from './getPlannedMarkerState';
 
