@@ -1,6 +1,4 @@
 import { change, clone, merge, type Doc } from '@automerge/automerge';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
@@ -75,6 +73,12 @@ vi.mock('../../saveProject/captureExternalPluginStates', () => ({
     captureExternalPluginStates: vi.fn(() => Promise.resolve({ rejectedPlugins: [] })),
 }));
 
+import {
+    closeBranchManager,
+    forkInBranchManager,
+    openBranchManager,
+    switchInBranchManager,
+} from '#/app/__tests__/branchManagerGestures';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
@@ -118,8 +122,7 @@ import {
     registerProductionCommandHandlers,
     resetActionReplayAuthority,
 } from '#/modules/Command/useCases';
-import { BranchManagerDialog } from '#/modules/CrdtDocument/presentations/views';
-import { agentProjectRepairStateStore, branchStore } from '#/modules/CrdtDocument/stores';
+import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
     branchSwitchTransport,
     captureProjectRevision,
@@ -383,23 +386,6 @@ function stubBrowserPicker() {
 
 const idleTransport = { isIdle: () => true, stop: () => Promise.resolve() };
 
-function activeBranchName(): string | undefined {
-    const state = branchStore.value;
-    return state?.branches.find((branch) => branch.branchId === state.activeBranchId)?.name;
-}
-
-/** The user's own fork, through the branch manager, which lands on the new branch. */
-async function forkInBranchManager(name: string): Promise<void> {
-    fireEvent.change(screen.getByLabelText('New branch name'), { target: { value: name } });
-    fireEvent.click(screen.getByRole('button', { name: 'Fork' }));
-    await vi.waitFor(() => expect(activeBranchName()).toBe(name), { timeout: 4_000 });
-}
-
-async function switchInBranchManager(name: string): Promise<void> {
-    fireEvent.click(screen.getByRole('button', { name: `Switch to branch ${name}` }));
-    await vi.waitFor(() => expect(activeBranchName()).toBe(name), { timeout: 4_000 });
-}
-
 describe('project export snapshot consistency integration', () => {
     beforeEach(async () => {
         fillCommandRegisteredPorts();
@@ -468,7 +454,7 @@ describe('project export snapshot consistency integration', () => {
         clearHandlerRegistry();
         Container.clear();
         configureAutomergeStoragePort(null);
-        cleanup();
+        closeBranchManager();
         removeCrdtDoc('branch_peer');
         removeCrdtDoc('root');
         agentProjectRepairStateStore.set(null);
@@ -746,7 +732,7 @@ describe('project export snapshot consistency integration', () => {
         { gesture: 'forks a branch', forkedBefore: false, act: () => forkInBranchManager('Mine') },
         { gesture: 'switches branch', forkedBefore: true, act: () => switchInBranchManager('Main') },
     ])('writes no file when the user $gesture while audio is packed', async ({ forkedBefore, act }) => {
-        render(createElement(BranchManagerDialog, { onClose: () => undefined }));
+        openBranchManager();
         if (forkedBefore) {
             await forkInBranchManager('Mine');
         }
