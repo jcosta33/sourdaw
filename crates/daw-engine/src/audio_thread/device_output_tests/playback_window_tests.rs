@@ -509,7 +509,7 @@ fn late_window_closes_a_cut_clip_over_the_last_frames_of_its_window() {
     let (clip, mut reader) = new_clip(place(8), 30, REVISION);
     let clip = clip
         .with_window(ClipWindow {
-            parent_offset: 0,
+            parent_offset: 2,
             parent_length: 16,
             closing_fade_frames: 4,
         })
@@ -521,7 +521,7 @@ fn late_window_closes_a_cut_clip_over_the_last_frames_of_its_window() {
     let ready = request(&mut reader);
     fill(&mut reader, ready, sequence);
 
-    let expected = [(4, 1.0), (5, 0.75), (6, 0.5), (7, 0.25)]
+    let expected = [(6, 1.0), (7, 0.75), (8, 0.5), (9, 0.25)]
         .map(|(source, level)| sequence(source).map(|sample| sample * level));
     assert_pcm(&callback(&mut harness, 4, 8, 0), expected);
 }
