@@ -1691,6 +1691,160 @@ describe('TrackNode — metering, devices, sends, and teardown', () => {
             expect(loaded.dispose).toHaveBeenCalledTimes(1);
         });
 
+        it('rejects a trailing queued Grinder preset when an earlier replayed write throws', async () => {
+            const deferred = installDeferredWasmDevice({
+                deviceId: 'grinder-1',
+                deviceType: 'grinder',
+                controller: { setParam: vi.fn(), setPatch: vi.fn() },
+                requiresContent: false,
+            });
+            const track = new TrackNode('t1', makeDeps(ctx));
+            track.addDevice('grinder-1', 'grinder');
+            track.updateParam('grinder-1', 'gain', 0.25);
+            const preset = {
+                parameters: [{ parameterId: 'gain', value: 0.7 }],
+                overrides: [],
+                neural: { neuralModelMode: 'builtin' },
+            };
+            const presetPromise = track.applyGrinderPreset('grinder-1', preset);
+
+            const node = createMockAudioNode('gain');
+            const controller = {
+                setParam: vi.fn(() => {
+                    throw new Error('param replay failed');
+                }),
+                setPatch: vi.fn(),
+                applyGrinderPreset: vi.fn(async () => {}),
+            };
+            const loaded: BuiltinDeviceNode = {
+                deviceId: 'grinder-1',
+                type: 'grinder',
+                nodes: [node],
+                inputNode: node,
+                outputNode: node,
+                controller,
+            };
+
+            expect(() => deferred.resolve(loaded)).toThrow('param replay failed');
+            await expect(presetPromise).rejects.toThrow('Grinder was replaced before its preset could be applied');
+            expect(controller.applyGrinderPreset).not.toHaveBeenCalled();
+        });
+
+        it('applies Grinder patch and preset writes from onDeviceLoaded directly to finalDn', async () => {
+            const deferred = installDeferredWasmDevice({
+                deviceId: 'grinder-1',
+                deviceType: 'grinder',
+                controller: { setParam: vi.fn(), setPatch: vi.fn() },
+                requiresContent: false,
+            });
+            const preset = {
+                parameters: [{ parameterId: 'gain', value: 0.7 }],
+                overrides: [],
+                neural: { neuralModelMode: 'builtin' },
+            };
+            let presetPromise: Promise<void> | undefined;
+            const track = new TrackNode(
+                't1',
+                makeDeps(ctx, {
+                    onDeviceLoaded: () => {
+                        track.updatePatch('grinder-1', { neuralModelMode: 'builtin' });
+                        presetPromise = track.applyGrinderPreset('grinder-1', preset);
+                    },
+                })
+            );
+            track.addDevice('grinder-1', 'grinder');
+
+            const node = createMockAudioNode('gain');
+            const controller = {
+                setParam: vi.fn(),
+                setPatch: vi.fn(),
+                applyGrinderPreset: vi.fn(async () => {}),
+            };
+            const loaded: BuiltinDeviceNode = {
+                deviceId: 'grinder-1',
+                type: 'grinder',
+                nodes: [node],
+                inputNode: node,
+                outputNode: node,
+                controller,
+            };
+
+            deferred.resolve(loaded);
+
+            expect(controller.setPatch).toHaveBeenCalledExactlyOnceWith({ neuralModelMode: 'builtin' });
+            expect(controller.applyGrinderPreset).toHaveBeenCalledExactlyOnceWith(preset);
+            await expect(presetPromise).resolves.toBeUndefined();
+        });
+
+        it('keeps a same-id successor pending when replay replaces the device and then throws', () => {
+            const generationA = installDeferredWasmDevice();
+            const track = new TrackNode('t1', makeDeps(ctx));
+            track.addDevice('wasm-1', 'levain');
+            track.updateParam('wasm-1', 'gain', 0.25);
+
+            let generationB: ReturnType<typeof installDeferredWasmDevice> | undefined;
+            const loadedA = createLoadedDevice();
+            loadedA.controller.setParam.mockImplementation(() => {
+                track.removeDevice('wasm-1');
+                generationB = installDeferredWasmDevice();
+                track.addDevice('wasm-1', 'levain');
+                throw new Error('replay failed after replacement');
+            });
+
+            expect(() => generationA.resolve(loadedA.device)).toThrow('replay failed after replacement');
+            if (!generationB) {
+                throw new Error('expected generation B to be installed');
+            }
+            expect(generationB.signal?.aborted).toBe(false);
+            expect(track.strip.deviceNodes).toEqual([generationB.placeholder]);
+            expect(track.getDeviceLoadState('wasm-1')).toBe('pending');
+            expect(loadedA.dispose).toHaveBeenCalledTimes(1);
+        });
+
+        it('does not stamp an unapplied write reentered by setBypass on a descriptor-owned placeholder', () => {
+            const queued: Array<[string, number]> = [];
+            const deferred = installDeferredWasmDevice({
+                controller: {
+                    setParam: (name, value) => {
+                        queued.push([name, value]);
+                    },
+                },
+                beforeLoaded: (node) => {
+                    for (const [name, value] of queued) {
+                        node.controller?.setParam(name, value);
+                    }
+                },
+            });
+            const track = new TrackNode('t1', makeDeps(ctx));
+            track.addDevice('wasm-1', 'levain');
+            const initial = captureDeviceParameterRuntimeWriteAuthority('t1', 'wasm-1', 'gain');
+            const newer = captureDeviceParameterRuntimeWriteAuthority('t1', 'wasm-1', 'gain');
+            const sequenceKey = JSON.stringify(['t1', 'wasm-1', 'gain']);
+            withDeviceParameterRuntimeWriteOwner('t1', 'wasm-1', 'gain', initial.owner, () =>
+                track.updateParam('wasm-1', 'gain', 0.25)
+            );
+            track.updateBypass('wasm-1', true);
+
+            const loaded = createLoadedDevice();
+            let sequenceBeforeReentry: number | undefined;
+            let sequenceAfterReentry: number | undefined;
+            loaded.controller.setBypass.mockImplementation(() => {
+                sequenceBeforeReentry = deviceParameterRuntimeWriteSequences.get(sequenceKey);
+                withDeviceParameterRuntimeWriteOwner('t1', 'wasm-1', 'gain', newer.owner, () =>
+                    track.updateParam('wasm-1', 'gain', 0.8)
+                );
+                sequenceAfterReentry = deviceParameterRuntimeWriteSequences.get(sequenceKey);
+            });
+
+            deferred.resolve(loaded.device);
+
+            expect(loaded.controller.setBypass).toHaveBeenCalledWith(true);
+            expect(loaded.controller.setParam.mock.calls).toEqual([['gain', 0.25]]);
+            expect(sequenceAfterReentry).toBe(sequenceBeforeReentry);
+            expect(deviceParameterRuntimeWriteSequences.get(sequenceKey)).toBe(sequenceBeforeReentry);
+            expect(newer.isCurrent()).toBe(false);
+        });
+
         it('retains cancellable pending ownership without displacing a current effective producer', () => {
             const deferred = installDeferredWasmDevice();
             const track = new TrackNode('t1', makeDeps(ctx));

@@ -893,11 +893,7 @@ export class TrackNode {
     }
 
     private hasPendingPromotionWork(pendingLoad: PendingDeviceLoad): boolean {
-        return (
-            pendingLoad.parameterWrites.length > 0 ||
-            pendingLoad.parameterReceipts.size > 0 ||
-            pendingLoad.bypassed !== undefined
-        );
+        return pendingLoad.parameterWrites.length > 0 || pendingLoad.bypassed !== undefined;
     }
 
     private drainPendingPromotionReceipts(deviceId: string, pendingLoad: PendingDeviceLoad): boolean {
@@ -926,19 +922,23 @@ export class TrackNode {
                 throw new Error(`Pending device ${deviceId} exceeded maximum reentrant promotion replay passes`);
             }
             state.passes += 1;
-            const writes = pendingLoad.parameterWrites.splice(0);
-            for (const [i, write] of writes.entries()) {
-                if (!this.isPendingPromotionCurrent(deviceId, pendingLoad)) {
-                    discardPendingParameterWrites(writes.slice(i));
-                    return false;
+            if (pendingLoad.parameterWrites.length > 0) {
+                const writes = pendingLoad.parameterWrites.splice(0);
+                for (const [i, write] of writes.entries()) {
+                    if (!this.isPendingPromotionCurrent(deviceId, pendingLoad)) {
+                        discardPendingParameterWrites(writes.slice(i));
+                        return false;
+                    }
+                    try {
+                        replayPendingParameterWrite(finalDn.controller, write, (input, receipts) =>
+                            this.writeGrinderPreset(deviceId, finalDn.controller, input, receipts)
+                        );
+                    } catch (error) {
+                        discardPendingParameterWrites(writes.slice(i + 1));
+                        throw error;
+                    }
                 }
-                replayPendingParameterWrite(finalDn.controller, write, (input, receipts) =>
-                    this.writeGrinderPreset(deviceId, finalDn.controller, input, receipts)
-                );
-            }
-            // Descriptors with their own placeholder controller replay before onLoaded.
-            if (!this.drainPendingPromotionReceipts(deviceId, pendingLoad)) {
-                return false;
+                continue;
             }
             if (pendingLoad.bypassed !== undefined) {
                 if (!this.isPendingPromotionCurrent(deviceId, pendingLoad)) {
@@ -971,11 +971,16 @@ export class TrackNode {
                 'needs-reconcile',
                 `Async device ${deviceId} promotion failed after a live graph mutation`
             );
-        }
-        if (pendingLoad.placeholder) {
-            const target = promotionPublished ? finalDn : pendingLoad.placeholder;
-            const rollbackIndex = this.strip.deviceNodes.indexOf(target);
-            if (rollbackIndex !== -1) {
+            const rollbackIndex = this.strip.deviceNodes.indexOf(finalDn);
+            if (rollbackIndex === -1) {
+                this.invalidatePendingDeviceLoad({
+                    deviceId,
+                    expectedPendingLoad: pendingLoad,
+                    failureStage: 'node',
+                });
+                return;
+            }
+            if (pendingLoad.placeholder) {
                 this.strip.deviceNodes[rollbackIndex] = pendingLoad.placeholder;
             }
         }
@@ -986,7 +991,7 @@ export class TrackNode {
                 logger.warn(`[WebAudioEngine] Device promotion rollback failed: ${String(rollbackError)}`);
             }
         }
-        this.invalidatePendingDeviceLoad({ deviceId, failureStage: 'node' });
+        this.invalidatePendingDeviceLoad({ deviceId, expectedPendingLoad: pendingLoad, failureStage: 'node' });
         this.destroyRejectedDeviceNode(finalDn);
     }
 
@@ -1010,6 +1015,11 @@ export class TrackNode {
         const replayState = { passes: 0 };
         try {
             finalDn.parameterIds = pendingLoad.parameterIds;
+            // Descriptors with their own placeholder controller replay before onLoaded.
+            if (!this.drainPendingPromotionReceipts(deviceId, pendingLoad)) {
+                this.destroyRejectedDeviceNode(finalDn);
+                return false;
+            }
             if (!this.drainPendingPromotionWrites(deviceId, pendingLoad, finalDn, replayState)) {
                 this.destroyRejectedDeviceNode(finalDn);
                 return false;
@@ -1049,7 +1059,7 @@ export class TrackNode {
 
         pendingLoad.resolved = true;
         this._failedDeviceLoads.delete(deviceId);
-        pendingLoad.parameterWrites.length = 0;
+        discardPendingParameterWrites(pendingLoad.parameterWrites);
         this.deps.readinessDiagnostics.markNodeReady({ token: pendingLoad.readinessToken });
         this._pendingGraphReadinessTokens.add(pendingLoad.readinessToken);
         this.scheduleRebuildChain();
@@ -1658,7 +1668,7 @@ export class TrackNode {
             return;
         }
         const load = this._pendingDeviceLoads.get(deviceId);
-        if (dn.type.toLowerCase() === 'grinder' && load && !load.resolved) {
+        if (dn.type.toLowerCase() === 'grinder' && load && !load.resolved && dn === load.placeholder) {
             load.parameterWrites.push({ kind: 'grinder-patch', patch });
             return;
         }
@@ -1692,7 +1702,7 @@ export class TrackNode {
         }
         const receipts = captureGrinderPresetReceipts(this.deps.collaborators, this.trackId, deviceId, input);
         const load = this._pendingDeviceLoads.get(deviceId);
-        if (load && !load.resolved) {
+        if (load && !load.resolved && node === load.placeholder) {
             return new Promise<void>((resolve, reject) => {
                 load.parameterWrites.push({ kind: 'grinder-preset', input, receipts, resolve, reject });
             });
