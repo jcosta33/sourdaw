@@ -10,7 +10,10 @@ type FadedClip = {
     fadeOutBeats: number;
 };
 
-function playFadedClip({ startBeat, endBeat, loopLengthBeats, fadeInBeats, fadeOutBeats }: FadedClip) {
+function playFadedClip(
+    { startBeat, endBeat, loopLengthBeats, fadeInBeats, fadeOutBeats }: FadedClip,
+    regionEndSeconds?: number
+) {
     return projectOfflineAudioClipPlaybacks({
         clip: {
             id: 'clip-audio',
@@ -29,6 +32,7 @@ function playFadedClip({ startBeat, endBeat, loopLengthBeats, fadeInBeats, fadeO
         regionStartBeat: 0,
         regionStartSec: 0,
         durationSeconds: 100_000,
+        regionEndSeconds,
         compensationDelay: 0,
         projectBeatToSeconds: (beat) => beat / 2,
         resolveTempoAtBeat: () => 120,
@@ -101,6 +105,16 @@ describe('projectOfflineAudioClipPlaybacks fades on a looped clip', () => {
             expect(mismatches).toEqual([]);
         }
     );
+
+    it('closes the last triplet pass on its fade, uncut, when the region ends on the clip end', () => {
+        const clip = { startBeat: 0, endBeat: 10, loopLengthBeats: 5 * (1 / 3), fadeInBeats: 0, fadeOutBeats: 1 };
+
+        const playbacks = playFadedClip(clip, 5);
+
+        expect(playbacks).toHaveLength(6);
+        expect(playbacks[5]?.fadeOut).toEqual({ userStartSec: 4.5 });
+        expect(playbacks[5]?.cutAfterSec).toBeUndefined();
+    });
 
     it('fades out a real short last pass of a 1.25-beat loop', () => {
         const clip = { startBeat: 0, endBeat: 5.25, loopLengthBeats: 1.25, fadeInBeats: 0, fadeOutBeats: 1 };
