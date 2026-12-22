@@ -6,16 +6,60 @@ import { type BuiltinSynthRead, type BuiltinSynthVoiceStages } from './createBui
 import { type BuiltinSynthVoiceTarget } from './isBuiltinSynthTargetFollowed';
 
 /**
- * The provisional ending of the envelope, written so that the note ends on time if no further advance
- * comes: the audio plays it from `reachedAt`, and `cancelScheduledValues(cancelFrom)` removes it.
+ * The provisional ending of the envelope, written so that the note plays out on time if no further advance
+ * comes: the rest of the held envelope, then the release. Its release has begun once the clock is at
+ * `reachedAt`, and `cancelScheduledValues(cancelFrom)` removes all of it.
  */
 type ProvisionalEnding = { reachedAt: number; cancelFrom: number; release: number };
 
 type WrittenValue = { value: number; time: number };
 
+/** A value the held envelope reaches, the last of them at note-off. */
+type EnvelopeCorner = { time: number; value: number };
+
+/**
+ * A ramp starts at the event before it, which on a flat stretch lies well before the last point: holds the
+ * level up to that point first. The event stays, being the anchor the next change would have written.
+ */
+function anchorRampStart(audioParam: AudioParam, last: WrittenValue, previousPoint: number): WrittenValue {
+    if (last.time >= previousPoint) {
+        return last;
+    }
+    audioParam.setValueAtTime(last.value, previousPoint);
+    return { value: last.value, time: previousPoint };
+}
+
+type WriteHeldEnvelopeInput = {
+    envelope: AudioParam;
+    last: WrittenValue;
+    previousPoint: number;
+    releaseStart: number;
+    corners: readonly EnvelopeCorner[];
+};
+
+/**
+ * Plays the held envelope on to note-off. Returns where the first event of that stands, and the last
+ * event left before it.
+ */
+function writeHeldEnvelope({ envelope, last, previousPoint, releaseStart, corners }: WriteHeldEnvelopeInput): {
+    cancelFrom: number;
+    kept: WrittenValue;
+} {
+    if (corners.every((corner) => corner.value === last.value)) {
+        envelope.setValueAtTime(last.value, releaseStart);
+        return { cancelFrom: releaseStart, kept: last };
+    }
+    const kept = anchorRampStart(envelope, last, previousPoint);
+    for (const corner of corners) {
+        envelope.linearRampToValueAtTime(corner.value, corner.time);
+    }
+    return { cancelFrom: Math.min(releaseStart, ...corners.map((corner) => corner.time)), kept };
+}
+
 type CreateBuiltinSynthVoiceWriterInput = {
     targets: ReadonlyMap<BuiltinSynthVoiceTarget, AudioParam>;
     stages: BuiltinSynthVoiceStages;
+    heldEnvelopeCorners: (after: number, read: BuiltinSynthRead) => EnvelopeCorner[];
     /** The context's clock. */
     now: () => number;
 };
@@ -34,6 +78,7 @@ type BuiltinSynthVoiceWriter = {
 export function createBuiltinSynthVoiceWriter({
     targets,
     stages,
+    heldEnvelopeCorners,
     now,
 }: CreateBuiltinSynthVoiceWriterInput): BuiltinSynthVoiceWriter {
     const { releaseStart } = stages;
@@ -75,16 +120,13 @@ export function createBuiltinSynthVoiceWriter({
         const latchedRelease = stages.release();
         if (latchedRelease === null) {
             const release = stages.readRelease(read);
-            envelope.setValueAtTime(last.value, releaseStart);
+            const corners = heldEnvelopeCorners(previousPoint, read);
+            const { cancelFrom, kept } = writeHeldEnvelope({ envelope, last, previousPoint, releaseStart, corners });
+            written.set('envelope', kept);
             envelope.linearRampToValueAtTime(0, releaseStart + release);
-            provisionalEnding = { reachedAt: releaseStart, cancelFrom: releaseStart, release };
+            provisionalEnding = { reachedAt: releaseStart, cancelFrom, release };
         } else if (last.value !== 0) {
-            // A ramp starts at the event before it, which on a flat stretch lies well before the last point: hold
-            // the level up to that point first. It stays, being the anchor the next change would have written.
-            if (last.time < previousPoint) {
-                envelope.setValueAtTime(last.value, previousPoint);
-                written.set('envelope', { value: last.value, time: previousPoint });
-            }
+            written.set('envelope', anchorRampStart(envelope, last, previousPoint));
             const releaseEnd = releaseStart + latchedRelease;
             envelope.linearRampToValueAtTime(0, releaseEnd);
             provisionalEnding = { reachedAt: previousPoint, cancelFrom: releaseEnd, release: latchedRelease };

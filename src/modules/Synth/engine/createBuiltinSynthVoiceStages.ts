@@ -21,10 +21,18 @@ const MIN_STAGE_SECONDS = 0.001;
 /** A parameter's value at a time, as this voice reads it. */
 export type BuiltinSynthRead = (param: BuiltinSynthAutomatableParam, time: number) => number;
 
+type AmpStage = { decay: number; sustain: number };
+
+/** The amplitude envelope while the note is held; `attack` is already scaled by velocity. */
+type HeldEnvelope = { startTime: number; attack: number; amp: AmpStage | null };
+
+/** A time the held envelope turns at, or ends at, and its level there. */
+type HeldCorner = { time: number; level: number };
+
 /** Stage values are read once, at the start of their own stage. */
 type Latched = {
     attack: number | null;
-    amp: { decay: number; sustain: number } | null;
+    amp: AmpStage | null;
     filterDecay: number | null;
     release: number | null;
 };
@@ -48,6 +56,11 @@ export type BuiltinSynthVoiceStages = {
     /** Where the stages known so far start and end. */
     edges: () => number[];
     envelopeLevel: (time: number) => number;
+    /**
+     * The corners of the held envelope after `after`, the last of them at note-off. Decay and sustain not
+     * latched yet are read as they would be latched, and stay unlatched.
+     */
+    heldCorners: (after: number, read: BuiltinSynthRead) => HeldCorner[];
     filterAttackEnd: () => number;
     filterDecay: () => number | null;
     vibratoStart: () => number;
@@ -60,6 +73,27 @@ function readStageTime(read: BuiltinSynthRead, param: 'attack' | 'decay' | 'rele
 
 function velocityAttack(attack: number, velocity: number): number {
     return attack * (1.5 - velocity / MAX_MIDI_DATA_7BIT);
+}
+
+function readAmpStage(read: BuiltinSynthRead, attackEnd: number): AmpStage {
+    return { decay: readStageTime(read, 'decay', attackEnd), sustain: read('sustain', attackEnd) };
+}
+
+function heldLevel({ startTime, attack, amp }: HeldEnvelope, time: number): number {
+    const attackEnd = startTime + attack;
+    if (amp === null || time <= attackEnd) {
+        return attack > 0 ? Math.max(0, Math.min(1, (time - startTime) / attack)) : 1;
+    }
+    const { decay, sustain } = amp;
+    const progress = decay > 0 ? Math.min(1, (time - attackEnd) / decay) : 1;
+    return progress < 1 ? 1 + (sustain - 1) * progress : sustain;
+}
+
+function cornersAfter(envelope: HeldEnvelope, after: number, releaseStart: number): HeldCorner[] {
+    const attackEnd = envelope.startTime + envelope.attack;
+    const turns = envelope.amp === null ? [attackEnd] : [attackEnd, attackEnd + envelope.amp.decay];
+    const ahead = turns.filter((time) => time > after + SAME_POINT_SECONDS && time < releaseStart - SAME_POINT_SECONDS);
+    return [...ahead, releaseStart].map((time) => ({ time, level: heldLevel(envelope, time) }));
 }
 
 type StageEdgesInput = Pick<CreateBuiltinSynthVoiceStagesInput, 'startTime' | 'velocity' | 'vibratoDelay'> & {
@@ -112,7 +146,7 @@ export function createBuiltinSynthVoiceStages({
         const attackEnd = startTime + velocityAttack(latched.attack, velocity);
         const filterAttackEnd = startTime + latched.attack;
         if (latched.amp === null && releaseStart > attackEnd && time >= attackEnd) {
-            latched.amp = { decay: readStageTime(read, 'decay', attackEnd), sustain: read('sustain', attackEnd) };
+            latched.amp = readAmpStage(read, attackEnd);
         }
         if (latched.filterDecay === null && targets.has('filterFrequency') && time >= filterAttackEnd) {
             latched.filterDecay = readStageTime(read, 'decay', filterAttackEnd);
@@ -122,16 +156,17 @@ export function createBuiltinSynthVoiceStages({
         }
     }
 
-    /** The amplitude envelope's level while the note is held. */
-    function heldLevel(time: number): number {
-        const attack = velocityAttack(latched.attack ?? 0, velocity);
-        const attackEnd = startTime + attack;
-        if (latched.amp === null || time <= attackEnd) {
-            return attack > 0 ? Math.max(0, Math.min(1, (time - startTime) / attack)) : 1;
+    function heldEnvelope(): HeldEnvelope {
+        return { startTime, attack: velocityAttack(latched.attack ?? 0, velocity), amp: latched.amp };
+    }
+
+    function heldCorners(after: number, read: BuiltinSynthRead): HeldCorner[] {
+        const envelope = heldEnvelope();
+        const attackEnd = startTime + envelope.attack;
+        if (envelope.amp === null && releaseStart > attackEnd) {
+            envelope.amp = readAmpStage(read, attackEnd);
         }
-        const { decay, sustain } = latched.amp;
-        const progress = decay > 0 ? Math.min(1, (time - attackEnd) / decay) : 1;
-        return progress < 1 ? 1 + (sustain - 1) * progress : sustain;
+        return cornersAfter(envelope, after, releaseStart);
     }
 
     function envelopeLevel(time: number): number {
@@ -140,10 +175,10 @@ export function createBuiltinSynthVoiceStages({
             return 0;
         }
         if (time <= releaseStart) {
-            return heldLevel(time);
+            return heldLevel(heldEnvelope(), time);
         }
         const progress = release !== null && release > 0 ? (time - releaseStart) / release : 1;
-        return heldLevel(releaseStart) * Math.max(0, 1 - progress);
+        return heldLevel(heldEnvelope(), releaseStart) * Math.max(0, 1 - progress);
     }
 
     return {
@@ -154,6 +189,7 @@ export function createBuiltinSynthVoiceStages({
         latchStages,
         edges: () => stageEdges({ latched, startTime, releaseStart, velocity, vibratoDelay }),
         envelopeLevel,
+        heldCorners,
         filterAttackEnd: () => startTime + (latched.attack ?? 0),
         filterDecay: () => latched.filterDecay,
         vibratoStart: () => startTime + velocityAttack(latched.attack ?? 0, velocity) + vibratoDelay,

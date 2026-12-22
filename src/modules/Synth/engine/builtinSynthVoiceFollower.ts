@@ -12,7 +12,6 @@ import {
 import {
     type BuiltinSynthRead,
     createBuiltinSynthVoiceStages,
-    DEFAULT_VIBRATO_DELAY_SECONDS,
     SAME_POINT_SECONDS,
 } from './createBuiltinSynthVoiceStages';
 import { createBuiltinSynthVoiceValues } from './createBuiltinSynthVoiceValues';
@@ -54,16 +53,15 @@ function createFollowerParts({
     onReleaseLatched,
     now,
 }: CreateBuiltinSynthVoiceFollowerInput) {
-    const vibratoDelay = params.vibratoDelay ?? DEFAULT_VIBRATO_DELAY_SECONDS;
     const stages = createBuiltinSynthVoiceStages({
         targets,
         startTime,
         duration,
         velocity,
-        vibratoDelay,
+        vibratoDelay: params.vibratoDelay,
         onReleaseLatched,
     });
-    const voiceValue = createBuiltinSynthVoiceValues({
+    const { targetValue, heldEnvelopeCorners } = createBuiltinSynthVoiceValues({
         stages,
         params,
         startTime,
@@ -72,15 +70,15 @@ function createFollowerParts({
         frequency,
         pressure,
     });
-    const writer = createBuiltinSynthVoiceWriter({ targets, stages, now });
-    return { stages, voiceValue, writer };
+    const writer = createBuiltinSynthVoiceWriter({ targets, stages, heldEnvelopeCorners, now });
+    return { stages, targetValue, writer };
 }
 
 export function createBuiltinSynthVoiceFollower(
     input: CreateBuiltinSynthVoiceFollowerInput
 ): BuiltinSynthVoiceFollower {
     const { followedParams, params, startTime } = input;
-    const { stages, voiceValue, writer } = createFollowerParts(input);
+    const { stages, targetValue, writer } = createFollowerParts(input);
     let previousPoint: number | null = null;
     let gridIndex = 1;
     let ended = false;
@@ -125,7 +123,7 @@ export function createBuiltinSynthVoiceFollower(
                 return false;
             }
             stages.latchStages(time, read);
-            writer.write(time, previousPoint, (target) => voiceValue(target, time, read));
+            writer.write(time, previousPoint, (target) => targetValue(target, time, read));
             previousPoint = time;
             while (startTime + gridIndex * GRID_STEP_SECONDS <= time + SAME_POINT_SECONDS) {
                 gridIndex++;

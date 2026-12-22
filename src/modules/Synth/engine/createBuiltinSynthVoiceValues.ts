@@ -28,11 +28,17 @@ type CreateBuiltinSynthVoiceValuesInput = {
 };
 
 /** The target's whole value at `time`, or null once it has nothing left to say. */
-export type BuiltinSynthVoiceValueOf = (
+type BuiltinSynthVoiceValueOf = (
     target: BuiltinSynthVoiceTarget,
     time: number,
     read: BuiltinSynthRead
 ) => number | null;
+
+type BuiltinSynthVoiceValues = {
+    targetValue: BuiltinSynthVoiceValueOf;
+    /** The envelope's value at each corner still ahead while the note is held, read as it stands at `after`. */
+    heldEnvelopeCorners: (after: number, read: BuiltinSynthRead) => { time: number; value: number }[];
+};
 
 export function createBuiltinSynthVoiceValues({
     stages,
@@ -42,7 +48,11 @@ export function createBuiltinSynthVoiceValues({
     clipGain,
     frequency,
     pressure,
-}: CreateBuiltinSynthVoiceValuesInput): BuiltinSynthVoiceValueOf {
+}: CreateBuiltinSynthVoiceValuesInput): BuiltinSynthVoiceValues {
+    function envelopeValue(level: number, time: number, read: BuiltinSynthRead): number {
+        return (velocity / MAX_MIDI_DATA_7BIT) * read('gain', time) * clipGain * level;
+    }
+
     function filterFrequency(time: number, read: BuiltinSynthRead): number {
         const cutoff = resolveBuiltinSynthFilterCutoff({
             cutoff: read('filterCutoff', time),
@@ -85,8 +95,7 @@ export function createBuiltinSynthVoiceValues({
     }
 
     const valueByTarget: Record<BuiltinSynthVoiceTarget, (time: number, read: BuiltinSynthRead) => number | null> = {
-        envelope: (time, read) =>
-            (velocity / MAX_MIDI_DATA_7BIT) * read('gain', time) * clipGain * stages.envelopeLevel(time),
+        envelope: (time, read) => envelopeValue(stages.envelopeLevel(time), time, read),
         filterFrequency,
         filterResonance: (time, read) => read('filterResonance', time),
         osc1Detune: (time, read) => read('detune', time),
@@ -101,5 +110,15 @@ export function createBuiltinSynthVoiceValues({
         vibratoDepth,
     };
 
-    return (target, time, read) => valueByTarget[target](time, read);
+    function heldEnvelopeCorners(after: number, read: BuiltinSynthRead): { time: number; value: number }[] {
+        const frozen: BuiltinSynthRead = (param) => read(param, after);
+        return stages
+            .heldCorners(after, frozen)
+            .map(({ time, level }) => ({ time, value: envelopeValue(level, time, frozen) }));
+    }
+
+    return {
+        targetValue: (target, time, read) => valueByTarget[target](time, read),
+        heldEnvelopeCorners,
+    };
 }

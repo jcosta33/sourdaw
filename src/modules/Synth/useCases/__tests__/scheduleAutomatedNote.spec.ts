@@ -508,6 +508,73 @@ describe('scheduleAutomatedNote when no further advance comes', () => {
         expect(levelAt(envelopeOf(graph), 5)).toBe(0);
     });
 
+    it.each([
+        {
+            stage: 'a note starts just before the window end',
+            params: {},
+            duration: 0.4,
+            untilTime: 0.001,
+            levels: [
+                [0.005, 0.2],
+                [0.01, 0.4],
+                [0.02, 0.3],
+                [0.03, 0.2],
+                [0.4, 0.2],
+                [0.45, 0.1],
+                [0.5, 0],
+            ],
+        },
+        {
+            stage: 'the last advance stops mid-decay',
+            params: { decay: 0.2 },
+            duration: 0.4,
+            untilTime: 0.1,
+            levels: [
+                [0.11, 0.3],
+                [0.21, 0.2],
+                [0.4, 0.2],
+                [0.45, 0.1],
+                [0.5, 0],
+            ],
+        },
+        {
+            stage: 'the note ends before its attack does',
+            params: { attack: 0.4 },
+            duration: 0.1,
+            untilTime: 0.02,
+            levels: [
+                [0.05, 0.1],
+                [0.1, 0.2],
+                [0.15, 0.1],
+                [0.2, 0],
+            ],
+        },
+    ])('plays the rest of the envelope on time when $stage', ({ params, duration, untilTime, levels }) => {
+        const { graph, advance } = playAutomated({ followed: ['gain'], params, duration });
+
+        advance({ valueAt: steady, untilTime });
+
+        for (const [time, level] of levels) {
+            expect(levelAt(envelopeOf(graph), time!), `level at ${time} s`).toBeCloseTo(level!, 9);
+        }
+    });
+
+    it('leaves no provisional event behind when the scheduler keeps up through every stage', () => {
+        const followed: BuiltinSynthAutomatableParam[] = ['attack', 'decay', 'sustain', 'release', 'gain'];
+        const lanes: ValueAt = (param, time) => (param === 'gain' ? 0.4 + time : movingStages(param, time));
+        const whole = playAutomated({ followed });
+        renderAll(whole.advance, lanes);
+        const stepped = playAutomated({ followed });
+
+        for (let slice = 1; slice <= 400; slice++) {
+            // The clock trails each slice, as a scheduler that keeps up does.
+            stepped.graph.clock.now = slice * 0.0035 - 0.01;
+            stepped.advance({ valueAt: lanes, untilTime: slice * 0.0035 });
+        }
+
+        expect(envelopeOf(stepped.graph).events).toEqual(envelopeOf(whole.graph).events);
+    });
+
     it('keeps the full sustain up to note-off when a slice ends within one step after it', () => {
         const { graph, advance } = playAutomated({ followed: ['release'] });
 
