@@ -15,6 +15,7 @@ import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { Input } from '#/components/ui/input';
 
 import { gradientSurfaces, litKeySurface, textColor, tokenColor } from '../testing/controlSurfaces';
+import { surfaceBackdrops } from '../testing/surfaceBackdrops';
 import { THEMES } from '../testing/themeTokens';
 
 const tokens = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
@@ -240,8 +241,8 @@ describe('semantic light theme', () => {
         expect(automationSource).not.toMatch(/\btext-muted-foreground\/\d+/u);
 
         const muted = readLightColor('--color-muted-foreground');
-        for (const [stop, background] of Object.entries(mainWindowStops('daw-floating-surface'))) {
-            expect(contrast(muted, background), `Automation muted text on ${stop}`).toBeGreaterThanOrEqual(4.5);
+        for (const background of surfaceBackdrops('light', 'daw-floating-surface')) {
+            expect(contrast(muted, background), `Automation muted text on ${background}`).toBeGreaterThanOrEqual(4.5);
         }
     });
 
