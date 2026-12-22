@@ -1,3 +1,5 @@
+import { sourceAtWarpedBeat, warpedBeatAtSource, type WarpMap } from '#/utils/audioWarpMap';
+
 export type WarpMarkerView = {
     id: string;
     originalBeat: number;
@@ -25,6 +27,9 @@ export type WaveformDrawing = {
     cssWidth: string;
     cssHeight: string;
     markers: WarpMarkerView[];
+    warpEnabled: boolean;
+    warpReferenceTempo: number | null;
+    sourceSeconds: number;
     strokeStyle: CanvasRenderingContext2D['strokeStyle'];
 };
 
@@ -40,6 +45,8 @@ export type PaintWaveformCanvasInput = {
     binRange: { first: number; last: number };
     windows: readonly XRange[];
     markers: readonly WarpMarkerView[];
+    warpMap?: WarpMap | null;
+    sourceSeconds?: number;
 };
 
 const VIRTUALIZE_THRESHOLD = 200;
@@ -87,10 +94,21 @@ export function dimmedRanges(windows: readonly XRange[], width: number): { x: nu
 export function visibleBinRange(
     scrollLeft: number,
     viewportWidth: number,
-    binCount: number
+    binCount: number,
+    warp?: { map: WarpMap; sourceSeconds: number; beatWidth: number } | null
 ): { first: number; last: number } {
     if (viewportWidth <= 0) {
         return { first: 0, last: binCount - 1 };
+    }
+    if (warp && warp.sourceSeconds > 0 && warp.beatWidth > 0) {
+        const minBeat = (scrollLeft - PEAK_BIN_MARGIN) / warp.beatWidth;
+        const maxBeat = (scrollLeft + viewportWidth + PEAK_BIN_MARGIN) / warp.beatWidth;
+        const minSource = sourceAtWarpedBeat(warp.map, minBeat);
+        const maxSource = sourceAtWarpedBeat(warp.map, maxBeat);
+        return {
+            first: Math.max(0, Math.floor((minSource / warp.sourceSeconds) * binCount)),
+            last: Math.min(binCount - 1, Math.ceil((maxSource / warp.sourceSeconds) * binCount)),
+        };
     }
     return {
         first: Math.max(0, Math.floor(scrollLeft) - PEAK_BIN_MARGIN),
@@ -185,7 +203,10 @@ function sameDrawParameters(previous: WaveformDrawing, current: WaveformDrawing)
         previous.beatWidth === current.beatWidth &&
         previous.scrollLeft === current.scrollLeft &&
         previous.windowsKey === current.windowsKey &&
-        previous.background === current.background
+        previous.background === current.background &&
+        previous.warpEnabled === current.warpEnabled &&
+        previous.warpReferenceTempo === current.warpReferenceTempo &&
+        previous.sourceSeconds === current.sourceSeconds
     );
 }
 
@@ -203,28 +224,34 @@ function paintWaveformPeaks(
     ctx: CanvasRenderingContext2D,
     peaks: Float32Array | null,
     binRange: { first: number; last: number },
-    midY: number
+    midY: number,
+    beatWidth: number,
+    warpMap?: WarpMap | null,
+    sourceSeconds?: number
 ): void {
-    if (!peaks || !peaks.some((v) => v > 0)) {
+    if (!peaks || binRange.first > binRange.last || !peaks.some((v) => v > 0)) {
         return;
     }
+    const useWarp = warpMap !== null && warpMap !== undefined && sourceSeconds !== undefined && sourceSeconds > 0;
+    const xForBin = (i: number): number =>
+        useWarp ? warpedBeatAtSource(warpMap, (i / peaks.length) * sourceSeconds) * beatWidth : i;
     ctx.fillStyle = 'rgba(90,150,115,0.5)';
     ctx.beginPath();
-    ctx.moveTo(binRange.first, midY);
+    ctx.moveTo(xForBin(binRange.first), midY);
     for (let i = binRange.first; i <= binRange.last; i++) {
         const peak = peaks[i];
         if (peak === undefined) {
             continue;
         }
-        ctx.lineTo(i, midY - peak * midY * 0.9);
+        ctx.lineTo(xForBin(i), midY - peak * midY * 0.9);
     }
-    ctx.lineTo(binRange.last, midY);
+    ctx.lineTo(xForBin(binRange.last), midY);
     for (let i = binRange.last; i >= binRange.first; i--) {
         const peak = peaks[i];
         if (peak === undefined) {
             continue;
         }
-        ctx.lineTo(i, midY + peak * midY * 0.9);
+        ctx.lineTo(xForBin(i), midY + peak * midY * 0.9);
     }
     ctx.closePath();
     ctx.fill();
@@ -295,6 +322,8 @@ export function paintWaveformCanvas({
     binRange,
     windows,
     markers,
+    warpMap,
+    sourceSeconds,
 }: PaintWaveformCanvasInput): void {
     ctx.fillStyle = background;
     ctx.fillRect(0, 0, width, height);
@@ -306,7 +335,7 @@ export function paintWaveformCanvas({
     ctx.lineTo(width, midY);
     ctx.stroke();
 
-    paintWaveformPeaks(ctx, peaks, binRange, midY);
+    paintWaveformPeaks(ctx, peaks, binRange, midY, beatWidth, warpMap, sourceSeconds);
     paintDimmedSpans(ctx, windows, { width, height });
     paintBeatGrid(ctx, { width, height, beatWidth });
     paintWarpMarkers(ctx, markers, { width, height, beatWidth });

@@ -735,6 +735,54 @@ describe('ElasticEditorPanel', () => {
                 expect(state.markers).toEqual(savedMarkers);
             });
 
+            it('moves the drawn peak x when a warp marker is moved and redraws when warp enabled toggles', () => {
+                const clip = mocks.trackStoreValue.tracks[0]?.clips[0];
+                const state = mocks.warpStates.get('c1');
+                if (!clip || !state) {
+                    throw new Error('Missing fixture clip or warp state');
+                }
+                mocks.source.seconds = 2;
+                clip.endBeat = 4;
+                const bins = Math.floor(((2 * TEMPO) / 60) * BEAT_WIDTH);
+                const peaks = new Float32Array(bins);
+                const midBin = Math.floor(bins / 2);
+                peaks[midBin] = 1;
+                mocks.waveformPeaks.set(`buf-1:${bins}`, peaks);
+                state.enabled = true;
+                state.originalTempo = TEMPO;
+                state.markers = [
+                    { id: 'm0', originalBeat: 0, warpedBeat: 0, origin: 'user' },
+                    { id: 'm1', originalBeat: 2, warpedBeat: 2, origin: 'user' },
+                    { id: 'm2', originalBeat: 4, warpedBeat: 4, origin: 'user' },
+                ];
+                const observed = observeBeatSpace();
+                const view = render(<ElasticEditorPanel />);
+                flushFrame();
+                expect(observed.peakXs.at(-1)).toBeCloseTo(2 * BEAT_WIDTH, 0);
+
+                // Move m1 from warpedBeat 2 to 3 -> peak moves from 80 to 120.
+                observed.peakXs.length = 0;
+                mocks.warpStates.set('c1', {
+                    ...state,
+                    markers: [
+                        { id: 'm0', originalBeat: 0, warpedBeat: 0, origin: 'user' },
+                        { id: 'm1', originalBeat: 2, warpedBeat: 3, origin: 'user' },
+                        { id: 'm2', originalBeat: 4, warpedBeat: 4, origin: 'user' },
+                    ],
+                });
+                view.rerender(<ElasticEditorPanel />);
+                flushFrame();
+                expect(observed.peakXs.at(-1)).toBeCloseTo(3 * BEAT_WIDTH, 0);
+
+                // Toggle enabled off with identical markers -> must redraw back to linear x = 80.
+                observed.peakXs.length = 0;
+                const movedState = mocks.warpStates.get('c1')!;
+                mocks.warpStates.set('c1', { ...movedState, enabled: false });
+                view.rerender(<ElasticEditorPanel />);
+                flushFrame();
+                expect(observed.peakXs.at(-1)).toBeCloseTo(2 * BEAT_WIDTH, 0);
+            });
+
             it('draws a marker at the x of the waveform peak it marks for a clip with a trimmed head', () => {
                 const clip = mocks.trackStoreValue.tracks[0]?.clips[0] as
                     { endBeat: number; audioOffsetSeconds?: number } | undefined;

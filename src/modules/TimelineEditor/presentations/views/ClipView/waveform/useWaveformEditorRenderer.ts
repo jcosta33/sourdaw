@@ -1,6 +1,7 @@
 import { useEffect, type RefObject } from 'react';
 
 import { getCachedAudioBuffer, getCachedAudioBufferWaveformPeaks } from '#/modules/AudioEngine/useCases';
+import { resolveWarpMap, warpedBeatAtSource } from '#/utils/audioWarpMap';
 
 import { drawWaveform } from '../../../renderers/waveform/waveformRenderer';
 
@@ -14,21 +15,28 @@ type UseWaveformEditorRendererOptions = {
     bufferVersion: number;
     warpState: WaveformWarpState;
     beatWidth: number;
+    projectBaseTempo: number;
 };
 
 type DrawWaveformOptions = Omit<UseWaveformEditorRendererOptions, 'bufferVersion'>;
 
 const drawCurrentWaveform = (options: DrawWaveformOptions): void => {
-    const { canvasRef, containerRef, bufferId, zoom, warpState, beatWidth } = options;
+    const { canvasRef, containerRef, bufferId, zoom, warpState, beatWidth, projectBaseTempo } = options;
     const canvas = canvasRef.current;
     const container = containerRef.current;
     if (!canvas || !container) {
         return;
     }
-    const width = container.clientWidth * zoom;
+    const buffer = getCachedAudioBuffer({ bufferId });
+    const hasBuffer = buffer !== null;
+    const sourceDurationSeconds = buffer?.duration ?? 0;
+    const warpMap = hasBuffer && sourceDurationSeconds > 0 ? resolveWarpMap(warpState, projectBaseTempo) : null;
+    const baseWidth = container.clientWidth * zoom;
+    const width = warpMap
+        ? Math.max(baseWidth, Math.ceil(warpedBeatAtSource(warpMap, sourceDurationSeconds) * beatWidth))
+        : baseWidth;
     const height = container.clientHeight;
     const peaks = getCachedAudioBufferWaveformPeaks({ bufferId, numBins: Math.floor(width) });
-    const hasBuffer = getCachedAudioBuffer({ bufferId }) !== null;
     drawWaveform({
         canvas,
         width,
@@ -38,22 +46,24 @@ const drawCurrentWaveform = (options: DrawWaveformOptions): void => {
         hasBuffer,
         beatWidth,
         warpState,
+        warpMap,
+        sourceDurationSeconds,
     });
 };
 
 export const useWaveformEditorRenderer = (options: UseWaveformEditorRendererOptions): void => {
-    const { canvasRef, containerRef, bufferId, zoom, bufferVersion, warpState, beatWidth } = options;
+    const { canvasRef, containerRef, bufferId, zoom, bufferVersion, warpState, beatWidth, projectBaseTempo } = options;
     useEffect(() => {
-        drawCurrentWaveform({ canvasRef, containerRef, bufferId, zoom, warpState, beatWidth });
-    }, [bufferId, zoom, bufferVersion, warpState, beatWidth, canvasRef, containerRef]);
+        drawCurrentWaveform({ canvasRef, containerRef, bufferId, zoom, warpState, beatWidth, projectBaseTempo });
+    }, [bufferId, zoom, bufferVersion, warpState, beatWidth, projectBaseTempo, canvasRef, containerRef]);
     useEffect(() => {
         const drawCurrent = (): void => {
-            drawCurrentWaveform({ canvasRef, containerRef, bufferId, zoom, warpState, beatWidth });
+            drawCurrentWaveform({ canvasRef, containerRef, bufferId, zoom, warpState, beatWidth, projectBaseTempo });
         };
         const observer = new ResizeObserver(drawCurrent);
         if (containerRef.current) {
             observer.observe(containerRef.current);
         }
         return () => observer.disconnect();
-    }, [bufferId, zoom, warpState, beatWidth, canvasRef, containerRef]);
+    }, [bufferId, zoom, warpState, beatWidth, projectBaseTempo, canvasRef, containerRef]);
 };

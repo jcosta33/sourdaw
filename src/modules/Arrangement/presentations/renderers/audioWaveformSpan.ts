@@ -1,4 +1,15 @@
-import { resolveAudioSourceOffsetSeconds, projectAudioLoopPassSegments } from '#/utils/audioSourceTime';
+import {
+    projectAudioLoopPassAnchoredSegments,
+    projectAudioLoopPassSegments,
+    resolveAudioSourceOffsetSeconds,
+} from '#/utils/audioSourceTime';
+import {
+    resolveWarpMap,
+    sourceAtTimelineBeat,
+    timelineBeatAtSource,
+    type WarpMap,
+    type WarpMarkerLike,
+} from '#/utils/audioWarpMap';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { boundStretchRatio } from '#/utils/stretchRatioBound';
 
@@ -92,11 +103,18 @@ export type AudioWaveformOccurrence = {
     iteration: number;
     span: AudioWaveformDrawSpan;
     numBins: number;
+    warp?: {
+        map: WarpMap;
+        anchorBeat: number;
+        anchorSourceSeconds: number;
+    };
 };
 
 type CachedLayout = {
     timeline: TimelineRenderModel['sourceTimeline'];
     programme: ClipRenderModel['audioProgramme'];
+    warp: ClipRenderModel['warp'];
+    warpMarkers: readonly WarpMarkerLike[] | undefined;
     key: string;
     occurrences: readonly AudioWaveformOccurrence[];
     peakPositions: Map<string, Float64Array>;
@@ -123,6 +141,8 @@ function layoutKey(
         clip.clipStartTempo,
         clip.stretchMode,
         clip.stretchRatio,
+        clip.warp?.enabled,
+        clip.warp?.originalTempo,
         clip.loopEnabled,
         clip.loopLength,
         model.tempo,
@@ -218,6 +238,8 @@ export function getAudioWaveformOccurrences({
         cached &&
         cached.timeline === model.sourceTimeline &&
         cached.programme === clip.audioProgramme &&
+        cached.warp === clip.warp &&
+        cached.warpMarkers === clip.warp?.markers &&
         cached.key === key
     ) {
         return cached.occurrences;
@@ -235,11 +257,102 @@ export function getAudioWaveformOccurrences({
         });
         const ratio =
             source.stretchMode && source.stretchMode !== 'off' ? boundStretchRatio(source.stretchRatio ?? 1) : 1;
+        const warpMap = resolveWarpMap(source.warp, model.tempo);
         const firstIteration = Math.max(0, Math.floor((visibleStartBeat - source.startBeat) / loop.loopLengthBeats));
         const lastIteration = Math.min(
             loop.iterationCount,
             Math.ceil((visibleEndBeat - source.startBeat) / loop.loopLengthBeats)
         );
+        if (warpMap !== null) {
+            const sourceLimitSeconds = bufferLength / sampleRate;
+            for (let iteration = firstIteration; iteration < lastIteration; iteration++) {
+                const iterationStartBeat = source.startBeat + iteration * loop.loopLengthBeats;
+                const iterationEndBeat = Math.min(source.endBeat, iterationStartBeat + loop.loopLengthBeats);
+                const segments = projectAudioLoopPassAnchoredSegments({
+                    clip: source,
+                    loopLengthBeats: loop.loopLengthBeats,
+                    iterationStartBeat,
+                    iterationEndBeat,
+                    stretchRatio: 1,
+                    tempoAtClipStart: source.clipStartTempo ?? model.tempo,
+                    secondsAtBeat: timeline.secondsAtBeat,
+                });
+                for (const segment of segments) {
+                    const segmentStartBeat = iterationStartBeat + segment.startOffsetBeats;
+                    const segmentEndBeat = iterationStartBeat + segment.endOffsetBeats;
+                    const visStartBeat = Math.max(segmentStartBeat, visibleStartBeat);
+                    const visEndBeat = Math.min(segmentEndBeat, visibleEndBeat);
+                    if (visEndBeat <= visStartBeat) {
+                        continue;
+                    }
+                    const rawSourceStart = sourceAtTimelineBeat(
+                        warpMap,
+                        segment.anchorBeat,
+                        segment.anchorSourceSeconds,
+                        visStartBeat
+                    );
+                    const rawSourceEnd = sourceAtTimelineBeat(
+                        warpMap,
+                        segment.anchorBeat,
+                        segment.anchorSourceSeconds,
+                        visEndBeat
+                    );
+                    const sourceStartSeconds = Math.max(0, Math.min(sourceLimitSeconds, rawSourceStart));
+                    const sourceEndSeconds = Math.max(0, Math.min(sourceLimitSeconds, rawSourceEnd));
+                    if (sourceEndSeconds <= sourceStartSeconds) {
+                        continue;
+                    }
+                    const audibleStartBeat = Math.max(
+                        visStartBeat,
+                        timelineBeatAtSource(
+                            warpMap,
+                            segment.anchorBeat,
+                            segment.anchorSourceSeconds,
+                            sourceStartSeconds
+                        )
+                    );
+                    const audibleEndBeat = Math.min(
+                        visEndBeat,
+                        timelineBeatAtSource(warpMap, segment.anchorBeat, segment.anchorSourceSeconds, sourceEndSeconds)
+                    );
+                    if (audibleEndBeat <= audibleStartBeat) {
+                        continue;
+                    }
+                    const startSample = Math.max(0, Math.floor(sourceStartSeconds * sampleRate));
+                    const endSample = Math.min(bufferLength, Math.ceil(sourceEndSeconds * sampleRate));
+                    if (endSample <= startSample) {
+                        continue;
+                    }
+                    const numBins = Math.min(
+                        maxBins,
+                        Math.floor((audibleEndBeat - audibleStartBeat) * model.pixelsPerBeat)
+                    );
+                    if (numBins > 0) {
+                        occurrences.push({
+                            iteration: occurrences.length,
+                            span: {
+                                startSample,
+                                endSample,
+                                leadingSilenceBeats: audibleStartBeat - segmentStartBeat,
+                                audibleTimelineBeats: audibleEndBeat - audibleStartBeat,
+                                sourceStartSeconds,
+                                sourceEndSeconds,
+                                soundStartSongSeconds: timeline.secondsAtBeat(audibleStartBeat),
+                                audibleStartBeat,
+                                stretchRatio: 1,
+                            },
+                            numBins,
+                            warp: {
+                                map: warpMap,
+                                anchorBeat: segment.anchorBeat,
+                                anchorSourceSeconds: segment.anchorSourceSeconds,
+                            },
+                        });
+                    }
+                }
+            }
+            continue;
+        }
         for (let iteration = firstIteration; iteration < lastIteration; iteration++) {
             const iterationStartBeat = source.startBeat + iteration * loop.loopLengthBeats;
             const iterationEndBeat = Math.min(source.endBeat, iterationStartBeat + loop.loopLengthBeats);
@@ -288,6 +401,8 @@ export function getAudioWaveformOccurrences({
     layoutCache.set(clip, {
         timeline: model.sourceTimeline,
         programme: clip.audioProgramme,
+        warp: clip.warp,
+        warpMarkers: clip.warp?.markers,
         key,
         occurrences,
         peakPositions: new Map(),
@@ -316,12 +431,23 @@ export function getAudioWaveformPeakPositions({
     const positions = new Float64Array(binCount + 1);
     const timeline = model.sourceTimeline ?? flatSourceTimeline(60 / model.tempo);
     const span = occurrence.span;
-    for (let index = 0; index <= binCount; index++) {
-        const sourceSeconds =
-            span.sourceStartSeconds + ((span.sourceEndSeconds - span.sourceStartSeconds) * index) / binCount;
-        const songSeconds = span.soundStartSongSeconds + (sourceSeconds - span.sourceStartSeconds) / span.stretchRatio;
-        const beat = timeline.beatAtSeconds(songSeconds);
-        positions[index] = (beat - model.viewportStartBeat) * model.pixelsPerBeat;
+    if (occurrence.warp) {
+        const { map, anchorBeat, anchorSourceSeconds } = occurrence.warp;
+        for (let index = 0; index <= binCount; index++) {
+            const sourceSeconds =
+                span.sourceStartSeconds + ((span.sourceEndSeconds - span.sourceStartSeconds) * index) / binCount;
+            const beat = timelineBeatAtSource(map, anchorBeat, anchorSourceSeconds, sourceSeconds);
+            positions[index] = (beat - model.viewportStartBeat) * model.pixelsPerBeat;
+        }
+    } else {
+        for (let index = 0; index <= binCount; index++) {
+            const sourceSeconds =
+                span.sourceStartSeconds + ((span.sourceEndSeconds - span.sourceStartSeconds) * index) / binCount;
+            const songSeconds =
+                span.soundStartSongSeconds + (sourceSeconds - span.sourceStartSeconds) / span.stretchRatio;
+            const beat = timeline.beatAtSeconds(songSeconds);
+            positions[index] = (beat - model.viewportStartBeat) * model.pixelsPerBeat;
+        }
     }
     cached?.peakPositions.set(key, positions);
     return positions;
