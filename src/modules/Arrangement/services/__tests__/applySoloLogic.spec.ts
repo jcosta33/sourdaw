@@ -419,6 +419,30 @@ describe('applySoloLogic', () => {
             expect(gated).toEqual(new Set(['sibling-pad', 'unrelated']));
         });
 
+        it.each([
+            { soloMode: 'pfl' as const, folderMuted: false },
+            { soloMode: 'sip' as const, folderMuted: true },
+        ])(
+            'treats a user-muted strip between two solos as routed to the downstream one in $soloMode',
+            ({ soloMode, folderMuted }) => {
+                const tracks = [
+                    TrackDummy.create({ id: 'pad', soloed: true, outputId: 'folder' }),
+                    TrackDummy.create({ id: 'folder', kind: 'folder', outputId: 'bus', muted: true }),
+                    TrackDummy.create({ id: 'bus', kind: 'bus', soloed: true }),
+                ];
+
+                const result = applySoloLogic({
+                    tracks,
+                    soloMode,
+                    savedGains: new Map(),
+                    liveStripTrackIds: new Set(['pad', 'folder', 'bus']),
+                });
+
+                expect(result.actions).toContainEqual({ type: 'setMute', trackId: 'folder', muted: folderMuted });
+                expect(result.soloGatedTrackIds).toEqual(new Set());
+            }
+        );
+
         it('stops at a disabled downstream strip and opens nothing past it', () => {
             const { mutes, gated } = planFor(chainTracks({ folderDisabled: true }), 'sip');
 

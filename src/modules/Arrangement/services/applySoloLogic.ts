@@ -136,14 +136,17 @@ export function applySoloLogic({
             continue;
         }
 
-        // Solo-safe strips, and the strips a soloed one plays through, stay
-        // open with only the user's own mute in force.
-        if (track.soloSafe || (!track.soloed && playedThroughBySolos.has(track.id))) {
+        const routedToSoloed = isRoutedToSoloedTrack(track, tracks, liveStripTrackIds);
+        // A strip routed into a soloed one follows that rule below, even when
+        // another solo also plays through it.
+        const onlyPlayedThroughBySolo = !track.soloed && !routedToSoloed && playedThroughBySolos.has(track.id);
+
+        // Solo-safe strips, and those only played through, stay open with only
+        // the user's own mute in force.
+        if (track.soloSafe || onlyPlayedThroughBySolo) {
             actions.push({ type: 'setMute', trackId: track.id, muted: track.muted });
             continue;
         }
-
-        const routedToSoloed = isRoutedToSoloedTrack(track, tracks, liveStripTrackIds);
 
         if (soloMode === 'pfl' && track.soloed) {
             if (!nextSavedGains.has(track.id)) {
@@ -159,7 +162,7 @@ export function applySoloLogic({
         }
 
         // Disabled tracks returned above as gated regardless of solo; solo-safe
-        // and downstream-of-solo strips returned above; soloed strips are
+        // and only-played-through strips returned above; soloed strips are
         // audible; everything else that solo is silencing is gated.
         if (!track.soloed && !routedToSoloed) {
             soloGatedTrackIds.add(track.id);
