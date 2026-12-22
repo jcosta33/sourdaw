@@ -444,11 +444,13 @@ describe('Confirm after a save', () => {
             status: 'reapproval_required',
         });
         expect(chatStore.value?.messages[0]?.content).toContain(planned);
+        expect(chatStore.value?.messages[0]?.content).toContain('Review and confirm again');
 
         await expect(confirmPendingChatActions({ confirmationId: CONFIRMATION_ID })).resolves.toEqual({
             status: 'executed',
         });
         expect(chatStore.value?.messages[0]?.content).toContain(planned);
+        expect(chatStore.value?.messages[0]?.content).not.toContain('Review and confirm again');
         expect(chordTrackStore.value?.events).toMatchObject([{ beat: 8, root: 0, quality: 'major' }]);
     });
 
