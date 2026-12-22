@@ -21,30 +21,51 @@ function validateWavShape(buffer: ExportAudioSource, bitDepth: number, blockAlig
     }
 }
 
-function buildWavHeader(
-    bitDepth: 16 | 24 | 32,
-    channels: number,
-    sampleRate: number,
-    blockAlign: number,
-    dataLength: number
-): Uint8Array {
+/**
+ * Float is a non-PCM format, so its `fmt ` carries a zero cbSize and a `fact` chunk follows it.
+ * An odd-sized `data` body takes one pad byte, which the RIFF size counts and the data size does not.
+ */
+function planWavLayout(bitDepth: 16 | 24 | 32, dataLength: number) {
     const fmtSize = bitDepth === 32 ? 18 : 16;
-    const header = new Uint8Array(28 + fmtSize);
+    const factChunkLength = bitDepth === 32 ? 12 : 0;
+    // RIFF/WAVE (12), the `fmt ` chunk, the `fact` chunk and the `data` chunk header (8).
+    const headerLength = 12 + 8 + fmtSize + factChunkLength + 8;
+    const padLength = dataLength % 2;
+    return { fmtSize, factChunkLength, headerLength, padLength, totalLength: headerLength + dataLength + padLength };
+}
+
+function buildWavHeader(input: {
+    bitDepth: 16 | 24 | 32;
+    channels: number;
+    sampleRate: number;
+    frames: number;
+    dataLength: number;
+    layout: ReturnType<typeof planWavLayout>;
+}): Uint8Array {
+    const { bitDepth, channels, sampleRate, frames, dataLength, layout } = input;
+    const blockAlign = (channels * bitDepth) / 8;
+    const header = new Uint8Array(layout.headerLength);
     const view = new DataView(header.buffer);
     const text = (offset: number, value: string) => header.set(new TextEncoder().encode(value), offset);
     text(0, 'RIFF');
-    view.setUint32(4, header.length + dataLength - 8, true);
+    view.setUint32(4, layout.totalLength - 8, true);
     text(8, 'WAVE');
     text(12, 'fmt ');
-    view.setUint32(16, fmtSize, true);
+    view.setUint32(16, layout.fmtSize, true);
     view.setUint16(20, bitDepth === 32 ? 3 : 1, true);
     view.setUint16(22, channels, true);
     view.setUint32(24, sampleRate, true);
     view.setUint32(28, sampleRate * blockAlign, true);
     view.setUint16(32, blockAlign, true);
     view.setUint16(34, bitDepth, true);
-    text(20 + fmtSize, 'data');
-    view.setUint32(24 + fmtSize, dataLength, true);
+    if (layout.factChunkLength > 0) {
+        const factOffset = 20 + layout.fmtSize;
+        text(factOffset, 'fact');
+        view.setUint32(factOffset + 4, 4, true);
+        view.setUint32(factOffset + 8, frames, true);
+    }
+    text(layout.headerLength - 8, 'data');
+    view.setUint32(layout.headerLength - 4, dataLength, true);
     return header;
 }
 
@@ -99,8 +120,8 @@ export async function audioBufferToWav(
     const bytesPerSample = bitDepth / 8;
     const blockAlign = buffer.numberOfChannels * bytesPerSample;
     const dataLength = buffer.length * blockAlign;
-    const totalLength = 28 + (bitDepth === 32 ? 18 : 16) + dataLength;
-    validateWavShape(buffer, bitDepth, blockAlign, totalLength);
+    const layout = planWavLayout(bitDepth, dataLength);
+    validateWavShape(buffer, bitDepth, blockAlign, layout.totalLength);
     const chunks: Uint8Array[] = [];
     const destination = writer ?? {
         write: (bytes: Uint8Array) => {
@@ -109,7 +130,14 @@ export async function audioBufferToWav(
         },
     };
     destination.checkCancelled?.();
-    const header = buildWavHeader(bitDepth, buffer.numberOfChannels, buffer.sampleRate, blockAlign, dataLength);
+    const header = buildWavHeader({
+        bitDepth,
+        channels: buffer.numberOfChannels,
+        sampleRate: buffer.sampleRate,
+        frames: buffer.length,
+        dataLength,
+        layout,
+    });
     const pcm = createPcmBlockReader({ source: buffer, bitDepth, dither });
     await destination.write(header);
     for (let start = 0; start < buffer.length; start += 4096) {
@@ -122,9 +150,13 @@ export async function audioBufferToWav(
         }
     }
     destination.checkCancelled?.();
+    if (layout.padLength > 0) {
+        await destination.write(new Uint8Array(layout.padLength));
+        destination.checkCancelled?.();
+    }
     onProgress?.(1);
     if (!writer) {
-        const result = new Uint8Array(totalLength);
+        const result = new Uint8Array(layout.totalLength);
         let offset = 0;
         for (const bytes of chunks) {
             result.set(bytes, offset);

@@ -94,16 +94,16 @@ export function createPcmBlockReader(input: {
             const channels = readExportPcmBlock({ source, start, length }).slice(0, channelCount);
             const output = channels.map((channel, index) => {
                 const values = bitDepth === 32 ? new Float32Array(length) : new Int32Array(length);
-                const negativeScale = 2 ** (bitDepth - 1);
-                const positiveScale = negativeScale - 1;
+                // Readers decode code / 2^(b-1), so one scale serves both signs; only +1.0 clamps.
+                const fullScale = 2 ** (bitDepth - 1);
+                const maxCode = fullScale - 1;
                 for (let frame = 0; frame < length; frame++) {
                     const sample = sanitize(channel[frame]! * sourceGain * gain);
                     if (bitDepth === 32) {
                         values[frame] = sample;
                     } else {
                         const noise = dither.mode === 'none' ? 0 : uniform(states[index]!) - uniform(states[index]!);
-                        const scaled = sample < 0 ? sample * negativeScale : sample * positiveScale;
-                        values[frame] = Math.max(-negativeScale, Math.min(positiveScale, Math.round(scaled + noise)));
+                        values[frame] = Math.max(-fullScale, Math.min(maxCode, Math.round(sample * fullScale + noise)));
                     }
                 }
                 return values;

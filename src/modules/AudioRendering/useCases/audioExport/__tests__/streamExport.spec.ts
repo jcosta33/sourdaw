@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -682,6 +683,48 @@ describe('WAV loudness reports in the browser archive', () => {
         expectReportDescribes(entries['Kick.wav.loudness.json']!, entries['Kick.wav']!, 'Kick.wav', 'track-kick');
         expectReportDescribes(entries['Snare.wav.loudness.json']!, entries['Snare.wav']!, 'Snare.wav', 'track-snare');
         expect(output.reportedFiles()).toBe(2);
+    });
+
+    it('reports a 32-bit float stem whose WAV carries a fact chunk', async () => {
+        const sink = browserOutput();
+        const output = await streamExport({
+            targets: wavReportTargets({ bitDepth: 32 }),
+            destination: zipDestination,
+            checkCancelled: () => {},
+            includeWavLoudnessReports: true,
+            exportMode: 'stems',
+        });
+        await output.writeAudio({
+            source: reportStem(11),
+            name: 'Kick',
+            stemId: 'track-kick',
+            onProgress: () => {},
+            onLimited: () => {},
+        });
+        await output.commit(() => {});
+        const entries = unzipSync(joinBytes(sink.chunks));
+        const wav = entries['Kick.wav']!;
+        const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+        const id = (offset: number) => new TextDecoder().decode(wav.subarray(offset, offset + 4));
+        // RIFF header, 18-byte fmt chunk, then the fact chunk and data.
+        expect([id(38), view.getUint32(42, true), view.getUint32(46, true), id(50)]).toEqual([
+            'fact',
+            4,
+            48011,
+            'data',
+        ]);
+        const report: unknown = JSON.parse(new TextDecoder().decode(entries['Kick.wav.loudness.json']));
+        expect(report).toMatchObject({
+            stemId: 'track-kick',
+            wav: {
+                encoding: 'IEEE_FLOAT',
+                bitDepth: 32,
+                frames: 48011,
+                bytes: wav.length,
+                md5: createHash('md5').update(wav).digest('hex'),
+            },
+        });
+        expect(output.reportedFiles()).toBe(1);
     });
 
     it.each([
