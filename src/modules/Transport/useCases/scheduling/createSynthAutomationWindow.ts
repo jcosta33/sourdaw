@@ -9,8 +9,6 @@ import { type automationStore } from '#/modules/Automation/stores';
 import { getAutomationValueAtBeat, isRecordingAutomation } from '#/modules/Automation/useCases';
 import { type BuiltinSynthAutomation, projectBuiltinSynthAutomation } from '#/utils/builtinSynthAutomation';
 
-import { BEAT_EPSILON } from '../../models/TempoMap';
-
 import {
     clampToDeclaredParameterRange,
     deviceAcceptsAutomationParameter,
@@ -111,8 +109,9 @@ export function createSynthAutomationWindow({
         let read: { time: number; beat: number } | undefined;
         return (param, time) => {
             if (read?.time !== time) {
-                // The epsilon counts a point on the note's own beat despite the round trip through seconds.
-                read = { time, beat: Math.max(fromBeat, beatAtFrame(time * sampleRate)) + BEAT_EPSILON };
+                // `beatToSamples` rounds a beat to a whole sample, so the inverse can land up to half a sample
+                // before that beat. Reading half a sample later counts a point on the note's own beat.
+                read = { time, beat: Math.max(fromBeat, beatAtFrame(time * sampleRate + 0.5)) };
             }
             return projection.valueAtBeat(param, read.beat);
         };

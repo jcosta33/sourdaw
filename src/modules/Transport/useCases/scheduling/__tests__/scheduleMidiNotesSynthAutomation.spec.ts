@@ -126,13 +126,13 @@ function makeSource() {
     return { ...makeNode(), start: () => {}, stop: () => {}, onended: null as null | (() => void) };
 }
 
-function makeGraph() {
+function makeGraph(sampleRate = 48_000) {
     const filters: { outputs: unknown[]; frequency: FakeParam; Q: FakeParam }[] = [];
     const oscillators: { outputs: unknown[]; frequency: FakeParam; detune: FakeParam }[] = [];
     const bufferSources: { outputs: unknown[] }[] = [];
     const panners: { pan: FakeParam }[] = [];
     const ctx = {
-        sampleRate: 48_000,
+        sampleRate,
         get currentTime() {
             return now;
         },
@@ -781,6 +781,87 @@ describe('scheduleMidiNotes with automation on the built-in synth', () => {
             expect(high).not.toEqual(low);
         }
     );
+});
+
+describe('scheduleMidiNotes reading a lane step on a beat a note turns on', () => {
+    /** One window over beats 0 to 8, long enough to write a note's whole envelope. */
+    async function playAtTempo(tempo: number): Promise<void> {
+        await scheduleMidiNotes(0, 8, 0, new Set<string>(), [], { ...defaultTransportState, tempo }, tempo);
+    }
+
+    function stepLane(parameterId: string, stepBeat: number, before: number, after: number) {
+        return lane({
+            parameterId: `synth-1:${parameterId}`,
+            points: [
+                { beat: 0, value: before, curve: 'step', tension: 0 },
+                { beat: stepBeat, value: after, curve: 'linear', tension: 0 },
+            ],
+            minValue: 0,
+            maxValue: 20_000,
+        });
+    }
+
+    // At 140 BPM and 48 kHz beat 1 is 20 571.43 samples, so the note sits 0.43 of a sample early.
+    const beatOneSeconds = 20_571 / 48_000;
+
+    it('runs the whole attack on a value that steps on the note beat', async () => {
+        setNotes(note('stepped', 1, 2));
+        setLanes(stepLane('attack', 1, 0.01, 0.4));
+
+        await playAtTempo(140);
+
+        // Velocity 127 halves the attack, so the stored gain of 0.3 is reached 0.2 s after the start.
+        const attack = envelopeOf().events.filter((event) => event.time <= beatOneSeconds + 0.2 + 1e-9);
+        expect(attack.at(-1)!.value).toBeCloseTo(0.3, 9);
+        for (const event of attack) {
+            expect(event.value, `level at ${event.time} s`).toBeCloseTo((0.3 * (event.time - beatOneSeconds)) / 0.2, 9);
+        }
+    });
+
+    it('takes a release that steps on the note-off beat', async () => {
+        setNotes(note('short', 0, 1));
+        setLanes(stepLane('release', 1, 0.1, 1));
+
+        await playAtTempo(140);
+
+        expect(lastEvent(envelopeOf())).toMatchObject({ value: 0, time: expect.closeTo(beatOneSeconds + 1, 9) });
+    });
+
+    const stepPlacements = [
+        { placement: 'on the note beat', stepBeat: 1, atNoteStart: 4000 },
+        { placement: '0.01 beat after the note beat', stepBeat: 1.01, atNoteStart: 1000 },
+    ];
+    const clocks = [97, 120, 133.7, 140, 174].flatMap((tempo) =>
+        [44_100, 48_000].flatMap((sampleRate) =>
+            [0, 0.0123].map((delay) => ({ tempo, sampleRate, delay, changes: [] as unknown[] }))
+        )
+    );
+    const rampedClock = {
+        tempo: 100,
+        sampleRate: 48_000,
+        delay: 0,
+        changes: [
+            { id: 'a', beat: 0, tempo: 100, curve: 'linear' },
+            { id: 'b', beat: 2, tempo: 163, curve: 'instant' },
+        ],
+    };
+
+    describe.each(stepPlacements)('a step $placement', ({ stepBeat, atNoteStart }) => {
+        it.each([...clocks, rampedClock])(
+            `opens the note on ${atNoteStart} at $tempo BPM, $sampleRate Hz, delay $delay s, changes $changes.length`,
+            async ({ tempo, sampleRate, delay, changes }) => {
+                graph = makeGraph(sampleRate);
+                compensation = delay;
+                (tempoMapStore as { value: unknown }).value = { changes };
+                setNotes(note('stepped', 1, 2));
+                setLanes(stepLane('filterCutoff', stepBeat, 1000, 4000));
+
+                await playAtTempo(tempo);
+
+                expect(cutoffOf().events[0]!.value).toBeCloseTo(atNoteStart, 6);
+            }
+        );
+    });
 });
 
 describe('scheduleMidiNotes with no automation driving the built-in synth', () => {
