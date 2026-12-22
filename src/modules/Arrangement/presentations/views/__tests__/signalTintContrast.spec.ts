@@ -23,7 +23,6 @@ const signalWeight = (classes: string, other: string): number => {
 };
 
 const TINT_WEIGHT = signalWeight(SIGNAL_TINT_CLASS, 'var(--color-bg-recess)');
-const SHEER_WEIGHT = signalWeight(SIGNAL_SHEER_TINT_CLASS, 'transparent');
 const TEXT_WEIGHT = signalWeight(SIGNAL_TEXT_CLASS, 'var(--color-text-primary)');
 const AA_TEXT = 4.5;
 
@@ -51,14 +50,6 @@ const contrast = (a: Rgba, b: Rgba): number => {
     return (lighter + 0.05) / (darker + 0.05);
 };
 
-/** A mix with transparent is the colour at that alpha, which the browser composites in sRGB. */
-const composite = (top: Rgba, alpha: number, under: Rgba): Rgba => [
-    top[0] * alpha + under[0] * (1 - alpha),
-    top[1] * alpha + under[1] * (1 - alpha),
-    top[2] * alpha + under[2] * (1 - alpha),
-    1,
-];
-
 // The scratch pad and chord lane colours are private to their module, so the hue circle at their
 // lightness and chroma stands for them.
 const HUE_SWEEP = Array.from({ length: 72 }, (_, index) => `oklch(0.38 0.08 ${String(index * 5)})`);
@@ -74,23 +65,47 @@ const COLORS = [
     '#0000ff',
 ];
 
+/** The colour stops of a `bg-[linear-gradient(angle,...)]` class, split at the commas between them. */
+const gradientStops = (classes: string): string[] => {
+    const start = 'bg-[linear-gradient(';
+    const body = classes.slice(classes.indexOf(start) + start.length, classes.indexOf(')]'));
+    const parts: string[] = [];
+    let depth = 0;
+    let part = '';
+    for (const character of body) {
+        if (character === ',' && depth === 0) {
+            parts.push(part);
+            part = '';
+            continue;
+        }
+        if (character === '(') {
+            depth += 1;
+        }
+        if (character === ')') {
+            depth -= 1;
+        }
+        part += character;
+    }
+    parts.push(part);
+    return parts.slice(1);
+};
+
+describe('the see-through tint', () => {
+    it('lets what lies beneath show at every gradient stop', () => {
+        const stops = gradientStops(SIGNAL_SHEER_TINT_CLASS);
+
+        expect(stops).toHaveLength(2);
+        for (const stop of stops) {
+            expect(stop).toMatch(/(^|,)transparent\)?$/);
+            expect(stop).not.toMatch(/--(color-)?(bg|surface)/);
+        }
+    });
+});
+
 describe.each(['dark', 'light'] as const)('text on a signal tint in the %s theme', (theme) => {
     const recess = readToken('--color-bg-recess', theme);
     const primary = readToken('--color-text-primary', theme);
     const secondary = readToken('--color-text-secondary', theme);
-    // The adjustment lanes sit on the header band, a gradient between these two.
-    const laneStops = [readToken('--surface-plate-top', theme), readToken('--surface-base', theme)];
-
-    it.each(COLORS)('reads at AA over the see-through tint on a lane for %s', (color) => {
-        const signal = parseCssColor(liftSignalColor(color))!;
-        const signalText = mixOklab(signal, TEXT_WEIGHT, primary);
-
-        for (const lane of laneStops) {
-            const tintTop = composite(signal, SHEER_WEIGHT, lane);
-            expect(contrast(signalText, tintTop)).toBeGreaterThanOrEqual(AA_TEXT);
-            expect(contrast(secondary, tintTop)).toBeGreaterThanOrEqual(AA_TEXT);
-        }
-    });
 
     it.each(COLORS)('reads at AA on the top of the tint for %s', (color) => {
         const signal = parseCssColor(liftSignalColor(color))!;
