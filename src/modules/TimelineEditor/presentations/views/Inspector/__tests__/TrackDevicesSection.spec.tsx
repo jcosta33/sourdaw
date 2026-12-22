@@ -592,6 +592,26 @@ describe('TrackDevicesSection', () => {
         expect(screen.getByLabelText('Retry Big Reverb')).toHaveAccessibleDescription(message);
     });
 
+    it('dims the parts of a failed slot around its reason, not the reason', () => {
+        const message = 'Big Reverb stopped responding';
+        mockGetPlatformCapabilities.mockReturnValue({ hasNativePlugins: true });
+        mockActivationState.mockReturnValue({
+            byInstanceId: { 'missing-instance': { status: 'error', message } },
+        });
+
+        render(
+            <TrackDevicesSection
+                track={externalPluginTrack('path-hash', 'missing-instance', 'Big Reverb')}
+                onSelectDevice={mockOnSelectDevice}
+            />
+        );
+
+        expect(screen.getByText(message).closest('.opacity-50')).toBeNull();
+        expect(screen.getByText('Big Reverb').closest('.opacity-50')).not.toBeNull();
+        expect(screen.getByText('Unavailable').closest('.opacity-50')).not.toBeNull();
+        expect(screen.getByLabelText('Retry Big Reverb').closest('.opacity-50')).not.toBeNull();
+    });
+
     it('shows only that a failed slot is unavailable when the failure recorded no reason', () => {
         mockGetPlatformCapabilities.mockReturnValue({ hasNativePlugins: true });
         mockActivationState.mockReturnValue({ byInstanceId: { 'silent-instance': { status: 'error' } } });

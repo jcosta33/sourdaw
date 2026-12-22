@@ -116,6 +116,18 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
         })
     );
 
+    // Opacity cannot be undone by a child, so a dimmed slot that has something to say
+    // dims the parts around its message and leaves the message at full strength.
+    const slotDimming = (device: (typeof track.devices)[number]): { card?: string; part?: string } => {
+        if (!device.bypassed && !unavailableExternalDeviceIds.has(device.id)) {
+            return {};
+        }
+        if (externalDeviceActivationMessages.has(device.id)) {
+            return { part: 'opacity-50' };
+        }
+        return { card: 'opacity-50' };
+    };
+
     // Every external-plugin device that has an instance id. Having an id does not mean
     // the host holds the instance; each derivation below narrows by the status it needs.
     const externalDeviceEditors = track.devices.flatMap((device) =>
@@ -351,7 +363,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                             }
                             className={cn(
                                 'flex min-w-0 items-center justify-between cursor-grab active:cursor-grabbing',
-                                device.bypassed || unavailableExternalDeviceIds.has(device.id) ? 'opacity-50' : ''
+                                slotDimming(device).card
                             )}
                             onClick={(event) => {
                                 const descriptor = getPluginById(device.type);
@@ -392,7 +404,10 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                         >
                             <Row gap={1.5} className="min-w-0 pr-2">
                                 <span
-                                    className="text-[10px] text-muted-foreground/50 select-none shrink-0"
+                                    className={cn(
+                                        'text-[10px] text-muted-foreground/50 select-none shrink-0',
+                                        slotDimming(device).part
+                                    )}
                                     aria-hidden="true"
                                 >
                                     <Stack gap={0.5}>
@@ -402,9 +417,23 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                     </Stack>
                                 </span>
                                 <div className="min-w-0">
-                                    <span className="text-xs text-foreground font-medium truncate">{device.name}</span>
+                                    <span
+                                        className={cn(
+                                            'text-xs text-foreground font-medium truncate',
+                                            slotDimming(device).part
+                                        )}
+                                    >
+                                        {device.name}
+                                    </span>
                                     {unavailableExternalDeviceIds.has(device.id) ? (
-                                        <span className="block text-[9px] text-muted-foreground">Unavailable</span>
+                                        <span
+                                            className={cn(
+                                                'block text-[9px] text-muted-foreground',
+                                                slotDimming(device).part
+                                            )}
+                                        >
+                                            Unavailable
+                                        </span>
                                     ) : null}
                                     {externalDeviceActivationMessages.has(device.id) ? (
                                         <span
@@ -417,7 +446,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                     ) : null}
                                 </div>
                             </Row>
-                            <Row gap={0.5} shrink={false}>
+                            <Row gap={0.5} shrink={false} className={slotDimming(device).part}>
                                 <Button
                                     variant="ghost"
                                     size="icon-xs"

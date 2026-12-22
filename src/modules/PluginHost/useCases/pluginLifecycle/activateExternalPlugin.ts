@@ -354,7 +354,7 @@ function retainUnpublishedLoad(
 }
 
 function settleLoadFailure(
-    { pluginId, instanceId, reloadIdentity }: ActivateExternalPluginInput,
+    { pluginId, pluginName, instanceId, reloadIdentity }: ActivateExternalPluginInput,
     attempt: ActivationAttempt,
     error: unknown,
     reason: string = failureText(error)
@@ -368,9 +368,9 @@ function settleLoadFailure(
     if (holdsInstance) {
         // A still-owned slot needs a load error if rebuild cleanup also fails.
         dropUnpublishedLoad(instanceId);
-        setActivationStatus(instanceId, 'error', reason);
+        setActivationStatus(instanceId, 'error', activationFailureMessage(pluginName, reason));
     }
-    logger.warn(`Failed to load external plugin ${pluginId} for instance ${instanceId}: ${reason}`, error);
+    logger.warn(`Failed to load external plugin ${pluginId} for instance ${instanceId}: ${failureText(error)}`, error);
     if (holdsInstance && attempt.epoch !== externalPluginActivationEpoch.current) {
         attempt.leftOnInstance = { left: 'unpublished-load', load: null };
         return SUPERSEDED_LOAD;

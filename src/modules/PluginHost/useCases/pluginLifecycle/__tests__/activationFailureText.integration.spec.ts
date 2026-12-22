@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { ScannedPluginDummy } from '../../../__tests__/ScannedPluginDummy';
@@ -10,6 +13,7 @@ import { activateExternalPlugin } from '../activateExternalPlugin';
 import { clearExternalPluginRestoreFailure } from '../clearExternalPluginRestoreFailure';
 import { clearLoadedExternalPlugins } from '../clearLoadedExternalPlugins';
 import { failUnresponsiveExternalPlugins } from '../failUnresponsiveExternalPlugins';
+import { isUnrecordedPluginFailure } from '../isUnrecordedPluginFailure';
 
 const mocks = vi.hoisted(() => ({
     warn: vi.fn<(...args: unknown[]) => void>(),
@@ -45,15 +49,20 @@ function installBridge({ load, restore }: { load?: Error; restore?: Error }): vo
     });
 }
 
-function activate(stateChunk?: string) {
-    return activateExternalPlugin({
-        pluginId: 'path-hash-old',
-        portableId: 'clap:com.vendor.reverb',
-        pluginName: 'Big Reverb',
-        instanceId: INSTANCE,
-        stateChunk,
-    });
+const IDENTITY = { portableId: 'clap:com.vendor.reverb', pluginName: 'Big Reverb' };
+
+function activate(stateChunk?: string, identity: { portableId?: string; pluginName?: string } = IDENTITY) {
+    return activateExternalPlugin({ pluginId: 'path-hash-old', ...identity, instanceId: INSTANCE, stateChunk });
 }
+
+/** The native host's refusal for a plugin it holds no record of, as `plugins.rs` words it. */
+function unrecorded(pluginId: string): string {
+    return `Plugin ${pluginId} is not in the plugin registry and no scanned location is recorded for it. Scan the folder it is installed in to add it.`;
+}
+
+const KEPT_AND_SCAN = 'Its settings are kept in the project. Install it and scan plugin folders.';
+const UNRESPONSIVE = 'plugin-unresponsive: Plugin stopped responding';
+const UNRESPONSIVE_TEXT = 'Big Reverb stopped responding; it is silent until it answers again or is reloaded.';
 
 function slotMessage(): string | undefined {
     return externalPluginActivationStore.value?.byInstanceId[INSTANCE]?.message;
@@ -86,6 +95,61 @@ describe('the text a failed activation shows on its slot', () => {
                 'Install it and scan plugin folders. Plugin com.vendor.reverb is not in the plugin registry.'
         );
         expect(loggedCauses()).toContain(refusal.message);
+    });
+
+    it('leaves the saved path id off the slot when the host has no record of the plugin', async () => {
+        const refusal = refusedByHost('load_plugin', unrecorded('path-hash-old'));
+        installBridge({ load: refusal });
+
+        await activate(undefined, { pluginName: 'Big Reverb' });
+
+        expect(slotMessage()).toBe(`Big Reverb is not among the scanned plugins. ${KEPT_AND_SCAN}`);
+        expect(mocks.warn).toHaveBeenCalledWith(
+            expect.stringContaining(unrecorded('path-hash-old')),
+            expect.anything()
+        );
+        expect(loggedCauses()).toContain(refusal.message);
+    });
+
+    it('leaves the descriptor id off the slot when the host has no record of the plugin', async () => {
+        installBridge({ load: refusedByHost('load_plugin', unrecorded('com.vendor.reverb')) });
+
+        await activate();
+
+        expect(slotMessage()).toBe(`Big Reverb (CLAP) is not among the scanned plugins. ${KEPT_AND_SCAN}`);
+    });
+
+    it('does not call a missing plugin with no device name by its saved id', async () => {
+        installBridge({ load: refusedByHost('load_plugin', unrecorded('path-hash-old')) });
+
+        await activate(undefined, {});
+
+        expect(slotMessage()).toBe(`This plugin is not among the scanned plugins. ${KEPT_AND_SCAN}`);
+    });
+
+    it('recognises the wording the native host actually gives for an unrecorded plugin', () => {
+        const source = readFileSync(resolve(process.cwd(), 'crates/sourdaw-native/src/commands/plugins.rs'), 'utf8');
+        const wording = source.split('\n').find((line) => line.includes('is not in the plugin registry'));
+
+        expect(isUnrecordedPluginFailure(wording ?? '')).toBe(true);
+    });
+
+    it.each([
+        ['missing', []],
+        ['scanned', [ScannedPluginDummy.create({ id: 'path-hash-new' })]],
+    ])('says a %s plugin that stopped responding in a load did so, and logs the host’s words', async (_name, rows) => {
+        pluginScanStore.set({ ...defaultPluginScanState, scannedPlugins: rows });
+        installBridge({ load: refusedByHost('load_plugin', UNRESPONSIVE) });
+
+        const result = await activate();
+
+        expect(slotMessage()).toBe(UNRESPONSIVE_TEXT);
+        expect(result).toMatchObject({
+            status: 'failed',
+            stage: 'load',
+            reason: expect.stringContaining(UNRESPONSIVE),
+        });
+        expect(mocks.warn).toHaveBeenCalledWith(expect.stringContaining(UNRESPONSIVE), expect.anything());
     });
 
     it('shows a refused load of a scanned plugin as the host’s words alone', async () => {
