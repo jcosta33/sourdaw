@@ -18,9 +18,9 @@ describe('pluginEditorEmbeddingRefusal', () => {
         );
     });
 
-    it('says to install XWayland when no X server answered at startup', () => {
+    it('says to check XWayland when no X server could be reached at startup', () => {
         expect(pluginEditorEmbeddingRefusal('linux', 'wayland', { reason: 'no-x-server' })).toBe(
-            'Plugin editors need X11, and no X server answered when Sourdaw started. Install or enable XWayland, then restart Sourdaw.'
+            'Plugin editors need X11, and Sourdaw could not connect to an X server on this computer when it started. Check that XWayland is installed and running, then restart Sourdaw.'
         );
     });
 

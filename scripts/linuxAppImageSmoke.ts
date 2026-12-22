@@ -30,7 +30,7 @@ export const STARTUP_TIMEOUT_MS = 45_000;
 /** Read by nothing: it only has to survive the restart, spaces and non-ASCII included. */
 export const SMOKE_ARGUMENT = 'sourdaw smoke argument é';
 /** `electron/pluginEditorEmbedding.ts` says this only on Wayland after the X server probe failed. */
-export const NO_X_SERVER_REFUSAL = 'no X server answered when Sourdaw started';
+export const NO_X_SERVER_REFUSAL = 'could not connect to an X server on this computer when it started';
 /** `electron/linuxDisplayServer.ts` logs this just before it replaces the process. */
 const RESTART_LINE = '[shell] restarting on X11 so plugin editors can open';
 const X11_ARGUMENT = '--ozone-platform=x11';

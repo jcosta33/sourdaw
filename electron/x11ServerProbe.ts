@@ -31,9 +31,13 @@ type Authorization = {
 
 const NO_AUTHORIZATION: Authorization = { name: Buffer.alloc(0), data: Buffer.alloc(0) };
 
-/** The display number of a local `DISPLAY` value, or undefined for any other. */
+/**
+ * The display number of a local `DISPLAY` value Chromium can open, or undefined
+ * for any other. libxcb 1.16 and later cannot parse `unix:N`, and Chromium fails
+ * on a screen the server lacks, so only screen 0 is safe to restart for.
+ */
 const localDisplayNumber = (display: string | undefined): string | undefined =>
-    display?.match(/^(?:unix)?:(\d+)(?:\.\d+)?$/u)?.[1];
+    display?.match(/^:(\d+)(?:\.0)?$/u)?.[1];
 
 /** Linux X servers listen on the abstract name as well as on the file. */
 export const x11SocketPaths = (display: string): readonly string[] => [

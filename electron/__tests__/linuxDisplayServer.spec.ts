@@ -130,7 +130,9 @@ describe('startOnX11WhenPossible', () => {
         await expect(settle(startOnX11WhenPossible(subject.host))).resolves.toEqual({ reason: 'no-x-server' });
 
         expect(subject.execve).not.toHaveBeenCalled();
-        expect(subject.log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('no X server answered'));
+        expect(subject.log).toHaveBeenCalledExactlyOnceWith(
+            expect.stringContaining('could not connect to a local X server')
+        );
     });
 
     it.each([

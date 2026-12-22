@@ -432,7 +432,11 @@ describe('Electron main entry wiring', () => {
     };
 
     it.each([
-        { host: 'linux', ozonePlatform: 'wayland', refusal: expect.stringContaining('no X server answered') },
+        {
+            host: 'linux',
+            ozonePlatform: 'wayland',
+            refusal: expect.stringContaining('could not connect to an X server'),
+        },
         { host: 'linux', ozonePlatform: 'x11', refusal: undefined },
         { host: 'darwin', ozonePlatform: '', refusal: undefined },
         { host: 'win32', ozonePlatform: '', refusal: undefined },

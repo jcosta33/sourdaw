@@ -232,8 +232,7 @@ describe('probeX11Server', () => {
 
     it.each([
         { display: ':7', number: '7' },
-        { display: ':12.1', number: '12' },
-        { display: 'unix:0', number: '0' },
+        { display: ':12.0', number: '12' },
     ])('connects to local display $number for DISPLAY=$display', async ({ display, number }) => {
         const socketPaths = vi.fn(() => []);
 
@@ -242,16 +241,26 @@ describe('probeX11Server', () => {
         expect(socketPaths).toHaveBeenCalledExactlyOnceWith(number);
     });
 
-    it.each([undefined, '', 'studio:0', 'localhost:10.0', '10.0.0.2:0', ':', ':x', ':0.', 'unix:'])(
-        'never connects for DISPLAY=%s',
-        async (display) => {
-            const socketPaths = vi.fn(() => []);
+    it.each([
+        undefined,
+        '',
+        'studio:0',
+        'localhost:10.0',
+        '10.0.0.2:0',
+        ':',
+        ':x',
+        ':0.',
+        'unix:',
+        'unix:0',
+        ':0.1',
+        ':12.1',
+    ])('never connects for DISPLAY=%s', async (display) => {
+        const socketPaths = vi.fn(() => []);
 
-            await expect(probeX11Server({ env: { DISPLAY: display }, socketPaths })).resolves.toBe(false);
+        await expect(probeX11Server({ env: { DISPLAY: display }, socketPaths })).resolves.toBe(false);
 
-            expect(socketPaths).not.toHaveBeenCalled();
-        }
-    );
+        expect(socketPaths).not.toHaveBeenCalled();
+    });
 
     it.each([
         { match: 'this host and display', family: FAMILY_LOCAL, address: HOST, display: '7' },

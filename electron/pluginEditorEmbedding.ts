@@ -29,7 +29,7 @@ export const pluginEditorEmbeddingRefusal = (
         return userChoseRefusal(stay.platformArgument);
     }
     if (stay?.reason === 'no-x-server') {
-        return 'Plugin editors need X11, and no X server answered when Sourdaw started. Install or enable XWayland, then restart Sourdaw.';
+        return 'Plugin editors need X11, and Sourdaw could not connect to an X server on this computer when it started. Check that XWayland is installed and running, then restart Sourdaw.';
     }
     return RESTART_BY_HAND;
 };

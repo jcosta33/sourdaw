@@ -65,7 +65,7 @@ const restartOnX11 = async (host: DisplayServerHost): Promise<WaylandStay | unde
 
     try {
         if (!(await host.probe(host.env))) {
-            return stay('no-x-server', 'no X server answered');
+            return stay('no-x-server', 'could not connect to a local X server');
         }
         const { execve, execPath, argv, env } = host;
         if (execve === undefined) {
