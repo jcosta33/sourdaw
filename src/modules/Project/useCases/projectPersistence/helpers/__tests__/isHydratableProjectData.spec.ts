@@ -963,3 +963,73 @@ describe.each(['top-level', 'active saved arrangement', 'inactive saved arrangem
         });
     }
 );
+
+describe.each(['top-level', 'active saved arrangement', 'inactive saved arrangement'])(
+    'project comp region time range admission: %s',
+    (route) => {
+        function withCompRegionRange(startBeat: unknown, endBeat: unknown): unknown {
+            const takeLanes = {
+                lanes: [
+                    {
+                        id: 'take-lane',
+                        trackId: validTrack.id,
+                        takes: [
+                            {
+                                id: 'selected-take',
+                                clipId: validClip.id,
+                                name: 'Selected',
+                                startBeat: 0,
+                                endBeat: 4,
+                                selected: true,
+                            },
+                        ],
+                        activeCompRegions: [{ startBeat, endBeat, takeId: 'selected-take' }],
+                    },
+                ],
+            };
+            const data = buildValidProjectData();
+            if (route === 'top-level') {
+                return { ...data, takeLanes };
+            }
+            if (route === 'active saved arrangement') {
+                return {
+                    ...data,
+                    arrangements: [{ id: 'saved', name: 'Saved', takeLanes }],
+                    activeArrangementId: 'saved',
+                };
+            }
+            return {
+                ...data,
+                arrangements: [
+                    { id: 'first', name: 'First' },
+                    { id: 'saved', name: 'Saved', takeLanes },
+                ],
+                activeArrangementId: 'first',
+            };
+        }
+
+        it.each([
+            { startBeat: 0, endBeat: 2 },
+            { startBeat: 2, endBeat: 2 },
+            { startBeat: 0, endBeat: 0 },
+        ])('accepts comp region range from $startBeat to $endBeat', ({ startBeat, endBeat }) => {
+            expect(isHydratableProjectData(withCompRegionRange(startBeat, endBeat))).toBe(true);
+        });
+
+        it.each([
+            { startBeat: -1, endBeat: 2 },
+            { startBeat: 3, endBeat: 2 },
+            { startBeat: 0, endBeat: -1 },
+            { startBeat: -1, endBeat: -1 },
+            { startBeat: Number.NaN, endBeat: 2 },
+            { startBeat: 0, endBeat: Number.POSITIVE_INFINITY },
+            { startBeat: 0, endBeat: Number.NEGATIVE_INFINITY },
+            { startBeat: '0', endBeat: 2 },
+        ])(
+            'rejects malformed comp region range from $startBeat to $endBeat before hydration',
+            ({ startBeat, endBeat }) => {
+                expect(isHydratableProjectData(withCompRegionRange(startBeat, endBeat))).toBe(false);
+            }
+        );
+    }
+);
