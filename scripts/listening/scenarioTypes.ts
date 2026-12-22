@@ -122,8 +122,10 @@ export type ScenarioExpectation =
     // On rhythmic material, windowBeats must be a multiple of twice the pattern's repeat: each outer half
     // must hold whole repeats. A hit whose tail lasts about as long as the window can read as a step, so
     // keep the tolerance near 1 dB.
-    // A level `step` down on rhythmic material can be placed late, as the first hit after it can be louder
-    // than the tail before it, and then fails on its offset: use `change` there.
+    // A level `step` down on rhythmic material can be misplaced or read as a ramp, as the first hit after it
+    // can be louder than the tail before it: use `change` there.
+    // On tones below about 40 Hz, or strongly asymmetric waves, a level `step` needs many cycles on each
+    // side; with few, it can be misplaced by some tens of ms or confused with a ramp.
     // For `change` and `step` alike, an offset that switches on or drifts inside a window counts as sound.
     | (AutomationBase & { kind: 'step'; atBeat: number; windowBeats: number; maxOffsetMs: number })
     | (ExpectationBase & {
