@@ -30,8 +30,8 @@ const reply = (status: number, extraWords: number): Buffer => {
 type Behaviour = (socket: Socket, request: Buffer) => void;
 
 let directory = '';
-let servers: Server[] = [];
-let openSockets: Socket[] = [];
+const servers: Server[] = [];
+const openSockets: Socket[] = [];
 
 const listen = async (name: string, behaviour: Behaviour): Promise<string> => {
     const path = join(directory, name);

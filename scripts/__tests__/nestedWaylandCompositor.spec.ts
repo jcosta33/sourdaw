@@ -150,7 +150,7 @@ setInterval(() => {}, 1000);
         stdio: ['ignore', 'pipe', 'inherit'],
     });
     const collected: string[] = [];
-    child.stdout?.on('data', (chunk: Buffer) => collected.push(chunk.toString('utf8')));
+    child.stdout.on('data', (chunk: Buffer) => collected.push(chunk.toString('utf8')));
     const read = (): { pid: number; runtimeDir: string } => JSON.parse(readFileSync(report, 'utf8'));
     driverCleanups.push(() => {
         child.kill('SIGKILL');

@@ -103,8 +103,7 @@ export function verifyRestartedOnX11({ launch, spawned, browser, output }: Autom
     assert(
         flags === 1,
         failure(
-            `the browser command line holds ${X11_ARGUMENT} ${String(flags)} times, not once: ` +
-                JSON.stringify(browser.commandLine)
+            `the browser command line holds ${X11_ARGUMENT} ${String(flags)} times, not once: ${JSON.stringify(browser.commandLine)}`
         )
     );
     assert(

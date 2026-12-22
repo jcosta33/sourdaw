@@ -17,9 +17,9 @@ import {
     resolvePackagedResourcesPath,
     type AfterPackContext,
 } from '../flipElectronFuses';
+import { verifyAppImageMount } from '../linuxAppImageSmoke';
 import { capturePackagedAppOutput, packagedLaunchCommand, verifyLaunchReachedBrowser } from '../packagedAppSession';
 import { confirmsHarnessEmbedding, runThenCleanUp } from '../packagedHarnessPlugin';
-import { verifyAppImageMount } from '../linuxAppImageSmoke';
 import { directAppImageReceipt, packageReceipt, readPackagedRuntimeProvenance } from '../smokeDesktopPackage';
 
 vi.mock('@electron/fuses', async (importOriginal) => ({

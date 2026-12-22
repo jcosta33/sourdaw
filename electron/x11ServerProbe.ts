@@ -175,6 +175,7 @@ const tryServer = async (options: X11ProbeOptions, signal: AbortSignal): Promise
         } catch {
             // A name this runtime cannot connect to is one more path without a
             // server, so the next one is still tried.
+            continue;
         }
     }
     return false;
