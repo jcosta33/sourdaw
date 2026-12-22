@@ -172,6 +172,27 @@ export function fetchBranchTip(name: string, gh: Gh): string | undefined {
     return ref.target.oid;
 }
 
+/**
+ * GitHub's retained final head of a pull request, `refs/pull/<n>/head`, or undefined when GitHub has
+ * no such ref. It is read over REST: GraphQL answers null for pull refs whether or not they exist, so
+ * it cannot tell a missing ref from an unreadable one. Any failure other than a 404 propagates.
+ */
+export function fetchRetainedPullHead(number: number, gh: Gh): string | undefined {
+    let answer: string;
+    try {
+        answer = gh(['api', `repos/${REQUIRED_REPOSITORY}/git/ref/pull/${number}/head`, '--jq', '.object.sha']);
+    } catch (error) {
+        if (error instanceof Error && /\bHTTP 404\b/u.test(error.message)) {
+            return undefined;
+        }
+        throw error;
+    }
+    if (!/^[0-9a-f]{40,64}$/u.test(answer)) {
+        fail(`invalid retained head response for #${number}`);
+    }
+    return answer;
+}
+
 const ZERO_OID = '0'.repeat(40);
 const DELETE_REF_MUTATION =
     'mutation($repositoryId:ID!,$name:GitRefname!,$beforeOid:GitObjectID!,$afterOid:GitObjectID!){' +

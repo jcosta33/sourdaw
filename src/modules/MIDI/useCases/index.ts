@@ -193,6 +193,7 @@ export { projectPianoRollTakeNotes } from './midiClipData/projectPianoRollTakeNo
 export { clearPianoRollSelection } from './clearPianoRollSelection';
 export { readPianoRollSelection } from './readPianoRollSelection';
 export { setPianoRollSelection } from './setPianoRollSelection';
+export { setPianoRollGridSnap } from './setPianoRollGridSnap';
 export { getMidiTransformProtocolContract } from './getMidiTransformProtocolContract';
 export { getMidiGrooveHandlers } from './getMidiGrooveHandlers';
 
