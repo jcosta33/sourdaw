@@ -1,9 +1,10 @@
 import { logger } from '#/infra/logger/appLogger';
 
 import { createProjectId } from '../../../models/ProjectData';
-import { readNamedProjectJson } from '../../../repositories/project/readNamedProjectJson';
+import { readNamedProjectJsonOrThrow } from '../../../repositories/project/readNamedProjectJsonOrThrow';
+import { removeNamedProjectJsonByKey } from '../../../repositories/project/removeNamedProjectJsonByKey';
 import { writeNamedProjectJsonByKey } from '../../../repositories/project/writeNamedProjectJsonByKey';
-import { addToRecentProjects } from '../../recentProjects/addToRecentProjects';
+import { addDiscardableRecentProject } from '../../recentProjects/addDiscardableRecentProject';
 import { getProjectSnapshotKey } from '../getProjectSnapshotKey';
 
 import { isHydratableProjectData, type HydratableProjectData } from './isHydratableProjectData';
@@ -11,12 +12,19 @@ import { normalizeLegacyProjectData } from './normalizeLegacyProjectData';
 
 export type KeptOwnVersion =
     | { status: 'none' }
-    | { status: 'kept'; name: string; copyName: string; copyKey: string; original: HydratableProjectData }
+    | {
+          status: 'kept';
+          name: string;
+          copyName: string;
+          copyKey: string;
+          original: HydratableProjectData;
+          removeFromRecent: () => void;
+      }
     | { status: 'failed' };
 
 async function findUnusedCreatedAt(reserved: number): Promise<number> {
     let createdAt = Date.now();
-    while (createdAt === reserved || (await readNamedProjectJson(getProjectSnapshotKey(createdAt))) !== null) {
+    while (createdAt === reserved || (await readNamedProjectJsonOrThrow(getProjectSnapshotKey(createdAt))) !== null) {
         createdAt += 1;
     }
     return createdAt;
@@ -51,8 +59,13 @@ async function copySavedVersion(json: string, reservedCreatedAt: number): Promis
     };
     const key = getProjectSnapshotKey(createdAt);
     await writeNamedProjectJsonByKey(key, JSON.stringify(copy));
-    addToRecentProjects(copyName, key);
-    return { status: 'kept', name: data.meta.name, copyName, copyKey: key, original: data };
+    const removeFromRecent = addDiscardableRecentProject(copyName, key);
+    if (!removeFromRecent) {
+        // An unlisted copy is one the user cannot open.
+        await removeNamedProjectJsonByKey(key);
+        return { status: 'failed' };
+    }
+    return { status: 'kept', name: data.meta.name, copyName, copyKey: key, original: data, removeFromRecent };
 }
 
 /**
@@ -63,7 +76,7 @@ async function copySavedVersion(json: string, reservedCreatedAt: number): Promis
  */
 export async function keepOwnSavedVersion(sharedCreatedAt: number): Promise<KeptOwnVersion> {
     try {
-        const json = await readNamedProjectJson(getProjectSnapshotKey(sharedCreatedAt));
+        const json = await readNamedProjectJsonOrThrow(getProjectSnapshotKey(sharedCreatedAt));
         if (json === null) {
             return { status: 'none' };
         }

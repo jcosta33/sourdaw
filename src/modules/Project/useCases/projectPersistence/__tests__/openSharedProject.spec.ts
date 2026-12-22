@@ -21,6 +21,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
 }));
 vi.mock('#/modules/Transport/useCases', () => ({
     countSettledTakes: () => 0,
+    isTransportIdle: () => true,
     stopPlayback: () => Promise.resolve(),
 }));
 vi.mock('../loadProject', () => ({ loadProject: mocks.loadProject }));
@@ -31,7 +32,7 @@ vi.mock('../helpers/keepOwnSavedVersion', () => ({
     keepOwnSavedVersion: () => Promise.resolve({ status: 'none' }),
 }));
 vi.mock('../helpers/detachSharedProjectFolder', () => ({
-    detachSharedProjectFolder: () => Promise.resolve(() => Promise.resolve()),
+    detachSharedProjectFolder: () => Promise.resolve({ folderCopyName: null, restore: () => Promise.resolve() }),
 }));
 vi.mock('../helpers/discardKeptVersion', () => ({ discardKeptVersion: () => Promise.resolve() }));
 vi.mock('../helpers/isSameAsOpenProject', () => ({ isSameAsOpenProject: () => Promise.resolve(false) }));

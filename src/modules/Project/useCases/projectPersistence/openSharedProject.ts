@@ -9,9 +9,11 @@ import { projectLoadFailureStore, type ProjectLoadFailureState } from '../../sto
 import { getProjectSnapshotKey } from './getProjectSnapshotKey';
 import { detachSharedProjectFolder } from './helpers/detachSharedProjectFolder';
 import { discardKeptVersion } from './helpers/discardKeptVersion';
+import { hasOtherBranches } from './helpers/hasOtherBranches';
 import { isSameAsOpenProject } from './helpers/isSameAsOpenProject';
 import { keepOwnSavedVersion, type KeptOwnVersion } from './helpers/keepOwnSavedVersion';
 import { runProjectLoadTransaction, type ProjectLoadTransaction } from './helpers/runProjectLoadTransaction';
+import { otherBranchesNotice, watchOutgoingProject } from './helpers/watchOutgoingProject';
 import { loadProject } from './loadProject';
 import { pendingProjectReplacements } from './pendingProjectReplacements';
 import { type PreparedProjectDirectoryRead } from './projectDirectoryRead';
@@ -64,10 +66,62 @@ function notifyOpenFailure(failureBefore: ProjectLoadFailureState | null): void 
     }
 }
 
-function announceKeptVersion(kept: KeptOwnVersion): void {
-    if (kept.status === 'kept') {
-        notifyUser(`Your own version of "${kept.name}" was kept as "${kept.copyName}". Find it in Recent.`, 'info');
+/** Say where what the user had under the shared project's identity is now. */
+function announceOwnCopies(kept: KeptOwnVersion | null, folderCopyName: string | null): void {
+    const messages: string[] = [];
+    if (kept?.status === 'kept') {
+        messages.push(`Your own version of "${kept.name}" was kept as "${kept.copyName}". Find it in Recent.`);
     }
+    if (folderCopyName !== null) {
+        messages.push(
+            `Your own copy of "${folderCopyName}" in its folder was not changed. Use Open Project Folder to open it.`
+        );
+    }
+    if (messages.length > 0) {
+        notifyUser(messages.join(' '), 'info');
+    }
+}
+
+/** Nothing switched: the original is still under its own key, so the copy is not needed. */
+async function undoPreparation(kept: KeptOwnVersion, restoreFolderLinks: () => Promise<void>): Promise<void> {
+    if (kept.status === 'kept') {
+        await discardKeptVersion(kept);
+    }
+    await restoreFolderLinks();
+}
+
+/** Once the shared project is open: drop a copy that holds nothing different, and say what is left. */
+async function settleKeptVersion(kept: KeptOwnVersion, folderCopyName: string | null): Promise<void> {
+    if (kept.status === 'kept' && (await isSameAsOpenProject(kept.original))) {
+        await discardKeptVersion(kept);
+        announceOwnCopies(null, folderCopyName);
+        return;
+    }
+    announceOwnCopies(kept, folderCopyName);
+}
+
+type ExplainUnloadedInput = {
+    stopNotice: string | null;
+    transaction: ProjectLoadTransaction;
+    isStillWanted: () => boolean;
+    failureBefore: ProjectLoadFailureState | null;
+};
+
+function explainUnloaded({
+    stopNotice,
+    transaction,
+    isStillWanted,
+    failureBefore,
+}: ExplainUnloadedInput): OpenSharedProjectOutcome {
+    if (stopNotice !== null) {
+        notifyUser(stopNotice, 'warning');
+        return 'stayed';
+    }
+    if (!isStillWanted() || transaction.signal.aborted || !transaction.canActivate()) {
+        return 'superseded';
+    }
+    notifyOpenFailure(failureBefore);
+    return 'failed';
 }
 
 type SwitchToSharedProjectInput = {
@@ -77,41 +131,69 @@ type SwitchToSharedProjectInput = {
     failureBefore: ProjectLoadFailureState | null;
 };
 
+type PreparedOutgoingProject =
+    | { outcome: OpenSharedProjectOutcome }
+    | {
+          outcome: null;
+          takesAtSave: number;
+          outgoingProject: Exclude<Awaited<ReturnType<typeof saveProjectBeforeReplacement>>, 'stay'>;
+          kept: Exclude<KeptOwnVersion, { status: 'failed' }>;
+      };
+
+/** Save the open project and copy what the shared one would overwrite, or say why not to go on. */
+async function prepareOutgoingProject(
+    sharedCreatedAt: number,
+    isStillWanted: () => boolean
+): Promise<PreparedOutgoingProject> {
+    if (hasOtherBranches()) {
+        notifyUser(otherBranchesNotice(), 'warning');
+        return { outcome: 'stayed' };
+    }
+    // A take in progress is finished here, so the save below keeps it in the user's own project.
+    await stopPlayback();
+    if (!isStillWanted()) {
+        return { outcome: 'superseded' };
+    }
+    const takesAtSave = countSettledTakes();
+    const outgoingProject = await saveProjectBeforeReplacement({ shouldContinue: isStillWanted });
+    if (!isStillWanted()) {
+        return { outcome: 'superseded' };
+    }
+    if (outgoingProject === 'stay') {
+        return { outcome: 'stayed' };
+    }
+    const kept = await keepOwnSavedVersion(sharedCreatedAt);
+    if (kept.status === 'failed') {
+        notifyUser('Joining stopped: your own saved version could not be kept.', 'error');
+        return { outcome: 'failed' };
+    }
+    return { outcome: null, takesAtSave, outgoingProject, kept };
+}
+
 async function switchToSharedProject({
     shared,
     transaction,
     isStillWanted,
     failureBefore,
 }: SwitchToSharedProjectInput): Promise<OpenSharedProjectOutcome> {
-    // A take in progress is finished here, so the save below keeps it in the user's own project.
-    await stopPlayback();
-    if (!isStillWanted()) {
-        return 'superseded';
+    const prepared = await prepareOutgoingProject(shared.createdAt, isStillWanted);
+    if (prepared.outcome !== null) {
+        return prepared.outcome;
     }
-    const takesAtSave = countSettledTakes();
-    const hasNoLaterTake = (): boolean => countSettledTakes() === takesAtSave;
-    const outgoingProject = await saveProjectBeforeReplacement({ shouldContinue: isStillWanted });
-    if (!isStillWanted()) {
-        return 'superseded';
-    }
-    if (outgoingProject === 'stay') {
-        return 'stayed';
-    }
+    const { takesAtSave, outgoingProject, kept } = prepared;
 
-    const kept = await keepOwnSavedVersion(shared.createdAt);
-    if (kept.status === 'failed') {
-        notifyUser('Joining stopped: your own saved version could not be kept.', 'error');
-        return 'failed';
-    }
-
-    let restoreFolderLinks: (() => Promise<void>) | undefined;
+    const watch = watchOutgoingProject(takesAtSave, outgoingProject);
+    let folder: Awaited<ReturnType<typeof detachSharedProjectFolder>> = {
+        folderCopyName: null,
+        restore: () => Promise.resolve(),
+    };
     let switched = false;
     let loaded = false;
     try {
         if (!isStillWanted()) {
             return 'superseded';
         }
-        restoreFolderLinks = await detachSharedProjectFolder(shared.projectId, getProjectSnapshotKey(shared.createdAt));
+        folder = await detachSharedProjectFolder(shared.projectId, getProjectSnapshotKey(shared.createdAt));
         loaded = await loadProject({
             directory: {
                 ...shared,
@@ -127,44 +209,24 @@ async function switchToSharedProject({
             transaction,
             explicit: true,
             outgoingProject,
-            // A take that closes after the save is in no saved copy the user chose, and could be
-            // written under the shared project's own key, so it keeps the user where they are.
-            shouldProceed: () => isStillWanted() && hasNoLaterTake(),
+            // Work that lands after the save is in no saved copy the user chose, and a take could
+            // be written under the shared project's own key, so it keeps the user where they are.
+            shouldProceed: () => isStillWanted() && watch.isUnchanged(),
         });
     } finally {
         if (!switched) {
-            // The original is still under its own key, so the copy is not needed.
-            if (kept.status === 'kept') {
-                await discardKeptVersion(kept.copyKey);
-            }
-            await restoreFolderLinks?.();
+            await undoPreparation(kept, folder.restore);
         } else if (!loaded) {
             // What opened cannot be compared, so the copy stays and the user hears of it.
-            announceKeptVersion(kept);
+            announceOwnCopies(kept, folder.folderCopyName);
         }
     }
 
     if (!loaded) {
-        if (!switched && !hasNoLaterTake()) {
-            notifyUser(
-                'Joining stopped because a recording finished while the shared project was opening. Your project is still open.',
-                'warning'
-            );
-            return 'stayed';
-        }
-        if (!isStillWanted() || transaction.signal.aborted || !transaction.canActivate()) {
-            return 'superseded';
-        }
-        notifyOpenFailure(failureBefore);
-        return 'failed';
+        const stopNotice = switched ? null : watch.stopNotice();
+        return explainUnloaded({ stopNotice, transaction, isStillWanted, failureBefore });
     }
-    if (kept.status === 'kept') {
-        if (await isSameAsOpenProject(kept.original)) {
-            await discardKeptVersion(kept.copyKey);
-        } else {
-            announceKeptVersion(kept);
-        }
-    }
+    await settleKeptVersion(kept, folder.folderCopyName);
     return outgoingProject === 'discard' ? 'opened-without-saving' : 'opened';
 }
 
