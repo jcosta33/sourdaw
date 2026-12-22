@@ -414,7 +414,7 @@ function closesAsHeldState(
  * Whether the words before `closerEnd`, which end on a closing word, close there: "the same" closes only the
  * clause it ends ("but Bass the same distance apart" closes nothing).
  */
-export function closerEndsItsClause(masked: string, closerEnd: number, words: string): boolean {
+function closerEndsItsClause(masked: string, closerEnd: number, words: string): boolean {
     if (!/\bthe\s+same$/iu.test(words)) {
         return true;
     }
@@ -455,7 +455,7 @@ const LEADING_CONNECTIVE = new RegExp(String.raw`^(?:(?:and|or|then|${FILLER_WOR
  * read past any leading joiner or filler. A control word is a verb only when the member goes on past it and not
  * into `of` or `on`: "fader of Bass" and a bare "pan" name controls, "mute the bass" and "pan Keys left" act.
  */
-export function statesAction(member: string): boolean {
+function statesAction(member: string): boolean {
     const text = member.trimStart().replace(LEADING_CONNECTIVE, '');
     if (instructionStartPattern.test(` ${text}`)) {
         return true;
@@ -609,5 +609,6 @@ export const protectionSlots = {
     startRanges: readProtectionStartRanges,
     opensInstructionWithObject,
     statesAction,
+    closerEndsItsClause,
     startsInstruction: (text: string) => instructionStartPattern.test(` ${text.trimStart()}`),
 } as const;

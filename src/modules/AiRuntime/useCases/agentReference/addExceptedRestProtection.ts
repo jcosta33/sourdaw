@@ -1,7 +1,7 @@
 import { SEMANTIC_COMMAND_LIST_ROLE_FAMILIES } from '../../models/SemanticCommandList';
 
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
-import { CLOSER_WORDS, PROTECTION_VERB, STAY_VERB, closerEndsItsClause } from './readProtectionSlots';
+import { CLOSER_WORDS, PROTECTION_VERB, STAY_VERB, protectionSlots } from './readProtectionSlots';
 import { readRoleFamilyWords } from './roleFamilyWords';
 
 const REST_NAMES = `(?:${[
@@ -40,13 +40,15 @@ const EXCEPTED_REST_CLAUSES = [
 ].map((source) => new RegExp(source, 'giu'));
 
 /** Where `masked` states the rest of the mix with an exception, or in a closer the closed forms do not read. */
-export function readExceptedRestRanges(masked: string): Array<{ start: number; end: number }> {
+function readExceptedRestRanges(masked: string): Array<{ start: number; end: number }> {
     return EXCEPTED_REST_CLAUSES.flatMap((pattern) =>
         Array.from(masked.matchAll(pattern))
-            .filter((match) => closerEndsItsClause(masked, match.index + match[0].length, match[0]))
+            .filter((match) => protectionSlots.closerEndsItsClause(masked, match.index + match[0].length, match[0]))
             .map((match) => ({ start: match.index, end: match.index + match[0].length }))
     );
 }
+
+export const exceptedRestClauses = { read: readExceptedRestRanges } as const;
 
 /**
  * Closed preservation clauses that name the rest of the mix with an exception, or in a closer the closed

@@ -1,5 +1,6 @@
 import { CONTROL_WORDS, SEND_ACTIONS } from './protectionObjectForms';
 import { refinementRequestReading } from './refinementRequestReading';
+import { type BoundMember } from './SlotReading';
 
 export type Accumulator = {
     unresolved: Set<string>;
@@ -76,10 +77,45 @@ function exemptRestMembers(found: Accumulator, carvedOut: ReadonlyArray<{ trackI
     }
 }
 
+/**
+ * What a bound track name protects: the whole track, or only the operations its controls name. A role
+ * family beside a track the request names as its target means the rest of that family ("brighten the
+ * Overheads but leave the drums alone"), and an `otherwise` clause exempts every member's targets. The rest
+ * of the mix also leaves out the tracks whose clips or devices the request names.
+ */
+function protectBoundMembers(
+    bound: readonly BoundMember[],
+    found: Accumulator,
+    targets: { named: ReadonlySet<string>; edited: ReadonlySet<string> },
+    otherwise: boolean
+): void {
+    for (const member of bound) {
+        const isRestOfMix = member.restPhrase !== undefined;
+        // "Everything else" leaves out what the request changes; with no target outside the slots, nothing
+        // says what that is.
+        if (member.restPhrase !== undefined && targets.edited.size === 0) {
+            found.unresolved.add(member.restPhrase);
+            continue;
+        }
+        const exemptsTargets = otherwise || !member.byName;
+        const targetTrackIds = isRestOfMix ? targets.edited : targets.named;
+        for (const trackId of member.trackIds.filter((id) => !exemptsTargets || !targetTrackIds.has(id))) {
+            protectControls(found, trackId, member.controls);
+            if (isRestOfMix) {
+                found.restTrackIds.add(trackId);
+            }
+            if (member.controls.length === 0 && member.byName) {
+                found.namedTrackIds.add(trackId);
+            }
+        }
+    }
+}
+
 export const protectionAccumulator = {
     createAccumulator,
     readControlActions,
     protectControls,
+    protectBoundMembers,
     exemptControls,
     exemptRestMembers,
 } as const;
