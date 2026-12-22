@@ -16,6 +16,8 @@ export type GrooveApplicationPlan = {
     priorAssignment: GrooveTemplateAssignment | null;
     /** The assignment this application writes, or null when its payload names no canonical one. */
     assignment: GrooveTemplateAssignment | null;
+    /** The name of the template it assigns, or null when the projected pool holds no such template. */
+    templateName: string | null;
     /** Why the application must not run, or null when it may. */
     refusal: string | null;
 };
@@ -45,17 +47,24 @@ export function planGrooveApplication(
     });
     const liveState = grooveTemplateStore.value;
     if (!liveState) {
-        return { priorAssignment: null, assignment, refusal: 'The groove pool is unavailable' };
+        return { priorAssignment: null, assignment, templateName: null, refusal: 'The groove pool is unavailable' };
     }
     const state = projectGrooveTemplateState(liveState, earlierActions);
     const priorAssignment = getGrooveAssignment({ consumerType: 'clip', consumerId: payload.clipId }, state) ?? null;
     if (assignment === null) {
-        return { priorAssignment, assignment, refusal: `Clip "${payload.clipId}" cannot take a groove assignment` };
-    }
-    if (!getGrooveTemplate(assignment.templateId, state)) {
         return {
             priorAssignment,
             assignment,
+            templateName: null,
+            refusal: `Clip "${payload.clipId}" cannot take a groove assignment`,
+        };
+    }
+    const template = getGrooveTemplate(assignment.templateId, state);
+    if (!template) {
+        return {
+            priorAssignment,
+            assignment,
+            templateName: null,
             refusal: `Groove template "${payload.grooveId}" is not in the groove pool`,
         };
     }
@@ -63,5 +72,5 @@ export function planGrooveApplication(
     const refusal = hasNotes(payload.clipId, earlierActions)
         ? null
         : `Clip "${payload.clipId}" has no notes for a groove to shape`;
-    return { priorAssignment, assignment, refusal };
+    return { priorAssignment, assignment, templateName: template.name, refusal };
 }
