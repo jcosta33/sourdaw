@@ -444,7 +444,7 @@ describe('the batch stops on a held output (#8651)', () => {
 
         expect(text).toContain('Set the real output by hand');
         expect(text).toContain('has nothing to restore');
-        expect(text).not.toContain('Once the app');
+        expect(text).not.toContain('Once no app process of that run');
         expect(text).not.toContain('is held on BlackHole');
     });
 

@@ -189,7 +189,7 @@ export function recoverPendingRestore(
     if (state.kind === 'unreadable') {
         const hold = holdOutputOnRefusal(deps);
         throw new RecoveryRefusal(
-            `${path} exists but is not a valid pending-restore record.${hold.note} Once no app process of that run is alive, reset the default output to the real device by hand, then remove the record.`,
+            `${path} exists but is not a valid pending-restore record.${hold.note} Once no app process of an earlier listening run is alive (command line containing \`electron/out/main.js\`), reset the default output to the real device by hand, then remove the record.`,
             hold.held
         );
     }

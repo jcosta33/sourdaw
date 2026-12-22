@@ -430,7 +430,7 @@ describe('the pending-restore record and the next run recovering from it (#8651)
             const { deps, restores } = host();
 
             expect(() => recoverPendingRestore(recordPath(), deps)).toThrow(
-                /not a valid pending-restore record\. Once no app process of that run is alive, reset the default output to the real device by hand, then remove the record/u
+                /not a valid pending-restore record\. Once no app process of an earlier listening run is alive \(command line containing `electron\/out\/main\.js`\), reset the default output to the real device by hand, then remove the record/u
             );
             expect(restores).toEqual([]);
         });

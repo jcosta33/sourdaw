@@ -352,7 +352,7 @@ const EXPECTED: Record<OutputOutcome, Expectation> = {
         headline: /Set the real output by hand once no app process of an earlier run is alive.*nothing to restore/u,
         line: /Set the real output by hand once no app process of an earlier run is alive.*nothing to restore/u,
         failure: /by hand/u,
-        forbidden: /may be audible|HELD on|Once the app/u,
+        forbidden: /may be audible|HELD on|Once no app process of that run/u,
     },
     'restore-failed': {
         headline: NO_HEADLINE,
