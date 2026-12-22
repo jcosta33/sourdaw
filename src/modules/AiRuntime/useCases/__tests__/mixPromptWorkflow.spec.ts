@@ -448,7 +448,7 @@ describe('mix prompt workflow', () => {
         configureAiWorkflowCommandPreflightFixture();
         vi.clearAllMocks();
         runtimeMocks.backend.value = 'webllm';
-        setProviderPlan(providerPlan.map((call) => ({ name: call.name, arguments: { ...call.arguments } })));
+        setProviderPlan(providerPlan);
         vi.stubGlobal('fetch', runtimeMocks.fetch);
         await cloudSession.clear();
         await cloudSession.replace_runtime({
@@ -483,7 +483,7 @@ describe('mix prompt workflow', () => {
         ];
         trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
         automationStore.set({ lanes: [] });
-        transportStore.set({ ...defaultTransportState });
+        transportStore.set(defaultTransportState);
         runtimeMocks.gains.clear();
         runtimeMocks.pans.clear();
         runtimeMocks.mutes.clear();
@@ -510,7 +510,7 @@ describe('mix prompt workflow', () => {
         clearPendingActionConfirmations();
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         automationStore.set({ lanes: [] });
-        transportStore.set({ ...defaultTransportState });
+        transportStore.set(defaultTransportState);
         configureAutomergeStoragePort(null);
         await cloudSession.clear();
         removeCrdtDoc('root');
@@ -904,10 +904,7 @@ describe('mix prompt workflow', () => {
         { label: 'declares the Drum Bus protected', protectedTargetIds: ['track-drum-bus'] },
         { label: 'leaves the protection out', protectedTargetIds: [] },
     ])('proposes the mix naming the Drum Bus unchanged when the proposal $label', async ({ protectedTargetIds }) => {
-        setProviderPlan(
-            providerPlan.map((call) => ({ name: call.name, arguments: { ...call.arguments } })),
-            protectedTargetIds
-        );
+        setProviderPlan(providerPlan, protectedTargetIds);
 
         await sendChatMessage(PROMPT);
 
@@ -961,7 +958,7 @@ describe('mix prompt workflow', () => {
 
     it('rejects provider enlargement that targets the protected Drum Bus', async () => {
         setProviderPlan([
-            ...providerPlan.map((call) => ({ name: call.name, arguments: { ...call.arguments } })),
+            ...providerPlan,
             { name: 'muteTrack', arguments: { trackId: 'track-drum-bus', muted: true } },
         ]);
         const projectBefore = structuredClone(trackStore.value?.tracks);
@@ -1155,7 +1152,7 @@ describe('mix prompt workflow', () => {
                         trackId: 'track-lead-vocal',
                         parameterId: 'gain',
                         parameterName: 'Gain',
-                        points: beforePoints.map((point) => ({ ...point })),
+                        points: structuredClone(beforePoints),
                         objects: [],
                         visible: true,
                         enabled: true,
