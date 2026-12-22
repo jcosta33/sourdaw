@@ -1,9 +1,19 @@
 import { unstoredLoopLengthEntry } from '#/utils/clipLoopOrigin';
 import { createHandler } from '#/utils/createHandler';
 
+import { type Clip } from '../../models/Track';
 import { setClipLoop } from '../../useCases/clipLoop/setClipLoop';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
+
+/** The loop length the clip stores once the toggle has run (#8996). */
+function readLoopLengthAfterToggle(clip: Clip, enabled: boolean): number | null {
+    if (!enabled) {
+        return clip.loopLength ?? null;
+    }
+    const written = { ...clip, ...unstoredLoopLengthEntry(clip) };
+    return written.loopLength ?? null;
+}
 
 export const handleSetClipLoop = createHandler<'setClipLoop'>({
     execute: (action) => {
@@ -30,12 +40,9 @@ export const handleSetClipLoop = createHandler<'setClipLoop'>({
                   loopLength: clip.loopLength ?? null,
               }
             : null;
-        // Redo writes back the length the enable leaves, which no restamp derives for a restore (#8996).
-        let writtenLength = clip?.loopLength;
-        if (clip && action.payload.enabled) {
-            writtenLength = { ...clip, ...unstoredLoopLengthEntry(clip) }.loopLength;
-        }
-        const nextState = { present: true, enabled: action.payload.enabled, loopLength: writtenLength ?? null };
+        // Redo writes back the length the enable leaves, which no restamp derives for a restore.
+        const loopLength = clip ? readLoopLengthAfterToggle(clip, action.payload.enabled) : null;
+        const nextState = { present: true, enabled: action.payload.enabled, loopLength };
         return {
             label: action.payload.enabled ? 'Enable clip loop' : 'Disable clip loop',
             inverseAction: previousState

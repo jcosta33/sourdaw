@@ -173,7 +173,7 @@ describe('a looped clip repeats when its end is dragged out', () => {
         takeLaneStore.set({ lanes: [] });
         clearUndoHistory();
         resetActionReplayAuthority();
-        transportStore.set({ ...defaultTransportState });
+        transportStore.set(defaultTransportState);
         tempoMapStore.set({ changes: [] });
         flushAutomergeStorageWrites();
     });
@@ -231,6 +231,7 @@ describe('a looped clip repeats when its end is dragged out', () => {
 
         await trimEnd(EXTENDED_END);
 
+        expect(readClip().loopLength).toBe(TRIPLET_LENGTH);
         expectPasses(4, TRIPLET_LENGTH / 2, (EXTENDED_END - 3 * TRIPLET_LENGTH) / 2);
     });
 

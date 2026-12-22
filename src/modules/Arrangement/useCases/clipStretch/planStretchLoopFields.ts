@@ -26,22 +26,33 @@ export const STRETCH_LOOP_KEYS = ['loopLength', 'loopOriginBeat', 'audioLoopPass
  */
 export function planStretchLoopFields(clip: Clip, { endBeat, stretchMode }: StretchResult): StretchLoopFields {
     const factor = (endBeat - clip.startBeat) / (clip.endBeat - clip.startBeat);
-    const fields: StretchLoopFields = {};
     if (!Number.isFinite(factor) || factor <= 0) {
-        return fields;
+        return {};
     }
-    const scaledLength = (clip.loopLength ?? Number.NaN) * factor;
-    if (Number.isFinite(scaledLength) && scaledLength > 0 && !Object.is(scaledLength, clip.loopLength)) {
-        fields.loopLength = scaledLength;
+    const fields = scaledLoopLength(clip, factor);
+    if (clip.loopEnabled && stretchesSource(clip, stretchMode)) {
+        Object.assign(fields, scaledLoopAnchors(clip, factor));
     }
-    const stretchesSource =
-        clip.type === 'audio' &&
-        clip.audioOffsetSeconds !== undefined &&
-        stretchMode !== undefined &&
-        stretchMode !== 'off';
-    if (!clip.loopEnabled || !stretchesSource) {
-        return fields;
+    return fields;
+}
+
+function scaledLoopLength(clip: Clip, factor: number): StretchLoopFields {
+    const scaled = (clip.loopLength ?? Number.NaN) * factor;
+    if (!Number.isFinite(scaled) || scaled <= 0 || Object.is(scaled, clip.loopLength)) {
+        return {};
     }
+    return { loopLength: scaled };
+}
+
+function stretchesSource(clip: Clip, stretchMode: Clip['stretchMode']): boolean {
+    if (clip.type !== 'audio' || clip.audioOffsetSeconds === undefined) {
+        return false;
+    }
+    return stretchMode !== undefined && stretchMode !== 'off';
+}
+
+function scaledLoopAnchors(clip: Clip, factor: number): StretchLoopFields {
+    const fields: StretchLoopFields = {};
     for (const key of ['loopOriginBeat', 'audioLoopPassOriginBeat'] as const) {
         const anchorBeat = clip[key];
         if (anchorBeat === undefined) {
