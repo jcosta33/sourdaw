@@ -96,7 +96,15 @@ function restoreRetainedProjectOnAbort(transaction: ProjectLoadTransaction): voi
     }
 }
 
-/** A newer transition owns the startup folder, so a superseded creation leaves it alone. */
+/** A build can throw after its action committed, and that template is still the project the user keeps. */
+function didTemplateCommit(templateCommitted: boolean, error: unknown): boolean {
+    return templateCommitted || isAppActionCommittedError(error);
+}
+
+/**
+ * A superseded creation leaves the startup folder to the newer transition. That one owns it only if
+ * it commits; if it fails, the old folder stays bound, which #9060's startup rule covers.
+ */
 async function forgetFolderOfReplacedProject(
     transaction: ProjectLoadTransaction,
     templateCommitted: boolean
@@ -291,7 +299,7 @@ export async function createFromTemplate(
         // commit is the project the user keeps, so its branch list has to
         // become durable and autosave has to protect it from here.
         await finalizeTemplatePersistence(templateId, replaced);
-        await forgetFolderOfReplacedProject(transaction, templateCommitted || isAppActionCommittedError(error));
+        await forgetFolderOfReplacedProject(transaction, didTemplateCommit(templateCommitted, error));
         if (isAppActionCommittedError(error)) {
             logger.warn(`[createFromTemplate] Template "${templateId}" committed with recovery errors:`, error);
             return true;
