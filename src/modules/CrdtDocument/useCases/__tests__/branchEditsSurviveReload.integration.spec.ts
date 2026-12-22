@@ -50,6 +50,8 @@ async function openPage({ locks = createControlledLockManager().locks }: PageOpt
     const { switchBranch } = await import('../crdtBranching/switchBranch');
     const { mergeBranch } = await import('../crdtBranching/mergeBranch');
     const { deleteBranch } = await import('../crdtBranching/deleteBranch');
+    const { beginBranchSession } = await import('../beginBranchSession');
+    const { endBranchSession } = await import('../endBranchSession');
     const { compactProject } = await import('../compactProject');
     const { loadCrdtProject } = await import('../loadCrdtProject');
     const { persistCrdtProject } = await import('../persistCrdtProject');
@@ -110,6 +112,8 @@ async function openPage({ locks = createControlledLockManager().locks }: PageOpt
         switchBranch,
         mergeBranch,
         deleteBranch,
+        beginBranchSession,
+        endBranchSession,
         branchState,
         branchStateAuthority,
         readSnapshot,
@@ -923,6 +927,233 @@ describe('branch edits across a reload', () => {
                 { shared: true, mainOnly: true, afterRefusal: true },
             ]);
         });
+    });
+
+    describe('when a disputed load stores the branch it opens', () => {
+        /** The branch list as the next tab to open would read it. */
+        const storedList = async () => (await openPage()).branchState();
+        const withoutAuthority = (records: [string, number[]][]) =>
+            records.filter(([key]) => !key.includes('authority'));
+
+        /** A disputed load held at its list commit, as `commit` decides. */
+        async function loadUpToListCommit(commit: (page: Page) => Promise<unknown>) {
+            await crashBetweenListAndRoot();
+            const page = await openPage();
+            const reached = Promise.withResolvers<void>();
+            const original = page.branchStateAuthority.commit.bind(page.branchStateAuthority);
+            const spy = vi.spyOn(page.branchStateAuthority, 'commit').mockImplementationOnce(async (input) => {
+                reached.resolve();
+                await commit(page);
+                return original(input);
+            });
+            const loading = page.loadCrdtProject();
+            await Promise.race([reached.promise, loading]);
+            return { page, loading, spy };
+        }
+
+        it.each<[string, () => Promise<unknown>, string[]]>([
+            ['a crashed switch', crashBetweenListAndRoot, ['main', 'feature']],
+            ['an unlisted root branch', loseTheRootBranchFromTheList, ['main']],
+        ])(
+            'keeps the branch recovered from %s open through a collaboration session',
+            async (_name, arrange, listed) => {
+                await arrange();
+                const page = await reloadPage();
+                const recoveredId = soleRecoveredBranch(page);
+                const ids = listedIds(page);
+                expect(ids).toHaveLength(listed.length + 1);
+                page.edit('unsaved');
+                const content = page.edits();
+
+                const begun = await page.beginBranchSession();
+                if (begun.status !== 'begun') {
+                    throw new Error(`Expected a session: ${begun.reason}`);
+                }
+                expect(soleRecoveredBranch(page)).toBe(recoveredId);
+                await page.endBranchSession(begun.handle);
+                expect(soleRecoveredBranch(page)).toBe(recoveredId);
+                expect(listedIds(page)).toEqual(ids);
+                expect(page.edits()).toEqual(content);
+
+                const forkId = await page.forkProjectBranch('next');
+                await page.switchBranch('main');
+                const reloaded = await reloadPage();
+                expect(listedIds(reloaded)).toEqual([...ids, forkId]);
+                const before = [{ shared: true }, { shared: true, featureFirst: true }].slice(0, ids.length - 1);
+                await expect(readEveryBranch(reloaded, [...ids, forkId])).resolves.toEqual([
+                    ...before,
+                    content,
+                    content,
+                ]);
+            }
+        );
+
+        it('lists the recovered branch durably, so the next load has nothing to dispute', async () => {
+            await crashBetweenListAndRoot();
+            const first = await reloadPage();
+            const recoveredId = soleRecoveredBranch(first);
+
+            expect(await storedList()).toEqual(first.branchState());
+            const manager = createControlledLockManager();
+            const next = await reloadPage({ locks: manager.locks });
+
+            expect(manager.requestedNames).not.toContain(BRANCH_TRANSITION_LOCK_NAME);
+            expect(soleRecoveredBranch(next)).toBe(recoveredId);
+        });
+
+        it('opens with the stored list untouched when storage is full at the list commit, and stores it next time', async () => {
+            await crashBetweenListAndRoot();
+            const page = await openPage();
+            const records = await page.storedRecords();
+            const list = JSON.stringify(window.localStorage);
+            const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+                throw new DOMException('Storage is full', 'QuotaExceededError');
+            });
+
+            await expect(page.loadCrdtProject()).resolves.toBe(true);
+            full.mockRestore();
+
+            const recoveredId = soleRecoveredBranch(page);
+            await expect(page.storedLineage()).resolves.toBe(recoveredId);
+            expect(withoutAuthority(await page.storedRecords())).toEqual(withoutAuthority(records));
+            expect(JSON.stringify(window.localStorage)).toBe(list);
+            const next = await reloadPage();
+            expect(soleRecoveredBranch(next)).toBe(recoveredId);
+            expect(await storedList()).toEqual(next.branchState());
+            await expect(readEveryBranch(next, listedIds(next))).resolves.toEqual([
+                { shared: true },
+                { shared: true, featureFirst: true },
+                { shared: true, mainOnly: true },
+            ]);
+        });
+
+        it("keeps another tab's list change that lands before the load commits its own", async () => {
+            let other: Page | undefined;
+            const renamed = (state: ReturnType<Page['branchState']>) => ({
+                ...state,
+                branches: state.branches.map((branch) =>
+                    branch.branchId === 'main' ? { ...branch, name: 'Renamed elsewhere' } : branch
+                ),
+            });
+            const { page, loading, spy } = await loadUpToListCommit(async () => {
+                other = await openPage();
+                await other.commitBranchList(renamed(other.branchState()));
+            });
+
+            await expect(loading).resolves.toBe(true);
+
+            expect(spy).toHaveBeenCalledTimes(1);
+            const recoveredId = soleRecoveredBranch(page);
+            expect(page.branchState().branches[0]?.name).toBe('Renamed elsewhere');
+            const next = await reloadPage();
+            expect(soleRecoveredBranch(next)).toBe(recoveredId);
+            expect(next.branchState().branches[0]?.name).toBe('Renamed elsewhere');
+            await expect(readEveryBranch(next, listedIds(next))).resolves.toEqual([
+                { shared: true },
+                { shared: true, featureFirst: true },
+                { shared: true, mainOnly: true },
+            ]);
+        });
+
+        it('reuses the recovered id when the tab dies between the lineage write and the list commit', async () => {
+            const list = () => JSON.stringify(window.localStorage);
+            let listBefore = '';
+            const { page, spy } = await loadUpToListCommit(() => {
+                listBefore = list();
+                return new Promise<never>(() => {});
+            });
+            expect(spy).toHaveBeenCalledTimes(1);
+            const recoveredId = await page.storedLineage();
+            expect(list()).toBe(listBefore);
+
+            const next = await reloadPage();
+
+            expect(soleRecoveredBranch(next)).toBe(recoveredId);
+            expect((await storedList()).branches.map(({ branchId }) => branchId)).toEqual(listedIds(next));
+            expect(listedIds(next)).toHaveLength(3);
+            await expect(readEveryBranch(next, listedIds(next))).resolves.toEqual([
+                { shared: true },
+                { shared: true, featureFirst: true },
+                { shared: true, mainOnly: true },
+            ]);
+        });
+
+        it('keeps a branch another tab forked after this tab read the list', async () => {
+            const { page: writer, featureId } = await saveEditOnForkedBranch();
+            const page = await openPage();
+            const thirdId = await writer.forkProjectBranch('third');
+            writer.edit('thirdOnly');
+            await writer.persistCrdtProject();
+            await writer.commitBranchList({ ...writer.branchState(), activeBranchId: 'main' });
+
+            await expect(page.loadCrdtProject()).resolves.toBe(true);
+
+            const recoveredId = soleRecoveredBranch(page);
+            expect(listedIds(page)).toEqual(['main', featureId, thirdId, recoveredId]);
+            expect(await storedList()).toEqual(page.branchState());
+            const next = await reloadPage();
+            await expect(readEveryBranch(next, listedIds(next))).resolves.toEqual([
+                { shared: true },
+                { shared: true, featureFirst: true },
+                { shared: true, featureFirst: true },
+                { shared: true, featureFirst: true, thirdOnly: true },
+            ]);
+        });
+
+        it('loses nothing when a refused delete re-reads the list and a switch follows', async () => {
+            const { featureId } = await crashBetweenListAndRoot();
+            const page = await reloadPage();
+            const recoveredId = soleRecoveredBranch(page);
+            const other = await openPage();
+            await other.commitBranchList(other.branchState());
+            page.edit('unsaved');
+
+            await expect(page.deleteBranch(featureId)).rejects.toThrow('conflict');
+
+            expect(soleRecoveredBranch(page)).toBe(recoveredId);
+            await page.switchBranch('main');
+            const next = await reloadPage();
+            await expect(readEveryBranch(next, ['main', featureId, recoveredId])).resolves.toEqual([
+                { shared: true },
+                { shared: true, featureFirst: true },
+                { shared: true, mainOnly: true, unsaved: true },
+            ]);
+        });
+    });
+
+    it('writes nothing on a load without a disagreement', async () => {
+        await saveEditOnForkedBranch();
+        const page = await openPage();
+        const records = await page.storedRecords();
+        const list = JSON.stringify(window.localStorage);
+        const commit = vi.spyOn(page.branchStateAuthority, 'commit');
+
+        await expect(page.loadCrdtProject()).resolves.toBe(true);
+
+        expect(commit).not.toHaveBeenCalled();
+        await expect(page.storedRecords()).resolves.toEqual(records);
+        expect(JSON.stringify(window.localStorage)).toBe(list);
+    });
+
+    it("keeps every saved edit when a refused delete brings in another tab's unfinished fork", async () => {
+        const { page, featureId } = await saveEditOnMainSinceItsSnapshot();
+        const secondForkId = await dieMidFork(await reloadPage());
+        // A dead tab's locks are released.
+        vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
+        await expect(page.deleteBranch(featureId)).rejects.toThrow('conflict');
+        expect(page.branchState().activeBranchId).toBe(secondForkId);
+
+        await expect(page.switchBranch(featureId)).rejects.toThrow('Active root lineage changed');
+        page.edit('later');
+        await page.persistCrdtProject();
+
+        const next = await reloadPage();
+        const recoveredId = soleRecoveredBranch(next);
+        await expect(readEveryBranch(next, ['main', featureId, recoveredId])).resolves.toEqual([
+            { shared: true },
+            { shared: true, featureFirst: true },
+            { shared: true, mainOnly: true, later: true },
+        ]);
     });
 
     it('re-reads and adopts a newer stored switch instead of recovering from a stale read', async () => {

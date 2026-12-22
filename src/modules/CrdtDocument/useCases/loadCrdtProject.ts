@@ -11,7 +11,12 @@ import { sanitizePersistedActionHistoryBundle } from '../repositories/sanitizePe
 
 import { runInBranchTransitionLock } from './crdtBranching/runInBranchTransitionLock';
 import { trackProjectLoad } from './inFlightProjectLoads';
-import { applyLoadedRootOwner, decideLoadedRootOwner, isRootOwnerDisputed } from './reconcileLoadedRootBranch';
+import {
+    applyLoadedRootOwner,
+    decideLoadedRootOwner,
+    isRootOwnerDisputed,
+    storeLoadedRootList,
+} from './reconcileLoadedRootBranch';
 import { runCrdtPersistenceLoad } from './runCrdtPersistenceLoad';
 import { whenBranchStateSettled } from './whenBranchStateSettled';
 
@@ -111,6 +116,7 @@ async function resolveRootOwner(
         }
 
         const ownerId = decideLoadedRootOwner(installed.authority.rootLineage, branchListIsAuthoritative);
+        const decidedRevision = branchStateAuthority.captureRevision();
         let authority = installed.authority;
         if (ownerId !== null && ownerId !== authority.rootLineage) {
             if (!canCommit()) {
@@ -128,6 +134,20 @@ async function resolveRootOwner(
         }
         if (ownerId !== null) {
             applyLoadedRootOwner(ownerId);
+        }
+        // Only once storage names the owner too: a list ahead of the lineage
+        // would dispute the root again. A rollback commits its own list.
+        if (ownerId !== null && ownerId === authority.rootLineage && !branchListIsAuthoritative) {
+            if (!canCommit()) {
+                return null;
+            }
+            const listStored = await storeLoadedRootList(decidedRevision);
+            if (!canCommit()) {
+                return null;
+            }
+            if (!listStored) {
+                applyLoadedRootOwner(ownerId);
+            }
         }
         return { ...installed, authority, ownerId };
     }
