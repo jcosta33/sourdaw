@@ -608,9 +608,12 @@ describe('scheduleTrackClips — no event starts after the region end', () => {
         // More than one call can take as arguments.
         const moveCount = 200_000;
         const moves = Array.from({ length: moveCount }, (_, index) => ({
+            id: `move-${index}`,
             beat: (index % 4_000) / 1_000,
             controller: 1,
             value: index % 128,
+            channel: 0,
+            closesClip: false,
         }));
 
         const events = await runSchedule({ projectControllers: () => moves });
