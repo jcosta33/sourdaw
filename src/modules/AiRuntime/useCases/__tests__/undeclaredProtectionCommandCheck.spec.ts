@@ -247,7 +247,7 @@ const NAMING_CASES: Case[] = [
     },
     {
         label: 'a send from Bass',
-        action: { type: 'addSend', payload: { trackId: BASS.id, busId: 'bus-bass', gain: 0.3 } },
+        action: { type: 'addSend', payload: { trackId: BASS.id, busId: 'bus-bass', level: 0.3 } },
     },
     {
         label: 'putting Bass in a VCA group',
