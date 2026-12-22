@@ -132,6 +132,14 @@ boundaries.
    Require inactive-deletion Undo/Redo to preserve unrelated active `clips` and surviving alternatives, while
    active-switch restores and inactive removals guard promoted `clips` and removed-alternative `name`/`clips` against
    peer divergence (`deleteTrackAlternativeClipSatellites.integration.spec.ts`).
+   In #7019 (introduced by #582, `d6f820bce2`, historical review draws unknown, after the later held-clip contract
+   #6114 / `41ee8873ed` defined `getHeldClips` as live `track.clips` plus inactive stored alternatives only),
+   `hasExternalClipIdCollision` in `isPromotableRuntimeClipCollection.ts` scanned stored active-alternative mirrors
+   (`alternative.id === track.activeAlternativeId`) as live clip owners, falsely refusing alternative promotion and
+   switches when a stale active snapshot still named a clip moved to another track. Fail closed on malformed
+   `track.activeAlternativeId` and skip stored active-alternative mirrors while continuing to check live
+   `track.clips` and inactive alternatives (`isPromotableRuntimeClipCollection.spec.ts` and
+   `deleteTrackAlternativeClipSatellites.integration.spec.ts`).
 7. **Grouped inverse capture must read the owning action prefix (#4083, #4073, #4071).** Failure:
    `executeAppActionBatch` describes members before executing, so later inverses capture pre-batch state. Probe: real
    grouped Undo/Redo against raw CRDT and projection; swap the earlier-sibling projection for live pre-batch state and

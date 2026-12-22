@@ -171,6 +171,9 @@ function hasExternalClipIdCollision(tracks: unknown, selectedIds: Set<string>, s
             if (!isRecord(track) || typeof track.id !== 'string' || !Array.isArray(track.alternatives)) {
                 return true;
             }
+            if (track.activeAlternativeId !== undefined && typeof track.activeAlternativeId !== 'string') {
+                return true;
+            }
 
             const skipActiveCollection = source.kind === 'active' && track.id === source.trackId;
             if (!skipActiveCollection) {
@@ -192,7 +195,9 @@ function hasExternalClipIdCollision(tracks: unknown, selectedIds: Set<string>, s
                     source.kind === 'active' &&
                     track.id === source.trackId &&
                     alternative.id === source.activeAlternativeId;
-                if (isSelectedAlternative || isActiveSnapshot) {
+                const isTrackActiveAlternative =
+                    typeof track.activeAlternativeId === 'string' && alternative.id === track.activeAlternativeId;
+                if (isSelectedAlternative || isActiveSnapshot || isTrackActiveAlternative) {
                     continue;
                 }
 
