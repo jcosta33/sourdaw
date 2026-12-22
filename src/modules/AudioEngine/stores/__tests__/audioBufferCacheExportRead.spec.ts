@@ -186,6 +186,23 @@ describe('audio kept available while an export reads it', () => {
         });
     });
 
+    it('keeps a resident owner that names no project over the stored one', async () => {
+        routes.audioBufferCache.set('resident', residentBuffer(0.5));
+        await flushIndexedDbTasks();
+        controls.committedMeta.set('resident', { lastAccessed: NOW, sizeInBytes: 4, freezeProjectId: 200 });
+        const read = routes.openExport({ bufferIds: ['resident'] });
+
+        const captured = await read.exportBuffers();
+        const live = await routes.audioBufferCache.exportBuffers(['resident']);
+        read.release();
+
+        expect(controls.committedMeta.get('resident')).toHaveProperty('freezeProjectId', 200);
+        expect(captured.resident).toBeDefined();
+        expect(captured.resident).not.toHaveProperty('freezeProjectId');
+        expect(live.resident).toBeDefined();
+        expect(live.resident).not.toHaveProperty('freezeProjectId');
+    });
+
     it('keeps the audio that was resident when the read began', async () => {
         routes.audioBufferCache.set('resident', residentBuffer(0.5));
         await flushIndexedDbTasks();

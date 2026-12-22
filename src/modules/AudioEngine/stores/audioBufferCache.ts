@@ -48,9 +48,10 @@ import {
 
 import {
     base64ToFloat32,
-    encodeStoredPcmChannels,
-    float32ToBase64,
+    encodeResidentAudioRecord,
+    encodeStoredAudioRecord,
     isValidExportedAudioBuffer,
+    type CapturedResidentAudio,
     type ExportedAudioBuffer,
 } from './audioBufferCacheArchive';
 import {
@@ -2456,11 +2457,6 @@ function readResidentFreezeOwner(id: string): { freezeProjectId: number | undefi
     return { freezeProjectId: residentFreezeProjectIdById.get(id) };
 }
 
-type CapturedResidentAudio = {
-    buffer: AudioBuffer;
-    owner: ReturnType<typeof readResidentFreezeOwner>;
-};
-
 export const audioBufferCache = {
     /** Runtime publication identity only; this is not a durable-media receipt. */
     readRuntimeMaterialPublication(id: string, buffer: AudioBuffer): number | undefined {
@@ -2773,24 +2769,10 @@ export const audioBufferCache = {
                 continue;
             }
             refreshAccessTime(id);
-            const exported: ExportedAudioBuffer = {
-                sampleRate: buf.sampleRate,
-                numberOfChannels: buf.numberOfChannels,
-                channelData: await Promise.all(
-                    Array.from({ length: buf.numberOfChannels }, (_, ch) =>
-                        float32ToBase64(new Float32Array(buf.getChannelData(ch)))
-                    )
-                ),
-            };
-            let freezeProjectId = metadataById.get(id)?.freezeProjectId;
-            const owner = held?.owner ?? readResidentFreezeOwner(id);
-            if (owner) {
-                freezeProjectId = owner.freezeProjectId;
-            }
-            if (freezeProjectId !== undefined) {
-                exported.freezeProjectId = freezeProjectId;
-            }
-            result[id] = exported;
+            result[id] = await encodeResidentAudioRecord(
+                buf,
+                () => (held?.owner ?? readResidentFreezeOwner(id) ?? metadataById.get(id))?.freezeProjectId
+            );
         }
 
         // Pass 2: for IDs evicted from the LRU cache, read SerializedBuffer
@@ -2814,16 +2796,8 @@ export const audioBufferCache = {
                         continue;
                     }
                     refreshAccessTime(id);
-                    const exported: ExportedAudioBuffer = {
-                        sampleRate: data.sampleRate,
-                        numberOfChannels: data.numberOfChannels,
-                        channelData: await encodeStoredPcmChannels(data),
-                    };
                     const freezeProjectId = metadata?.freezeProjectId ?? metadataById.get(id)?.freezeProjectId;
-                    if (freezeProjectId !== undefined) {
-                        exported.freezeProjectId = freezeProjectId;
-                    }
-                    result[id] = exported;
+                    result[id] = await encodeStoredAudioRecord(data, freezeProjectId);
                 }
             } catch (error) {
                 // Audio that was read but cannot be encoded is not a gap to

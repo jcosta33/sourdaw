@@ -18,9 +18,16 @@ export type ExportedAudioBuffer = {
     freezeProjectId?: number;
 };
 
+/** A resident buffer taken at the start of an export, with the freeze owner it had then. */
+export type CapturedResidentAudio = {
+    buffer: AudioBuffer;
+    /** Undefined when no resident owner was known; a known owner can itself be no project. */
+    owner: { freezeProjectId: number | undefined } | undefined;
+};
+
 /** Base64-encode one channel of PCM for the `.sourdaw` export. The only caller
- * is `exportBuffers`; nothing on a live persistence path may reach this. */
-export async function float32ToBase64(arr: Float32Array): Promise<string> {
+ * is `encodeResidentAudioRecord`; nothing on a live persistence path may reach this. */
+async function float32ToBase64(arr: Float32Array): Promise<string> {
     const bytes = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
     const CHUNK = 8192;
     const YIELD_EVERY = 32; // yield to main thread every 32 chunks (~256 KB)
@@ -78,6 +85,42 @@ export async function encodeStoredPcmChannels(data: OrdinaryStoredBuffer): Promi
         channels.push(await blobPcmToBase64(blob));
     }
     return channels;
+}
+
+function withFreezeProjectId(record: ExportedAudioBuffer, freezeProjectId: number | undefined): ExportedAudioBuffer {
+    if (freezeProjectId !== undefined) {
+        record.freezeProjectId = freezeProjectId;
+    }
+    return record;
+}
+
+/** The owner is read after the encoding, which yields to the main thread. */
+export async function encodeResidentAudioRecord(
+    buffer: AudioBuffer,
+    readFreezeProjectId: () => number | undefined
+): Promise<ExportedAudioBuffer> {
+    const record: ExportedAudioBuffer = {
+        sampleRate: buffer.sampleRate,
+        numberOfChannels: buffer.numberOfChannels,
+        channelData: await Promise.all(
+            Array.from({ length: buffer.numberOfChannels }, (_, ch) =>
+                float32ToBase64(new Float32Array(buffer.getChannelData(ch)))
+            )
+        ),
+    };
+    return withFreezeProjectId(record, readFreezeProjectId());
+}
+
+export async function encodeStoredAudioRecord(
+    data: OrdinaryStoredBuffer,
+    freezeProjectId: number | undefined
+): Promise<ExportedAudioBuffer> {
+    const record: ExportedAudioBuffer = {
+        sampleRate: data.sampleRate,
+        numberOfChannels: data.numberOfChannels,
+        channelData: await encodeStoredPcmChannels(data),
+    };
+    return withFreezeProjectId(record, freezeProjectId);
 }
 
 export function base64ToFloat32(b64: string): Float32Array {
