@@ -46,10 +46,11 @@ export function getPlannedActionTargetRanges(
     onlyActionIndex?: number
 ): AgentRunScope['targetRanges'] {
     return getVersionedCommandTargetRanges(
-        actions.flatMap((action, actionIndex) =>
-            onlyActionIndex === undefined || onlyActionIndex === actionIndex
-                ? measureCompilableAction(action, actions, actionIndex)
-                : []
-        )
+        actions.flatMap((action, actionIndex) => {
+            if (onlyActionIndex !== undefined && onlyActionIndex !== actionIndex) {
+                return [];
+            }
+            return measureCompilableAction(action, actions, actionIndex);
+        })
     );
 }

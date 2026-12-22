@@ -273,14 +273,10 @@ function recordPerceptualConstraints(
  */
 function chooseProposalScope(
     scope: AgentRunScope,
-    verifiedScope: AgentRunScope | undefined,
     input: GroundCompiledCommandBatchInput,
     bridged: Bridged,
     actions: IntentResult['actions']
 ): AgentRunScope {
-    if (verifiedScope !== undefined) {
-        return verifiedScope;
-    }
     const ordinary = isOrdinaryBatch(input);
     if (ordinary && scope.targetRanges.length === 0) {
         const unhonoured = findRangesNoCommandCanHonour(actions, input.prompt, input.context);
@@ -318,13 +314,9 @@ function composeGroundedFields(
     if (effectiveProviderProposal !== null) {
         effectiveProviderProposal = {
             ...effectiveProviderProposal,
-            scope: chooseProposalScope(
-                effectiveProviderProposal.scope,
-                verifiedProviderProposalScope,
-                input,
-                bridged,
-                guarded.actions
-            ),
+            scope:
+                verifiedProviderProposalScope ??
+                chooseProposalScope(effectiveProviderProposal.scope, input, bridged, guarded.actions),
         };
     }
     if (

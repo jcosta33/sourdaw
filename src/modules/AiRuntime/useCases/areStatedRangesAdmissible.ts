@@ -31,7 +31,7 @@ export function areStatedRangesAdmissible(judgement: StatedRangeJudgement): bool
     if (statedRanges.length === 0 || isSameRangeSet(statedRanges, getPlannedActionTargetRanges(actions))) {
         return true;
     }
-    const placements = actions.map((_action, actionIndex) => placeAction(judgement, actionIndex));
+    const placements = actions.map((action, actionIndex) => placeAction(judgement, action, actionIndex));
     if (placements.every((placement) => placement === 'timeless')) {
         return coversArrangement(statedRanges, judgement.context);
     }
@@ -62,8 +62,7 @@ function isSameRangeSet(left: Ranges, right: Ranges): boolean {
     return describeRangeSet(left) === describeRangeSet(right);
 }
 
-function placeAction(judgement: StatedRangeJudgement, actionIndex: number): Placement {
-    const action = judgement.actions[actionIndex]!;
+function placeAction(judgement: StatedRangeJudgement, action: AppAction, actionIndex: number): Placement {
     const placeInTime = readPlaceInTime(action);
     switch (placeInTime) {
         case 'request-range':
@@ -74,9 +73,9 @@ function placeAction(judgement: StatedRangeJudgement, actionIndex: number): Plac
         case 'note-starts':
             return placeNoteStarts(action);
         case 'clip-span':
-            return placeClipSpan(judgement, actionIndex);
+            return placeClipSpan(judgement, action, actionIndex);
         case 'moved-clip':
-            return placeMovedClips(judgement, actionIndex);
+            return placeMovedClips(judgement, action, actionIndex);
         case 'whole-object':
             return 'timeless';
         case 'unread':
@@ -128,8 +127,8 @@ function readClipSpan(judgement: StatedRangeJudgement, actionIndex: number, clip
     return clip === undefined ? null : { startBeat: clip.startBeat, endBeat: clip.endBeat };
 }
 
-function placeClipSpan(judgement: StatedRangeJudgement, actionIndex: number): Placement {
-    const clipId = readClipId(judgement.actions[actionIndex]!);
+function placeClipSpan(judgement: StatedRangeJudgement, action: AppAction, actionIndex: number): Placement {
+    const clipId = readClipId(action);
     const span = clipId === null ? null : readClipSpan(judgement, actionIndex, clipId);
     return span === null ? 'unreadable' : [span];
 }
@@ -150,8 +149,8 @@ function readMoves(action: AppAction): ReadonlyArray<{ clipId: ClipId; toStartBe
     return null;
 }
 
-function placeMovedClips(judgement: StatedRangeJudgement, actionIndex: number): Placement {
-    const moves = readMoves(judgement.actions[actionIndex]!);
+function placeMovedClips(judgement: StatedRangeJudgement, action: AppAction, actionIndex: number): Placement {
+    const moves = readMoves(action);
     if (moves === null) {
         return 'unreadable';
     }
