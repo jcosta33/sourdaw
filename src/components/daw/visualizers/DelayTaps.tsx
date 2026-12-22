@@ -21,6 +21,221 @@ type DelayTapsProps = {
 
 type DragTarget = 'time' | 'feedback';
 
+type DelayTapsPalette = {
+    bgTop: string;
+    bgBottom: string;
+    accentCyan: string;
+    labelColor: string;
+    gridColor: string;
+    dryBarColor: string;
+};
+
+type DelayTapsLayout = {
+    pad: number;
+    plotW: number;
+    plotH: number;
+    maxTaps: number;
+    totalDuration: number;
+    barWidth: number;
+};
+
+type DrawDelayTapsParams = {
+    time: number;
+    feedback: number;
+    mix: number;
+    width: number;
+    height: number;
+    showDragHint: boolean;
+};
+
+const readDelayTapsPalette = (): DelayTapsPalette => ({
+    bgTop: resolveToken('--color-bg-well', '#0e0c0b'),
+    bgBottom: resolveToken('--color-bg-panelInset', '#070503'),
+    accentCyan: resolveToken('--color-accent-cyan', '#7fb8c4'),
+    labelColor: resolveToken('--color-text-secondary', '#a3a3a3'),
+    gridColor: resolveToken('--color-meter-grid', 'rgba(255, 255, 255, 0.08)'),
+    dryBarColor: resolveToken('--color-meter-peakHold', 'rgba(255, 255, 255, 0.4)'),
+});
+
+type DelayTapsRenderParams = {
+    layout: DelayTapsLayout;
+    time: number;
+    feedback: number;
+    mix: number;
+};
+
+const traceDecayEnvelope = (ctx: CanvasRenderingContext2D, params: DelayTapsRenderParams): void => {
+    const { layout, time, feedback, mix } = params;
+    const { pad, plotW, plotH, maxTaps, totalDuration, barWidth } = layout;
+    ctx.beginPath();
+    ctx.moveTo(pad + barWidth, pad + plotH - mix * plotH);
+    for (let tap = 1; tap <= maxTaps; tap++) {
+        const amplitude = mix * feedback ** (tap - 1);
+        if (amplitude < 0.01) {
+            break;
+        }
+        const tapTime = time * tap;
+        const xPos = pad + (tapTime / totalDuration) * plotW;
+        const yPos = pad + plotH - amplitude * plotH;
+        ctx.lineTo(xPos, yPos);
+    }
+};
+
+const drawDelayTapsBars = (
+    ctx: CanvasRenderingContext2D,
+    params: DelayTapsRenderParams & { accentCyan: string }
+): void => {
+    const { layout, time, feedback, mix, accentCyan } = params;
+    const { pad, plotW, plotH, maxTaps, totalDuration, barWidth } = layout;
+    for (let tap = 1; tap <= maxTaps; tap++) {
+        const amplitude = mix * feedback ** (tap - 1);
+        if (amplitude < 0.01) {
+            break;
+        }
+
+        const tapTime = time * tap;
+        const xPos = pad + (tapTime / totalDuration) * plotW;
+        const barH = amplitude * plotH;
+
+        const tapTopAlpha = Math.round(Math.min(1, 0.35 + amplitude * 0.65) * 255)
+            .toString(16)
+            .padStart(2, '0');
+        const grad = ctx.createLinearGradient(0, pad + plotH - barH, 0, pad + plotH);
+        grad.addColorStop(0, `${accentCyan}${tapTopAlpha}`);
+        grad.addColorStop(1, `${accentCyan}33`);
+        ctx.fillStyle = grad;
+        ctx.fillRect(xPos - barWidth / 2, pad + plotH - barH, barWidth, barH);
+
+        const tapHighlightAlpha = Math.round(Math.min(1, 0.5 + amplitude * 0.5) * 255)
+            .toString(16)
+            .padStart(2, '0');
+        ctx.fillStyle = `${accentCyan}${tapHighlightAlpha}`;
+        ctx.fillRect(xPos - barWidth / 2, pad + plotH - barH, barWidth, 1);
+    }
+};
+
+const drawDelayTaps = (
+    canvas: HTMLCanvasElement,
+    ctx: CanvasRenderingContext2D,
+    params: DrawDelayTapsParams
+): { firstTapX: number; envelopeY: number } => {
+    const { time, feedback, mix, width, height, showDragHint } = params;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+
+    const palette = readDelayTapsPalette();
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
+    bgGrad.addColorStop(0, palette.bgTop);
+    bgGrad.addColorStop(1, palette.bgBottom);
+    ctx.fillStyle = bgGrad;
+    ctx.beginPath();
+    ctx.roundRect(0, 0, width, height, 4);
+    ctx.fill();
+
+    const pad = 6;
+    const plotW = width - pad * 2;
+    const plotH = height - pad * 2;
+    const maxTaps = Math.min(12, Math.max(2, Math.floor(2000 / time)));
+    const totalDuration = time * maxTaps;
+    const barWidth = Math.max(2, Math.min(8, (plotW / maxTaps) * 0.4));
+    const layout: DelayTapsLayout = { pad, plotW, plotH, maxTaps, totalDuration, barWidth };
+
+    // Baseline — subtle dotted
+    ctx.strokeStyle = palette.gridColor;
+    ctx.lineWidth = 0.5;
+    ctx.setLineDash([1, 4]);
+    ctx.beginPath();
+    ctx.moveTo(pad, pad + plotH);
+    ctx.lineTo(pad + plotW, pad + plotH);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Dry signal bar and label
+    const dryBarH = plotH * 0.9;
+    ctx.fillStyle = palette.dryBarColor;
+    ctx.fillRect(pad, pad + plotH - dryBarH, barWidth, dryBarH);
+    ctx.fillStyle = palette.labelColor;
+    ctx.font = '6px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('D', pad + barWidth / 2, pad + plotH - dryBarH - 2);
+
+    const renderParams: DelayTapsRenderParams = { layout, time, feedback, mix };
+    drawDelayTapsBars(ctx, { ...renderParams, accentCyan: palette.accentCyan });
+
+    // Decay envelope — glow then sharp dashed line
+    traceDecayEnvelope(ctx, renderParams);
+    ctx.strokeStyle = `${palette.accentCyan}33`;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    traceDecayEnvelope(ctx, renderParams);
+    ctx.strokeStyle = `${palette.accentCyan}cc`;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([2, 2]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = palette.labelColor;
+    ctx.font = '7px monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(`${Math.round(time)}ms`, width - pad, height - 2);
+
+    if (showDragHint) {
+        ctx.fillStyle = palette.labelColor;
+        ctx.font = '7px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('drag to adjust', width / 2, pad + 8);
+    }
+
+    return {
+        firstTapX: pad + (time / totalDuration) * plotW,
+        envelopeY: pad + plotH - mix * plotH,
+    };
+};
+
+const pickDragTarget = (mx: number, my: number, firstTapX: number, envelopeY: number): DragTarget => {
+    const distToTap = Math.abs(mx - firstTapX);
+    const distToEnvelope = Math.abs(my - envelopeY);
+    if (distToTap < 20) {
+        return 'time';
+    }
+    if (distToEnvelope < 20) {
+        return 'feedback';
+    }
+    return distToTap < distToEnvelope ? 'time' : 'feedback';
+};
+
+const computeDraggedParam = (
+    target: DragTarget,
+    point: { mx: number; my: number },
+    size: { width: number; height: number }
+): { paramId: string; value: number } => {
+    const pad = 6;
+    if (target === 'time') {
+        const xRatio = Math.max(0, Math.min(1, (point.mx - pad) / (size.width - pad * 2)));
+        return { paramId: 'delay-time', value: 1 + xRatio * (2000 - 1) };
+    }
+    const yRatio = 1 - (point.my - pad) / (size.height - pad * 2);
+    return { paramId: 'delay-feedback', value: Math.max(0, Math.min(0.95, yRatio)) };
+};
+
+const observeThemeRedraw = (draw: () => void): (() => void) => {
+    draw();
+    const observer = new MutationObserver(() => {
+        draw();
+    });
+    observer.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'style'],
+    });
+    return () => {
+        observer.disconnect();
+    };
+};
+
 export const DelayTaps = ({
     time,
     feedback,
@@ -33,222 +248,55 @@ export const DelayTaps = ({
     const isDraggingRef = useRef(false);
     const dragTargetRef = useRef<DragTarget | null>(null);
     const isInteractive = !!onParamChange;
-
-    // Store positions for hit testing
     const firstTapXRef = useRef(0);
     const envelopeYRef = useRef(0);
 
     useEffect(() => {
         const canvas = canvasRef.current;
-        if (!canvas) {
-            return;
+        const ctx = canvas?.getContext('2d');
+        if (!canvas || !ctx) {
+            return undefined;
         }
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-            return;
-        }
-
-        const dpr = window.devicePixelRatio || 1;
-        canvas.width = width * dpr;
-        canvas.height = height * dpr;
-        ctx.scale(dpr, dpr);
-
-        ctx.clearRect(0, 0, width, height);
-
-        // Background — deep gradient
-        const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
-        bgGrad.addColorStop(0, '#0e0e12');
-        bgGrad.addColorStop(1, '#060608');
-        ctx.fillStyle = bgGrad;
-        ctx.beginPath();
-        ctx.roundRect(0, 0, width, height, 4);
-        ctx.fill();
-
-        const accentCyan = resolveToken('--color-accent-cyan', '#50d0e8');
-        const pad = 6;
-        const plotW = width - pad * 2;
-        const plotH = height - pad * 2;
-
-        // How many taps can we show?
-        const maxTaps = Math.min(12, Math.max(2, Math.floor(2000 / time)));
-        const totalDuration = time * maxTaps;
-        const barWidth = Math.max(2, Math.min(8, (plotW / maxTaps) * 0.4));
-
-        // Draw baseline — subtle dotted
-        ctx.strokeStyle = 'rgba(255,255,255,0.04)';
-        ctx.lineWidth = 0.5;
-        ctx.setLineDash([1, 4]);
-        ctx.beginPath();
-        ctx.moveTo(pad, pad + plotH);
-        ctx.lineTo(pad + plotW, pad + plotH);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        // Dry signal bar
-        ctx.fillStyle = 'rgba(255,255,255,0.15)';
-        const dryBarH = plotH * 0.9;
-        ctx.fillRect(pad, pad + plotH - dryBarH, barWidth, dryBarH);
-
-        // "D" label for dry
-        ctx.fillStyle = '#383838';
-        ctx.font = '6px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText('D', pad + barWidth / 2, pad + plotH - dryBarH - 2);
-
-        // Store first tap position for hit testing
-        const firstTapTime = time * 1;
-        firstTapXRef.current = pad + (firstTapTime / totalDuration) * plotW;
-        const firstTapAmplitude = mix;
-        envelopeYRef.current = pad + plotH - firstTapAmplitude * plotH;
-
-        // Delay taps
-        for (let tap = 1; tap <= maxTaps; tap++) {
-            const amplitude = mix * feedback ** (tap - 1);
-            if (amplitude < 0.01) {
-                break;
-            }
-
-            const tapTime = time * tap;
-            const xPos = pad + (tapTime / totalDuration) * plotW;
-            const barH = amplitude * plotH;
-
-            // Gradient per tap: brighter at top
-            const grad = ctx.createLinearGradient(0, pad + plotH - barH, 0, pad + plotH);
-            grad.addColorStop(
-                0,
-                `${accentCyan}${Math.round(amplitude * 200)
-                    .toString(16)
-                    .padStart(2, '0')}`
-            );
-            grad.addColorStop(1, `${accentCyan}10`);
-            ctx.fillStyle = grad;
-            ctx.fillRect(xPos - barWidth / 2, pad + plotH - barH, barWidth, barH);
-
-            // Top highlight
-            ctx.fillStyle = `${accentCyan}${Math.round(amplitude * 180)
-                .toString(16)
-                .padStart(2, '0')}`;
-            ctx.fillRect(xPos - barWidth / 2, pad + plotH - barH, barWidth, 1);
-        }
-
-        // Connecting decay envelope line — glow
-        ctx.beginPath();
-        ctx.moveTo(pad + barWidth, pad + plotH - mix * plotH);
-        for (let tap = 1; tap <= maxTaps; tap++) {
-            const amplitude = mix * feedback ** (tap - 1);
-            if (amplitude < 0.01) {
-                break;
-            }
-            const tapTime = time * tap;
-            const xPos = pad + (tapTime / totalDuration) * plotW;
-            const yPos = pad + plotH - amplitude * plotH;
-            ctx.lineTo(xPos, yPos);
-        }
-        ctx.strokeStyle = `${accentCyan}20`;
-        ctx.lineWidth = 4;
-        ctx.stroke();
-
-        // Connecting decay envelope line — sharp
-        ctx.beginPath();
-        ctx.moveTo(pad + barWidth, pad + plotH - mix * plotH);
-        for (let tap = 1; tap <= maxTaps; tap++) {
-            const amplitude = mix * feedback ** (tap - 1);
-            if (amplitude < 0.01) {
-                break;
-            }
-            const tapTime = time * tap;
-            const xPos = pad + (tapTime / totalDuration) * plotW;
-            const yPos = pad + plotH - amplitude * plotH;
-            ctx.lineTo(xPos, yPos);
-        }
-        ctx.strokeStyle = `${accentCyan}50`;
-        ctx.lineWidth = 1;
-        ctx.setLineDash([2, 2]);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        // Time label — very dim
-        ctx.fillStyle = '#383838';
-        ctx.font = '7px monospace';
-        ctx.textAlign = 'right';
-        ctx.fillText(`${Math.round(time)}ms`, width - pad, height - 2);
-
-        // "drag to adjust" hint
-        if (isInteractive && !isDraggingRef.current) {
-            ctx.fillStyle = 'rgba(255,255,255,0.25)';
-            ctx.font = '7px monospace';
-            ctx.textAlign = 'center';
-            ctx.fillText('drag to adjust', width / 2, pad + 8);
-        }
+        return observeThemeRedraw(() => {
+            const showDragHint = isInteractive && !isDraggingRef.current;
+            const hitPoints = drawDelayTaps(canvas, ctx, { time, feedback, mix, width, height, showDragHint });
+            firstTapXRef.current = hitPoints.firstTapX;
+            envelopeYRef.current = hitPoints.envelopeY;
+        });
     }, [time, feedback, mix, width, height, isInteractive]);
 
     const handlePointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
-        if (!onParamChange) {
-            return;
-        }
         const canvas = canvasRef.current;
-        if (!canvas) {
+        if (!onParamChange || !canvas) {
             return;
         }
         const rect = canvas.getBoundingClientRect();
-        const mx = event.clientX - rect.left;
-        const my = event.clientY - rect.top;
-
-        // Determine drag target: near first tap X = time, near envelope line = feedback
-        const distToTap = Math.abs(mx - firstTapXRef.current);
-        const distToEnvelope = Math.abs(my - envelopeYRef.current);
-
-        // Prefer horizontal (time) if closer to the first tap, vertical (feedback) if closer to envelope
-        if (distToTap < 20) {
-            dragTargetRef.current = 'time';
-        } else if (distToEnvelope < 20) {
-            dragTargetRef.current = 'feedback';
-        } else {
-            // Default: pick whichever is closer
-            dragTargetRef.current = distToTap < distToEnvelope ? 'time' : 'feedback';
-        }
-
+        dragTargetRef.current = pickDragTarget(
+            event.clientX - rect.left,
+            event.clientY - rect.top,
+            firstTapXRef.current,
+            envelopeYRef.current
+        );
         isDraggingRef.current = true;
         canvas.setPointerCapture(event.pointerId);
         canvas.style.cursor = 'grabbing';
     };
 
     const handlePointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
-        if (!onParamChange || !isDraggingRef.current || !dragTargetRef.current) {
-            return;
-        }
         const canvas = canvasRef.current;
-        if (!canvas) {
+        const target = dragTargetRef.current;
+        if (!onParamChange || !isDraggingRef.current || !target || !canvas) {
             return;
         }
         const rect = canvas.getBoundingClientRect();
-        const pad = 6;
-        const plotW = width - pad * 2;
-        const plotH = height - pad * 2;
-
-        if (dragTargetRef.current === 'time') {
-            // Map horizontal position to delay time (1-2000ms)
-            const mx = event.clientX - rect.left;
-            const xRatio = Math.max(0, Math.min(1, (mx - pad) / plotW));
-            const newTime = 1 + xRatio * (2000 - 1);
-            onParamChange('delay-time', newTime);
-        } else {
-            // Map vertical position to feedback (0-0.95)
-            const my = event.clientY - rect.top;
-            const bottomY = pad + plotH;
-            const topY = pad;
-            const yRatio = 1 - (my - topY) / (bottomY - topY);
-            const newFeedback = Math.max(0, Math.min(0.95, yRatio));
-            onParamChange('delay-feedback', newFeedback);
-        }
+        const point = { mx: event.clientX - rect.left, my: event.clientY - rect.top };
+        const { paramId, value } = computeDraggedParam(target, point, { width, height });
+        onParamChange(paramId, value);
     };
 
     const handlePointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
-        if (!onParamChange) {
-            return;
-        }
         const canvas = canvasRef.current;
-        if (!canvas) {
+        if (!onParamChange || !canvas) {
             return;
         }
         isDraggingRef.current = false;
