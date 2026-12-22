@@ -89,8 +89,14 @@ export type OfflineAudioClipPlaybackProjection = Readonly<{
     startSec: number;
     /** Where playback enters the source material, in source seconds. */
     bufferOffsetSec: number;
-    /** How long the clip sounds, measured on the destination timeline. */
+    /** How long the uncut clip sounds, measured on the destination timeline; its fades are shaped over this. */
     playDuration: number;
+    /**
+     * Seconds after `startSec` at which the region end stops the playback, which
+     * each renderer closes with a micro-fade over the drawn fades. Absent when
+     * the region end does not stop it.
+     */
+    cutAfterSec?: number;
     /** Source frames consumed per destination frame; `1` unmodified. */
     playbackRate: number;
     /** The clip's own level, as a linear amplitude. */
@@ -129,15 +135,32 @@ function delayRegionEnd(regionEndSeconds: number | undefined, compensationDelay:
 const REGION_END_TOLERANCE_SECONDS = 5e-5;
 
 /**
- * A fade-out with no drawn start is the anti-click micro-fade in both engines.
- * Ending exactly on the region end needs it as much as being shortened does:
- * no later pass is scheduled, so the sound would stop at full level.
+ * The playback with the cut the region end puts on it. One that ends exactly on
+ * the region end is cut too unless it closes itself with a fade-out: no later
+ * pass is scheduled, so the sound would stop at full level.
  */
-function regionCutFade(playbackEndSec: number, regionEndSec: number): { fadeOut?: { userStartSec?: number } } {
-    if (playbackEndSec >= regionEndSec - REGION_END_TOLERANCE_SECONDS) {
-        return { fadeOut: {} };
+function cutAtRegionEnd(
+    playback: OfflineAudioClipPlaybackProjection,
+    regionEndSec: number
+): OfflineAudioClipPlaybackProjection {
+    const endSec = playback.startSec + playback.playDuration;
+    const runsPast = endSec > regionEndSec + REGION_END_TOLERANCE_SECONDS;
+    const stopsOpen = playback.fadeOut === undefined && endSec >= regionEndSec - REGION_END_TOLERANCE_SECONDS;
+    if (!runsPast && !stopsOpen) {
+        return playback;
     }
-    return {};
+    return { ...playback, cutAfterSec: Math.min(playback.playDuration, regionEndSec - playback.startSec) };
+}
+
+/** Drop what starts at or past the bound, and cut what the region end stops. */
+function boundPlaybacks(
+    playbacks: readonly OfflineAudioClipPlaybackProjection[],
+    startBoundSeconds: number,
+    regionEndSec: number
+): OfflineAudioClipPlaybackProjection[] {
+    return playbacks
+        .filter((playback) => playback.startSec < startBoundSeconds)
+        .map((playback) => cutAtRegionEnd(playback, regionEndSec));
 }
 
 /** Whether the pass starting at `iterStartBeat` is the clip's last: the cap's, or the one reaching its end. */
@@ -177,8 +200,10 @@ export function projectOfflineAudioClipPlaybacks(
         readGainEnvelopeSeries,
     } = input;
     const delayedRegionEndSeconds = delayRegionEnd(regionEndSeconds, compensationDelay);
-    // Segments start inside the render and, when a region bounds it, inside the region by more than frame rounding.
+    // Playbacks start inside the render and, when a region bounds it, inside the region by more than frame rounding.
     const startBoundSeconds = Math.min(durationSeconds, delayedRegionEndSeconds - REGION_END_TOLERANCE_SECONDS);
+    // A pass that starts inside a region is projected whole, so its fades land where an uncut render puts them.
+    const laterSegmentBoundSeconds = regionEndSeconds === undefined ? durationSeconds : Number.POSITIVE_INFINITY;
 
     const clipVisualLength = clip.endBeat - clip.startBeat;
     if (clipVisualLength <= 0) {
@@ -271,16 +296,17 @@ export function projectOfflineAudioClipPlaybacks(
             const segmentPreRollSec = Math.max(0, -segmentSourceStartSec) / safeStretchRatio;
             const segmentPlacementTime = rawSegmentStartSec - regionStartSec;
             const segmentStartTime = segmentPlacementTime + segmentPreRollSec;
-            // Segments are placed in time order, so the pass is done once one is
-            // placed at the bound. One placed earlier whose pre-roll pushes its
-            // sound to the bound is only skipped: the next may still start inside.
-            if (segmentPlacementTime >= startBoundSeconds) {
-                if (segmentIndex === 0) {
-                    return playbacks;
-                }
+            // Segments are placed in time order, so the clip is done once a pass is
+            // placed at the bound, and a pass once a later segment is. One placed
+            // earlier whose pre-roll pushes its sound to the bound is only skipped:
+            // the next may still start inside.
+            if (segmentIndex === 0 && segmentPlacementTime >= startBoundSeconds) {
+                return boundPlaybacks(playbacks, startBoundSeconds, delayedRegionEndSeconds);
+            }
+            if (segmentPlacementTime >= laterSegmentBoundSeconds) {
                 break;
             }
-            if (segmentStartTime >= startBoundSeconds) {
+            if (segmentStartTime >= laterSegmentBoundSeconds) {
                 continue;
             }
 
@@ -306,11 +332,7 @@ export function projectOfflineAudioClipPlaybacks(
             }
 
             const startSec = Math.max(0, segmentStartTime);
-            // A segment straddling the region end stops there.
-            const playDuration = Math.max(
-                0,
-                Math.min(availableSec - trimBeforeSec, delayedRegionEndSeconds - startSec)
-            );
+            const playDuration = Math.max(0, availableSec - trimBeforeSec);
 
             if (playDuration <= 0) {
                 continue;
@@ -351,7 +373,6 @@ export function projectOfflineAudioClipPlaybacks(
                 clipGainValue,
                 ...(envelope ? { envelope } : {}),
                 ...(fadeIn ? { fadeIn } : {}),
-                ...regionCutFade(startSec + playDuration, delayedRegionEndSeconds),
                 rawIterEndSec: rawSegmentEndSec,
             });
             emittedPlayback = true;
@@ -381,5 +402,5 @@ export function projectOfflineAudioClipPlaybacks(
             }
         }
     }
-    return playbacks;
+    return boundPlaybacks(playbacks, startBoundSeconds, delayedRegionEndSeconds);
 }

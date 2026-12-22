@@ -351,6 +351,7 @@ function serializeWindow(window: AudioGraphClipWindow): AudioGraphClipWindow {
         toFrame: window.toFrame,
         atFrame: window.atFrame,
         sampleRate: window.sampleRate,
+        ...(window.closingFadeFrames !== undefined ? { closingFadeFrames: window.closingFadeFrames } : {}),
     };
 }
 

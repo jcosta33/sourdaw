@@ -260,7 +260,7 @@ describe('projectNativeOfflineMidiCommands — the region end', () => {
             projectChannelBend,
             registeredParameterChase: 'none',
         },
-    };
+    } satisfies Parameters<typeof projectNativeOfflineMidiCommands>[0]['source'];
 
     function project(regionEndSeconds: number, compensationDelaySeconds = 0, pedalRows = [pedalDown, pedalUp]) {
         const [command] = projectNativeOfflineMidiCommands({

@@ -211,6 +211,11 @@ function fadeNodeOf(source: FakeSource): FakeGain {
     return fade;
 }
 
+/** The node after the fades: a cut playback's closing ramp, or an unautomated sum input. */
+function closeNodeOf(source: FakeSource): FakeGain {
+    return fadeNodeOf(source).connect.mock.calls[0]![0];
+}
+
 function makeBuffer(durationSeconds: number): AudioBuffer {
     return { duration: durationSeconds } as AudioBuffer;
 }
@@ -379,11 +384,11 @@ describe('scheduleTrackClips — audio clip scheduling', () => {
         await run({ track, ctx, regionEndSeconds: 0.75 });
 
         expect(sources).toHaveLength(2);
-        const wholePass = fadeNodeOf(sources[0]!);
-        const cutPass = fadeNodeOf(sources[1]!);
-        expect(cutPass.gain.setValueAtTime).toHaveBeenCalledWith(0.8, 0.75 - MICRO_FADE_SECONDS);
+        const cutPass = closeNodeOf(sources[1]!);
+        expect(cutPass.gain.setValueAtTime).toHaveBeenCalledWith(1, 0.75 - MICRO_FADE_SECONDS);
         expect(cutPass.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 0.75);
-        expect(wholePass.gain.linearRampToValueAtTime).not.toHaveBeenCalledWith(0, 0.5);
+        expect(sources[1]!.start).toHaveBeenCalledWith(0.5, 0, 0.25);
+        expect(closeNodeOf(sources[0]!).gain.linearRampToValueAtTime).not.toHaveBeenCalled();
     });
 
     it('ramps a loop pass that ends exactly on the region end, in a clip that continues', async () => {
@@ -397,11 +402,10 @@ describe('scheduleTrackClips — audio clip scheduling', () => {
         await run({ track, ctx, regionEndSeconds: 1 });
 
         expect(sources).toHaveLength(2);
-        const firstPass = fadeNodeOf(sources[0]!);
-        const lastPass = fadeNodeOf(sources[1]!);
-        expect(lastPass.gain.setValueAtTime).toHaveBeenCalledWith(0.8, 1 - MICRO_FADE_SECONDS);
+        const lastPass = closeNodeOf(sources[1]!);
+        expect(lastPass.gain.setValueAtTime).toHaveBeenCalledWith(1, 1 - MICRO_FADE_SECONDS);
         expect(lastPass.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 1);
-        expect(firstPass.gain.linearRampToValueAtTime).not.toHaveBeenCalledWith(0, 0.5);
+        expect(closeNodeOf(sources[0]!).gain.linearRampToValueAtTime).not.toHaveBeenCalled();
     });
 
     it('measures the region end on the strip a latency compensation delays', async () => {

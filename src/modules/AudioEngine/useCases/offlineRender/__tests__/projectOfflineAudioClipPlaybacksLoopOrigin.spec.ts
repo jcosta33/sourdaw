@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { projectPpqEndpoints } from '#/modules/Transport/useCases';
 import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 
-import { projectNativeClipFade } from '../projectNativeClipFade';
 import { projectOfflineAudioClipPlaybacks } from '../projectOfflineAudioClipPlaybacks';
 
 /**
@@ -267,19 +266,103 @@ describe('projectOfflineAudioClipPlaybacks cut by the region end', () => {
         });
     }
 
-    it('micro-fades a playback the region end cuts in a pass that is not the clip’s last, and no earlier one', () => {
+    // Beats 0-16 at 120 BPM: 8 s of clip with drawn 4 s fades at each end.
+    const FADED_CLIP = {
+        ...CLIP_BASE,
+        startBeat: 0,
+        endBeat: 16,
+        loopEnabled: false,
+        audioOffsetBeats: 0,
+        loopOriginBeat: undefined,
+        fadeInBeats: 8,
+        fadeOutBeats: 8,
+    };
+
+    function projectFaded(regionEndSeconds: number | undefined, compensationDelay = 0) {
+        const playbacks = projectOfflineAudioClipPlaybacks({
+            clip: FADED_CLIP,
+            bufferDurationSeconds: 10,
+            regionStartBeat: 0,
+            regionStartSec: 0,
+            durationSeconds: 40,
+            regionEndSeconds,
+            compensationDelay,
+            projectBeatToSeconds: (beat) => beat * 0.5,
+            resolveTempoAtBeat: () => 120,
+        });
+        expect(playbacks).toHaveLength(1);
+        return playbacks[0]!;
+    }
+
+    it('keeps the uncut length and fade stamps of a clip the region end cuts, and states where it stops', () => {
+        expect(projectFaded(6)).toMatchObject({
+            startSec: 0,
+            playDuration: 8,
+            cutAfterSec: 6,
+            fadeIn: { userEndSec: 4 },
+            fadeOut: { userStartSec: 4 },
+        });
+    });
+
+    it.each([6, 3, 7])('changes nothing but the cut of a clip cut at %s s', (regionEndSeconds) => {
+        expect(projectFaded(regionEndSeconds)).toEqual({ ...projectFaded(undefined), cutAfterSec: regionEndSeconds });
+    });
+
+    it('moves the cut with a latency compensation delay', () => {
+        const delayed = projectFaded(6, 0.5);
+
+        expect(delayed.startSec).toBe(0.5);
+        expect(delayed.startSec + delayed.cutAfterSec!).toBe(6.5);
+        expect(delayed.playDuration).toBe(8);
+    });
+
+    it('states no cut on a clip that ends before the region end', () => {
+        expect(projectFaded(10)).toEqual(projectFaded(undefined));
+        expect(projectFaded(10)).not.toHaveProperty('cutAfterSec');
+    });
+
+    it('states no cut on a last pass whose own tail fade ends at the region end', () => {
+        expect(projectFaded(8)).not.toHaveProperty('cutAfterSec');
+    });
+
+    it.each([40, 8])(
+        'cuts the last pass whose wrapped tail falls past the region end, in a %s s render',
+        (renderSeconds) => {
+            // The last pass plays the region tail from 6.5 s to 8 s, then the wrapped head to 8.5 s.
+            const uncut = project({ loopOriginBeat: 0 });
+            const cut = projectOfflineAudioClipPlaybacks({
+                clip: { ...CLIP_BASE, loopOriginBeat: 0 },
+                bufferDurationSeconds: 4,
+                regionStartBeat: 0,
+                regionStartSec: 0,
+                durationSeconds: renderSeconds,
+                regionEndSeconds: 8,
+                compensationDelay: 0,
+                projectBeatToSeconds: (beat) => beat * 0.5,
+                resolveTempoAtBeat: () => 120,
+            });
+
+            expect(cut).toEqual([...uncut.slice(0, -2), { ...uncut[uncut.length - 2]!, cutAfterSec: 1.5 }]);
+        }
+    );
+
+    it('cuts a playback the region end stops in a pass that is not the clip’s last, and no earlier one', () => {
         // The region ends at beat 14 (7 s), inside the pass that starts at 6 s and would run to 8 s.
         const playbacks = projectUntil(LONG_CLIP, 7);
 
         expect(playbacks).toHaveLength(4);
         const cut = playbacks[3]!;
-        expect(cut).toMatchObject({ startSec: 6, playDuration: 1 });
-        expect(cut.fadeOut).toEqual({});
-        expect(playbacks.slice(0, 3).map((playback) => playback.fadeOut)).toEqual([undefined, undefined, undefined]);
+        expect(cut).toMatchObject({ startSec: 6, playDuration: 2, cutAfterSec: 1 });
+        expect(playbacks.map((playback) => playback.fadeOut)).toEqual([undefined, undefined, undefined, undefined]);
+        expect(playbacks.slice(0, 3).map((playback) => playback.cutAfterSec)).toEqual([
+            undefined,
+            undefined,
+            undefined,
+        ]);
     });
 
     it.each([0, 0.1])(
-        'micro-fades a pass that ends exactly on the region end of a clip that continues, delayed by %s s',
+        'cuts a pass that ends exactly on the region end of a clip that continues, delayed by %s s',
         (compensationDelay) => {
             // The region ends at beat 16 (8 s), where the pass that starts at 6 s ends by itself.
             const playbacks = projectUntil(LONG_CLIP, 8, { compensationDelay });
@@ -287,7 +370,13 @@ describe('projectOfflineAudioClipPlaybacks cut by the region end', () => {
             expect(playbacks).toHaveLength(4);
             const last = playbacks[3]!;
             expect(last.startSec + last.playDuration).toBeCloseTo(8 + compensationDelay, 9);
-            expect(playbacks.map((playback) => playback.fadeOut)).toEqual([undefined, undefined, undefined, {}]);
+            expect(playbacks.map((playback) => playback.fadeOut)).toEqual([undefined, undefined, undefined, undefined]);
+            expect(last.cutAfterSec).toBeCloseTo(last.playDuration, 9);
+            expect(playbacks.slice(0, 3).map((playback) => playback.cutAfterSec)).toEqual([
+                undefined,
+                undefined,
+                undefined,
+            ]);
         }
     );
 
@@ -296,12 +385,7 @@ describe('projectOfflineAudioClipPlaybacks cut by the region end', () => {
         const playbacks = projectUntil(LONG_CLIP, 8, { bufferDurationSeconds: 1 });
 
         expect(playbacks.map((playback) => playback.fadeOut)).toEqual([undefined, undefined, undefined, undefined]);
-    });
-
-    it('reads that stamp as a micro-fade ending at the cut on the native engine', () => {
-        const cut = projectUntil(LONG_CLIP, 7)[3]!;
-
-        expect(projectNativeClipFade(cut)).toEqual({ fadeOut: {}, microFadeSeconds: expect.any(Number) });
+        expect(playbacks.filter((playback) => playback.cutAfterSec !== undefined)).toEqual([]);
     });
 
     it('keeps the drawn fade-out of the last pass when the region end cuts it (guard)', () => {
@@ -309,7 +393,8 @@ describe('projectOfflineAudioClipPlaybacks cut by the region end', () => {
         const playbacks = projectUntil({ ...LONG_CLIP, endBeat: 16, fadeOutBeats: 4 }, 7);
         const cut = playbacks[playbacks.length - 1]!;
 
-        expect(cut.startSec + cut.playDuration).toBe(7);
+        expect(cut.startSec + cut.cutAfterSec!).toBe(7);
+        expect(cut.playDuration).toBe(2);
         expect(cut.fadeOut).toEqual({ userStartSec: 6 });
     });
 
@@ -319,7 +404,7 @@ describe('projectOfflineAudioClipPlaybacks cut by the region end', () => {
         { tempo: 128, startBeat: 0, endBeat: 8, loopLength: 2 / 3, regionEndBeat: 4 },
         { tempo: 96, startBeat: 1 / 3, endBeat: 1 / 3 + 16, loopLength: 4 / 3, regionEndBeat: 7 },
     ])(
-        'micro-fades the pass that frame rounding leaves one sample off the region end at $tempo BPM',
+        'cuts the pass that frame rounding leaves one sample off the region end at $tempo BPM',
         ({ tempo, startBeat, endBeat, loopLength, regionEndBeat }) => {
             const sampleRate = 44_100;
             const projectBeats = (startPpq: number, endPpq: number) =>
@@ -341,9 +426,12 @@ describe('projectOfflineAudioClipPlaybacks cut by the region end', () => {
             const last = playbacks[playbacks.length - 1]!;
             const lastEndFrame = Math.round((last.startSec + last.playDuration) * sampleRate);
             expect(Math.abs(lastEndFrame - Math.round(regionEndSeconds * sampleRate))).toBeLessThanOrEqual(1);
-            expect(last.fadeOut).toEqual({});
+            expect(last.fadeOut).toBeUndefined();
+            expect(Math.abs(last.cutAfterSec! - last.playDuration)).toBeLessThanOrEqual(1 / sampleRate);
             expect(playbacks.filter((playback) => playback.playDuration < MICRO_FADE_SECONDS)).toEqual([]);
-            expect(playbacks.slice(0, -1).filter((playback) => playback.fadeOut !== undefined)).toEqual([]);
+            const earlier = playbacks.slice(0, -1);
+            expect(earlier.filter((playback) => playback.fadeOut !== undefined)).toEqual([]);
+            expect(earlier.filter((playback) => playback.cutAfterSec !== undefined)).toEqual([]);
         }
     );
 
@@ -360,6 +448,7 @@ describe('projectOfflineAudioClipPlaybacks cut by the region end', () => {
         });
 
         expect(playbacks.map((playback) => playback.fadeOut)).toEqual([undefined, undefined, undefined, undefined]);
+        expect(playbacks.filter((playback) => playback.cutAfterSec !== undefined)).toEqual([]);
     });
 });
 

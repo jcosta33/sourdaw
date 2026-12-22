@@ -79,9 +79,11 @@ import { automationStore } from '#/modules/Automation/stores';
 import { getAutomationLaneCeiling } from '#/modules/Automation/useCases';
 import { defaultTransportState, type TempoMapStoreState, transportStore } from '#/modules/Transport/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
+import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 
 import { getAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
 import {
+    type AudioGraphClipWindow,
     type AudioGraphCommand,
     type AudioGraphParameterTarget,
     type AudioGraphParameterWrite,
@@ -98,6 +100,7 @@ import { audioBufferCache } from '../../stores/audioBufferCache';
 import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
 import { nativeBuiltinAutomation } from '../livePlayback/nativeBuiltinAutomation';
 import { nativeDeviceParameterLaw } from '../livePlayback/nativeDeviceParameterLaw';
+import { secondsToFrames } from '../livePlayback/secondsToFrames';
 
 import { admitNativeClipExpansion, MAX_NATIVE_TRACK_CLIPS } from './admitNativeClipExpansion';
 import { answerNativeRenderFailure } from './answerNativeRenderFailure';
@@ -203,10 +206,34 @@ function writeCommands(
 type ResolvedClip = ReturnType<typeof resolveTrackClipsWithComping>[number];
 type PlayableClipSource = { sourceId: string; buffer: AudioBuffer };
 
+type ClipPlaybackProjection = ReturnType<typeof projectOfflineAudioClipPlaybacks>[number];
+
+/**
+ * A playback the region end cuts goes whole, so its fades keep the uncut clip's
+ * shape, and sounds through a window that ends at the cut and closes itself.
+ */
+function regionCutWindow(playback: ClipPlaybackProjection, sampleRate: number): { window?: AudioGraphClipWindow } {
+    if (playback.cutAfterSec === undefined) {
+        return {};
+    }
+    const parentFrames = secondsToFrames(playback.playDuration, sampleRate);
+    const toFrame = Math.min(parentFrames, secondsToFrames(playback.cutAfterSec, sampleRate));
+    return {
+        window: {
+            fromFrame: 0,
+            toFrame,
+            atFrame: secondsToFrames(playback.startSec, sampleRate),
+            sampleRate,
+            closingFadeFrames: Math.min(toFrame, secondsToFrames(MICRO_FADE_SECONDS, sampleRate)),
+        },
+    };
+}
+
 function scheduleClipCommand(
     trackId: string,
     source: PlayableClipSource,
-    playback: ReturnType<typeof projectOfflineAudioClipPlaybacks>[number]
+    playback: ClipPlaybackProjection,
+    sampleRate: number
 ): AudioGraphCommand {
     return {
         kind: 'schedule-clip',
@@ -219,6 +246,7 @@ function scheduleClipCommand(
             playbackRate: playback.playbackRate,
             gain: playback.clipGainValue,
             fade: projectNativeClipFade(playback),
+            ...regionCutWindow(playback, sampleRate),
         },
     };
 }
@@ -470,7 +498,7 @@ export async function renderOfflineWithNativeEngine(
             }
             remainingClipSlots -= playbacks.length;
 
-            commands.push(...playbacks.map((playback) => scheduleClipCommand(track.id, source, playback)));
+            commands.push(...playbacks.map((playback) => scheduleClipCommand(track.id, source, playback, sampleRate)));
         }
         return { outcome: 'converted', commands };
     }

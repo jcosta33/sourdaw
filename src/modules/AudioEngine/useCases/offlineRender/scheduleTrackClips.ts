@@ -1249,6 +1249,7 @@ export async function scheduleTrackClips({
                     startSec: playback.startSec,
                     bufferOffsetSec: playback.bufferOffsetSec,
                     playDuration: playback.playDuration,
+                    cutAfterSec: playback.cutAfterSec,
                     playbackRate: playback.playbackRate,
                     clipGainValue: playback.clipGainValue,
                     envelope: playback.envelope,

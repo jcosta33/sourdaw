@@ -1601,6 +1601,19 @@ describe('renderOfflineWithNativeEngine — audio clips end at the region end', 
 
     /** The [start, length] of every clip sent for one audio clip over beats 2-4 (1 s to 2 s at 120 BPM), rendered over 8 s. */
     async function scheduledClips(regionEndSeconds: number) {
+        const playbacks = await scheduledPlaybacks(regionEndSeconds);
+        return playbacks.map((playback) => [playback.startTime, playback.durationSeconds]);
+    }
+
+    async function scheduledPlaybacks(
+        regionEndSeconds: number,
+        beats: { startBeat: number; endBeat: number; fadeInBeats: number; fadeOutBeats: number } = {
+            startBeat: 2,
+            endBeat: 4,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+        }
+    ) {
         const { transport, commands } = capturingTransport(FRAMES, { acceptsSamples: true });
         const audio = createTrack({
             id: 'audio-1',
@@ -1612,10 +1625,7 @@ describe('renderOfflineWithNativeEngine — audio clips end at the region end', 
                     name: 'clip-audio',
                     type: 'audio',
                     audioBufferId: BUFFER_ID,
-                    startBeat: 2,
-                    endBeat: 4,
-                    fadeInBeats: 0,
-                    fadeOutBeats: 0,
+                    ...beats,
                     gain: 1,
                     color: '#00ff00',
                     locked: false,
@@ -1641,17 +1651,47 @@ describe('renderOfflineWithNativeEngine — audio clips end at the region end', 
             vcaMultiplierByTrackId: new Map(),
         });
         expect(result.outcome === 'declined' ? result.reason : result.outcome).toBe('rendered');
-        return commands.flatMap((command) =>
-            command.kind === 'schedule-clip' ? [[command.playback.startTime, command.playback.durationSeconds]] : []
-        );
+        return commands.flatMap((command) => (command.kind === 'schedule-clip' ? [command.playback] : []));
     }
 
-    it('plays a clip that ends inside the region whole', async () => {
+    it('plays a clip that ends inside the region whole, with no window', async () => {
         expect(await scheduledClips(4)).toEqual([[1, 1]]);
+        expect((await scheduledPlaybacks(4))[0]).not.toHaveProperty('window');
     });
 
-    it('stops a clip that straddles the region end at the region end', async () => {
-        expect(await scheduledClips(1.5)).toEqual([[1, 0.5]]);
+    it('sends a straddling clip whole, windowed to the region end with a closing fade', async () => {
+        const [playback] = await scheduledPlaybacks(1.5);
+
+        expect(playback).toMatchObject({ startTime: 1, durationSeconds: 1 });
+        expect(playback!.window).toEqual({
+            fromFrame: 0,
+            toFrame: 24_000,
+            atFrame: 48_000,
+            sampleRate: 48_000,
+            closingFadeFrames: 144,
+        });
+    });
+
+    it('states the drawn fades of the uncut clip for a region end that cuts inside its fade-out', async () => {
+        const [playback] = await scheduledPlaybacks(6, {
+            startBeat: 0,
+            endBeat: 16,
+            fadeInBeats: 8,
+            fadeOutBeats: 8,
+        });
+
+        expect(playback).toMatchObject({
+            startTime: 0,
+            durationSeconds: 8,
+            fade: { fadeIn: { reachesFullAt: 4 }, fadeOut: { beginsAt: 4 } },
+            window: { fromFrame: 0, toFrame: 288_000, atFrame: 0, sampleRate: 48_000, closingFadeFrames: 144 },
+        });
+    });
+
+    it('holds the closing fade to a window shorter than 3 ms', async () => {
+        const [playback] = await scheduledPlaybacks(1.002);
+
+        expect(playback!.window).toMatchObject({ toFrame: 96, closingFadeFrames: 96 });
     });
 
     it('sends no clip that starts at or after the region end', async () => {
