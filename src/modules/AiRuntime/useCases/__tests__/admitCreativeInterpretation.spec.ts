@@ -288,12 +288,15 @@ describe('admitCreativeInterpretation', () => {
             const readOnly = { modeId: 'read-only', targetCandidateIds: [], editDimensionCandidateIds: [] };
 
             expect(admit(createCall(readOnly), { catalog: bare }).status).toBe('admitted');
-            for (const item of [null, 'made-up-id']) {
-                expect(admit(createCall({ ...readOnly, [family]: [item] }), { catalog: bare })).toEqual({
-                    status: 'rejected',
-                    reason: 'Creative interpretation arguments do not match the published schema.',
-                });
-            }
+            expect(admit(createCall({ ...readOnly, [family]: [null] }), { catalog: bare })).toEqual({
+                status: 'rejected',
+                reason: 'Creative interpretation arguments do not match the published schema.',
+            });
+            // A string has the published shape, so the candidate lookup is what refuses it.
+            expect(admit(createCall({ ...readOnly, [family]: ['made-up-id'] }), { catalog: bare })).toEqual({
+                status: 'rejected',
+                reason: 'Creative interpretation selected an unknown or duplicate candidate.',
+            });
         }
     );
 
