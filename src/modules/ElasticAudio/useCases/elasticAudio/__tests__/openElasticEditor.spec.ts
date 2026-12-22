@@ -46,6 +46,22 @@ describe('openElasticEditor', () => {
         expect(elasticAudioStore.value?.detected).toBe(detected);
     });
 
+    it('reports a clip as detected when an automatic marker follows a user marker', () => {
+        setWarpState('clip-1', {
+            enabled: true,
+            markers: [
+                { id: 'user', originalBeat: 1, warpedBeat: 1, origin: 'user' },
+                { id: 'auto', originalBeat: 2, warpedBeat: 2, origin: 'transient-auto' },
+            ],
+            stretchMode: 'repitch',
+            originalTempo: 120,
+        });
+
+        openElasticEditor('clip-1');
+
+        expect(elasticAudioStore.value?.detected).toBe(true);
+    });
+
     it('preserves the tool and the user preference when switching clips', () => {
         preferencesStore.trySet({ ...defaultPreferences, elasticTransientSensitivity: 0.8 });
         elasticAudioStore.set({

@@ -597,6 +597,9 @@ describe('locked transient markers through the real Elastic editor', () => {
                 } else if (replacement === 'editor reopen') {
                     elasticAudioStore.set(defaultElasticAudioState);
                     openElasticEditor(CLIP_ID);
+                    // The reopen reads the committed markers as detected; clear it so only a late
+                    // completion could set it again.
+                    elasticAudioStore.update((state) => (state ? { ...state, detected: false } : state));
                 } else {
                     const original = getCrdtDoc('root');
                     if (!original) {
@@ -611,8 +614,7 @@ describe('locked transient markers through the real Elastic editor', () => {
                 tasks[0]!.deliver();
             });
             await waitFor(() => expect(screen.getByRole('status')).not.toHaveTextContent('Detecting'));
-            // A reopened clip reads as detected from the automatic markers the commit left on it.
-            expect(elasticAudioStore.value?.detected).toBe(replacement === 'editor reopen');
+            expect(elasticAudioStore.value?.detected).toBe(false);
             expect(screen.getByRole('status')).not.toHaveTextContent('Detection complete');
             expect(JSON.stringify(getCrdtDoc('root'))).toBe(replaced);
         }

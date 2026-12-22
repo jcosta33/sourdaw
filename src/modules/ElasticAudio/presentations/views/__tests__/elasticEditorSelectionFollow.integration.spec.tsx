@@ -70,7 +70,9 @@ describe('Elastic editor following the clip selection', () => {
             locked: false,
             muted: false,
         }));
-        trackStore.set({ tracks: [{ ...track, clips }], selectedTrackId: track.id });
+        // Placed first, so a name read from the first track is the wrong one.
+        const bass = createTrack({ id: 'bass', name: 'Bass', kind: 'audio', withoutDefaultDevice: true });
+        trackStore.set({ tracks: [bass, { ...track, clips }], selectedTrackId: track.id });
         clipSelectionStore.set(defaultClipSelectionState);
         elasticAudioStore.set(defaultElasticAudioState);
         selectClip('kick');
@@ -97,14 +99,38 @@ describe('Elastic editor following the clip selection', () => {
 
     it('names the edited clip and its track, and renames them when the selection moves', () => {
         render(<ElasticEditorPanel />);
-        const target = screen.getByTestId('elastic-editor-target');
-        expect(target).toHaveAccessibleName('Editing Kick loop on Drums');
-        expect(target).toHaveTextContent(/Kick loop.*Drums/);
+        expect(screen.getByRole('group', { name: 'Editing Kick loop on Drums' })).toHaveTextContent(/Kick loop.*Drums/);
 
         act(() => selectClip('snare'));
 
-        expect(target).toHaveAccessibleName('Editing Snare loop on Drums');
-        expect(target).toHaveTextContent(/Snare loop.*Drums/);
+        expect(screen.getByRole('group', { name: 'Editing Snare loop on Drums' })).toHaveTextContent(
+            /Snare loop.*Drums/
+        );
+    });
+
+    it('updates the name when the shown clip is renamed', () => {
+        render(<ElasticEditorPanel />);
+
+        act(() => {
+            trackStore.update((state) => {
+                if (!state) {
+                    return state;
+                }
+                return {
+                    ...state,
+                    tracks: state.tracks.map((track) => ({
+                        ...track,
+                        clips: track.clips.map((clip) =>
+                            clip.id === 'kick' ? { ...clip, name: 'Kick take 2' } : clip
+                        ),
+                    })),
+                };
+            });
+        });
+
+        expect(screen.getByRole('group', { name: 'Editing Kick take 2 on Drums' })).toHaveTextContent(
+            /Kick take 2.*Drums/
+        );
     });
 
     it('keeps Quantize available on a detected clip after selecting away and back', () => {
