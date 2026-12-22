@@ -42,9 +42,9 @@ export type ArrangementMarkerAppAction =
     | { type: 'reorderSection'; payload: { sectionId: string; direction: 'left' | 'right' } }
     | {
           /** Internal guarded inverse for `reorderSection` and `resizeSection`:
-           *  restores each named section's exact prior beat span and list
-           *  position. Emitted only by those handlers' `describe()`, never
-           *  invoked directly. */
+           *  restores each named section's exact prior beat span and, where the
+           *  list still allows, its position. Recorded as its own undo entry when
+           *  reverted from Action History; never invoked directly. */
           type: 'restoreSectionBeats';
           payload: { sections: Array<{ sectionId: string; startBeat: number; endBeat: number; index: number }> };
       };
