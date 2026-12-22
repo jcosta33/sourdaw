@@ -1,66 +1,32 @@
 import { clampFaderGain, dbToGain } from '#/utils/audioLevelLaw';
 import { getDeviceAutomationParameterId, resolveDeviceAutomationTargetIndex } from '#/utils/automationDeviceTarget';
-import { boundAutomationLaneValue } from '#/utils/automationLaneBound';
 import { resolveLinkedLane } from '#/utils/automationLaneLink';
-import { AUTOMATION_SLEW_ALPHA, AUTOMATION_SLEW_EPSILON } from '#/utils/automationSlew';
+import { AUTOMATION_SLEW_ALPHA } from '#/utils/automationSlew';
 
 import { createExportError } from '../../errors/ExportError';
 import { type AutomationLane } from '../../models/AutomationViewTypes';
-import { type OfflineCurveWriteTargets } from '../../models/OfflineCurveWriteTargets';
 import { clampRenderFrameCount } from '../clampRenderFrameCount';
-import { applyLimiterCeilingWrite } from '../devices/dynamics/applyLimiterCeilingWrite';
-import {
-    type AudioDeviceStrategy,
-    type OfflineAutomationBinding,
-    type OfflineAutomationSegment,
-} from '../deviceStrategy/AudioDeviceStrategy';
+import { type AudioDeviceStrategy } from '../deviceStrategy/AudioDeviceStrategy';
 
+import { automationCurveWrites } from './automationCurveWrites';
+import { automationEventGroups, type AutomationEventGroup, type AutomationSegmentGroup } from './automationEventGroups';
 import {
-    type CompiledAutomationEvent,
-    type CompiledValueBound,
-    compileAutomationEvents,
-} from './compileAutomationEvents';
+    automationModulation,
+    type ModulatedAutomationStream,
+    type OfflineModulatorPlan,
+} from './automationModulation';
+import { type CompiledAutomationEvent, compileAutomationEvents } from './compileAutomationEvents';
 import { compileAutomationSegments } from './compileAutomationSegments';
-import { eventStreamFrame } from './eventStreamFrame';
 import { type ScheduleCall } from './makeOfflineFrameScheduler';
-import { mergeAutomationEventStreams, type AutomationEventStream } from './mergeAutomationEventStreams';
-import {
-    mergeAutomationSegmentStreams,
-    type AutomationSegmentScope,
-    type AutomationSegmentStream,
-} from './mergeAutomationSegmentStreams';
 import { unrenderableAutomationRefusal } from './refuseUnrenderableAutomation';
 import { scheduleCompiledEventsOnParam } from './scheduleCompiledEventsOnParam';
 
-/**
- * One resolved modulator mapping aimed at a device parameter of this track —
- * the offline scheduler's plain-data half of live `applyModulationToEngine`.
- * Built per render by `buildOfflineModulatorPlans` (Automation's modulation
- * use cases, which own the curve and the binding law) and handed in here, a
- * repository, as data: this module cannot read the modulator store or its
- * dependency seam, exactly as it cannot read Arrangement's parameter law.
- *
- * The scheduler composes the delta onto the parameter's base in live's order —
- * base (the automation the lane families applied, else the persisted base) +
- * `deltaAtBeat`, clamped to the declared range, slewed at the live modulation
- * alpha, quantised on delivery — one sample per slew tick across the render,
- * which is the offline grain of live's per-tick write.
- */
-export type OfflineModulatorPlan = {
-    /** The track the mapped device lives on — the caller filters plans per scheduling pass with it. */
-    targetTrackId: string;
-    deviceId: string;
-    parameterId: string;
-    deviceType: string;
-    /** The persisted device value — the base when no lane automates the parameter. */
-    baseValue: number;
-    paramMin: number;
-    paramMax: number;
-    /** `computeModulatorValue(modulator, beat) × amount × (max − min)`, in device units. */
-    deltaAtBeat: (beat: number) => number;
-};
+export type { OfflineModulatorPlan } from './automationModulation';
 
-type ModulatedAutomationStream = AutomationEventStream & { curveCoversNoSpan: boolean };
+const { applyMergedEventGroups, applyMergedSegmentGroups, collectDeviceEventStream, collectDeviceSegmentStream } =
+    automationEventGroups;
+const { resolveClipWindowEndFrame, resolveLaneValueBound, scheduleCurveWritePoints } = automationCurveWrites;
+const { groupModulatorPlans, scheduleModulatedGroup } = automationModulation;
 
 type AutomationTempoChange = {
     beat: number;
@@ -78,58 +44,6 @@ type ScheduleTrackAutomationDeviceEntry = {
      */
     contributesAudio: boolean;
 };
-
-/**
- * One AudioParam target's (or the curve-write pair's) collected streams on one
- * (device, parameter) group, with the application call that consumes the one
- * spliced stream the group resolves to.
- */
-type AutomationEventTargetGroup = {
-    apply: (events: readonly CompiledAutomationEvent[]) => void;
-    streams: AutomationEventStream[];
-};
-
-type AutomationEventGroup = {
-    deviceId: string;
-    parameterId: string;
-    targets: AutomationEventTargetGroup[];
-};
-
-/**
- * Collect one lane's compiled events onto its (device, parameter) group — the
- * event-bound families' counterpart of the `segments` branch's group push. A
- * group's targets fill in lane order; every lane that resolves the same
- * binding visits the same targets in the same order, so the index is dense.
- */
-function collectDeviceEventStream(
-    groups: Map<string, AutomationEventGroup>,
-    entry: {
-        groupKey: string;
-        deviceId: string;
-        parameterId: string;
-        laneId: string;
-        scope: AutomationSegmentScope;
-        targetIndex: number;
-        events: CompiledAutomationEvent[];
-        /** A clip-scoped lane's window end, region-relative seconds. */
-        windowEndSeconds?: number;
-        apply: (events: readonly CompiledAutomationEvent[]) => void;
-    }
-): void {
-    let group = groups.get(entry.groupKey);
-    if (!group) {
-        group = { deviceId: entry.deviceId, parameterId: entry.parameterId, targets: [] };
-        groups.set(entry.groupKey, group);
-    }
-    const targetGroup = group.targets[entry.targetIndex] ?? { apply: entry.apply, streams: [] };
-    group.targets[entry.targetIndex] = targetGroup;
-    targetGroup.streams.push({
-        laneId: entry.laneId,
-        scope: entry.scope,
-        events: entry.events,
-        windowEndSeconds: entry.windowEndSeconds,
-    });
-}
 
 /**
  * The two parts of the device-parameter contract the live apply path enforces,
@@ -286,295 +200,6 @@ export type ScheduleTrackAutomationInput = {
     onWithheldDeviceLanes?: (clash: { deviceId: string; parameterId: string; laneIds: readonly string[] }) => void;
 };
 
-/**
- * The offline half of the live path's `clampToLaneRange` — the shared
- * `boundAutomationLaneValue` kernel (`#/utils/automationLaneBound`), evaluated
- * on the same inputs. The law and its reasons live on the kernel; this wrapper
- * resolves the lane's floor, declared ceiling and derived ceiling once per lane
- * — all three are pure functions of the lane, so resolving them here rather
- * than once per value changes nothing about the result. The bracket stays a
- * parameter, because it is the one input that varies per value, and
- * `compileAutomationEvents` supplies the same pair live's binary search does.
- *
- * Returns `undefined` when the lane declares no usable range, matching live's
- * non-finite guard — several specs build lanes with only the fields their
- * assertions touch, and a `NaN` bound would silence the render.
- */
-function resolveLaneValueBound(
-    sourceLane: Pick<AutomationLane, 'minValue' | 'maxValue'>,
-    derivedCeiling: number
-): CompiledValueBound | undefined {
-    const floor = sourceLane.minValue;
-    const declared = sourceLane.maxValue;
-    if (!Number.isFinite(floor) || !Number.isFinite(declared)) {
-        return undefined;
-    }
-    return (value, segmentFirstValue, segmentSecondValue) =>
-        boundAutomationLaneValue({
-            value,
-            declaredMin: floor,
-            declaredMax: declared,
-            derivedCeiling,
-            segmentFirstValue,
-            segmentSecondValue,
-        });
-}
-
-/**
- * Write a frame-addressed lane's compiled points through the render's frame
- * scheduler.
- *
- * A value with no `AudioParam` cannot be ramped: each compiled point rebuilds
- * the device-side curve and Web Audio holds it until the next point, so the
- * writes are discrete and land on the frames the compiled points fall on. The
- * caller compiles those points with the same device slew the other
- * device-parameter branches use, so they are the glided grid the monitor
- * follows rather than one write per source point. The `compensationDelaySec`
- * shift is `scheduleAutomationOnParam`'s, for its reason (M-038): clip audio is
- * shifted by the track's latency compensation, so the automation that shapes it
- * must shift identically, and the region-start seed is re-anchored at 0 so the
- * gap the shift opens holds the lane's opening value.
- */
-function scheduleCurveWritePoints(
-    targets: OfflineCurveWriteTargets,
-    events: readonly CompiledAutomationEvent[],
-    clampValue: (value: number) => number,
-    compensationDelaySec: number,
-    scheduleFrame: ScheduleCall
-): void {
-    const seed = events[0];
-    if (compensationDelaySec > 0 && seed && seed.type === 'set' && seed.timeSeconds === 0) {
-        const seedValue = clampValue(seed.value);
-        scheduleFrame(0, () => applyLimiterCeilingWrite(targets, seedValue));
-    }
-    for (const event of events) {
-        const value = clampValue(event.value);
-        scheduleFrame(event.timeSeconds + compensationDelaySec, () => applyLimiterCeilingWrite(targets, value));
-    }
-}
-
-/**
- * The raw device-unit value of one lane's compiled curve at a region-relative
- * sample frame, or `null` before its scope opens. Binding conversion and both live
- * slew/write gates run only after scope resolution below.
- *
- * A `linear` event ramps from the previous event's value to its own over the
- * span between them (`scheduleCompiledEventsOnParam` writes exactly that
- * timeline); a `set` anchors and holds. Comparing on the render frame grid
- * admits a tick on the same frame as an event even when rebasing their project
- * seconds across a tempo step gives slightly different floating-point values.
- */
-function sampleCompiledTimeline(
-    events: readonly CompiledAutomationEvent[],
-    timeFrame: number,
-    durationSeconds: number,
-    sampleRate: number
-): number | null {
-    const first = events[0];
-    if (!first) {
-        return null;
-    }
-    let previousFrame = eventStreamFrame(first.timeSeconds, durationSeconds, sampleRate);
-    if (timeFrame < previousFrame) {
-        return null;
-    }
-    let previous = first;
-    let next: CompiledAutomationEvent | undefined;
-    let nextFrame = previousFrame;
-    for (let index = 1; index < events.length; index++) {
-        const event = events[index]!;
-        const eventFrame = eventStreamFrame(event.timeSeconds, durationSeconds, sampleRate);
-        if (eventFrame > timeFrame) {
-            next = event;
-            nextFrame = eventFrame;
-            break;
-        }
-        previous = event;
-        previousFrame = eventFrame;
-    }
-    if (next && next.type === 'linear' && nextFrame > previousFrame) {
-        const fraction = (timeFrame - previousFrame) / (nextFrame - previousFrame);
-        return previous.value + (next.value - previous.value) * fraction;
-    }
-    return previous.value;
-}
-
-/**
- * The composed base+delta schedule for one modulator group, replacing the
- * parameter's plain lane schedule — the offline grain of live's per-tick
- * modulation write.
- *
- * Live order (`applyModulationToEngine`): base (the automation applied this
- * tick, else the persisted base) + delta, clamped to the declared range,
- * slewed per ordered mapping, quantised on delivery. The block grid is the slew
- * tick, the same grain live's scheduler writes at, walked through the tempo
- * map so the beat-based curves sample at the beat each block moment actually
- * is. Every ordered mapping advances one shared continuous slot. The terminal
- * retains the last actual write when a later mapping skips delivery.
- */
-function scheduleModulatedGroup(input: {
-    plans: readonly OfflineModulatorPlan[];
-    binding: OfflineAutomationBinding;
-    /** Canonical device-unit lane streams, before any binding conversion or slew. */
-    streams: readonly ModulatedAutomationStream[];
-    scheduleFrame?: ScheduleCall;
-    renderFrames: number;
-    durationSeconds: number;
-    slewTickSeconds: number;
-    projectSecondsToBeat: (seconds: number) => number;
-    sampleRate: number;
-    compensationDelaySec: number;
-    clampStep: (value: number) => number;
-    quantiseEmit: (value: number) => number;
-}): void {
-    const { plans, binding, streams, scheduleFrame, renderFrames } = input;
-    const times: number[] = [];
-    const values: number[] = [];
-    let previous: number | undefined;
-    let terminal = plans[0]!.baseValue;
-    let laneState: { laneId: string; value: number } | undefined;
-    const hasMaterialTrackLane = streams.some((stream) => stream.scope === 'track' && !stream.curveCoversNoSpan);
-    for (let tick = 0; tick * input.slewTickSeconds < input.durationSeconds; tick++) {
-        const timeSeconds = tick * input.slewTickSeconds;
-        const timeFrame = eventStreamFrame(timeSeconds, input.durationSeconds, input.sampleRate);
-        const beat = input.projectSecondsToBeat(timeSeconds);
-        let winner: { stream: AutomationEventStream; value: number } | undefined;
-        let activeLaneCount = 0;
-        for (const stream of streams) {
-            if (
-                stream.windowEndSeconds !== undefined &&
-                timeFrame > eventStreamFrame(stream.windowEndSeconds, input.durationSeconds, input.sampleRate)
-            ) {
-                continue;
-            }
-            const value = sampleCompiledTimeline(stream.events, timeFrame, input.durationSeconds, input.sampleRate);
-            if (value === null) {
-                continue;
-            }
-            activeLaneCount++;
-            // Live counts every active lane for modulation's delivery gate,
-            // but its automation pass suppresses a held track duplicate when
-            // a material sibling owns the curve (#4928).
-            if (stream.scope === 'track' && stream.curveCoversNoSpan && hasMaterialTrackLane) {
-                continue;
-            }
-            if (!winner || stream.scope === 'clip' || winner.stream.scope !== 'clip') {
-                winner = { stream, value };
-            }
-        }
-        let base: number | undefined;
-        let wrote = false;
-        if (winner) {
-            const entered = laneState?.laneId !== winner.stream.laneId;
-            const seed = entered ? winner.value : laneState!.value;
-            const smoothed = input.clampStep(
-                entered ? winner.value : seed + (winner.value - seed) * AUTOMATION_SLEW_ALPHA
-            );
-            laneState = { laneId: winner.stream.laneId, value: smoothed };
-            base = input.quantiseEmit(smoothed);
-            // Transport publishes the slewed base even when its dispatch gate
-            // skips. Keep that base separate from the engine's actual terminal.
-            if (entered || (Math.abs(smoothed - seed) > AUTOMATION_SLEW_EPSILON && base !== input.quantiseEmit(seed))) {
-                terminal = base;
-                wrote = true;
-            }
-        } else {
-            laneState = undefined;
-        }
-        for (const plan of plans) {
-            const target = input.clampStep(
-                Math.min(plan.paramMax, Math.max(plan.paramMin, (base ?? plan.baseValue) + plan.deltaAtBeat(beat)))
-            );
-            const hadPrevious = previous !== undefined;
-            const seed = previous ?? target;
-            const smoothed = hadPrevious ? seed + (target - seed) * AUTOMATION_SLEW_ALPHA : target;
-            previous = smoothed;
-            const delivered = input.quantiseEmit(smoothed);
-            if (
-                !hadPrevious ||
-                (Math.abs(smoothed - seed) > AUTOMATION_SLEW_EPSILON && delivered !== input.quantiseEmit(seed)) ||
-                activeLaneCount > 1
-            ) {
-                terminal = delivered;
-                wrote = true;
-            }
-        }
-        if (wrote) {
-            times.push(timeSeconds);
-            values.push(terminal);
-        }
-    }
-    if (times.length === 0) {
-        return;
-    }
-
-    const writeTime = (timeSeconds: number): number => timeSeconds + input.compensationDelaySec;
-
-    if (binding.kind === 'audioParam') {
-        for (const target of binding.targets) {
-            // The seed `scheduleCompiledEventsOnParam` writes when the
-            // compensation shift opens a gap at the region start.
-            const firstValue = target.convert ? target.convert(values[0]!) : values[0]! * target.scale + target.offset;
-            if (input.compensationDelaySec > 0) {
-                target.audioParam.setValueAtTime(firstValue, 0);
-            }
-            for (let index = 0; index < times.length; index++) {
-                const value = values[index]!;
-                target.audioParam.setValueAtTime(
-                    target.convert ? target.convert(value) : value * target.scale + target.offset,
-                    writeTime(times[index]!)
-                );
-            }
-        }
-        return;
-    }
-    if (binding.kind === 'curveWrite') {
-        if (!scheduleFrame) {
-            return;
-        }
-        for (let index = 0; index < times.length; index++) {
-            const time = writeTime(times[index]!);
-            if (input.sampleRate > 0 && Math.round(time * input.sampleRate) >= renderFrames) {
-                continue;
-            }
-            const value = values[index]!;
-            scheduleFrame(time, () => applyLimiterCeilingWrite(binding.targets, value));
-        }
-        return;
-    }
-    // `segments`: one constant segment per block, on the compensated clock the
-    // lane families shift by (M-038).
-    const segments: OfflineAutomationSegment[] = [];
-    for (let index = 0; index < times.length; index++) {
-        const startFrame = eventStreamFrame(writeTime(times[index]!), input.durationSeconds, input.sampleRate);
-        const isLast = index === times.length - 1;
-        const endFrame = isLast
-            ? eventStreamFrame(input.durationSeconds, input.durationSeconds, input.sampleRate)
-            : eventStreamFrame(writeTime(times[index + 1]!), input.durationSeconds, input.sampleRate);
-        segments.push({ startFrame, endFrame, startValue: values[index]!, endValue: values[index]! });
-    }
-    binding.apply(segments);
-}
-
-function resolveClipWindowEndFrame(input: {
-    clipWindowEndSeconds: number | undefined;
-    compensationDelaySec: number;
-    durationSeconds: number;
-    segmentFrameHorizonSeconds: number | undefined;
-    sampleRate: number;
-}): number | undefined {
-    const { clipWindowEndSeconds, compensationDelaySec, durationSeconds, segmentFrameHorizonSeconds, sampleRate } =
-        input;
-    if (clipWindowEndSeconds === undefined) {
-        return undefined;
-    }
-    return eventStreamFrame(
-        (clipWindowEndSeconds > 0 ? compensationDelaySec : 0) + clipWindowEndSeconds,
-        segmentFrameHorizonSeconds ?? durationSeconds,
-        sampleRate
-    );
-}
-
 export function scheduleTrackAutomation({
     lanes,
     trackId,
@@ -626,15 +251,7 @@ export function scheduleTrackAutomation({
      * which resolves every span by the scope law and keeps each lane's
      * material on the spans it owns.
      */
-    const segmentGroupsByKey = new Map<
-        string,
-        {
-            apply: (segments: readonly OfflineAutomationSegment[]) => void;
-            deviceId: string;
-            parameterId: string;
-            streams: AutomationSegmentStream[];
-        }
-    >();
+    const segmentGroupsByKey = new Map<string, AutomationSegmentGroup>();
 
     /**
      * Every `curveWrite`-, `audioParam`-, or strip-parameter-bound lane (`gain`,
@@ -651,16 +268,7 @@ export function scheduleTrackAutomation({
      */
     const eventGroupsByKey = new Map<string, AutomationEventGroup>();
 
-    const modulatorPlansByGroup = new Map<string, OfflineModulatorPlan[]>();
-    for (const plan of modulatorPlans ?? []) {
-        const key = `${plan.deviceId}::${plan.parameterId}`;
-        const plans = modulatorPlansByGroup.get(key);
-        if (plans) {
-            plans.push(plan);
-        } else {
-            modulatorPlansByGroup.set(key, [plan]);
-        }
-    }
+    const modulatorPlansByGroup = groupModulatorPlans(modulatorPlans);
     const deviceUnitStreamsByKey = new Map<string, ModulatedAutomationStream[]>();
 
     for (const lane of trackLanes) {
@@ -982,30 +590,16 @@ export function scheduleTrackAutomation({
                 // one resolved is as good as any to hold it. The scope and the
                 // window end are the resolution law's inputs (#4736): a
                 // clip-scoped lane owns every span its clip window covers.
-                const groupKey = `${candidate.deviceId}::${parameterId}`;
-                const group = segmentGroupsByKey.get(groupKey);
-                if (group) {
-                    group.streams.push({
-                        laneId: lane.id,
-                        scope: lane.clipId ? 'clip' : 'track',
-                        segments,
-                        windowEndFrame: clipWindowEndFrame,
-                    });
-                } else {
-                    segmentGroupsByKey.set(groupKey, {
-                        apply: binding.apply,
-                        deviceId: candidate.deviceId,
-                        parameterId,
-                        streams: [
-                            {
-                                laneId: lane.id,
-                                scope: lane.clipId ? 'clip' : 'track',
-                                segments,
-                                windowEndFrame: clipWindowEndFrame,
-                            },
-                        ],
-                    });
-                }
+                collectDeviceSegmentStream(segmentGroupsByKey, {
+                    groupKey: `${candidate.deviceId}::${parameterId}`,
+                    apply: binding.apply,
+                    deviceId: candidate.deviceId,
+                    parameterId,
+                    laneId: lane.id,
+                    scope: lane.clipId ? 'clip' : 'track',
+                    segments,
+                    windowEndFrame: clipWindowEndFrame,
+                });
                 continue;
             }
             if (binding.kind === 'curveWrite') {
@@ -1085,13 +679,13 @@ export function scheduleTrackAutomation({
                     events,
                     windowEndSeconds: clipWindowEndSeconds,
                     apply: (mergedEvents) =>
-                        scheduleCurveWritePoints(
-                            binding.targets,
-                            mergedEvents,
-                            clampStep,
+                        scheduleCurveWritePoints({
+                            targets: binding.targets,
+                            events: mergedEvents,
+                            clampValue: clampStep,
                             compensationDelaySec,
-                            scheduleWithinRender
-                        ),
+                            scheduleFrame: scheduleWithinRender,
+                        }),
                 });
                 continue;
             }
@@ -1254,15 +848,7 @@ export function scheduleTrackAutomation({
         return true;
     };
 
-    for (const { apply, deviceId, parameterId, streams } of segmentGroupsByKey.values()) {
-        const merged = mergeAutomationSegmentStreams(streams);
-        if (merged.withheldLaneIds.length > 0) {
-            onWithheldDeviceLanes?.({ deviceId, parameterId, laneIds: merged.withheldLaneIds });
-        }
-        if (merged.segments.length > 0) {
-            apply(merged.segments);
-        }
-    }
+    applyMergedSegmentGroups(segmentGroupsByKey.values(), onWithheldDeviceLanes);
 
     // The event-bound families (device `audioParam`/`curveWrite` targets and
     // the strip parameters) apply once per parameter group the same way the
@@ -1273,25 +859,7 @@ export function scheduleTrackAutomation({
     // spliced event stream — an AudioParam timeline, or the curve-write
     // pair's write schedule — that plays the clip lane inside its window and
     // the track lane around it, whichever order the lanes arrived in.
-    for (const { deviceId, parameterId, targets } of eventGroupsByKey.values()) {
-        for (const { apply, streams } of targets) {
-            let events: readonly CompiledAutomationEvent[];
-            if (streams.length <= 1) {
-                const single = streams[0];
-                events = single?.events ?? [];
-            } else {
-                const merged = mergeAutomationEventStreams(streams, sampleRate, durationSeconds);
-                if (merged.withheldLaneIds.length > 0) {
-                    onWithheldDeviceLanes?.({ deviceId, parameterId, laneIds: merged.withheldLaneIds });
-                }
-                events = merged.events;
-            }
-            if (events.length === 0) {
-                continue;
-            }
-            apply(events);
-        }
-    }
+    applyMergedEventGroups(eventGroupsByKey.values(), sampleRate, durationSeconds, onWithheldDeviceLanes);
 
     // Compose each device-unit group once, then fan out actual terminal writes
     // through the binding. Without lanes, each mapping uses its persisted base.
