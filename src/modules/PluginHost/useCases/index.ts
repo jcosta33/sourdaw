@@ -49,6 +49,8 @@ export { beginProjectSessionPluginRetirement } from './pluginLifecycle/beginProj
 
 export { findPluginByName } from './pluginScan/queries';
 export { findSupportedPlugin } from './pluginScan/findSupportedPlugin';
+export { findScannedPluginForDevice } from './pluginScan/findScannedPluginForDevice';
+export { buildPortablePluginId } from './pluginScan/buildPortablePluginId';
 export { resolvePluginEditorCapability } from './pluginScan/resolvePluginEditorCapability';
 export { SUPPORTED_PLUGIN_FORMATS, isSupportedPluginFormat } from './pluginScan/supportedPluginFormats';
 export { getExternalPluginContractVersionForCommand } from './pluginScan/getExternalPluginContractVersionForCommand';
