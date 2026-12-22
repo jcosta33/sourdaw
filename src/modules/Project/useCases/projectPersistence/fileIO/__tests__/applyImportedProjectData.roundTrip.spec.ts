@@ -225,6 +225,8 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     endBranchSession: vi.fn(),
     runCrdtPersistenceBarrier: vi.fn(),
     sanitizeIncomingCrdtDocument: vi.fn(),
+    readDocumentOrigins: vi.fn(() => []),
+    packageRootDocument: vi.fn(),
     setupProjectionBridge: vi.fn(),
     startCrdtAutoSave,
     subscribeToCrdtChanges: vi.fn(),

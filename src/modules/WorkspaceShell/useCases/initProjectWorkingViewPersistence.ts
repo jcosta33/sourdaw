@@ -1,5 +1,6 @@
 import { timelineViewStore } from '#/modules/Arrangement/stores';
 import { resetTimelineWorkingView, restoreTimelineWorkingView } from '#/modules/Arrangement/useCases';
+import { collaborationStore } from '#/modules/Collaboration/stores';
 import { getSettledProjectId, projectStore } from '#/modules/Project/stores';
 
 import {
@@ -23,6 +24,14 @@ function captureCurrentView(): ProjectWorkingView | null {
         return null;
     }
     return captureProjectWorkingView({ workspace, timeline });
+}
+
+/**
+ * An ordinary project open leaves the session first, so a session still
+ * enabled at a switch means the join made it and the panel reports it.
+ */
+function readKeptCollaborationPanelOpen(): boolean {
+    return collaborationStore.value?.isEnabled === true && workspaceStore.value?.collaborationPanelOpen === true;
 }
 
 export function initProjectWorkingViewPersistence(): () => void {
@@ -69,19 +78,19 @@ export function initProjectWorkingViewPersistence(): () => void {
         writeTimer = setTimeout(flushActiveProject, WRITE_DEBOUNCE_MS);
     };
 
-    const resetSessionView = (): void => {
+    function resetSessionView(collaborationPanelOpen: boolean): void {
         resetTimelineWorkingView();
         updateWorkspaceState({
             ...createDefaultProjectWorkingView().workspace,
             commandPaletteOpen: false,
             undoHistoryOpen: false,
-            collaborationPanelOpen: false,
+            collaborationPanelOpen,
             branchManagerOpen: false,
             chatPanelOpen: false,
             scratchPadCollapsed: false,
             timelineMinimapPreviewHeight: null,
         });
-    };
+    }
 
     const reconcileProject = (): void => {
         const project = projectStore.value;
@@ -101,14 +110,16 @@ export function initProjectWorkingViewPersistence(): () => void {
         flushActiveProject();
         activeProjectId = null;
         durableView = null;
-        resetSessionView();
+        const collaborationPanelOpen = readKeptCollaborationPanelOpen();
+        resetSessionView(collaborationPanelOpen);
 
         if (disposed || project?.loading !== false || !settledProjectId) {
             return;
         }
 
         const restored = readProjectWorkingView(settledProjectId) ?? createDefaultProjectWorkingView();
-        updateWorkspaceState(restored.workspace);
+        // A project with no saved view restores the full default layout.
+        updateWorkspaceState({ ...restored.workspace, collaborationPanelOpen });
         restoreTimelineWorkingView(restored.timeline, { deferViewportClamp: true });
         activeProjectId = settledProjectId;
         durableView = captureCurrentView();

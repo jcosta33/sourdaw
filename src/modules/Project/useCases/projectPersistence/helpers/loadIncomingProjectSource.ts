@@ -19,7 +19,7 @@ type DirectoryLoadOutcome =
     | { status: 'aborted' }
     | {
           status: 'ready';
-          preparedDirectoryAudio: PreparedDirectoryAudio;
+          preparedDirectoryAudio: PreparedDirectoryAudio | null;
           replacedDirectory: ReplacedProject;
           loadingSetByThisLoad: boolean;
       };
@@ -75,12 +75,16 @@ async function prepareLoadProjectTransaction({
     }
 }
 
+/**
+ * Null when the load may not proceed. `audio` is null for a shared project, which brings none:
+ * what this browser holds of it is read from storage, as an ordinary load reads it.
+ */
 async function prepareDirectoryAudio(
     directory: PreparedProjectDirectoryRead,
     canProceedBeforeSwitch: () => boolean,
     isTransactionCurrent: () => boolean,
     signal: AbortSignal
-): Promise<PreparedDirectoryAudio | null> {
+): Promise<{ audio: PreparedDirectoryAudio | null } | null> {
     await projectOriginalMediaPort.restore(
         directory.projectId,
         directory.media,
@@ -89,6 +93,9 @@ async function prepareDirectoryAudio(
     );
     if (!canProceedBeforeSwitch()) {
         return null;
+    }
+    if (directory.audioArrivesFromSession) {
+        return { audio: null };
     }
     const prepared = await importCachedAudioBuffers({
         audioContext: getAudioContext(),
@@ -105,7 +112,7 @@ async function prepareDirectoryAudio(
     if (!prepared || !canProceedBeforeSwitch()) {
         return null;
     }
-    return prepared;
+    return { audio: prepared };
 }
 
 async function loadIncomingDirectorySource({
@@ -125,16 +132,17 @@ async function loadIncomingDirectorySource({
 }): Promise<DirectoryLoadOutcome> {
     let preparedDirectoryAudio: PreparedDirectoryAudio | null;
     try {
-        preparedDirectoryAudio = await prepareDirectoryAudio(
+        const prepared = await prepareDirectoryAudio(
             directory,
             canProceedBeforeSwitch,
             isTransactionCurrent,
             transaction.signal
         );
-        if (!preparedDirectoryAudio) {
+        if (!prepared) {
             restoreRetainedProjectOnAbort(transaction);
             return { status: 'aborted' };
         }
+        preparedDirectoryAudio = prepared.audio;
     } catch (error) {
         restoreRetainedProjectOnAbort(transaction);
         if (!canProceedBeforeSwitch()) {

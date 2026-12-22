@@ -114,12 +114,16 @@ async function runTransaction<Result>(
     });
 }
 
+function idbRead(key: string): Promise<string | null> {
+    return runTransaction<string | null>('readonly', (store) => {
+        const request = store.get(key);
+        return () => (request.result as string | undefined) ?? null;
+    });
+}
+
 async function idbGet(key: string): Promise<string | null> {
     try {
-        return await runTransaction<string | null>('readonly', (store) => {
-            const request = store.get(key);
-            return () => (request.result as string | undefined) ?? null;
-        });
+        return await idbRead(key);
     } catch {
         // A read cannot distinguish "absent" from "unreadable" for its callers,
         // and every caller already treats null as absent. Writes do not get this
@@ -189,6 +193,7 @@ const storageSupport = {
     listIndexedDbRecords: idbListRecords,
     primaryKey: ACTIVE_PROJECT_KEY,
     putIndexedDb: idbPut,
+    readIndexedDbOrThrow: idbRead,
     setCachedJson,
 };
 

@@ -7,6 +7,7 @@ import {
     setTimelineZoom,
     timelineViewStore,
 } from '#/modules/Arrangement/stores';
+import { collaborationStore } from '#/modules/Collaboration/stores';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 
 import { createDefaultProjectWorkingView, type ProjectWorkingView } from '../../models/ProjectWorkingView';
@@ -35,6 +36,21 @@ function publishProject(projectId: string, loading: boolean): void {
         initialized: !loading,
         identityMigrationPending: false,
         dirty: false,
+    });
+}
+
+function enterSession(): void {
+    collaborationStore.set({
+        isEnabled: true,
+        sessionId: 'session-1',
+        localPeerId: 'me',
+        localName: 'Alice',
+        localColor: '#3b82f6',
+        isHost: false,
+        peers: [],
+        connectionStatus: 'connecting',
+        error: null,
+        quarantinedPeerIds: [],
     });
 }
 
@@ -70,6 +86,7 @@ describe('project working view persistence', () => {
             stops.pop()?.();
         }
         vi.useRealTimers();
+        collaborationStore.set(null);
         workspaceStore.set(structuredClone(defaultWorkspaceState));
         timelineViewStore.set({
             scrollX: 0,
@@ -120,6 +137,32 @@ describe('project working view persistence', () => {
         });
         expect(writeProjectWorkingView).not.toHaveBeenCalled();
         expect(projectStore.value?.dirty).toBe(false);
+    });
+
+    it.each([
+        { view: 'a saved view', saved: savedView(360, 340) },
+        { view: 'no saved view', saved: null },
+    ])('keeps the panel open when a join switches to a project with $view', ({ saved }) => {
+        vi.mocked(readProjectWorkingView).mockReturnValue(saved);
+        start();
+        enterSession();
+        updateWorkspaceState({ collaborationPanelOpen: true });
+
+        publishProject(PROJECT_B, true);
+        expect(workspaceStore.value?.collaborationPanelOpen).toBe(true);
+        publishProject(PROJECT_B, false);
+
+        expect(workspaceStore.value?.collaborationPanelOpen).toBe(true);
+    });
+
+    it('closes the panel for an ordinary project open, which has left the session', () => {
+        start();
+        updateWorkspaceState({ collaborationPanelOpen: true });
+
+        publishProject(PROJECT_B, true);
+        publishProject(PROJECT_B, false);
+
+        expect(workspaceStore.value?.collaborationPanelOpen).toBe(false);
     });
 
     it('keeps existing defaults for a project without a saved view', () => {

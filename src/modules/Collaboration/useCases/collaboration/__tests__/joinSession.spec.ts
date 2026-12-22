@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { PEER_COLORS, type SignalingMessage } from '../../../models/CollaborationTypes';
+import { JOIN_VERSION, PEER_COLORS, type SignalingMessage } from '../../../models/CollaborationTypes';
 import { type PeerConnectionManager } from '../../../repositories/peerConnection';
 import { collaborationStore } from '../../../stores/collaborationStore';
 import { canExecuteCommandBatch } from '../canExecuteCommandBatch';
@@ -16,13 +16,7 @@ import { leaveSession } from '../leaveSession';
 const mockRuntime = vi.hoisted(() => ({
     cleanup: vi.fn<(owner?: object | null, requestWitness?: number) => boolean>(),
     closeTransport: vi.fn<(owner: object | null) => void>(),
-    initialize:
-        vi.fn<
-            (
-                assetOwnerId: string,
-                options?: { handoffSourceOwnerIds?: readonly string[]; rebindToSynchronizedOwner?: boolean }
-            ) => Promise<PeerConnectionManager>
-        >(),
+    initializeReceiving: vi.fn<() => Promise<PeerConnectionManager>>(),
     startPlayheadBroadcast: vi.fn<() => void>(),
     startBranchSync: vi.fn<(isHost: boolean) => Promise<void>>(() => Promise.resolve()),
     captureOwner: vi.fn<() => object | null>(),
@@ -35,15 +29,17 @@ const mockRuntime = vi.hoisted(() => ({
     decompressInvite: vi.fn<(raw: string) => Promise<string>>(),
     settleRetainedTeardown: vi.fn<() => Promise<void>>(),
     runLifecycle: vi.fn(<T>(operation: () => Promise<T>) => operation()),
-    state: { peerManager: null, sessionSecret: null as string | null },
+    state: { peerManager: null, sessionSecret: null as string | null, openedSharedProject: null },
 }));
 const loggerMock = vi.hoisted(() => ({ warn: vi.fn() }));
+const receiverMock = vi.hoisted(() => ({
+    instance: { receive: vi.fn(), hostConnected: vi.fn(), hostLost: vi.fn() },
+    receiveHostProject: vi.fn(),
+}));
 
 vi.mock('../sessionManagement', () => ({ sessionRuntimePrimitives: mockRuntime }));
+vi.mock('../receiveHostProject', () => ({ receiveHostProject: receiverMock.receiveHostProject }));
 vi.mock('#/infra/logger/appLogger', () => ({ logger: { warn: loggerMock.warn } }));
-vi.mock('../../../ports/collaborationAssetOwner', () => ({
-    collaborationAssetOwnership: { getOwnerId: () => 'project-owner-1' },
-}));
 
 type Offer = Extract<SignalingMessage, { type: 'offer' }>;
 
@@ -61,7 +57,7 @@ function makeOffer(overrides: Partial<Offer> = {}): Offer {
 }
 
 describe('joinSession', () => {
-    const owner = {};
+    const owner: { receiver?: unknown } = {};
     let acceptOffer: ReturnType<typeof vi.fn>;
     let createPeer: ReturnType<typeof vi.fn>;
 
@@ -83,7 +79,9 @@ describe('joinSession', () => {
         mockRuntime.state.sessionSecret = null;
         acceptOffer = vi.fn().mockResolvedValue('fake-answer-sdp');
         createPeer = vi.fn().mockReturnValue({ acceptOffer });
-        mockRuntime.initialize.mockResolvedValue({ createPeer } as unknown as PeerConnectionManager);
+        delete owner.receiver;
+        mockRuntime.initializeReceiving.mockResolvedValue({ createPeer } as unknown as PeerConnectionManager);
+        receiverMock.receiveHostProject.mockReturnValue(receiverMock.instance);
         mockRuntime.generatePeerId.mockReturnValue('local-peer-id');
         mockRuntime.pickPeerColor.mockReturnValue(PEER_COLORS[3]);
         mockRuntime.decompressInvite.mockImplementation((raw: string) => Promise.resolve(raw));
@@ -127,21 +125,20 @@ describe('joinSession', () => {
         expect(mockRuntime.pickPeerColor).toHaveBeenCalledWith([PEER_COLORS[0]]);
     });
 
-    it('initializes the runtime and starts branch sync as a non-host', async () => {
+    it('installs only the receiving stage and hands it the host connection', async () => {
         mockRuntime.decompressInvite.mockResolvedValueOnce(JSON.stringify(makeOffer()));
 
         await joinSession('invite', 'Alice');
 
-        expect(mockRuntime.initialize).toHaveBeenCalledTimes(1);
-        expect(mockRuntime.initialize).toHaveBeenCalledWith(
-            expect.stringMatching(/^collaboration-join:session-1:joiner-1:/u),
-            {
-                handoffSourceOwnerIds: ['project-owner-1'],
-                rebindToSynchronizedOwner: true,
-            }
-        );
-        expect(mockRuntime.startPlayheadBroadcast).toHaveBeenCalledTimes(1);
-        expect(mockRuntime.startBranchSync).toHaveBeenCalledWith(false);
+        expect(mockRuntime.initializeReceiving).toHaveBeenCalledTimes(1);
+        expect(receiverMock.receiveHostProject).toHaveBeenCalledExactlyOnceWith({
+            owner,
+            hostPeerId: 'host-peer',
+            joinAttempt: expect.any(Number),
+        });
+        expect(owner.receiver).toBe(receiverMock.instance);
+        expect(mockRuntime.startPlayheadBroadcast).not.toHaveBeenCalled();
+        expect(mockRuntime.startBranchSync).not.toHaveBeenCalled();
     });
 
     it('accepts the offer SDP against the host peer id from the invite', async () => {
@@ -220,11 +217,11 @@ describe('joinSession', () => {
 
         const joining = joinSession('invite', 'Alice');
         await teardownEntered.promise;
-        expect(mockRuntime.initialize).not.toHaveBeenCalled();
+        expect(mockRuntime.initializeReceiving).not.toHaveBeenCalled();
 
         teardown.resolve();
         await joining;
-        expect(mockRuntime.initialize).toHaveBeenCalledOnce();
+        expect(mockRuntime.initializeReceiving).toHaveBeenCalledOnce();
     });
 
     it('does not let a stale join continuation overwrite a completed leave', async () => {
@@ -247,7 +244,7 @@ describe('joinSession', () => {
             isEnabled: false,
             isHost: false,
         });
-        expect(mockRuntime.initialize).not.toHaveBeenCalled();
+        expect(mockRuntime.initializeReceiving).not.toHaveBeenCalled();
     });
 
     it('writes joiner session state to the collaboration store', async () => {
@@ -351,6 +348,7 @@ describe('joinSession', () => {
             name: 'Alice',
             sdp: 'fake-answer-sdp',
             pendingPeerId: 'pending-7',
+            joinVersion: JOIN_VERSION,
         });
         expect(result).toBe(`z:${sentJson}`);
     });

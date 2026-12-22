@@ -4,7 +4,8 @@ import { type PresenceData } from '../collaborationQueries';
 import { sessionRuntimePrimitives as runtime } from './sessionManagement';
 
 export function broadcastPresence(data: Partial<Omit<PresenceData, 'peerId' | 'name' | 'color'>>): void {
-    if (!runtime.state.peerManager) {
+    // A joiner still receiving has its own project open, which the host must not see.
+    if (!runtime.state.peerManager || runtime.captureOwner()?.receiver) {
         return;
     }
 

@@ -6,9 +6,11 @@ import {
     change,
     clone,
     diff,
+    getConflicts,
     getHeads,
     initSyncState,
     generateSyncMessage,
+    merge,
     receiveSyncMessage,
     view,
 } from '@automerge/automerge';
@@ -24,6 +26,7 @@ import {
     removeCrdtDoc,
     hasCrdtDoc,
     getCrdtDocIds,
+    readDocumentOrigins,
     persistCrdtProject,
     runCrdtPersistenceBarrier,
     sanitizeIncomingCrdtDocument,
@@ -209,6 +212,13 @@ export type AutomergeSyncHooks = {
      * layer put up to describe the divergence has to come down with it.
      */
     onSyncQuarantineLifted?: (input: { peerId: PeerId }) => void;
+    /**
+     * Called when a peer's root delivery was refused because it belongs to a
+     * separately created project. Nothing from that delivery was applied, and
+     * nothing more is exchanged with this peer on any document until the
+     * session stops: `forgetPeer` does not reopen it.
+     */
+    onUnrelatedProject?: (input: { peerId: PeerId }) => void;
 };
 
 type SyncTransitionSettlement =
@@ -225,6 +235,19 @@ type SyncPersistenceTransition = {
 };
 
 type SyncPersistencePreparation = SyncPersistenceTransition | { status: 'failed'; reason: string };
+
+/** What the sending peer was, fixed when its delivery was accepted. */
+type SyncAcceptance = { senderIsHost: boolean; protectedProjectIdentity?: SettledProjectIdentity };
+
+/** One accepted change set for one document, however it arrived. */
+type AcceptedDelivery = {
+    peerId: PeerId;
+    docId: string;
+    generation: number;
+    acceptance: SyncAcceptance;
+    /** Merge the delivery into a copy of `doc`; the live document is never touched here. */
+    decode: (doc: Doc<unknown>, syncState: SyncState) => [Doc<unknown>, SyncState];
+};
 
 type RootPersistenceRequest = {
     peerId: PeerId;
@@ -299,6 +322,52 @@ function protectProjectIdentity(document: Doc<unknown>, identity: SettledProject
     });
 }
 
+/** Every project ID the root holds, including the ones that lost a concurrent write. */
+function readProjectIdValues(document: Doc<unknown>): Set<string> {
+    const root = document as Doc<Record<string, unknown>>;
+    const winner = root.projectMeta;
+    const values = new Set<string>();
+    for (const projectMeta of [winner, ...Object.values(getConflicts(root, 'projectMeta') ?? {})]) {
+        if (typeof projectMeta !== 'object' || projectMeta === null) {
+            continue;
+        }
+        const projectId = (projectMeta as Record<string, unknown>).projectId;
+        if (typeof projectId === 'string') {
+            values.add(projectId);
+        }
+    }
+    if (typeof winner === 'object' && winner !== null) {
+        const conflicts = getConflicts(winner as Doc<Record<string, unknown>>, 'projectId') ?? {};
+        for (const projectId of Object.values(conflicts)) {
+            if (typeof projectId === 'string') {
+                values.add(projectId);
+            }
+        }
+    }
+    return values;
+}
+
+/**
+ * Whether a delivery adds a project ID this node's project has never held.
+ * Two projects can share their first change — a duplicate, or two built from
+ * one document — and still be different songs.
+ */
+function bringsAnotherProjectId(
+    before: Doc<unknown>,
+    after: Doc<unknown>,
+    identity: SettledProjectIdentity | undefined
+): boolean {
+    if (!identity) {
+        return false;
+    }
+    const held = readProjectIdValues(before);
+    if (held.size === 0) {
+        return false;
+    }
+    held.add(identity.projectId);
+    return [...readProjectIdValues(after)].some((projectId) => !held.has(projectId));
+}
+
 /**
  * Whether `docId` names a document this node is willing to host. We only
  * accept syncs for the root project doc, the session branch-metadata doc,
@@ -343,6 +412,13 @@ export class AutomergeSync {
      * `${peerId} ${docId}` — see `closeSyncChannel`.
      */
     private quarantinedChannels = new Set<string>();
+    /**
+     * Peers refused for having a separately created project. Kept apart from
+     * the quarantine, which `forgetPeer` lifts while deliveries the peer sent
+     * before the refusal may still be waiting. A rejoin needs a new invite,
+     * which mints a new peer ID.
+     */
+    private refusedPeerIds = new Set<PeerId>();
     /**
      * Consecutive sanitation failures per `${peerId} ${docId}`. An entry only
      * exists while a channel is mid-streak: any delivery that sanitizes
@@ -399,6 +475,7 @@ export class AutomergeSync {
         this.syncStates.clear();
         this.sendQueues.clear();
         this.quarantinedChannels.clear();
+        this.refusedPeerIds.clear();
         this.sanitationFailures.clear();
     }
 
@@ -669,7 +746,7 @@ export class AutomergeSync {
             logger.warn('[AutomergeSync] Dropping sync for unknown docId from peer', peerId, docId);
             return;
         }
-        if (this.quarantinedChannels.has(AutomergeSync.channelKey(peerId, docId))) {
+        if (this.isChannelClosed(peerId, docId)) {
             return;
         }
         const captured = this.hooks.captureSyncAcceptance?.({ peerId, docId });
@@ -681,8 +758,15 @@ export class AutomergeSync {
         this.receiveAcceptedSync({
             peerId,
             docId,
-            syncMessageBase64,
             generation: this.lifecycleGeneration,
+            decode: (doc, syncState) => {
+                const [nextDoc, nextState] = receiveSyncMessage(
+                    clone(doc),
+                    syncState,
+                    base64ToBytes(syncMessageBase64)
+                );
+                return [nextDoc, nextState];
+            },
             acceptance: {
                 senderIsHost: captured?.senderIsHost ?? false,
                 protectedProjectIdentity:
@@ -697,26 +781,55 @@ export class AutomergeSync {
         });
     }
 
-    private receiveAcceptedSync({
+    /**
+     * Take over a peer whose root arrived before this session was live. The root
+     * is merged in like any delivery, because the peer's SyncState counts those
+     * changes as delivered and never sends them again. The reply that follows
+     * carries whatever only this side holds.
+     */
+    adoptPeer({
         peerId,
-        docId,
-        syncMessageBase64,
-        generation,
-        acceptance,
+        syncState,
+        receivedRoot,
     }: {
         peerId: PeerId;
-        docId: string;
-        syncMessageBase64: string;
-        generation: number;
-        acceptance: { senderIsHost: boolean; protectedProjectIdentity?: SettledProjectIdentity };
+        syncState: SyncState;
+        receivedRoot: Doc<unknown>;
     }): void {
+        const docId = DOC_PREFIX_ROOT;
+        this.syncStates.set(peerId, new Map([[docId, syncState]]));
+        const captured = this.hooks.captureSyncAcceptance?.({ peerId, docId });
+        if (captured && !captured.accepted) {
+            return;
+        }
+        this.receiveAcceptedSync({
+            peerId,
+            docId,
+            generation: this.lifecycleGeneration,
+            acceptance: { senderIsHost: captured?.senderIsHost ?? false },
+            decode: (doc, currentState) => [merge(clone(doc), receivedRoot), currentState],
+        });
+        for (const branchDocId of getCrdtDocIds()) {
+            if (branchDocId.startsWith(DOC_PREFIX_BRANCH)) {
+                this.queueDocSyncToPeer({ peerId, docId: branchDocId });
+            }
+        }
+    }
+
+    private receiveAcceptedSync(delivery: AcceptedDelivery): void {
+        const { peerId, docId, generation, acceptance, decode } = delivery;
         if (generation !== this.lifecycleGeneration) {
+            return;
+        }
+        // A delivery deferred behind a barrier or transition was admitted
+        // before its channel may have closed.
+        if (this.isChannelClosed(peerId, docId)) {
             return;
         }
         if (this.persistenceBarrierCount > 0) {
             const barrier = this.persistenceTail;
             void barrier.then(() => {
-                this.receiveAcceptedSync({ peerId, docId, syncMessageBase64, generation, acceptance });
+                this.receiveAcceptedSync(delivery);
             });
             return;
         }
@@ -725,7 +838,7 @@ export class AutomergeSync {
         if (transition) {
             void transition.then((outcome) => {
                 if (outcome === 'committed' && generation === this.lifecycleGeneration) {
-                    this.receiveAcceptedSync({ peerId, docId, syncMessageBase64, generation, acceptance });
+                    this.receiveAcceptedSync(delivery);
                 }
                 return undefined;
             });
@@ -748,10 +861,22 @@ export class AutomergeSync {
         let newDoc: Doc<unknown>;
         let newSyncState: SyncState;
         try {
-            const syncMessage = base64ToBytes(syncMessageBase64);
-            [newDoc, newSyncState] = receiveSyncMessage(clone(doc), syncState, syncMessage);
+            [newDoc, newSyncState] = decode(doc, syncState);
         } catch (error) {
             logger.warn('[AutomergeSync] Malformed sync message from peer', peerId, error);
+            return;
+        }
+
+        // Merging two separately created projects keeps one `tracks` object and
+        // drops the other, so a second origin may only reach an empty root.
+        // `newDoc` is a clone: returning here leaves the live document as it was.
+        if (
+            docId === DOC_PREFIX_ROOT &&
+            before_heads.length > 0 &&
+            (readDocumentOrigins(newDoc, before_heads).length > 0 ||
+                bringsAnotherProjectId(doc, newDoc, acceptance.protectedProjectIdentity))
+        ) {
+            this.refuseUnrelatedProject({ peerId, docId, peerStates });
             return;
         }
 
@@ -891,7 +1016,7 @@ export class AutomergeSync {
                 documentChanged,
                 failureLabel: '[AutomergeSync] Failed to persist after receiving sync:',
                 retryAgainstNewerRoot: () => {
-                    this.receiveAcceptedSync({ peerId, docId, syncMessageBase64, generation, acceptance });
+                    this.receiveAcceptedSync(delivery);
                 },
             });
             return;
@@ -1358,6 +1483,30 @@ export class AutomergeSync {
         }
     }
 
+    private isChannelClosed(peerId: PeerId, docId: string): boolean {
+        return this.refusedPeerIds.has(peerId) || this.quarantinedChannels.has(AutomergeSync.channelKey(peerId, docId));
+    }
+
+    /**
+     * Refuse a peer whose separately created project arrived. Not a quarantine
+     * report: that tells people to rejoin, which cannot relate the two
+     * projects.
+     */
+    private refuseUnrelatedProject({
+        peerId,
+        docId,
+        peerStates,
+    }: {
+        peerId: PeerId;
+        docId: string;
+        peerStates: PerDocSyncStateMap;
+    }): void {
+        logger.warn('[AutomergeSync] Refusing a separately created project from peer', peerId, docId);
+        peerStates.delete(docId);
+        this.refusedPeerIds.add(peerId);
+        this.hooks.onUnrelatedProject?.({ peerId });
+    }
+
     /**
      * Close one (peer, document) sync channel for good.
      *
@@ -1429,7 +1578,7 @@ export class AutomergeSync {
         const key = AutomergeSync.channelKey(peerId, docId);
         // Nothing is generated for a closed channel: this peer and this
         // document can no longer converge, so continuing to send is waste.
-        if (this.quarantinedChannels.has(key)) {
+        if (this.isChannelClosed(peerId, docId)) {
             return;
         }
         const previous = this.sendQueues.get(key) ?? Promise.resolve();
@@ -1460,7 +1609,7 @@ export class AutomergeSync {
         // the channel was open runs a turn later, and the channel can close in
         // between — the last failed delivery queues a reply and the next one
         // quarantines. A closed channel must not emit that reply.
-        if (this.quarantinedChannels.has(AutomergeSync.channelKey(peerId, docId))) {
+        if (this.isChannelClosed(peerId, docId)) {
             return;
         }
 

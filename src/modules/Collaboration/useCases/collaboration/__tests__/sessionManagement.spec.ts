@@ -1,6 +1,7 @@
 import { init as automergeInit } from '@automerge/automerge';
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 
+import { setupProjectionBridge } from '#/modules/CrdtDocument/useCases';
 import { canonicalJson } from '#/utils/canonicalDigest';
 
 import {
@@ -13,6 +14,7 @@ import {
 import { DOC_ID_ASSET } from '../../../models/SyncChannelConstants';
 import { configureCollaborationAssetOwner } from '../../../ports/collaborationAssetOwner';
 import { collaborationStore } from '../../../stores/collaborationStore';
+import { AssetTransfer } from '../../assetTransfer';
 import { createSession } from '../createSession';
 import { joinSession } from '../joinSession';
 import { leaveSession } from '../leaveSession';
@@ -76,6 +78,8 @@ const automergeSyncMock = vi.hoisted(() => ({
             onSyncConverged?: (input: { peerId: PeerId; docId: string }) => void;
             onSyncQuarantine?: (input: { peerId: PeerId; docId: string; error: unknown }) => void;
             onSyncQuarantineLifted?: (input: { peerId: PeerId }) => void;
+            onUnrelatedProject?: (input: { peerId: PeerId }) => void;
+            onSendError?: (input: { peerId: PeerId; docId: string; error: unknown }) => void;
         };
         start: ReturnType<typeof vi.fn>;
         stop: ReturnType<typeof vi.fn>;
@@ -241,6 +245,8 @@ vi.mock('../../automergeSync', () => ({
             onSyncConverged?: (input: { peerId: PeerId; docId: string }) => void;
             onSyncQuarantine?: (input: { peerId: PeerId; docId: string; error: unknown }) => void;
             onSyncQuarantineLifted?: (input: { peerId: PeerId }) => void;
+            onUnrelatedProject?: (input: { peerId: PeerId }) => void;
+            onSendError?: (input: { peerId: PeerId; docId: string; error: unknown }) => void;
         }
     ) {
         const instance = {
@@ -330,6 +336,8 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     projectBranchSession: crdtMock.projectBranchSession,
     endBranchSession: crdtMock.endBranchSession,
     replaceCrdtDocInLineage: crdtMock.replaceCrdtDocInLineage,
+    readDocumentOrigins: vi.fn(() => []),
+    sanitizeIncomingCrdtDocument: vi.fn((document: unknown) => document),
 }));
 
 vi.mock('#/modules/CrdtDocument/stores', () => ({
@@ -343,6 +351,8 @@ vi.mock('#/modules/Transport/stores', () => ({ transportStore: transportStoreMoc
 vi.mock('#/modules/Project/stores', () => ({
     getSettledProjectId: () => projectMock.settledId,
     getSettledProjectIdentity: () => ({ projectId: projectMock.settledId }),
+    projectStore: { value: null },
+    readSettledProjectId: () => undefined,
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
@@ -584,187 +594,78 @@ describe('sessionRuntimePrimitives runtime wiring', () => {
             expect(sessionRuntimePrimitives.state.peerManager).toBe(peerManager);
         });
 
-        it('rebinds a provisional join owner only after an authoritative host root sync', async () => {
-            await sessionRuntimePrimitives.initialize('collaboration-join:attempt-1', {
-                handoffSourceOwnerIds: ['project:local-before-sync'],
-                rebindToSynchronizedOwner: true,
-            });
-            collaborationStore.set(
-                makeState({
-                    isEnabled: true,
-                    isHost: false,
-                    peers: [
-                        {
-                            id: 'host-peer',
-                            name: 'Host',
-                            color: '#000',
-                            isHost: true,
-                            isConnected: true,
-                            lastSeen: 1,
-                            latencyMs: null,
-                            syncHealth: 'converging',
-                        },
-                    ],
-                })
-            );
-            const assetTransfer = latestAssetTransfer();
-            expect(assetTransfer.durabilityOptions).toEqual({
-                durableStagingReady: false,
-                handoffSourceOwnerIds: ['project:local-before-sync'],
-            });
+        it('installs only the transport for a joiner that is still receiving', async () => {
+            const peerManager = await sessionRuntimePrimitives.initializeReceiving();
 
-            currentOwnerId = 'project:host-authoritative';
-            const transition = await latestAutomergeSync().hooks.prepareSyncPersistence?.({
-                peerId: 'host-peer',
-                docId: 'root',
-                projectId: 'project:host-authoritative',
-                rootHeads: ['host-head'],
-                senderIsHost: true,
-            });
-            await transition?.commit();
-            await sessionRuntimePrimitives.flushAssetOwnership();
-
-            expect(assetTransfer.prepareDurableOwnerRebind).toHaveBeenCalledExactlyOnceWith(
-                'project:host-authoritative'
-            );
-            expect(assetTransfer.commitDurableOwnerRebind).toHaveBeenCalledExactlyOnceWith(
-                'project:host-authoritative'
-            );
+            expect(peerManager).toBe(latestPeerManager());
+            expect(sessionRuntimePrimitives.state.peerManager).toBe(peerManager);
+            expect(automergeSyncMock.instances).toHaveLength(0);
+            expect(assetTransferMock.instances).toHaveLength(0);
+            expect(setupProjectionBridge).not.toHaveBeenCalled();
+            expect(trackStoreMock.subscribe).not.toHaveBeenCalled();
         });
 
-        it('continues owner convergence when a later host root replaces an intermediate projection', async () => {
-            await sessionRuntimePrimitives.initialize('collaboration-join:attempt-multi-round', {
-                rebindToSynchronizedOwner: true,
-            });
-            collaborationStore.set(
-                makeState({
-                    isEnabled: true,
-                    isHost: false,
-                    peers: [
-                        {
-                            id: 'host-peer',
-                            name: 'Host',
-                            color: '#000',
-                            isHost: true,
-                            isConnected: true,
-                            lastSeen: 1,
-                            latencyMs: null,
-                            syncHealth: 'converging',
-                        },
-                    ],
-                })
-            );
-            const assetTransfer = latestAssetTransfer();
-            currentOwnerId = 'project:intermediate-projection';
-            const firstTransition = await latestAutomergeSync().hooks.prepareSyncPersistence?.({
-                peerId: 'host-peer',
-                docId: 'root',
-                projectId: 'project:intermediate-projection',
-                rootHeads: ['intermediate-head'],
-                senderIsHost: true,
-            });
-            await firstTransition?.commit();
-            currentOwnerId = 'project:host-authoritative';
-            const secondTransition = await latestAutomergeSync().hooks.prepareSyncPersistence?.({
-                peerId: 'host-peer',
-                docId: 'root',
-                projectId: 'project:host-authoritative',
-                rootHeads: ['host-head'],
-                senderIsHost: true,
-            });
-            await secondTransition?.commit();
-            await sessionRuntimePrimitives.flushAssetOwnership();
+        it('starts the rest of a joiner runtime with the open project as its asset owner', async () => {
+            await sessionRuntimePrimitives.initializeReceiving();
+            const owner = sessionRuntimePrimitives.captureOwner()!;
 
-            expect(assetTransfer.prepareDurableOwnerRebind.mock.calls).toEqual([
-                ['project:intermediate-projection'],
-                ['project:host-authoritative'],
-            ]);
-            expect(assetTransfer.commitDurableOwnerRebind.mock.calls).toEqual([
-                ['project:intermediate-projection'],
-                ['project:host-authoritative'],
-            ]);
+            sessionRuntimePrimitives.startSubsystems(owner, 'project:shared');
+
+            expect(latestAutomergeSync().start).toHaveBeenCalledTimes(1);
+            expect(assetTransferMock.instances).toHaveLength(1);
+            expect(vi.mocked(AssetTransfer).mock.calls[0]?.slice(2)).toEqual(['project:shared']);
         });
 
-        it('rebinds on an explicit host root sync when the synchronized project id equals the local id', async () => {
-            currentOwnerId = 'project:same-local-and-host-id';
-            configureCollaborationAssetOwner({
-                captureOwnerId: () => currentOwnerId,
-            });
+        it('gives a receiving joiner its document traffic and connection events, and nothing else', async () => {
+            await sessionRuntimePrimitives.initializeReceiving();
+            const owner = sessionRuntimePrimitives.captureOwner()!;
+            const receiver = { receive: vi.fn(), hostConnected: vi.fn(), hostLost: vi.fn() };
+            owner.receiver = receiver;
             collaborationStore.set(
                 makeState({
-                    isEnabled: true,
-                    isHost: false,
-                    peers: [
-                        {
-                            id: 'host-peer',
-                            name: 'Host',
-                            color: '#000',
-                            isHost: true,
-                            isConnected: true,
-                            lastSeen: 1,
-                            latencyMs: null,
-                            syncHealth: 'converging',
-                        },
-                    ],
+                    connectionStatus: 'connecting',
+                    peers: [makePeer({ id: 'host-peer', isHost: true, isConnected: false })],
                 })
             );
-            await sessionRuntimePrimitives.initialize('collaboration-join:attempt-same-id', {
-                rebindToSynchronizedOwner: true,
-            });
+            const message = { type: 'crdt-sync' as const, docId: 'root', data: 'ZGF0YQ==' };
 
-            const transition = await latestAutomergeSync().hooks.prepareSyncPersistence?.({
-                peerId: 'host-peer',
-                docId: 'root',
-                projectId: 'project:same-local-and-host-id',
-                rootHeads: ['same-head'],
-                senderIsHost: true,
-            });
-            await transition?.commit();
-            await sessionRuntimePrimitives.flushAssetOwnership();
+            latestPeerManager().callbacks.onConnected('host-peer');
+            latestPeerManager().callbacks.onMessage({ peerId: 'host-peer', message });
 
-            expect(latestAssetTransfer().prepareDurableOwnerRebind).toHaveBeenCalledExactlyOnceWith(
-                'project:same-local-and-host-id'
-            );
-            expect(latestAssetTransfer().commitDurableOwnerRebind).toHaveBeenCalledExactlyOnceWith(
-                'project:same-local-and-host-id'
-            );
+            expect(receiver.hostConnected).toHaveBeenCalledExactlyOnceWith('host-peer');
+            expect(receiver.receive).toHaveBeenCalledExactlyOnceWith({ peerId: 'host-peer', message });
+            expect(collaborationStore.value?.connectionStatus).toBe('connecting');
         });
 
-        it('does not treat a non-host root write as the authoritative join handoff', async () => {
+        it('reports a host that never comes back to the receiver instead of a session end', async () => {
+            vi.useFakeTimers();
+            await sessionRuntimePrimitives.initializeReceiving();
+            const owner = sessionRuntimePrimitives.captureOwner()!;
+            const receiver = { receive: vi.fn(), hostConnected: vi.fn(), hostLost: vi.fn() };
+            owner.receiver = receiver;
             collaborationStore.set(
-                makeState({
-                    isEnabled: true,
-                    isHost: false,
-                    peers: [
-                        {
-                            id: 'collaborator-peer',
-                            name: 'Collaborator',
-                            color: '#000',
-                            isHost: false,
-                            isConnected: true,
-                            lastSeen: 1,
-                            latencyMs: null,
-                            syncHealth: 'converging',
-                        },
-                    ],
-                })
+                makeState({ connectionStatus: 'connecting', peers: [makePeer({ id: 'host-peer', isHost: true })] })
             );
-            await sessionRuntimePrimitives.initialize('collaboration-join:attempt-non-host', {
-                rebindToSynchronizedOwner: true,
-            });
 
-            const transition = await latestAutomergeSync().hooks.prepareSyncPersistence?.({
-                peerId: 'collaborator-peer',
-                docId: 'root',
-                projectId: 'project:non-host',
-                rootHeads: ['non-host-head'],
-                senderIsHost: false,
-            });
-            await transition?.commit();
-            await sessionRuntimePrimitives.flushAssetOwnership();
+            latestPeerManager().callbacks.onDisconnected('host-peer');
 
-            expect(latestAssetTransfer().prepareDurableOwnerRebind).not.toHaveBeenCalled();
-            expect(latestAssetTransfer().commitDurableOwnerRebind).not.toHaveBeenCalled();
+            expect(collaborationStore.value?.connectionStatus).toBe('connecting');
+            expect(receiver.hostLost).not.toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(15_000);
+            expect(receiver.hostLost).toHaveBeenCalledTimes(1);
+            expect(collaborationStore.value?.error).toBeNull();
+        });
+
+        it('tears down a receiving joiner without persisting anything', async () => {
+            await sessionRuntimePrimitives.initializeReceiving();
+            const peerManager = latestPeerManager();
+
+            sessionRuntimePrimitives.cleanup();
+            await sessionRuntimePrimitives.settleRetainedTeardown();
+
+            expect(peerManager.closeAll).toHaveBeenCalledTimes(1);
+            expect(crdtMock.persistCrdtProject).not.toHaveBeenCalled();
+            expect(sessionRuntimePrimitives.state.peerManager).toBeNull();
         });
 
         it('allows only the recognized host to replace root project identity on every runtime', async () => {
@@ -822,94 +723,6 @@ describe('sessionRuntimePrimitives runtime wiring', () => {
                     docId: 'branch_feature',
                 })
             ).toBeUndefined();
-        });
-
-        it('keeps a failed post-persist handoff retryable through the captured transition', async () => {
-            await sessionRuntimePrimitives.initialize('collaboration-join:attempt-retry', {
-                rebindToSynchronizedOwner: true,
-            });
-            collaborationStore.set(
-                makeState({
-                    isEnabled: true,
-                    isHost: false,
-                    peers: [
-                        {
-                            id: 'host-peer',
-                            name: 'Host',
-                            color: '#000',
-                            isHost: true,
-                            isConnected: true,
-                            lastSeen: 1,
-                            latencyMs: null,
-                            syncHealth: 'converging',
-                        },
-                    ],
-                })
-            );
-            currentOwnerId = 'project:retry-authoritative';
-            const assetTransfer = latestAssetTransfer();
-            assetTransfer.commitDurableOwnerRebind
-                .mockRejectedValueOnce(new Error('transaction interrupted'))
-                .mockResolvedValueOnce({ status: 'failed', reason: 'owner-handoff-conflict' })
-                .mockResolvedValueOnce({ status: 'rebound' });
-
-            const transition = await latestAutomergeSync().hooks.prepareSyncPersistence?.({
-                peerId: 'host-peer',
-                docId: 'root',
-                projectId: 'project:retry-authoritative',
-                rootHeads: ['retry-head'],
-                senderIsHost: true,
-            });
-            const first = await transition?.commit();
-            expect(first).toMatchObject({ status: 'retry-required', phase: 'commit', error: expect.any(Error) });
-            const second = await transition?.commit();
-            expect(second).toMatchObject({ status: 'retry-required', phase: 'commit', error: expect.any(Error) });
-            await expect(transition?.commit()).resolves.toMatchObject({ status: 'committed', phase: 'commit' });
-            await sessionRuntimePrimitives.flushAssetOwnership();
-
-            expect(assetTransfer.commitDurableOwnerRebind).toHaveBeenCalledTimes(3);
-            expect(assetTransfer.commitDurableOwnerRebind).toHaveBeenNthCalledWith(3, 'project:retry-authoritative');
-        });
-
-        it('commits a prepared persisted handoff after teardown detaches its transfer', async () => {
-            await sessionRuntimePrimitives.initialize('collaboration-join:attempt-teardown', {
-                rebindToSynchronizedOwner: true,
-            });
-            collaborationStore.set(
-                makeState({
-                    isEnabled: true,
-                    isHost: false,
-                    peers: [
-                        {
-                            id: 'host-peer',
-                            name: 'Host',
-                            color: '#000',
-                            isHost: true,
-                            isConnected: true,
-                            lastSeen: 1,
-                            latencyMs: null,
-                            syncHealth: 'converging',
-                        },
-                    ],
-                })
-            );
-            const assetTransfer = latestAssetTransfer();
-            const transition = await latestAutomergeSync().hooks.prepareSyncPersistence?.({
-                peerId: 'host-peer',
-                docId: 'root',
-                projectId: 'project:teardown-authoritative',
-                rootHeads: ['persisted-head'],
-                senderIsHost: true,
-            });
-
-            sessionRuntimePrimitives.cleanup();
-            await sessionRuntimePrimitives.settleRetainedTeardown();
-            await transition?.commit();
-
-            expect(assetTransfer.dispose).toHaveBeenCalledOnce();
-            expect(assetTransfer.commitDurableOwnerRebind).toHaveBeenCalledExactlyOnceWith(
-                'project:teardown-authoritative'
-            );
         });
     });
 
@@ -1175,7 +988,7 @@ describe('sessionRuntimePrimitives runtime wiring', () => {
         });
 
         it('rejects every sync decision made by a replaced session', async () => {
-            await sessionRuntimePrimitives.initialize('project-owner-1', { rebindToSynchronizedOwner: true });
+            await sessionRuntimePrimitives.initialize('project-owner-1');
             const oldHooks = latestAutomergeSync().hooks;
             sessionRuntimePrimitives.cleanup();
             await sessionRuntimePrimitives.initialize('project-owner-2');
@@ -1280,6 +1093,41 @@ describe('sessionRuntimePrimitives runtime wiring', () => {
                     },
                 ],
             ]);
+        });
+
+        it('disconnects only the peer with an unrelated project and leaves the error in the store', async () => {
+            await sessionRuntimePrimitives.initialize('project-owner-1');
+            const bystander = makePeer({ id: 'peer-3', name: 'Bo' });
+            collaborationStore.set(
+                makeState({ isHost: true, peers: [makePeer({ id: 'peer-2', name: 'Ada' }), bystander] })
+            );
+            const message =
+                'Disconnected Ada: they have a different project open, so their changes were not added. Your project was not changed.';
+
+            latestAutomergeSync().hooks.onUnrelatedProject?.({ peerId: 'peer-2' });
+            latestAutomergeSync().hooks.onSendError?.({
+                peerId: 'peer-2',
+                docId: 'root',
+                error: new Error('channel closed'),
+            });
+
+            expect(latestPeerManager().removePeer.mock.calls).toEqual([['peer-2']]);
+            expect(latestAutomergeSync().forgetPeer.mock.calls).toEqual([['peer-2']]);
+            expect(collaborationStore.value?.peers).toEqual([bystander]);
+            expect(collaborationStore.value?.error).toBe(message);
+        });
+
+        it('tells a joiner the host has a different project open', async () => {
+            await sessionRuntimePrimitives.initialize('project-owner-1');
+            collaborationStore.set(makeState({ peers: [makePeer({ id: 'host-1', isHost: true })] }));
+
+            latestAutomergeSync().hooks.onUnrelatedProject?.({ peerId: 'host-1' });
+
+            expect(latestPeerManager().removePeer.mock.calls).toEqual([['host-1']]);
+            expect(collaborationStore.value?.error).toBe(
+                'Could not join: the host has a different project open. Your project was not changed.'
+            );
+            expect(collaborationStore.value?.connectionStatus).toBe('disconnected');
         });
 
         it('lists a peer once however many of its documents are quarantined', async () => {
@@ -1766,6 +1614,23 @@ describe('sessionRuntimePrimitives runtime wiring', () => {
 
             // The playhead broadcast interval is stopped, not left ticking
             // into a dead session.
+            const callsAtDeparture = latestPeerManager().broadcastPresence.mock.calls.length;
+            vi.advanceTimersByTime(1000);
+            expect(latestPeerManager().broadcastPresence).toHaveBeenCalledTimes(callsAtDeparture);
+        });
+
+        it('surfaces session end and stops the playhead broadcast when the host says it is leaving', async () => {
+            vi.useFakeTimers();
+            await startJoinerWithHost();
+
+            latestPeerManager().callbacks.onMessage({
+                peerId: 'host-1',
+                message: { type: 'peer-leave', peerId: 'host-1' },
+            });
+
+            expect(collaborationStore.value?.connectionStatus).toBe('disconnected');
+            expect(collaborationStore.value?.error).toMatch(/host disconnected/i);
+            expect(collaborationStore.value?.peers).toEqual([]);
             const callsAtDeparture = latestPeerManager().broadcastPresence.mock.calls.length;
             vi.advanceTimersByTime(1000);
             expect(latestPeerManager().broadcastPresence).toHaveBeenCalledTimes(callsAtDeparture);

@@ -15,6 +15,7 @@ export { initGrooveTemplateDirtyTracking } from './projectPersistence/saveProjec
 export { initProjectDirtyTracking } from './projectPersistence/saveProject/initProjectDirtyTracking';
 export { initPluginStateDirtyTracking } from './projectPersistence/saveProject/initPluginStateDirtyTracking';
 export { loadProject } from './projectPersistence/loadProject';
+export { openSharedProject } from './projectPersistence/openSharedProject';
 export { setProjectIdentityTransitionDependencies } from './projectPersistence/projectIdentityTransitionDependencies';
 export { projectLifecycleRegistry } from './projectPersistence/projectLifecycleRegistry';
 export { resetProjectStoresForProject } from './projectPersistence/resetProjectStoresForProject';

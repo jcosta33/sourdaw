@@ -169,6 +169,66 @@ describe('private project directory binding cache', () => {
         expect(await cold.loadProjectDirectoryRoot('P')).toBe(first);
     });
 
+    it("detaches every link of a project and puts back each, another project's last link included", async () => {
+        const root = new SelectedDirectory('P');
+        const other = new SelectedDirectory('Q');
+        const binding = (await import('../projectDirectoryBinding')).projectDirectoryBinding;
+        await binding.bindProjectDirectoryRoot('P', root, 'saved-P');
+        await binding.bindProjectDirectoryRoot('Q', other, 'saved-Q');
+
+        const links = await binding.detachProjectDirectoryLinks('P', 'saved-P');
+
+        expect(links.removedProjectLink).toBe(true);
+        expect(await binding.loadProjectDirectoryRoot('P')).toBeNull();
+        expect(await binding.loadProjectDirectoryBinding('recent:saved-P')).toBeNull();
+        expect(await binding.loadProjectDirectoryBinding('last')).toBeNull();
+
+        await links.restore();
+
+        expect(binding.cachedProjectDirectoryRoot('P')).toBe(root);
+        expect((await binding.loadProjectDirectoryBinding('recent:saved-P'))?.root).toBe(root);
+        expect((await binding.loadProjectDirectoryBinding('last'))?.root).toBe(other);
+        vi.resetModules();
+        const cold = (await import('../projectDirectoryBinding')).projectDirectoryBinding;
+        expect(await cold.loadProjectDirectoryRoot('P')).toBe(root);
+    });
+
+    it('does not put a detached link over a newer one', async () => {
+        const newer = new SelectedDirectory('B');
+        const binding = (await import('../projectDirectoryBinding')).projectDirectoryBinding;
+        await binding.bindProjectDirectoryRoot('P', new SelectedDirectory('A'), 'saved-P');
+        const links = await binding.detachProjectDirectoryLinks('P', 'saved-P');
+        await binding.bindProjectDirectoryRoot('P', newer, 'saved-P');
+
+        await links.restore();
+
+        expect(binding.cachedProjectDirectoryRoot('P')).toBe(newer);
+        expect((await binding.loadProjectDirectoryBinding('recent:saved-P'))?.root).toBe(newer);
+        expect((await binding.loadProjectDirectoryBinding('last'))?.root).toBe(newer);
+    });
+
+    it('does not bring back a last link that was cleared after the detach', async () => {
+        const root = new SelectedDirectory('A');
+        const binding = (await import('../projectDirectoryBinding')).projectDirectoryBinding;
+        await binding.bindProjectDirectoryRoot('P', root, 'saved-P');
+        const links = await binding.detachProjectDirectoryLinks('P', 'saved-P');
+        await binding.clearLastProjectDirectoryBinding();
+
+        await links.restore();
+
+        expect(await binding.loadProjectDirectoryBinding('last')).toBeNull();
+        expect((await binding.loadProjectDirectoryBinding('recent:saved-P'))?.root).toBe(root);
+    });
+
+    it('reports that a project with no folder had no link of its own', async () => {
+        const binding = (await import('../projectDirectoryBinding')).projectDirectoryBinding;
+        await binding.bindProjectDirectoryRoot('Q', new SelectedDirectory('Q'), 'saved-Q');
+
+        const links = await binding.detachProjectDirectoryLinks('P', 'saved-P');
+
+        expect(links.removedProjectLink).toBe(false);
+    });
+
     it('seeds the live cache from a remembered durable root', async () => {
         const selected = new SelectedDirectory('remembered');
         const binding = (await import('../projectDirectoryBinding')).projectDirectoryBinding;
