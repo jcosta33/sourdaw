@@ -51,7 +51,8 @@ export function carryTeardownReads(
         }
         const { read } = stamped;
         if (read.status === 'carried') {
-            carriedExternalPluginStates.set(instanceId, { pluginId: read.pluginId, stateChunk: read.stateChunk });
+            const { pluginId, portableId, stateChunk } = read;
+            carriedExternalPluginStates.set(instanceId, { pluginId, portableId, stateChunk });
             carriedExternalPluginStateFence.advanceSlot(instanceId);
         } else if (read.status === 'lost') {
             lostPlugins.add(read.pluginId);

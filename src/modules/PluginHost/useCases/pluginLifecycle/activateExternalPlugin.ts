@@ -94,12 +94,13 @@ async function loadOrTakeHeldInstance(
     pluginId: string,
     instanceId: string,
     heldInstance: PluginInstance | null,
-    identity: ActivationLoadIdentity
+    identity: ActivationLoadIdentity,
+    readRetryId: (error: unknown) => string | undefined
 ): Promise<PluginInstance> {
     if (heldInstance !== null) {
         return heldInstance;
     }
-    return loadPlugin(pluginId, instanceId, identity);
+    return loadPlugin(pluginId, instanceId, identity, readRetryId);
 }
 
 /**
@@ -111,11 +112,10 @@ async function loadOrTakeHeldInstance(
 function readSecondLoadId(
     { pluginId, instanceId, portableId }: ActivateExternalPluginInput,
     load: DevicePluginLoad,
-    attempt: ActivationAttempt,
-    error: unknown
+    attempt: ActivationAttempt
 ): string | undefined {
     const descriptorId = parsePortablePluginId(portableId)?.descriptorId;
-    if (load.isScanned || descriptorId === pluginId || error === SUPERSEDED_HOSTED_ACTIVATION) {
+    if (load.isScanned || descriptorId === pluginId) {
         return undefined;
     }
     if (pendingKeyedUnloads.has(instanceId) || !attempt.isCurrentActivation()) {
@@ -189,7 +189,8 @@ function setActivationStatus(instanceId: string, status: 'loading' | 'active' | 
 
 /**
  * The live state a teardown carried for this instance, when it came from the
- * same plugin. Every activation advances the slot here, carry or not, so a
+ * same plugin: the same project id, and no other portable id where both the
+ * producer's and the loaded row's are known. Every activation advances the slot here, carry or not, so a
  * teardown read from before this activation cannot plant a carry on the
  * instance it brings back.
  */
@@ -199,7 +200,10 @@ function takeCarriedState(instanceId: string, pluginId: string): CarriedExternal
     if (carried === undefined) {
         return undefined;
     }
-    if (carried.pluginId !== pluginId) {
+    const loadedPortableId = loadedExternalInstancePortableIds.get(instanceId);
+    const isAnotherPlugin =
+        carried.portableId !== undefined && loadedPortableId !== undefined && carried.portableId !== loadedPortableId;
+    if (carried.pluginId !== pluginId || isAnotherPlugin) {
         carriedExternalPluginStates.delete(instanceId);
         return undefined;
     }
@@ -508,20 +512,19 @@ async function runActivation(
         const target = heldLoad ?? resolved;
         let loadPluginId = target.loadPluginId;
         let instance: PluginInstance;
+        const retryBySecondId = (error: unknown): string | undefined => {
+            const secondLoadId = readSecondLoadId(input, resolved, attempt);
+            if (secondLoadId !== undefined) {
+                logger.warn(`External plugin ${pluginId} did not load by its saved id: ${String(error)}`);
+                loadPluginId = secondLoadId;
+            }
+            return secondLoadId;
+        };
         try {
-            instance = await loadOrTakeHeldInstance(loadPluginId, instanceId, heldLoad?.instance ?? null, identity);
+            const held = heldLoad?.instance ?? null;
+            instance = await loadOrTakeHeldInstance(loadPluginId, instanceId, held, identity, retryBySecondId);
         } catch (error) {
-            const secondLoadId = readSecondLoadId(input, resolved, attempt, error);
-            if (secondLoadId === undefined) {
-                return settleRefusedDeviceLoad(input, attempt, resolved, error);
-            }
-            logger.warn(`External plugin ${pluginId} did not load by its saved id: ${String(error)}`);
-            loadPluginId = secondLoadId;
-            try {
-                instance = await loadPlugin(loadPluginId, instanceId, identity);
-            } catch (secondError) {
-                return settleRefusedDeviceLoad(input, attempt, resolved, secondError);
-            }
+            return settleRefusedDeviceLoad(input, attempt, resolved, error);
         }
         requireMatchingHeldAdoption(input, previous, identity, instance);
         if (!attempt.isCurrentActivation()) {

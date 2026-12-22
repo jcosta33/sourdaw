@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { ScannedPluginDummy } from '../../../__tests__/ScannedPluginDummy';
 import { type ScannedPlugin } from '../../../models/ScannedPlugin';
@@ -12,17 +12,20 @@ import { carriedExternalPluginStates } from '../carriedExternalPluginStates';
 import { clearLoadedExternalPlugins } from '../clearLoadedExternalPlugins';
 import { readExternalPluginStateForCapture } from '../readExternalPluginStateForCapture';
 import { unloadPluginCarryingLiveState } from '../unloadPluginCarryingLiveState';
+import { unloadPluginsBeforeProjectSwitch } from '../unloadPluginsBeforeProjectSwitch';
 
 const mocks = vi.hoisted(() => ({
     loadPluginRepo: vi.fn<(pluginId: string, instanceId: string) => Promise<unknown>>(),
     setPluginStateRepo: vi.fn<(instanceId: string, state: Uint8Array) => Promise<void>>(),
     getPluginStateRepo: vi.fn<(instanceId: string) => Promise<Uint8Array>>(),
     warn: vi.fn<(message: string) => void>(),
+    unloadPluginRepo: vi.fn<(instanceId?: string) => Promise<unknown>>(),
 }));
 
 vi.mock('../../../repositories/pluginBridge/loadPlugin', () => ({ loadPlugin: mocks.loadPluginRepo }));
 vi.mock('../../../repositories/pluginBridge/setPluginState', () => ({ setPluginState: mocks.setPluginStateRepo }));
 vi.mock('../../../repositories/pluginBridge/getPluginState', () => ({ getPluginState: mocks.getPluginStateRepo }));
+vi.mock('../../../repositories/pluginBridge/unloadPlugin', () => ({ unloadPlugin: mocks.unloadPluginRepo }));
 vi.mock('#/infra/logger/appLogger', () => ({ logger: { warn: mocks.warn } }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
@@ -32,6 +35,8 @@ const SAVED_BYTES = new Uint8Array([115, 97, 118, 101, 100]);
 const SAVED_ID = 'path-hash-old';
 const PORTABLE_ID = 'clap:com.vendor.reverb';
 const INSTANCE = 'inst-portable';
+const LIVE_BYTES = new Uint8Array([108, 105, 118, 101]);
+const OTHER_PLUGIN = { descriptor_id: 'com.vendor.other' };
 
 function scan(...plugins: ScannedPlugin[]): void {
     pluginScanStore.set({ ...defaultPluginScanState, scannedPlugins: plugins });
@@ -74,6 +79,87 @@ describe('activating a plugin by its portable id', () => {
         mocks.loadPluginRepo.mockResolvedValue({ instance_id: INSTANCE, parameters: [] });
         mocks.setPluginStateRepo.mockResolvedValue(undefined);
         mocks.getPluginStateRepo.mockResolvedValue(SAVED_BYTES);
+        mocks.unloadPluginRepo.mockResolvedValue({ unloadedInstanceIds: [INSTANCE], errors: [], reports: [] });
+    });
+
+    it('holds a project-switch unload until the second load has settled', async () => {
+        const firstLoad = Promise.withResolvers<unknown>();
+        const secondLoad = Promise.withResolvers<unknown>();
+        mocks.loadPluginRepo.mockReturnValueOnce(firstLoad.promise).mockReturnValueOnce(secondLoad.promise);
+        // A failed assertion must not leave the instance's lifecycle turn held for the cases after it.
+        onTestFinished(() => secondLoad.resolve({ instance_id: INSTANCE, parameters: [] }));
+        const activation = activate();
+        await vi.waitFor(() => expect(mocks.loadPluginRepo).toHaveBeenCalledTimes(1));
+        const teardown = unloadPluginsBeforeProjectSwitch();
+
+        firstLoad.reject(new Error('not in registry'));
+        await vi.waitFor(() => expect(mocks.loadPluginRepo).toHaveBeenCalledTimes(2));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        expect(mocks.unloadPluginRepo).not.toHaveBeenCalled();
+
+        secondLoad.resolve({ instance_id: INSTANCE, parameters: [] });
+        await Promise.all([activation, teardown]);
+
+        expect(mocks.unloadPluginRepo).toHaveBeenCalledTimes(1);
+    });
+
+    /** Edit the loaded instance, then remove its device: its live state is now the carry. */
+    async function removeWithUnsavedEdits(): Promise<void> {
+        mocks.getPluginStateRepo.mockResolvedValue(LIVE_BYTES);
+        await unloadPluginCarryingLiveState(INSTANCE);
+        mocks.setPluginStateRepo.mockClear();
+    }
+
+    function restoredBytes(): Uint8Array[] {
+        return mocks.setPluginStateRepo.mock.calls.map(([, state]) => state);
+    }
+
+    it('restores the saved chunk, not another plugin’s unsaved edits, once the named plugin is found', async () => {
+        scan(ScannedPluginDummy.create({ id: SAVED_ID, ...OTHER_PLUGIN }));
+        await activate({ stateChunk: SAVED_CHUNK });
+        await removeWithUnsavedEdits();
+        scan(ScannedPluginDummy.create({ id: 'path-hash-new' }));
+
+        await activate({ stateChunk: SAVED_CHUNK });
+
+        expect(loadIds()).toEqual([SAVED_ID, 'path-hash-new']);
+        expect(restoredBytes()).toEqual([SAVED_BYTES]);
+    });
+
+    it.each([
+        ['the same plugin moved to a new path', [{ id: SAVED_ID }], [{ id: 'path-hash-new' }]],
+        ['no row was known when the edits were made', [], [{ id: 'path-hash-new' }]],
+        ['no row is known when it comes back', [{ id: SAVED_ID }], []],
+    ])('keeps the unsaved edits when %s', async (_name, before, after) => {
+        scan(...before.map((row) => ScannedPluginDummy.create(row)));
+        await activate({ stateChunk: SAVED_CHUNK });
+        await removeWithUnsavedEdits();
+        scan(...after.map((row) => ScannedPluginDummy.create(row)));
+
+        await activate({ stateChunk: SAVED_CHUNK });
+
+        expect(restoredBytes()).toEqual([LIVE_BYTES]);
+    });
+
+    it('keeps the producer of edits removed again while they were being restored', async () => {
+        scan(ScannedPluginDummy.create({ id: SAVED_ID }));
+        await activate();
+        await removeWithUnsavedEdits();
+        scan();
+        const restore = Promise.withResolvers<void>();
+        mocks.setPluginStateRepo.mockReturnValueOnce(restore.promise);
+        const activation = activate();
+        await vi.waitFor(() => expect(mocks.setPluginStateRepo).toHaveBeenCalledTimes(1));
+        const removal = unloadPluginCarryingLiveState(INSTANCE);
+        restore.resolve();
+        await Promise.all([activation, removal]);
+        mocks.setPluginStateRepo.mockClear();
+        scan(ScannedPluginDummy.create({ id: SAVED_ID, ...OTHER_PLUGIN }));
+
+        await activate({ portableId: undefined, stateChunk: SAVED_CHUNK });
+
+        expect(restoredBytes()).toEqual([SAVED_BYTES]);
     });
 
     it('loads a moved plugin under its new path id and restores its saved state', async () => {
