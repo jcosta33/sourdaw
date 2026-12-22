@@ -532,47 +532,6 @@ describe('renderTrackSubgraphOffline', () => {
         expect(mocks.instrumentNoteOff).toHaveBeenCalledWith(69, Math.round(0.5 * SAMPLE_RATE));
     });
 
-    it('starts no note inside the tail it appends after the region', async () => {
-        const track = TrackDummy.create({
-            id: 'track-1',
-            kind: 'midi',
-            clips: [midiClip({ endBeat: 8 })],
-            devices: [
-                { id: 'fermenter-1', name: 'Fermenter', type: 'fermenter', bypassed: false, parameterValues: {} },
-            ],
-        });
-        const { midiStore } = await import('#/modules/MIDI/stores');
-        // At 120 bpm the region of beats 0-2 is 1 s; the second note starts at 2 s, inside the 3 s tail.
-        midiStore.set({
-            probabilitySeed: 1,
-            notesByClipId: {
-                'clip-1': [
-                    { id: 'inside', pitch: 69, startBeat: 0, duration: 1, velocity: 100 },
-                    { id: 'in-tail', pitch: 72, startBeat: 4, duration: 1, velocity: 100 },
-                ],
-            },
-            ccByClipId: {},
-            pitchBendByClipId: {},
-        });
-        mocks.buildDeviceChain.mockImplementation(() =>
-            Promise.resolve([createHistorySensitiveInstrumentEntry('fermenter-1')])
-        );
-        let scheduledNotes = -1;
-
-        await renderTrackSubgraphOffline({
-            targetTrackId: track.id,
-            renderTracks: [track],
-            startBeat: 0,
-            endBeat: 2,
-            tailSeconds: 3,
-            onScheduled: (tally) => {
-                scheduledNotes = tally.scheduledNotes;
-            },
-        });
-
-        expect(scheduledNotes).toBe(1);
-    });
-
     it('returns the requested region with the same instrument history as a full playthrough', async () => {
         const track = TrackDummy.create({
             id: 'track-1',
@@ -2053,6 +2012,74 @@ describe('renderTrackSubgraphOffline', () => {
             });
 
             expect(mocks.builtStripsById.get('kick-key')!.postFaderGain.gain.value).toBe(1);
+        });
+
+        it.each([
+            { print: 'freeze', options: { targetMixer: 'keepLive', extendByPrintedLatency: true } as const },
+            { print: 'whole-track bounce', options: {} },
+        ])('keeps a sidechain key playing through the tail of a $print', async ({ options }) => {
+            const compressor: Track['devices'][number] = {
+                id: 'comp-1',
+                name: 'Sidechain',
+                type: 'builtin-sidechain-compressor',
+                bypassed: false,
+                parameterValues: {},
+            };
+            const pad = TrackDummy.create({
+                id: 'comp-target',
+                kind: 'audio',
+                devices: [compressor],
+            });
+            const kick = TrackDummy.create({
+                id: 'kick-key',
+                kind: 'midi',
+                clips: [midiClip({ id: 'kick-clip', trackId: 'kick-key', endBeat: 8 })],
+                devices: [
+                    { id: 'fermenter-1', name: 'Fermenter', type: 'fermenter', bypassed: false, parameterValues: {} },
+                ],
+            });
+            trackStore.set({ tracks: [pad, kick], selectedTrackId: null, ghostClips: [] });
+            const { midiStore } = await import('#/modules/MIDI/stores');
+            midiStore.set({
+                probabilitySeed: 1,
+                notesByClipId: {
+                    'kick-clip': [
+                        { id: 'held', pitch: 36, startBeat: 1, duration: 4, velocity: 100 },
+                        { id: 'late', pitch: 38, startBeat: 6, duration: 1, velocity: 100 },
+                    ],
+                },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            });
+            await seedKeyRoute();
+            mockCompressorEntry();
+            const buildCompressor = mocks.buildDeviceChain.getMockImplementation()!;
+            mocks.buildDeviceChain.mockImplementation((context: OfflineAudioContext, devices: Track['devices']) => {
+                if (devices.some((device) => device.type === 'fermenter')) {
+                    return Promise.resolve([createInstrumentEntry('fermenter-1', 'fermenter')]);
+                }
+                return buildCompressor(context, devices);
+            });
+
+            // At 120 bpm the printed region of beats 0-2 is 1 s and the tail runs to 4 s. One key note is
+            // held across the region end, from 0.5 s to 2.5 s; the other sounds wholly in the tail, 3 s to 3.5 s.
+            await renderTrackSubgraphOffline({
+                targetTrackId: pad.id,
+                renderTracks: [pad, kick],
+                startBeat: 0,
+                endBeat: 2,
+                tailSeconds: 3,
+                ...options,
+            });
+
+            expect(mocks.instrumentNoteOn.mock.calls).toEqual([
+                [36, 100, undefined, 0.5 * SAMPLE_RATE],
+                [38, 100, undefined, 3 * SAMPLE_RATE],
+            ]);
+            expect(mocks.instrumentNoteOff.mock.calls).toEqual([
+                [36, 2.5 * SAMPLE_RATE],
+                [38, 3.5 * SAMPLE_RATE],
+            ]);
         });
     });
 

@@ -148,8 +148,13 @@ export type ScheduleTrackClipsInput = {
      * Render-time seconds after which no new event starts (the region's musical
      * end, before the tail, which only carries decay), before this strip's
      * latency compensation. A note held across it is released there.
+     *
+     * The exports (mixdown and stems) pass it. Freeze, bounce and the other
+     * subgraph renders omit it, which leaves the strip unbounded: the tracks
+     * feeding their target play on past the target's end and still shape its
+     * tail.
      */
-    regionEndSeconds: number;
+    regionEndSeconds?: number;
     defaultTempo: number;
     changes: TempoMapStoreState['changes'];
     projections: OfflineProjectionDependencies;
@@ -212,6 +217,11 @@ function readCompensationInput(
     latency: LatencyCompensationInput | undefined
 ): LatencyCompensationInput | undefined {
     return captured?.latency ?? latency;
+}
+
+/** A render with no region has no end for its material to reach. */
+function resolveRegionBoundSeconds(regionEndSeconds: number | undefined): number {
+    return regionEndSeconds ?? Number.POSITIVE_INFINITY;
 }
 
 export async function scheduleTrackClips({
@@ -284,8 +294,9 @@ export async function scheduleTrackClips({
     const regionStartSec = projectBeatToSeconds(regionStartBeat);
     const compensationInput = readCompensationInput(captured, latency);
     const compensationDelay = getCompensationDelay(track.id, undefined, undefined, compensationInput);
+    const regionBoundSeconds = resolveRegionBoundSeconds(regionEndSeconds);
     // Where the region ends for this strip's delayed material.
-    const delayedRegionEndSeconds = regionEndSeconds + compensationDelay;
+    const delayedRegionEndSeconds = regionBoundSeconds + compensationDelay;
 
     const allAutomationLanes = captured?.automationLanes ?? automationStore.value?.lanes ?? [];
     const buffers = captured?.buffers ?? audioBufferCache;
@@ -994,7 +1005,9 @@ export async function scheduleTrackClips({
                 iterations,
                 sampleRate: offlineCtx.sampleRate,
                 blockStartSamples: Math.floor(regionStartSec * offlineCtx.sampleRate),
-                blockEndSamples: Math.ceil((regionStartSec + regionEndSeconds) * offlineCtx.sampleRate),
+                blockEndSamples: Math.ceil(
+                    (regionStartSec + Math.min(regionBoundSeconds, durationSeconds)) * offlineCtx.sampleRate
+                ),
                 defaultTempo,
                 changes,
                 projectMidiEvents,

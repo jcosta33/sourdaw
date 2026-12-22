@@ -173,7 +173,6 @@ export async function renderTrackSubgraphOffline({
         defaultTempo,
         changes,
         durationSeconds: baseDurationSeconds,
-        regionEndSeconds,
         startBeat: renderStartBeat,
         ...projections
     } = renderContext;
@@ -508,9 +507,6 @@ export async function renderTrackSubgraphOffline({
                 trackPanNode: strip.panNode,
                 destination: offlineCtx.destination,
                 durationSeconds,
-                // The printed-latency shift only lengthens the render: every strip's own delay is
-                // added by the scheduler, so the region end stays where the musical region ends.
-                regionEndSeconds,
                 defaultTempo,
                 changes,
                 projections: {

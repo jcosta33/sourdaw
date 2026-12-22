@@ -1580,7 +1580,6 @@ describe('renderOfflineWithNativeEngine — Cancel during the native render (#45
 
 describe('renderOfflineWithNativeEngine — audio clips end at the region end', () => {
     const BUFFER_ID = 'region-end-buffer';
-    const FRAMES = 48_000 * 8;
 
     beforeEach(() => {
         vi.stubGlobal('AudioBuffer', StubAudioBuffer);
