@@ -10,14 +10,12 @@ import { saveAllToIdb, type SaveAllToIdbResult } from '../repositories/crdtPersi
 import { sanitizePersistedActionHistoryBundle } from '../repositories/sanitizePersistedActionHistoryBundle';
 
 import { runInBranchTransitionLock } from './crdtBranching/runInBranchTransitionLock';
-import { trackProjectLoad } from './inFlightProjectLoads';
-import {
-    applyLoadedRootOwner,
-    decideLoadedRootOwner,
-    isRootOwnerDisputed,
-    storeLoadedRootList,
-} from './reconcileLoadedRootBranch';
+import { applyLoadedRootOwner } from './reconcileLoadedRootBranch/applyLoadedRootOwner';
+import { decideLoadedRootOwner } from './reconcileLoadedRootBranch/decideLoadedRootOwner';
+import { isRootOwnerDisputed } from './reconcileLoadedRootBranch/isRootOwnerDisputed';
+import { storeLoadedRootList } from './reconcileLoadedRootBranch/storeLoadedRootList';
 import { runCrdtPersistenceLoad } from './runCrdtPersistenceLoad';
+import { trackProjectLoad } from './trackProjectLoad';
 import { whenBranchStateSettled } from './whenBranchStateSettled';
 
 const MAX_SANITIZATION_ATTEMPTS = 3;

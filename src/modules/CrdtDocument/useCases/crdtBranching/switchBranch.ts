@@ -11,7 +11,7 @@ import { DOC_PREFIX_ROOT } from '../../models/CrdtDocumentTypes';
 import { automergeRepository } from '../../repositories/automergeRepository';
 import { branchStore, type BranchRecord, type BranchStoreState } from '../../stores/branchStore';
 import { captureActiveBranchReference } from '../captureActiveBranchReference';
-import { whenProjectLoadsSettled } from '../inFlightProjectLoads';
+import { whenProjectLoadsSettled } from '../whenProjectLoadsSettled';
 
 import { branchSwitchTransport } from './branchSwitchTransport';
 import { getBranchBackingDocId } from './getBranchBackingDocId';
