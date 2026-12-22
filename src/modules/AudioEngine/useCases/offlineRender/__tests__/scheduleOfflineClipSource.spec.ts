@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { clampClipFadeInDurationSeconds, clampClipFadeOutStartSeconds } from '#/utils/clipFadeScheduleClamp';
 
+import { projectNativeClipFade } from '../projectNativeClipFade';
 import { scheduleOfflineClipSource, type ScheduleOfflineClipSourceInput } from '../scheduleOfflineClipSource';
 
 type FadeInput = Pick<ScheduleOfflineClipSourceInput, 'fadeIn' | 'fadeOut'>;
@@ -106,6 +107,7 @@ type FakeGain = {
     gain: {
         setValueAtTime: ReturnType<typeof vi.fn>;
         linearRampToValueAtTime: ReturnType<typeof vi.fn>;
+        exponentialRampToValueAtTime: ReturnType<typeof vi.fn>;
     };
     connect: ReturnType<typeof vi.fn>;
 };
@@ -124,6 +126,7 @@ function makeRecordingContext(): { context: BaseAudioContext; gains: FakeGain[] 
                 gain: {
                     setValueAtTime: vi.fn(),
                     linearRampToValueAtTime: vi.fn(),
+                    exponentialRampToValueAtTime: vi.fn(),
                 },
                 connect: vi.fn(),
             };
@@ -199,5 +202,151 @@ describe('scheduleOfflineClipSource — shared half-duration fade clamp', () => 
         expect(gains[0]!.gain.setValueAtTime).toHaveBeenCalledWith(1, clampedFadeOutStartSeconds);
         expect(gains[0]!.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, startSec + playDuration);
         expect(gains[0]!.gain.setValueAtTime).not.toHaveBeenCalledWith(1, unclampedFadeOutStartSeconds);
+    });
+
+    it('sets the fade-out no earlier than the fade-in ramp ends when both fades fill half the clip', () => {
+        const { context, gains } = makeRecordingContext();
+        const startSec = 274 / 48_000;
+        const playDuration = 4_862 / 48_000;
+
+        scheduleOfflineClipSource({
+            context,
+            destinationNode: { connect: vi.fn() } as unknown as AudioNode,
+            buffer: {} as AudioBuffer,
+            startSec,
+            bufferOffsetSec: 0,
+            playDuration,
+            playbackRate: 1,
+            clipGainValue: 0.8,
+            fadeIn: { userEndSec: startSec + playDuration },
+            fadeOut: { userStartSec: startSec },
+            microFadeSeconds: 0.003,
+        });
+
+        const fadeInRampEnd: number = gains[0]!.gain.linearRampToValueAtTime.mock.calls[0]![1];
+        const fadeOutSetTime: number = gains[0]!.gain.setValueAtTime.mock.calls.at(-1)![1];
+        expect(fadeOutSetTime).toBeGreaterThanOrEqual(fadeInRampEnd);
+    });
+});
+
+/** Beats 0-16 at 120 BPM: 8 s of clip with drawn 4 s fades at each end, as the projection states it. */
+const FADED_PLAYBACK = {
+    startSec: 0,
+    bufferOffsetSec: 0,
+    playDuration: 8,
+    playbackRate: 1,
+    clipGainValue: 0.8,
+    fadeIn: { userEndSec: 4 },
+    fadeOut: { userStartSec: 4 },
+    envelope: [
+        { timeSec: 0, gain: 1 },
+        { timeSec: 8, gain: 0.5 },
+    ],
+} satisfies Partial<ScheduleOfflineClipSourceInput>;
+
+function scheduleRecorded(overrides: Partial<ScheduleOfflineClipSourceInput>) {
+    const { context, gains } = makeRecordingContext();
+    const source = scheduleOfflineClipSource({
+        context,
+        destinationNode: { connect: vi.fn() } as unknown as AudioNode,
+        buffer: {} as AudioBuffer,
+        ...FADED_PLAYBACK,
+        microFadeSeconds: 0.003,
+        ...overrides,
+    });
+    // Created in this order: the fade node, then the envelope node.
+    const fadeNode = gains[0]!;
+    const envelopeNode = gains[1]!;
+    const afterFadeNode: FakeGain = fadeNode.connect.mock.calls[0]![0];
+    return { source, gains, envelopeNode, fadeNode, afterFadeNode };
+}
+
+function automationOf(node: FakeGain) {
+    return { set: node.gain.setValueAtTime.mock.calls, ramp: node.gain.linearRampToValueAtTime.mock.calls };
+}
+
+describe('scheduleOfflineClipSource — a playback the region end cuts', () => {
+    it('ramps the drawn fades of the uncut clip and closes on a node of its own over the last 3 ms', () => {
+        const { source, fadeNode, afterFadeNode } = scheduleRecorded({ cutAfterSec: 6 });
+
+        expect(automationOf(fadeNode)).toEqual({
+            set: [
+                [0.8, 0],
+                [0, 0],
+                [0.8, 4],
+            ],
+            ramp: [
+                [0.8, 4],
+                [0, 8],
+            ],
+        });
+        expect(automationOf(afterFadeNode)).toEqual({ set: [[1, 6 - 0.003]], ramp: [[0, 6]] });
+        expect(source.start).toHaveBeenCalledWith(0, 0, 6);
+    });
+
+    it.each([
+        { where: 'the drawn fade-out', cutAfterSec: 6 },
+        { where: 'the drawn fade-in', cutAfterSec: 3 },
+        { where: 'the drawn fade-out, near its end', cutAfterSec: 7 },
+    ])(
+        'schedules fade and envelope automation identical to an uncut call when cut inside $where',
+        ({ cutAfterSec }) => {
+            const uncut = scheduleRecorded({});
+            const cut = scheduleRecorded({ cutAfterSec });
+
+            expect(automationOf(cut.fadeNode)).toEqual(automationOf(uncut.fadeNode));
+            expect(automationOf(cut.envelopeNode)).toEqual(automationOf(uncut.envelopeNode));
+            expect(cut.envelopeNode.gain.exponentialRampToValueAtTime.mock.calls).toEqual(
+                uncut.envelopeNode.gain.exponentialRampToValueAtTime.mock.calls
+            );
+            expect(uncut.envelopeNode.gain.exponentialRampToValueAtTime).toHaveBeenCalledWith(0.5, 8);
+            expect(automationOf(cut.afterFadeNode)).toEqual({
+                set: [[1, cutAfterSec - 0.003]],
+                ramp: [[0, cutAfterSec]],
+            });
+        }
+    );
+
+    it('closes a clip that has no drawn fades', () => {
+        const { afterFadeNode } = scheduleRecorded({
+            fadeIn: undefined,
+            fadeOut: undefined,
+            envelope: undefined,
+            startSec: 2,
+            cutAfterSec: 1,
+        });
+
+        expect(automationOf(afterFadeNode)).toEqual({ set: [[1, 3 - 0.003]], ramp: [[0, 3]] });
+    });
+
+    it('holds the closing ramp to the audible window when the cut is shorter than 3 ms', () => {
+        const { source, afterFadeNode } = scheduleRecorded({ startSec: 2, cutAfterSec: 0.002 });
+
+        expect(automationOf(afterFadeNode)).toEqual({ set: [[1, 2]], ramp: [[0, 2.002]] });
+        expect(source.start).toHaveBeenCalledWith(2, 0, 0.002);
+    });
+
+    it('stops the source after the cut length in source seconds at another rate', () => {
+        const { source } = scheduleRecorded({ cutAfterSec: 3, playbackRate: 2 });
+
+        expect(source.start).toHaveBeenCalledWith(0, 0, 6);
+    });
+
+    it('reaches full level and starts the drawn fade-out where the native command states them', () => {
+        const fade = projectNativeClipFade(FADED_PLAYBACK);
+        const { fadeNode } = scheduleRecorded({ cutAfterSec: 6 });
+
+        expect(fade).toMatchObject({ fadeIn: { reachesFullAt: 4 }, fadeOut: { beginsAt: 4 } });
+        expect(automationOf(fadeNode).ramp).toContainEqual([0.8, fade.fadeIn!.reachesFullAt]);
+        expect(automationOf(fadeNode).set).toContainEqual([0.8, fade.fadeOut!.beginsAt]);
+    });
+
+    it('adds no node to a playback nothing cuts', () => {
+        const uncut = scheduleRecorded({});
+        const cut = scheduleRecorded({ cutAfterSec: 6 });
+
+        expect(uncut.gains).toHaveLength(cut.gains.length - 1);
+        expect(automationOf(uncut.afterFadeNode)).toEqual({ set: [], ramp: [] });
+        expect(uncut.source.start).toHaveBeenCalledWith(0, 0, 8);
     });
 });
