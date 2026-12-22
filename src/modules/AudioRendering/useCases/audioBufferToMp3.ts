@@ -1,4 +1,4 @@
-import { type ExportAudioSource, type ExportByteWriter } from '../models/ExportAudioSource';
+import { type ExportAudioSource, type ExportByteWriter, type ExportEncodeResult } from '../models/ExportAudioSource';
 import { type PcmDitherOptions } from '../repositories/audioEncoders/convertFloatChannelsToPcm';
 import { audioBufferToMp3 as encode } from '../repositories/audioEncoders/mp3Encoder';
 import { writePodcastId3 } from '../repositories/audioEncoders/writePodcastId3';
@@ -16,7 +16,7 @@ export function audioBufferToMp3(
     dither: PcmDitherOptions | undefined,
     metadata: Parameters<typeof writePodcastId3>[0]['metadata'] | undefined,
     writer: ExportByteWriter
-): Promise<void>;
+): Promise<ExportEncodeResult>;
 export function audioBufferToMp3(
     buffer: ExportAudioSource,
     bitRate?: number,
@@ -31,15 +31,14 @@ export async function audioBufferToMp3(
     dither?: PcmDitherOptions,
     metadata?: Parameters<typeof writePodcastId3>[0]['metadata'],
     writer?: ExportByteWriter
-): Promise<Uint8Array | void> {
+): Promise<Uint8Array | ExportEncodeResult> {
     const tag = metadata ? writePodcastId3({ metadata, encodedBytes: new Uint8Array() }) : undefined;
     if (writer) {
         writer.checkCancelled?.();
         if (tag && tag.length > 0) {
             await writer.write(tag);
         }
-        await encode(buffer, bitRate, onProgress, dither, writer);
-        return undefined;
+        return encode(buffer, bitRate, onProgress, dither, writer);
     }
     const bytes = await encode(buffer, bitRate, onProgress, dither);
     if (!tag || tag.length === 0) {

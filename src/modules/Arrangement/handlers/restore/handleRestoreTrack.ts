@@ -32,7 +32,7 @@ import { forgetDiscardedPluginStates, overlayDiscardedPluginStates } from '../tr
  */
 export const handleRestoreTrack = createHandler<'restoreTrack'>({
     canReapplyAfterDivergence: () => true,
-    // The removal this undoes recorded the plugin state a save captured after the snapshot was taken.
+    // The removal this undoes recorded plugin state that may be newer than the snapshot.
     materializeCommandArguments: (action, context) => {
         if (context?.undoEntryId !== undefined) {
             overlayDiscardedPluginStates(context.undoEntryId, [action.payload]);
