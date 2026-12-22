@@ -4,7 +4,11 @@ import { getPluginState } from '../../repositories/pluginBridge/getPluginState';
 
 import { carriedExternalPluginStateFence, carriedExternalPluginStates } from './carriedExternalPluginStates';
 import { externalPluginRestoreFailures } from './externalPluginRestoreFailures';
-import { loadedExternalInstancePluginIds, loadedExternalInstancePortableIds } from './loadedExternalInstances';
+import {
+    loadedExternalInstancePluginIds,
+    loadedExternalInstancePluginNames,
+    loadedExternalInstancePortableIds,
+} from './loadedExternalInstances';
 import { preservationReason } from './preservationReason';
 import { serializePluginLifecycle } from './serializePluginLifecycle';
 
@@ -17,7 +21,7 @@ const TEARDOWN_STATE_READ_TIMEOUT_MS = 5000;
 type TeardownStateRead =
     | Readonly<{ status: 'carried'; pluginId: string; portableId?: string; stateChunk: string }>
     | Readonly<{ status: 'nothing' }>
-    | Readonly<{ status: 'lost'; pluginId: string }>;
+    | Readonly<{ status: 'lost'; pluginId: string; pluginName?: string }>;
 
 const NOTHING: TeardownStateRead = { status: 'nothing' };
 
@@ -47,6 +51,8 @@ async function readLiveState(instanceId: string): Promise<TeardownStateRead> {
         return NOTHING;
     }
     const portableId = loadedExternalInstancePortableIds.get(instanceId);
+    // Read before the await: the teardown that overtakes this read forgets the name.
+    const pluginName = loadedExternalInstancePluginNames.get(instanceId);
     const reason = preservationReason(instanceId);
     if (reason === 'restore-pending') {
         return carryBeingRestored(instanceId, pluginId);
@@ -58,7 +64,7 @@ async function readLiveState(instanceId: string): Promise<TeardownStateRead> {
     try {
         bytes = await getPluginState(instanceId);
     } catch {
-        return { status: 'lost', pluginId };
+        return { status: 'lost', pluginId, pluginName };
     }
     if (externalPluginRestoreFailures.has(instanceId) || bytes.length === 0) {
         return NOTHING;
@@ -82,8 +88,9 @@ function withinTeardownBudget(
     read: Promise<StampedTeardownStateRead>
 ): Promise<StampedTeardownStateRead> {
     const pluginId = loadedExternalInstancePluginIds.get(instanceId);
+    const pluginName = loadedExternalInstancePluginNames.get(instanceId);
     const timedOut: StampedTeardownStateRead = {
-        read: pluginId === undefined ? NOTHING : { status: 'lost', pluginId },
+        read: pluginId === undefined ? NOTHING : { status: 'lost', pluginId, pluginName },
         slotVersion: carriedExternalPluginStateFence.slotVersion(instanceId),
     };
     let timer: ReturnType<typeof setTimeout> | undefined;

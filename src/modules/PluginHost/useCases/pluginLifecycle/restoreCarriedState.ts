@@ -8,6 +8,7 @@ import {
 } from './carriedExternalPluginStates';
 import { clearExternalPluginRestoreFailure } from './clearExternalPluginRestoreFailure';
 import { failureText } from './failureText';
+import { loadedExternalInstancePluginNames } from './loadedExternalInstances';
 import { restorePluginState } from './restorePluginState';
 
 /**
@@ -22,6 +23,8 @@ export async function restoreCarriedState(
     carried: CarriedExternalPluginState,
     { isCurrentActivation, holdsInstance }: { isCurrentActivation: () => boolean; holdsInstance: () => boolean }
 ): Promise<'restored' | 'overtaken' | 'rejected' | 'superseded'> {
+    // Read before the await: a teardown that overtakes the restore forgets the name.
+    const pluginName = loadedExternalInstancePluginNames.get(instanceId) ?? 'a plugin';
     let rejection: string | null = null;
     try {
         await restorePluginState(instanceId, carried.stateChunk);
@@ -46,6 +49,6 @@ export async function restoreCarriedState(
     carriedExternalPluginStates.delete(instanceId);
     carriedExternalPluginStateFence.advanceSlot(instanceId);
     logger.warn(`External plugin ${pluginId} instance ${instanceId} rejected its carried live state: ${rejection}`);
-    notifyUser(`Unsaved edits in ${pluginId} could not be restored after the plugin was reloaded.`, 'warning');
+    notifyUser(`Unsaved edits in ${pluginName} could not be restored after the plugin was reloaded.`, 'warning');
     return 'rejected';
 }

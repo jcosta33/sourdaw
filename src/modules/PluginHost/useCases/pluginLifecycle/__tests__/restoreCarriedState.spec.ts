@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { carriedExternalPluginStateFence, carriedExternalPluginStates } from '../carriedExternalPluginStates';
+import { loadedExternalInstancePluginNames } from '../loadedExternalInstances';
 import { restoreCarriedState } from '../restoreCarriedState';
 
 const mocks = vi.hoisted(() => ({
@@ -23,6 +24,7 @@ function restore(activation = current) {
 describe('restoreCarriedState', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        loadedExternalInstancePluginNames.clear();
         carriedExternalPluginStateFence.dropAll();
         carriedExternalPluginStates.set('instance-1', carried);
         mocks.restorePluginState.mockResolvedValue();
@@ -48,6 +50,32 @@ describe('restoreCarriedState', () => {
         expect(carriedExternalPluginStates.has('instance-1')).toBe(false);
         expect(mocks.notifyUser).toHaveBeenCalledOnce();
         expect(mocks.warn).toHaveBeenCalledWith(expect.stringContaining('could not restore'), refusal);
+    });
+
+    it('names the device in the notice, even when the name is forgotten while the restore runs', async () => {
+        loadedExternalInstancePluginNames.set('instance-1', 'Poly Synth');
+        mocks.restorePluginState.mockImplementation(() => {
+            loadedExternalInstancePluginNames.clear();
+            return Promise.reject(new Error('state refused'));
+        });
+
+        await restore();
+
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Unsaved edits in Poly Synth could not be restored after the plugin was reloaded.',
+            'warning'
+        );
+    });
+
+    it('does not call a plugin with no device name by its id', async () => {
+        mocks.restorePluginState.mockRejectedValue(new Error('state refused'));
+
+        await restore();
+
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Unsaved edits in a plugin could not be restored after the plugin was reloaded.',
+            'warning'
+        );
     });
 
     it('keeps a carry refused by an instance that is already gone', async () => {
