@@ -1,6 +1,6 @@
 import { Mp3Encoder } from '@breezystack/lamejs';
 
-import { type ExportAudioSource, type ExportByteWriter } from '../../models/ExportAudioSource';
+import { type ExportAudioSource, type ExportByteWriter, type ExportEncodeResult } from '../../models/ExportAudioSource';
 
 import { type PcmDitherOptions } from './convertFloatChannelsToPcm';
 import { createMp3InfoFrame } from './createMp3InfoFrame';
@@ -15,7 +15,8 @@ type Mp3StreamInput = {
 };
 
 /** LAME retains its own bounded frame state; no whole-file PCM or packet list is held here. */
-async function writeMp3Stream({ buffer, bitRate, onProgress, dither, writer }: Mp3StreamInput): Promise<void> {
+async function writeMp3Stream(input: Mp3StreamInput): Promise<ExportEncodeResult> {
+    const { buffer, bitRate, onProgress, dither, writer } = input;
     const numChannels = buffer.numberOfChannels === 1 ? 1 : 2;
     const info = createMp3InfoFrame({
         sourceFrames: buffer.length,
@@ -53,6 +54,7 @@ async function writeMp3Stream({ buffer, bitRate, onProgress, dither, writer }: M
         throw new Error(`MP3 encoder wrote ${writtenBytes} bytes where ${info.streamByteCount} were expected.`);
     }
     onProgress?.(1);
+    return { overGain: pcm.gain };
 }
 
 export function audioBufferToMp3(
@@ -61,7 +63,7 @@ export function audioBufferToMp3(
     onProgress: ((frac: number) => void) | undefined,
     dither: PcmDitherOptions | undefined,
     writer: ExportByteWriter
-): Promise<void>;
+): Promise<ExportEncodeResult>;
 export function audioBufferToMp3(
     buffer: ExportAudioSource,
     bitRate?: number,
@@ -74,10 +76,9 @@ export async function audioBufferToMp3(
     onProgress?: (frac: number) => void,
     dither?: PcmDitherOptions,
     writer?: ExportByteWriter
-): Promise<Uint8Array | void> {
+): Promise<Uint8Array | ExportEncodeResult> {
     if (writer) {
-        await writeMp3Stream({ buffer, bitRate, onProgress, dither, writer });
-        return undefined;
+        return writeMp3Stream({ buffer, bitRate, onProgress, dither, writer });
     }
     const chunks: Uint8Array[] = [];
     const collector: ExportByteWriter = {

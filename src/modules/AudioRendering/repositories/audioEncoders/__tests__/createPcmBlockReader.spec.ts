@@ -146,3 +146,20 @@ describe('replayable PCM reader', () => {
         expect(block.channels[0]![0]).toBe(0.25 * 32768);
     });
 });
+
+describe('PCM reader over gain', () => {
+    it.each([
+        { keepOvers: true, gain: 1, written: [2.5, -1.25] },
+        { keepOvers: false, gain: 0.4, written: [1, -0.5] },
+    ])('applies and reports gain $gain with keepOvers $keepOvers', ({ keepOvers, gain, written }) => {
+        const samples = Float32Array.of(2.5, -1.25);
+        const reader = createPcmBlockReader({
+            source: { length: samples.length, numberOfChannels: 1, sampleRate: 48000, getChannelData: () => samples },
+            bitDepth: 32,
+            keepOvers,
+        });
+
+        expect(reader.gain).toBe(gain);
+        expect(Array.from(reader.read(samples.length).channels[0]!)).toEqual(written);
+    });
+});

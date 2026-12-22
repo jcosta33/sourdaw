@@ -243,7 +243,7 @@ describe('emitted WAV loudness analysis', () => {
         }
     });
 
-    it('matches independent decoded post-clipping float samples, including the true-peak tail', async () => {
+    it('matches independent decoded float samples above full scale, including the true-peak tail', async () => {
         const pcm = source(96000, 3.2, 1.4);
         const bytes = new Uint8Array(await audioBufferToWav(pcm, 32, undefined, { mode: 'none' }));
         const decoded = new Float32Array(pcm.length);
@@ -282,7 +282,8 @@ describe('emitted WAV loudness analysis', () => {
             })!,
             5
         );
-        expect(Math.max(...decoded.subarray(0, 100))).toBeLessThanOrEqual(1);
+        // The 1.4-amplitude tone keeps its overs in the file.
+        expect(Math.max(...decoded.subarray(0, 100))).toBeCloseTo(1.4, 6);
     });
 
     it('carries the first pass relative gate so a passage over 10 LU quieter leaves the integrated value', async () => {
