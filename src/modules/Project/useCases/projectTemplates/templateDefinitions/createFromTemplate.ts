@@ -97,8 +97,11 @@ function restoreRetainedProjectOnAbort(transaction: ProjectLoadTransaction): voi
 }
 
 /** A newer transition owns the startup folder, so a superseded creation leaves it alone. */
-async function forgetFolderOfReplacedProject(transaction: ProjectLoadTransaction): Promise<void> {
-    if (!transaction.isCurrent()) {
+async function forgetFolderOfReplacedProject(
+    transaction: ProjectLoadTransaction,
+    templateCommitted: boolean
+): Promise<void> {
+    if (!templateCommitted || !transaction.isCurrent()) {
         return;
     }
     await forgetPreviousProjectFolder(
@@ -265,9 +268,7 @@ export async function createFromTemplate(
         });
         releaseRuntimeTransition();
         // After persistence, where New Project does it.
-        if (templateCommitted) {
-            await forgetFolderOfReplacedProject(transaction);
-        }
+        await forgetFolderOfReplacedProject(transaction, templateCommitted);
         return completed;
     } catch (error) {
         // Past the authority switch there is nothing to restore: the previous
@@ -290,9 +291,7 @@ export async function createFromTemplate(
         // commit is the project the user keeps, so its branch list has to
         // become durable and autosave has to protect it from here.
         await finalizeTemplatePersistence(templateId, replaced);
-        if (templateCommitted || isAppActionCommittedError(error)) {
-            await forgetFolderOfReplacedProject(transaction);
-        }
+        await forgetFolderOfReplacedProject(transaction, templateCommitted || isAppActionCommittedError(error));
         if (isAppActionCommittedError(error)) {
             logger.warn(`[createFromTemplate] Template "${templateId}" committed with recovery errors:`, error);
             return true;
