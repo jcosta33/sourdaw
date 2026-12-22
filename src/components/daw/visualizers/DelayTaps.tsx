@@ -208,6 +208,34 @@ const pickDragTarget = (mx: number, my: number, firstTapX: number, envelopeY: nu
     return distToTap < distToEnvelope ? 'time' : 'feedback';
 };
 
+const computeDraggedParam = (
+    target: DragTarget,
+    point: { mx: number; my: number },
+    size: { width: number; height: number }
+): { paramId: string; value: number } => {
+    const pad = 6;
+    if (target === 'time') {
+        const xRatio = Math.max(0, Math.min(1, (point.mx - pad) / (size.width - pad * 2)));
+        return { paramId: 'delay-time', value: 1 + xRatio * (2000 - 1) };
+    }
+    const yRatio = 1 - (point.my - pad) / (size.height - pad * 2);
+    return { paramId: 'delay-feedback', value: Math.max(0, Math.min(0.95, yRatio)) };
+};
+
+const observeThemeRedraw = (draw: () => void): (() => void) => {
+    draw();
+    const observer = new MutationObserver(() => {
+        draw();
+    });
+    observer.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'style'],
+    });
+    return () => {
+        observer.disconnect();
+    };
+};
+
 export const DelayTaps = ({
     time,
     feedback,
@@ -226,41 +254,18 @@ export const DelayTaps = ({
     useEffect(() => {
         const canvas = canvasRef.current;
         const ctx = canvas?.getContext('2d');
-        if (!canvas || !ctx) {
-            return undefined;
-        }
-
-        const draw = (): void => {
-            const hitPoints = drawDelayTaps(canvas, ctx, {
-                time,
-                feedback,
-                mix,
-                width,
-                height,
-                showDragHint: isInteractive && !isDraggingRef.current,
-            });
+        if (!canvas || !ctx) return undefined;
+        return observeThemeRedraw(() => {
+            const showDragHint = isInteractive && !isDraggingRef.current;
+            const hitPoints = drawDelayTaps(canvas, ctx, { time, feedback, mix, width, height, showDragHint });
             firstTapXRef.current = hitPoints.firstTapX;
             envelopeYRef.current = hitPoints.envelopeY;
-        };
-
-        draw();
-        const observer = new MutationObserver(() => {
-            draw();
         });
-        observer.observe(document.documentElement, {
-            attributes: true,
-            attributeFilter: ['class', 'style'],
-        });
-        return () => {
-            observer.disconnect();
-        };
     }, [time, feedback, mix, width, height, isInteractive]);
 
     const handlePointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
         const canvas = canvasRef.current;
-        if (!onParamChange || !canvas) {
-            return;
-        }
+        if (!onParamChange || !canvas) return;
         const rect = canvas.getBoundingClientRect();
         dragTargetRef.current = pickDragTarget(
             event.clientX - rect.left,
@@ -275,25 +280,17 @@ export const DelayTaps = ({
 
     const handlePointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
         const canvas = canvasRef.current;
-        if (!onParamChange || !isDraggingRef.current || !dragTargetRef.current || !canvas) {
-            return;
-        }
+        const target = dragTargetRef.current;
+        if (!onParamChange || !isDraggingRef.current || !target || !canvas) return;
         const rect = canvas.getBoundingClientRect();
-        const pad = 6;
-        if (dragTargetRef.current === 'time') {
-            const xRatio = Math.max(0, Math.min(1, (event.clientX - rect.left - pad) / (width - pad * 2)));
-            onParamChange('delay-time', 1 + xRatio * (2000 - 1));
-        } else {
-            const yRatio = 1 - (event.clientY - rect.top - pad) / (height - pad * 2);
-            onParamChange('delay-feedback', Math.max(0, Math.min(0.95, yRatio)));
-        }
+        const point = { mx: event.clientX - rect.left, my: event.clientY - rect.top };
+        const { paramId, value } = computeDraggedParam(target, point, { width, height });
+        onParamChange(paramId, value);
     };
 
     const handlePointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
         const canvas = canvasRef.current;
-        if (!onParamChange || !canvas) {
-            return;
-        }
+        if (!onParamChange || !canvas) return;
         isDraggingRef.current = false;
         dragTargetRef.current = null;
         canvas.releasePointerCapture(event.pointerId);
