@@ -1,7 +1,7 @@
 import { applicableResults, statusLabel } from '../checkExpectations';
 import { informationalLines } from '../renderReport';
 
-import { RESTORE_COMMAND } from './pendingRestore';
+import { HELD_OUTPUT_ADVICE, RESTORE_COMMAND } from './pendingRestore';
 import { outputOutcomeOf } from './runRecord';
 import { describeTreeStop } from './watchdogTrip';
 
@@ -109,11 +109,11 @@ function restoreLine(record: RunRecord): string {
         return `- Restore: none; the output already read BlackHole 2ch and no pending-restore record says what to restore. Set the real output by hand once no app process of an earlier run is alive, then run again (\`${RESTORE_COMMAND}\` has nothing to restore)`;
     }
     if (stop === 'held') {
-        return `- Restore: HELD on BlackHole, ${heldCause(record)} (${restore}); once no app process is alive, run \`${RESTORE_COMMAND}\` or reset the output by hand`;
+        return `- Restore: HELD on BlackHole, ${heldCause(record)} (${restore}). ${HELD_OUTPUT_ADVICE}`;
     }
     if (stop === 'not-confirmed-held') {
         const why = record.refusedAtStart ? 'the start was refused and ' : '';
-        return `- Restore: ${why}the output is not confirmed held on BlackHole 2ch (${restore}), so it may be audible: mute it; once no app process is alive, run \`${RESTORE_COMMAND}\` or reset it by hand`;
+        return `- Restore: ${why}the output is not confirmed held on BlackHole 2ch (${restore}), so it may be audible: mute it. ${HELD_OUTPUT_ADVICE}`;
     }
     return `- Restore: ${restore}`;
 }

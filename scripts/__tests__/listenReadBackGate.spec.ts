@@ -19,6 +19,8 @@ const PENDING = {
     appPid: null,
 };
 const CONFIRMED = { root: 1, members: [1], survivors: [], confirmed: true, error: null };
+const HELD_ADVICE =
+    'Once no app process of that run is alive, run `pnpm listen:restore`; if it refuses, follow its message.';
 
 /** Stands for the branch a settle must not take; the real default there would switch a device. */
 function unexpectedSwitch(): never {
@@ -143,6 +145,8 @@ describe('a switch only counts when it reads back (#8651)', () => {
         expect(lines).toHaveLength(1);
         expect(lines[0]).toContain('hold on BlackHole 2ch FAILED, read back "Built-in Speakers"');
         expect(lines[0]).not.toContain('is left on BlackHole 2ch');
+        expect(lines[0]).toContain(`may be audible. Mute it and kill the processes. ${HELD_ADVICE}`);
+        expect(lines[0]).not.toContain('by hand');
         expect(readPendingRestore(path).kind).toBe('pending');
     });
 
@@ -184,7 +188,8 @@ describe('a switch only counts when it reads back (#8651)', () => {
         );
 
         expect(settled.held).toBe(true);
-        expect(lines[0]).toContain('is left on BlackHole 2ch (read back "BlackHole 2ch")');
+        expect(lines[0]).toContain(`is left on BlackHole 2ch (read back "BlackHole 2ch"). Kill them. ${HELD_ADVICE}`);
+        expect(lines[0]).not.toContain('by hand');
     });
 
     it('clears the pending record after a restore that read back', () => {

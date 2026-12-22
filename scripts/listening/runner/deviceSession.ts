@@ -10,7 +10,7 @@ import {
 } from './appProcessTree';
 import { BLACKHOLE_DEVICE, setDefaultOutput, type DeviceSnapshot } from './audioDevices';
 import { describeError } from './harnessError';
-import { RESTORE_COMMAND, writePendingRestore, type PendingRestore } from './pendingRestore';
+import { HELD_OUTPUT_ADVICE, RESTORE_COMMAND, writePendingRestore, type PendingRestore } from './pendingRestore';
 
 import type { HeldLock } from './lockFile';
 
@@ -93,11 +93,11 @@ export function settleOutput(
     const survivors = `${stop.survivors.join(', ') || 'unknown'}${stop.error === null ? '' : `; ${stop.error}`}`;
     if (held.ok) {
         log(
-            `APP PROCESSES NOT CONFIRMED DEAD (${survivors}): the default output is left on ${BLACKHOLE_DEVICE} (read back "${String(held.readBack)}"). Kill them, then run \`${RESTORE_COMMAND}\`; if that refuses, reset the output to "${snapshot.output}" by hand.`
+            `APP PROCESSES NOT CONFIRMED DEAD (${survivors}): the default output is left on ${BLACKHOLE_DEVICE} (read back "${String(held.readBack)}"). Kill them. ${HELD_OUTPUT_ADVICE}`
         );
     } else {
         log(
-            `APP PROCESSES NOT CONFIRMED DEAD (${survivors}) and the hold on ${BLACKHOLE_DEVICE} FAILED, read back "${String(held.readBack)}" (${held.error ?? 'mismatch'}): the default output may be audible. Mute it, kill the processes, then run \`${RESTORE_COMMAND}\`.`
+            `APP PROCESSES NOT CONFIRMED DEAD (${survivors}) and the hold on ${BLACKHOLE_DEVICE} FAILED, read back "${String(held.readBack)}" (${held.error ?? 'mismatch'}): the default output may be audible. Mute it and kill the processes. ${HELD_OUTPUT_ADVICE}`
         );
     }
     // Held only when the output reads BlackHole; the record stays either way (see `clearAfterRestore`).

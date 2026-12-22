@@ -1,5 +1,5 @@
 import { assertNever, describeError } from './harnessError';
-import { RESTORE_COMMAND } from './pendingRestore';
+import { HELD_OUTPUT_ADVICE, RESTORE_COMMAND } from './pendingRestore';
 import { parseRunnerArgs, worstExitCode } from './runnerArgs';
 import { runScenarioFile } from './runScenario';
 
@@ -9,9 +9,9 @@ import type { OutputStop } from './runRecord';
 function stopHeadline(stop: OutputStop): string {
     switch (stop) {
         case 'held':
-            return `The default output is held on BlackHole; the remaining scenarios were not run. Once the app's processes are gone, run \`${RESTORE_COMMAND}\`; if that refuses, reset the output by hand.`;
+            return `The default output is held on BlackHole; the remaining scenarios were not run. ${HELD_OUTPUT_ADVICE}`;
         case 'not-confirmed-held':
-            return `The default output is not confirmed held on BlackHole and may be audible: mute it. The remaining scenarios were not run. Once the app's processes are gone, run \`${RESTORE_COMMAND}\`; if that refuses, reset the output by hand.`;
+            return `The default output is not confirmed held on BlackHole and may be audible: mute it. The remaining scenarios were not run. ${HELD_OUTPUT_ADVICE}`;
         case 'manual-reset':
             return `The default output already reads BlackHole and no pending-restore record says what to restore; the remaining scenarios were not run. Set the real output by hand once no app process of an earlier run is alive, then run again (\`${RESTORE_COMMAND}\` has nothing to restore).`;
         default:

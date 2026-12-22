@@ -129,6 +129,9 @@ describe('a record belongs to the run that wrote it (#8651)', () => {
         expect(caught.error).toMatchObject({
             message: expect.stringContaining('Another run took the pending-restore record'),
         });
+        expect(caught.error).toMatchObject({
+            message: expect.stringMatching(/Once that run has ended, run `pnpm listen:restore`\.$/u),
+        });
         expect(result.value).toBeNull();
         expect(run.host.output).toBe('BlackHole 2ch');
         expect(run.host.switches.filter((entry) => entry.startsWith('recovery:Old'))).toEqual([]);

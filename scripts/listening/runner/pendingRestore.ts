@@ -19,6 +19,9 @@ export const LIVE_CAPTURE_RESTORE = join(dirname(LIVE_CAPTURE_LOCK), '.live-capt
 /** The command that settles a held output once the old app's processes are gone. */
 export const RESTORE_COMMAND = 'pnpm listen:restore';
 
+/** The one next step after an output left held, or not confirmed held, on BlackHole. */
+export const HELD_OUTPUT_ADVICE = `Once no app process of that run is alive, run \`${RESTORE_COMMAND}\`; if it refuses, follow its message.`;
+
 export type PendingRestore = {
     runnerPid: number;
     startedAt: string;

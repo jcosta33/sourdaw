@@ -111,7 +111,9 @@ describe('pnpm listen:restore (#8651)', () => {
         });
 
         expect(runListenRestore(deps)).toBe(2);
-        expect(lines.join('\n')).toContain('could not be read (SwitchAudioSource timed out)');
+        expect(lines.join('\n')).toContain(
+            'could not be read (SwitchAudioSource timed out). It may be audible: mute it and check it by hand.'
+        );
     });
 
     it('exits 0 without the "set the real output" warning when a record was recovered, whatever the output reads', () => {

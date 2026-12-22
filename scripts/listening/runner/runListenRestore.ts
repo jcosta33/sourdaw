@@ -33,7 +33,7 @@ function settleWithoutRecord(deps: RestoreDependencies): 0 | 2 {
         current = deps.readOutput();
     } catch (error) {
         deps.log(
-            `Nothing to restore: no pending-restore record, and the default output could not be read (${describeError(error)}). Check it by hand.`
+            `Nothing to restore: no pending-restore record, and the default output could not be read (${describeError(error)}). It may be audible: mute it and check it by hand.`
         );
         return 2;
     }

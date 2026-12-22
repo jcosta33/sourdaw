@@ -17,7 +17,7 @@ import { assembleLiveRun, launchInOrder, type LaunchHooks, type LiveRun } from '
 import { createLiveWiring, type LiveWiring } from './liveSessionWiring';
 import { acquireLock, LIVE_CAPTURE_LOCK, type HeldLock } from './lockFile';
 import { watchOutput, type OutputWatch } from './outputGuard';
-import { LIVE_CAPTURE_RESTORE, RESTORE_COMMAND } from './pendingRestore';
+import { HELD_OUTPUT_ADVICE, LIVE_CAPTURE_RESTORE, RESTORE_COMMAND } from './pendingRestore';
 import {
     diffSnapshots,
     listScopeFiles,
@@ -407,9 +407,9 @@ function describeOtherProblems(record: RunRecord): string | null {
     if (treeMayBeAlive(record)) {
         if (outputStopOf(record) === 'not-confirmed-held') {
             // The settle ran and the hold did not read back BlackHole, so nothing is silencing the host.
-            return `app processes were not confirmed gone and the hold on ${BLACKHOLE_DEVICE} FAILED (read back "${String(record.deviceRestore?.readBack ?? null)}"), so the default output may be audible: ${describeTreeStop(record.appTree)}. Mute it, and once they are gone run \`${RESTORE_COMMAND}\`.`;
+            return `app processes were not confirmed gone and the hold on ${BLACKHOLE_DEVICE} FAILED (read back "${String(record.deviceRestore?.readBack ?? null)}"), so the default output may be audible: ${describeTreeStop(record.appTree)}. Mute it. ${HELD_OUTPUT_ADVICE}`;
         }
-        return `app processes were not confirmed gone, so the default output was left on ${BLACKHOLE_DEVICE}: ${describeTreeStop(record.appTree)}. Once they are gone, run \`${RESTORE_COMMAND}\`; if that refuses, reset the output by hand.`;
+        return `app processes were not confirmed gone, so the default output was left on ${BLACKHOLE_DEVICE}: ${describeTreeStop(record.appTree)}. ${HELD_OUTPUT_ADVICE}`;
     }
     if (record.appQuit !== null && !record.appQuit.exited) {
         return `the app process was not confirmed to have exited${record.appQuit.error === null ? '' : ` (${record.appQuit.error})`}`;

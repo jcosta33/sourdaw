@@ -77,6 +77,9 @@ const REFUSED_NO_RECORD =
 /** `cause` is what the failure text must still say about why the run failed, beside the outcome. */
 type Row = { name: string; cls: OutputOutcome; build: () => RunRecord; cause?: RegExp };
 
+const HELD_ADVICE =
+    'Once no app process of that run is alive, run `pnpm listen:restore`; if it refuses, follow its message.';
+
 /** Every outcome that ends a run, built the way the runner would leave the record. */
 const ROWS: Row[] = [
     {
@@ -327,7 +330,7 @@ type Expectation = { headline: RegExp; line: RegExp; failure: RegExp; forbidden:
 const EXPECTED: Record<OutputOutcome, Expectation> = {
     held: {
         headline: /is held on BlackHole.*pnpm listen:restore/u,
-        line: /HELD on BlackHole.*once no app process is alive, run `pnpm listen:restore` or reset/u,
+        line: /HELD on BlackHole.*Once no app process of that run is alive, run `pnpm listen:restore`/u,
         failure: /held|left on BlackHole/u,
         forbidden: /may be audible|mute it|restored the default|FAILED/u,
     },
@@ -341,7 +344,7 @@ const EXPECTED: Record<OutputOutcome, Expectation> = {
     },
     'not-confirmed-held': {
         headline: /not confirmed held on BlackHole and may be audible: mute it.*pnpm listen:restore/u,
-        line: /not confirmed held on BlackHole 2ch.*may be audible: mute it; once no app process is alive, run `pnpm listen:restore` or reset/u,
+        line: /not confirmed held on BlackHole 2ch.*may be audible: mute it\. Once no app process of that run is alive, run `pnpm listen:restore`/u,
         failure: /(may be audible|NOT confirmed held).*mute/iu,
         forbidden: /HELD on|was left on BlackHole|restored the default/u,
     },
@@ -410,6 +413,28 @@ describe('every outcome reads the same on the batch headline, summary.md and run
         expect(failure ?? '').toMatch(tripSentence(record));
         expect(failure ?? '').not.toMatch(/[^.] The output watchdog tripped/u);
     });
+
+    it.each(ROWS.filter(({ cls }) => cls === 'held' || cls === 'not-confirmed-held'))(
+        '$name: gives the one restore advice and no reset by hand',
+        async ({ build }) => {
+            const record = build();
+            const headline = await headlineOf(record);
+            const line =
+                renderSummary(record)
+                    .split('\n')
+                    .find((text) => text.startsWith('- Restore:')) ?? '';
+            const failure = describeProblems(record) ?? '';
+
+            // A refused start's failure text is the refusal itself, which knows its own next step.
+            const advised = record.refusedAtStart ? [headline, line] : [headline, line, failure];
+            for (const text of advised) {
+                expect(text).toContain(HELD_ADVICE);
+            }
+            for (const text of [headline, line, failure]) {
+                expect(text).not.toContain('by hand');
+            }
+        }
+    );
 });
 
 describe('an emergency leaves run.json saying what happened to the output (#8651)', () => {

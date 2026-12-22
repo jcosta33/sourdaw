@@ -258,7 +258,7 @@ function assertStillOwned(path: string, pending: PendingRestore, deps: RecoveryD
     }
     const hold = holdOutputOnRefusal(deps);
     throw new RecoveryRefusal(
-        `Another run took the pending-restore record ${path} while recovery of pid ${String(pending.runnerPid)} ("${pending.scenario}") was running, so the output was not restored and the record was left alone.${hold.note}`,
+        `Another run took the pending-restore record ${path} while recovery of pid ${String(pending.runnerPid)} ("${pending.scenario}") was running, so the output was not restored and the record was left alone.${hold.note} Once that run has ended, run \`${RESTORE_COMMAND}\`.`,
         hold.held
     );
 }
