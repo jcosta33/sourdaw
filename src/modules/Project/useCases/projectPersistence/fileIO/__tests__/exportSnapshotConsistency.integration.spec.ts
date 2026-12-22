@@ -1,5 +1,5 @@
 import { change, clone, merge, type Doc } from '@automerge/automerge';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 const {
     getProjectFileIoNativeWrites,
@@ -132,6 +132,7 @@ import {
     removeCrdtDoc,
     replaceCrdtDocInLineage,
     resetCrdtProjectAuthority,
+    setupProjectionBridge,
 } from '#/modules/CrdtDocument/useCases';
 import { tempoMapStore } from '#/modules/Transport/stores';
 import { addTempoChange, updateTempoChange } from '#/modules/Transport/useCases';
@@ -488,6 +489,26 @@ describe('project export snapshot consistency integration', () => {
         expect(active?.markers?.markers.map((marker) => marker.id)).toEqual(['marker-a', 'marker-unsynced']);
     });
 
+    it('refuses to build a project whose own flush queued a further write', async () => {
+        onTestFinished(setupProjectionBridge());
+        const state = trackStore.value;
+        if (!state) {
+            throw new Error('Expected the seeded tracks');
+        }
+        // Knead rebuilds its store from the tracks slot, so committing this pending write queues another.
+        const kneadState = { blobs: [], retuneSpeedMs: 40, humanizePercent: 0, formantPreserve: true };
+        trackStore.set({
+            ...state,
+            tracks: state.tracks.map((track) => ({
+                ...track,
+                clips: track.clips.map((clip) => (clip.id === 'clip-a' ? { ...clip, kneadState } : clip)),
+            })),
+        });
+
+        await expect(buildProjectData()).resolves.toBeNull();
+        await expect(buildProjectData()).resolves.not.toBeNull();
+    });
+
     it('keeps edited and deleted clips and their PCM, resident or stored only, while audio is packed', async () => {
         const resident = new Float32Array([0.125, 0.5]);
         const stored = new Float32Array([-0.25, 1]);
@@ -626,7 +647,7 @@ describe('project export snapshot consistency integration', () => {
             [ORIGINAL_HASH],
             expect.any(Function)
         );
-        expect(exportedFile().markers?.map((marker) => marker.id)).toEqual(['marker-a']);
+        expect(exportedFile().markers.map((marker) => marker.id)).toEqual(['marker-a']);
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(successWithChangesMessage('project-a.sourdaw'), 'info');
     });
 
@@ -683,7 +704,7 @@ describe('project export snapshot consistency integration', () => {
         bytes.release();
         await exporting;
 
-        expect(undisturbed.yeast?.racks[YEAST_DEVICE_ID]?.processors).toHaveLength(1);
+        expect(undisturbed.yeast).toMatchObject({ racks: { [YEAST_DEVICE_ID]: { processors: [{ id: 'chord-1' }] } } });
         expect(withoutTimestamp(exportedFile(1))).toEqual(withoutTimestamp(undisturbed));
     });
 
@@ -723,7 +744,7 @@ describe('project export snapshot consistency integration', () => {
         audio.release();
         await expect(exporting).resolves.toBe('written');
 
-        expect(exportedFile().markers?.map((marker) => marker.id)).toEqual(['marker-a']);
+        expect(exportedFile().markers.map((marker) => marker.id)).toEqual(['marker-a']);
         // The new document is a change to the project that the file does not hold.
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(successWithChangesMessage('project-a.sourdaw'), 'info');
     });
@@ -978,7 +999,7 @@ describe('project export snapshot consistency integration', () => {
         dialog.resolve('/tmp/project-a.sourdaw');
         await exporting;
 
-        expect(exportedFile().markers?.map((marker) => marker.id)).toEqual(['marker-a']);
+        expect(exportedFile().markers.map((marker) => marker.id)).toEqual(['marker-a']);
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(successWithChangesMessage('project-a.sourdaw'), 'info');
     });
 

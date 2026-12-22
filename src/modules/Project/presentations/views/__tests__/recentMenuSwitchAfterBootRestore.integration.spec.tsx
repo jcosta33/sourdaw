@@ -381,6 +381,8 @@ describe('recent-menu switch after a fresh renderer restored the blank project (
         vi.unstubAllGlobals();
     });
 
+    // Both saves here start a preparation worker that compiles its sources anew,
+    // so the case runs for seconds on a busy machine.
     it('the menu save-before-switch commits the saved project over the restored blank one', async () => {
         await saveProjectA();
         startBlankProjectB();
@@ -428,7 +430,7 @@ describe('recent-menu switch after a fresh renderer restored the blank project (
         expect(
             getRecentProjects().some((entry) => entry.key === B_RECENT_KEY && entry.name === RENAMED_BLANK_NAME)
         ).toBe(true);
-    });
+    }, 15_000);
 
     it('surfaces a failure notification when an audio-buffer candidate aborts without a successor (#2898)', async () => {
         await saveProjectA();

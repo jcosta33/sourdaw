@@ -2,9 +2,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { encodeStoredPcmChannels } from '../audioBufferCacheArchive';
 
-function storedChannel(sample: number) {
+import type { OrdinaryStoredBuffer } from '../../transformers/ordinaryStoredAudioPcm';
+
+function storedChannel(sample: number): OrdinaryStoredBuffer {
     const channelBlobs = [new Blob([new Float32Array([sample])])];
-    return { sampleRate: 48_000, numberOfChannels: 1, length: 1, channelBlobs, sizeInBytes: 4 };
+    return {
+        format: 'blob-pcm-v1',
+        sampleRate: 48_000,
+        numberOfChannels: 1,
+        channelBlobs,
+        sizeInBytes: 4,
+        lastAccessed: 0,
+    };
 }
 
 describe('encoding stored PCM for a project file', () => {

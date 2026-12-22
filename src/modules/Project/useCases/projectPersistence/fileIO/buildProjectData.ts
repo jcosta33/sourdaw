@@ -30,7 +30,8 @@ function readBuiltProjectData(preparedRevision: string | undefined): BuiltProjec
         return null;
     }
     const { data, snapshotRevision, audioBufferIds } = capture.snapshot;
-    // A read above may have queued a write; refuse a snapshot it moved.
+    // The capture's own flush can queue another write (Knead rebuilds its store
+    // from the tracks slot as that commits); refuse the revision it left behind.
     flushAutomergeStorageWrites();
     if (agentProjectRepairStateStore.value !== null || captureProjectRevision() !== snapshotRevision) {
         return null;
