@@ -433,4 +433,38 @@ describe('grounding a batch whose proposal declares no protection', () => {
             providerProposal: { scope: { protectedTargetIds: [BASS.id] } },
         });
     });
+
+    it('refuses a command on a device of the protected track', () => {
+        const prompt = 'bypass the Limiter on Bass, do not touch the bass';
+
+        const grounded = groundCompiledCommandBatch({
+            toolCalls: [{ name: 'bypassDevice', arguments: { deviceId: 'device-bass', bypassed: true } }],
+            context: projectContext(),
+            prompt,
+            projectRevision: undefined,
+            compilerEvidence: undefined,
+            workflowCapabilityId: undefined,
+            selectedCompilations: [],
+            transformCommands: [],
+            transformTargetIds: [],
+            creativeAuthority: undefined,
+            providerProposal: {
+                semantic: { classification: 'simple', uncertainty: [] },
+                objective: prompt,
+                constraints: [],
+                scope: { targetIds: ['device-bass'], targetRanges: [], protectedTargetIds: [], protectedRanges: [] },
+                capabilityIds: [],
+                assetIds: [],
+                alternatives: [],
+                validationStrategy: [],
+                stoppingConditions: [],
+            },
+        });
+
+        expect(grounded).toMatchObject({
+            status: 'rejected',
+            rejectionReason:
+                'Provider action rejected: <batch>: Request changes "Bass", which a protection in it leaves alone',
+        });
+    });
 });
