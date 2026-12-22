@@ -8,8 +8,11 @@ export type SelectionMember = {
     pronoun: boolean;
     anaphoric: boolean;
 };
-/** `byName` is false for a role family, which names its tracks by role rather than by track name. */
-export type BoundMember = { trackIds: string[]; controls: string[]; byName: boolean };
+/**
+ * `byName` is false for a role family, which names its tracks by role rather than by track name.
+ * `nameRange` is where the one track name that bound the member stands in the request.
+ */
+export type BoundMember = { trackIds: string[]; controls: string[]; byName: boolean; nameRange?: Range };
 /** What the protection reader read from one slot's members. */
 export type SlotReading = {
     complete: boolean;
