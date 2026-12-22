@@ -15308,9 +15308,6 @@
         }
     },
     "src/modules/Project/useCases/projectPersistence/openProjectDirectoryFromPicker.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
         }

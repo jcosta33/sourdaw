@@ -11,9 +11,7 @@ import { runProjectLoadTransaction } from './helpers/runProjectLoadTransaction';
 import { loadProject } from './loadProject';
 import { pendingProjectReplacements } from './pendingProjectReplacements';
 import { prepareProjectDirectoryRead } from './projectDirectoryRead';
-import { confirmBranchLoss } from './saveProject/confirmBranchLoss';
-import { owesSaveBeforeReplacement } from './saveProject/owesSaveBeforeReplacement';
-import { saveProjectBeforeReplacement } from './saveProject/saveProjectBeforeReplacement';
+import { settleOutgoingProject } from './saveProject/settleOutgoingProject';
 
 const { beginProjectDirectorySelection, bindProjectDirectoryRoot } = projectDirectoryBinding;
 
@@ -46,14 +44,7 @@ export async function openProjectDirectoryFromPicker(): Promise<boolean> {
         if (!isCanonicalProjectId(root.name)) {
             throw new Error('Choose the project folder inside the projects directory');
         }
-        // Every value of the disposition is truthy, `'stay'` included, so only an
-        // explicit comparison can honor Cancel in either leave dialog.
-        let outgoingProject: Awaited<ReturnType<typeof saveProjectBeforeReplacement>> = 'save-closed-takes';
-        if (owesSaveBeforeReplacement()) {
-            outgoingProject = await saveProjectBeforeReplacement();
-        } else if ((await confirmBranchLoss({ shouldContinue: isStillChosen })) === 'stay') {
-            return false;
-        }
+        const outgoingProject = await settleOutgoingProject({ shouldContinue: isStillChosen });
         if (outgoingProject === 'stay' || !isStillChosen()) {
             return false;
         }

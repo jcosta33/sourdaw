@@ -50,6 +50,19 @@ function getSupportedDroppedFiles(files: readonly File[]): SupportedDroppedFile[
     return supportedFiles;
 }
 
+async function approveReplacement(onReplacementApproved: (() => void) | undefined): Promise<boolean> {
+    if ((await confirmBranchLoss()) === 'stay') {
+        return false;
+    }
+    onReplacementApproved?.();
+    return true;
+}
+
+function getAudioClipBeats(durationSeconds: number, tempo: number | undefined): number {
+    const beatsPerMinute = tempo ?? DEFAULT_TEMPO_BPM;
+    return Math.max(MINIMUM_AUDIO_CLIP_BEATS, Math.ceil((durationSeconds / 60) * beatsPerMinute));
+}
+
 export async function importDroppedLaunchFiles({
     files,
     onReplacementApproved,
@@ -58,10 +71,9 @@ export async function importDroppedLaunchFiles({
     if (supportedFiles.length === 0) {
         return { status: 'unsupported' };
     }
-    if ((await confirmBranchLoss()) === 'stay') {
+    if (!(await approveReplacement(onReplacementApproved))) {
         return { status: 'kept-open' };
     }
-    onReplacementApproved?.();
 
     const failedFileNames: string[] = [];
     if (!(await newProject())) {
@@ -101,8 +113,7 @@ export async function importDroppedLaunchFiles({
                 return { status: 'superseded' };
             }
 
-            const tempo = transportStore.value?.tempo ?? DEFAULT_TEMPO_BPM;
-            const beats = Math.max(MINIMUM_AUDIO_CLIP_BEATS, Math.ceil((buffer.duration / 60) * tempo));
+            const beats = getAudioClipBeats(buffer.duration, transportStore.value?.tempo);
             const clip = addClip({
                 trackId: track.id,
                 startBeat: 0,
