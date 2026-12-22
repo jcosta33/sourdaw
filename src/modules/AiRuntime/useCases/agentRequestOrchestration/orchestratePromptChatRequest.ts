@@ -715,8 +715,8 @@ async function dispatchPromptPlan(input: {
         });
         // A refinement's own text rarely restates what the chain protects, so the card it replaces
         // and the basis it inherited carry those protections into its scope, preflight and card.
-        const refinedCardProtections =
-            refinement?.status === 'admitted' ? refinement.confirmation.protectedUnchanged : [];
+        const refinedProposal = refinement?.status === 'admitted' ? refinement.confirmation : null;
+        const refinedCardProtections = refinedProposal === null ? [] : refinedProposal.protectedUnchanged;
         const confirmationDescription = describePendingActionConfirmation({
             actions: result.actions,
             context,
@@ -729,7 +729,7 @@ async function dispatchPromptPlan(input: {
                 result.protectionFacts?.protectedUnchanged ?? [],
             ].flat(),
             keptDirectionActionIndexes: result.keptDirectionActionIndexes ?? [],
-            readsRestOfMix: refinement?.status !== 'admitted',
+            readsRestOfMix: refinedProposal === null,
         });
         const groundingBasis =
             result.groundingBasis === undefined
@@ -737,12 +737,7 @@ async function dispatchPromptPlan(input: {
                 : { ...result.groundingBasis, protectedUnchanged: confirmationDescription.protectedUnchanged };
         const protectionFacts = unionProposalProtectionFacts(
             result.protectionFacts ?? { protectedUnchanged: [], protectedControls: [] },
-            refinement?.status === 'admitted'
-                ? (refinement.confirmation.approvalSnapshot.protectionFacts ?? {
-                      protectedUnchanged: [],
-                      protectedControls: [],
-                  })
-                : { protectedUnchanged: [], protectedControls: [] },
+            refinedProposal?.approvalSnapshot.protectionFacts ?? { protectedUnchanged: [], protectedControls: [] },
             { protectedUnchanged: confirmationDescription.protectedUnchanged, protectedControls: [] }
         );
         const materializedPlan = materializePromptCommandPlan({
@@ -784,7 +779,6 @@ async function dispatchPromptPlan(input: {
         // A refinement always reaches here requiring confirmation: the planner carries `refines` only
         // beside `requiresConfirmation`, which escalates the risk policy to `confirm` in every mode that
         // compiles a batch for approval, and preview and plan refuse a refinement before this point.
-        const refinedProposal = refinement?.status === 'admitted' ? refinement.confirmation : null;
         if (compiledActionExecution.requiresConfirmation) {
             const adoptedState = readAdoptedRecipeMetricState(compiledActionExecution);
             const measurement =

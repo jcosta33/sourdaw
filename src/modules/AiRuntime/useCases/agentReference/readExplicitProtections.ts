@@ -660,7 +660,7 @@ function readProtectionClauses(
     );
     const reading = composeProtectionReading(readings, resolvedTrackClauses, heldClauses);
     return {
-        reading: addExceptedRestProtection(reading, prompt, masked, (collective?.restTrackIds ?? null) !== null),
+        reading: addExceptedRestProtection(reading, prompt, masked, Boolean(collective?.restTrackIds)),
         inertClauses,
     };
 }
