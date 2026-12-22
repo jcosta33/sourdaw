@@ -21,8 +21,8 @@ function captureFolderSnapshot(tracks: readonly Track[], folderId: string): Fold
     if (index === -1) {
         return null;
     }
-    const folder = tracks[index]!;
-    if (folder.kind !== 'folder') {
+    const folder = tracks[index];
+    if (!folder || folder.kind !== 'folder') {
         return null;
     }
     return {

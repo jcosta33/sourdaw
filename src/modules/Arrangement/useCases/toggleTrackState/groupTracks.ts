@@ -25,8 +25,8 @@ function collectSubtreeIds(rootId: string, tracks: readonly Track[], visited: Se
     const result: Track[] = [];
     const stack: string[] = [rootId];
     while (stack.length > 0) {
-        const currentId = stack.shift()!;
-        if (visited.has(currentId)) {
+        const currentId = stack.shift();
+        if (currentId === undefined || visited.has(currentId)) {
             continue;
         }
         const current = tracks.find((track) => track.id === currentId);
@@ -91,10 +91,10 @@ export function groupTracks(
     }
 
     const firstMovedIndex = state.tracks.findIndex((track) => movedIds.has(track.id));
-    const insertionIndex =
-        firstMovedIndex === -1
-            ? state.tracks.length
-            : state.tracks.slice(0, firstMovedIndex).filter((track) => !movedIds.has(track.id)).length;
+    let insertionIndex = state.tracks.length;
+    if (firstMovedIndex !== -1) {
+        insertionIndex = state.tracks.slice(0, firstMovedIndex).filter((track) => !movedIds.has(track.id)).length;
+    }
 
     const topLevelIdSet = new Set(topLevelTargets.map((track) => track.id));
     const reparentedMovedBlock = movedBlock.map((track) =>

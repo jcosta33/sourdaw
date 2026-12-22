@@ -301,9 +301,12 @@ export const trackCommands: CallableCommandEntry[] = [
             if (!track) {
                 return;
             }
-            const parentFolder = track.parentId
-                ? tracks.find((candidate) => candidate.id === track.parentId && candidate.kind === 'folder')
-                : undefined;
+            let parentFolder: (typeof tracks)[number] | undefined;
+            if (track.parentId) {
+                parentFolder = tracks.find(
+                    (candidate) => candidate.id === track.parentId && candidate.kind === 'folder'
+                );
+            }
             const targetGroupId = track.kind === 'folder' ? track.id : (parentFolder?.id ?? track.groupId);
             if (targetGroupId) {
                 void executeCommandAction(onCommitted, {

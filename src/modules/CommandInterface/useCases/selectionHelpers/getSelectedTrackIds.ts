@@ -1,24 +1,27 @@
 import { clipSelectionStore, trackStore } from '#/modules/Arrangement/stores';
 
+function collectSelectedClipIds(): string[] {
+    const clipSelection = clipSelectionStore.value;
+    if (!clipSelection) {
+        return [];
+    }
+    if (clipSelection.selectedClipIds.length > 0) {
+        return clipSelection.selectedClipIds;
+    }
+    if (clipSelection.selectedClipId) {
+        return [clipSelection.selectedClipId];
+    }
+    return [];
+}
+
 export function getSelectedTrackIds(): string[] {
     const tracks = trackStore.value?.tracks;
     if (!tracks || tracks.length === 0) {
         return [];
     }
 
-    const selected = new Set<string>();
-    const clipSelection = clipSelectionStore.value;
-
-    for (const trackId of clipSelection?.marqueeSelection?.trackIds ?? []) {
-        selected.add(trackId);
-    }
-
-    let selectedClipIds: string[] = [];
-    if (clipSelection && clipSelection.selectedClipIds.length > 0) {
-        selectedClipIds = clipSelection.selectedClipIds;
-    } else if (clipSelection?.selectedClipId) {
-        selectedClipIds = [clipSelection.selectedClipId];
-    }
+    const selected = new Set<string>(clipSelectionStore.value?.marqueeSelection?.trackIds ?? []);
+    const selectedClipIds = collectSelectedClipIds();
 
     if (selectedClipIds.length > 0) {
         const clipIdSet = new Set(selectedClipIds);

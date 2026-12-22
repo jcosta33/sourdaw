@@ -150,9 +150,23 @@ type RestoreGroupPayload = {
 
 type TrackStoreStateValue = NonNullable<ReturnType<typeof getTrackStoreState>>;
 
+function hasDanglingReplacementParent(tracks: readonly Track[], payload: RestoreGroupPayload): boolean {
+    const { replacementParents, removeFolderId, restoreFolder } = payload;
+    if (!replacementParents) {
+        return false;
+    }
+    const postMutationTrackIds = new Set(tracks.map((track) => track.id));
+    if (removeFolderId !== undefined) {
+        postMutationTrackIds.delete(removeFolderId);
+    }
+    if (restoreFolder) {
+        postMutationTrackIds.add(restoreFolder.id);
+    }
+    return replacementParents.some((entry) => entry.parentId !== null && !postMutationTrackIds.has(entry.parentId));
+}
+
 function hasRestoreConflict(state: TrackStoreStateValue, payload: RestoreGroupPayload): boolean {
-    const { expected, expectedParents, replacementParents, removeFolderId, restoreFolder, expectedTrackOrder } =
-        payload;
+    const { expected, expectedParents, removeFolderId, restoreFolder, expectedTrackOrder } = payload;
     if (expected.length > 0 && !membershipsMatch(expected)) {
         return true;
     }
@@ -168,17 +182,7 @@ function hasRestoreConflict(state: TrackStoreStateValue, payload: RestoreGroupPa
     if (restoreFolder && !canRestoreFolder(state.tracks, restoreFolder)) {
         return true;
     }
-    if (!replacementParents) {
-        return false;
-    }
-    const postMutationTrackIds = new Set(state.tracks.map((track) => track.id));
-    if (removeFolderId !== undefined) {
-        postMutationTrackIds.delete(removeFolderId);
-    }
-    if (restoreFolder) {
-        postMutationTrackIds.add(restoreFolder.id);
-    }
-    return replacementParents.some((entry) => entry.parentId !== null && !postMutationTrackIds.has(entry.parentId));
+    return hasDanglingReplacementParent(state.tracks, payload);
 }
 
 function applyRestoreState(state: TrackStoreStateValue, payload: RestoreGroupPayload): TrackStoreStateValue {
@@ -213,11 +217,14 @@ function applyRestoreState(state: TrackStoreStateValue, payload: RestoreGroupPay
         if (!nextGroup && !nextParent) {
             return track;
         }
-        return {
-            ...track,
-            ...(nextGroup ? { groupId: nextGroup.groupId } : {}),
-            ...(nextParent ? { parentId: nextParent.parentId } : {}),
-        };
+        const updated = { ...track };
+        if (nextGroup) {
+            updated.groupId = nextGroup.groupId;
+        }
+        if (nextParent) {
+            updated.parentId = nextParent.parentId;
+        }
+        return updated;
     });
 
     if (replacementTrackOrder) {
@@ -229,6 +236,26 @@ function applyRestoreState(state: TrackStoreStateValue, payload: RestoreGroupPay
         tracks: nextTracks,
         selectedTrackId: nextSelectedTrackId,
     };
+}
+
+function folderGroupMatchesState(tracks: readonly Track[], payload: RestoreGroupPayload): boolean {
+    const { replacement, replacementParents, removeFolderId, restoreFolder, replacementTrackOrder } = payload;
+    if (replacement.length > 0 && !membershipsMatch(replacement)) {
+        return false;
+    }
+    if (removeFolderId !== undefined && tracks.some((track) => track.id === removeFolderId)) {
+        return false;
+    }
+    if (restoreFolder && !tracks.some((track) => track.id === restoreFolder.id)) {
+        return false;
+    }
+    if (replacementParents && !parentsMatch(tracks, replacementParents)) {
+        return false;
+    }
+    if (replacementTrackOrder && !trackOrderMatches(tracks, replacementTrackOrder)) {
+        return false;
+    }
+    return true;
 }
 
 export const handleRestoreTrackGroupMemberships = createHandler<'restoreTrackGroupMemberships'>({
@@ -246,27 +273,10 @@ export const handleRestoreTrackGroupMemberships = createHandler<'restoreTrackGro
         if (!state) {
             return false;
         }
-        const { replacement, replacementParents, removeFolderId, restoreFolder, replacementTrackOrder } =
-            action.payload;
         if (!hasFolderGroupFields(action.payload)) {
-            return membershipsMatch(replacement);
+            return membershipsMatch(action.payload.replacement);
         }
-        if (replacement.length > 0 && !membershipsMatch(replacement)) {
-            return false;
-        }
-        if (removeFolderId !== undefined && state.tracks.some((track) => track.id === removeFolderId)) {
-            return false;
-        }
-        if (restoreFolder && !state.tracks.some((track) => track.id === restoreFolder.id)) {
-            return false;
-        }
-        if (replacementParents && !parentsMatch(state.tracks, replacementParents)) {
-            return false;
-        }
-        if (replacementTrackOrder && !trackOrderMatches(state.tracks, replacementTrackOrder)) {
-            return false;
-        }
-        return true;
+        return folderGroupMatchesState(state.tracks, action.payload);
     },
     undoable: false,
 });
