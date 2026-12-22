@@ -161,6 +161,69 @@ describe('projectBuiltinSynthAutomation', () => {
     });
 });
 
+describe('projectBuiltinSynthAutomation after a clip lane has ended', () => {
+    const clips = [
+        { id: 'first', startBeat: 1, endBeat: 2 },
+        { id: 'second', startBeat: 4, endBeat: 8 },
+        { id: 'third', startBeat: 10, endBeat: 12 },
+    ];
+    const first = lane('first-lane', CUTOFF, 100, { clipId: 'first' });
+    const second = lane('second-lane', CUTOFF, 200, { clipId: 'second' });
+    const third = lane('third-lane', CUTOFF, 300, { clipId: 'third' });
+
+    const cutoffAt = (projection: ReturnType<typeof project>, beats: readonly number[]) =>
+        beats.map((beat) => projection?.valueAtBeat('filterCutoff', beat));
+
+    it('holds the stored value before any clip has ended', () => {
+        expect(cutoffAt(project([first, second], { clips }), [0, 0.999])).toEqual([5000, 5000]);
+    });
+
+    it('keeps the lane of the clip that ended most recently until the next clip covers the beat', () => {
+        const projection = project([second, first], { clips });
+
+        expect(cutoffAt(projection, [1.5, 3, 4, 8, 9, 100])).toEqual([100, 100, 200, 200, 200, 200]);
+    });
+
+    it('reads an ended clip lane at its clip end', () => {
+        const projection = project([first], { clips, evaluateAutomationValue: (_laneId, beat) => beat * 1000 });
+
+        expect(cutoffAt(projection, [1.5, 2, 7])).toEqual([1500, 2000, 2000]);
+    });
+
+    it('gives the last lane in lane order the tie between clips ending on one beat', () => {
+        const sameEnd = [...clips, { id: 'other-first', startBeat: 0, endBeat: 2 }];
+        const otherFirst = lane('other-first-lane', CUTOFF, 150, { clipId: 'other-first' });
+
+        expect(cutoffAt(project([first, otherFirst], { clips: sameEnd }), [3])).toEqual([150]);
+        expect(cutoffAt(project([otherFirst, first], { clips: sameEnd }), [3])).toEqual([100]);
+    });
+
+    it('puts a covering clip lane above a track lane, and a track lane above an ended clip lane', () => {
+        const projection = project([first, second, third, lane('track', CUTOFF, 900)], { clips });
+
+        expect(cutoffAt(projection, [0, 1.5, 3, 6, 9, 11, 13])).toEqual([900, 100, 900, 200, 900, 300, 900]);
+    });
+
+    it('does not keep a clip lane that is being recorded', () => {
+        const recording = lane('recording', CUTOFF, 200, { clipId: 'second' });
+        const projection = project([recording], { clips, isAutomationRecording: () => true });
+
+        expect(cutoffAt(projection, [6, 9])).toEqual([5000, 5000]);
+    });
+
+    it('keeps a linked clip lane, read from its source', () => {
+        const source = lane('source', 'delay-1:filterCutoff', 4000);
+        const linked = lane('linked', CUTOFF, 0, {
+            points: [],
+            linkedLaneId: 'source',
+            linkScale: 0.5,
+            clipId: 'second',
+        });
+
+        expect(cutoffAt(project([source, linked], { clips }), [9])).toEqual([2000]);
+    });
+});
+
 describe('projectBuiltinSynthAutomation parametersDrivenDuring', () => {
     // The fixture clip spans beats 4 to 8.
     const clipLane = lane('clip-lane', CUTOFF, 900, { clipId: 'clip' });

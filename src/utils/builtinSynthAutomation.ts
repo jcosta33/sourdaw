@@ -134,11 +134,6 @@ export function projectBuiltinSynthAutomation<Device extends BuiltinSynthAutomat
         lanesByParameter.set(parameterId, dropZeroSpanDuplicates(parameterLanes, laneById));
     }
 
-    function clipCovers(clipId: string, beat: number): boolean {
-        const clip = clips.find((candidate) => candidate.id === clipId);
-        return clip !== undefined && beat >= clip.startBeat && beat <= clip.endBeat;
-    }
-
     function readLane(lane: BuiltinSynthAutomationLane, parameterId: string, beat: number): number | null {
         if (isAutomationRecording?.(lane.trackId, lane.parameterId)) {
             return null;
@@ -151,24 +146,33 @@ export function projectBuiltinSynthAutomation<Device extends BuiltinSynthAutomat
         return Number.isFinite(clamped) ? clamped : null;
     }
 
+    /**
+     * A lane of a clip covering the beat, else a track lane, else what the last clip to end left, as a
+     * clip lane's value stays on any other device; the stored value before any of them.
+     */
     function valueAtBeat(parameterId: string, beat: number): number {
-        let clipValue: number | null = null;
+        let coveringValue: number | null = null;
         let trackValue: number | null = null;
+        let ended: { endBeat: number; value: number } | null = null;
         for (const lane of lanesByParameter.get(parameterId) ?? []) {
-            if (lane.clipId !== undefined && !clipCovers(lane.clipId, beat)) {
-                continue;
-            }
-            const value = readLane(lane, parameterId, beat);
-            if (value === null) {
-                continue;
-            }
             if (lane.clipId === undefined) {
-                trackValue = value;
-            } else {
-                clipValue = value;
+                trackValue = readLane(lane, parameterId, beat) ?? trackValue;
+                continue;
+            }
+            const clip = clips.find((candidate) => candidate.id === lane.clipId);
+            if (!clip || beat < clip.startBeat) {
+                continue;
+            }
+            if (beat <= clip.endBeat) {
+                coveringValue = readLane(lane, parameterId, beat) ?? coveringValue;
+                continue;
+            }
+            const value = readLane(lane, parameterId, clip.endBeat);
+            if (value !== null && (ended === null || clip.endBeat >= ended.endBeat)) {
+                ended = { endBeat: clip.endBeat, value };
             }
         }
-        return clipValue ?? trackValue ?? baseValue(parameterId);
+        return coveringValue ?? trackValue ?? ended?.value ?? baseValue(parameterId);
     }
 
     function drivesNote(lane: BuiltinSynthAutomationLane, startBeat: number, endBeat: number): boolean {

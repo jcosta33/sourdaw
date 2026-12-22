@@ -75,6 +75,8 @@ export function createSynthAutomationWindow({
     function projectionFor(track: SchedulerTrack, device: SchedulerDevice): BuiltinSynthAutomation | null {
         let projection = projections.get(device);
         if (projection === undefined) {
+            // A key the device no longer stores reads as the synth's default for it.
+            const stored = voice.getSynthParamsFromDevices([device]);
             projection = projectBuiltinSynthAutomation({
                 trackId: track.id,
                 automationMode: track.automationMode,
@@ -86,8 +88,8 @@ export function createSynthAutomationWindow({
                 acceptsParameter: deviceAcceptsAutomationParameter,
                 clampValue: (parameterId, value) => clampToDeclaredParameterRange(device, parameterId, value),
                 isAutomationRecording: isRecordingAutomation,
-                // Only an accepted parameter is read, and acceptance requires the device to hold it.
-                baseValue: (parameterId) => device.parameterValues[parameterId]!,
+                // Only the synth's automatable parameters are read, all of them numbers.
+                baseValue: (parameterId) => stored[parameterId as Parameters<ValueAt>[0]],
             });
             projections.set(device, projection);
         }

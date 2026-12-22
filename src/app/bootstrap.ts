@@ -134,6 +134,7 @@ import {
     reconcileVcaRuntimeGain,
     stopPlayback,
     repairRuntimeGraphFromProject,
+    forgetHeldSynthVoices,
 } from '#/modules/Transport/useCases';
 import { setWorkspaceEventBus } from '#/modules/WorkspaceShell/useCases';
 import { setYeastEventBus } from '#/modules/Yeast/stores';
@@ -247,7 +248,12 @@ function wireModuleEventBuses(): void {
     });
     setYeastEventBus(eventBus);
     setCrumbsEventBus(eventBus);
-    configureYeastRuntime({ panicOutputNotes: stopAllScheduled });
+    configureYeastRuntime({
+        panicOutputNotes: () => {
+            stopAllScheduled();
+            forgetHeldSynthVoices();
+        },
+    });
     configureLevainZoneTableBuilder(buildLevainZoneTables);
 }
 

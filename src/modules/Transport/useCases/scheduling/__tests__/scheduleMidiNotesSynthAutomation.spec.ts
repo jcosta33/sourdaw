@@ -520,15 +520,42 @@ describe('scheduleMidiNotes with automation on the built-in synth', () => {
         expect(atBeatOneAndAHalf?.value).toBeCloseTo(1250, 1);
     });
 
-    it('follows a clip lane inside its clip and the stored value outside it', async () => {
+    it('follows a clip lane inside its clip and keeps its last value after it', async () => {
         setTrack(midiTrack({ clips: [midiClip(), midiClip({ id: 'window', startBeat: 0, endBeat: 0.4 })] }));
         setLanes(lane({ clipId: 'window' }));
 
         await playWindows(0, 2);
         expect(lastEvent(cutoffOf()).value).toBeCloseTo(500 + 1000 * lastEvent(cutoffOf()).time, 1);
-        await playWindows(2, 1);
+        await playWindows(2, 2);
 
-        expect(lastEvent(cutoffOf()).value).toBe(3000);
+        expect(lastEvent(cutoffOf()).value).toBeCloseTo(700, 1);
+    });
+
+    it("keeps a clip lane's last cutoff through the release of a note ending on the clip's last beat", async () => {
+        setTrack(midiTrack({ clips: [midiClip(), midiClip({ id: 'window', startBeat: 0, endBeat: 0.4 })] }));
+        setLanes(lane({ clipId: 'window' }));
+        setNotes(note('short', 0, 0.4));
+
+        await playWindows(0, 7);
+
+        expect(lastEvent(envelopeOf()).time).toBeCloseTo(0.5, 6);
+        const released = cutoffOf().events.filter((event) => event.time >= 0.2 - 1e-9);
+        expect(released.length).toBeGreaterThan(0);
+        for (const event of released) {
+            expect(event.value, `cutoff at ${event.time} s`).toBeCloseTo(700, 1);
+        }
+    });
+
+    it('gives the stored default to a followed setting the device no longer holds', async () => {
+        setLanes(lane(), lane({ id: 'lane-2', parameterId: 'synth-1:filterResonance', minValue: 0, maxValue: 30 }));
+        await playWindows(0, 1);
+        expectSweeping(0.09);
+
+        const withoutCutoff = Object.fromEntries(Object.entries(STORED).filter(([id]) => id !== 'filterCutoff'));
+        setTrack(midiTrack({ devices: [synthDevice({ parameterValues: withoutCutoff })] }));
+        await playWindows(1, 1);
+
+        expect(lastEvent(cutoffOf()).value).toBe(getSynthParamsFromDevices([]).filterCutoff);
     });
 
     it('declares at least one automatable synth parameter', () => {
