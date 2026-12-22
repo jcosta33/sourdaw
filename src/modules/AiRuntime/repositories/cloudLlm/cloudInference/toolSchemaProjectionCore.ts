@@ -147,6 +147,9 @@ function makeNullable(walkedChild: unknown): unknown {
     if (!isRecord(walkedChild)) {
         return { anyOf: [walkedChild, { type: 'null' }], description: 'Null when not applicable.' };
     }
+    if (walkedChild.type === 'null') {
+        return walkedChild;
+    }
     const description = typeof walkedChild.description === 'string' ? walkedChild.description : undefined;
     const nextDescription = description ? `${description} Null when not applicable.` : 'Null when not applicable.';
     if (typeof walkedChild.type === 'string') {
@@ -216,6 +219,17 @@ function moveTypeIntoAnyOfBranches(node: Record<string, unknown>): Record<string
     return { ...rest, anyOf: branches };
 }
 
+/** Neither hosted provider documents an empty `enum` as accepted, and no value could satisfy one. */
+function replaceEmptyEnumWithNull(node: Record<string, unknown>): Record<string, unknown> {
+    const { enum: choices, ...rest } = node;
+    if (!Array.isArray(choices) || choices.length > 0) {
+        return node;
+    }
+    const absence = 'No value is available. Send an empty array instead of an item.';
+    const description = typeof rest.description === 'string' ? `${rest.description} ${absence}` : absence;
+    return { ...rest, type: 'null', description };
+}
+
 /**
  * Projects one JSON-schema node into the bound-free, `additionalProperties: false`
  * shape a strict hosted tool call requires. Reads every field off `node` and
@@ -282,5 +296,5 @@ export function walkSchemaNode(
         projected.additionalProperties = false;
     }
 
-    return withBoundsDescription(node, moveTypeIntoAnyOfBranches(projected));
+    return replaceEmptyEnumWithNull(withBoundsDescription(node, moveTypeIntoAnyOfBranches(projected)));
 }
