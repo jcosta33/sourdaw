@@ -344,6 +344,12 @@ impl ProofChain {
     }
 
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        // Input metering (raw signal entering Proof, before input_gain)
+        for i in 0..left.len() {
+            self.taps[0].process(left[i], right[i]);
+            self.meter_input_sample(left[i], right[i]);
+        }
+
         self.align_dry_line();
 
         // A/B comparison: bypass the entire chain at input (including input
@@ -351,13 +357,7 @@ impl ProofChain {
         // the raw input delayed by the latency this chain reports at unity.
         if self.ab_bypass {
             for i in 0..left.len() {
-                let raw_l = left[i];
-                let raw_r = right[i];
-                let metered_in_l = raw_l * self.input_gain;
-                let metered_in_r = raw_r * self.input_gain;
-                self.taps[0].process(metered_in_l, metered_in_r);
-                self.meter_input_sample(metered_in_l, metered_in_r);
-                let (delayed_l, delayed_r) = self.push_dry(raw_l, raw_r);
+                let (delayed_l, delayed_r) = self.push_dry(left[i], right[i]);
                 left[i] = delayed_l;
                 right[i] = delayed_r;
                 self.meter_output_sample(left[i], right[i]);
@@ -377,12 +377,6 @@ impl ProofChain {
         for i in 0..left.len() {
             left[i] *= self.input_gain;
             right[i] *= self.input_gain;
-        }
-
-        // Input metering
-        for i in 0..left.len() {
-            self.taps[0].process(left[i], right[i]);
-            self.meter_input_sample(left[i], right[i]);
         }
 
         if self.bypassed {
@@ -1348,24 +1342,32 @@ mod ab_compare_tests {
 
     const SR: f64 = 48_000.0;
     const BLOCK: usize = 128;
-    const TONE_HZ: f64 = 440.0;
-    const AMPLITUDE: f32 = 0.05;
+    const TONE_L_HZ: f64 = 440.0;
+    const TONE_R_HZ: f64 = 1_000.0;
+    const AMPLITUDE_L: f32 = 0.05;
+    const AMPLITUDE_R: f32 = 0.08;
     // 384 * 128 = 49_152 frames (> 1.0 s at 48 kHz), enough for momentary LUFS
     // (400 ms window) to settle well above SILENCE_DB before engaging A/dry.
     const SETTLE_BLOCKS: usize = 384;
+    // 200 * 128 = 25_600 frames (> 0.5 s at 48 kHz), enough for momentary LUFS
+    // to settle on the unity dry signal after toggling A/dry with +12 dB input_gain.
+    const METERING_SETTLE_BLOCKS: usize = 200;
     const COMPARE_BLOCKS: usize = 8;
 
-    fn tone(n: usize) -> f32 {
-        AMPLITUDE * (2.0 * core::f64::consts::PI * TONE_HZ * n as f64 / SR).sin() as f32
+    fn tone_l(n: usize) -> f32 {
+        AMPLITUDE_L * (2.0 * core::f64::consts::PI * TONE_L_HZ * n as f64 / SR).sin() as f32
+    }
+
+    fn tone_r(n: usize) -> f32 {
+        AMPLITUDE_R * (2.0 * core::f64::consts::PI * TONE_R_HZ * n as f64 / SR).sin() as f32
     }
 
     fn render_block(chain: &mut ProofChain, n: usize) -> ([f32; BLOCK], [f32; BLOCK]) {
         let mut left = [0.0f32; BLOCK];
         let mut right = [0.0f32; BLOCK];
         for i in 0..BLOCK {
-            let s = tone(n + i);
-            left[i] = s;
-            right[i] = s;
+            left[i] = tone_l(n + i);
+            right[i] = tone_r(n + i);
         }
         chain.process(&mut left, &mut right);
         (left, right)
@@ -1377,10 +1379,11 @@ mod ab_compare_tests {
 
     fn assert_unity_delayed(left: &[f32], right: &[f32], n: usize, latency: usize, label: &str) {
         for i in 0..BLOCK {
-            let expected = tone(n + i - latency);
+            let expected_l = tone_l(n + i - latency);
+            let expected_r = tone_r(n + i - latency);
             assert!(
-                (left[i] - expected).abs() < 1e-4 && (right[i] - expected).abs() < 1e-4,
-                "{label}: sample {i} read ({}, {}) against expected unity delayed raw input {expected}",
+                (left[i] - expected_l).abs() < 1e-4 && (right[i] - expected_r).abs() < 1e-4,
+                "{label}: sample {i} read ({}, {}) against expected unity delayed raw input ({expected_l}, {expected_r})",
                 left[i],
                 right[i]
             );
@@ -1400,13 +1403,13 @@ mod ab_compare_tests {
         let mut n = 0usize;
         let mut last_wet_peak = 0.0f32;
         for _ in 0..SETTLE_BLOCKS {
-            let (left, _) = render_block(&mut chain, n);
-            last_wet_peak = peak(&left);
+            let (left, right) = render_block(&mut chain, n);
+            last_wet_peak = peak(&left).max(peak(&right));
             n += BLOCK;
         }
         assert!(
             last_wet_peak < 0.015,
-            "settled -24 dB output_gain wet block peaked at {last_wet_peak}, expected < 0.015 vs {AMPLITUDE} input"
+            "settled -24 dB output_gain wet block peaked at {last_wet_peak}, expected < 0.015 vs ({AMPLITUDE_L}, {AMPLITUDE_R}) input"
         );
 
         chain.set_param("ab_bypass", 1.0);
@@ -1439,13 +1442,13 @@ mod ab_compare_tests {
         chain.set_param("ab_bypass", 0.0);
         let mut resumed_wet_peak = 0.0f32;
         for _ in 0..COMPARE_BLOCKS {
-            let (left, _) = render_block(&mut chain, n);
-            resumed_wet_peak = peak(&left);
+            let (left, right) = render_block(&mut chain, n);
+            resumed_wet_peak = peak(&left).max(peak(&right));
             n += BLOCK;
         }
         assert!(
-            resumed_wet_peak > AMPLITUDE * 4.0 && resumed_wet_peak > last_wet_peak * 10.0,
-            "releasing ab_bypass with +24 dB output_gain peaked at {resumed_wet_peak} (dry {AMPLITUDE}, earlier wet {last_wet_peak})"
+            resumed_wet_peak > AMPLITUDE_R * 4.0 && resumed_wet_peak > last_wet_peak * 10.0,
+            "releasing ab_bypass with +24 dB output_gain peaked at {resumed_wet_peak} (dry {AMPLITUDE_R}, earlier wet {last_wet_peak})"
         );
     }
 
@@ -1462,13 +1465,13 @@ mod ab_compare_tests {
         let mut n = 0usize;
         let mut last_wet_peak = 0.0f32;
         for _ in 0..SETTLE_BLOCKS {
-            let (left, _) = render_block(&mut chain, n);
-            last_wet_peak = peak(&left);
+            let (left, right) = render_block(&mut chain, n);
+            last_wet_peak = peak(&left).max(peak(&right));
             n += BLOCK;
         }
         assert!(
             last_wet_peak < 0.02,
-            "settled -18 dB input_gain wet block peaked at {last_wet_peak}, expected < 0.02 vs {AMPLITUDE} input"
+            "settled -18 dB input_gain wet block peaked at {last_wet_peak}, expected < 0.02 vs ({AMPLITUDE_L}, {AMPLITUDE_R}) input"
         );
 
         chain.set_param("ab_bypass", 1.0);
@@ -1484,9 +1487,10 @@ mod ab_compare_tests {
             n += BLOCK;
         }
 
-        // Changing input_gain while A/dry is active must not affect the raw dry signal.
+        // Changing input_gain while A/dry is active must not affect the raw dry signal
+        // or the input/output loudness comparison.
         chain.set_param("input_gain", 12.0);
-        for block in 0..COMPARE_BLOCKS {
+        for block in 0..METERING_SETTLE_BLOCKS {
             let (left, right) = render_block(&mut chain, n);
             assert_unity_delayed(
                 &left,
@@ -1497,5 +1501,16 @@ mod ab_compare_tests {
             );
             n += BLOCK;
         }
+
+        let in_lufs = chain.input_lufs.get_lufs();
+        let out_lufs = chain.output_lufs.get_lufs();
+        assert!(
+            in_lufs > -100.0 && out_lufs > -100.0,
+            "loudness meters did not settle during A/dry compare: in={in_lufs}, out={out_lufs}"
+        );
+        assert!(
+            (out_lufs - in_lufs).abs() < 0.25,
+            "Gain Applied (out - in) must read ~0.0 dB during A/dry even with +12 dB input_gain: in={in_lufs}, out={out_lufs}"
+        );
     }
 }

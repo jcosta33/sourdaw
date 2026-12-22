@@ -28418,12 +28418,20 @@ mod timeline_tests {
     fn a_proof_body_ab_compare_bypasses_chain_and_output_gain_after_wet_processing() {
         const BLOCK: usize = 512;
         const SETTLE_BLOCKS: usize = 96; // 49_152 frames (> 1.0 s at 48 kHz)
-        const TONE_HZ: f64 = 440.0;
-        const AMPLITUDE: f32 = 0.05;
+        const TONE_L_HZ: f64 = 440.0;
+        const TONE_R_HZ: f64 = 1_000.0;
+        const AMPLITUDE_L: f32 = 0.05;
+        const AMPLITUDE_R: f32 = 0.08;
 
-        let tone = |n: usize| -> f32 {
-            AMPLITUDE
-                * (2.0 * std::f64::consts::PI * TONE_HZ * n as f64 / PROOF_RATE as f64).sin() as f32
+        let tone_l = |n: usize| -> f32 {
+            AMPLITUDE_L
+                * (2.0 * std::f64::consts::PI * TONE_L_HZ * n as f64 / PROOF_RATE as f64).sin()
+                    as f32
+        };
+        let tone_r = |n: usize| -> f32 {
+            AMPLITUDE_R
+                * (2.0 * std::f64::consts::PI * TONE_R_HZ * n as f64 / PROOF_RATE as f64).sin()
+                    as f32
         };
 
         let patch: Vec<(&str, f32)> = PROOF_SHELF_INTO_CEILING
@@ -28439,9 +28447,8 @@ mod timeline_tests {
         );
 
         let render_tone_block = |body: &mut ProofBody, n: usize| -> (Vec<f32>, Vec<f32>) {
-            let input: Vec<f32> = (0..BLOCK).map(|i| tone(n + i)).collect();
-            let mut left = input.clone();
-            let mut right = input;
+            let mut left: Vec<f32> = (0..BLOCK).map(|i| tone_l(n + i)).collect();
+            let mut right: Vec<f32> = (0..BLOCK).map(|i| tone_r(n + i)).collect();
             body.process(&mut left, &mut right);
             (left, right)
         };
@@ -28449,22 +28456,23 @@ mod timeline_tests {
         let mut n = 0usize;
         let mut settled_wet_peak = 0.0f32;
         for _ in 0..SETTLE_BLOCKS {
-            let (left, _) = render_tone_block(&mut body, n);
-            settled_wet_peak = proof_peak(&left);
+            let (left, right) = render_tone_block(&mut body, n);
+            settled_wet_peak = proof_peak(&left).max(proof_peak(&right));
             n += BLOCK;
         }
         assert!(
             settled_wet_peak < 0.015,
-            "settled attenuated wet block peaked at {settled_wet_peak}, expected < 0.015 vs {AMPLITUDE} input"
+            "settled attenuated wet block peaked at {settled_wet_peak}, expected < 0.015 vs ({AMPLITUDE_L}, {AMPLITUDE_R}) input"
         );
 
         body.set_param("ab_bypass", 1.0);
         let (dry_l, dry_r) = render_tone_block(&mut body, n);
         for i in 0..BLOCK {
-            let expected = tone(n + i - latency);
+            let expected_l = tone_l(n + i - latency);
+            let expected_r = tone_r(n + i - latency);
             assert!(
-                (dry_l[i] - expected).abs() < 1e-4 && (dry_r[i] - expected).abs() < 1e-4,
-                "ab_bypass after wet processing: sample {i} read ({}, {}) against expected unity delayed raw input {expected}",
+                (dry_l[i] - expected_l).abs() < 1e-4 && (dry_r[i] - expected_r).abs() < 1e-4,
+                "ab_bypass after wet processing: sample {i} read ({}, {}) against expected unity delayed raw input ({expected_l}, {expected_r})",
                 dry_l[i],
                 dry_r[i]
             );
@@ -28474,10 +28482,11 @@ mod timeline_tests {
         body.set_param("output_gain", 24.0);
         let (dry2_l, dry2_r) = render_tone_block(&mut body, n);
         for i in 0..BLOCK {
-            let expected = tone(n + i - latency);
+            let expected_l = tone_l(n + i - latency);
+            let expected_r = tone_r(n + i - latency);
             assert!(
-                (dry2_l[i] - expected).abs() < 1e-4 && (dry2_r[i] - expected).abs() < 1e-4,
-                "ab_bypass with +24 dB output_gain: sample {i} read ({}, {}) against expected unity delayed raw input {expected}",
+                (dry2_l[i] - expected_l).abs() < 1e-4 && (dry2_r[i] - expected_r).abs() < 1e-4,
+                "ab_bypass with +24 dB output_gain: sample {i} read ({}, {}) against expected unity delayed raw input ({expected_l}, {expected_r})",
                 dry2_l[i],
                 dry2_r[i]
             );
@@ -28487,13 +28496,13 @@ mod timeline_tests {
         body.set_param("ab_bypass", 0.0);
         let mut resumed_peak = 0.0f32;
         for _ in 0..4 {
-            let (left, _) = render_tone_block(&mut body, n);
-            resumed_peak = proof_peak(&left);
+            let (left, right) = render_tone_block(&mut body, n);
+            resumed_peak = proof_peak(&left).max(proof_peak(&right));
             n += BLOCK;
         }
         assert!(
-            resumed_peak > AMPLITUDE * 2.0,
-            "releasing ab_bypass with +24 dB output_gain peaked at {resumed_peak}, expected hotter than {AMPLITUDE} dry input"
+            resumed_peak > AMPLITUDE_R * 2.0,
+            "releasing ab_bypass with +24 dB output_gain peaked at {resumed_peak}, expected hotter than {AMPLITUDE_R} dry input"
         );
     }
 
