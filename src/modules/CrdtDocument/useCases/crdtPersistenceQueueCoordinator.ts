@@ -2,10 +2,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { createHmrPersistentState } from '#/utils/HMR/createHmrPersistentState';
 
-import {
-    createCrdtPersistenceMembershipConflictError,
-    type CrdtPersistenceMembershipConflictError,
-} from '../errors/CrdtPersistenceMembershipConflictError';
+import { type CrdtPersistenceMembershipConflictError } from '../errors/CrdtPersistenceMembershipConflictError';
 import { createCrdtPersistenceReplacementConflictError } from '../errors/CrdtPersistenceReplacementConflictError';
 import {
     createCrdtPersistenceRootLineageConflictError,
@@ -30,6 +27,9 @@ import {
 
 import { DOC_PREFIX_ROOT } from './crdtDocumentTypes';
 import { CRDT_PROJECT_COMPACTION_THRESHOLD, crdtProjectCompactionState } from './crdtProjectCompactionState';
+import { getDurableDocumentIds } from './getDurableDocumentIds';
+import { getPersistenceMembershipConflict } from './getPersistenceMembershipConflict';
+import { getSortedDocumentIds } from './getSortedDocumentIds';
 import { sessionUndoWitnessStampPort } from './sessionUndoWitnessStampPort';
 
 type PendingIncrementalChunk = {
@@ -684,30 +684,6 @@ function assertPersistenceConflictCanMerge(expected: CrdtPersistenceAuthority, a
     if (persistenceState.rootLineageTransitionFrom !== null) {
         throw poisonRootLineageConflict(persistenceState.activeRootLineage, actual.rootLineage);
     }
-}
-
-function getSortedDocumentIds(documentIds: Iterable<DocId>): DocId[] {
-    return Array.from(documentIds).sort();
-}
-
-function getDurableDocumentIds(bundle: DocumentBundle): DocId[] {
-    return getSortedDocumentIds([...bundle.keys()].filter((id) => !id.includes(':incremental:')));
-}
-
-function getPersistenceMembershipConflict(
-    localDocumentIds: Iterable<DocId>,
-    durableBundle: DocumentBundle
-): CrdtPersistenceMembershipConflictError | null {
-    const localIds = getSortedDocumentIds(localDocumentIds);
-    const durableIds = getDurableDocumentIds(durableBundle);
-    if (localIds.length === durableIds.length && localIds.every((id, index) => id === durableIds[index])) {
-        return null;
-    }
-
-    return createCrdtPersistenceMembershipConflictError({
-        localDocumentIds: localIds,
-        durableDocumentIds: durableIds,
-    });
 }
 
 function assertSamePersistenceMembership(localDocumentIds: Iterable<DocId>, durableBundle: DocumentBundle): void {
