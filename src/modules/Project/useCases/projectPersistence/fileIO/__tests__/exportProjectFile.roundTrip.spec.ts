@@ -245,6 +245,8 @@ cvGateProjection.configure({ readCvGate: () => cvGateStore.value });
 describe('exportProjectFile round-trip shape', () => {
     beforeEach(() => {
         registerProjectSlotProjections();
+        // Export refuses a project that is still loading, as the store's default is.
+        projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false });
         vi.mocked(downloadProjectFile).mockClear();
         vi.mocked(notifyUser).mockClear();
         vi.mocked(exportCachedAudioBuffers).mockClear();

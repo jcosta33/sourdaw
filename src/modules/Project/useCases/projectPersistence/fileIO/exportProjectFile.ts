@@ -6,6 +6,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { downloadProjectFile } from '../../../repositories/project/downloadProjectFile';
 import { ProjectFileTooLargeError } from '../../../repositories/project/serializeProjectFile';
+import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { projectStore } from '../../../stores/projectStore';
 import { captureExternalPluginStates } from '../saveProject/captureExternalPluginStates';
 import { pluginStateEditCount } from '../saveProject/pluginStateEditCount';
@@ -13,9 +14,10 @@ import { pluginStateEditCount } from '../saveProject/pluginStateEditCount';
 import { captureProjectSnapshot, embedProjectAudio, type ProjectSnapshot } from './buildProjectData';
 import { buildProjectOriginalMediaArchive, type ProjectDataWithOriginalMedia } from './projectOriginalMediaArchive';
 
-type ExportRefusal = 'not-ready' | 'needs-repair' | 'project-changed' | 'too-large' | 'failed';
+type ExportRefusal = 'load-failed' | 'not-ready' | 'needs-repair' | 'project-changed' | 'too-large' | 'failed';
 
 const REFUSAL_MESSAGES: Record<ExportRefusal, string> = {
+    'load-failed': 'Project not exported — it did not load completely. Reload and try again.',
     'not-ready': 'Project not exported — it is still loading. Try again in a moment.',
     'needs-repair': 'Project not exported — the project needs repair first.',
     'project-changed': 'Project not exported — another project or branch was opened before the file was ready.',
@@ -79,22 +81,8 @@ async function captureEveryPluginState(): Promise<boolean> {
     }
 }
 
-function reportRefusal(reason: ExportRefusal, projectId: string | undefined): 'refused' {
-    // Trying again cannot shrink a project, and needs a project to check against.
-    const canRetry = reason !== 'too-large' && projectId !== undefined;
-    notifyUser(
-        REFUSAL_MESSAGES[reason],
-        'error',
-        canRetry
-            ? {
-                  label: 'Try again',
-                  isValid: () => projectStore.value?.projectId === projectId,
-                  execute: async () => {
-                      await exportProjectFile();
-                  },
-              }
-            : undefined
-    );
+function reportRefusal(reason: ExportRefusal): 'refused' {
+    notifyUser(REFUSAL_MESSAGES[reason], 'error');
     return 'refused';
 }
 
@@ -203,26 +191,30 @@ function announceWritten(written: WrittenExport): void {
 
 export async function exportProjectFile(): Promise<ExportProjectFileOutcome> {
     const selection = captureOpenSelection();
-    const { projectId } = selection;
     try {
         const pluginEditsAtCapture = pluginStateEditCount.read();
         const everyPluginCaptured = await captureEveryPluginState();
 
+        // A load that failed halfway leaves emptied stores under the old name.
+        // Checked first, because a failed replacement can leave `loading` set.
+        if (projectLoadFailureStore.value !== null) {
+            return reportRefusal('load-failed');
+        }
         // A switch replaces the documents before it hydrates the stores, so a
         // snapshot taken in between could hold an emptied project.
         if (projectStore.value?.loading) {
-            return reportRefusal('not-ready', projectId);
+            return reportRefusal('not-ready');
         }
         if (!isStillOpen(selection)) {
-            return reportRefusal('project-changed', projectId);
+            return reportRefusal('project-changed');
         }
         const capture = captureProjectSnapshot();
         if (capture.status === 'refused') {
-            return reportRefusal(capture.reason === 'changed' ? 'project-changed' : capture.reason, projectId);
+            return reportRefusal(capture.reason === 'changed' ? 'project-changed' : capture.reason);
         }
         const packed = await packSnapshot(capture.snapshot, selection);
         if (packed.status === 'refused') {
-            return reportRefusal(packed.reason, projectId);
+            return reportRefusal(packed.reason);
         }
         const editedWhilePacking = editedSinceSnapshot(packed);
 
@@ -234,7 +226,7 @@ export async function exportProjectFile(): Promise<ExportProjectFileOutcome> {
             return 'cancelled';
         }
         if (outcome.status === 'rejected-stale') {
-            return reportRefusal('needs-repair', projectId);
+            return reportRefusal('needs-repair');
         }
         announceWritten({
             fileName: outcome.fileName,
@@ -248,6 +240,6 @@ export async function exportProjectFile(): Promise<ExportProjectFileOutcome> {
     } catch (error) {
         logger.error(new Error('Project export failed', { cause: error }));
         const tooLarge = error instanceof ProjectFileTooLargeError || isAudioExportTooLargeError(error);
-        return reportRefusal(tooLarge ? 'too-large' : 'failed', projectId);
+        return reportRefusal(tooLarge ? 'too-large' : 'failed');
     }
 }

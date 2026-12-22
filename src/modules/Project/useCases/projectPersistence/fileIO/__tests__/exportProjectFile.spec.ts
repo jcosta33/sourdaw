@@ -42,6 +42,7 @@ vi.mock('#/infra/logger/appLogger', () => ({
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 vi.mock('#/modules/CrdtDocument/stores', () => ({
     agentProjectRepairStateStore: agentProjectRepairStateStoreMock,
+    branchStore: { value: null },
 }));
 vi.mock('#/modules/Collaboration/useCases', () => ({
     captureProjectOriginalMedia: vi.fn<() => Promise<{ media: Map<string, Blob>; unavailable: string[] }>>(() => {
@@ -49,7 +50,6 @@ vi.mock('#/modules/Collaboration/useCases', () => ({
     }),
 }));
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
-    captureProjectIdentity: vi.fn(() => 'export-identity'),
     captureProjectRevision: vi.fn(() => 'export-revision'),
     settledProjectRevisionMatchesLiveIgnoringSaveWrites: vi.fn(() => !changedSinceSnapshotMock.value),
 }));
@@ -478,8 +478,7 @@ describe('exportProjectFile', () => {
 
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
             'Project not exported — the project needs repair first.',
-            'error',
-            expect.objectContaining({ label: 'Try again' })
+            'error'
         );
     });
 
@@ -497,11 +496,7 @@ describe('exportProjectFile', () => {
         expect(loggedError).toBeInstanceOf(Error);
         expect(loggedError).toMatchObject({ message: 'Project export failed', cause: failure });
         expect(notifyUser).toHaveBeenCalledTimes(1);
-        expect(notifyUser).toHaveBeenCalledWith(
-            'Failed to export project',
-            'error',
-            expect.objectContaining({ label: 'Try again' })
-        );
+        expect(notifyUser).toHaveBeenCalledWith('Failed to export project', 'error');
         expect(notifyUser).not.toHaveBeenCalledWith(expect.stringContaining('Setlist and Loop Station'), 'info');
     });
 });

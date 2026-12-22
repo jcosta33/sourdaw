@@ -99,6 +99,7 @@ import {
     getAutomationParameterUnavailableReason,
     setArrangementEventBus,
 } from '#/modules/Arrangement/useCases';
+import { trackStore } from '#/modules/Arrangement/stores';
 import {
     cacheAudioBuffer,
     clearRuntimeCachedAudioBuffers,
@@ -135,7 +136,9 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { deriveDeterministicProjectId, type ProjectData } from '../../../../models/ProjectData';
 import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
+import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
 import { projectStore } from '../../../../stores/projectStore';
+import { reportProjectLoadFailure } from '../../../reportProjectLoadFailure';
 import { collectDurableOwnedAudioBufferIds } from '../../durableOwnership/collectDurableOwnedAudioBufferIds';
 import { stopActiveAutoSave } from '../../helpers/stopActiveAutoSave';
 import { newProject } from '../../newProject';
@@ -156,6 +159,7 @@ const SETLIST_SENTENCE =
     'Setlist and Loop Station setups are not included in the exported project file — they stay in this live session only.';
 const CHANGES_SENTENCE =
     'Changes made during the export are not in it — the file holds the project from when the export began.';
+const LOAD_FAILED = 'Project not exported — it did not load completely. Reload and try again.';
 const NOT_READY = 'Project not exported — it is still loading. Try again in a moment.';
 const NEEDS_REPAIR = 'Project not exported — the project needs repair first.';
 const OPENED_ELSEWHERE = 'Project not exported — another project or branch was opened before the file was ready.';
@@ -164,7 +168,6 @@ const FAILED = 'Failed to export project';
 
 const successMessage = (fileName: string): string => `Project exported to "${fileName}". ${SETLIST_SENTENCE}`;
 const successWithChangesMessage = (fileName: string): string => `${successMessage(fileName)} ${CHANGES_SENTENCE}`;
-const retryAction = () => expect.objectContaining({ label: 'Try again' });
 
 function deferred<Value>(): {
     promise: Promise<Value>;
@@ -378,14 +381,6 @@ function stubBrowserPicker() {
     };
 }
 
-function lastRetryAction() {
-    const action = vi.mocked(notifyUser).mock.calls.at(-1)?.[2];
-    if (!action) {
-        throw new Error('Expected a "Try again" action');
-    }
-    return action;
-}
-
 const idleTransport = { isIdle: () => true, stop: () => Promise.resolve() };
 
 function activeBranchName(): string | undefined {
@@ -477,6 +472,7 @@ describe('project export snapshot consistency integration', () => {
         removeCrdtDoc('branch_peer');
         removeCrdtDoc('root');
         agentProjectRepairStateStore.set(null);
+        projectLoadFailureStore.set(null);
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
     });
@@ -728,8 +724,7 @@ describe('project export snapshot consistency integration', () => {
 
         expect(getProjectFileIoSaveDialogCallCount()).toBe(0);
         expect(getProjectFileIoNativeWrites()).toHaveLength(0);
-        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(OPENED_ELSEWHERE, 'error', retryAction());
-        expect(lastRetryAction().isValid()).toBe(false);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(OPENED_ELSEWHERE, 'error');
     });
 
     it('writes the snapshot when a peer’s new branch document arrives while audio is packed', async () => {
@@ -765,8 +760,7 @@ describe('project export snapshot consistency integration', () => {
         await expect(exporting).resolves.toBe('refused');
 
         expect(getProjectFileIoNativeWrites()).toHaveLength(0);
-        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(OPENED_ELSEWHERE, 'error', retryAction());
-        expect(lastRetryAction().isValid()).toBe(true);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(OPENED_ELSEWHERE, 'error');
     });
 
     it('says the project is still loading when a load begins while plugin state is captured', async () => {
@@ -783,7 +777,7 @@ describe('project export snapshot consistency integration', () => {
 
         expect(getProjectFileIoSaveDialogCallCount()).toBe(0);
         expect(getProjectFileIoNativeWrites()).toHaveLength(0);
-        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(NOT_READY, 'error', retryAction());
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(NOT_READY, 'error');
     });
 
     it('writes no file when another project is opened while plugin state is captured', async () => {
@@ -800,12 +794,28 @@ describe('project export snapshot consistency integration', () => {
         expect(stages.audio).not.toHaveBeenCalled();
         expect(getProjectFileIoSaveDialogCallCount()).toBe(0);
         expect(getProjectFileIoNativeWrites()).toHaveLength(0);
-        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(OPENED_ELSEWHERE, 'error', retryAction());
-        expect(lastRetryAction().isValid()).toBe(false);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(OPENED_ELSEWHERE, 'error');
+    });
+
+    it('writes no file when the last load did not complete and left the stores emptied', async () => {
+        const project = projectStore.value;
+        if (!project) {
+            throw new Error('Expected an open project');
+        }
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        flushAutomergeStorageWrites();
+        projectStore.set({ ...project, loading: false });
+        reportProjectLoadFailure({ message: 'The project could not be opened', projectName: 'Project A' });
+
+        await expect(exportToDesktopPath()).resolves.toBe('refused');
+
+        expect(getProjectFileIoSaveDialogCallCount()).toBe(0);
+        expect(getProjectFileIoNativeWrites()).toHaveLength(0);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(LOAD_FAILED, 'error');
     });
 
     it.each(['audio', 'originalBytes'] as const)(
-        'writes no file when the project needs repair during the %s stage, and can be retried',
+        'writes no file when the project needs repair during the %s stage',
         async (stage) => {
             await addAudioClip({
                 id: 'original-clip',
@@ -823,15 +833,7 @@ describe('project export snapshot consistency integration', () => {
             await expect(exporting).resolves.toBe('refused');
 
             expect(getProjectFileIoNativeWrites()).toHaveLength(0);
-            expect(notifyUser).toHaveBeenCalledExactlyOnceWith(NEEDS_REPAIR, 'error', retryAction());
-            const action = lastRetryAction();
-            expect(action.isValid()).toBe(true);
-
-            agentProjectRepairStateStore.set(null);
-            queueProjectFileIoSaveDialog(Promise.resolve('/tmp/retried.sourdaw'));
-            await action.execute();
-
-            expect(getProjectFileIoNativeWrites()).toHaveLength(1);
+            expect(notifyUser).toHaveBeenCalledExactlyOnceWith(NEEDS_REPAIR, 'error');
         }
     );
 
@@ -847,7 +849,7 @@ describe('project export snapshot consistency integration', () => {
         await expect(exporting).resolves.toBe('refused');
 
         expect(getProjectFileIoNativeWrites()).toHaveLength(0);
-        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(NEEDS_REPAIR, 'error', retryAction());
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(NEEDS_REPAIR, 'error');
     });
 
     it('says the project needs repair when it already does', async () => {
@@ -856,7 +858,7 @@ describe('project export snapshot consistency integration', () => {
         await expect(exportToDesktopPath()).resolves.toBe('refused');
 
         expect(getProjectFileIoNativeWrites()).toHaveLength(0);
-        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(NEEDS_REPAIR, 'error', retryAction());
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(NEEDS_REPAIR, 'error');
     });
 
     it('says the project is still loading while its identity is pending', async () => {
@@ -869,7 +871,7 @@ describe('project export snapshot consistency integration', () => {
         await expect(exportToDesktopPath()).resolves.toBe('refused');
 
         expect(getProjectFileIoNativeWrites()).toHaveLength(0);
-        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(NOT_READY, 'error', retryAction());
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(NOT_READY, 'error');
     });
 
     it('names a failure to pack the audio', async () => {
@@ -881,7 +883,7 @@ describe('project export snapshot consistency integration', () => {
         await expect(exporting).resolves.toBe('refused');
 
         expect(getProjectFileIoNativeWrites()).toHaveLength(0);
-        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(FAILED, 'error', retryAction());
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(FAILED, 'error');
     });
 
     it('says one project file cannot hold the audio when serializing it overflows', async () => {
@@ -896,7 +898,7 @@ describe('project export snapshot consistency integration', () => {
         await expect(exportToDesktopPath()).resolves.toBe('refused');
 
         expect(getProjectFileIoNativeWrites()).toHaveLength(0);
-        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(TOO_LARGE, 'error', undefined);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(TOO_LARGE, 'error');
     });
 
     it('shows nothing when the save dialog is cancelled', async () => {
@@ -930,7 +932,7 @@ describe('project export snapshot consistency integration', () => {
         await expect(exporting).resolves.toBe('refused');
 
         expect(getProjectFileIoNativeWrites()).toHaveLength(0);
-        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(TOO_LARGE, 'error', undefined);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(TOO_LARGE, 'error');
     });
 
     it('writes no file when an original source file is too long to encode', async () => {
@@ -950,7 +952,7 @@ describe('project export snapshot consistency integration', () => {
         await expect(exporting).resolves.toBe('refused');
 
         expect(getProjectFileIoNativeWrites()).toHaveLength(0);
-        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(TOO_LARGE, 'error', undefined);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(TOO_LARGE, 'error');
     });
 
     it('lets a running save finish', async () => {
