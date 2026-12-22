@@ -328,6 +328,34 @@ describe('readExplicitProtections over protect, maintain, hold and preserve', ()
         expect(readExplicitProtections(prompt, context)).toEqual(NOTHING);
     });
 
+    it.each([
+        'set the gate hold to fixed',
+        'set gate hold to fixed',
+        'set the hold back as it was',
+        'set the hold time back as it was',
+        'set the gate hold time to fixed',
+        'make the gate hold fixed',
+        'with the hold locked',
+        'set the hold at a safe value',
+        'turn the Guitar down 3 dB and hold',
+        'keep the hold unchanged',
+        'leave the hold alone',
+    ])('"%s" reads hold as a setting name, protecting and refusing nothing', (prompt) => {
+        expect(readExplicitProtections(prompt, context)).toEqual(NOTHING);
+    });
+
+    it.each([
+        ['keep the Vocals and the hold unchanged', [vocals.id]],
+        ['in the chorus hold the Vocals locked', [vocals.id]],
+        ['hold the Vocals fixed and lower Guitar', [vocals.id]],
+    ])('"%s" still protects the named track', (prompt, protectedTrackIds) => {
+        const reading = readExplicitProtections(prompt, context);
+
+        expect(reading.protectedTrackIds).toEqual(protectedTrackIds);
+        expect(reading.unresolved).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+    });
+
     it('reads a hold setting beside a real protection', () => {
         const reading = readExplicitProtections('set the hold to 20 ms and keep Drums unchanged', context);
 

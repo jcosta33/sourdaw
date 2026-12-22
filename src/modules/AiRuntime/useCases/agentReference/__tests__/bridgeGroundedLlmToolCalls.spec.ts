@@ -5977,6 +5977,71 @@ describe('bridgeGroundedLlmToolCalls', () => {
         expect(result.rejections).toEqual([]);
     });
 
+    it.each([
+        'keep the hold unchanged and turn the Guitar down 3 dB',
+        'leave the hold alone and turn the Guitar down 3 dB',
+        'set the gate hold to fixed and turn the Guitar down 3 dB',
+        'turn the Guitar down 3 dB and hold',
+    ])('grounds a compiled batch beside a hold setting: %s', (prompt) => {
+        const compiled = compileArbitraryCommandList({
+            context: projectContext,
+            revision: 'revision-hold-setting',
+            calls: [
+                {
+                    name: 'command.batch.propose',
+                    arguments: {
+                        plan: {
+                            semantic: { classification: 'simple', uncertainty: [] },
+                            objective: prompt,
+                            constraints: [],
+                            scope: {
+                                targetIds: [guitar.id],
+                                targetRanges: [],
+                                protectedTargetIds: [],
+                                protectedRanges: [],
+                            },
+                            capabilityIds: [],
+                            assetIds: [],
+                            alternatives: [],
+                            validationStrategy: [],
+                            stoppingConditions: [],
+                        },
+                        list: {
+                            schemaVersion: 1,
+                            items: [
+                                {
+                                    id: 'lower-guitar',
+                                    name: 'setTrackGain',
+                                    arguments: { deltaDb: -3 },
+                                    selector: {
+                                        targetArgument: 'trackId',
+                                        entity: 'track',
+                                        where: { name: 'Guitar' },
+                                        quantity: { unit: 'targets', exactly: 1 },
+                                    },
+                                },
+                            ],
+                        },
+                    },
+                },
+            ],
+        });
+        if (compiled.status !== 'accepted' || compiled.compilerEvidence === undefined) {
+            throw new Error(compiled.status === 'rejected' ? compiled.reason : 'Expected compiler evidence');
+        }
+
+        const result = bridgeGroundedLlmToolCalls({
+            calls: compiled.compilerEvidence.commands,
+            compilerEvidence: compiled.compilerEvidence,
+            context: projectContext,
+            projectRevision: 'revision-hold-setting',
+            prompt,
+        });
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: guitar.id, deltaDb: -3 } }]);
+    });
+
     it('does not borrow a following leaving-unchanged qualifier into mix muteTrack grounding', () => {
         const leadVocal = createTrack({ id: 'track-lead-vocal', name: 'Lead Vocal' });
         const guitarLeft = createTrack({ id: 'track-guitar-left', name: 'Guitar Left' });

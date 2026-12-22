@@ -116,6 +116,13 @@ describe('getExplicitlyProtectedClips', () => {
             expect(held).toEqual(getExplicitClipProtection('keep the note for two bars', context));
             expect(held.clips).toEqual([]);
         });
+
+        it('reads hold before "time" as a setting name that leaves the reading complete', () => {
+            expect(getExplicitClipProtection('set the gate attack and hold time to 5 ms', context)).toEqual({
+                clips: [],
+                complete: true,
+            });
+        });
     });
 
     describe('a protection joined to the next instruction by a bare and', () => {
