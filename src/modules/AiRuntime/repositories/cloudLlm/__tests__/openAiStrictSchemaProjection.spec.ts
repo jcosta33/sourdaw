@@ -375,4 +375,62 @@ describe('projectOpenAiStrictToolSchema', () => {
             description: 'Null when not applicable.',
         });
     });
+
+    it('replaces an empty enum with a described null and keeps the array that held it required', () => {
+        const schema = tool({
+            type: 'object',
+            properties: {
+                picks: { type: 'array', items: { enum: [] } },
+                named: { type: 'array', items: { type: 'string', enum: [], description: 'A candidate id.' } },
+                modes: { type: 'array', items: { enum: ['edit'] } },
+            },
+            required: ['picks', 'named', 'modes'],
+            additionalProperties: false,
+        });
+
+        const projected = projectOpenAiStrictToolSchema(schema);
+
+        expect(projected.function.parameters).toEqual({
+            type: 'object',
+            additionalProperties: false,
+            required: ['picks', 'named', 'modes'],
+            properties: {
+                picks: {
+                    type: 'array',
+                    items: {
+                        type: 'null',
+                        description: 'No value is available. Send an empty array instead of an item.',
+                    },
+                },
+                named: {
+                    type: 'array',
+                    items: {
+                        type: 'null',
+                        description: 'A candidate id. No value is available. Send an empty array instead of an item.',
+                    },
+                },
+                modes: { type: 'array', items: { enum: ['edit'] } },
+            },
+        });
+    });
+
+    it('keeps an optional field with an empty enum a single null type', () => {
+        const schema = tool({
+            type: 'object',
+            properties: { pick: { type: 'string', enum: [] } },
+            required: [],
+            additionalProperties: false,
+        });
+
+        const projected = projectOpenAiStrictToolSchema(schema);
+
+        expect(projected.function.parameters).toEqual({
+            type: 'object',
+            additionalProperties: false,
+            required: ['pick'],
+            properties: {
+                pick: { type: 'null', description: 'No value is available. Send an empty array instead of an item.' },
+            },
+        });
+    });
 });

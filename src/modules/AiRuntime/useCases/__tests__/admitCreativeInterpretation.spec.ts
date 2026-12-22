@@ -275,6 +275,26 @@ describe('admitCreativeInterpretation', () => {
         expect(admission.authority.uncertainty).toBe('none');
     });
 
+    it.each(['targetCandidateIds', 'editDimensionCandidateIds', 'constraintCandidateIds', 'creationSlotIds'])(
+        'admits an empty %s and refuses a null item when the catalog has no candidate for it',
+        (family) => {
+            const bare: CreativeInterpretationCatalog = {
+                ...catalog,
+                targets: [],
+                dimensions: [],
+                constraints: [],
+                creationSlots: [],
+            };
+            const readOnly = { modeId: 'read-only', targetCandidateIds: [], editDimensionCandidateIds: [] };
+
+            expect(admit(createCall(readOnly), { catalog: bare }).status).toBe('admitted');
+            expect(admit(createCall({ ...readOnly, [family]: [null] }), { catalog: bare })).toEqual({
+                status: 'rejected',
+                reason: 'Creative interpretation arguments do not match the published schema.',
+            });
+        }
+    );
+
     it('asks rather than records when the interpretation doubts its own authority', () => {
         expect(admit(createCall({ uncertainty: 'authority' }))).toEqual({
             status: 'clarify',
