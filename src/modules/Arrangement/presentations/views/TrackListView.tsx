@@ -389,7 +389,7 @@ export const TrackListView = ({
             <div
                 ref={scrollRef}
                 role="presentation"
-                className="min-h-0 flex-[1_1_0px] overflow-y-auto overflow-x-hidden"
+                className="min-h-0 flex-[1_1_0px] overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]"
                 onScroll={handleScroll}
                 onKeyDown={(event) => {
                     if (!event.defaultPrevented) {
