@@ -9,6 +9,7 @@ import { getCachedAudioBuffer, getCachedAudioBufferWaveformPeaks } from '#/modul
 import {
     forEachMidiNoteRect,
     isMidiFrameDrawable,
+    resolveDrawnPassGrid,
     resolveMidiClipFrame,
     resolveMidiPitchWindow,
 } from '../../models/InlineMidiGeometry';
@@ -223,21 +224,16 @@ const drawClipLoopMarkers = (
     trackHeight: number,
     padding: number
 ): void => {
-    const clipLength = clip.endBeat - clip.startBeat;
-    const loopLen = clip.loopLength ?? clipLength;
-    if (loopLen <= 0 || loopLen >= clipLength) {
-        drawLoopIcon(ctx, clipX, trackY, clipW, padding);
-        return;
-    }
-
+    const { loopLengthBeats, firstPassStartBeat } = resolveDrawnPassGrid(clip);
     const { pixelsPerBeat } = model;
-    const loopPixels = loopLen * pixelsPerBeat;
+    const loopPixels = loopLengthBeats * pixelsPerBeat;
 
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
     ctx.lineWidth = 1;
     ctx.setLineDash([3, 3]);
 
-    let markerX = clipX + loopPixels;
+    // The first pass can open before the clip, so its far seam is the first one inside it.
+    let markerX = clipX + (firstPassStartBeat - clip.startBeat) * pixelsPerBeat + loopPixels;
     while (markerX < clipX + clipW) {
         ctx.beginPath();
         ctx.moveTo(markerX, trackY + padding);

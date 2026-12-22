@@ -2,9 +2,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { type Clip, defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
-import { getNotesForClip, projectClipControllerEvents } from '#/modules/MIDI/useCases';
+import { getNotesForClip, projectClipControllerEvents, projectMidiClipPlayback } from '#/modules/MIDI/useCases';
+import { midiFragmentWindowEntry } from '#/utils/clipLoopOrigin';
 
+import { handleSlipClipContent } from '../../../handlers/clip/handleSlipClipContent';
 import { createTrack } from '../../../models/Track';
+import { slipClipContent } from '../slipClipContent';
+import { splitClip } from '../splitClip';
 import { trimClipStart } from '../trimClipStart';
 
 /**
@@ -133,16 +137,14 @@ describe('trimClipStart keeps a looped MIDI clip inside its loop', () => {
         expect(trimmed.midiOffsetBeats).toBe(2);
     });
 
-    it('trimming past one loop length keeps the offset inside the loop at the same phase', () => {
+    it('trimming past one loop length keeps the advanced offset', () => {
         seed([loopedClip('c-keys', 't-keys', 0, 16)]);
 
         expect(trimClipStart('c-keys', 10)).toBe(true);
 
         const trimmed = readClip('c-keys');
         expect(trimmed.startBeat).toBe(10);
-        // The naive advance stores 10; the loop plays phase `(0 + 10) mod 8`, so the
-        // stored figure stays that phase inside `[0, loopLength)`.
-        expect(trimmed.midiOffsetBeats).toBe(2);
+        expect(trimmed.midiOffsetBeats).toBe(10);
     });
 
     it('revealing space before a looped clip keeps the offset inside the loop at the same phase', () => {
@@ -175,11 +177,233 @@ describe('trimClipStart keeps a looped MIDI clip inside its loop', () => {
 
         expect(trimClipStart('c-keys', 6)).toBe(true);
 
-        // The raw advance is 10, which wraps down by one loop; the note comes back
-        // to media 4 and its raw relative stays 2 instead of the wrapped 10 that
-        // every scheduler drop gate would discard.
-        expect(readClip('c-keys').midiOffsetBeats).toBe(2);
-        expect(getNotesForClip('c-keys').map((note) => note.startBeat)).toEqual([4]);
+        // Advancing keeps the raw figure and moves no row, so the note stays at media 12,
+        // still 2 past the offset.
+        expect(readClip('c-keys').midiOffsetBeats).toBe(10);
+        expect(getNotesForClip('c-keys').map((note) => note.startBeat)).toEqual([12]);
+    });
+
+    const LOOP = 4;
+
+    function seedFourBeatLoop(): void {
+        seed([
+            {
+                ...clip('c-keys', 't-keys', 'midi'),
+                startBeat: 4,
+                endBeat: 18,
+                loopEnabled: true,
+                loopLength: LOOP,
+                loopOriginBeat: 4,
+            },
+        ]);
+        midiStore.set({
+            ...defaultMidiStoreState,
+            notesByClipId: {
+                'c-keys': [0, 1, 2, 3].map((beat) => ({
+                    id: `n-${String(beat)}`,
+                    pitch: 60 + beat,
+                    startBeat: beat,
+                    duration: 0.5,
+                    velocity: 100,
+                })),
+            },
+            ccByClipId: { 'c-keys': [{ id: 'cc-64', controller: 64, value: 127, beat: 1, channel: 0 }] },
+        });
+    }
+
+    /** The same clip as the offset wrapped into the loop stored it: rows moved down by the whole loops. */
+    function rewriteAsWrapped(): void {
+        const trimmed = readClip('c-keys');
+        const offset = trimmed.midiOffsetBeats ?? 0;
+        const wholeLoops = Math.floor(offset / LOOP) * LOOP;
+        const state = midiStore.value ?? defaultMidiStoreState;
+        seed([{ ...trimmed, midiOffsetBeats: offset - wholeLoops }]);
+        midiStore.set({
+            ...state,
+            notesByClipId: {
+                'c-keys': getNotesForClip('c-keys').map((note) => ({
+                    ...note,
+                    startBeat: note.startBeat - wholeLoops,
+                })),
+            },
+            ccByClipId: {
+                'c-keys': (state.ccByClipId['c-keys'] ?? []).map((row) => ({
+                    ...row,
+                    beat: row.beat - wholeLoops,
+                })),
+            },
+        });
+    }
+
+    function played(clipId: string) {
+        const playback = projectMidiClipPlayback({
+            notes: getNotesForClip(clipId),
+            controlChanges: midiStore.value?.ccByClipId[clipId] ?? [],
+            clip: readClip(clipId),
+        });
+        return {
+            notes: playback.notes.map(({ pitch, startBeat, duration }) => [pitch, startBeat, duration]),
+            controllers: playback.controlChanges.map(({ value, beat }) => [value, beat]),
+        };
+    }
+
+    describe.each([8, 12, 13])('a start trimmed by a loop or more, to beat %d', (newStartBeat) => {
+        /** A fragment's offset read against the rows it keeps, which is all playback sees of it. */
+        function fragmentReading(cutBeat: number) {
+            const entry = midiFragmentWindowEntry(readClip('c-keys'), cutBeat, cutBeat);
+            const notes = projectMidiClipPlayback({
+                notes: getNotesForClip('c-keys'),
+                controlChanges: [],
+                clip: { ...readClip('c-keys'), ...entry, startBeat: cutBeat },
+            }).notes;
+            return notes.map(({ pitch, startBeat }) => [pitch, startBeat]);
+        }
+
+        function splitPlayback() {
+            const rightClipId = splitClip('c-keys', 15, 'c-right');
+            expect(rightClipId).toBe('c-right');
+            return [played('c-keys'), played('c-right')];
+        }
+
+        afterEach(() => {
+            midiStore.set(structuredClone(defaultMidiStoreState));
+        });
+
+        it('keeps the advanced offset and moves no row', () => {
+            seedFourBeatLoop();
+
+            expect(trimClipStart('c-keys', newStartBeat)).toBe(true);
+
+            expect(readClip('c-keys').midiOffsetBeats).toBe(newStartBeat - 4);
+            expect(getNotesForClip('c-keys').map((note) => note.startBeat)).toEqual([0, 1, 2, 3]);
+            expect((midiStore.value?.ccByClipId['c-keys'] ?? []).map((row) => row.beat)).toEqual([1]);
+        });
+
+        it('plays, fragments and splits as the wrapped figure did', () => {
+            seedFourBeatLoop();
+            trimClipStart('c-keys', newStartBeat);
+            const raw = { played: played('c-keys'), fragment: fragmentReading(15), split: splitPlayback() };
+
+            seedFourBeatLoop();
+            trimClipStart('c-keys', newStartBeat);
+            rewriteAsWrapped();
+            const wrapped = { played: played('c-keys'), fragment: fragmentReading(15), split: splitPlayback() };
+
+            expect(raw.played.notes).toHaveLength(18 - newStartBeat);
+            expect(raw).toEqual(wrapped);
+        });
+    });
+
+    describe.each([
+        { seedOffset: 0, trimBeats: 0 },
+        { seedOffset: 0, trimBeats: 1 },
+        { seedOffset: 0, trimBeats: 4 },
+        { seedOffset: 0, trimBeats: 5 },
+        { seedOffset: 0, trimBeats: 9 },
+        // Past the loop by its offset, though the trim itself passed none of it.
+        { seedOffset: 3, trimBeats: 2 },
+    ])('a slip from offset $seedOffset after a start trim of $trimBeats beats', ({ seedOffset, trimBeats }) => {
+        function trimmed(): void {
+            seedFourBeatLoop();
+            seed([{ ...readClip('c-keys'), midiOffsetBeats: seedOffset }]);
+            let applied = true;
+            if (trimBeats > 0) {
+                applied = trimClipStart('c-keys', 4 + trimBeats);
+            }
+            expect(applied).toBe(true);
+        }
+
+        function storedOffset(): number {
+            return readClip('c-keys').midiOffsetBeats ?? 0;
+        }
+
+        /** The slip as a clip holding the wrapped figure always took it: the phase stored, rows lifted to a raise. */
+        function slipWrappedFigure(deltaBeats: number): void {
+            rewriteAsWrapped();
+            const target = storedOffset() + deltaBeats;
+            const phase = ((target % LOOP) + LOOP) % LOOP;
+            const lift = Math.max(0, phase - target);
+            const state = midiStore.value ?? defaultMidiStoreState;
+            seed([{ ...readClip('c-keys'), midiOffsetBeats: phase }]);
+            midiStore.set({
+                ...state,
+                notesByClipId: {
+                    'c-keys': getNotesForClip('c-keys').map((note) => ({ ...note, startBeat: note.startBeat + lift })),
+                },
+                ccByClipId: {
+                    'c-keys': (state.ccByClipId['c-keys'] ?? []).map((row) => ({ ...row, beat: row.beat + lift })),
+                },
+            });
+        }
+
+        function slipBy(deltaBeats: number): void {
+            expect(slipClipContent('c-keys', 'midi', storedOffset() + deltaBeats)).toBe(true);
+        }
+
+        function snapshot() {
+            return {
+                offset: storedOffset(),
+                notes: structuredClone(getNotesForClip('c-keys')),
+                controllers: structuredClone(midiStore.value?.ccByClipId['c-keys'] ?? []),
+            };
+        }
+
+        afterEach(() => {
+            midiStore.set(structuredClone(defaultMidiStoreState));
+        });
+
+        it.each([-5, -1, 0, 1, 5])('by %d plays what the wrapped figure played', (deltaBeats) => {
+            trimmed();
+            slipWrappedFigure(deltaBeats);
+            const expected = played('c-keys');
+
+            trimmed();
+            slipBy(deltaBeats);
+            expect(played('c-keys')).toEqual(expected);
+
+            trimmed();
+            rewriteAsWrapped();
+            slipBy(deltaBeats);
+            expect(played('c-keys')).toEqual(expected);
+        });
+
+        it.each([-5, -1, 1, 5])('by %d is undone and redone exactly', (deltaBeats) => {
+            trimmed();
+            const before = snapshot();
+            const action = {
+                type: 'slipClipContent',
+                payload: { clipId: 'c-keys', clipType: 'midi', offset: storedOffset() + deltaBeats },
+            } as const;
+            const { inverseAction, redoAction } = handleSlipClipContent.describe(action);
+            if (inverseAction?.type !== 'slipClipContent' || redoAction?.type !== 'slipClipContent') {
+                throw new Error('Expected a slip inverse and redo');
+            }
+
+            expect(handleSlipClipContent.execute(action)).toEqual({ status: 'written' });
+            const after = snapshot();
+            expect(handleSlipClipContent.execute(inverseAction)).toEqual({ status: 'written' });
+            expect(snapshot()).toEqual(before);
+            expect(handleSlipClipContent.execute(redoAction)).toEqual({ status: 'written' });
+            expect(snapshot()).toEqual(after);
+        });
+    });
+
+    it('a slip counts an offset a rounding step short of a loop as the whole loop', () => {
+        seed([
+            {
+                ...clip('c-keys', 't-keys', 'midi'),
+                startBeat: 7.9999999999,
+                endBeat: 18,
+                midiOffsetBeats: 3.9999999999,
+                loopEnabled: true,
+                loopLength: LOOP,
+                loopOriginBeat: 4,
+            },
+        ]);
+
+        expect(slipClipContent('c-keys', 'midi', 4.9999999999)).toBe(true);
+
+        expect(readClip('c-keys').midiOffsetBeats).toBeCloseTo(4.9999999999, 8);
     });
 
     describe('with a note and a controller press on the same content beat', () => {
@@ -220,18 +444,16 @@ describe('trimClipStart keeps a looped MIDI clip inside its loop', () => {
         }
 
         it('a trim across one loop length fires the press at every pass the note sounds', () => {
-            // Advance exactly one 4-beat loop (start 4 -> 8): the wrap re-bases the
-            // offset down to 0, so the stored rows must ride the same -4 the notes
-            // get. A press left at beat 0 sits outside the anchored region the
-            // projector reads ([-4, 0)) and the clip plays in total silence while
-            // the note sounds at both pass heads.
+            // Advance exactly one 4-beat loop (start 4 -> 8): the offset follows to 4
+            // and both rows stay at beat 0, inside the region the projector reads
+            // ([0, 4)).
             seedAnchoredFourBeatLoop();
 
             expect(trimClipStart('c-keys', 8)).toBe(true);
 
-            expect(readClip('c-keys').midiOffsetBeats).toBe(0);
-            expect(getNotesForClip('c-keys').map((note) => note.startBeat)).toEqual([-4]);
-            expect(storedPressBeats()).toEqual([-4]);
+            expect(readClip('c-keys').midiOffsetBeats).toBe(4);
+            expect(getNotesForClip('c-keys').map((note) => note.startBeat)).toEqual([0]);
+            expect(storedPressBeats()).toEqual([0]);
             expect(projectedPresses(8, 16)).toEqual([8, 12]);
         });
 

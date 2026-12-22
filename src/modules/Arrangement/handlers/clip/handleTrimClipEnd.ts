@@ -1,6 +1,8 @@
 import { createHandler } from '#/utils/createHandler';
 
 import { planEndTrim } from '../../useCases/clipEditing/planEndTrim';
+import { readEndTrimLoopChange } from '../../useCases/clipEditing/readEndTrimLoopChange';
+import { readEndTrimLoopWrite } from '../../useCases/clipEditing/readEndTrimLoopWrite';
 import { trimClipEnd } from '../../useCases/clipEditing/trimClipEnd';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
@@ -20,7 +22,9 @@ export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
         ) {
             return { status: 'conflict' };
         }
-        return toHandlerExecutionResult(trimClipEnd(alpha.payload.clipId, alpha.payload.newEndBeat));
+        return toHandlerExecutionResult(
+            trimClipEnd(alpha.payload.clipId, alpha.payload.newEndBeat, readEndTrimLoopWrite(alpha.payload))
+        );
     },
     describe: (alpha, context) => {
         const label = 'Trim clip end';
@@ -29,17 +33,22 @@ export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
             if (!clip) {
                 return { label, inverseAction: null };
             }
-            const writtenEndBeat = planEndTrim(clip, alpha.payload.newEndBeat)?.endBeat ?? clip.endBeat;
+            const planned = planEndTrim(clip, alpha.payload.newEndBeat, readEndTrimLoopWrite(alpha.payload));
+            const writtenEndBeat = planned?.endBeat ?? clip.endBeat;
+            const inversePayload = { clipId: clip.id, newEndBeat: clip.endBeat, expectedEndBeat: writtenEndBeat };
+            const redoPayload = {
+                clipId: clip.id,
+                newEndBeat: alpha.payload.newEndBeat,
+                expectedEndBeat: clip.endBeat,
+            };
+            // Both directions carry the loop fields only when this trim writes one.
+            const change = planned ? readEndTrimLoopChange(clip, planned) : undefined;
+            const inverseLoopEntry = change ? { loopChange: { from: change.after, to: change.before } } : {};
+            const redoLoopEntry = change ? { loopChange: { from: change.before, to: change.after } } : {};
             return {
                 label,
-                inverseAction: {
-                    type: 'trimClipEnd',
-                    payload: { clipId: clip.id, newEndBeat: clip.endBeat, expectedEndBeat: writtenEndBeat },
-                },
-                redoAction: {
-                    type: 'trimClipEnd',
-                    payload: { clipId: clip.id, newEndBeat: alpha.payload.newEndBeat, expectedEndBeat: clip.endBeat },
-                },
+                inverseAction: { type: 'trimClipEnd', payload: { ...inversePayload, ...inverseLoopEntry } },
+                redoAction: { type: 'trimClipEnd', payload: { ...redoPayload, ...redoLoopEntry } },
             };
         } catch {
             return { label, inverseAction: null };

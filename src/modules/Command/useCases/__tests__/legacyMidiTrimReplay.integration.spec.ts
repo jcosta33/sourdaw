@@ -580,15 +580,10 @@ describe('authentic pre-capture trim history replay (#5696)', () => {
             action: { type: 'trimClipStart', payload: { clipId: CLIP_ID, newStartBeat: 0 } },
             inverseAction: { type: 'trimClipStart', payload: { midiOffsetBeats: offset } },
         });
-        expect(readClip().midiOffsetBeats).toBe(0);
-        expect(midiStore.value?.notesByClipId[CLIP_ID]?.map((note) => note.startBeat)).toEqual([
-            0 - offset,
-            1 - offset,
-            2 - offset,
-            3 - offset,
-        ]);
-        expect(midiStore.value?.ccByClipId[CLIP_ID]?.map((controller) => controller.beat)).toEqual([0 - offset]);
-        expect(midiStore.value?.pitchBendByClipId[CLIP_ID]?.map((bend) => bend.beat)).toEqual([0 - offset]);
+        expect(readClip().midiOffsetBeats).toBe(offset);
+        expect(midiStore.value?.notesByClipId[CLIP_ID]?.map((note) => note.startBeat)).toEqual([0, 1, 2, 3]);
+        expect(midiStore.value?.ccByClipId[CLIP_ID]?.map((controller) => controller.beat)).toEqual([0]);
+        expect(midiStore.value?.pitchBendByClipId[CLIP_ID]?.map((bend) => bend.beat)).toEqual([0]);
         const trimmed = readCoordinates();
 
         await expect(undo()).resolves.toEqual({ headConsumed: true });

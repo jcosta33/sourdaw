@@ -62,6 +62,15 @@ export type ClipStretchStateSnapshot = {
     readonly endBeat: number;
     readonly mode: { readonly present: boolean; readonly value: 'off' | 'repitch' | 'timestretch' };
     readonly ratio: { readonly present: boolean; readonly value: number };
+    /** The loop fields the stretch rewrites. Absent, as in entries recorded before, leaves the clip's own. */
+    loopLength?: number;
+    loopOriginBeat?: number;
+    audioLoopPassOriginBeat?: number;
+};
+/** The loop fields one side of an edit holds. An absent key is untouched by it; `null` is a field the clip lacks. */
+export type ClipLoopFieldsSnapshot = {
+    loopLength?: number | null;
+    loopOriginBeat?: number | null;
 };
 /**
  * A global time operation's restore plan, as produced by `executeGlobalTimeOperation`.
@@ -272,7 +281,20 @@ export type ArrangementClipAppAction =
               midiRowCoordinates?: MidiRowCoordinateCapture;
           };
       }
-    | { type: 'trimClipEnd'; payload: { clipId: string; newEndBeat: number; expectedEndBeat?: number } }
+    | {
+          type: 'trimClipEnd';
+          payload: {
+              clipId: string;
+              newEndBeat: number;
+              expectedEndBeat?: number;
+              /**
+               * The loop fields a recorded inverse or redo writes: `to`, and only while the clip still
+               * holds `from`, so a later edit of them survives the replay. Only a trim that writes a
+               * loop field records it, so a replay without it leaves them.
+               */
+              loopChange?: { from: ClipLoopFieldsSnapshot; to: ClipLoopFieldsSnapshot };
+          };
+      }
     | {
           /** Internal exact audio-head replay; never a public trim source override. */
           type: 'restoreAudioClipStartTrim';
@@ -663,6 +685,8 @@ export type ArrangementClipAppAction =
                    * captured clip carried none.
                    */
                   loopOriginBeat?: number | null;
+                  /** Rides beside the anchor; the guard does not read it either. */
+                  loopLength?: number | null;
               };
               replacement: {
                   present: boolean;
@@ -677,6 +701,12 @@ export type ArrangementClipAppAction =
                    * enable's restamp exactly as before.
                    */
                   loopOriginBeat?: number | null;
+                  /**
+                   * The loop length to put back: a value restores it and `null`
+                   * removes the key. Absent leaves the length as it is, as
+                   * entries recorded before toggles wrote one expect.
+                   */
+                  loopLength?: number | null;
               };
           };
       }

@@ -1505,6 +1505,39 @@ describe('useTimelineInteractions', () => {
         );
     });
 
+    it('previews the loop length the first end drag of a looped clip without one will store', () => {
+        // clearAllMocks keeps a return value an earlier case pinned on the grid snap.
+        mocks.snapToGrid.mockReset().mockImplementation((beat: number) => beat);
+        mocks.trackStoreValue.value = {
+            tracks: [
+                {
+                    id: 't1',
+                    clips: [{ id: 'c1', type: 'midi', startBeat: 0, endBeat: 4, loopEnabled: true }],
+                },
+            ],
+        };
+        mocks.hitTestClip.mockReturnValue({ clipId: 'c1', trackId: 't1' });
+        mocks.hitTestClipEdge.mockReturnValue({ edge: 'right' });
+        mocks.beginClipDrag.mockReturnValue({
+            clipId: 'c1',
+            sourceTrackId: 't1',
+            startBeat: 0,
+            endBeat: 4,
+            offsetBeat: 0,
+            mode: 'stretch',
+        });
+        const { result } = renderHook(() => useTimelineInteractions(canvasRef as any));
+
+        act(() => {
+            result.current.handleMouseDown({ button: 0, clientX: 400, clientY: 20 } as any);
+        });
+        act(() => {
+            result.current.handleMouseMove({ clientX: 1000, clientY: 20 } as any);
+        });
+
+        expect(clipDragPreviewRef.current?.positions.get('c1')).toMatchObject({ endBeat: 10, loopLength: 4 });
+    });
+
     it('stops a trim-end drag at the end of the clip source and commits that previewed end', () => {
         const oldTransport = transportStore.value;
         const oldMap = tempoMapStore.value;

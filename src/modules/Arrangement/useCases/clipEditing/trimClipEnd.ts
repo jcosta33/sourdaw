@@ -3,8 +3,9 @@ import { updateClip } from '../../repositories/track/updateClip';
 import { findClipById } from '../../services/findClipById';
 
 import { planEndTrim } from './planEndTrim';
+import { type ClipEndTrimLoopWrite } from './readEndTrimLoopWrite';
 
-export function trimClipEnd(clipId: string, newEndBeat: number): boolean {
+export function trimClipEnd(clipId: string, newEndBeat: number, loopWrite?: ClipEndTrimLoopWrite): boolean {
     if (!Number.isFinite(newEndBeat)) {
         return false;
     }
@@ -21,5 +22,5 @@ export function trimClipEnd(clipId: string, newEndBeat: number): boolean {
         return false;
     }
 
-    return updateClip(clipId, (context) => planEndTrim(context, newEndBeat) ?? context);
+    return updateClip(clipId, (context) => planEndTrim(context, newEndBeat, loopWrite) ?? context);
 }

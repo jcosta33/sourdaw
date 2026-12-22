@@ -3,6 +3,7 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { type ClipStretchStateSnapshot } from '../../events/arrangementClipAppActions';
 import { restoreClipStretchState } from '../../useCases/clipStretch/restoreClipStretchState';
+import { stretchLoopFieldsMatch } from '../../useCases/clipStretch/stretchLoopFieldsMatch';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
@@ -41,7 +42,11 @@ function expectedStretchStateMatches(action: RestoreClipStretchStateAction): boo
     const clip = getTrackStoreState()
         ?.tracks.flatMap((track) => track.clips)
         .find((candidate) => candidate.id === action.payload.clipId);
-    return clip !== undefined && statesMatch(readStretchState(clip), action.payload.expected);
+    return (
+        clip !== undefined &&
+        statesMatch(readStretchState(clip), action.payload.expected) &&
+        stretchLoopFieldsMatch(clip, action.payload.expected)
+    );
 }
 
 export const handleRestoreClipStretchState = createHandler<'restoreClipStretchState'>({
@@ -63,7 +68,13 @@ export const handleRestoreClipStretchState = createHandler<'restoreClipStretchSt
         const clip = getTrackStoreState()
             ?.tracks.flatMap((track) => track.clips)
             .find((candidate) => candidate.id === action.payload.clipId);
-        return clip ? statesMatch(readStretchState(clip), action.payload.replacement) : false;
+        if (!clip) {
+            return false;
+        }
+        return (
+            statesMatch(readStretchState(clip), action.payload.replacement) &&
+            stretchLoopFieldsMatch(clip, action.payload.replacement)
+        );
     },
     undoable: false,
 });

@@ -1,6 +1,8 @@
 import { type ClipStretchStateSnapshot } from '../../events/arrangementClipAppActions';
 import { updateClip } from '../../repositories/track/updateClip';
 
+import { readStretchLoopFields } from './readStretchLoopFields';
+
 type RestoreClipStretchStateInput = {
     clipId: string;
     state: ClipStretchStateSnapshot;
@@ -8,7 +10,12 @@ type RestoreClipStretchStateInput = {
 
 export function restoreClipStretchState({ clipId, state }: RestoreClipStretchStateInput): boolean {
     return updateClip(clipId, (clip) => {
-        const updatedClip = { ...clip, startBeat: state.startBeat, endBeat: state.endBeat };
+        const updatedClip = {
+            ...clip,
+            ...readStretchLoopFields(state, state),
+            startBeat: state.startBeat,
+            endBeat: state.endBeat,
+        };
         if (state.mode.present) {
             updatedClip.stretchMode = state.mode.value;
         } else {

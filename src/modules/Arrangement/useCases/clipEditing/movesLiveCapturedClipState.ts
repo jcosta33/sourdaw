@@ -2,8 +2,8 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { findClipById } from '../../services/findClipById';
 
+import { resolveSlipOffsetWrap } from './resolveSlipOffsetWrap';
 import { type ShiftedOwnerState } from './ShiftedOwnerState';
-import { slipWrapRowLiftBeats } from './slipWrapRowLiftBeats';
 import { startTrimShiftsStoredRows } from './startTrimShiftsStoredRows';
 
 type StartTrimAction = Extract<AppAction, { type: 'trimClipStart' }>;
@@ -23,14 +23,7 @@ function slipMovesRows(action: SlipAction, state: ShiftedOwnerState): boolean {
     if (!clip || action.payload.clipType !== 'midi' || clip.type !== 'midi') {
         return false;
     }
-    const lift =
-        action.payload.rowLiftBeats ??
-        slipWrapRowLiftBeats({
-            loopEnabled: clip.loopEnabled ?? false,
-            clipDurationBeats: clip.endBeat - clip.startBeat,
-            configuredLoopLengthBeats: clip.loopLength,
-            offsetBeats: action.payload.offset,
-        });
+    const lift = action.payload.rowLiftBeats ?? resolveSlipOffsetWrap(clip, action.payload.offset).rowLiftBeats;
     return lift !== 0;
 }
 

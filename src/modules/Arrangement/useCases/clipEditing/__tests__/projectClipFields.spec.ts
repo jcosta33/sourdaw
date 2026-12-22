@@ -74,6 +74,16 @@ describe('projectClipFields', () => {
         expect(clip.endBeat).toBe(5);
     });
 
+    it('projects the length and anchor an end trim writes on a looped clip that stored neither', () => {
+        const clip = ClipDummy.create({ id: 'c1', startBeat: 8, endBeat: 12, loopEnabled: true });
+        const saved = structuredClone(clip);
+        const projected = trackWith(clip);
+
+        projectClipFields({ type: 'trimClipEnd', payload: { clipId: 'c1', newEndBeat: 16 } }, projected);
+
+        expect(clip).toStrictEqual({ ...saved, endBeat: 16, loopLength: 4, loopOriginBeat: 8 });
+    });
+
     it('projects a nudge with its anchors and drops an anchor the plan no longer carries', () => {
         const anchored = ClipDummy.create({
             id: 'c1',
@@ -155,7 +165,7 @@ describe('projectClipFields', () => {
         expect(looped.midiOffsetBeats).toBe(2);
     });
 
-    it('reads the offset a start trim leaves, wrapped into the loop, and the stored one when nothing is written', () => {
+    it('reads the offset a start trim leaves, and the stored one when nothing is written', () => {
         const looped = ClipDummy.create({
             type: 'midi',
             startBeat: 0,
@@ -165,7 +175,7 @@ describe('projectClipFields', () => {
             midiOffsetBeats: 0,
         });
 
-        expect(trimmedMidiOffset(looped, { clipId: looped.id, newStartBeat: 10 })).toBe(2);
+        expect(trimmedMidiOffset(looped, { clipId: looped.id, newStartBeat: 10 })).toBe(10);
         expect(trimmedMidiOffset(looped, { clipId: looped.id, newStartBeat: 16 })).toBe(0);
         expect(trimmedMidiOffset(looped, { clipId: looped.id, newStartBeat: Number.NaN })).toBe(0);
     });

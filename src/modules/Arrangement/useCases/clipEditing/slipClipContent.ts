@@ -1,5 +1,4 @@
 import { prepareClipMidiRowCoordinateShift } from '#/modules/MIDI/useCases';
-import { resolveLoopedOffsetBeats } from '#/utils/clipLoopOrigin';
 
 import { takeLaneStore } from '../../stores/takeLaneStore';
 import { getTrackStoreState } from '../getTrackStoreState';
@@ -8,17 +7,17 @@ import { updateClip } from '../updateClip';
 import { audioClipSlipOwner } from './audioClipSlipOwner';
 import { audioClipStartTrimState } from './audioClipStartTrimState';
 import { prepareAudioClipSlip } from './prepareAudioClipSlip';
-import { slipWrapRowLiftBeats } from './slipWrapRowLiftBeats';
+import { resolveSlipOffsetWrap } from './resolveSlipOffsetWrap';
 
 /**
  * Slip clip content — slides internal content (audio or MIDI) within fixed boundaries.
  * Non-destructive: translates canonical audio source coordinates or midiOffsetBeats.
  * Clip boundaries stay fixed; a raising MIDI wrap translates stored coordinates.
  *
- * A looped MIDI clip stores the offset's phase inside `[0, loopLength)` (the
- * same wrap the trim applies through the shared util) — a slip that crosses the
- * region end must not park a raw figure one loop away from the material, where
- * the anchored loop window drops every row and the clip plays total silence.
+ * A looped MIDI clip stores the offset wrapped into the loop-long span it already
+ * counts from (`resolveSlipOffsetWrap`): a slip that crosses the region end must
+ * not park a raw figure one loop away from the material, where the loop window
+ * drops every row and the clip plays total silence.
  * The wrap is a forward-write law: a recorded inverse restores its captured
  * figure verbatim (a restoration, not a fresh slip), so a capture that is not
  * a phase of the loop config at replay time comes back exactly as captured.
@@ -70,25 +69,11 @@ export function slipClipContent(
         Extract<ReturnType<typeof prepareClipMidiRowCoordinateShift>, { status: 'prepared' }>['capture'] | undefined;
     try {
         const didWrite = updateClip(clipId, (context) => {
-            const loopEnabled = context.loopEnabled ?? false;
-            const clipDurationBeats = context.endBeat - context.startBeat;
-            const wrappedOffsetBeats = resolveLoopedOffsetBeats({
-                offsetBeats: newOffset,
-                loopEnabled,
-                clipDurationBeats,
-                configuredLoopLengthBeats: context.loopLength,
-            });
+            const wrap = resolveSlipOffsetWrap(context, newOffset);
             // Captured inverse offsets restore verbatim; fresh slips retain the
             // existing asymmetric wrap law and lift rows only when phase rises.
-            const midiOffsetBeats = inverseRowShiftBeats !== undefined ? newOffset : wrappedOffsetBeats;
-            const beatDelta =
-                inverseRowShiftBeats ??
-                slipWrapRowLiftBeats({
-                    loopEnabled,
-                    clipDurationBeats,
-                    configuredLoopLengthBeats: context.loopLength,
-                    offsetBeats: newOffset,
-                });
+            const midiOffsetBeats = inverseRowShiftBeats !== undefined ? newOffset : wrap.midiOffsetBeats;
+            const beatDelta = inverseRowShiftBeats ?? wrap.rowLiftBeats;
             if (!Number.isFinite(midiOffsetBeats)) {
                 throw refused;
             }

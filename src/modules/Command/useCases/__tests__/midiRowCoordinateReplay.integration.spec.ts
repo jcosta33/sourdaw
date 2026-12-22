@@ -611,7 +611,7 @@ describe('exact row captures through real Command history and persistence (#5695
                 entry.redoAction.payload.newStartBeat = 3;
             }
             if (broken === 'opposite displacement') {
-                entry.redoAction.payload.midiRowCoordinates.beatDelta = 0;
+                entry.redoAction.payload.midiRowCoordinates.beatDelta += 4;
             }
             if (broken === 'anchor') {
                 delete entry.inverseAction.payload.loopOriginBeat;

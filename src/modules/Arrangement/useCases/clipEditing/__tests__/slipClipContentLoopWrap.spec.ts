@@ -4,12 +4,14 @@ import { type Clip, defaultTrackState, trackStore } from '#/modules/Arrangement/
 import { slipClipContent } from '#/modules/Arrangement/useCases/clipEditing/slipClipContent';
 import { normalizeLegacyLoopAnchorInverse } from '#/modules/Command/useCases';
 import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
-import { getNotesForClip } from '#/modules/MIDI/useCases';
+import { getNotesForClip, projectMidiClipPlayback } from '#/modules/MIDI/useCases';
 import { selectMidiNotesForLoopWindow } from '#/modules/Transport/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { handleSetClipLoop } from '../../../handlers/clip/handleSetClipLoop';
 import { handleSlipClipContent } from '../../../handlers/clip/handleSlipClipContent';
 import { createTrack } from '../../../models/Track';
+import { trimClipStart } from '../trimClipStart';
 
 /**
  * A looped MIDI clip stores its content offset's phase inside
@@ -111,6 +113,50 @@ function audibleStoredNotes(clip: Clip): number {
         loopEnabled: clip.loopEnabled === true,
     }).length;
 }
+
+function playedNotes(clipId: string): Array<[number, number]> {
+    const playback = projectMidiClipPlayback({
+        notes: getNotesForClip(clipId),
+        controlChanges: [],
+        clip: readClip(clipId),
+    });
+    return playback.notes.map(({ pitch, startBeat }) => [pitch, startBeat]);
+}
+
+describe('a slip after a start trim and the loop turned off and on again', () => {
+    afterEach(() => {
+        trackStore.set(structuredClone(defaultTrackState));
+        midiStore.set(structuredClone(defaultMidiStoreState));
+    });
+
+    it.each([
+        { trimBeats: 4, pitches: [65, 66, 67] },
+        { trimBeats: 5, pitches: [66, 67] },
+    ])('slides on from the notes that play after a trim of $trimBeats beats', ({ trimBeats, pitches }) => {
+        seed([loopedClip('c-loop')]);
+        midiStore.set({
+            ...defaultMidiStoreState,
+            notesByClipId: {
+                'c-loop': [0, 1, 2, 3, 4, 5, 6, 7].map((startBeat) => ({
+                    id: `n-${String(startBeat)}`,
+                    pitch: 60 + startBeat,
+                    startBeat,
+                    duration: 0.25,
+                    velocity: 100,
+                })),
+            },
+        });
+        expect(trimClipStart('c-loop', trimBeats)).toBe(true);
+        for (const enabled of [false, true]) {
+            const toggle = { type: 'setClipLoop', payload: { clipId: 'c-loop', enabled } } as const;
+            expect(handleSetClipLoop.execute(toggle)).toEqual({ status: 'written' });
+        }
+
+        expect(slipClipContent('c-loop', 'midi', (readClip('c-loop').midiOffsetBeats ?? 0) + 1)).toBe(true);
+
+        expect([...new Set(playedNotes('c-loop').map(([pitch]) => pitch))]).toEqual(pitches);
+    });
+});
 
 describe('slipClipContent keeps a looped MIDI clip inside its loop', () => {
     afterEach(() => {
@@ -316,24 +362,23 @@ describe('a slip undo restores the captured offset verbatim, not its phase at re
 
     it('records the zero-lift inverse so an undo restores a de-phased captured offset verbatim', () => {
         // The zero-lift slip is where keying the inverse on a NON-ZERO lift
-        // broke: offset 3 under a loop shrunk to 2 is a stale phase, and the
-        // slip to 5 wraps DOWN to phase 1 — no row ride, so the capture keyed
+        // broke: offset 3 under a loop shrunk to 2 counts from the second loop,
+        // and the slip to 4 wraps DOWN to 2 — no row ride, so the capture keyed
         // only on a non-zero lift recorded a keyless inverse. The keyless
-        // replay then took the fresh wrap law: the captured 3 re-wrapped to
-        // phase 1, byte-identical to the post-slip state, the entry consumed
-        // with the pre-slip state lost. The capture records the key always —
-        // zero included — because the replay keys the restoration on the
-        // key's PRESENCE, so the undo restores the captured 3 and the single
-        // audible row it carried.
+        // replay then took the fresh wrap law and re-wrapped the captured 3
+        // instead of restoring it. The capture records the key always — zero
+        // included — because the replay keys the restoration on the key's
+        // PRESENCE, so the undo restores the captured 3 and the single audible
+        // row it carried.
         seed([{ ...loopedClip('c-loop'), loopLength: 2, midiOffsetBeats: 3 }]);
 
         const action = {
             type: 'slipClipContent',
-            payload: { clipId: 'c-loop', clipType: 'midi', offset: 5 },
+            payload: { clipId: 'c-loop', clipType: 'midi', offset: 4 },
         } as const;
         const description = handleSlipClipContent.describe(action);
         expect(handleSlipClipContent.execute(action)).toEqual({ status: 'written' });
-        expect(readClip('c-loop').midiOffsetBeats).toBe(1);
+        expect(readClip('c-loop').midiOffsetBeats).toBe(2);
         if (description.inverseAction?.type !== 'slipClipContent') {
             throw new Error('Expected slip inverse action');
         }
@@ -346,6 +391,15 @@ describe('a slip undo restores the captured offset verbatim, not its phase at re
         expect(storedNoteBeats('c-loop')).toEqual([0, 1, 2, 3]);
         expect(storedPressBeats('c-loop')).toEqual([0]);
         expect(audibleStoredNotes(restored)).toBe(1);
+    });
+
+    it('plays the same notes after a slip by a whole loop on a shrunk loop', () => {
+        seed([{ ...loopedClip('c-loop'), loopLength: 2, midiOffsetBeats: 3 }]);
+        const before = playedNotes('c-loop');
+
+        expect(slipClipContent('c-loop', 'midi', 5)).toBe(true);
+
+        expect(playedNotes('c-loop')).toEqual(before);
     });
 
     it('restores a keyless legacy raw offset through the undo seam verbatim, moving no rows', () => {

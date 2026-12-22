@@ -7,9 +7,9 @@ import { audioClipSlipOwner } from '../../useCases/clipEditing/audioClipSlipOwne
 import { audioClipSlipState, type AudioClipSlipCapture } from '../../useCases/clipEditing/audioClipSlipState';
 import { audioClipStartTrimState } from '../../useCases/clipEditing/audioClipStartTrimState';
 import { prepareAudioClipSlip } from '../../useCases/clipEditing/prepareAudioClipSlip';
+import { resolveSlipOffsetWrap } from '../../useCases/clipEditing/resolveSlipOffsetWrap';
 import { slipClipContent } from '../../useCases/clipEditing/slipClipContent';
 import { slippedMidiOffset } from '../../useCases/clipEditing/slippedMidiOffset';
-import { slipWrapRowLiftBeats } from '../../useCases/clipEditing/slipWrapRowLiftBeats';
 
 import { admitsBatchClipEdit } from './admitsBatchClipEdit';
 import { createMidiRowCoordinateReplay } from './midiRowCoordinateReplay';
@@ -147,12 +147,7 @@ export const handleSlipClipContent = createHandler<'slipClipContent'>({
             // at lift 0 would send the undo through the fresh-action wrap
             // law, re-wrapping a captured figure that is not a phase of
             // the live loop config instead of restoring it.
-            const lift = slipWrapRowLiftBeats({
-                loopEnabled: clip.loopEnabled ?? false,
-                clipDurationBeats: clip.endBeat - clip.startBeat,
-                configuredLoopLengthBeats: clip.loopLength,
-                offsetBeats: action.payload.offset,
-            });
+            const lift = resolveSlipOffsetWrap(clip, action.payload.offset).rowLiftBeats;
             inversePayload.rowLiftBeats = lift === 0 ? 0 : -lift;
             const inverseAction = { type: 'slipClipContent' as const, payload: inversePayload };
             const redoAction = {

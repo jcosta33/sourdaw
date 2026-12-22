@@ -8,6 +8,7 @@ import { assignClipLoopAnchors } from './assignClipLoopAnchors';
 import { planClipNudge } from './planClipNudge';
 import { planEndTrim } from './planEndTrim';
 import { planStartTrim } from './planStartTrim';
+import { readEndTrimLoopWrite } from './readEndTrimLoopWrite';
 import { slippedMidiOffset } from './slippedMidiOffset';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
@@ -92,9 +93,16 @@ function projectClipGain(action: ActionOf<'setClipGain'>, projected: Track): voi
 
 function projectClipEnd(action: ActionOf<'trimClipEnd'>, projected: Track): void {
     const clip = findProjectedClip(projected, action.payload.clipId);
-    const plan = clip && planEndTrim(clip, action.payload.newEndBeat);
+    const plan = clip && planEndTrim(clip, action.payload.newEndBeat, readEndTrimLoopWrite(action.payload));
     if (clip && plan) {
         clip.endBeat = plan.endBeat;
+        for (const key of ['loopLength', 'loopOriginBeat'] as const) {
+            if (plan[key] === undefined) {
+                delete clip[key];
+            } else {
+                clip[key] = plan[key];
+            }
+        }
     }
 }
 

@@ -1,6 +1,7 @@
 import { updateClip } from '../../repositories/track/updateClip';
 
 import { clampRatio } from './helpers';
+import { planStretchLoopFields } from './planStretchLoopFields';
 
 export function setClipStretchRatio(clipId: string, ratio: number): boolean {
     if (!Number.isFinite(ratio)) {
@@ -19,6 +20,10 @@ export function setClipStretchRatio(clipId: string, ratio: number): boolean {
             updated.endBeat = context.startBeat + baseDuration / clamped;
         }
 
-        return updated;
+        const loopFields = planStretchLoopFields(context, {
+            endBeat: updated.endBeat,
+            stretchMode: context.stretchMode,
+        });
+        return { ...updated, ...loopFields };
     });
 }
