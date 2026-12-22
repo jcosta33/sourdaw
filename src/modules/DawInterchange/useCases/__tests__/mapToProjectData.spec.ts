@@ -1,5 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 
+import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
+import { applyNoteExpression, createAudioEngine, registerAudioEngine } from '#/modules/AudioEngine/useCases';
+import { createMidiNote } from '#/modules/MIDI/useCases';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { type DawProjectImportWarning, type DawProjectParseResult } from '../dawProjectTypes';
@@ -209,7 +212,7 @@ describe('mapToProjectData — clip mapping', () => {
         ]);
     });
 
-    it('maps a MIDI clip and populates notesByClipId with default probability/pressure', () => {
+    it('maps a MIDI clip and populates notesByClipId with default probability', () => {
         const data = mapToProjectData({
             parsed: minimalParsed({
                 tracks: [
@@ -244,9 +247,64 @@ describe('mapToProjectData — clip mapping', () => {
         expect(notes).toHaveLength(1);
         expect(notes[0]!.pitch).toBe(60);
         expect(notes[0]!.velocity).toBe(90);
-        // Default MPE fields.
         expect(notes[0]!.probability).toBe(100);
-        expect(notes[0]!.pressure).toBe(0);
+        expect(notes[0]).not.toHaveProperty('pressure');
+        expect(notes[0]).not.toHaveProperty('slide');
+        expect(notes[0]).not.toHaveProperty('pitchBend');
+    });
+
+    it('sends an instrument the same expression for an imported plain note as for a drawn one', () => {
+        const drawn = createMidiNote(60, 0, 1, 90);
+        const data = mapToProjectData({
+            parsed: minimalParsed({
+                tracks: [
+                    {
+                        id: 't1',
+                        name: 'T1',
+                        kind: 'midi',
+                        color: '',
+                        parentId: null,
+                        volume: 0.8,
+                        pan: 0,
+                        mute: false,
+                        solo: false,
+                        clips: [{ id: 'c1', name: 'MIDI', startBeat: 0, endBeat: 4, type: 'midi', notes: [drawn] }],
+                        deviceTypes: [],
+                    },
+                ],
+            }),
+            bufferIdsByPath: new Map(),
+            fileName: 'test.dawproject',
+        });
+        const engine = createAudioEngine();
+        Object.defineProperties(engine.context, Object.getOwnPropertyDescriptors(createMockAudioContext()));
+        registerAudioEngine(engine);
+        const strip = engine.ensureTrackStrip('t1');
+        const noteExpression = vi.fn();
+        strip.deviceNodes.push({
+            deviceId: 'synth',
+            type: 'fermenter',
+            nodes: [],
+            inputNode: strip.gainNode,
+            outputNode: strip.gainNode,
+            fermenterControls: {
+                ready: true,
+                noteOn: vi.fn(),
+                noteOff: vi.fn(),
+                noteExpression,
+                allNotesOff: vi.fn(),
+                setParam: vi.fn(),
+                setBypass: vi.fn(),
+                destroy: vi.fn(),
+            },
+        });
+
+        applyNoteExpression({ trackId: 't1', note: drawn.pitch, expression: drawn });
+        const drawnUpdates = [...noteExpression.mock.calls];
+        noteExpression.mockClear();
+        applyNoteExpression({ trackId: 't1', note: drawn.pitch, expression: data.midi.notesByClipId.c1![0]! });
+
+        expect(noteExpression.mock.calls).toEqual(drawnUpdates);
     });
 });
 

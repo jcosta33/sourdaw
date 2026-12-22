@@ -84,6 +84,7 @@ vi.mock('../../crdtPersistenceQueueCoordinator', () => ({
     crdtPersistenceQueueCoordinator: {
         currentGeneration: () => persistenceQueue.generation,
         currentReplacement: () => persistenceQueue.replacement,
+        heldRootLineage: () => 'branch-a',
     },
 }));
 

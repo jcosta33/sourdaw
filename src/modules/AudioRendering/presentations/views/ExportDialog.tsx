@@ -89,6 +89,7 @@ type TailDetectionSnapshot = {
 };
 
 const DEFAULT_EXPORT_TAIL_SECONDS = 2;
+const EMPTY_PROJECT_EXPORT_BEATS = 16;
 const deliveryPresets = getDeliveryPresets();
 type DeliveryDraft = { settings: ReturnType<typeof applyDeliveryPreset>; dither: ExportDither };
 
@@ -341,7 +342,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     const browserExportDescriptionId = getBrowserExportDescriptionId(browserExportUnavailable);
 
     const resolveRange = (tracks: readonly Track[]): { startBeat: number; durationBeats: number } => {
-        const projectMaxBeat = Math.max(16, ...tracks.flatMap((t) => t.clips.map((c) => c.endBeat)));
+        const clipEndBeats = tracks.flatMap((t) => t.clips.map((c) => c.endBeat));
+        const projectBeats = clipEndBeats.length > 0 ? Math.max(...clipEndBeats) : EMPTY_PROJECT_EXPORT_BEATS;
         if (range === 'loop' && loopAvailable) {
             return {
                 startBeat: transport.loopStart,
@@ -355,7 +357,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 durationBeats: Math.max(0.0001, sel.endBeat - sel.startBeat),
             };
         }
-        return { startBeat: 0, durationBeats: projectMaxBeat };
+        return { startBeat: 0, durationBeats: projectBeats };
     };
 
     // The descriptor lookup happens here because this view sits

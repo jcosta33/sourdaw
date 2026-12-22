@@ -269,6 +269,29 @@ describe('MarkerLane', () => {
             }
         });
 
+        it('snaps a drag that lands between beats to the nearest whole beat', () => {
+            const listeners = captureWindowListeners();
+            try {
+                const { container } = renderWithTooltip(<MarkerLane pixelsPerBeat={10} scrollX={0} />);
+                const dragHandle = container.querySelector('.cursor-ew-resize') as HTMLElement;
+                act(() => {
+                    fireEvent.mouseDown(dragHandle, { button: 0, clientX: 100 });
+                });
+                act(() => {
+                    listeners.move(146); // beat 14.6
+                });
+                act(() => {
+                    listeners.up();
+                });
+                expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                    type: 'moveMarker',
+                    payload: { markerId: 'm1', beat: 15 },
+                });
+            } finally {
+                listeners.restore();
+            }
+        });
+
         it('does not commit a move when the marker stays on its original beat', () => {
             const listeners = captureWindowListeners();
             try {

@@ -94,6 +94,39 @@ function resetMidiClipTopology(): void {
     }
 }
 
+describe('note expression through undo and redo', () => {
+    beforeEach(() => {
+        fillActionDispatchRegisteredPorts();
+        clearHandlerRegistry();
+        registerHandlerMap(getMidiNoteTransformHandlers());
+        clearUndoHistory();
+        resetMidiClipTopology();
+    });
+
+    it('keeps a note without a bend or pressure apart from one storing zeros', async () => {
+        const base = { startBeat: 0, duration: 0.5, velocity: 90 };
+        seedNotes([
+            { ...base, id: 'absent', pitch: 60 },
+            { ...base, id: 'zero', pitch: 62, pressure: 0, pitchBend: 0 },
+        ]);
+        const notes = () => midiStore.value?.notesByClipId[CLIP_ID];
+        const expectDistinct = () => {
+            const absent = notes()?.find((candidate) => candidate.id === 'absent');
+            expect(absent).not.toHaveProperty('pitchBend');
+            expect(absent).not.toHaveProperty('pressure');
+            expect(notes()?.find((candidate) => candidate.id === 'zero')).toMatchObject({ pitchBend: 0, pressure: 0 });
+        };
+
+        await executeAppAction({ type: 'transposeNotes', payload: { clipId: CLIP_ID, semitones: 2 } });
+        expectDistinct();
+        await undo();
+        expect(notes()?.map((candidate) => candidate.pitch)).toEqual([60, 62]);
+        expectDistinct();
+        await redo();
+        expectDistinct();
+    });
+});
+
 type InvalidMidiTarget = 'missing' | 'wrong-kind' | 'frozen' | 'locked' | 'ambiguous';
 
 const invalidMidiTargets: readonly InvalidMidiTarget[] = ['missing', 'wrong-kind', 'frozen', 'locked', 'ambiguous'];
