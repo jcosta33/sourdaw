@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installEmergencyHandlers } from '../listening/runner/deviceSession.ts';
 import { assembleLiveRun, launchInOrder, type LaunchHooks } from '../listening/runner/liveRunAssembly.ts';
 import { createLiveWiring, type LiveWiring } from '../listening/runner/liveSessionWiring.ts';
+import { recoverPendingRestore } from '../listening/runner/pendingRecovery.ts';
 import { readPendingRestore } from '../listening/runner/pendingRestore.ts';
 import { createRunRecord } from '../listening/runner/runRecord.ts';
 import { createTripHandler } from '../listening/runner/watchdogTrip.ts';
@@ -406,6 +407,54 @@ describe('the live run assembled from its wiring (#8651)', () => {
         vi.restoreAllMocks();
 
         expect(calls).toEqual(['hold', 'hold']);
+    });
+
+    /** A run that ended held because pid 200 outlived both stops; its pending-restore record stays. */
+    async function endedHeld() {
+        const fake = await tripped();
+        fake.host.rows = [fake.self, fake.orphan];
+        fake.run.settle(await fake.run.stopApp());
+        fake.calls.length = 0;
+        /** The next run's recovery over that record, listing `rows`; nothing matches the app marker. */
+        const recover = (rows: ProcessRow[]) =>
+            recoverPendingRestore(recordPath(), {
+                isAlive: () => false,
+                list: () => rows,
+                findByMarker: () => [],
+                readOutput: () => 'BlackHole 2ch',
+                readInput: () => 'Built-in Microphone',
+                restore: (snapshot) => {
+                    fake.calls.push(`restore ${snapshot.output}`);
+                    return OK;
+                },
+                hold: () => {
+                    fake.calls.push('hold');
+                    return { ok: true, readBack: 'BlackHole 2ch', error: null };
+                },
+            });
+        return { ...fake, recover };
+    }
+
+    it('refuses recovery while a process the dead run could not kill is alive (#8965)', async () => {
+        const { recover, self, orphan, calls } = await endedHeld();
+
+        expect(() => recover([self, orphan])).toThrow(/still alive \(200\)/u);
+        expect(calls).toEqual([]);
+        expect(readPendingRestore(recordPath()).kind).toBe('pending');
+    });
+
+    it('recovers once that process has exited (#8965)', async () => {
+        const { recover, self, calls } = await endedHeld();
+
+        expect(recover([self])).toMatchObject({ action: 'restored' });
+        expect(calls).toEqual(['restore Built-in Speakers']);
+    });
+
+    it('recovers when another process has since reused the saved pid (#8965)', async () => {
+        const { recover, self, orphan, calls } = await endedHeld();
+
+        expect(recover([self, { ...orphan, start: 'Tue Dec 22 10:05:00 2026' }])).toMatchObject({ action: 'restored' });
+        expect(calls).toEqual(['restore Built-in Speakers']);
     });
 });
 

@@ -36,7 +36,12 @@ export type PendingRestore = {
     appMarker: string;
     /** Null until the launch's pid is learned. */
     appPid: number | null;
+    /** The processes the run's last stop could not confirm gone; absent when it named none. */
+    survivors?: SavedSurvivor[];
 };
+
+/** A process by pid and start time; no start when the listing never said. */
+export type SavedSurvivor = { pid: number; start?: string };
 
 export type PendingRestoreState =
     { kind: 'none' } | { kind: 'pending'; pending: PendingRestore } | { kind: 'unreadable'; text: string };
@@ -47,6 +52,10 @@ function isPendingRestore(value: unknown): value is PendingRestore {
     }
     const positive = (candidate: unknown): boolean =>
         typeof candidate === 'number' && Number.isInteger(candidate) && candidate > 0;
+    const survivor = (candidate: unknown): boolean =>
+        isRecord(candidate) &&
+        positive(candidate.pid) &&
+        (candidate.start === undefined || typeof candidate.start === 'string');
     return (
         positive(value.runnerPid) &&
         typeof value.startedAt === 'string' &&
@@ -59,7 +68,8 @@ function isPendingRestore(value: unknown): value is PendingRestore {
         typeof value.inputAtStart === 'string' &&
         typeof value.appMarker === 'string' &&
         value.appMarker !== '' &&
-        (value.appPid === null || positive(value.appPid))
+        (value.appPid === null || positive(value.appPid)) &&
+        (value.survivors === undefined || (Array.isArray(value.survivors) && value.survivors.every(survivor)))
     );
 }
 

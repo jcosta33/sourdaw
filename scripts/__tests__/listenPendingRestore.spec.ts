@@ -96,6 +96,17 @@ describe('the pending-restore record and the next run recovering from it (#8651)
             expect(readPendingRestore(recordPath()).kind).toBe('unreadable');
         });
 
+        it.each([
+            ['not a list', { pid: 200 }],
+            ['a bare pid', [200]],
+            ['a pid that is not a positive integer', [{ pid: 0 }]],
+            ['a start time that is not text', [{ pid: 200, start: 7 }]],
+        ])('reads saved survivors that are %s as unreadable (#8965)', (_what, survivors) => {
+            writeFileSync(recordPath(), JSON.stringify({ ...PENDING, survivors }));
+
+            expect(readPendingRestore(recordPath()).kind).toBe('unreadable');
+        });
+
         it('reads a record that restores to BlackHole as unreadable', () => {
             writeFileSync(recordPath(), JSON.stringify({ ...PENDING, restoreTo: 'BlackHole 2ch' }));
 

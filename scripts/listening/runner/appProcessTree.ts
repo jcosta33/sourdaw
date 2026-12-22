@@ -173,7 +173,7 @@ function liveMembers(rows: readonly ProcessRow[], members: ReadonlySet<number>):
 }
 
 /** A reused pid has two known, different start times. An unknown one never counts: silence beats sound. */
-function isAnotherProcess(knownStart: string | undefined, listedStart: string | undefined): boolean {
+export function isAnotherProcess(knownStart: string | undefined, listedStart: string | undefined): boolean {
     return knownStart !== undefined && listedStart !== undefined && knownStart !== listedStart;
 }
 

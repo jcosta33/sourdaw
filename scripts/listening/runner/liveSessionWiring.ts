@@ -100,8 +100,22 @@ export function createLiveWiring(init: WiringInit, overrides: Partial<WiringDepe
             appPid: null,
         },
     };
+    /** After an unconfirmed stop, saves who may still be alive, so a later recovery refuses while one is. */
+    const saveSurvivors = (tree: TreeStop | null): void => {
+        if (tree === null || tree.confirmed || tree.survivors.length === 0) {
+            return;
+        }
+        const survivors = tree.survivors.map((pid) => ({ pid, start: emergency.known.get(pid) }));
+        current.pending = { ...current.pending, survivors };
+        try {
+            writePendingRestore(init.restorePath, current.pending);
+        } catch (error) {
+            deps.log(`Could not record the surviving processes in ${init.restorePath}: ${describeError(error)}`);
+        }
+    };
     const removeHandlers = deps.install(emergency, {
         onSettled: (outcome) => {
+            saveSurvivors(outcome.tree);
             recordEmergency(init.record, init.runDir, init.restorePath, current.pending, outcome, deps.log);
         },
     });
@@ -129,6 +143,7 @@ export function createLiveWiring(init: WiringInit, overrides: Partial<WiringDepe
         },
         settle: (tree) => {
             const settled = settleOutput(snapshot, tree, deps.restore, deps.hold, deps.log);
+            saveSurvivors(tree);
             init.record.deviceRestore = settled.restore;
             init.record.outputHeld = settled.held;
             const clearFailure = clearAfterRestore(init.restorePath, settled, deps.log, current.pending);
