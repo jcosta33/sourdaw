@@ -390,7 +390,7 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
         canvasRef = { current: canvas };
 
         trackStore.set({ ...defaultTrackState, tracks: [] });
-        clipSelectionStore.set({ ...defaultClipSelectionState });
+        clipSelectionStore.set(defaultClipSelectionState);
         timelineViewStore.set({
             scrollX: 0,
             scrollY: 0,
@@ -593,7 +593,7 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
                 makeTrack('t2', 'audio', destinationClips),
             ];
             trackStore.set({ ...defaultTrackState, tracks });
-            clipSelectionStore.set({ ...defaultClipSelectionState });
+            clipSelectionStore.set(defaultClipSelectionState);
             mocks.hitTestClip.mockReturnValue({ clipId: 'c1', trackId: 't1' });
             // Honor the mode argument: the hook flips move → duplicate on Alt.
             mocks.beginClipDrag.mockImplementation((_x: number, _y: number, mode: string) => ({
@@ -1645,7 +1645,7 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
 
         it('selects the clips under the last unrendered move of a Select lasso', () => {
             setupClipUnderPointer();
-            clipSelectionStore.set({ ...defaultClipSelectionState });
+            clipSelectionStore.set(defaultClipSelectionState);
             mocks.hitTestClip.mockReturnValue(null);
             mocks.beginClipDrag.mockReturnValue(null);
             const { result } = renderInteractions();
