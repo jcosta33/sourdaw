@@ -262,8 +262,8 @@ describe('applySoloLogic', () => {
 
     describe('PFL unity holds', () => {
         const liveIds = new Set(['a', 'b', 'other']);
-        const session = ({ aSoloed = false, bSoloed = false, bSoloSafe = false }) => [
-            TrackDummy.create({ id: 'a', gain: 0.8, soloed: aSoloed, outputId: 'b' }),
+        const session = ({ aSoloed = false, bSoloed = false, aSoloSafe = false, bSoloSafe = false }) => [
+            TrackDummy.create({ id: 'a', gain: 0.8, soloed: aSoloed, soloSafe: aSoloSafe, outputId: 'b' }),
             TrackDummy.create({ id: 'b', kind: 'bus', gain: 0.3, soloed: bSoloed, soloSafe: bSoloSafe }),
             TrackDummy.create({ id: 'other' }),
         ];
@@ -296,6 +296,27 @@ describe('applySoloLogic', () => {
                 { type: 'setMute', trackId: 'b', muted: false },
             ]);
             expect(third.unityHeldTrackIds).toEqual(new Set(['a']));
+        });
+
+        it('gives a held strip its fader gain back once it is made solo-safe', () => {
+            const held = applySoloLogic({
+                tracks: session({ aSoloed: true }),
+                soloMode: 'pfl',
+                unityHeldTrackIds: new Set(),
+                liveStripTrackIds: liveIds,
+            });
+            const safe = applySoloLogic({
+                tracks: session({ aSoloed: true, aSoloSafe: true }),
+                soloMode: 'pfl',
+                unityHeldTrackIds: held.unityHeldTrackIds,
+                liveStripTrackIds: liveIds,
+            });
+
+            expect(safe.actions.filter((action) => action.trackId === 'a')).toEqual([
+                { type: 'setGain', trackId: 'a', gain: 0.8 },
+                { type: 'setMute', trackId: 'a', muted: false },
+            ]);
+            expect(safe.unityHeldTrackIds).toEqual(new Set());
         });
 
         it('gives the fader gain back when the mode turns to SIP and the solo is cleared', () => {

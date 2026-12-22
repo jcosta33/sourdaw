@@ -24,6 +24,8 @@ import {
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { applySoloLogic as planSolo } from '../../../services/applySoloLogic';
+import { handleRestoreTrack } from '../../../handlers/restore/handleRestoreTrack';
+import { handleRemoveTrack } from '../../../handlers/track/handleRemoveTrack';
 import { soloModeStore } from '../../../stores/soloModeStore';
 import { trackStore, type Track } from '../../../stores/trackStore';
 import { ArrangementEventBus, setArrangementEventBus } from '../../arrangementEventBus';
@@ -167,6 +169,20 @@ describe('removing a track while a solo is engaged', () => {
         expect(heardStrips()).toEqual({ 'bus-b': OPEN, 'bus-c': OPEN, other: OPEN });
 
         await undo();
+
+        expect(heardStrips()).toEqual({ a: OPEN, 'bus-b': OPEN, 'bus-c': OPEN, other: SILENCED });
+    });
+
+    it('silences the other strips again when the restore commit outcome was ambiguous', async () => {
+        const removal = { type: 'removeTrack' as const, payload: { trackId: 'a' } };
+        const inverse = handleRemoveTrack.describe(removal).inverseAction;
+        if (inverse?.type !== 'restoreTrack') {
+            throw new Error('Expected removeTrack to describe a restoreTrack inverse');
+        }
+        await removeThroughAction('a');
+
+        const restore = await handleRestoreTrack.execute(inverse);
+        await restore?.afterAmbiguousCommit?.();
 
         expect(heardStrips()).toEqual({ a: OPEN, 'bus-b': OPEN, 'bus-c': OPEN, other: SILENCED });
     });

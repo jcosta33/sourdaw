@@ -286,6 +286,14 @@ describe('exported Toaster kit under solo', () => {
         expect(soloed.pads).toEqual([0, 1]);
     });
 
+    it('keeps the number of the last pad when the pads before it are withheld', async () => {
+        const soloed = await renderKit({ soloed: ['pad-c'] });
+        const alone = await renderKit({ playing: ['pad-c'] });
+
+        expectSameAudio(soloed.buffer, alone.buffer);
+        expect(soloed.pads).toEqual([2]);
+    });
+
     it.each(['toaster', 'drums'])('plays every pad when %s is soloed', async (soloedId) => {
         const soloed = await renderKit({ soloed: [soloedId] });
 

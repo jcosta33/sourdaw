@@ -110,7 +110,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     rearmCommittedTrackInputMonitoring: mocks.rearmCommittedTrackInputMonitoring,
 }));
 
-// The re-plan is pinned by removeTrackUnderSolo.integration.spec.ts.
+// The re-plan after both commit outcomes is pinned by removeTrackUnderSolo.integration.spec.ts.
 vi.mock('../../../useCases/toggleTrackState/applySoloLogic', () => ({
     applySoloLogic: vi.fn(),
 }));

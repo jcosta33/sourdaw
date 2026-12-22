@@ -443,6 +443,24 @@ describe('scheduleMidiNotes — Toaster pads under solo', () => {
         expect(postedPads()).toEqual([0, 1, 2]);
     });
 
+    // A folder that hosts no pad outputs has no strip, so soloing it engages nothing.
+    it('posts every pad when only an ordinary folder with no strip is soloed', async () => {
+        const folder = midiTrack({
+            id: 'group',
+            kind: 'folder',
+            soloed: true,
+            disabled: false,
+            soloSafe: false,
+            outputId: 'master',
+            sends: [],
+        });
+        publish([...session([]), folder]);
+
+        await scheduleWindow(0, new Set());
+
+        expect(postedPads()).toEqual([0, 1, 2]);
+    });
+
     it('withholds a gated pad even when it has a pre-fader send, whose tap the gate closes', async () => {
         const sends = [{ id: 'send-1', busId: 'drums', level: 1, preFader: true }];
         publish(session(['pad-a'], { 'pad-b': { sends } }));

@@ -89,6 +89,7 @@ describe('applySoloLogic use case', () => {
             actions,
             unityHeldTrackIds: new Set(unityHeldTrackIds),
             soloGatedTrackIds: new Set<string>(),
+            withheldPadTrackIds: new Set<string>(),
         });
         mocks.calculateSoloLogic
             .mockReturnValueOnce(plan([{ type: 'setGain', trackId: 't1', gain: 1 }], ['t1']))
