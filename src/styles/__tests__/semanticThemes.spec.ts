@@ -234,13 +234,15 @@ describe('semantic light theme', () => {
         const markup = renderToStaticMarkup(createElement(DawEyebrowLabel, null, 'Add parameter'));
         const eyebrow = parseActiveHtml(markup).querySelector('span');
         expect(eyebrow).not.toBeNull();
-        expect(eyebrow?.getAttribute('class')).toContain('text-muted-foreground');
-        expect(eyebrow?.getAttribute('class')).not.toContain('text-muted-foreground/');
+        expect(eyebrow?.getAttribute('class')).toContain('text-text-tertiary');
+        expect(eyebrow?.getAttribute('class')).not.toContain('text-text-tertiary/');
         expect(automationSource).not.toMatch(/\btext-muted-foreground\/\d+/u);
 
-        const muted = readLightColor('--color-muted-foreground');
+        const tertiary = readLightColor('--color-text-tertiary');
         for (const background of surfaceBackdrops('light', 'daw-floating-surface')) {
-            expect(contrast(muted, background), `Automation muted text on ${background}`).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(tertiary, background), `Automation tertiary text on ${background}`).toBeGreaterThanOrEqual(
+                4.5
+            );
         }
     });
 
