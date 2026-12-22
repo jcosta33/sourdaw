@@ -55,6 +55,7 @@ use crate::clap_midi_events::{fill_midi_scratch, ClapInputMidiEvent, ClapNotePor
 use crate::clap_module::{ClapModule, ClapModuleError};
 #[cfg(unix)]
 use crate::editor_run_loop::{register_editor_run_loop, EditorRunLoopRegistration};
+use crate::held_host_writes::HeldHostWrites;
 use crate::parameter_events::{
     PluginParameterEvent, PluginParameterEventKind, PluginParameterEventQueue,
 };
@@ -249,8 +250,19 @@ pub struct ClapWrapper {
     /// Preallocated parameter event scratch list. Cleared + refilled each block, never reallocated.
     parameter_scratch: Vec<clap_event_param_value>,
     /// Host writes from blocks the plugin was not handed or failed to process,
-    /// carried to the head of the next block it takes.
+    /// carried to the head of a later block: the next one, or for a failed
+    /// call's writes the first after a success. A write is not held, or is let
+    /// go, once the plugin states a newer value for its parameter: one of its
+    /// own during a failed call, any in a successful call or through `flush`.
+    /// Notes are not held: one that sounds blocks after it was played is wrong,
+    /// not late. Nor are the writes of a block that arrives while the wrapper
+    /// is not activated: those are ignored, as they always were.
+    ///
+    /// Holds at most `MAX_PARAMETER_EVENTS` distinct parameters; the ones past
+    /// that are counted as lost.
     held_host_writes: HeldHostWrites,
+    /// Whether this instance renders offline, where no block follows the last.
+    offline: bool,
     /// The block's input list in time order, as indexes into the two scratch
     /// lists above (see [`merge_event_order`]). Preallocated at both lists'
     /// capacities together; cleared and refilled each block, never reallocated.
@@ -683,6 +695,8 @@ unsafe extern "C" fn output_events_try_push(
 struct BlockHostWrites {
     events: *const clap_event_param_value,
     count: usize,
+    /// Which of the events resend a failed call's write, one bit per index.
+    resends: u64,
 }
 
 impl BlockHostWrites {
@@ -690,6 +704,7 @@ impl BlockHostWrites {
     const NONE: Self = Self {
         events: ptr::null(),
         count: 0,
+        resends: 0,
     };
 
     /// # Safety
@@ -701,155 +716,6 @@ impl BlockHostWrites {
         }
         // SAFETY: non-empty, so this function's own contract holds for the parts.
         unsafe { std::slice::from_raw_parts(self.events, self.count) }
-    }
-}
-
-/// Host parameter writes from blocks the plugin was not handed, or was handed
-/// and failed to process, waiting for the next block it takes.
-///
-/// The engine drains a block's writes from its pending queue before handing
-/// them over, so such a block is the only place they exist. Held here they
-/// land at the head of the next processed block, each parameter on the last
-/// value it was written, which is what the VST3 half does with its gesture
-/// queue. A write is not held, or is let go, once the plugin states a newer
-/// value for its parameter: one of its own during a failed call, any through
-/// `flush`, or any at all for a write that did not fit the block. Notes are
-/// not held: one that sounds blocks after it was played is wrong, not late.
-/// Nor are the writes of a block that arrives while the wrapper is not
-/// activated: those are ignored, as they always were.
-///
-/// Touched only through the wrapper's `&mut self` — by the thread that runs
-/// its blocks, or by a state load holding it exclusively — so it needs no
-/// atomics. Allocated once at load and never grown, so it holds at most
-/// `MAX_PARAMETER_EVENTS` distinct parameters: blocks that write more than
-/// that between them leave the parameters past it unheld, and counted.
-struct HeldHostWrites {
-    writes: Box<[HostParameterUpdate; MAX_PARAMETER_EVENTS]>,
-    count: usize,
-    /// Values there was no room to hold.
-    dropped: u32,
-    dropped_reported: bool,
-}
-
-impl HeldHostWrites {
-    fn new() -> Self {
-        Self {
-            writes: Box::new([HostParameterUpdate::default(); MAX_PARAMETER_EVENTS]),
-            count: 0,
-            dropped: 0,
-            dropped_reported: false,
-        }
-    }
-
-    fn is_empty(&self) -> bool {
-        self.count == 0
-    }
-
-    /// Hold one value, replacing the one already held for its parameter.
-    fn hold(&mut self, param_id: u32, value: f64) {
-        let held = &mut self.writes[..self.count];
-        if let Some(write) = held.iter_mut().find(|write| write.param_id == param_id) {
-            write.value = value;
-            return;
-        }
-        if self.count == MAX_PARAMETER_EVENTS {
-            self.dropped = self.dropped.saturating_add(1);
-            return;
-        }
-        self.writes[self.count] = HostParameterUpdate {
-            param_id,
-            value,
-            sample_offset: 0,
-        };
-        self.count += 1;
-    }
-
-    /// Let go of every held write for a parameter `block_writes` writes at the
-    /// block's head: that newer value would replace it before any sample used
-    /// it. A block write later in the block leaves the held value standing for
-    /// the samples before it.
-    fn discard_superseded(&mut self, block_writes: &[HostParameterUpdate]) {
-        let mut kept = 0;
-        for index in 0..self.count {
-            let write = self.writes[index];
-            if block_writes
-                .iter()
-                .any(|update| update.param_id == write.param_id && update.sample_offset == 0)
-            {
-                continue;
-            }
-            self.writes[kept] = write;
-            kept += 1;
-        }
-        self.count = kept;
-    }
-
-    /// Move up to `room` held writes into `scratch`, at the head of the block,
-    /// oldest held first. The rest stay held for the next processed block.
-    fn drain_into(&mut self, scratch: &mut Vec<clap_event_param_value>, room: usize) {
-        let delivered = self.count.min(room);
-        for write in &self.writes[..delivered] {
-            scratch.push(host_parameter_event(write));
-        }
-        self.writes.copy_within(delivered..self.count, 0);
-        self.count -= delivered;
-    }
-
-    /// Let go of every held write for a parameter `block_writes` writes at any
-    /// offset. Called after `drain_into`, so what remains did not fit in the
-    /// block: the block's own write of its parameter is newer, and delivering
-    /// the held one at the next block's head would revert it.
-    fn discard_overridden_by_block(&mut self, block_writes: &[HostParameterUpdate]) {
-        let mut kept = 0;
-        for index in 0..self.count {
-            let write = self.writes[index];
-            if block_writes
-                .iter()
-                .any(|update| update.param_id == write.param_id)
-            {
-                continue;
-            }
-            self.writes[kept] = write;
-            kept += 1;
-        }
-        self.count = kept;
-    }
-
-    /// The writes waiting, oldest held first.
-    fn waiting(&self) -> &[HostParameterUpdate] {
-        &self.writes[..self.count]
-    }
-
-    /// Let go of the writes `marks` names, one bit per index of
-    /// [`Self::waiting`].
-    fn discard_marked(&mut self, marks: u64) {
-        let mut kept = 0;
-        for index in 0..self.count {
-            if marks & (1 << index) != 0 {
-                continue;
-            }
-            self.writes[kept] = self.writes[index];
-            kept += 1;
-        }
-        self.count = kept;
-    }
-
-    /// Let go of the write held for `param_id`.
-    fn discard(&mut self, param_id: u32) {
-        let mut kept = 0;
-        for index in 0..self.count {
-            let write = self.writes[index];
-            if write.param_id == param_id {
-                continue;
-            }
-            self.writes[kept] = write;
-            kept += 1;
-        }
-        self.count = kept;
-    }
-
-    fn clear(&mut self) {
-        self.count = 0;
     }
 }
 
@@ -1862,7 +1728,8 @@ impl ClapWrapper {
             editor_content_scale: crate::traits::DEFAULT_EDITOR_CONTENT_SCALE,
             midi_scratch: Vec::with_capacity(MAX_MIDI_EVENTS_PER_BLOCK),
             parameter_scratch: Vec::with_capacity(MAX_PARAMETER_EVENTS),
-            held_host_writes: HeldHostWrites::new(),
+            held_host_writes: HeldHostWrites::new(MAX_PARAMETER_EVENTS),
+            offline: matches!(mode, ProcessMode::Offline),
             event_order_scratch: event_order_scratch(),
             parameter_events: Arc::new(PluginParameterEventQueue::default()),
             #[cfg(feature = "engine-owned-command-fixture")]
@@ -1919,7 +1786,8 @@ impl ClapWrapper {
             editor_content_scale: crate::traits::DEFAULT_EDITOR_CONTENT_SCALE,
             midi_scratch: Vec::with_capacity(MAX_MIDI_EVENTS_PER_BLOCK),
             parameter_scratch: Vec::with_capacity(MAX_PARAMETER_EVENTS),
-            held_host_writes: HeldHostWrites::new(),
+            held_host_writes: HeldHostWrites::new(MAX_PARAMETER_EVENTS),
+            offline: false,
             event_order_scratch: event_order_scratch(),
             parameter_events: Arc::new(PluginParameterEventQueue::default()),
             command_fixture: Some(EngineOwnedCommandFixture {
@@ -3235,7 +3103,8 @@ impl ClapWrapper {
     /// writes at sample 0 is dropped, because the block's value replaces it
     /// before any sample uses it; one the block writes only later still leads
     /// the list, so the samples before that write run on it. A held write that
-    /// does not fit stays held for the next processed block.
+    /// does not fit stays held for the next processed block. A failed call's
+    /// write is carried only once a later call has succeeded.
     pub fn process_with_midi_and_parameters(
         &mut self,
         inputs: &[&[f32]],
@@ -3344,10 +3213,19 @@ impl ClapWrapper {
         self.parameter_scratch.clear();
         let block_writes = &parameter_updates[..parameter_updates.len().min(MAX_PARAMETER_EVENTS)];
         self.held_host_writes.discard_superseded(block_writes);
-        self.held_host_writes.drain_into(
-            &mut self.parameter_scratch,
-            MAX_PARAMETER_EVENTS - block_writes.len(),
-        );
+        let room = MAX_PARAMETER_EVENTS - block_writes.len();
+        let scratch = &mut self.parameter_scratch;
+        let mut resends = 0u64;
+        self.held_host_writes.release(|write, from_failed_call| {
+            if scratch.len() == room {
+                return false;
+            }
+            if from_failed_call {
+                resends |= 1 << scratch.len();
+            }
+            scratch.push(host_parameter_event(write));
+            true
+        });
         self.held_host_writes
             .discard_overridden_by_block(block_writes);
         for update in block_writes {
@@ -3453,6 +3331,7 @@ impl ClapWrapper {
         let host_writes = BlockHostWrites {
             events: parameter_events_ptr,
             count: parameter_events_count as usize,
+            resends,
         };
         self.process_audio_internal(
             inputs,
@@ -3610,7 +3489,7 @@ impl ClapWrapper {
                 self.processing_start_refused = true;
                 signal_pending_service_change();
             }
-            self.hold_host_writes(host_writes, 0);
+            self.keep_unhanded_writes(host_writes);
             copy_inputs_to_outputs(inputs, outputs, num_samples);
             return;
         }
@@ -3667,12 +3546,13 @@ impl ClapWrapper {
                 // Whatever the status: the report is newer than a write that
                 // did not fit this block.
                 self.held_host_writes.discard_marked(reported_held);
+                self.held_host_writes.finish_call(!process_failed(status));
                 if process_failed(status) {
                     // A plugin with no audio ports wrote no audio to invalidate:
                     // the block passes through its slot either way, and the
                     // failure costs only the output events this call was made
                     // for. Its parameter writes go to a later block.
-                    self.hold_host_writes(host_writes, moved);
+                    self.keep_failed_writes(host_writes, moved);
                     self.latch_process_refusal();
                 } else {
                     self.observe_tail_status(status);
@@ -3753,9 +3633,10 @@ impl ClapWrapper {
         self.advance_steady_time(n_samp);
         // Whatever the status, as in the portless path above.
         self.held_host_writes.discard_marked(reported_held);
+        self.held_host_writes.finish_call(!process_failed(status));
 
         if process_failed(status) {
-            self.hold_host_writes(host_writes, moved);
+            self.keep_failed_writes(host_writes, moved);
             self.latch_process_refusal();
             // CLAP defines the error as "the plugin failed to process, and
             // the output buffers are in an undefined state", so the output
@@ -3808,22 +3689,47 @@ impl ClapWrapper {
         }
     }
 
-    /// Keep the writes of a block the plugin was not handed, or failed to
-    /// process, for the next one it takes, leaving out those `moved` marks by
-    /// index. `host_writes` carries every write this block admitted, led by
-    /// the held writes that fitted beside them; the held writes that did not
-    /// fit never left the store. In list order a later value for one
-    /// parameter replaces an earlier one. **Audio thread.**
-    fn hold_host_writes(&mut self, host_writes: BlockHostWrites, moved: u64) {
+    /// Keep the writes of a block the plugin was not handed for the next one.
+    /// `host_writes` carries every write the block admitted, led by the held
+    /// writes that fitted beside them, and a resend among those stays one. In
+    /// list order a later value for one parameter replaces an earlier one.
+    /// **Audio thread.**
+    fn keep_unhanded_writes(&mut self, host_writes: BlockHostWrites) {
         // SAFETY: `host_writes` describes `parameter_scratch` or nothing, and
         // the loop below writes only `held_host_writes`, never the scratch.
         let written = unsafe { host_writes.as_slice() };
         let dropped_before = self.held_host_writes.dropped;
         for (index, write) in written.iter().enumerate() {
-            if moved & (1 << index) == 0 {
-                self.held_host_writes.hold(write.param_id, write.value);
-            }
+            let resend = host_writes.resends & (1 << index) != 0;
+            self.held_host_writes
+                .hold(write.param_id, write.value, resend);
         }
+        self.signal_first_dropped_write(dropped_before);
+    }
+
+    /// Settle the writes of a failed call, leaving out those `moved` marks by
+    /// index: a resend has had its second attempt and is counted as lost, and
+    /// every other write waits for a success. **Audio thread.**
+    fn keep_failed_writes(&mut self, host_writes: BlockHostWrites, moved: u64) {
+        // SAFETY: as in `keep_unhanded_writes`.
+        let written = unsafe { host_writes.as_slice() };
+        let dropped_before = self.held_host_writes.dropped;
+        for (index, write) in written.iter().enumerate() {
+            if moved & (1 << index) != 0 {
+                continue;
+            }
+            if host_writes.resends & (1 << index) != 0 {
+                self.held_host_writes.dropped = self.held_host_writes.dropped.saturating_add(1);
+                continue;
+            }
+            self.held_host_writes
+                .hold(write.param_id, write.value, true);
+        }
+        self.signal_first_dropped_write(dropped_before);
+    }
+
+    /// Wake the control path to report the first lost write. **RT-safe.**
+    fn signal_first_dropped_write(&self, dropped_before: u32) {
         if dropped_before == 0 && self.held_host_writes.dropped != 0 {
             signal_pending_process_refusal();
         }
@@ -5083,6 +4989,12 @@ impl Drop for ClapWrapper {
         // audio thread already stopped it — the normal case once the runtime
         // owner requests the stop first — this does nothing and counts nothing.
         self.force_stop_processing_off_audio_thread();
+        // An offline render has no block after its last one, so what still
+        // waits is lost from it.
+        if self.offline {
+            let waiting = u32::try_from(self.held_host_writes.len()).unwrap_or(u32::MAX);
+            self.held_host_writes.dropped = self.held_host_writes.dropped.saturating_add(waiting);
+        }
         self.report_dropped_values();
 
         if !self.plugin.is_null() {
@@ -5657,7 +5569,8 @@ mod tests {
             editor_content_scale: crate::traits::DEFAULT_EDITOR_CONTENT_SCALE,
             midi_scratch: Vec::with_capacity(MAX_MIDI_EVENTS_PER_BLOCK),
             parameter_scratch: Vec::with_capacity(MAX_PARAMETER_EVENTS),
-            held_host_writes: HeldHostWrites::new(),
+            held_host_writes: HeldHostWrites::new(MAX_PARAMETER_EVENTS),
+            offline: false,
             event_order_scratch: event_order_scratch(),
             parameter_events: Arc::new(PluginParameterEventQueue::default()),
             #[cfg(feature = "engine-owned-command-fixture")]
@@ -11573,13 +11486,49 @@ mod tests {
 
     static FAILS_PROCESS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-    /// Fail while asked to, reporting the staged events first; otherwise log
-    /// every parameter value read off the input list.
+    /// A value this plugin cannot process: any block carrying it fails.
+    const POISON: f64 = 0.666;
+    static POISONED_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    /// Whether the block's input list sets any parameter to [`POISON`].
+    ///
+    /// # Safety
+    /// `process` is the live struct the host handed this call.
+    unsafe fn carries_poison(process: *const clap_process) -> bool {
+        // SAFETY: live, by this function's contract.
+        let in_events = unsafe { (*process).in_events };
+        // SAFETY: and so is the input list inside it.
+        let events = unsafe { &*in_events };
+        let (Some(size), Some(get)) = (events.size, events.get) else {
+            return false;
+        };
+        // SAFETY: the list's own `size`, on the live list.
+        (0..unsafe { size(events) }).any(|index| {
+            // SAFETY: the list's own `get`, with `index < size`.
+            let header = unsafe { get(events, index) };
+            // SAFETY: a non-null header the list returned is live for the call.
+            if header.is_null() || unsafe { (*header).type_ } != CLAP_EVENT_PARAM_VALUE {
+                return false;
+            }
+            // SAFETY: a PARAM_VALUE header heads a `clap_event_param_value`.
+            let event = unsafe { &*(header as *const clap_event_param_value) };
+            event.value == POISON
+        })
+    }
+
+    /// Fail while asked to, or when handed [`POISON`], reporting the staged
+    /// events first; otherwise log every parameter value read off the input
+    /// list.
     unsafe extern "C" fn stub_process_failing_or_recording(
         plugin: *const clap_plugin,
         process: *const clap_process,
     ) -> i32 {
-        if FAILS_PROCESS.load(Ordering::Relaxed) {
+        // SAFETY: this function's own `process` argument.
+        let poisoned = unsafe { carries_poison(process) };
+        if poisoned {
+            POISONED_CALLS.fetch_add(1, Ordering::Relaxed);
+        }
+        if poisoned || FAILS_PROCESS.load(Ordering::Relaxed) {
             // SAFETY: the host hands a live process struct.
             let out_events = unsafe { (*process).out_events };
             // SAFETY: the host's live output list for this `process` call.
@@ -11620,6 +11569,7 @@ mod tests {
 
                 failed_block(&mut wrapper, failed);
                 process_one_block_with_updates(&mut wrapper, next);
+                process_one_block_with_updates(&mut wrapper, &[]);
 
                 let last: std::collections::BTreeMap<u32, f64> = received_parameter_values()
                     .into_iter()
@@ -11717,6 +11667,8 @@ mod tests {
             failed_block(&mut wrapper, &[write(5, 0, 0.2), write(5, 6, 0.4)]);
         }
         process_one_block_with_updates(&mut wrapper, &[]);
+        assert_eq!(received_parameter_values(), Vec::new());
+        process_one_block_with_updates(&mut wrapper, &[]);
 
         assert_eq!(received_parameter_values(), vec![(0, 5, 0.4)]);
     }
@@ -11747,6 +11699,7 @@ mod tests {
         failed_block(&mut wrapper, &[write(5, 0, 0.2), write(6, 4, 0.3)]);
 
         AudioPlugin::set_parameter(&mut wrapper, 5, 0.9);
+        process_one_block_with_updates(&mut wrapper, &[]);
         process_one_block_with_updates(&mut wrapper, &[]);
 
         assert_eq!(received_parameter_values(), vec![(0, 6, 0.3)]);
@@ -11807,6 +11760,7 @@ mod tests {
         );
         wrapper.processing.request_start();
         process_one_block_with_updates(&mut wrapper, &[]);
+        process_one_block_with_updates(&mut wrapper, &[]);
 
         assert_eq!(received_parameter_values(), vec![(0, 6, 0.3)]);
     }
@@ -11821,6 +11775,7 @@ mod tests {
         stage_emitted_events(vec![PluginParameterEvent::value(5, 0.9)]);
 
         failed_block(&mut wrapper, &[write(5, 0, 0.2), write(6, 4, 0.3)]);
+        process_one_block_with_updates(&mut wrapper, &[]);
         process_one_block_with_updates(&mut wrapper, &[]);
 
         assert_eq!(received_parameter_values(), vec![(0, 6, 0.3)]);
@@ -11843,6 +11798,7 @@ mod tests {
         long_block(&mut wrapper, &[write(5, 0, 0.1), write(5, 100, 0.5)]);
         FAILS_PROCESS.store(false, Ordering::Relaxed);
         long_block(&mut wrapper, &[]);
+        long_block(&mut wrapper, &[]);
 
         assert_eq!(received_parameter_values(), vec![(0, 5, 0.5)]);
         assert_eq!(captured_events(&wrapper), Vec::new());
@@ -11860,6 +11816,7 @@ mod tests {
 
         stage_emitted_events(vec![PluginParameterEvent::value(6, 0.9)]);
         AudioPlugin::set_parameter(&mut wrapper, 5, 0.5);
+        process_one_block_with_updates(&mut wrapper, &[]);
         process_one_block_with_updates(&mut wrapper, &[]);
 
         assert_eq!(received_parameter_values(), vec![(0, 7, 0.4)]);
@@ -11881,6 +11838,7 @@ mod tests {
 
             failed_block(&mut plugin, &[write(5, 0, 0.2), write(5, 6, 0.7)]);
             process_one_block_with_updates(&mut plugin, &[]);
+            process_one_block_with_updates(&mut plugin, &[]);
 
             assert_eq!(received_parameter_values(), Vec::new());
             assert_eq!(
@@ -11901,6 +11859,7 @@ mod tests {
         for layout in [stereo_layout(), AudioBusLayout::portless()] {
             let mut wrapper = failing_recording_wrapper_over(layout);
             failed_block(&mut wrapper, &first);
+            process_one_block_with_updates(&mut wrapper, &[]);
             // Ten of the first block's writes do not fit beside the second's.
             stage_emitted_events(vec![PluginParameterEvent::value(60, 0.9)]);
             failed_block(&mut wrapper, &second);
@@ -11970,6 +11929,7 @@ mod tests {
         );
         failed_block(&mut wrapper, failed);
         process_one_block_with_updates(&mut wrapper, &[]);
+        process_one_block_with_updates(&mut wrapper, &[]);
         (received_parameter_values(), captured_events(&wrapper))
     }
 
@@ -12006,6 +11966,297 @@ mod tests {
 
         assert_eq!(delivered, vec![(0, 5, 0.1)]);
         assert_eq!(captured, Vec::new());
+    }
+
+    // ── A failed block's writes wait for a success ──────────────────────
+
+    fn both_layouts() -> [AudioBusLayout; 2] {
+        [stereo_layout(), AudioBusLayout::portless()]
+    }
+
+    fn refusal_hint_guard() -> std::sync::MutexGuard<'static, ()> {
+        PROCESS_REFUSAL_HINT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// What the plugin is handed by one block that carries `updates`.
+    fn handed(wrapper: &mut ClapWrapper, updates: &[HostParameterUpdate]) -> Vec<(u32, u32, f64)> {
+        process_one_block_with_updates(wrapper, updates);
+        received_parameter_values()
+    }
+
+    fn assert_one_loss_reported(wrapper: &mut ClapWrapper, count: &str) {
+        let reports = wrapper.take_dropped_value_reports();
+        assert_eq!(reports.len(), 1, "{reports:?}");
+        assert!(reports[0].contains(count), "{reports:?}");
+        assert_eq!(wrapper.take_dropped_value_reports(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_value_that_fails_the_plugin_is_resent_once_and_then_dropped() {
+        let _guard = held_write_test_guard();
+        let _hint = refusal_hint_guard();
+        for layout in both_layouts() {
+            let mut wrapper = failing_recording_wrapper_over(layout);
+            POISONED_CALLS.store(0, Ordering::Relaxed);
+
+            assert_eq!(handed(&mut wrapper, &[write(5, 0, POISON)]), Vec::new());
+            assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+            assert_eq!(POISONED_CALLS.load(Ordering::Relaxed), 1);
+            take_pending_process_refusal_signal();
+
+            assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+            assert_eq!(POISONED_CALLS.load(Ordering::Relaxed), 2);
+            assert!(take_pending_process_refusal_signal());
+
+            for _ in 0..3 {
+                assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+            }
+            assert_eq!(POISONED_CALLS.load(Ordering::Relaxed), 2);
+            assert_one_loss_reported(&mut wrapper, "1 parameter writes");
+        }
+    }
+
+    #[test]
+    fn a_failed_blocks_write_arrives_once_in_the_block_after_the_first_success() {
+        let _guard = held_write_test_guard();
+        let _hint = refusal_hint_guard();
+        for layout in both_layouts() {
+            let mut wrapper = failing_recording_wrapper_over(layout);
+
+            failed_block(&mut wrapper, &[write(5, 0, 0.2)]);
+
+            assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+            assert_eq!(handed(&mut wrapper, &[]), vec![(0, 5, 0.2)]);
+            assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+        }
+    }
+
+    #[test]
+    fn a_newer_block_write_replaces_a_waiting_one() {
+        let _guard = held_write_test_guard();
+        let _hint = refusal_hint_guard();
+        for layout in both_layouts() {
+            let mut wrapper = failing_recording_wrapper_over(layout);
+
+            // Written while the value still waits, at the head and later.
+            for offset in [0, 4] {
+                failed_block(&mut wrapper, &[write(5, 0, 0.2)]);
+                assert_eq!(
+                    handed(&mut wrapper, &[write(5, offset, 0.9)]),
+                    vec![(offset, 5, 0.9)]
+                );
+                assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+            }
+
+            // Written in the block that carries it, later than the head.
+            failed_block(&mut wrapper, &[write(5, 0, 0.2)]);
+            assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+            assert_eq!(
+                handed(&mut wrapper, &[write(5, 4, 0.9)]),
+                vec![(0, 5, 0.2), (4, 5, 0.9)]
+            );
+        }
+    }
+
+    #[test]
+    fn a_value_reported_by_a_successful_call_replaces_a_waiting_one() {
+        let _guard = held_write_test_guard();
+        let _hint = refusal_hint_guard();
+        for layout in both_layouts() {
+            let mut wrapper = stub_wrapper_over(layout, echoing_plugin_ptr());
+            received_parameter_values();
+            stage_emitted_events(Vec::new());
+            // SAFETY: the stub is a leaked box only this wrapper names.
+            let plugin = unsafe { &mut *(wrapper.plugin as *mut clap_plugin) };
+            plugin.process = Some(stub_process_failing_or_recording);
+
+            failed_block(&mut wrapper, &[write(5, 0, 0.2), write(6, 0, 0.3)]);
+            FAILS_PROCESS.store(false, Ordering::Relaxed);
+            // The recording path clears the staged reports, so report through
+            // the echoing stub for the successful call.
+            plugin.process = Some(stub_process_echoing_inputs);
+            stage_emitted_events(vec![PluginParameterEvent::value(5, 0.9)]);
+            process_one_block(&mut wrapper);
+            plugin.process = Some(stub_process_failing_or_recording);
+
+            assert_eq!(handed(&mut wrapper, &[]), vec![(0, 6, 0.3)]);
+        }
+    }
+
+    #[test]
+    fn a_newer_value_that_fails_gets_its_own_attempts() {
+        let _guard = held_write_test_guard();
+        let _hint = refusal_hint_guard();
+        for layout in both_layouts() {
+            let mut wrapper = failing_recording_wrapper_over(layout);
+
+            failed_block(&mut wrapper, &[write(5, 0, 0.2)]);
+            failed_block(&mut wrapper, &[write(5, 0, 0.3)]);
+
+            assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+            assert_eq!(handed(&mut wrapper, &[]), vec![(0, 5, 0.3)]);
+            assert_eq!(wrapper.take_dropped_value_reports(), Vec::<String>::new());
+        }
+    }
+
+    /// Neither a stop and start nor a `flush` in between is a success, carries
+    /// the write or spends its resend.
+    #[test]
+    fn a_stop_start_and_an_idle_flush_leave_a_waiting_write_waiting() {
+        let _guard = held_write_test_guard();
+        let _hint = refusal_hint_guard();
+        for layout in both_layouts() {
+            let mut wrapper = failing_recording_wrapper_over(layout);
+            wrapper.params_ext = &raw const EMITTING_PARAMS;
+
+            failed_block(&mut wrapper, &[write(5, 0, 0.2)]);
+            wrapper.processing.request_stop();
+            assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+            wrapper.host_state.request_parameters_flush();
+            assert!(wrapper.flush_parameters_off_audio_thread());
+            wrapper.processing.request_start();
+
+            assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+            assert_eq!(handed(&mut wrapper, &[]), vec![(0, 5, 0.2)]);
+        }
+    }
+
+    /// A resend a stopped block took from the store is still a resend.
+    #[test]
+    fn a_resend_held_back_by_a_stop_is_still_dropped_when_it_fails() {
+        let _guard = held_write_test_guard();
+        let _hint = refusal_hint_guard();
+        for layout in both_layouts() {
+            let mut wrapper = failing_recording_wrapper_over(layout);
+
+            failed_block(&mut wrapper, &[write(5, 0, 0.2)]);
+            assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+            wrapper.processing.request_stop();
+            assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+            wrapper.processing.request_start();
+            failed_block(&mut wrapper, &[]);
+
+            assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+            assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+            assert_one_loss_reported(&mut wrapper, "1 parameter writes");
+        }
+    }
+
+    #[test]
+    fn a_write_from_a_block_never_handed_does_not_wait_for_a_success() {
+        let _guard = held_write_test_guard();
+        let _hint = refusal_hint_guard();
+        for layout in both_layouts() {
+            let mut wrapper = failing_recording_wrapper_over(layout);
+
+            failed_block(&mut wrapper, &[write(5, 0, 0.2)]);
+            wrapper.processing.request_stop();
+            assert_eq!(handed(&mut wrapper, &[write(6, 4, 0.3)]), Vec::new());
+            wrapper.processing.request_start();
+
+            assert_eq!(handed(&mut wrapper, &[]), vec![(0, 6, 0.3)]);
+        }
+    }
+
+    #[test]
+    fn a_failing_block_drops_its_resends_and_keeps_its_own_writes() {
+        let _guard = held_write_test_guard();
+        let _hint = refusal_hint_guard();
+        for layout in both_layouts() {
+            let mut wrapper = failing_recording_wrapper_over(layout);
+
+            failed_block(&mut wrapper, &[write(5, 0, 0.2)]);
+            assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+            failed_block(&mut wrapper, &[write(6, 4, 0.3)]);
+
+            assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+            assert_eq!(handed(&mut wrapper, &[]), vec![(0, 6, 0.3)]);
+            assert_one_loss_reported(&mut wrapper, "1 parameter writes");
+        }
+    }
+
+    /// Ten new writes leave room for 54 of 64 waiting ones, so the resends and
+    /// the block's own writes share one failing list.
+    #[test]
+    fn a_failing_block_of_resends_and_new_writes_drops_exactly_the_resends() {
+        let _guard = held_write_test_guard();
+        let _hint = refusal_hint_guard();
+        let first: Vec<HostParameterUpdate> = (0..64).map(|id| write(id, 0, 0.25)).collect();
+        let second: Vec<HostParameterUpdate> = (100..110).map(|id| write(id, 0, 0.5)).collect();
+        for layout in both_layouts() {
+            let mut wrapper = failing_recording_wrapper_over(layout);
+
+            failed_block(&mut wrapper, &first);
+            assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+            failed_block(&mut wrapper, &second);
+            assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+
+            let delivered: Vec<u32> = handed(&mut wrapper, &[])
+                .into_iter()
+                .map(|(_, param_id, _)| param_id)
+                .collect();
+            let expected: Vec<u32> = (54..64).chain(100..110).collect();
+            assert_eq!(delivered, expected);
+            assert_one_loss_reported(&mut wrapper, "54 parameter writes");
+        }
+    }
+
+    #[test]
+    fn a_failing_resend_allocates_nothing() {
+        let _guard = held_write_test_guard();
+        let _hint = refusal_hint_guard();
+        for layout in both_layouts() {
+            let mut wrapper = failing_recording_wrapper_over(layout);
+            // The stub's own locks allocate on their first use.
+            failed_block(&mut wrapper, &[write(5, 0, 0.2)]);
+            assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+            FAILS_PROCESS.store(true, Ordering::Relaxed);
+
+            let before = crate::allocation_counter::allocation_count();
+            process_one_block_with_updates(&mut wrapper, &[]);
+            let after = crate::allocation_counter::allocation_count();
+
+            FAILS_PROCESS.store(false, Ordering::Relaxed);
+            assert_eq!(after - before, 0);
+            assert_one_loss_reported(&mut wrapper, "1 parameter writes");
+        }
+    }
+
+    /// An offline render has no later block, so what still waits is lost from
+    /// it. A live instance's project keeps its own values.
+    #[test]
+    fn only_an_offline_instance_counts_waiting_writes_as_lost_when_it_drops() {
+        const CHILD: &str = "SOURDAW_CLAP_OFFLINE_DROP_CHILD";
+        let name = "clap_wrapper::tests::only_an_offline_instance_counts_waiting_writes_as_lost_when_it_drops";
+        if let Ok(mode) = std::env::var(CHILD) {
+            let mut wrapper = failing_recording_wrapper();
+            wrapper.offline = mode == "offline";
+            failed_block(&mut wrapper, &[write(5, 0, 0.2), write(6, 4, 0.3)]);
+            drop(wrapper);
+            return;
+        }
+
+        for (mode, times) in [("offline", 1), ("live", 0)] {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([name, "--exact", "--nocapture"])
+                .env(CHILD, mode)
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "{said}");
+            assert_eq!(
+                said.matches("parameter writes so far").count(),
+                times,
+                "{mode}: {said}"
+            );
+            assert_eq!(
+                said.matches("2 parameter writes").count(),
+                times,
+                "{mode}: {said}"
+            );
+        }
     }
 
     #[test]

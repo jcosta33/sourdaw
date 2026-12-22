@@ -162,6 +162,10 @@ struct FakeState {
     /// A processor that refuses to render the block it was handed, answering a
     /// failure tresult without writing an output buffer.
     refuses_process: AtomicBool,
+    /// A value the processor cannot render: a block carrying it is refused.
+    fails_on_value: Mutex<Option<f64>>,
+    /// How many blocks carried [`Self::fails_on_value`].
+    poisoned_calls: AtomicI32,
     /// Edits the plugin's editor makes while a refused `process` call runs.
     edits_during_refused_process: Mutex<Vec<(ParamID, f64)>>,
     /// A processor that refuses the state a project restores into it.
@@ -902,6 +906,33 @@ unsafe fn write_all(stream: ComRef<'_, IBStream>, bytes: &[u8]) -> tresult {
 /// its previous value and every gain assertion in this file fails.
 ///
 /// # Safety
+/// Whether any point of the input parameter list is `wanted`.
+///
+/// # Safety
+/// `parameters` is null or a list live for the call.
+unsafe fn carries_value(parameters: *mut IParameterChanges, wanted: f64) -> bool {
+    // SAFETY: null or live, by this function's contract.
+    let Some(changes) = (unsafe { ComRef::from_raw(parameters) }) else {
+        return false;
+    };
+    // SAFETY: `changes` is live.
+    (0..unsafe { changes.getParameterCount() }).any(|index| {
+        // SAFETY: `changes` is live and `index` is below its count.
+        let queue = unsafe { changes.getParameterData(index) };
+        // SAFETY: null or a queue owned by `changes`.
+        let Some(queue) = (unsafe { ComRef::from_raw(queue) }) else {
+            return false;
+        };
+        // SAFETY: `queue` is live.
+        (0..unsafe { queue.getPointCount() }).any(|point| {
+            let (mut offset, mut value) = (0, 0.0);
+            // SAFETY: `queue` is live; both out-parameters are locals.
+            let read = unsafe { queue.getPoint(point, &mut offset, &mut value) };
+            read == kResultOk && value == wanted
+        })
+    })
+}
+
 /// `data` is null or points to a `ProcessData` valid for the call, as VST3's
 /// `process` requires of the host: nothing else accesses it during the call;
 /// its `inputs`/`outputs` hold `numInputs`/`numOutputs` buses, each with
@@ -918,7 +949,15 @@ unsafe fn fake_process(state: &FakeState, data: *mut ProcessData) -> tresult {
     state
         .block_process_mode
         .store(process_mode, Ordering::Release);
-    if state.refuses_process.load(Ordering::Acquire) {
+    let poison = *state.fails_on_value.lock().expect("poison");
+    // SAFETY: `data` is non-null (checked above) and live for the call.
+    let parameters = unsafe { (*data).inputParameterChanges };
+    // SAFETY: `inputParameterChanges` is null or live for the call.
+    let poisoned = poison.is_some_and(|poison| unsafe { carries_value(parameters, poison) });
+    if poisoned {
+        state.poisoned_calls.fetch_add(1, Ordering::AcqRel);
+    }
+    if poisoned || state.refuses_process.load(Ordering::Acquire) {
         // Before touching a buffer: a processor that answers a failure has told
         // the host its output means nothing, and one that wrote first would let
         // a host reading that output pass the test anyway. Parameter reports

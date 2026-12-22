@@ -15,6 +15,7 @@
 //! per-bus storage the negotiated layout sizes — and refilled in place.
 //! `process` takes no lock, allocates nothing, and performs no I/O.
 
+use crate::held_host_writes::HeldHostWrites;
 use crate::output_notes::{OutputNoteProducer, OutputNoteQueue, OUTPUT_NOTE_CAPACITY};
 use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
@@ -1587,6 +1588,14 @@ pub struct Vst3Wrapper {
     /// Scratch the audio thread drains editor gestures into, so draining costs
     /// no allocation.
     gesture_scratch: Box<[HostParameterUpdate; MAX_PARAMETER_QUEUES]>,
+    /// The writes of failed `process` calls, waiting for a call to succeed.
+    /// Apart from the gesture queue, which holds what no block has carried:
+    /// whatever waits there for one of these parameters is newer.
+    failed_writes: HeldHostWrites,
+    /// The parameters the staged block resends from `failed_writes`;
+    /// `resent_count` are live.
+    resent: Box<[ParamID; MAX_PARAMETER_GESTURES]>,
+    resent_count: usize,
     /// Which parameter each MIDI controller, the pitch wheel and channel
     /// pressure drive, as the plugin's `IMidiMapping` answered on the control
     /// path, read whenever `read_only_parameters` is.
@@ -1749,6 +1758,9 @@ impl Vst3Wrapper {
             process_context: Box::new(empty_process_context(sample_rate)),
             has_transport: false,
             gesture_scratch: Box::new([HostParameterUpdate::default(); MAX_PARAMETER_QUEUES]),
+            failed_writes: HeldHostWrites::new(MAX_PARAMETER_GESTURES),
+            resent: Box::new([0; MAX_PARAMETER_GESTURES]),
+            resent_count: 0,
             midi_controller_assignments: MidiControllerAssignments::none(),
             midi_parameter_scratch: Box::new([(0, 0, 0.0); MAX_MIDI_EVENTS_PER_BLOCK]),
             midi_parameter_count: 0,
@@ -2699,12 +2711,17 @@ impl Vst3Wrapper {
         unsafe { processor.setProcessing(0) };
 
         if flushed {
+            self.discard_failed_writes_reported_over();
             self.forward_processor_output();
             self.output_events.commit(&mut self.output_note_producer);
             self.instance
                 .host
                 .state
                 .settle_parameter_edits(&self.gesture_scratch[..peeked]);
+            // What the flush delivered is newer than a failed call's write.
+            for update in &self.gesture_scratch[..peeked] {
+                self.failed_writes.discard(update.param_id);
+            }
         }
         self.parameter_changes.reset();
     }
@@ -2756,25 +2773,38 @@ impl Vst3Wrapper {
         (!repeated).then_some(value)
     }
 
-    /// Put each parameter's last value from a block the processor failed back
-    /// in wait for the next one, except where something newer stands: a write
-    /// or edit already waiting, or a value of its own the processor reported
-    /// in the failed call. **RT-safe.**
-    fn restore_failed_block_writes(&self) {
-        for (param_id, value) in self.parameter_changes.settled() {
-            let moved_by_processor =
-                self.output_parameter_changes
-                    .settled()
-                    .any(|(reported_id, reported)| {
-                        reported_id == param_id && self.own_report(param_id, reported).is_some()
-                    });
-            if !moved_by_processor {
-                self.instance
-                    .host
-                    .state
-                    .restore_parameter_write(param_id, value);
+    /// Let go of each failed call's write whose parameter a successful call
+    /// reported a value for. **RT-safe.**
+    fn discard_failed_writes_reported_over(&mut self) {
+        for (param_id, reported) in self.output_parameter_changes.settled() {
+            if accepted_processor_report(reported).is_some() {
+                self.failed_writes.discard(param_id);
             }
         }
+    }
+
+    /// Settle the writes of a block the processor failed: a resend has had its
+    /// second attempt and is counted as lost, and each other parameter's last
+    /// value waits for a success. What the processor reported in that call
+    /// decides nothing. **RT-safe.**
+    fn keep_failed_writes(&mut self, parameter_updates: &[HostParameterUpdate]) {
+        let resent = &self.resent[..self.resent_count];
+        let mut lost = resent.len() as u32;
+        let mapped = &self.midi_parameter_scratch[..self.midi_parameter_count];
+        for (param_id, value) in self.parameter_changes.settled() {
+            // A newer value of the block's own beside a resend gets its own
+            // attempts.
+            let written_by_the_block = parameter_updates
+                .iter()
+                .any(|update| update.param_id == param_id)
+                || mapped.iter().any(|&(mapped_id, ..)| mapped_id == param_id);
+            if (written_by_the_block || !resent.contains(&param_id))
+                && !self.failed_writes.hold(param_id, value, true)
+            {
+                lost += 1;
+            }
+        }
+        self.instance.host.state.add_dropped_parameter_edits(lost);
     }
 
     /// The notes this instance's plugin produced, for the control path to
@@ -2848,10 +2878,13 @@ impl Vst3Wrapper {
     }
 
     /// Stage every parameter write the coming block should carry: first the
-    /// edits the plugin's own editor made, at the block's head, then the
-    /// host's, each at its own sample offset — so a value the app just wrote at
-    /// the head wins over a stale gesture for the same parameter, and an
-    /// automation ramp keeps every point.
+    /// edits the plugin's own editor made and the failed calls' writes, at the
+    /// block's head, then the host's, each at its own sample offset — so a
+    /// value the app just wrote at the head wins over a stale gesture for the
+    /// same parameter, and an automation ramp keeps every point.
+    ///
+    /// A failed call's write goes only once a call has succeeded, and only
+    /// while nothing newer for its parameter waits or writes at the head.
     ///
     /// A write the table has no queue for is held for the next block, at its
     /// head.
@@ -2872,7 +2905,32 @@ impl Vst3Wrapper {
         for update in &self.gesture_scratch[..drained] {
             self.parameter_changes
                 .stage(update.param_id, 0, update.value);
+            self.failed_writes.discard(update.param_id);
         }
+
+        let mapped = &self.midi_parameter_scratch[..self.midi_parameter_count];
+        self.failed_writes.discard_superseded(parameter_updates);
+        for &(param_id, offset, _) in mapped {
+            if offset == 0 {
+                self.failed_writes.discard(param_id);
+            }
+        }
+        self.resent_count = 0;
+        self.failed_writes.release(|write, _| {
+            let staged = self.parameter_changes.stage(write.param_id, 0, write.value);
+            if staged {
+                self.resent[self.resent_count] = write.param_id;
+                self.resent_count += 1;
+            }
+            staged
+        });
+        // What did not fit is older than the block's own write of it.
+        self.failed_writes
+            .discard_overridden_by_block(parameter_updates);
+        for &(param_id, ..) in mapped {
+            self.failed_writes.discard(param_id);
+        }
+
         for update in parameter_updates {
             if !self
                 .parameter_changes
@@ -2938,9 +2996,10 @@ impl Vst3Wrapper {
     /// queued and queues the engine's writes behind them, so nothing is lost
     /// and nothing older is put back over a newer edit.
     ///
-    /// A block the plugin is handed and fails puts each parameter's last value
-    /// back to lead the next one, behind anything newer. Its notes are not
-    /// redelivered, and the failure is latched.
+    /// A block the plugin is handed and fails keeps each parameter's last value
+    /// in `failed_writes`: it leads the block after the next successful call,
+    /// once. Nothing the processor produced in the failed call is used, its
+    /// notes are not redelivered, and the failure is latched.
     fn process_block(
         &mut self,
         inputs: &[&[f32]],
@@ -3094,22 +3153,19 @@ impl Vst3Wrapper {
             unsafe { processor.process(&mut data) != kResultOk }
         };
 
+        self.failed_writes.finish_call(!refused);
         if refused {
-            self.restore_failed_block_writes();
-        } else {
-            self.output_events.commit(&mut self.output_note_producer);
-        }
-        // Forwarded after a failed call too: a value the processor reports
-        // there stands over the held write, so the project has to hear it.
-        self.forward_processor_output();
-
-        if refused {
-            // The output scratch holds nothing the plugin stands behind, so it
-            // never reaches the bus.
+            // A refused block's output reaches nobody: its audio, notes and
+            // reports are all dropped.
+            self.keep_failed_writes(parameter_updates);
             self.pass_failed_block(inputs, outputs, num_samples);
             self.latch_process_refusal();
             return;
         }
+
+        self.output_events.commit(&mut self.output_note_producer);
+        self.discard_failed_writes_reported_over();
+        self.forward_processor_output();
 
         if taken_channels == 0 {
             // No audio output bus at all — an analyzer taps the signal and
@@ -3143,7 +3199,16 @@ impl Drop for Vst3Wrapper {
         // An offline print has no block after its last one, so what still
         // waits is lost from the render.
         if self.process_mode == ProcessModes_::kOffline as int32 {
-            self.instance.host.state.drop_waiting_parameter_edits();
+            let state = &self.instance.host.state;
+            // An edit waiting beside a failed write of its parameter is one
+            // loss, not two.
+            let edits = state.peek_parameter_edits(self.gesture_scratch.as_mut_slice());
+            for update in &self.gesture_scratch[..edits] {
+                self.failed_writes.discard(update.param_id);
+            }
+            let failed = u32::try_from(self.failed_writes.len()).unwrap_or(u32::MAX);
+            state.add_dropped_parameter_edits(failed);
+            state.drop_waiting_parameter_edits();
         }
         self.report_dropped_values();
 
@@ -3182,6 +3247,8 @@ impl AudioPlugin for Vst3Wrapper {
             .host
             .state
             .queue_host_parameter_write(param_id, clamped);
+        // Newer than any value a failed call left waiting.
+        self.failed_writes.discard(param_id);
         self.flush_parameters_while_idle();
     }
 
@@ -3270,6 +3337,7 @@ impl AudioPlugin for Vst3Wrapper {
             .into());
         }
         self.instance.host.state.discard_parameter_edits();
+        self.failed_writes.clear();
 
         let Some(controller) = self.instance.controller() else {
             return Ok(());

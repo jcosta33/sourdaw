@@ -457,6 +457,7 @@ fn delivered_after_a_failed_process_call(
     state.refuses_process.store(false, Ordering::Release);
     state.parameter_points.lock().expect("points").clear();
     process(&mut wrapper, &[], next);
+    process(&mut wrapper, &[], &[]);
 
     let mut received = points(&state);
     received.sort_by_key(|(param, offset, _)| (*param, *offset));
@@ -465,6 +466,25 @@ fn delivered_after_a_failed_process_call(
         .map(|(param, _, value)| (param, value))
         .collect();
     last.into_iter().collect()
+}
+
+#[test]
+fn a_mapped_value_replaces_a_failed_blocks_waiting_write() {
+    let _hint = PROCESS_REFUSAL_HINT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let state = mapped_instrument();
+    let mut wrapper = load(&state, INSTRUMENT_CID);
+    render(&mut wrapper, 0.0, 128);
+    state.refuses_process.store(true, Ordering::Release);
+    process(&mut wrapper, &[], &[host_write(MOD_WHEEL_PARAM, 0.2, 0)]);
+    state.refuses_process.store(false, Ordering::Release);
+    state.parameter_points.lock().expect("points").clear();
+
+    process(&mut wrapper, &[message(2, control(1, 0), 5)], &[]);
+    process(&mut wrapper, &[], &[]);
+
+    assert_eq!(points(&state), [(MOD_WHEEL_PARAM, 5, 0.0)]);
 }
 
 fn host_write(param_id: ParamID, value: f64, sample_offset: u32) -> HostParameterUpdate {
